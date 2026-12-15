@@ -525,6 +525,35 @@ class PHYSICS_PT_tetrahedral_soft_body(TetrahedralSoftBodyPanel, Panel):
         layout.prop(modifier, "iterations")
 
 
+def elasticity_conflict(modifier):
+    animation = modifier.id_data.animation_data
+    if not animation:
+        return False
+
+    def channels(owner):
+        if owner.action and owner.action_slot:
+            for layer in owner.action.layers:
+                for strip in layer.strips:
+                    bag = strip.channelbag(owner.action_slot)
+                    if bag:
+                        yield from bag.fcurves
+
+    def strips(items):
+        for strip in items:
+            if strip.type == 'CLIP':
+                yield from channels(strip)
+            elif strip.type == 'META':
+                yield from strips(strip.strips)
+
+    curves = list(animation.drivers)
+    curves.extend(channels(animation))
+    for track in animation.nla_tracks:
+        curves.extend(strips(track.strips))
+    paths = {curve.data_path for curve in curves if not curve.mute}
+    return (any(modifier.path_from_id(p) in paths for p in ("young_modulus", "poisson_ratio")) and
+            any(modifier.path_from_id(p) in paths for p in ("edge_compliance", "volume_compliance")))
+
+
 class PHYSICS_PT_tetrahedral_soft_body_physical_properties(TetrahedralSoftBodyPanel, Panel):
     bl_label = "Material"
     bl_parent_id = "PHYSICS_PT_tetrahedral_soft_body"
@@ -535,6 +564,9 @@ class PHYSICS_PT_tetrahedral_soft_body_physical_properties(TetrahedralSoftBodyPa
         layout.use_property_split = True
         layout.use_property_decorate = False
         layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
+        layout.use_property_decorate = True
+        if elasticity_conflict(modifier):
+            layout.label(text="Advanced Elasticity overrides Stiffness and Poisson's Ratio", icon='ERROR')
         layout.prop(modifier, "density", text="Density (kg/m³)")
         layout.prop(modifier, "young_modulus", text="Stiffness (Pa)")
         layout.prop(modifier, "poisson_ratio")

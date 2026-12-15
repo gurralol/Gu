@@ -45,10 +45,33 @@ struct rbRigidBody;
 
 namespace blender::xpbd {
 
+/* Samples are small even when a painted group covers millions of vertices. */
+struct MaterialRange {
+  double base, painted;
+  bool operator==(const MaterialRange &) const = default;
+};
+
+struct TissueControls {
+  MaterialRange density, shear, bulk, damping;
+  double fiber_modulus;
+  double3 fiber_direction;
+  bool operator==(const TissueControls &) const = default;
+};
+
 /** A material setting with an optional value per point of a body. */
 struct MaterialProperty {
   double base;
   Array<double> per_vertex;
+  /* Rest weights are kept on the body only, never in the frame history. */
+  Array<float> weights;
+
+  void apply(const MaterialRange &range)
+  {
+    base = range.base;
+    for (const int i : weights.index_range()) {
+      per_vertex[i] = std::lerp(base, range.painted, double(weights[i]));
+    }
+  }
 
   /** \param vertex: The point's index within its body. */
   double operator[](const int vertex) const
@@ -563,6 +586,8 @@ struct BodySettings {
  */
 struct Body {
   BodySettings settings;
+  double3x3 rest_transform = double3x3::identity();
+  std::optional<TissueControls> applied_tissue;
   IndexRange points;
   /** The velocity kept after one full tick, per point of the body. */
   MaterialProperty substep_decay;
@@ -645,6 +670,7 @@ struct BodyInputs {
   double contraction = 0.0;
   Vector<double3> guides;
   std::optional<FloorControls> floor;
+  std::optional<TissueControls> tissue;
   bool operator==(const BodyInputs &) const = default;
 };
 
@@ -1091,6 +1117,8 @@ void add_rigid_surface_attachments(World &world, int member, Span<double3> ancho
                                    const Body &target, double max_distance, double strength);
 
 /** Add or remove the membrane on the body's material boundary. */
+void apply_tissue(World &world, Body &body, const TissueControls &controls);
+
 void set_skin(World &world, Body &body, const std::optional<SkinSettings> &settings,
               const bool sliding_volume);
 

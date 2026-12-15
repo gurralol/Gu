@@ -1193,6 +1193,16 @@ static bool repair_orientation(World &world,
   return true;
 }
 
+static TissueControls interpolate_tissue(const TissueControls &a, const TissueControls &b, double t)
+{
+  const auto range = [t](const MaterialRange &x, const MaterialRange &y) {
+    return MaterialRange{std::lerp(x.base, y.base, t), std::lerp(x.painted, y.painted, t)};
+  };
+  return {range(a.density, b.density), range(a.shear, b.shear), range(a.bulk, b.bulk),
+          range(a.damping, b.damping), std::lerp(a.fiber_modulus, b.fiber_modulus, t),
+          math::interpolate(a.fiber_direction, b.fiber_direction, t)};
+}
+
 static FloorControls interpolate_floor(const FloorControls &a, const FloorControls &b, double t)
 {
   return {std::lerp(a.height, b.height, t), std::lerp(a.friction, b.friction, t),
@@ -1218,6 +1228,10 @@ static void advance_substep(World &world,
     Body &body = world.bodies[b];
     const BodyInputs &from_body = from.bodies[b];
     const BodyInputs &body_inputs = inputs.bodies[b];
+    if (body_inputs.tissue && from_body.tissue) {
+      apply_tissue(world, body, interpolate_tissue(
+          *from_body.tissue, *body_inputs.tissue, target_fraction));
+    }
     if (body_inputs.floor && from_body.floor) {
       const auto floor = interpolate_floor(*from_body.floor, *body_inputs.floor, target_fraction);
       body.settings.floor_height = floor.height;
@@ -2434,6 +2448,9 @@ void advance_to_frame(World &world, const double time, const FrameInputs &inputs
         BodyInputs &body = next.bodies[b];
         const BodyInputs &from_body = from.bodies[b];
         const BodyInputs &to = inputs.bodies[b];
+        if (from_body.tissue && to.tissue) {
+          body.tissue = interpolate_tissue(*from_body.tissue, *to.tissue, factor);
+        }
         if (from_body.floor && to.floor) {
           body.floor = interpolate_floor(*from_body.floor, *to.floor, factor);
         }

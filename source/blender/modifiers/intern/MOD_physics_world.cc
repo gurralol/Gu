@@ -86,15 +86,17 @@ static xpbd::MaterialProperty material_property(const Mesh &mesh,
                                                 const double full_weight)
 {
   xpbd::MaterialProperty result{base, {}};
-  if (!group_name[0] || base == full_weight) {
+  if (!group_name[0]) {
     return result;
   }
   const int group = BKE_id_defgroup_name_index(&mesh.id, group_name);
   if (group >= 0) {
     const Span<MDeformVert> vertices = mesh.deform_verts();
     result.per_vertex.reinitialize(vertices.size());
+    result.weights.reinitialize(vertices.size());
     for (const int i : vertices.index_range()) {
       const double weight = std::clamp(BKE_defvert_find_weight(&vertices[i], group), 0.0f, 1.0f);
+      result.weights[i] = float(weight);
       result.per_vertex[i] = std::lerp(base, full_weight, weight);
     }
   }
@@ -735,6 +737,7 @@ struct BodySource {
   const Object *object;
   BodyKey key;
   double3 rest_fiber = double3(0);
+  double3x3 rest_transform = double3x3::identity();
   xpbd::BodySettings settings;
   std::optional<xpbd::SkinSettings> skin;
   /** World-space positions in meters at this time. */
@@ -1281,6 +1284,25 @@ static const char *read_body(const Depsgraph &depsgraph,
   }
 
   const Set<std::string> animated = animated_controls(object, md);
+  if (!baked_transform && md.type == eModifierType_TetrahedralSoftbody) {
+    const auto &data = reinterpret_cast<const TetrahedralSoftbodyModifierData &>(md);
+    for (const char *name : {"density", "young_modulus", "poisson_ratio", "edge_compliance",
+                             "volume_compliance", "damping", "fiber_modulus", "fiber_direction",
+                             "density_max", "shear_compliance_max", "volume_compliance_max",
+                             "damping_max"})
+    {
+      if (animated.contains(name)) {
+        r_body.rest_transform = double3x3(local_to_world);
+        r_body.inputs.tissue = xpbd::TissueControls{
+            {data.density, data.density_max},
+            {data.edge_compliance, data.shear_compliance_max},
+            {data.volume_compliance, data.volume_compliance_max},
+            {data.damping, data.damping_max},
+            data.fiber_modulus, r_body.settings.fiber_direction};
+        break;
+      }
+    }
+  }
   if (!baked_transform && (animated.contains("floor_height") || animated.contains("use_floor") ||
                            animated.contains("floor_friction")))
   {
@@ -2682,13 +2704,31 @@ static void simulate(const ModifierEvalContext *ctx,
         return "Floor animation changed";
       }
       xpbd::BodySettings fixed;
-      if (source.inputs.floor) {
+      if (previous.tissue.has_value() != source.inputs.tissue.has_value()) {
+        return "Tissue animation changed";
+      }
+      const bool dynamic = source.inputs.floor || source.inputs.tissue;
+      if (dynamic) {
         fixed = source.settings;
+      }
+      if (source.inputs.tissue) {
+        for (auto property : {&xpbd::BodySettings::density, &xpbd::BodySettings::shear_compliance,
+                              &xpbd::BodySettings::volume_compliance, &xpbd::BodySettings::damping})
+        {
+          if ((fixed.*property).weights != (body.settings.*property).weights) {
+            return "Painted weights changed";
+          }
+          fixed.*property = body.settings.*property;
+        }
+        fixed.fiber_modulus = body.settings.fiber_modulus;
+        fixed.fiber_direction = body.settings.fiber_direction;
+      }
+      if (source.inputs.floor) {
         fixed.floor_height = body.settings.floor_height;
         fixed.floor_friction = body.settings.floor_friction;
         fixed.use_floor = body.settings.use_floor;
       }
-      if (!(body.settings == (source.inputs.floor ? fixed : source.settings))) {
+      if (!(body.settings == (dynamic ? fixed : source.settings))) {
         return "Material or solver settings changed";
       }
       if (body.points.size() != source.input.size() || !(key.surface == source.key.surface) ||
@@ -2767,6 +2807,7 @@ static void simulate(const ModifierEvalContext *ctx,
         runtime.reset();
         return;
       }
+      cache->bodies[*added].rest_transform = source.rest_transform;
       if (source.settings.fiber_modulus > 0.0 && cache->bodies[*added].volume) {
         /* Use the same initial world transform as the tetrahedral rest positions. */
         for (xpbd::Tetrahedron &tet : cache->bodies[*added].volume->cells) {

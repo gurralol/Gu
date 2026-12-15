@@ -107,3 +107,47 @@ for frame in (1, 2, 4, 6):
         partial.append(surface_time == 0.0)
 print("Frames reusing only the static part with animated upstream:", sum(partial), "/", len(partial))
 assert all(reused) and all(partial), (reused, partial)
+
+
+# A changing fiber stiffness must not rebind the volume at each frame.
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.physics_device = 'CPU'
+scene.use_gravity = False
+scene.physics_substeps = 3
+bpy.ops.mesh.primitive_cube_add(size=0.1)
+cube = bpy.context.object
+cube.modifiers.new("Volume", 'TETRAHEDRALIZE').target_size = 0.025
+body = cube.modifiers.new("Body", 'TETRAHEDRAL_SOFT_BODY')
+body.use_collision = False
+body.fiber_contraction = 0.2
+for frame, modulus in ((1, 0), (6, 80000)):
+    body.fiber_modulus = modulus
+    body.keyframe_insert("fiber_modulus", frame=frame)
+    body.young_modulus = 5000 + 500 * frame
+    body.keyframe_insert("young_modulus", frame=frame)
+    body.poisson_ratio = 0.35
+    body.keyframe_insert("poisson_ratio", frame=frame)
+    body.density = 900 + frame * 10
+    body.keyframe_insert("density", frame=frame)
+body.driver_add("damping").driver.expression = "frame * 0.25"
+states = {}
+for frame in range(1, 8):
+    scene.frame_set(frame)
+    states[frame] = mesh_state(cube)
+    ev = cube.evaluated_get(bpy.context.evaluated_depsgraph_get()).modifiers["Body"]
+    assert abs(ev.damping - frame * 0.25) < 1e-5
+assert np.ptp(states[6][:, 2]) < np.ptp(states[1][:, 2]) - 0.001
+for frame in (2, 6, 4, 7):
+    scene.frame_set(frame)
+    np.testing.assert_allclose(mesh_state(cube), states[frame], atol=1e-6)
+
+# Advanced curves override both derived controls, including when evaluated first.
+body.edge_compliance = 0.0007
+body.keyframe_insert("edge_compliance", frame=1)
+body.volume_compliance = 0.00002
+body.keyframe_insert("volume_compliance", frame=1)
+for frame in (1, 4, 6):
+    scene.frame_set(frame)
+    ev = cube.evaluated_get(bpy.context.evaluated_depsgraph_get()).modifiers["Body"]
+    np.testing.assert_allclose([ev.edge_compliance, ev.volume_compliance], [0.0007, 0.00002])

@@ -923,6 +923,8 @@ static const EnumPropertyItem physics_attachment_modes[] = {
 #  include "BKE_material.hh"
 #  include "BKE_mesh_runtime.hh"
 #  include "BKE_modifier.hh"
+#  include "BKE_anim_data.hh"
+#  include "DNA_anim_types.h"
 #  include "BKE_multires.hh"
 #  include "BKE_object.hh"
 #  include "BKE_ocean.h"
@@ -1455,14 +1457,36 @@ static void set_isotropic_elasticity(PointerRNA *ptr, const double young, const 
   data.volume_compliance = float(bulk / modulus);
 }
 
+static bool rna_TetrahedralSoftbodyModifier_elasticity_conflict_get(PointerRNA *ptr)
+{
+  if (!ptr->owner_id) {
+    return false;
+  }
+  const std::string prefix = *rna_Modifier_path(ptr) + ".";
+  bool basic = false, advanced = false;
+  BKE_fcurves_id_cb(ptr->owner_id, [&](ID *, FCurve *curve) {
+    if ((curve->flag & FCURVE_MUTED) || !curve->rna_path().startswith(prefix)) {
+      return;
+    }
+    const StringRef name = curve->rna_path().substr(prefix.size());
+    basic |= name == "young_modulus" || name == "poisson_ratio";
+    advanced |= name == "edge_compliance" || name == "volume_compliance";
+  });
+  return basic && advanced;
+}
+
 static void rna_TetrahedralSoftbodyModifier_young_set(PointerRNA *ptr, float value)
 {
-  set_isotropic_elasticity(ptr, value, rna_TetrahedralSoftbodyModifier_poisson_get(ptr));
+  if (!rna_TetrahedralSoftbodyModifier_elasticity_conflict_get(ptr)) {
+    set_isotropic_elasticity(ptr, value, rna_TetrahedralSoftbodyModifier_poisson_get(ptr));
+  }
 }
 
 static void rna_TetrahedralSoftbodyModifier_poisson_set(PointerRNA *ptr, float value)
 {
-  set_isotropic_elasticity(ptr, rna_TetrahedralSoftbodyModifier_young_get(ptr), value);
+  if (!rna_TetrahedralSoftbodyModifier_elasticity_conflict_get(ptr)) {
+    set_isotropic_elasticity(ptr, rna_TetrahedralSoftbodyModifier_young_get(ptr), value);
+  }
 }
 
 /* Retain the original Python property as an alias for the first entry. */
@@ -7969,7 +7993,6 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
   RNA_def_property_ui_text(prop,
                            "Young's Modulus",
                            "Small-strain stiffness in pascals. Higher values resist stretching");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "poisson_ratio", PROP_FLOAT, PROP_NONE);
@@ -7983,7 +8006,6 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
   RNA_def_property_ui_text(prop,
                            "Poisson's Ratio",
                            "Sideways expansion under compression. Values near 0.5 preserve volume");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   /* Both ends of a painted range use the same units, limits and precision. */
@@ -7994,7 +8016,6 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
     RNA_def_property_ui_text(prop,
                              weighted ? "Density at Weight 1" : "Density",
                              "Mass per unit of undeformed volume in kg/m³");
-    RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
     RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
     prop = RNA_def_property(
@@ -8005,7 +8026,6 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
     RNA_def_property_ui_text(prop,
                              weighted ? "Shear Compliance at Weight 1" : "Shear Compliance",
                              "Inverse shear modulus in 1/Pa; increase for easier shape changes");
-    RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
     RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
     prop = RNA_def_property(
@@ -8015,7 +8035,6 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
     RNA_def_property_ui_text(prop,
                              weighted ? "Volume Compliance at Weight 1" : "Volume Compliance",
                              "Inverse bulk modulus in 1/Pa; decrease to preserve volume");
-    RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
     RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
     prop = RNA_def_property(srna, weighted ? "damping_max" : "damping", PROP_FLOAT, PROP_NONE);
@@ -8023,7 +8042,6 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
     RNA_def_property_ui_range(prop, 0.0, 10.0, 0.1, 2);
     RNA_def_property_ui_text(
         prop, weighted ? "Damping at Weight 1" : "Damping", "Velocity decay per second");
-    RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
     RNA_def_property_update(prop, 0, "rna_Modifier_update");
   }
 
@@ -8094,7 +8112,6 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
   RNA_def_property_array(prop, 3);
   RNA_def_property_range(prop, -1.0f, 1.0f);
   RNA_def_property_ui_text(prop, "Fiber Direction", "Fiber axis in the object's local rest pose");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "fiber_modulus", PROP_FLOAT, PROP_NONE);
@@ -8102,7 +8119,6 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
   RNA_def_property_ui_range(prop, 0.0f, 200000.0f, 100.0f, 1);
   RNA_def_property_ui_text(
       prop, "Fiber Stiffness (Pa)", "Additional axial modulus along the fibers, zero disables fibers");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "fiber_contraction", PROP_FLOAT, PROP_FACTOR);

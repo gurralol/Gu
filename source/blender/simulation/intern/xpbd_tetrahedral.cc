@@ -893,6 +893,56 @@ static void prepare_pressure(const Particles &sim, const Body &body, Tetrahedron
   }
 }
 
+void apply_tissue(World &world, Body &body, const TissueControls &controls)
+{
+  if (body.applied_tissue == controls) {
+    return;
+  }
+  const bool update_cells = !body.applied_tissue ||
+                            body.applied_tissue->density != controls.density ||
+                            body.applied_tissue->shear != controls.shear ||
+                            body.applied_tissue->bulk != controls.bulk ||
+                            body.applied_tissue->fiber_modulus != controls.fiber_modulus ||
+                            body.applied_tissue->fiber_direction != controls.fiber_direction;
+  BodySettings &s = body.settings;
+  s.damping.apply(controls.damping);
+  body.substep_decay = damping_factors(s.damping, world.settings.step_seconds);
+  body.applied_tissue = controls;
+  if (!update_cells) {
+    return;
+  }
+  s.density.apply(controls.density);
+  s.shear_compliance.apply(controls.shear);
+  s.volume_compliance.apply(controls.bulk);
+  s.fiber_direction = controls.fiber_direction;
+  const double3 direction = math::normalize(body.rest_transform * s.fiber_direction);
+  s.fiber_modulus = math::is_zero(direction) ? 0.0 : controls.fiber_modulus;
+  Particles &sim = world.particles;
+  TetrahedronSet &set = *body.volume;
+  sim.inverse_masses.as_mutable_span().slice(body.points).fill(0.0);
+  const int offset = int(body.points.start());
+  for (Tetrahedron &tet : set.cells) {
+    const double inv_volume = 6.0 * std::abs(tet.inverse_rest_determinant);
+    std::array<int, 4> local;
+    for (int j : IndexRange(4)) {
+      const int v = tet.vertices[j];
+      local[j] = v - offset;
+      sim.inverse_masses[v] += s.density[local[j]] / (4.0 * inv_volume);
+    }
+    tet.shear_compliance = 2.0 * s.shear_compliance.cell_mean(local) * inv_volume;
+    tet.volume_compliance = s.volume_compliance.cell_mean(local) * inv_volume;
+    tet.fiber = tet.rest_inverse * direction;
+    tet.fiber_compliance = s.fiber_modulus > 0 ? inv_volume / s.fiber_modulus : 0;
+  }
+  lump_shell(sim, body);
+  invert_masses(sim, body);
+  set.pressure.clear();
+  prepare_pressure(sim, body, set);
+  if (world.device_solver) {
+    world.device_solver->invalidate_materials();
+  }
+}
+
 /** Extend the particle arrays to \a size, keeping their contents. */
 template<typename T> static void grow(Array<T> &array, const int64_t size)
 {
