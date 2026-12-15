@@ -180,6 +180,25 @@ def animated_floor():
     np.testing.assert_allclose(positions(obj), landed, atol=1e-6)
 
 
+def legacy_goal():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    obj, body = make_body('SOFT_BODY')
+    settings = body.settings
+    for name in ("use_self_collision", "collision_type", "ball_size", "goal_default", "use_goal"):
+        assert settings.bl_rna.properties[name].is_animatable, name
+    settings.use_goal = True
+    settings.goal_max = 1.0
+    for frame, value in ((1, 1.0), (5, 1.0), (6, 0.0)):
+        settings.goal_default = value
+        settings.keyframe_insert("goal_default", frame=frame)
+    play(5)
+    held = positions(obj)[:, 2].mean()
+    for frame in range(6, 14):
+        bpy.context.scene.frame_set(frame)
+    assert positions(obj)[:, 2].mean() < held - 0.01
+
+
+legacy_goal()
 animated_floor()
 np.testing.assert_array_equal(diagnostic_drop(False), diagnostic_drop(True))
 check_material_presets()

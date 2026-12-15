@@ -388,6 +388,7 @@ struct JiggleKey {
   Vector<std::string> bones;
   Vector<int> parents;
   Vector<bJiggleConstraint> settings;
+  bool animated = false;
   Vector<Vector<AttachmentSpec>> attachments;
   Vector<float> lengths;
   float scale;
@@ -398,9 +399,10 @@ struct JiggleKey {
            this->attachments == other.attachments && this->parents == other.parents &&
            this->lengths == other.lengths && this->scale == other.scale &&
            this->settings.size() == other.settings.size() &&
-           std::memcmp(this->settings.data(),
+           animated == other.animated &&
+           (animated || std::memcmp(this->settings.data(),
                        other.settings.data(),
-                       sizeof(bJiggleConstraint) * this->settings.size()) == 0;
+                       sizeof(bJiggleConstraint) * this->settings.size()) == 0);
   }
 };
 
@@ -2676,6 +2678,11 @@ static void simulate(const ModifierEvalContext *ctx,
     Object &rig = *rigs[a];
     JiggleKey key;
     key.object = original_uid(rig);
+    BKE_fcurves_id_cb(DEG_get_original_id(&rig.id), [&](ID *, FCurve *curve) {
+      const std::string_view path(curve->rna_path());
+      key.animated |= !(curve->flag & FCURVE_MUTED) && path.starts_with("pose.bones[") &&
+                      path.find(".constraints[") != std::string_view::npos;
+    });
     const float4x4 &rig_to_world = rig.object_to_world();
     key.scale = (math::length(rig_to_world.x_axis()) + math::length(rig_to_world.y_axis()) +
                  math::length(rig_to_world.z_axis())) /
@@ -2705,6 +2712,15 @@ static void simulate(const ModifierEvalContext *ctx,
       mat4_to_loc_quat(loc, quat, (rig_to_world * float4x4(bone.pchan->pose_mat)).ptr());
       rigid_inputs.append({double3(float3(loc)) * meters_per_unit,
                            double4(quat[0], quat[1], quat[2], quat[3])});
+      if (key.animated) {
+        const auto &s = *bone.settings;
+        rigid_inputs.last().jiggle = xpbd::JiggleControls{
+            s.use_frequency ? xpbd::rigid::swing_strength(s.frequency) : s.stiffness,
+            s.use_frequency ? xpbd::rigid::swing_damping(s.frequency, s.damping_ratio) : s.damping,
+            s.gravity, s.mass, std::max(1e-6, s.radius * key.scale * meters_per_unit),
+            s.max_angle, s.max_twist, bool(s.use_frequency), s.joint == JIGGLE_JOINT_HINGE,
+            bool(s.flag & JIGGLE_USE_COLLISION)};
+      }
     }
     jiggle_keys.append(std::move(key));
   }

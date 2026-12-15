@@ -221,7 +221,7 @@ static float _final_goal(Object *ob, BodyPoint *bp) /* jow_go_for2_5 */
       if (bp->goal < 0.0f) {
         return (0.0f);
       }
-      f = sb->mingoal + bp->goal * fabsf(sb->maxgoal - sb->mingoal);
+      f = sb->mingoal + sb->defgoal * bp->goal * fabsf(sb->maxgoal - sb->mingoal);
       f = pow(f, 4.0f);
       return f;
     }
@@ -818,7 +818,6 @@ static void renew_softbody(Object *ob, int totpoint, int totspring)
 {
   SoftBody *sb;
   int i;
-  short softflag;
   if (ob->soft == nullptr) {
     ob->soft = sbNew();
   }
@@ -826,7 +825,6 @@ static void renew_softbody(Object *ob, int totpoint, int totspring)
     free_softbody_intern(ob->soft);
   }
   sb = ob->soft;
-  softflag = ob->softflag;
 
   if (totpoint) {
     sb->totpoint = totpoint;
@@ -841,16 +839,9 @@ static void renew_softbody(Object *ob, int totpoint, int totspring)
     for (i = 0; i < totpoint; i++) {
       BodyPoint *bp = &sb->bpoint[i];
 
-      /* hum as far as i see this is overridden by _final_goal() now jow_go_for2_5 */
-      /* sadly breaks compatibility with older versions */
-      /* but makes goals behave the same for meshes, lattices and curves */
-      if (softflag & OB_SB_GOAL) {
-        bp->goal = sb->defgoal;
-      }
-      else {
-        bp->goal = 0.0f;
-        /* So this will definitely be below #SOFTGOALSNAP. */
-      }
+      /* Store the raw weight, even while goals are off. Apply the animated default
+       * and range when computing the force. */
+      bp->goal = 1.0f;
 
       bp->nofsprings = 0;
       bp->springs = nullptr;
@@ -2665,10 +2656,7 @@ static void mesh_to_softbody(Object *ob)
      * which can be done by caller but still .. i'd like it to go this way
      */
 
-    if (ob->softflag & OB_SB_GOAL) {
-      BLI_assert(bp->goal == sb->defgoal);
-    }
-    if ((ob->softflag & OB_SB_GOAL) && (defgroup_index != -1)) {
+    if (defgroup_index != -1) {
       bp->goal *= BKE_defvert_find_weight(&dvert[a], defgroup_index);
     }
 
@@ -2891,11 +2879,8 @@ static void lattice_to_softbody(Object *ob)
   /* same code used as for mesh vertices */
   for (a = 0; a < totvert; a++, bp++, bpnt++) {
 
-    if (ob->softflag & OB_SB_GOAL) {
-      BLI_assert(bp->goal == sb->defgoal);
-    }
 
-    if ((ob->softflag & OB_SB_GOAL) && (defgroup_index != -1)) {
+    if (defgroup_index != -1) {
       bp->goal *= BKE_defvert_find_weight(&lt->dvert[a], defgroup_index);
     }
     else {
@@ -2931,7 +2916,7 @@ static void curve_surf_to_softbody(Object *ob)
   BezTriple *bezt;
   BPoint *bpnt;
   int a, curindex = 0;
-  int totvert, totspring = 0, setgoal = 0;
+  int totvert, totspring = 0;
 
   totvert = BKE_nurbList_verts_count(&cu->nurb);
 
@@ -2949,13 +2934,6 @@ static void curve_surf_to_softbody(Object *ob)
   bp = sb->bpoint;
   bs = sb->bspring;
 
-  /* Weights from bpoints, same code used as for mesh vertices. */
-  /* if ((ob->softflag & OB_SB_GOAL) && sb->vertgroup) 2.4x hack. */
-  /* new! take the weights from curve vertex anyhow */
-  if (ob->softflag & OB_SB_GOAL) {
-    setgoal = 1;
-  }
-
   for (Nurb &nu : cu->nurb) {
     if (nu.bezt) {
       /* Bezier case; this is nicely said naive; who ever wrote this part,
@@ -2968,7 +2946,7 @@ static void curve_surf_to_softbody(Object *ob)
        * Not too hard to do, but needs some more code to care for;
        * some one may want look at it (JOW 2010/06/12). */
       for (bezt = nu.bezt, a = 0; a < nu.pntsu; a++, bezt++, bp += 3, curindex += 3) {
-        if (setgoal) {
+        {
           bp->goal *= bezt->weight;
 
           /* All three triples. */
@@ -3003,7 +2981,7 @@ static void curve_surf_to_softbody(Object *ob)
     }
     else {
       for (bpnt = nu.bp, a = 0; a < nu.pntsu * nu.pntsv; a++, bpnt++, bp++, curindex++) {
-        if (setgoal) {
+        {
           bp->goal *= bpnt->weight;
         }
         if (totspring && a > 0) {
@@ -3664,6 +3642,10 @@ void sbObjectStep(Depsgraph *depsgraph,
 
   if (!can_simulate) {
     return;
+  }
+
+  if ((ob->softflag & OB_SB_SELF) && sb->bspring) {
+    calculate_collision_balls(ob);
   }
 
   /* if on second frame, write cache for first frame */

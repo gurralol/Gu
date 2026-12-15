@@ -1194,6 +1194,18 @@ static bool repair_orientation(World &world,
   return true;
 }
 
+static JiggleControls interpolate_jiggle(const JiggleControls &a, const JiggleControls &b, double t)
+{
+  JiggleControls c = t < 1 ? a : b;
+  for (auto field : {&JiggleControls::stiffness, &JiggleControls::damping, &JiggleControls::gravity,
+                     &JiggleControls::mass, &JiggleControls::radius, &JiggleControls::angle,
+                     &JiggleControls::twist})
+  {
+    c.*field = std::lerp(a.*field, b.*field, t);
+  }
+  return c;
+}
+
 static RigidControls interpolate_rigid(const RigidControls &a, const RigidControls &b, double t)
 {
   RigidControls c = t < 1 ? a : b;
@@ -1605,6 +1617,21 @@ static void advance_substep(World &world,
       if (link.member < from.rigid.size() && link.member < inputs.rigid.size()) {
         const RigidInputs &a = from.rigid[link.member];
         const RigidInputs &b = inputs.rigid[link.member];
+        if (a.jiggle && b.jiggle) {
+          const auto c = interpolate_jiggle(*a.jiggle, *b.jiggle, target_fraction);
+          link.stiffness = c.stiffness;
+          link.damping = c.damping;
+          link.max_angle = c.angle;
+          link.max_twist = c.twist;
+          link.use_frequency = c.frequency;
+          link.hinge = c.hinge;
+          auto &body = rigid->body(link.member);
+          body.set_mass(c.mass);
+          body.gravity_factor = c.gravity;
+          body.kinematic = !c.frequency && c.stiffness >= 1.0;
+          body.scale.x = body.scale.y = c.radius / body.shape->radius;
+          rigid->members[link.member].use_collision = c.collision;
+        }
         const double3 head = math::interpolate(a.location, b.location, target_fraction);
         const rigid::Rotation rotation = rigid::slerp(
             to_rotation(a.rotation), to_rotation(b.rotation), target_fraction);
@@ -2705,6 +2732,9 @@ void advance_to_frame(World &world, const double time, const FrameInputs &inputs
       for (const int m : next.rigid.index_range()) {
         if (m < from.rigid.size()) {
           RigidInputs &pose = next.rigid[m];
+          if (pose.jiggle && from.rigid[m].jiggle) {
+            pose.jiggle = interpolate_jiggle(*from.rigid[m].jiggle, *pose.jiggle, factor);
+          }
           if (pose.controls && from.rigid[m].controls) {
             pose.controls = interpolate_rigid(*from.rigid[m].controls, *pose.controls, factor);
           }

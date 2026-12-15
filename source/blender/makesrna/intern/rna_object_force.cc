@@ -1979,7 +1979,6 @@ static void rna_def_softbody(BlenderRNA *brna)
 
   prop = RNA_def_property(srna, "goal_default", PROP_FLOAT, PROP_FACTOR);
   RNA_def_property_float_sdna(prop, nullptr, "defgoal");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_range(prop, 0.0f, 1.0f);
   RNA_def_property_ui_text(prop, "Goal Default", "Default Goal (vertex target position) value");
   RNA_def_property_update(prop, 0, "rna_softbody_update");
@@ -2058,13 +2057,11 @@ static void rna_def_softbody(BlenderRNA *brna)
   prop = RNA_def_property(srna, "collision_type", PROP_ENUM, PROP_NONE);
   RNA_def_property_enum_sdna(prop, nullptr, "sbc_mode");
   RNA_def_property_enum_items(prop, collision_type_items);
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_ui_text(prop, "Collision Type", "Choose Collision Type");
   RNA_def_property_update(prop, 0, "rna_softbody_update");
 
   prop = RNA_def_property(srna, "ball_size", PROP_FLOAT, PROP_DISTANCE);
   RNA_def_property_float_sdna(prop, nullptr, "colball");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE); /* code is not ready for that yet */
   RNA_def_property_range(prop, -10.0f, 10.0f);
   RNA_def_property_ui_text(
       prop, "Ball Size", "Absolute ball size or factor if not manually adjusted");
@@ -2164,7 +2161,6 @@ static void rna_def_softbody(BlenderRNA *brna)
   prop = RNA_def_property(srna, "use_goal", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_boolean_funcs(
       prop, "rna_SoftBodySettings_use_goal_get", "rna_SoftBodySettings_use_goal_set");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_ui_text(
       prop, "Use Goal", "Define forces for vertices to stick to animated position");
   RNA_def_property_update(prop, 0, "rna_softbody_update");
@@ -2206,7 +2202,6 @@ static void rna_def_softbody(BlenderRNA *brna)
   prop = RNA_def_property(srna, "use_self_collision", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_boolean_funcs(
       prop, "rna_SoftBodySettings_self_collision_get", "rna_SoftBodySettings_self_collision_set");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_ui_text(prop, "Self Collision", "Enable naive vertex ball self collision");
   RNA_def_property_update(prop, 0, "rna_softbody_update");
 

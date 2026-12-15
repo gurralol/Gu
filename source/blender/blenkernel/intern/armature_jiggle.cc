@@ -42,6 +42,8 @@
 #include "DNA_action_types.h"
 #include "DNA_armature_types.h"
 #include "DNA_constraint_types.h"
+#include "DNA_anim_types.h"
+#include "BKE_anim_data.hh"
 #include "DNA_modifier_types.h"
 #include "DNA_object_force_types.h"
 #include "DNA_object_types.h"
@@ -243,16 +245,38 @@ struct Collider {
   double thickness = 0.0;
 };
 
+/** One jiggle bone, in the order of the moved bones. */
+struct Bone {
+  int moved_index;
+  /** The parent's jiggle bone index, or -1 when the parent is kinematic. */
+  int parent = -1;
+  bJiggleConstraint settings;
+  double length = 0.0;
+  double radius = 0.0;
+};
+
 /** What one frame of the rig gives the solver. */
 struct Inputs {
   /** The animated world transforms of the bones the step moves, in their order. */
   Array<Transform> moved;
+  Vector<Bone> controls;
+  Vector<int2> pairs;
   /** The world transforms of the kinematic bones that jiggle bones collide with. */
   Array<Transform> obstacles;
   Vector<std::shared_ptr<const Collider>> colliders;
 
   bool operator==(const Inputs &other) const
   {
+    if (controls.size() != other.controls.size() || pairs != other.pairs) {
+      return false;
+    }
+    for (int i : controls.index_range()) {
+      if (controls[i].radius != other.controls[i].radius ||
+          std::memcmp(&controls[i].settings, &other.controls[i].settings, sizeof(bJiggleConstraint)))
+      {
+        return false;
+      }
+    }
     if (this->moved.size() != other.moved.size() ||
         this->obstacles.size() != other.obstacles.size() ||
         this->colliders.as_span() != other.colliders.as_span())
@@ -278,16 +302,6 @@ struct Inputs {
   }
 };
 
-/** One jiggle bone, in the order of the moved bones. */
-struct Bone {
-  int moved_index;
-  /** The parent's jiggle bone index, or -1 when the parent is kinematic. */
-  int parent = -1;
-  bJiggleConstraint settings;
-  double length = 0.0;
-  double radius = 0.0;
-};
-
 /** A kinematic bone that jiggle bones collide with. */
 struct Obstacle {
   double length = 0.0;
@@ -308,6 +322,7 @@ struct Setup {
   /** Pairs of capsules that may touch: a jiggle bone, then a jiggle bone or -1 - obstacle. */
   Vector<int2> pairs;
   bool use_collision = false;
+  bool animated = false;
   bool cuda = false;
   bool preview = false;
   int steps = 1;
@@ -325,7 +340,8 @@ struct Setup {
   {
     if (cuda != other.cuda || preview != other.preview || !this->same_layout(other) ||
         this->bones.size() != other.bones.size() ||
-        this->pairs != other.pairs || this->use_collision != other.use_collision ||
+        animated != other.animated ||
+        (!animated && (this->pairs != other.pairs || this->use_collision != other.use_collision)) ||
         this->steps != other.steps || this->frame_seconds != other.frame_seconds ||
         this->gravity != other.gravity || this->start_frame != other.start_frame)
     {
@@ -334,8 +350,8 @@ struct Setup {
     for (const int i : this->bones.index_range()) {
       const Bone &a = this->bones[i], &b = other.bones[i];
       if (a.moved_index != b.moved_index || a.parent != b.parent || a.length != b.length ||
-          a.radius != b.radius ||
-          std::memcmp(&a.settings, &b.settings, sizeof(bJiggleConstraint)) != 0)
+          (!animated && (a.radius != b.radius ||
+                         std::memcmp(&a.settings, &b.settings, sizeof(bJiggleConstraint)) != 0)))
       {
         return false;
       }
@@ -423,12 +439,19 @@ static Vector<ColliderTree> collider_trees(const Inputs &inputs)
 constexpr int iterations = 4;
 
 /** Advance \a state by one frame, from the inputs of the previous frame to those of this one. */
-static void step(const Setup &setup,
+static void step(const Setup &layout,
                  const Inputs &from,
                  const Inputs &to,
                  State &state,
                  rigid::Device *device)
 {
+  Setup sampled;
+  if (layout.animated) {
+    sampled = layout;
+    sampled.pairs = to.pairs;
+    sampled.use_collision = !to.colliders.is_empty();
+  }
+  const Setup &setup = layout.animated ? sampled : layout;
   const int bones_num = setup.bones.size();
   const double dt = setup.frame_seconds / setup.steps;
   const double inverse_dt_squared = 1.0 / (dt * dt);
@@ -452,6 +475,20 @@ static void step(const Setup &setup,
       obstacles[i].rotation = transform.rotation;
     }
     for (const int b : IndexRange(bones_num)) {
+      if (layout.animated) {
+        const Bone &a = from.controls[b], &z = to.controls[b];
+        Bone &bone = sampled.bones[b];
+        bone = factor < 1 ? a : z;
+        for (auto field : {&bJiggleConstraint::stiffness, &bJiggleConstraint::damping,
+                           &bJiggleConstraint::gravity, &bJiggleConstraint::mass,
+                           &bJiggleConstraint::max_angle, &bJiggleConstraint::max_twist})
+        {
+          bone.settings.*field = std::lerp(a.settings.*field, z.settings.*field, factor);
+        }
+        bone.radius = std::lerp(a.radius, z.radius, factor);
+        rigid::set_capsule_mass(state.bodies[b], follows_exactly(bone) ? 0 : bone.settings.mass,
+                                bone.length, bone.radius);
+      }
       rigid::integrate(state.bodies[b], setup.gravity * setup.bones[b].settings.gravity, dt);
     }
     /* Where each bone's head and orientation should be: its animated pose relative to the
@@ -615,6 +652,11 @@ static Setup make_setup(const Scene &scene,
                         Vector<bPoseChannel *> &r_obstacles)
 {
   Setup setup;
+  BKE_fcurves_id_cb(DEG_get_original_id(&object.id), [&](ID *, FCurve *curve) {
+    const std::string_view path(curve->rna_path());
+    setup.animated |= !(curve->flag & FCURVE_MUTED) && path.starts_with("pose.bones[") &&
+                      path.find(".constraints[") != std::string_view::npos;
+  });
   setup.cuda = scene.physics_settings.device == PHYS_DEVICE_CUDA;
   const double scale = object_scale(object);
   Map<const bPoseChannel *, int> moved_index;
@@ -649,7 +691,7 @@ static Setup make_setup(const Scene &scene,
     setup.use_collision |= (data->flag & JIGGLE_USE_COLLISION) != 0;
     use_bone_collision |= (data->flag & JIGGLE_USE_BONE_COLLISION) != 0;
   }
-  if (use_bone_collision) {
+  if (use_bone_collision || setup.animated) {
     /* The bones the jiggle bones hang from. */
     for (const Bone &bone : setup.bones) {
       for (bPoseChannel *ancestor = moved[bone.moved_index]->parent; ancestor;
@@ -915,6 +957,10 @@ void BKE_pose_jiggle_evaluate(Depsgraph *depsgraph, Scene *scene, Object *object
   const int frame = int(std::floor(time));
   const Inputs *previous = history->inputs.empty() ? nullptr : &inputs_at(*history, frame - 1);
   Inputs inputs = make_inputs(depsgraph, *object, moved, obstacles, setup.use_collision, previous);
+  if (setup.animated) {
+    inputs.controls = setup.bones;
+    inputs.pairs = setup.pairs;
+  }
   if (time != frame) {
     /* Subframe samples (including motion blur) must never replace a whole-frame input.
      * With no compatible recorded pose, the current animated pose is the only known input. */
@@ -937,7 +983,8 @@ void BKE_pose_jiggle_evaluate(Depsgraph *depsgraph, Scene *scene, Object *object
   }
   if (!(history->setup == setup)) {
     /* New settings re-solve the recorded frames. A new layout starts the record over. */
-    if (!history->setup.same_layout(setup)) {
+    if (!history->setup.same_layout(setup) || history->setup.animated != setup.animated ||
+        history->setup.bones.size() != setup.bones.size()) {
       history->inputs.clear();
     }
     history->setup = std::move(setup);

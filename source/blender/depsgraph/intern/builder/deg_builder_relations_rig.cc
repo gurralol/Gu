@@ -309,7 +309,7 @@ void DepsgraphRelationBuilder::build_jiggle_solver(Object *object,
   for (bPoseChannel &pchan : object->pose->chanbase) {
     for (bConstraint &con : pchan.constraints) {
       if (con.type == CONSTRAINT_TYPE_JIGGLE && con.data &&
-          (static_cast<const bJiggleConstraint *>(con.data)->flag & JIGGLE_USE_COLLISION))
+          (object->adt || (static_cast<const bJiggleConstraint *>(con.data)->flag & JIGGLE_USE_COLLISION)))
       {
         use_collision = true;
       }

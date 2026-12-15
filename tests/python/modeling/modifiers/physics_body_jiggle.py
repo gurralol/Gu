@@ -325,7 +325,7 @@ def check_batch_jiggle():
     assert short[0].max_twist == con.max_twist and short[0].damping_ratio == con.damping_ratio
 
 
-def response(world, frequency, ratio, mass=0.5, twist=None):
+def response(world, frequency, ratio, mass=0.5, twist=None, animate=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.render.fps = 60
     obj = rig([("Bone", (0, 0, 0), (0, 0.2, 0), None)])
@@ -351,7 +351,17 @@ def response(world, frequency, ratio, mass=0.5, twist=None):
         body = pad.modifiers.new("Flesh", 'TETRAHEDRAL_SOFT_BODY')
         body.use_collision = False
         body.iterations = 1
+    if animate:
+        assert not con.bl_rna.properties["use_world"].is_animatable
+        for frame, hz in ((1, frequency), (8, frequency), (12, 6), (32, 6)):
+            con.frequency = hz
+            con.keyframe_insert("frequency", frame=frame)
+            con.mass = mass * hz
+            con.keyframe_insert("mass", frame=frame)
     poses = np.array([matrix(obj, "Bone", f) for f in range(1, 33)])
+    if animate:
+        for frame in (2, 15, 32):
+            np.testing.assert_allclose(matrix(obj, "Bone", frame), poses[frame - 1], atol=1e-5)
     if twist is not None:
         return np.arctan2(poses[:, 0, 2], poses[:, 0, 0])
     return np.arctan2(poses[:, 2, 1], poses[:, 1, 1])
@@ -361,6 +371,9 @@ def check_frequency():
     """At 60 fps a half cycle takes 15 frames at 2 Hz, 7.5 at 4 Hz."""
     for world in (False, True):
         slow = response(world, 2, 0)
+        changed = response(world, 2, 0, animate=True)
+        np.testing.assert_allclose(changed[:8], slow[:8], atol=1e-5)
+        assert np.max(np.abs(changed[12:] - slow[12:])) > 0.02, (world, slow, changed)
         np.testing.assert_allclose(response(world, 2, 0, mass=5), slow, atol=1e-5)
         assert abs(slow.argmax() - 15) <= 1 and slow.max() > 0.35, slow
         fast = response(world, 4, 0)

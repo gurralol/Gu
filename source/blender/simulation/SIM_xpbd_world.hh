@@ -718,11 +718,18 @@ struct JointControls {
 };
 
 /** The pose of a rigid body at a frame: its animation, which moves the kinematic ones. */
+struct JiggleControls {
+  double stiffness, damping, gravity, mass, radius, angle, twist;
+  bool frequency, hinge, collision;
+  bool operator==(const JiggleControls &) const = default;
+};
+
 struct RigidInputs {
   double3 location = double3(0);
   /** A unit quaternion as W, X, Y, Z. */
   double4 rotation = double4(1.0, 0.0, 0.0, 0.0);
   std::optional<RigidControls> controls;
+  std::optional<JiggleControls> jiggle;
   bool operator==(const RigidInputs &) const = default;
 };
 
