@@ -607,6 +607,7 @@ struct Body {
   Vector<int> pins;
   /** Collision faces in world indices. */
   contact::Surface surface;
+  contact::Surface disabled_surface;
   /** Faces used by exactly one cell, wound so that their normals point out of the body. */
   Vector<int3> boundary_faces;
   /** Triangles that belong to no cell. Wind pushes them from either side. */
@@ -678,6 +679,8 @@ struct BodyInputs {
   /** Target positions of the body's pins, in the order of #Body::pins. */
   Array<double3> pins;
   Array<double> pin_strengths;
+  Array<double> pin_damping;
+  bool object_contacts = true, self_contacts = true;
   contact::Settings collision;
   /** Fractional reductions in the original U and V rest lengths. */
   double2 cloth_fit = double2(0);
@@ -702,6 +705,21 @@ struct RigidInputs {
   bool operator==(const RigidInputs &) const = default;
 };
 
+struct LinkControls {
+  PatchSettings patch;
+  double strength, frequency, smoothing, eyelet;
+  double2 bend;
+  bool operator==(const LinkControls &) const = default;
+};
+
+/* Ranges of bound points belonging to one animated attachment. */
+struct LinkRange {
+  int body = -1;
+  IndexRange links, pivots, sliders, eyelets, rigid, pairs;
+  Vector<double2> bend_weights;
+  Vector<double> frequency_scale;
+};
+
 /** Everything that can change from frame to frame. */
 struct FrameInputs {
   /** In the order of #World::bodies. */
@@ -710,6 +728,7 @@ struct FrameInputs {
   Fields fields;
   /** In the order of #RigidContents::members. */
   Vector<RigidInputs> rigid;
+  Vector<LinkControls> links;
   bool operator==(const FrameInputs &) const = default;
 };
 
@@ -956,6 +975,7 @@ struct World {
   Array<int> membrane_bindings;
   Array<bool> embedded_membranes;
   Vector<StrandEyelet> eyelets;
+  Vector<LinkRange> animated_links;
   Vector<EyeletPosition> eyelet_positions;
   const char *bind_eyelet(int body, int guide, const double3 &origin, Span<int> selection,
                           bool unrestricted, double max_distance, double smoothness, bool routed);

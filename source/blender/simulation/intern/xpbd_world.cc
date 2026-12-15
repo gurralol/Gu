@@ -1193,6 +1193,92 @@ static bool repair_orientation(World &world,
   return true;
 }
 
+static LinkControls interpolate_link(const LinkControls &a, const LinkControls &b, double t)
+{
+  return {{std::lerp(a.patch.stiffness, b.patch.stiffness, t),
+           std::lerp(a.patch.falloff, b.patch.falloff, t),
+           std::lerp(a.patch.capacity, b.patch.capacity, t),
+           std::lerp(a.patch.duration, b.patch.duration, t)},
+          std::lerp(a.strength, b.strength, t), std::lerp(a.frequency, b.frequency, t),
+          std::lerp(a.smoothing, b.smoothing, t), std::lerp(a.eyelet, b.eyelet, t),
+          math::interpolate(a.bend, b.bend, t)};
+}
+
+static void update_links(World &world, const LinkRange &range, const LinkControls &c)
+{
+  Body *body = range.body >= 0 ? &world.bodies[range.body] : nullptr;
+  Vector<int> points;
+  Vector<Binding *> bindings;
+  const auto bind = [&](auto &link, int point) {
+    points.append(point);
+    bindings.append(&link.binding);
+  };
+  for (int i : range.links) {
+    auto &link = body->attachments->attachments[i];
+    link.strength = c.strength;
+    bind(link, link.point);
+  }
+  for (int i : range.pivots) {
+    auto &link = world.pivots[i];
+    const double2 bend = range.bend_weights[i - range.pivots.start()] * c.bend;
+    link.strength = c.strength;
+    link.stiffness = c.strength > 0 ? bend.x : 0;
+    link.damping = c.strength > 0 ? bend.y : 0;
+    bind(link, link.point);
+  }
+  for (int i : range.sliders) {
+    auto &link = world.sliders[i];
+    link.frequency = range.frequency_scale[i - range.sliders.start()] * c.frequency;
+    link.smoothing = link.frequency > 0 ? c.smoothing : 0;
+    bind(link, link.point);
+  }
+  for (int i : range.eyelets) {
+    world.eyelets[i].smoothness = c.eyelet;
+  }
+  Vector<double3> anchors;
+  for (int i : range.rigid) {
+    auto &link = world.rigid->attachments[i];
+    link.strength = c.strength;
+    anchors.append(link.local);
+    bind(link, link.points.x);
+  }
+  for (int i : range.pairs) {
+    auto &link = world.rigid->body_attachments[i];
+    link.strength = c.strength;
+    anchors.append(link.local_a);
+    bind(link, -1);
+  }
+  if (bindings.is_empty()) {
+    return;
+  }
+  Array<double> shares(bindings.size(), 1.0 / bindings.size());
+  if (body && c.patch.enabled()) {
+    shares = patch_shares(world.particles, *body, points, c.patch.falloff);
+  }
+  else if (!body && c.patch.falloff > 0) {
+    double3 center(0);
+    for (const double3 &p : anchors) {
+      center += p;
+    }
+    center /= double(anchors.size());
+    double radius = 1e-30;
+    for (const double3 &p : anchors) {
+      radius = std::max(radius, math::distance_squared(p, center));
+    }
+    double sum = 0;
+    for (int i : anchors.index_range()) {
+      shares[i] = std::max(0.001, 1 - c.patch.falloff * math::distance_squared(anchors[i], center) / radius);
+      sum += shares[i];
+    }
+    for (double &share : shares) {
+      share /= sum;
+    }
+  }
+  for (int i : bindings.index_range()) {
+    bindings[i]->assign(c.patch, shares[i]);
+  }
+}
+
 static FabricControls interpolate_fabric(const FabricControls &a, const FabricControls &b, double t)
 {
   FabricControls result = t < 1 ? a : b;
@@ -1265,11 +1351,30 @@ static void advance_substep(World &world,
 {
   Particles &sim = world.particles;
   const double inverse_dt_squared = 1.0 / (dt * dt);
+  for (const int i : world.animated_links.index_range()) {
+    update_links(world, world.animated_links[i],
+                 interpolate_link(from.links[i], inputs.links[i], target_fraction));
+  }
   Array<PinTick> pin_ticks(world.bodies.size());
   for (const int b : world.bodies.index_range()) {
     Body &body = world.bodies[b];
     const BodyInputs &from_body = from.bodies[b];
     const BodyInputs &body_inputs = inputs.bodies[b];
+    const BodyInputs &switches = target_fraction < 1 ? from_body : body_inputs;
+    const auto toggle = [&](bool enabled, auto &active, auto &disabled) {
+      if (enabled ? !disabled.is_empty() : !active.is_empty()) {
+        std::swap(active, disabled);
+        world.sticking_faces = {};
+      }
+    };
+    toggle(switches.object_contacts, body.surface.object_faces, body.disabled_surface.object_faces);
+    toggle(switches.object_contacts, body.surface.outward_faces, body.disabled_surface.outward_faces);
+    toggle(switches.self_contacts, body.surface.self_faces, body.disabled_surface.self_faces);
+    body.settings.pin_damping.reinitialize(body_inputs.pin_damping.size());
+    for (const int i : body_inputs.pin_damping.index_range()) {
+      body.settings.pin_damping[i] = std::lerp(
+          from_body.pin_damping[i], body_inputs.pin_damping[i], target_fraction);
+    }
     if (body_inputs.fabric && from_body.fabric) {
       apply_fabric(world, body, interpolate_fabric(
           *from_body.fabric, *body_inputs.fabric, target_fraction));
@@ -2490,6 +2595,9 @@ void advance_to_frame(World &world, const double time, const FrameInputs &inputs
                        contact::interpolate(from.colliders, inputs.colliders, factor),
                        inputs.fields,
                        inputs.rigid};
+      for (int i : inputs.links.index_range()) {
+        next.links.append(interpolate_link(from.links[i], inputs.links[i], factor));
+      }
       for (const int m : next.rigid.index_range()) {
         if (m < from.rigid.size()) {
           RigidInputs &pose = next.rigid[m];
@@ -2503,6 +2611,11 @@ void advance_to_frame(World &world, const double time, const FrameInputs &inputs
         BodyInputs &body = next.bodies[b];
         const BodyInputs &from_body = from.bodies[b];
         const BodyInputs &to = inputs.bodies[b];
+        body.object_contacts = from_body.object_contacts;
+        body.self_contacts = from_body.self_contacts;
+        for (const int i : body.pin_damping.index_range()) {
+          body.pin_damping[i] = std::lerp(from_body.pin_damping[i], to.pin_damping[i], factor);
+        }
         if (from_body.fabric && to.fabric) {
           body.fabric = interpolate_fabric(*from_body.fabric, *to.fabric, factor);
         }

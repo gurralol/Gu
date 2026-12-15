@@ -363,3 +363,41 @@ check_pair('JIGGLE', 'COLLISION', fraction=0.5, roundtrip=True)
 check_pair('JIGGLE', 'RIGID', fraction=0.5, roundtrip=True)
 check_pair('HAIR', 'COLLISION', roundtrip=True)
 print("All directed physics attachment pairings passed")
+
+
+# Binding at zero strength must keep the original anchor available for later capture.
+for kind in ('STRAND', 'CLOTH', 'TETRAHEDRAL_SOFT_BODY', 'RIGID', 'JIGGLE'):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.use_gravity = False
+    scene.physics_device = DEVICE
+    source, holder, index = body(kind, True)
+    target, _, _ = body('CLOTH', False)
+    target.keyframe_insert("location", frame=1)
+    target.location.x += 0.01
+    target.keyframe_insert("location", frame=11)
+    special = kind in {'RIGID', 'JIGGLE'}
+    link = holder.new_attachment() if special else holder.attachments.new()
+    link.target = target
+    if kind != 'JIGGLE':
+        link.vertex_group = "Points"
+    link.max_distance = 0.006
+    for frame, value in ((1, 0), (5, 0), (6, 1), (11, 1)):
+        link.strength = value
+        link.keyframe_insert("strength", frame=frame)
+    path = link.path_from_id("strength")
+    assert source.path_resolve(path) == 1
+    x = []
+    for frame in range(1, 12):
+        scene.frame_set(frame)
+        x.append(measured_point(source, kind, index, 1).x)
+    assert abs(x[4] - x[0]) < 0.0001 and x[10] > x[4] + 0.002, (kind, x)
+    if special:
+        holder.remove_attachment(link)
+    else:
+        holder.attachments.remove(link)
+    replacement = holder.new_attachment() if special else holder.attachments.new()
+    replacement.strength = 0.35
+    scene.frame_set(2)
+    evaluated = source.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    assert abs(evaluated.path_resolve(path) - 0.35) < 1e-5, kind

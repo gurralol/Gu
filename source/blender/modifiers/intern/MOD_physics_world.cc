@@ -307,6 +307,8 @@ struct AttachmentSpec {
   double strength;
   double max_distance;
   int attachment_index = -1;
+  int control = -1;
+  double2 bend = double2(1);
   double bone_position = 1.0;
   bool surface_slide = false;
   bool pivot = false;
@@ -1442,10 +1444,15 @@ static const char *read_body(const Depsgraph &depsgraph,
   for (const int i : pins.index_range()) {
     pin_strengths[i] = strengths[pins[i]];
   }
-  if (!damping.is_empty()) {
-    r_body.settings.pin_damping = Array<double>(pins.size());
-    for (const int i : pins.index_range()) {
-      r_body.settings.pin_damping[i] = damping[pins[i]];
+  if (!damping.is_empty() || std::any_of(animated.begin(), animated.end(), [](const auto &name) {
+        return name.starts_with("pin_groups[") && name.ends_with(".damping");
+      }))
+  {
+    r_body.inputs.pin_damping = Array<double>(pins.size(), 0.0);
+    if (!damping.is_empty()) {
+      for (const int i : pins.index_range()) {
+        r_body.inputs.pin_damping[i] = damping[pins[i]];
+      }
     }
   }
   /* With a driver, the pins follow its evaluated mesh, for example as its rig deforms it.
@@ -1579,6 +1586,7 @@ static const char *read_body(const Depsgraph &depsgraph,
                attachment.mode == PHYSICS_ATTACHMENT_PIVOT)
       {
         spec.pivot = true;
+        spec.bend = double2(attachment.bend_stiffness, attachment.bend_damping);
         const int stiffness_group = group_index(geometry, attachment.bend_stiffness_group);
         const int damping_group = group_index(geometry, attachment.bend_damping_group);
         for (const int point : spec.points) {
@@ -1588,15 +1596,24 @@ static const char *read_body(const Depsgraph &depsgraph,
                                BKE_defvert_find_weight(&weights[point], group);
           };
           spec.bend_weights.append(
-              {attachment.bend_stiffness *
-                   weight(attachment.bend_stiffness_group, stiffness_group),
-               attachment.bend_damping * weight(attachment.bend_damping_group, damping_group)});
+              {weight(attachment.bend_stiffness_group, stiffness_group),
+               weight(attachment.bend_damping_group, damping_group)});
         }
       }
       spec.strength = std::clamp(attachment.strength, 0.0f, 1.0f);
       spec.max_distance = attachment.max_distance * meters_per_unit;
       r_body.key.attachments.append(std::move(spec));
     }
+  }
+  if (animated.contains("use_collision") || animated.contains("collision_settings.use_collision")) {
+    r_body.inputs.object_contacts = settings.collision.use_collision;
+    settings.collision.use_collision = true;
+  }
+  if (animated.contains("use_self_collision") ||
+      animated.contains("collision_settings.use_self_collision"))
+  {
+    r_body.inputs.self_contacts = settings.collision.use_self_collision;
+    settings.collision.use_self_collision = true;
   }
   r_body.key.surface = collision::surface_from_mesh(
       geometry.mesh, settings.collision, r_body.key.strands);
@@ -1670,7 +1687,11 @@ static bool is_jiggle_candidate(const Object &object)
 static bool collides(const Object &body)
 {
   if (const ModifierData *md = find_body_modifier(body)) {
-    return modifier_settings(*md).collision.use_collision;
+    if (modifier_settings(*md).collision.use_collision) {
+      return true;
+    }
+    const auto paths = animated_controls(body, *md);
+    return paths.contains("use_collision") || paths.contains("collision_settings.use_collision");
   }
   if (body.type == OB_ARMATURE) {
     return true;
@@ -1848,8 +1869,9 @@ static collision::CollisionSettings world_collision(const Span<Object *> world,
       continue;
     }
     const ModifierSettings settings = modifier_settings(*md);
-    if (settings.collision.use_collision) {
+    if (collides(*body)) {
       collision::CollisionSettings collision = settings.collision;
+      collision.use_collision = true;
       if (scene) {
         if (const PhysicsGroup *group = BKE_scene_physics_group_for_object(*scene, *body)) {
           collision.collection = group->overrides & PHYS_GROUP_COLLIDERS ?
@@ -2712,6 +2734,45 @@ static void simulate(const ModifierEvalContext *ctx,
     inputs.bodies.append(source.inputs);
   }
   inputs.rigid = rigid_inputs;
+  /* Bind animated attachments even if they start released. Keep an explicit constraint
+   * instead of permanently embedding a point that starts at full strength. */
+  const auto collect_links = [&](const Object &owner, Vector<AttachmentSpec> &specs) {
+    if (specs.is_empty()) {
+      return;
+    }
+    bool animated = false;
+    BKE_fcurves_id_cb(DEG_get_original_id(const_cast<ID *>(&owner.id)), [&](ID *, FCurve *curve) {
+      animated |= !(curve->flag & FCURVE_MUTED) && std::string_view(curve->rna_path()).find(".attachments[") != std::string_view::npos;
+    });
+    for (AttachmentSpec &spec : specs) {
+      if (!animated) {
+        for (float2 &weight : spec.bend_weights) {
+          weight *= float2(spec.bend);
+        }
+        continue;
+      }
+      spec.control = inputs.links.size();
+      inputs.links.append({spec.patch, spec.strength, spec.spring_strength,
+                           spec.surface_smoothing, spec.eyelet_smoothness, spec.bend});
+      spec.patch = {1, 0, 0, 0};
+      spec.strength = 1;
+      spec.spring_strength = 1;
+      spec.surface_smoothing = spec.surface_slide ? 1 : 0;
+      spec.eyelet_smoothness = 0;
+      spec.bend = double2(1);
+    }
+  };
+  for (BodySource &source : sources) {
+    collect_links(*source.object, source.key.attachments);
+  }
+  for (const int r : rigid_members.index_range()) {
+    collect_links(*rigid_members[r], rigid_keys[r].attachments);
+  }
+  for (const int a : rigs.index_range()) {
+    for (auto &specs : jiggle_keys[a].attachments) {
+      collect_links(*rigs[a], specs);
+    }
+  }
   if (unsupported_fields) {
     report(true,
            "Surface, Every Point, Texture, Fluid Flow and particle force fields "
@@ -2749,6 +2810,9 @@ static void simulate(const ModifierEvalContext *ctx,
         return "Floor animation changed";
       }
       xpbd::BodySettings fixed;
+      if (previous.pin_damping.size() != source.inputs.pin_damping.size()) {
+        return "Pin damping layout changed";
+      }
       if (previous.animate_skin != source.inputs.animate_skin) {
         return "Skin animation changed";
       }
@@ -2759,8 +2823,9 @@ static void simulate(const ModifierEvalContext *ctx,
         return "Fabric animation changed";
       }
       const bool dynamic = source.inputs.floor || source.inputs.tissue || source.inputs.fabric;
-      if (dynamic) {
+      if (dynamic || !body.settings.pin_damping.is_empty()) {
         fixed = source.settings;
+        fixed.pin_damping = body.settings.pin_damping;
       }
       if (source.inputs.fabric) {
         if (fixed.strand.oriented != body.settings.strand.oriented ||
@@ -2795,7 +2860,7 @@ static void simulate(const ModifierEvalContext *ctx,
         fixed.floor_friction = body.settings.floor_friction;
         fixed.use_floor = body.settings.use_floor;
       }
-      if (!(body.settings == (dynamic ? fixed : source.settings))) {
+      if (!(body.settings == ((dynamic || !body.settings.pin_damping.is_empty()) ? fixed : source.settings))) {
         return "Material or solver settings changed";
       }
       if (body.points.size() != source.input.size() || !(key.surface == source.key.surface) ||
@@ -2901,9 +2966,39 @@ static void simulate(const ModifierEvalContext *ctx,
       return &cache->preview_anchors.lookup_or_add_default(
           {source.key.object, spec.attachment_index});
     };
+    cache->animated_links.resize(inputs.links.size());
+    const auto link_counts = [&](int b) {
+      const auto *set = b >= 0 ? cache->bodies[b].attachments : nullptr;
+      return std::array<int64_t, 6>{set ? set->attachments.size() : 0, cache->pivots.size(),
+                                    cache->sliders.size(), cache->eyelets.size(),
+                                    cache->rigid ? cache->rigid->attachments.size() : 0,
+                                    cache->rigid ? cache->rigid->body_attachments.size() : 0};
+    };
+    const auto record_links = [&](int b, const AttachmentSpec &spec, const auto &before) {
+      if (spec.control < 0) {
+        return;
+      }
+      const auto after = link_counts(b);
+      auto &range = cache->animated_links[spec.control];
+      range.body = b;
+      int i = 0;
+      for (IndexRange *part : {&range.links, &range.pivots, &range.sliders, &range.eyelets,
+                               &range.rigid, &range.pairs})
+      {
+        *part = IndexRange(before[i], after[i] - before[i]);
+        i++;
+      }
+      for (const int j : range.pivots) {
+        range.bend_weights.append({cache->pivots[j].stiffness, cache->pivots[j].damping});
+      }
+      for (const int j : range.sliders) {
+        range.frequency_scale.append(cache->sliders[j].frequency);
+      }
+    };
     Vector<std::pair<int, const AttachmentSpec *>> rigid_specs;
     for (const int b : sources.index_range()) {
       for (const AttachmentSpec &spec : sources[b].key.attachments) {
+        const auto before = link_counts(b);
         if (spec.guide >= 0) {
           const char *error = spec.target == sources[b].key.object ? "Choose an eyelet guide object" :
               cache->bind_eyelet(b, spec.guide, sources[b].inputs.guides[spec.guide],
@@ -2911,6 +3006,7 @@ static void simulate(const ModifierEvalContext *ctx,
           if (error) {
             report(true, "%s: %s", sources[b].object->id.name + 2, error);
           }
+          record_links(b, spec, before);
           continue;
         }
         const int64_t target = attachment_targets.first_index_of_try(spec.target);
@@ -2957,6 +3053,7 @@ static void simulate(const ModifierEvalContext *ctx,
                               lines ? &lines->surface : nullptr,
                               spec.bend_weights,
                               spec.patch);
+        record_links(b, spec, before);
       }
     }
     if (!rigid_targets.is_empty()) {
@@ -3100,6 +3197,7 @@ static void simulate(const ModifierEvalContext *ctx,
     cache->jiggle_keys = jiggle_keys;
     /* A point near a rigid body's surface at rest is glued to the body where it is. */
     for (const auto &[b, spec] : rigid_specs) {
+      const auto before = link_counts(b);
       Vector<int> candidates;
       for (const int m : rigid_targets.index_range()) {
         if (rigid_targets[m] == spec->target) {
@@ -3144,6 +3242,7 @@ static void simulate(const ModifierEvalContext *ctx,
           lines->rigid.append({index, nearest, surface_local});
         }
       }
+      record_links(b, *spec, before);
       if (spec->patch.enabled()) {
         auto links = cache->rigid->attachments.as_mutable_span().drop_front(first);
         Vector<int> matched;
@@ -3256,7 +3355,9 @@ static void simulate(const ModifierEvalContext *ctx,
       auto &rigid = *cache->rigid;
       const int first = rigid.attachments.size();
       const int first_pair = rigid.body_attachments.size();
+      const auto before = link_counts(-1);
       bind_rigid(r, spec, anchors, owner, from_bone);
+      record_links(-1, spec, before);
       if (!spec.patch.enabled()) {
         return;
       }

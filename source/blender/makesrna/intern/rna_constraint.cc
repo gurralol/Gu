@@ -20,6 +20,7 @@
 #include "RNA_enum_types.hh"
 
 #include "rna_internal.hh"
+#include "rna_physics_animation.hh"
 
 #include "WM_types.hh"
 
@@ -669,6 +670,7 @@ static void rna_JiggleConstraint_remove_attachment(
     BKE_report(reports, RPT_ERROR, "Attachment does not belong to this constraint");
     return;
   }
+  rna_physics_remove_animation(bmain, id, ptr);
   BLI_freelinkN(&list, attachment);
   ptr->invalidate();
   ed::object::constraint_dependency_tag_update(bmain, id_cast<Object *>(id), con);

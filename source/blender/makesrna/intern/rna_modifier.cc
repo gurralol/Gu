@@ -36,6 +36,7 @@
 #include "RNA_path.hh"
 
 #include "rna_internal.hh"
+#include "rna_physics_animation.hh"
 
 #include "WM_api.hh"
 #include "WM_types.hh"
@@ -925,6 +926,9 @@ static const EnumPropertyItem physics_attachment_modes[] = {
 #  include "BKE_modifier.hh"
 #  include "BKE_anim_data.hh"
 #  include "DNA_anim_types.h"
+#  include "DNA_action_types.h"
+#  include "DNA_constraint_types.h"
+#  include "DNA_rigidbody_types.h"
 #  include "BKE_multires.hh"
 #  include "BKE_object.hh"
 #  include "BKE_ocean.h"
@@ -1226,6 +1230,25 @@ static std::optional<std::string> rna_PhysicsPinGroup_path(const PointerRNA *ptr
   return std::nullopt;
 }
 
+void rna_physics_remove_animation(Main *bmain, ID *id, PointerRNA *ptr)
+{
+  const std::optional<std::string> path = RNA_path_from_ID_to_struct(ptr);
+  if (path && BKE_animdata_fix_paths_remove(id, path->c_str())) {
+    /* Action evaluation uses a separate copy. Tag the affected actions as well as their
+     * owner so a replacement entry cannot pick up a removed curve from that copy. */
+    animrig::foreach_action_slot_use_with_references(
+        *id, [](ID &, bAction *&action, animrig::slot_handle_t &, char *) {
+          if (action) {
+            DEG_id_tag_update(&action->id, ID_RECALC_ANIMATION);
+          }
+          return true;
+        });
+    DEG_id_tag_update(id, ID_RECALC_ANIMATION);
+    DEG_relations_tag_update(bmain);
+    WM_main_add_notifier(NC_ANIMATION | ND_KEYFRAME | NA_REMOVED, id);
+  }
+}
+
 static void rna_TetrahedralSoftbody_pin_remove(ID *id,
                                                ModifierData *md,
                                                Main *bmain,
@@ -1242,20 +1265,7 @@ static void rna_TetrahedralSoftbody_pin_remove(ID *id,
     BKE_report(reports, RPT_ERROR, "Pin group does not belong to this modifier");
     return;
   }
-  const std::optional<std::string> path = rna_PhysicsPinGroup_path(pin_ptr);
-  if (path && BKE_animdata_fix_paths_remove(id, path->c_str())) {
-    /* Action evaluation uses a separate copy. Tag the affected actions as well as their
-     * owner so a replacement entry cannot pick up a removed curve from that copy. */
-    animrig::foreach_action_slot_use_with_references(
-        *id, [](ID &, bAction *&action, animrig::slot_handle_t &, char *) {
-          if (action) {
-            DEG_id_tag_update(&action->id, ID_RECALC_ANIMATION);
-          }
-          return true;
-        });
-    DEG_relations_tag_update(bmain);
-    WM_main_add_notifier(NC_ANIMATION | ND_KEYFRAME | NA_REMOVED, id);
-  }
+  rna_physics_remove_animation(bmain, id, pin_ptr);
   BLI_remlink(pin_groups, pin);
   MEM_delete(pin);
   pin_ptr->invalidate();
@@ -1295,6 +1305,38 @@ static bool rna_physics_is_baked(ModifierData *md)
       break;
   }
   return cache && (cache->flag & PTCACHE_BAKED);
+}
+
+static std::optional<std::string> rna_PhysicsAttachment_path(const PointerRNA *ptr)
+{
+  if (!ptr->owner_id || GS(ptr->owner_id->name) != ID_OB) {
+    return std::nullopt;
+  }
+  Object *object = id_cast<Object *>(ptr->owner_id);
+  const auto *item = static_cast<const PhysicsAttachment *>(ptr->data);
+  const std::string suffix = fmt::format(".attachments[\"{}\"]", BLI_str_escape(item->name));
+  for (ModifierData &md : object->modifiers) {
+    const auto *items = rna_physics_attachments(&md);
+    if (items && BLI_findindex(items, item) >= 0) {
+      return fmt::format("modifiers[\"{}\"]", BLI_str_escape(md.name)) + suffix;
+    }
+  }
+  if (object->rigidbody_object && BLI_findindex(&object->rigidbody_object->attachments, item) >= 0) {
+    return "rigid_body" + suffix;
+  }
+  if (object->pose) {
+    for (bPoseChannel &channel : object->pose->chanbase) {
+      for (bConstraint &con : channel.constraints) {
+        if (con.type == CONSTRAINT_TYPE_JIGGLE &&
+            BLI_findindex(&static_cast<bJiggleConstraint *>(con.data)->attachments, item) >= 0)
+        {
+          return fmt::format("pose.bones[\"{}\"].constraints[\"{}\"]",
+                             BLI_str_escape(channel.name), BLI_str_escape(con.name)) + suffix;
+        }
+      }
+    }
+  }
+  return std::nullopt;
 }
 
 static PhysicsAttachment *rna_PhysicsAttachments_new(ID *id,
@@ -1342,6 +1384,7 @@ static void rna_PhysicsAttachments_remove(ID *id,
     BKE_report(reports, RPT_ERROR, "Attachment does not belong to this modifier");
     return;
   }
+  rna_physics_remove_animation(bmain, id, attachment_ptr);
   BLI_remlink(attachments, attachment);
   MEM_delete(attachment);
   attachment_ptr->invalidate();
@@ -7712,7 +7755,6 @@ static void rna_def_tetrahedral_softbody_pin_groups(BlenderRNA *brna)
                            "target without overshooting, at any strength. Slows only motion "
                            "relative to the target, so vertices don't trail behind a moving "
                            "target. Overlapping groups use the highest value");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "object", PROP_POINTER, PROP_NONE);
@@ -7756,6 +7798,7 @@ static void rna_def_tetrahedral_softbody_attachments(BlenderRNA *brna)
 {
   StructRNA *srna = RNA_def_struct(brna, "PhysicsAttachment", nullptr);
   RNA_def_struct_sdna(srna, "PhysicsAttachment");
+  RNA_def_struct_path_func(srna, "rna_PhysicsAttachment_path");
   RNA_def_struct_ui_text(
       srna, "Attachment", "Holds selected points to a physics surface, found at rest");
 
@@ -7776,28 +7819,24 @@ static void rna_def_tetrahedral_softbody_attachments(BlenderRNA *brna)
   RNA_def_property_range(prop, 0.0f, FLT_MAX);
   RNA_def_property_ui_text(
       prop, "Patch Stiffness", "Total stiffness in N/m across bound points, zero uses Strength alone");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_PhysicsAttachment_update");
 
   prop = RNA_def_property(srna, "patch_falloff", PROP_FLOAT, PROP_FACTOR);
   RNA_def_property_range(prop, 0.0f, 1.0f);
   RNA_def_property_ui_text(
       prop, "Falloff", "Reduce the share of points farther from the center of the selection");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_PhysicsAttachment_update");
 
   prop = RNA_def_property(srna, "break_force", PROP_FLOAT, PROP_NONE);
   RNA_def_property_range(prop, 0.0f, FLT_MAX);
   RNA_def_property_ui_text(
       prop, "Break Force", "Total load capacity in newtons, zero disables breaking");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_PhysicsAttachment_update");
 
   prop = RNA_def_property(srna, "release_time", PROP_FLOAT, PROP_TIME_ABSOLUTE);
   RNA_def_property_range(prop, 0.0f, FLT_MAX);
   RNA_def_property_ui_text(
       prop, "Release Time", "Seconds of overload before full release, zero breaks immediately");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_PhysicsAttachment_update");
 
   prop = RNA_def_property(srna, "spring_strength", PROP_FLOAT, PROP_NONE);
@@ -7806,7 +7845,6 @@ static void rna_def_tetrahedral_softbody_attachments(BlenderRNA *brna)
   RNA_def_property_ui_text(prop, "Spring Strength",
                            "Spring frequency in Hz at full slide weight. Higher values resist "
                            "sideways loads and return more firmly");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_PhysicsAttachment_update");
 
   prop = RNA_def_property(srna, "return_time", PROP_FLOAT, PROP_TIME_ABSOLUTE);
@@ -7822,13 +7860,11 @@ static void rna_def_tetrahedral_softbody_attachments(BlenderRNA *brna)
   RNA_def_property_ui_text(prop, "Return Time",
                            "Approximate seconds for a fully weighted slider released from rest "
                            "to recover 95% of its recoverable displacement");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_PhysicsAttachment_update");
 
   prop = RNA_def_property(srna, "use_smooth_crossings", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_ui_text(prop, "Smooth Edge Crossings",
                            "Blend the direction of the surface gap around connected edges");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_PhysicsAttachment_update");
 
   prop = RNA_def_property(srna, "use_eyelet_bend", PROP_BOOLEAN, PROP_NONE);
@@ -7840,7 +7876,6 @@ static void rna_def_tetrahedral_softbody_attachments(BlenderRNA *brna)
   RNA_def_property_range(prop, 0.0f, 1.0f);
   RNA_def_property_float_default(prop, 0.5f);
   RNA_def_property_ui_text(prop, "Smoothness", "Share sliding across neighboring strand edges at bends");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_PhysicsAttachment_update");
 
   prop = RNA_def_property(srna, "surface_smoothing", PROP_FLOAT, PROP_DISTANCE);
@@ -7849,14 +7884,12 @@ static void rna_def_tetrahedral_softbody_attachments(BlenderRNA *brna)
   RNA_def_property_ui_text(prop, "Surface Smoothing",
                            "Distance from a connected edge over which the surface gap changes "
                            "direction. Zero uses the triangle normals");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_PhysicsAttachment_update");
 
   prop = RNA_def_property(srna, "bend_stiffness", PROP_FLOAT, PROP_FACTOR);
   RNA_def_property_range(prop, 0.0f, 1.0f);
   RNA_def_property_ui_text(
       prop, "Bend Stiffness", "Restore the original link direction relative to the target face");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_PhysicsAttachment_update");
 
   prop = RNA_def_property(srna, "bend_stiffness_group", PROP_STRING, PROP_NONE);
@@ -7868,7 +7901,6 @@ static void rna_def_tetrahedral_softbody_attachments(BlenderRNA *brna)
   RNA_def_property_range(prop, 0.0f, 1.0f);
   RNA_def_property_ui_text(
       prop, "Bend Damping", "Resist swing relative to the moving target face");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_PhysicsAttachment_update");
 
   prop = RNA_def_property(srna, "bend_damping_group", PROP_STRING, PROP_NONE);
@@ -7919,7 +7951,6 @@ static void rna_def_tetrahedral_softbody_attachments(BlenderRNA *brna)
                            "Strength",
                            "Zero releases the attachment and one holds it firmly. Dynamic bodies "
                            "share the load according to their masses");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_PhysicsAttachment_update");
 
   prop = RNA_def_property(srna, "max_distance", PROP_FLOAT, PROP_DISTANCE);
@@ -8199,7 +8230,6 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
   RNA_def_property_boolean_default(prop, true);
   RNA_def_property_ui_text(
       prop, "Object Collisions", "Collide with objects that have Collision physics enabled");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_dependency_update");
 
   prop = RNA_def_property(srna, "distance_min", PROP_FLOAT, PROP_DISTANCE);
@@ -8239,7 +8269,6 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
   RNA_def_property_ui_text(prop,
                            "Self Collisions",
                            "Collide distinct parts of the tetrahedral surface with each other");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "self_distance_min", PROP_FLOAT, PROP_DISTANCE);
@@ -8388,7 +8417,6 @@ static void rna_def_modifier_strand(BlenderRNA *brna)
                            "Object Collisions",
                            "Collide with Collision objects and with the other physics bodies "
                            "that have collisions on, simulating together with them");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_dependency_update");
 
   prop = RNA_def_property(srna, "distance_min", PROP_FLOAT, PROP_DISTANCE);
@@ -8422,7 +8450,6 @@ static void rna_def_modifier_strand(BlenderRNA *brna)
   prop = RNA_def_property(srna, "use_self_collision", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_ui_text(
       prop, "Self Collisions", "Collide separate strands, and far apart parts of one, together");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "self_distance_min", PROP_FLOAT, PROP_DISTANCE);

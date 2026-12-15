@@ -16,6 +16,7 @@
 #include "RNA_enum_types.hh"
 
 #include "rna_internal.hh"
+#include "rna_physics_animation.hh"
 
 #include "DNA_modifier_types.h"
 #include "DNA_rigidbody_types.h"
@@ -267,6 +268,7 @@ static void rna_RigidBodyOb_remove_attachment(
     BKE_report(reports, RPT_ERROR, "Attachment does not belong to this rigid body");
     return;
   }
+  rna_physics_remove_animation(bmain, id, attachment_ptr);
   BLI_remlink(&rbo->attachments, attachment);
   MEM_delete(attachment);
   attachment_ptr->invalidate();

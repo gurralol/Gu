@@ -394,7 +394,7 @@ for i, body_damping in enumerate((0.0, 2.0)):
 
 pin = hanging[0][0].modifiers["Simulation"].pin_groups[0]
 assert pin.damping == 0.0
-assert not pin.bl_rna.properties['damping'].is_animatable
+assert pin.bl_rna.properties['damping'].is_animatable
 heights = [[] for _ in ratios]
 lags = [[] for _ in carried]
 states = {}
