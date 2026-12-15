@@ -8291,7 +8291,6 @@ static void rna_def_modifier_strand(BlenderRNA *brna)
   RNA_def_property_range(prop, 0.00001f, FLT_MAX);
   RNA_def_property_ui_range(prop, 0.0001f, 1.0f, 0.1f, 4);
   RNA_def_property_ui_text(prop, "Density", "Mass per length in kg/m");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "stretch_compliance", PROP_FLOAT, PROP_NONE);
@@ -8301,7 +8300,6 @@ static void rna_def_modifier_strand(BlenderRNA *brna)
                            "Stretch Compliance",
                            "Inverse axial stiffness 1/(EA) in 1/N; increase to let the strands "
                            "stretch");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "use_rods", PROP_BOOLEAN, PROP_NONE);
@@ -8318,9 +8316,6 @@ static void rna_def_modifier_strand(BlenderRNA *brna)
     PropertyRNA *item = RNA_def_property(srna, id, PROP_FLOAT, subtype);
     RNA_def_property_range(item, low, high);
     RNA_def_property_ui_text(item, label, description);
-    if (subtype != PROP_ANGLE) {
-      RNA_def_property_clear_flag(item, PROP_ANIMATABLE);
-    }
     RNA_def_property_update(item, 0, "rna_Modifier_update");
   };
   rod_setting("tip_radius_ratio", "Tip Radius Ratio", "Tip to root radius for mass and rigidity", 0.05f, 2.0f);
@@ -8344,20 +8339,17 @@ static void rna_def_modifier_strand(BlenderRNA *brna)
                            "Bending Compliance",
                            "Inverse bending stiffness 1/(EI) in 1/(N mÂ²); increase for floppier "
                            "strands");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "radius", PROP_FLOAT, PROP_DISTANCE);
   RNA_def_property_range(prop, 0.0f, FLT_MAX);
   RNA_def_property_ui_range(prop, 0.0f, 0.02f, 0.001f, 4);
   RNA_def_property_ui_text(prop, "Radius", "Thickness of the strands for contact and wind");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "damping", PROP_FLOAT, PROP_NONE);
   RNA_def_property_range(prop, 0.0, 100.0);
   RNA_def_property_ui_text(prop, "Damping", "Velocity lost per second");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "substeps", PROP_INT, PROP_NONE);

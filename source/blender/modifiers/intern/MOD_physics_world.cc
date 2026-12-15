@@ -1043,6 +1043,8 @@ static void read_cloth_fit(const Mesh &mesh, const ClothSimSettings &settings, B
       return std::max(std::lerp(low, high, w), 1e-6) / std::max(low, 1e-6);
     };
     const double structural = weight(settings.vgroup_struct);
+    fit.weights = double4(structural, structural, weight(settings.vgroup_shear),
+                          weight(settings.vgroup_bend));
     fit.stiffness = double4(
         scale(structural, settings.tension, settings.max_tension),
         scale(structural, settings.compression, settings.max_compression),
@@ -1085,6 +1087,7 @@ static void read_cloth_fit(const Mesh &mesh, const ClothSimSettings &settings, B
 /** Map Blender's cloth stiffness scale to the unified solver's shell compliances. */
 static const char *read_cloth(const Mesh &mesh,
                               const ClothModifierData &cloth,
+                              const Set<std::string> &animated,
                               const double meters_per_unit,
                               BodySource &r_body)
 {
@@ -1118,14 +1121,14 @@ static const char *read_cloth(const Mesh &mesh,
        0.001 * sim.shear_damp},
       {0.01, 0.0001, 1000.0, 0.0},
   };
-  if (sim.flags & CLOTH_SIMSETTINGS_FLAG_SEW) {
+  if ((sim.flags & CLOTH_SIMSETTINGS_FLAG_SEW) || animated.contains("settings.use_sewing_springs")) {
     const Span<int2> edges = mesh.edges();
     mesh.loose_edges().foreach_index(
         [&](const int i) { r_body.settings.stitches.append(edges[i]); });
     r_body.settings.sewing_force = sim.max_sewing;
     r_body.inputs.tightness = sim.sewing_tightness;
   }
-  if (sim.flags & CLOTH_SIMSETTINGS_FLAG_PRESSURE) {
+  if ((sim.flags & CLOTH_SIMSETTINGS_FLAG_PRESSURE) || animated.contains("settings.use_pressure")) {
     Set<int2> directed;
     for (const int3 &face : r_body.key.triangles) {
       for (const int i : IndexRange(3)) {
@@ -1233,6 +1236,7 @@ static const char *read_body(const Depsgraph &depsgraph,
                              const float4x4 *baked_transform = nullptr)
 {
   ModifierSettings settings = modifier_settings(md);
+  const Set<std::string> animated = animated_controls(object, md);
   r_body.object = &object;
   r_body.key.object = original_uid(object);
   settings.filter.object = r_body.key.object;
@@ -1267,7 +1271,7 @@ static const char *read_body(const Depsgraph &depsgraph,
   }
   else if (md.type == eModifierType_Cloth) {
     const auto &cloth = reinterpret_cast<const ClothModifierData &>(md);
-    error = read_cloth(*geometry.mesh, cloth, meters_per_unit, r_body);
+    error = read_cloth(*geometry.mesh, cloth, animated, meters_per_unit, r_body);
     if (!error && !baked_transform) {
       read_cloth_fit(*geometry.mesh, *cloth.sim_parms, r_body);
     }
@@ -1283,7 +1287,39 @@ static const char *read_body(const Depsgraph &depsgraph,
     return error;
   }
 
-  const Set<std::string> animated = animated_controls(object, md);
+  if (!baked_transform && ELEM(md.type, eModifierType_Strand, eModifierType_Cloth)) {
+    const bool cloth = md.type == eModifierType_Cloth;
+    const bool material = std::any_of(animated.begin(), animated.end(), [&](const std::string &name) {
+      return cloth ? name.starts_with("settings.") :
+                     STR_ELEM(name.c_str(), "density", "stretch_compliance", "bending_compliance",
+                              "damping", "radius", "tip_radius_ratio", "root_stiffness",
+                              "cross_stiffness", "twist_compliance", "clump_strength");
+    });
+    if (material) {
+      auto &s = r_body.settings;
+      xpbd::FabricControls controls{s.shell, s.strand, s.damping.base, s.sewing_force,
+                                    s.pressure_scale, s.target_volume, false, false, double4(1)};
+      if (cloth) {
+        const auto &sim = *reinterpret_cast<const ClothModifierData &>(md).sim_parms;
+        controls.sewing = sim.flags & CLOTH_SIMSETTINGS_FLAG_SEW;
+        controls.pressure = sim.flags & CLOTH_SIMSETTINGS_FLAG_PRESSURE;
+        const auto ratio = [](float hi, float lo) {
+          return std::max(double(hi), 1e-6) / std::max(double(lo), 1e-6);
+        };
+        controls.maxima = double4(ratio(sim.max_tension, sim.tension),
+                                  ratio(sim.max_compression, sim.compression),
+                                  ratio(sim.max_shear, sim.shear), ratio(sim.max_bend, sim.bending));
+        for (auto &fit : r_body.key.cloth_fit) {
+          fit.stiffness = double4(1);
+        }
+        if (animated.contains("settings.pressure_factor") && s.pressure_scale == 0 &&
+            (controls.pressure || animated.contains("settings.use_pressure"))) {
+          s.pressure_scale = 1;
+        }
+      }
+      r_body.inputs.fabric = controls;
+    }
+  }
   if (!baked_transform && md.type == eModifierType_TetrahedralSoftbody) {
     const auto &data = reinterpret_cast<const TetrahedralSoftbodyModifierData &>(md);
     if (animated.contains("use_skin") || animated.contains("skin_stretch_compliance") ||
@@ -2719,9 +2755,25 @@ static void simulate(const ModifierEvalContext *ctx,
       if (previous.tissue.has_value() != source.inputs.tissue.has_value()) {
         return "Tissue animation changed";
       }
-      const bool dynamic = source.inputs.floor || source.inputs.tissue;
+      if (previous.fabric.has_value() != source.inputs.fabric.has_value()) {
+        return "Fabric animation changed";
+      }
+      const bool dynamic = source.inputs.floor || source.inputs.tissue || source.inputs.fabric;
       if (dynamic) {
         fixed = source.settings;
+      }
+      if (source.inputs.fabric) {
+        if (fixed.strand.oriented != body.settings.strand.oriented ||
+            fixed.strand.clump_size != body.settings.strand.clump_size ||
+            fixed.shell.directional != body.settings.shell.directional) {
+          return "Fabric layout changed";
+        }
+        fixed.strand = body.settings.strand;
+        fixed.shell = body.settings.shell;
+        fixed.damping = body.settings.damping;
+        fixed.pressure_scale = body.settings.pressure_scale;
+        fixed.target_volume = body.settings.target_volume;
+        fixed.sewing_force = body.settings.sewing_force;
       }
       if (source.inputs.tissue) {
         for (auto property : {&xpbd::BodySettings::density, &xpbd::BodySettings::shear_compliance,

@@ -1026,6 +1026,7 @@ static void add_strands(Particles &sim, Body &body, const Span<int2> edges)
                        rest_height,
                        settings.bending_compliance * length * length * length});
   }
+  body.strand_set = set.get();
   set->oriented = settings.oriented;
   set->update_chains();
   if (!set->rods.is_empty()) {
@@ -1033,6 +1034,136 @@ static void add_strands(Particles &sim, Body &body, const Span<int2> edges)
     body.rod_set = set.get();
   }
   body.constraints.append(std::move(set));
+}
+
+static void apply_shell_material(const Particles &particles,
+                                 const Body &body,
+                                 TriangleStretchSet *stretch,
+                                 HingeBendingSet *bending,
+                                 Span<ClothFitTriangle> shell_fit)
+{
+  for (SkinHinge &hinge : bending->hinges) {
+    hinge.relaxation_time = body.settings.shell.bending_relaxation;
+  }
+  const ShellSettings &shell = body.settings.shell;
+  if (!shell_fit.is_empty()) {
+    Map<OrderedEdge, double> bend_weights;
+    for (const int i : stretch->triangles.index_range()) {
+      SkinTriangle &tri = stretch->triangles[i];
+      const auto [a, b, c] = tri.vertices;
+      const double3 ab = particles.rest[b] - particles.rest[a];
+      const double3 ac = particles.rest[c] - particles.rest[a];
+      const double area2 = math::length(math::cross(ab, ac));
+      Fabric &m = tri.fabric;
+      const double4 scale = shell_fit[i].stiffness;
+      tri.compliance /= scale.x;
+      const double3 warp = shell.directional ?
+                               set_fabric_frame(m, shell_fit[i].u_projection, ab, ac, area2) :
+                               double3(0);
+      const bool directional = !math::is_zero(warp);
+      if (directional) {
+        m.warp = tri.compliance;
+        m.weft = 2.0 * shell.weft / (area2 * scale.x);
+        m.compression = 2.0 * shell.compression / (area2 * scale.y);
+        m.shear = 2.0 * shell.shear / (area2 * scale.z);
+        m.stretch_time = shell.stretch_time;
+        m.shear_time = shell.shear_time;
+        m.compression_time = shell.compression_time;
+      }
+      else {
+        tri.shear = scale.z;
+      }
+      /* Curvature across a hinge parallel to the warp bends the weft.
+       * Average directional rigidities from both sides of UV seams. */
+      for (const int j : IndexRange(3)) {
+        const OrderedEdge edge(tri.vertices[j], tri.vertices[(j + 1) % 3]);
+        const auto [v0, v1] = edge;
+        const double3 axis = math::normalize(particles.rest[v1] - particles.rest[v0]);
+        const double cosine = math::dot(warp, axis);
+        const double w = std::clamp(cosine * cosine, 0.0, 1.0);
+        const double across = directional ? shell.bending_compliance / shell.weft_bending : 1.0;
+        bend_weights.lookup_or_add(edge, 0.0) += 0.5 * scale.w * std::lerp(1.0, across, w);
+      }
+    }
+    for (SkinHinge &hinge : bending->hinges) {
+      const OrderedEdge edge(hinge.vertices[0], hinge.vertices[1]);
+      hinge.compliance /= bend_weights.lookup_default(edge, 1.0);
+    }
+  }
+}
+
+void apply_fabric(World &world, Body &body, const FabricControls &controls)
+{
+  if (body.applied_fabric == controls) {
+    return;
+  }
+  Particles &sim = world.particles;
+  BodySettings &s = body.settings;
+  s.damping.base = controls.damping;
+  body.substep_decay = damping_factors(s.damping, world.settings.step_seconds);
+  body.sewing = controls.sewing;
+  s.sewing_force = controls.sewing_force;
+  s.pressure_scale = controls.pressure ? controls.pressure_scale : 0;
+  body.reference_volume = controls.target_volume < 0 ? body.rest_volume : controls.target_volume;
+  const bool refresh = !body.applied_fabric || s.shell != controls.shell ||
+                       s.strand != controls.strand || body.applied_fabric->maxima != controls.maxima;
+  body.applied_fabric = controls;
+  if (!refresh) {
+    return;
+  }
+  s.shell = controls.shell;
+  s.strand = controls.strand;
+  sim.inverse_masses.as_mutable_span().slice(body.points).fill(0.0);
+  if (body.cloth_stretch) {
+    lump_shell(sim, body);
+    auto &stretch = *body.cloth_stretch;
+    auto &bending = *body.cloth_bending;
+    for (auto &fit : stretch.fit_triangles) {
+      fit.stiffness = double4(1) + fit.weights * (controls.maxima - double4(1));
+    }
+    for (SkinTriangle &tri : stretch.triangles) {
+      const auto [a, b, c] = tri.vertices;
+      tri.compliance = 2 * s.shell.stretch_compliance /
+                       math::length(math::cross(sim.rest[b] - sim.rest[a], sim.rest[c] - sim.rest[a]));
+      tri.fabric = {};
+    }
+    for (SkinHinge &hinge : bending.hinges) {
+      const auto [a, b, c, d] = hinge.vertices;
+      const double3 e = sim.rest[b] - sim.rest[a];
+      hinge.compliance = s.shell.bending_compliance *
+                         (math::length(math::cross(e, sim.rest[c] - sim.rest[a])) +
+                          math::length(math::cross(e, sim.rest[d] - sim.rest[a]))) /
+                         (6 * math::length_squared(e));
+    }
+    apply_shell_material(sim, body, &stretch, &bending, stretch.fit_triangles);
+    /* Reapply the fit after updating the directional rest frame. */
+    stretch.fit = double2(-1e10);
+  }
+  if (body.strand_set) {
+    StrandSet &set = *body.strand_set;
+    for (StrandEdge &edge : set.edges) {
+      edge.compliance = s.strand.stretch_compliance * edge.rest_length;
+      for (int v : {edge.vertices.x, edge.vertices.y}) {
+        sim.inverse_masses[v] += s.strand.density * edge.rest_length * 0.5;
+      }
+    }
+    for (StrandBend &bend : set.bends) {
+      const int3 v = bend.vertices;
+      const double l = (math::distance(sim.rest[v.x], sim.rest[v.z]) +
+                        math::distance(sim.rest[v.y], sim.rest[v.z])) * 0.5;
+      bend.compliance = s.strand.bending_compliance * l * l * l;
+    }
+    if (body.rod_set) {
+      Vector<double2> spin = std::move(set.spin);
+      set.clumps.clear();
+      set.build_rods(sim, body);
+      set.spin = std::move(spin);
+    }
+  }
+  invert_masses(sim, body);
+  if (world.device_solver) {
+    world.device_solver->invalidate_materials();
+  }
 }
 
 std::optional<int> add_deformable_body(World &world,
@@ -1124,6 +1255,7 @@ std::optional<int> add_deformable_body(World &world,
       shrink(particles, offset);
       return std::nullopt;
     }
+    body.rest_volume = std::abs(volume);
     body.pressure_sign = std::copysign(1.0, volume);
     body.reference_volume = body.settings.target_volume < 0.0 ? std::abs(volume) :
                                                                body.settings.target_volume;
@@ -1153,55 +1285,9 @@ std::optional<int> add_deformable_body(World &world,
                    body.settings.shell.bending_compliance,
                    *stretch,
                    *bending);
-    for (SkinHinge &hinge : bending->hinges) {
-      hinge.relaxation_time = body.settings.shell.bending_relaxation;
-    }
-    const ShellSettings &shell = body.settings.shell;
-    if (!shell_fit.is_empty()) {
-      Map<OrderedEdge, double> bend_weights;
-      for (const int i : stretch->triangles.index_range()) {
-        SkinTriangle &tri = stretch->triangles[i];
-        const auto [a, b, c] = tri.vertices;
-        const double3 ab = particles.rest[b] - particles.rest[a];
-        const double3 ac = particles.rest[c] - particles.rest[a];
-        const double area2 = math::length(math::cross(ab, ac));
-        Fabric &m = tri.fabric;
-        const double4 scale = shell_fit[i].stiffness;
-        tri.compliance /= scale.x;
-        const double3 warp = shell.directional ?
-                                 set_fabric_frame(m, shell_fit[i].u_projection, ab, ac, area2) :
-                                 double3(0);
-        const bool directional = !math::is_zero(warp);
-        if (directional) {
-          m.warp = tri.compliance;
-          m.weft = 2.0 * shell.weft / (area2 * scale.x);
-          m.compression = 2.0 * shell.compression / (area2 * scale.y);
-          m.shear = 2.0 * shell.shear / (area2 * scale.z);
-          m.stretch_time = shell.stretch_time;
-          m.shear_time = shell.shear_time;
-          m.compression_time = shell.compression_time;
-        }
-        else {
-          tri.shear = scale.z;
-        }
-        /* Curvature across a hinge parallel to the warp bends the weft.
-         * Average directional rigidities from both sides of UV seams. */
-        for (const int j : IndexRange(3)) {
-          const OrderedEdge edge(tri.vertices[j], tri.vertices[(j + 1) % 3]);
-          const auto [v0, v1] = edge;
-          const double3 axis = math::normalize(particles.rest[v1] - particles.rest[v0]);
-          const double cosine = math::dot(warp, axis);
-          const double w = std::clamp(cosine * cosine, 0.0, 1.0);
-          const double across = directional ? shell.bending_compliance / shell.weft_bending : 1.0;
-          bend_weights.lookup_or_add(edge, 0.0) += 0.5 * scale.w * std::lerp(1.0, across, w);
-        }
-      }
-      for (SkinHinge &hinge : bending->hinges) {
-        const OrderedEdge edge(hinge.vertices[0], hinge.vertices[1]);
-        hinge.compliance /= bend_weights.lookup_default(edge, 1.0);
-      }
-    }
+    apply_shell_material(particles, body, stretch.get(), bending.get(), shell_fit);
     stretch->fit_triangles = std::move(shell_fit);
+    body.cloth_bending = bending.get();
     body.cloth_stretch = stretch.get();
     body.constraints.append(std::move(stretch));
     body.constraints.append(std::move(bending));

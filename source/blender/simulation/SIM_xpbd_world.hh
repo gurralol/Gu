@@ -251,6 +251,7 @@ struct ClothFitTriangle {
   double4 u_projection = double4(0);
   /** Stiffness multipliers for stretch, compression, shear and bending. */
   double4 stiffness = double4(1);
+  double4 weights = double4(0);
   bool operator==(const ClothFitTriangle &) const = default;
 };
 
@@ -550,6 +551,15 @@ struct ShellSettings {
   bool operator==(const ShellSettings &) const = default;
 };
 
+struct FabricControls {
+  ShellSettings shell;
+  StrandSettings strand;
+  double damping, sewing_force, pressure_scale, target_volume;
+  bool sewing, pressure;
+  double4 maxima;
+  bool operator==(const FabricControls &) const = default;
+};
+
 struct BodySettings {
   /** Indexed by the point's index within the body. */
   MaterialProperty density;
@@ -619,6 +629,11 @@ struct Body {
   ConstraintSet *skin_stretch = nullptr;
   ConstraintSet *skin_bending = nullptr;
   TriangleStretchSet *cloth_stretch = nullptr;
+  HingeBendingSet *cloth_bending = nullptr;
+  StrandSet *strand_set = nullptr;
+  double rest_volume = 0;
+  bool sewing = true;
+  std::optional<FabricControls> applied_fabric;
   /** The body's attachments in #constraints, if it has any. */
   AttachmentSet *attachments = nullptr;
 };
@@ -673,6 +688,7 @@ struct BodyInputs {
   Vector<double3> guides;
   std::optional<FloorControls> floor;
   std::optional<TissueControls> tissue;
+  std::optional<FabricControls> fabric;
   std::optional<SkinSettings> skin;
   bool animate_skin = false;
   bool operator==(const BodyInputs &) const = default;
@@ -1120,6 +1136,8 @@ std::optional<int> add_deformable_body(World &world,
 /** Bind rigid anchors to the nearest points of an animated or simulated surface at rest. */
 void add_rigid_surface_attachments(World &world, int member, Span<double3> anchors,
                                    const Body &target, double max_distance, double strength);
+
+void apply_fabric(World &world, Body &body, const FabricControls &controls);
 
 void apply_tissue(World &world, Body &body, const TissueControls &controls);
 

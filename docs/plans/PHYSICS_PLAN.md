@@ -1394,7 +1394,7 @@ preserve motion. Keep topology, binding, solver selection and timing static.
 - [x] **22.1** Record and interpolate body controls, starting with the built-in floor.
 - [x] **22.2** Animate tetrahedral elasticity, density, damping and muscle fibers.
 - [x] **22.3** Animate skin, plasticity and painted range endpoints.
-- [ ] **22.4** Animate cloth and strand material response.
+- [x] **22.4** Animate cloth and strand material response.
 - [ ] **22.5** Animate pins, attachments and collision switches.
 - [ ] **22.6** Update rigid body and joint controls without rebinding.
 - [ ] **22.7** Record jiggle settings and refresh legacy soft body controls.

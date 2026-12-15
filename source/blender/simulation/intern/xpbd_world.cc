@@ -1193,6 +1193,34 @@ static bool repair_orientation(World &world,
   return true;
 }
 
+static FabricControls interpolate_fabric(const FabricControls &a, const FabricControls &b, double t)
+{
+  FabricControls result = t < 1 ? a : b;
+  for (auto field : {&ShellSettings::density, &ShellSettings::stretch_compliance,
+                     &ShellSettings::bending_compliance, &ShellSettings::bending_relaxation,
+                     &ShellSettings::weft, &ShellSettings::shear, &ShellSettings::compression,
+                     &ShellSettings::weft_bending, &ShellSettings::stretch_time,
+                     &ShellSettings::compression_time, &ShellSettings::shear_time})
+  {
+    result.shell.*field = std::lerp(a.shell.*field, b.shell.*field, t);
+  }
+  for (auto field : {&StrandSettings::density, &StrandSettings::stretch_compliance,
+                     &StrandSettings::bending_compliance, &StrandSettings::radius,
+                     &StrandSettings::tip_ratio, &StrandSettings::root_scale,
+                     &StrandSettings::cross_scale, &StrandSettings::torsion, &StrandSettings::clumping})
+  {
+    result.strand.*field = std::lerp(a.strand.*field, b.strand.*field, t);
+  }
+  result.maxima = math::interpolate(a.maxima, b.maxima, t);
+  result.damping = std::lerp(a.damping, b.damping, t);
+  result.sewing_force = std::lerp(a.sewing_force, b.sewing_force, t);
+  result.pressure_scale = std::lerp(a.pressure_scale, b.pressure_scale, t);
+  if (a.target_volume >= 0 && b.target_volume >= 0) {
+    result.target_volume = std::lerp(a.target_volume, b.target_volume, t);
+  }
+  return result;
+}
+
 static TissueControls interpolate_tissue(const TissueControls &a, const TissueControls &b, double t)
 {
   const auto range = [t](const MaterialRange &x, const MaterialRange &y) {
@@ -1242,6 +1270,10 @@ static void advance_substep(World &world,
     Body &body = world.bodies[b];
     const BodyInputs &from_body = from.bodies[b];
     const BodyInputs &body_inputs = inputs.bodies[b];
+    if (body_inputs.fabric && from_body.fabric) {
+      apply_fabric(world, body, interpolate_fabric(
+          *from_body.fabric, *body_inputs.fabric, target_fraction));
+    }
     if (body_inputs.tissue && from_body.tissue) {
       apply_tissue(world, body, interpolate_tissue(
           *from_body.tissue, *body_inputs.tissue, target_fraction));
@@ -1660,7 +1692,7 @@ static void advance_substep(World &world,
         }
         const BodyInputs &start = from.bodies[b];
         const BodyInputs &end = inputs.bodies[b];
-        if (!body.seam_lambda.is_empty()) {
+        if (body.sewing && !body.seam_lambda.is_empty()) {
           sew(sim, body, std::lerp(start.tightness, end.tightness, target_fraction), dt);
         }
         if (settings.pressure_scale > 0) {
@@ -2471,6 +2503,9 @@ void advance_to_frame(World &world, const double time, const FrameInputs &inputs
         BodyInputs &body = next.bodies[b];
         const BodyInputs &from_body = from.bodies[b];
         const BodyInputs &to = inputs.bodies[b];
+        if (from_body.fabric && to.fabric) {
+          body.fabric = interpolate_fabric(*from_body.fabric, *to.fabric, factor);
+        }
         if (from_body.tissue && to.tissue) {
           body.tissue = interpolate_tissue(*from_body.tissue, *to.tissue, factor);
         }

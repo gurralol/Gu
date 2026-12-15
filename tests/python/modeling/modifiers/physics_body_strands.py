@@ -285,3 +285,39 @@ check_wind()
 check_clasp()
 check_pendant()
 print("Strand checks passed")
+
+
+def animated_damping(kind, animated):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    if kind == 'STRAND':
+        obj = polyline_object('Falling', cord(count=4))
+        settings = obj.modifiers.new('Body', kind)
+        settings.use_collision = False
+        damping = "damping"
+        stiffness = "stretch_compliance"
+    else:
+        bpy.ops.mesh.primitive_plane_add(size=0.1)
+        obj = bpy.context.object
+        cloth = obj.modifiers.new('Body', kind)
+        cloth.collision_settings.use_collision = False
+        settings = cloth.settings
+        damping = "air_damping"
+        stiffness = "tension_stiffness"
+    start = coords(obj, 1)
+    for frame, drag in ((1, 0), (6, 0), (7, 10), (12, 10)):
+        setattr(settings, damping, drag if animated else 0)
+        settings.keyframe_insert(damping, frame=frame)
+        setattr(settings, stiffness, frame * 0.0001 if kind == 'STRAND' else frame * 5)
+        settings.keyframe_insert(stiffness, frame=frame)
+    states = [coords(obj, frame) - start for frame in range(1, 13)]
+    for frame in (2, 8, 12):
+        np.testing.assert_allclose(coords(obj, frame) - start, states[frame - 1], atol=1e-6)
+    return np.array(states)[:, :, 2].mean(axis=1)
+
+
+for kind in ('STRAND', 'CLOTH'):
+    falling = animated_damping(kind, False)
+    slowed = animated_damping(kind, True)
+    np.testing.assert_allclose(falling[:6], slowed[:6], atol=1e-6)
+    assert falling[-1] + 0.03 < slowed[-1] < falling[5] - 0.1, (kind, falling, slowed)
