@@ -346,6 +346,11 @@ void RB_body_set_angular_factor(rbRigidBody *object, float x, float y, float z)
 
 void RB_body_set_kinematic_state(rbRigidBody *object, int kinematic)
 {
+  if (object->kinematic && !kinematic) {
+    object->state.velocity = object->velocity_before;
+    object->state.angular_velocity = object->angular_velocity_before;
+    object->sleeping = false;
+  }
   object->kinematic = kinematic != 0;
 }
 

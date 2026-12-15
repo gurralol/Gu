@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -1193,6 +1194,69 @@ static bool repair_orientation(World &world,
   return true;
 }
 
+static RigidControls interpolate_rigid(const RigidControls &a, const RigidControls &b, double t)
+{
+  RigidControls c = t < 1 ? a : b;
+  for (auto field : {&RigidControls::mass, &RigidControls::friction, &RigidControls::rolling,
+                     &RigidControls::restitution, &RigidControls::linear_damping,
+                     &RigidControls::angular_damping, &RigidControls::linear_sleep,
+                     &RigidControls::angular_sleep})
+  {
+    c.*field = std::lerp(a.*field, b.*field, t);
+  }
+  return c;
+}
+
+static JointControls interpolate_joint(const JointControls &a, const JointControls &b, double t)
+{
+  JointControls c = t < 1 ? a : b;
+  for (auto field : {&JointControls::threshold, &JointControls::force, &JointControls::torque,
+                     &JointControls::linear_speed, &JointControls::angular_speed,
+                     &JointControls::linear_force, &JointControls::angular_force})
+  {
+    c.*field = std::lerp(a.*field, b.*field, t);
+  }
+  using Axis = JointControls::Axis;
+  for (int i : IndexRange(6)) {
+    for (auto field : {&Axis::lower, &Axis::upper, &Axis::stiffness, &Axis::damping}) {
+      c.axes[i].*field = std::lerp(a.axes[i].*field, b.axes[i].*field, t);
+    }
+  }
+  return c;
+}
+
+static void apply_joint(rigid::RigidJoint &joint, const JointControls &c)
+{
+  joint.enabled = c.enabled;
+  joint.disable_collisions = c.no_contact;
+  joint.breaking_threshold = c.breaking ? c.threshold : FLT_MAX;
+  joint.breaking_force = c.breaking ? c.force : 0;
+  joint.breaking_torque = c.breaking ? c.torque : 0;
+  joint.linear_motor = c.linear_motor;
+  joint.angular_motor = c.angular_motor;
+  joint.linear_motor_velocity = c.linear_speed;
+  joint.angular_motor_velocity = c.angular_speed;
+  joint.linear_motor_max_force = c.linear_force;
+  joint.angular_motor_max_force = c.angular_force;
+  using Type = rigid::JointType;
+  for (int i : IndexRange(6)) {
+    if (!(ELEM(joint.type, Type::Generic, Type::GenericSpring) ||
+          (joint.type == Type::Hinge && i == 5) ||
+          (ELEM(joint.type, Type::Slider, Type::Piston) && i == 0) ||
+          (joint.type == Type::Piston && i == 3)))
+    {
+      continue;
+    }
+    const auto &axis = c.axes[i];
+    auto &dst = joint.axes[i];
+    dst.lower = axis.limited ? axis.lower : 0;
+    dst.upper = axis.limited ? axis.upper : -1;
+    dst.spring = joint.type == Type::GenericSpring && axis.spring;
+    dst.stiffness = axis.stiffness;
+    dst.damping = joint.spring_damping_is_fraction ? std::min(axis.damping, 1.0) : axis.damping;
+  }
+}
+
 static LinkControls interpolate_link(const LinkControls &a, const LinkControls &b, double t)
 {
   return {{std::lerp(a.patch.stiffness, b.patch.stiffness, t),
@@ -1489,7 +1553,41 @@ static void advance_substep(World &world,
     if (world.device_solver && !world.device_solver->host_positions(world)) {
       return;
     }
+    for (int j : rigid->world.joints.index_range()) {
+      if (j < inputs.joints.size() && inputs.joints[j] && from.joints[j]) {
+        apply_joint(*rigid->world.joints[j],
+                    interpolate_joint(*from.joints[j], *inputs.joints[j], target_fraction));
+      }
+    }
     for (const int m : rigid->members.index_range()) {
+      if (m < inputs.rigid.size() && m < from.rigid.size() &&
+          inputs.rigid[m].controls && from.rigid[m].controls)
+      {
+        const auto c = interpolate_rigid(
+            *from.rigid[m].controls, *inputs.rigid[m].controls, target_fraction);
+        auto &body = rigid->body(m);
+        auto &member = rigid->members[m];
+        if (member.kinematic && !c.kinematic) {
+          body.state.velocity = body.velocity_before;
+          body.state.angular_velocity = body.angular_velocity_before;
+        }
+        if (member.kinematic != c.kinematic || body.mass != c.mass || !c.deactivation) {
+          body.sleeping = false;
+          body.still_time = 0;
+        }
+        member.kinematic = body.kinematic = c.kinematic;
+        member.use_collision = c.collision;
+        body.collision_groups = c.groups;
+        body.set_mass(c.mass);
+        body.friction = c.friction;
+        body.rolling_resistance = c.rolling;
+        body.restitution = c.restitution;
+        body.linear_damping = c.linear_damping;
+        body.angular_damping = c.angular_damping;
+        body.linear_sleep_threshold = c.linear_sleep;
+        body.angular_sleep_threshold = c.angular_sleep;
+        body.use_deactivation = c.deactivation;
+      }
       if (!rigid->members[m].kinematic || m >= from.rigid.size() || m >= inputs.rigid.size()) {
         continue;
       }
@@ -2595,12 +2693,21 @@ void advance_to_frame(World &world, const double time, const FrameInputs &inputs
                        contact::interpolate(from.colliders, inputs.colliders, factor),
                        inputs.fields,
                        inputs.rigid};
+      next.joints = inputs.joints;
+      for (int i : next.joints.index_range()) {
+        if (from.joints[i] && inputs.joints[i]) {
+          next.joints[i] = interpolate_joint(*from.joints[i], *inputs.joints[i], factor);
+        }
+      }
       for (int i : inputs.links.index_range()) {
         next.links.append(interpolate_link(from.links[i], inputs.links[i], factor));
       }
       for (const int m : next.rigid.index_range()) {
         if (m < from.rigid.size()) {
           RigidInputs &pose = next.rigid[m];
+          if (pose.controls && from.rigid[m].controls) {
+            pose.controls = interpolate_rigid(*from.rigid[m].controls, *pose.controls, factor);
+          }
           pose.location = math::interpolate(from.rigid[m].location, pose.location, factor);
           const rigid::Rotation turned = rigid::slerp(
               to_rotation(from.rigid[m].rotation), to_rotation(pose.rotation), factor);

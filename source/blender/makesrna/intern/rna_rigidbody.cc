@@ -351,8 +351,8 @@ static void rna_RigidBodyOb_disabled_set(PointerRNA *ptr, bool value)
   /* update kinematic state if necessary - only needed for active bodies */
   if ((rbo->shared->physics_object) && (rbo->type == RBO_TYPE_ACTIVE)) {
     RB_body_set_mass(static_cast<rbRigidBody *>(rbo->shared->physics_object), RBO_GET_MASS(rbo));
-    RB_body_set_kinematic_state(static_cast<rbRigidBody *>(rbo->shared->physics_object), !value);
-    rbo->flag |= RBO_FLAG_NEEDS_VALIDATE;
+    RB_body_set_kinematic_state(static_cast<rbRigidBody *>(rbo->shared->physics_object),
+                                rbo->flag & (RBO_FLAG_DISABLED | RBO_FLAG_KINEMATIC));
   }
 #  endif
 }
@@ -436,8 +436,8 @@ static void rna_RigidBodyOb_kinematic_state_set(PointerRNA *ptr, bool value)
   /* update kinematic state if necessary */
   if (rbo->shared->physics_object) {
     RB_body_set_mass(static_cast<rbRigidBody *>(rbo->shared->physics_object), RBO_GET_MASS(rbo));
-    RB_body_set_kinematic_state(static_cast<rbRigidBody *>(rbo->shared->physics_object), value);
-    rbo->flag |= RBO_FLAG_NEEDS_VALIDATE;
+    RB_body_set_kinematic_state(static_cast<rbRigidBody *>(rbo->shared->physics_object),
+                                rbo->flag & (RBO_FLAG_DISABLED | RBO_FLAG_KINEMATIC));
   }
 #  endif
 }

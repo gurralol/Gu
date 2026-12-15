@@ -1684,6 +1684,16 @@ static bool is_jiggle_candidate(const Object &object)
   return object.type == OB_ARMATURE && BKE_pose_jiggle_uses_world(object);
 }
 
+static bool animated_path(const Object &object, const StringRef prefix)
+{
+  bool found = false;
+  BKE_fcurves_id_cb(DEG_get_original_id(const_cast<ID *>(&object.id)), [&](ID *, FCurve *curve) {
+    found |= !(curve->flag & FCURVE_MUTED) && curve->rna_path().startswith(prefix) &&
+             std::string_view(curve->rna_path()).find(".attachments[") == std::string_view::npos;
+  });
+  return found;
+}
+
 static bool collides(const Object &body)
 {
   if (const ModifierData *md = find_body_modifier(body)) {
@@ -1696,7 +1706,8 @@ static bool collides(const Object &body)
   if (body.type == OB_ARMATURE) {
     return true;
   }
-  return !(body.rigidbody_object->flag & RBO_FLAG_NO_COLLISION);
+  return !(body.rigidbody_object->flag & RBO_FLAG_NO_COLLISION) ||
+         animated_path(body, "rigid_body.use_collision");
 }
 
 /**
@@ -2644,6 +2655,20 @@ static void simulate(const ModifierEvalContext *ctx,
   for (const Object *member : rigid_members) {
     rigid_keys.append(rigid_key(*member));
     rigid_inputs.append(rigid_pose(*member, meters_per_unit));
+    if (animated_path(*member, "rigid_body.")) {
+      auto &s = rigid_keys.last().settings;
+      rigid_inputs.last().controls = xpbd::RigidControls{
+          s.mass, s.friction, s.rolling_resistance, s.restitution, s.lin_damping, s.ang_damping,
+          s.lin_sleep_thresh, s.ang_sleep_thresh,
+          s.type == RBO_TYPE_PASSIVE || (s.flag & (RBO_FLAG_KINEMATIC | RBO_FLAG_DISABLED)),
+          !(s.flag & RBO_FLAG_NO_COLLISION), bool(s.flag & RBO_FLAG_USE_DEACTIVATION),
+          BKE_rigidbody_collision_groups(member->rigidbody_object)};
+      s.mass = s.friction = s.rolling_resistance = s.restitution = 0;
+      s.lin_damping = s.ang_damping = s.lin_sleep_thresh = s.ang_sleep_thresh = 0;
+      s.col_groups = 0;
+      s.flag &= ~(RBO_FLAG_KINEMATIC | RBO_FLAG_DISABLED | RBO_FLAG_USE_DEACTIVATION |
+                  RBO_FLAG_NO_COLLISION);
+    }
   }
   /* A jiggle bone's input is its animated head and rotation, before the rig's jiggle solver. */
   Vector<JiggleKey> jiggle_keys;
@@ -2734,6 +2759,56 @@ static void simulate(const ModifierEvalContext *ctx,
     inputs.bodies.append(source.inputs);
   }
   inputs.rigid = rigid_inputs;
+  for (const int j : joint_objects.index_range()) {
+    if (!animated_path(*joint_objects[j], "rigid_body_constraint.")) {
+      inputs.joints.append(std::nullopt);
+      continue;
+    }
+    auto &s = joint_keys[j].settings;
+    xpbd::JointControls control{};
+    control.axes[0] = {s.limit_lin_x_lower, s.limit_lin_x_upper,
+                       s.spring_stiffness_x, s.spring_damping_x,
+                       bool(s.flag & RBC_FLAG_USE_LIMIT_LIN_X),
+                       bool(s.flag & RBC_FLAG_USE_SPRING_X)};
+    control.axes[1] = {s.limit_lin_y_lower, s.limit_lin_y_upper,
+                       s.spring_stiffness_y, s.spring_damping_y,
+                       bool(s.flag & RBC_FLAG_USE_LIMIT_LIN_Y),
+                       bool(s.flag & RBC_FLAG_USE_SPRING_Y)};
+    control.axes[2] = {s.limit_lin_z_lower, s.limit_lin_z_upper,
+                       s.spring_stiffness_z, s.spring_damping_z,
+                       bool(s.flag & RBC_FLAG_USE_LIMIT_LIN_Z),
+                       bool(s.flag & RBC_FLAG_USE_SPRING_Z)};
+    control.axes[3] = {s.limit_ang_x_lower, s.limit_ang_x_upper,
+                       s.spring_stiffness_ang_x, s.spring_damping_ang_x,
+                       bool(s.flag & RBC_FLAG_USE_LIMIT_ANG_X),
+                       bool(s.flag & RBC_FLAG_USE_SPRING_ANG_X)};
+    control.axes[4] = {s.limit_ang_y_lower, s.limit_ang_y_upper,
+                       s.spring_stiffness_ang_y, s.spring_damping_ang_y,
+                       bool(s.flag & RBC_FLAG_USE_LIMIT_ANG_Y),
+                       bool(s.flag & RBC_FLAG_USE_SPRING_ANG_Y)};
+    control.axes[5] = {s.limit_ang_z_lower, s.limit_ang_z_upper,
+                       s.spring_stiffness_ang_z, s.spring_damping_ang_z,
+                       bool(s.flag & RBC_FLAG_USE_LIMIT_ANG_Z),
+                       bool(s.flag & RBC_FLAG_USE_SPRING_ANG_Z)};
+    control.threshold = s.breaking_threshold;
+    control.force = s.breaking_force;
+    control.torque = s.breaking_torque;
+    control.linear_speed = s.motor_lin_target_velocity;
+    control.angular_speed = s.motor_ang_target_velocity;
+    control.linear_force = s.motor_lin_max_impulse;
+    control.angular_force = s.motor_ang_max_impulse;
+    control.enabled = s.flag & RBC_FLAG_ENABLED;
+    control.breaking = s.flag & RBC_FLAG_USE_BREAKING;
+    control.no_contact = s.flag & RBC_FLAG_DISABLE_COLLISIONS;
+    control.linear_motor = s.flag & RBC_FLAG_USE_MOTOR_LIN;
+    control.angular_motor = s.flag & RBC_FLAG_USE_MOTOR_ANG;
+    inputs.joints.append(control);
+    RigidBodyCon layout{};
+    layout.type = s.type;
+    layout.spring_type = s.spring_type;
+    layout.num_solver_iterations = s.num_solver_iterations;
+    s = layout;
+  }
   /* Bind animated attachments even if they start released. Keep an explicit constraint
    * instead of permanently embedding a point that starts at full strength. */
   const auto collect_links = [&](const Object &owner, Vector<AttachmentSpec> &specs) {

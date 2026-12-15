@@ -697,11 +697,32 @@ struct BodyInputs {
   bool operator==(const BodyInputs &) const = default;
 };
 
+struct RigidControls {
+  double mass, friction, rolling, restitution, linear_damping, angular_damping;
+  double linear_sleep, angular_sleep;
+  bool kinematic, collision, deactivation;
+  int groups;
+  bool operator==(const RigidControls &) const = default;
+};
+
+struct JointControls {
+  struct Axis {
+    double lower, upper, stiffness, damping;
+    bool limited, spring;
+    bool operator==(const Axis &) const = default;
+  };
+  std::array<Axis, 6> axes;
+  double threshold, force, torque, linear_speed, angular_speed, linear_force, angular_force;
+  bool enabled, breaking, no_contact, linear_motor, angular_motor;
+  bool operator==(const JointControls &) const = default;
+};
+
 /** The pose of a rigid body at a frame: its animation, which moves the kinematic ones. */
 struct RigidInputs {
   double3 location = double3(0);
   /** A unit quaternion as W, X, Y, Z. */
   double4 rotation = double4(1.0, 0.0, 0.0, 0.0);
+  std::optional<RigidControls> controls;
   bool operator==(const RigidInputs &) const = default;
 };
 
@@ -729,6 +750,7 @@ struct FrameInputs {
   /** In the order of #RigidContents::members. */
   Vector<RigidInputs> rigid;
   Vector<LinkControls> links;
+  Vector<std::optional<JointControls>> joints;
   bool operator==(const FrameInputs &) const = default;
 };
 

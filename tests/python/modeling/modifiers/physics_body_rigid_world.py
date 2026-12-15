@@ -286,3 +286,28 @@ check_contact_subframes()
 check_scrubbing()
 check_separate_world_unchanged()
 print("Rigid world checks passed")
+
+
+def check_animated_rigid():
+    reset()
+    scene = bpy.context.scene
+    scene.use_gravity = False
+    soft_pad()
+    box = rigid_box((0, 0, 0.4))
+    body = box.rigid_body
+    for frame, x in ((1, 0.0), (3, 0.02), (4, 0.03), (5, 0.04), (6, 0.05)):
+        box.location.x = x
+        box.keyframe_insert("location", frame=frame)
+        body.kinematic = frame < 5
+        body.keyframe_insert("kinematic", frame=frame)
+        body.mass = frame * 0.1
+        body.keyframe_insert("mass", frame=frame)
+        body.friction = 0.1 * frame
+        body.keyframe_insert("friction", frame=frame)
+    samples = [transform(box, frame)[0, 3] for frame in range(1, 11)]
+    assert samples[-1] > samples[5] + 0.01, samples
+    for frame in (2, 7, 10):
+        np.testing.assert_allclose(transform(box, frame)[0, 3], samples[frame - 1], atol=1e-5)
+
+
+check_animated_rigid()

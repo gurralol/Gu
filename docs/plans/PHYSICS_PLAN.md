@@ -1396,6 +1396,6 @@ preserve motion. Keep topology, binding, solver selection and timing static.
 - [x] **22.3** Animate skin, plasticity and painted range endpoints.
 - [x] **22.4** Animate cloth and strand material response.
 - [x] **22.5** Animate pins, attachments and collision switches.
-- [ ] **22.6** Update rigid body and joint controls without rebinding.
+- [x] **22.6** Update rigid body and joint controls without rebinding.
 - [ ] **22.7** Record jiggle settings and refresh legacy soft body controls.
 - [ ] **22.8** Verify playback, baking, checkpoint reuse and device updates.
