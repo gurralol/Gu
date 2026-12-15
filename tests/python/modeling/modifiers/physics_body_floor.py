@@ -161,6 +161,26 @@ def diagnostic_drop(enabled):
     return final
 
 
+def animated_floor():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    obj, body = make_body('STRAND')
+    for frame, enabled, height in ((1, True, 0), (7, True, 0.02), (8, False, 0.02)):
+        body.use_floor = enabled
+        body.floor_height = height
+        body.keyframe_insert("use_floor", frame=frame)
+        body.keyframe_insert("floor_height", frame=frame)
+    play(7)
+    landed = positions(obj)
+    np.testing.assert_allclose(landed[:, 2], 0.02, atol=1e-5)
+    for frame in range(8, 15):
+        scene.frame_set(frame)
+    assert positions(obj)[:, 2].max() < -0.02
+    scene.frame_set(7)
+    np.testing.assert_allclose(positions(obj), landed, atol=1e-6)
+
+
+animated_floor()
 np.testing.assert_array_equal(diagnostic_drop(False), diagnostic_drop(True))
 check_material_presets()
 for panel in ("cloth", "strand", "softbody", "tetrahedral_soft_body"):

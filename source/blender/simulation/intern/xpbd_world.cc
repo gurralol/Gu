@@ -1193,6 +1193,12 @@ static bool repair_orientation(World &world,
   return true;
 }
 
+static FloorControls interpolate_floor(const FloorControls &a, const FloorControls &b, double t)
+{
+  return {std::lerp(a.height, b.height, t), std::lerp(a.friction, b.friction, t),
+          t < 1.0 ? a.enabled : b.enabled};
+}
+
 static void advance_substep(World &world,
                             Array<double3> &previous_sweep,
                             const double dt,
@@ -1209,9 +1215,18 @@ static void advance_substep(World &world,
   const double inverse_dt_squared = 1.0 / (dt * dt);
   Array<PinTick> pin_ticks(world.bodies.size());
   for (const int b : world.bodies.index_range()) {
-    const Body &body = world.bodies[b];
+    Body &body = world.bodies[b];
     const BodyInputs &from_body = from.bodies[b];
     const BodyInputs &body_inputs = inputs.bodies[b];
+    if (body_inputs.floor && from_body.floor) {
+      const auto floor = interpolate_floor(*from_body.floor, *body_inputs.floor, target_fraction);
+      body.settings.floor_height = floor.height;
+      body.settings.floor_friction = floor.friction;
+      body.settings.use_floor = floor.enabled;
+      if (body.volume) {
+        body.volume->floor = floor.enabled ? std::optional(floor.height) : std::nullopt;
+      }
+    }
     if (body.volume) {
       body.volume->contraction = std::lerp(
           from_body.contraction, body_inputs.contraction, target_fraction);
@@ -2419,6 +2434,9 @@ void advance_to_frame(World &world, const double time, const FrameInputs &inputs
         BodyInputs &body = next.bodies[b];
         const BodyInputs &from_body = from.bodies[b];
         const BodyInputs &to = inputs.bodies[b];
+        if (from_body.floor && to.floor) {
+          body.floor = interpolate_floor(*from_body.floor, *to.floor, factor);
+        }
         body.contraction = std::lerp(from_body.contraction, to.contraction, factor);
         body.pressure = std::lerp(from_body.pressure, to.pressure, factor);
         body.root_roll = std::lerp(from_body.root_roll, to.root_roll, factor);

@@ -625,6 +625,12 @@ class FieldEvaluator {
 
 using FieldEvaluatorFactory = std::function<std::unique_ptr<FieldEvaluator>(const Fields &)>;
 
+struct FloorControls {
+  double height, friction;
+  bool enabled;
+  bool operator==(const FloorControls &) const = default;
+};
+
 /** The inputs of one body that can change from frame to frame. */
 struct BodyInputs {
   /** Target positions of the body's pins, in the order of #Body::pins. */
@@ -638,6 +644,7 @@ struct BodyInputs {
   double pressure = 0.0;
   double contraction = 0.0;
   Vector<double3> guides;
+  std::optional<FloorControls> floor;
   bool operator==(const BodyInputs &) const = default;
 };
 

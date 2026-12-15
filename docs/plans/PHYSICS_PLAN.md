@@ -1385,3 +1385,17 @@ solver settings. Preview is explicit and has its own disposable cache.
   quality, subdividing very slow timelines to keep a minimum rate near 24 Hz.
   Verify free fall, replay, fractional rates, High quality, and restoration of
   the inherited fixed clock. Positive values keep the 60 Hz base step.
+
+## Phase 22: Animated physics controls
+
+Record evaluated controls with the simulation so playback, replay and baking
+preserve motion. Keep topology, binding, solver selection and timing static.
+
+- [x] **22.1** Record and interpolate body controls, starting with the built-in floor.
+- [ ] **22.2** Animate tetrahedral elasticity, density, damping and muscle fibers.
+- [ ] **22.3** Animate skin, plasticity and painted range endpoints.
+- [ ] **22.4** Animate cloth and strand material response.
+- [ ] **22.5** Animate pins, attachments and collision switches.
+- [ ] **22.6** Update rigid body and joint controls without rebinding.
+- [ ] **22.7** Record jiggle settings and refresh legacy soft body controls.
+- [ ] **22.8** Verify playback, baking, checkpoint reuse and device updates.

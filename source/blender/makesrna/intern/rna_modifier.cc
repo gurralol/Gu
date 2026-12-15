@@ -4280,12 +4280,10 @@ static void rna_def_modifier_floor(StructRNA *srna)
 {
   PropertyRNA *prop = RNA_def_property(srna, "use_floor", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_ui_text(prop, "Use Floor", "Collide with the built-in horizontal floor");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "floor_height", PROP_FLOAT, PROP_DISTANCE);
   RNA_def_property_ui_text(prop, "Floor Height", "Height of the horizontal floor in world space");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "floor_friction", PROP_FLOAT, PROP_NONE);
@@ -4293,7 +4291,6 @@ static void rna_def_modifier_floor(StructRNA *srna)
   RNA_def_property_ui_range(prop, 0.0f, 2.0f, 0.1f, 3);
   RNA_def_property_ui_text(
       prop, "Floor Friction", "Friction coefficient of the floor (zero allows free sliding)");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 }
 

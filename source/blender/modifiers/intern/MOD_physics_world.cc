@@ -29,6 +29,7 @@
 #include "BLI_time.hh"
 
 #include "BKE_action.hh"
+#include "BKE_anim_data.hh"
 #include "BKE_attribute.hh"
 #include "BKE_attribute_legacy_convert.hh"
 #include "BKE_armature_jiggle.hh"
@@ -58,6 +59,7 @@
 #include "DEG_depsgraph_query.hh"
 #include "DEG_physics_mesh.hh"
 #include "DNA_action_types.h"
+#include "DNA_anim_types.h"
 #include "DNA_armature_types.h"
 #include "DNA_cloth_types.h"
 #include "DNA_constraint_types.h"
@@ -705,6 +707,21 @@ struct BodyGeometry {
   }
 };
 
+/* Look up the animation on the original ID. Evaluated IDs need not retain their actions.
+ * Include drivers and NLA strips as well as the active action. */
+static Set<std::string> animated_controls(const Object &object, const ModifierData &md)
+{
+  Set<std::string> paths;
+  ID *id = DEG_get_original_id(const_cast<ID *>(&object.id));
+  const std::string prefix = "modifiers[\"" + BLI_str_escape(md.name) + "\"].";
+  BKE_fcurves_id_cb(id, [&](ID *, FCurve *curve) {
+    if (!(curve->flag & FCURVE_MUTED) && curve->rna_path().startswith(prefix)) {
+      paths.add(std::string(curve->rna_path().substr(prefix.size())));
+    }
+  });
+  return paths;
+}
+
 /** One body of a world, read from its object and its soft body modifier. */
 struct BodySource {
   bool has_sliding_volume() const
@@ -1261,6 +1278,14 @@ static const char *read_body(const Depsgraph &depsgraph,
   }
   if (error) {
     return error;
+  }
+
+  const Set<std::string> animated = animated_controls(object, md);
+  if (!baked_transform && (animated.contains("floor_height") || animated.contains("use_floor") ||
+                           animated.contains("floor_friction")))
+  {
+    r_body.inputs.floor = xpbd::FloorControls{
+        r_body.settings.floor_height, r_body.settings.floor_friction, r_body.settings.use_floor};
   }
 
   Vector<int> &pins = r_body.key.pins;
@@ -2652,7 +2677,18 @@ static void simulate(const ModifierEvalContext *ctx,
       if (key.object != source.key.object) {
         return "Group membership changed";
       }
-      if (!(body.settings == source.settings)) {
+      const xpbd::BodyInputs &previous = cache->history.begin()->second.bodies[b];
+      if (previous.floor.has_value() != source.inputs.floor.has_value()) {
+        return "Floor animation changed";
+      }
+      xpbd::BodySettings fixed;
+      if (source.inputs.floor) {
+        fixed = source.settings;
+        fixed.floor_height = body.settings.floor_height;
+        fixed.floor_friction = body.settings.floor_friction;
+        fixed.use_floor = body.settings.use_floor;
+      }
+      if (!(body.settings == (source.inputs.floor ? fixed : source.settings))) {
         return "Material or solver settings changed";
       }
       if (body.points.size() != source.input.size() || !(key.surface == source.key.surface) ||

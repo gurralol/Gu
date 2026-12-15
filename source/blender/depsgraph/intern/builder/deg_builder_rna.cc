@@ -319,11 +319,12 @@ RNANodeIdentifier RNANodeQuery::construct_node_identifier(const PointerRNA *ptr,
             GS(ptr->owner_id->name) == ID_OB)
         {
           auto *md = static_cast<ModifierData *>(ptr->data);
-          /* Contraction changes the solve, not the upstream geometry. Enter at the
+          /* A body control changes the solve, not the upstream geometry. Enter at the
            * active physics cut so that the group still waits for the animated value
            * without flushing the static mesh checkpoint via GEOMETRY_EVAL_INIT. */
-          if (md->type == eModifierType_TetrahedralSoftbody &&
-              STREQ(prop_identifier, "fiber_contraction") &&
+          if (ELEM(md->type, eModifierType_TetrahedralSoftbody, eModifierType_Cloth,
+                   eModifierType_Strand) &&
+              !STR_ELEM(prop_identifier, "show_viewport", "show_render", "show_in_editmode") &&
               depsgraph_->mode == DAG_EVAL_VIEWPORT &&
               BKE_modifier_physics_cut(
                   *depsgraph_->scene, *id_cast<Object *>(ptr->owner_id), eModifierMode_Realtime) ==
