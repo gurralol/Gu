@@ -136,11 +136,11 @@ static void wm_block_splash_image_roundcorners_add(ImBuf *ibuf)
   }
 }
 
-/* Composite the Blender logo over a project splash image. */
+/* Composite the BlendPhys logo over a project splash image. */
 static void wm_project_splash_logo_add(ImBuf *ibuf)
 {
-  /* Magic numbers match logo positioning and size in default splash image. */
-  ImBuf *logo = ui::svg_icon_bitmap(ICON_BLENDER_LOGO_LARGE, ibuf->x * 0.127f, false);
+  /* Leave space for project artwork and the version label. */
+  ImBuf *logo = ui::svg_icon_bitmap(ICON_BLENDER_LOGO_LARGE, ibuf->x * 0.083f, false);
   if (logo == nullptr) {
     return;
   }
@@ -583,10 +583,10 @@ static ui::Block *wm_block_about_create(bContext *C, ARegion *region, void * /*a
                                         0,
                                         style);
 
-/* Blender logo. */
+/* BlendPhys logo. */
 #ifndef WITH_HEADLESS
   constexpr bool show_color = false;
-  const float size = 0.2f * dialog_width;
+  const float size = 0.09f * dialog_width;
 
   ImBuf *ibuf = ui::svg_icon_bitmap(ICON_BLENDER_LOGO_LARGE, size, show_color);
 
@@ -608,7 +608,7 @@ static ui::Block *wm_block_about_create(bContext *C, ARegion *region, void * /*a
 
   ui::Layout &col = layout.column(true);
 
-  uiItemL_ex(&col, IFACE_("Blender"), ICON_NONE, true, false);
+  uiItemL_ex(&col, "BlendPhys", ICON_NONE, true, false);
 
   MenuType *mt = WM_menutype_find("WM_MT_splash_about", true);
   if (mt) {
@@ -631,9 +631,9 @@ static wmOperatorStatus wm_splash_about_invoke(bContext *C,
 
 void WM_OT_splash_about(wmOperatorType *ot)
 {
-  ot->name = "About Blender";
+  ot->name = "About BlendPhys";
   ot->idname = "WM_OT_splash_about";
-  ot->description = "Open a window with information about Blender";
+  ot->description = "Open a window with information about BlendPhys";
 
   ot->invoke = wm_splash_about_invoke;
   ot->poll = WM_operator_winactive;

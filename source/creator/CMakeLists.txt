@@ -900,7 +900,7 @@ if(UNIX AND NOT APPLE)
       DESTINATION "./share/applications"
     )
     install(
-      FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/org.blender.Blender.metainfo.xml
+      FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/com.github.gurralol.BlendPhys.metainfo.xml
       DESTINATION "./share/metainfo"
     )
     install(

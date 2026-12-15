@@ -1,5 +1,6 @@
 /* SPDX-FileCopyrightText: 2011-2026 Blender Foundation
  *
+ * Modified by BlendPhys contributors in 2026.
  * SPDX-License-Identifier: Apache-2.0 */
 
 #pragma once

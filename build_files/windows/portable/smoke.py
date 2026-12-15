@@ -11,6 +11,10 @@ assert bpy.app.version == (5, 3, 1)
 assert _cycles.with_dlss
 assert bpy.app.build_options.cycles
 root = Path(bpy.app.binary_path).resolve().parent
+assert bpy.ops.wm.splash_about.get_rna_type().name == "About BlendPhys"
+assert bpy.types.TOPBAR_MT_blender.bl_label == "BlendPhys"
+assert "[TetGen]" in (root / "license/license.md").read_text(encoding="utf-8")
+assert "BlendPhys" in (root / "readme.html").read_text(encoding="utf-8")
 if bpy.app.binary_path.lower().endswith(".exe"):
     assert Path(bpy.utils.user_resource("CONFIG", create=True)).resolve().is_relative_to(root / "portable")
 for name in ("blendphys_sculpt", "blendphys_stylized"):

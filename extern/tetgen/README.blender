@@ -2,10 +2,12 @@ Project: TetGen
 URL: https://www.tetgen.org/
 License: SPDX:AGPL-3.0-or-later
 Copyright: Copyright (C) 2002-2020 Hang Si
-Upstream version: 1.6.0, libigl/tetgen commit 4f3bfba3997f20aa1f96cfaff604313a8c2c85b6
-Local modifications:
+Upstream version: 1.6.0
+Upstream commit: libigl/tetgen 4f3bfba3997f20aa1f96cfaff604313a8c2c85b6
+Local modifications by BlendPhys contributors, 2026-11-19:
 * Suppress the diagnostic face-file write when the library caller requests in-memory output.
 * Skip post-optimization when opt_scheme is zero so quality flips cannot undo Delaunay recovery.
+Further changes on 2026-11-30:
 * Store and read refineregion()'s encroached segments as badface records, as insertpoint() writes
   them. Upstream overran the pool and crashed on a null segment while recovering a facet.
 * Link new Steiner points to their segment or subface before inserting them in

@@ -1089,6 +1089,9 @@ class WM_OT_url_open(Operator):
         return {'FINISHED'}
 
 
+_BLENDPHYS_URL = "https://github.com/gurralol/BlendPhys"
+
+
 class WM_OT_url_open_preset(Operator):
     """Open a preset website in the web browser"""
     bl_idname = "wm.url_open_preset"
@@ -1106,15 +1109,6 @@ class WM_OT_url_open_preset(Operator):
     )
 
     @staticmethod
-    def _url_from_bug():
-        from _bpy_internal.system_info.url_prefill_runtime import url_from_blender
-        return url_from_blender()
-
-    @staticmethod
-    def _url_from_release_notes():
-        return "https://www.blender.org/download/releases/{:d}-{:d}/".format(*bpy.app.version[:2])
-
-    @staticmethod
     def _url_from_manual():
         return "https://docs.blender.org/manual/{:s}/{:d}.{:d}/".format(
             bpy.utils.manual_language_code(), *bpy.app.version[:2],
@@ -1127,13 +1121,11 @@ class WM_OT_url_open_preset(Operator):
     # This list is: (enum_item, url) pairs.
     # Allow dynamically extending.
     preset_items = [
-        # Dynamic URL's.
-        (('BUG', iface_("Bug"),
-          tip_("Report a bug with pre-filled version information")),
-         _url_from_bug),
-        (('RELEASE_NOTES', iface_("Release Notes"),
-          tip_("Read about what's new in this version of Blender")),
-         _url_from_release_notes),
+        (('BUG', iface_("Bug"), tip_("Report a BlendPhys bug")),
+         _BLENDPHYS_URL + "/issues"),
+        (('RELEASE_NOTES', iface_("Release Notes"), tip_("Browse BlendPhys releases")),
+         _BLENDPHYS_URL + "/releases"),
+        # Dynamic URLs.
         (('MANUAL', iface_("User Manual"),
           tip_("The reference manual for this version of Blender")),
          _url_from_manual),
@@ -3600,7 +3592,9 @@ class WM_MT_splash(Menu):
             col2_title.label(text="Getting Started")
 
             col2.operator("wm.url_open_preset", text="Manual", icon='URL').type = 'MANUAL'
-            col2.operator("wm.url_open", text="Support", icon='URL').url = "https://www.blender.org/support/"
+            col2.operator("wm.url_open", text="BlendPhys Guide", icon='URL').url = (
+                _BLENDPHYS_URL + "/blob/main/PHYSICS_GUIDE.md"
+            )
             col2.operator("wm.url_open", text="User Communities", icon='URL').url = "https://www.blender.org/community/"
             col2.operator("wm.url_open", text="Get Involved", icon='URL').url = "https://www.blender.org/get-involved/"
             col2.operator("wm.url_open_preset", text="Blender Website", icon='URL').type = 'BLENDER'
@@ -3620,7 +3614,7 @@ class WM_MT_splash(Menu):
 
         col2 = split.column()
 
-        col2.operator("wm.url_open_preset", text="What's New", icon='URL').type = 'RELEASE_NOTES'
+        col2.operator("wm.url_open_preset", text="BlendPhys Releases", icon='URL').type = 'RELEASE_NOTES'
         col2.operator("wm.url_open_preset", text="Donate to Blender", icon='FUND').type = 'FUND'
 
         layout.separator()
@@ -3662,17 +3656,18 @@ class WM_MT_splash_about(Menu):
         del _ghost_backend, ghost_backend
 
         col.separator(factor=2.0)
-        col.label(text="Blender is free software")
-        col.label(text="Licensed under the GNU General Public License")
+        col.label(text="BlendPhys is an unofficial fork of Blender")
+        col.label(text="GNU GPL v3 with AGPL v3+ TetGen")
 
         col = split.column(align=True)
         col.emboss = 'PULLDOWN_MENU'
-        col.operator("wm.url_open_preset", text="Donate", icon='FUND').type = 'FUND'
-        col.operator("wm.url_open_preset", text="What's New", icon='URL').type = 'RELEASE_NOTES'
+        notices = _BLENDPHYS_URL + "/blob/main/release/license/"
+        col.operator("wm.url_open", text="BlendPhys", icon='URL').url = _BLENDPHYS_URL
+        col.operator("wm.url_open_preset", text="Releases", icon='URL').type = 'RELEASE_NOTES'
         col.separator(factor=2.0)
-        col.operator("wm.url_open_preset", text="Credits", icon='URL').type = 'CREDITS'
-        col.operator("wm.url_open", text="License", icon='URL').url = "https://www.blender.org/about/license/"
-        col.operator("wm.url_open", text="Blender Store", icon='URL').url = "https://store.blender.org"
+        col.operator("wm.url_open", text="Credits", icon='URL').url = notices + "BlendPhys.md"
+        col.operator("wm.url_open", text="Licenses", icon='URL').url = notices + "license.md"
+        col.operator("wm.url_open_preset", text="Blender Credits", icon='URL').type = 'CREDITS'
         col.operator("wm.url_open_preset", text="Blender Website", icon='URL').type = 'BLENDER'
 
 

@@ -9,7 +9,7 @@
 	#define BLEN_VER_RC_STR STRINGIFY(BLEN_VER_RC_STR_M)
 #endif
 
-APPICON ICON DISCARDABLE "winblender.ico"
+APPICON ICON DISCARDABLE "blendphys.ico"
 BLENDERFILE ICON DISCARDABLE "winblenderfile.ico"
 
 IDR_VERSION1 VERSIONINFO
@@ -24,9 +24,9 @@ BEGIN
     BEGIN
       VALUE "FileVersion", BLEN_VER_RC_STR
       VALUE "ProductVersion", BLEN_VER_RC_STR
-      VALUE "CompanyName", "Blender Foundation"
+      VALUE "CompanyName", "BlendPhys contributors"
       VALUE "FileDescription", "BlendPhys"
-      VALUE "LegalCopyright", "GPLv3 (Blender Foundation)"
+      VALUE "LegalCopyright", "Blender Foundation, Blender and BlendPhys contributors"
 #ifdef BLENDER_LAUNCHER
       VALUE "OriginalFilename", "blender-launcher.exe"
 #else

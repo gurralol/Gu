@@ -46,18 +46,19 @@ To update it, edit (paths relative to Blender projects root):
 
  * Introduction and formatting: ./tools/utils_maintenance/make_license.py
  * External libraries: ./build_files/build_environment/cmake/versions.cmake
- * Internal libraries: ./extern/*/Blender.README
+ * Internal libraries: ./extern/*/README.blender
  * Fonts: ./tools/utils_maintenance/make_license.py
  * New licenses: ./release/license/licenses.json
 
 Then run `make license` and commit `license.md`.
 
 -->
-# Blender Third-Party Licenses
+# BlendPhys licenses
 
-While Blender itself is released under [GPU-GPL 3.0 or later](https://spdx.org/licenses/GPL-3.0-or-later.html)
-`© 2011-<THIS-YEAR> Blender Foundation`,
-it contains dependencies which have different licenses.
+BlendPhys is an independent fork of Blender (© 2011-<THIS-YEAR> Blender Foundation).
+The application is distributed under the [GNU GPL version 3](spdx/GPL-3.0-or-later.txt).
+Individual components retain their own licenses. For changes, credits and
+the AGPL terms for TetGen, see [BlendPhys notices](BlendPhys.md).
 
 <SPDX:GPL-3.0-or-later>
 

@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2025 NVIDIA Corporation
  * SPDX-FileCopyrightText: 2011-2022 Blender Foundation
  *
+ * Modified by BlendPhys contributors in 2026.
  * SPDX-License-Identifier: Apache-2.0 */
 
 #pragma once

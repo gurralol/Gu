@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2021-2023 Blender Authors
 #
+# Modified by BlendPhys contributors in 2026.
 # SPDX-License-Identifier: Apache-2.0
 
 import base64

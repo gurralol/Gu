@@ -1,7 +1,24 @@
-Blender uses the GNU General Public License, which describes the rights
-to distribute or change the code. 
+BlendPhys is an independent fork of Blender, modified by BlendPhys
+contributors through 15 December 2026. It is not affiliated with or
+endorsed by the Blender Foundation.
 
-Please read this file for the full license.
+The BlendPhys application is distributed under the GNU General
+Public License, version 3. See release/license/spdx/GPL-3.0-or-later.txt.
+Retain all copyright notices and the licenses of individual components.
+
+BlendPhys links a modified TetGen 1.6.0 under AGPL-3.0-or-later. The
+combination is permitted by section 13 of both licenses. The AGPL network
+interaction requirements apply to the combination. See extern/tetgen/LICENSE.
+
+For changes, credits and distribution details see release/license/BlendPhys.md.
+The generated third-party license inventory is release/license/license.md.
+
+Blender attribution and historical license reference
+
+Blender uses the GNU General Public License, which describes the rights
+to distribute or change the code.
+
+For the historical GPL version 2 text see
 doc/license/GPL-license.txt
 
 Apart from the GNU GPL, Blender is not available under other licenses.

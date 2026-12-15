@@ -100,9 +100,14 @@ The [development plans](docs/plans/) track implementation and testing for BlendP
 
 ## License
 
-Like Blender as a whole, BlendPhys is licensed under the GNU General Public License, Version 3.
-Individual files may have a different but compatible license. See [COPYING](COPYING) and
-[blender.org/about/license](https://www.blender.org/about/license) for details.
+BlendPhys contributors modified Blender through 15 December 2026.
+The application is distributed under the [GNU GPL version 3](release/license/spdx/GPL-3.0-or-later.txt).
+It links a modified [TetGen 1.6.0](extern/tetgen/README.blender) under the
+[GNU AGPL version 3 or later](extern/tetgen/LICENSE). Section 13 of both licenses
+permits this combination and applies the AGPL network interaction terms to it.
+
+See [COPYING](COPYING), [changes and research credits](release/license/BlendPhys.md)
+and [third-party licenses](release/license/license.md).
 
 ## Based on Blender
 
