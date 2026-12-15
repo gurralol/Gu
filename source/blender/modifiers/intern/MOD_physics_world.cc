@@ -1286,10 +1286,17 @@ static const char *read_body(const Depsgraph &depsgraph,
   const Set<std::string> animated = animated_controls(object, md);
   if (!baked_transform && md.type == eModifierType_TetrahedralSoftbody) {
     const auto &data = reinterpret_cast<const TetrahedralSoftbodyModifierData &>(md);
+    if (animated.contains("use_skin") || animated.contains("skin_stretch_compliance") ||
+        animated.contains("skin_bending_compliance") || animated.contains("skin_shear"))
+    {
+      r_body.inputs.animate_skin = true;
+      r_body.inputs.skin = r_body.skin;
+    }
     for (const char *name : {"density", "young_modulus", "poisson_ratio", "edge_compliance",
                              "volume_compliance", "damping", "fiber_modulus", "fiber_direction",
                              "density_max", "shear_compliance_max", "volume_compliance_max",
-                             "damping_max"})
+                             "damping_max", "plastic_rate", "plastic_rate_max",
+                             "yield_strain", "recovery_rate"})
     {
       if (animated.contains(name)) {
         r_body.rest_transform = double3x3(local_to_world);
@@ -1298,6 +1305,8 @@ static const char *read_body(const Depsgraph &depsgraph,
             {data.edge_compliance, data.shear_compliance_max},
             {data.volume_compliance, data.volume_compliance_max},
             {data.damping, data.damping_max},
+            {data.plastic_rate, data.plastic_rate_max},
+            data.yield_strain, data.recovery_rate,
             data.fiber_modulus, r_body.settings.fiber_direction};
         break;
       }
@@ -2704,6 +2713,9 @@ static void simulate(const ModifierEvalContext *ctx,
         return "Floor animation changed";
       }
       xpbd::BodySettings fixed;
+      if (previous.animate_skin != source.inputs.animate_skin) {
+        return "Skin animation changed";
+      }
       if (previous.tissue.has_value() != source.inputs.tissue.has_value()) {
         return "Tissue animation changed";
       }
@@ -2713,13 +2725,16 @@ static void simulate(const ModifierEvalContext *ctx,
       }
       if (source.inputs.tissue) {
         for (auto property : {&xpbd::BodySettings::density, &xpbd::BodySettings::shear_compliance,
-                              &xpbd::BodySettings::volume_compliance, &xpbd::BodySettings::damping})
+                              &xpbd::BodySettings::volume_compliance, &xpbd::BodySettings::damping,
+                              &xpbd::BodySettings::plasticity})
         {
           if ((fixed.*property).weights != (body.settings.*property).weights) {
             return "Painted weights changed";
           }
           fixed.*property = body.settings.*property;
         }
+        fixed.yield_strain = body.settings.yield_strain;
+        fixed.recovery_rate = body.settings.recovery_rate;
         fixed.fiber_modulus = body.settings.fiber_modulus;
         fixed.fiber_direction = body.settings.fiber_direction;
       }
@@ -2808,6 +2823,7 @@ static void simulate(const ModifierEvalContext *ctx,
         return;
       }
       cache->bodies[*added].rest_transform = source.rest_transform;
+      cache->bodies[*added].sliding_volume = source.has_sliding_volume();
       if (source.settings.fiber_modulus > 0.0 && cache->bodies[*added].volume) {
         /* Use the same initial world transform as the tetrahedral rest positions. */
         for (xpbd::Tetrahedron &tet : cache->bodies[*added].volume->cells) {
@@ -3263,7 +3279,7 @@ static void simulate(const ModifierEvalContext *ctx,
   }
   else if (timing_changed ||
            std::any_of(sources.index_range().begin(), sources.index_range().end(), [&](int b) {
-             return cache->bodies[b].skin != sources[b].skin;
+             return !sources[b].inputs.animate_skin && cache->bodies[b].skin != sources[b].skin;
            }))
   {
     solver_changed = true;
@@ -3271,7 +3287,7 @@ static void simulate(const ModifierEvalContext *ctx,
     /* Keep the original rest mesh and replay the recorded pin, collider and field
      * trajectories. */
     for (const int b : sources.index_range()) {
-      if (cache->bodies[b].skin != sources[b].skin) {
+      if (!sources[b].inputs.animate_skin && cache->bodies[b].skin != sources[b].skin) {
         xpbd::set_skin(*cache, cache->bodies[b], sources[b].skin, sources[b].has_sliding_volume());
       }
     }

@@ -899,18 +899,22 @@ void apply_tissue(World &world, Body &body, const TissueControls &controls)
     return;
   }
   const bool update_cells = !body.applied_tissue ||
+                            body.applied_tissue->plastic != controls.plastic ||
                             body.applied_tissue->density != controls.density ||
                             body.applied_tissue->shear != controls.shear ||
                             body.applied_tissue->bulk != controls.bulk ||
                             body.applied_tissue->fiber_modulus != controls.fiber_modulus ||
                             body.applied_tissue->fiber_direction != controls.fiber_direction;
   BodySettings &s = body.settings;
+  s.yield_strain = controls.yield_strain;
+  s.recovery_rate = controls.recovery_rate;
   s.damping.apply(controls.damping);
   body.substep_decay = damping_factors(s.damping, world.settings.step_seconds);
   body.applied_tissue = controls;
   if (!update_cells) {
     return;
   }
+  s.plasticity.apply(controls.plastic);
   s.density.apply(controls.density);
   s.shear_compliance.apply(controls.shear);
   s.volume_compliance.apply(controls.bulk);
@@ -931,6 +935,10 @@ void apply_tissue(World &world, Body &body, const TissueControls &controls)
     }
     tet.shear_compliance = 2.0 * s.shear_compliance.cell_mean(local) * inv_volume;
     tet.volume_compliance = s.volume_compliance.cell_mean(local) * inv_volume;
+    tet.plastic_rate = s.plasticity.cell_mean(local);
+    if (tet.plastic_rate > 0 && set.plastic.is_empty()) {
+      set.plastic = Array<PlasticStrain>(set.cells.size(), PlasticStrain{});
+    }
     tet.fiber = tet.rest_inverse * direction;
     tet.fiber_compliance = s.fiber_modulus > 0 ? inv_volume / s.fiber_modulus : 0;
   }

@@ -221,7 +221,7 @@ for name in ("Fat", "Flesh", "Muscle", "Relaxed_Muscle", "Contracted_Muscle", "G
     preset_load(name)
 
 
-def dent_test(yield_strain, recovery, sample=False, steps=8):
+def dent_test(yield_strain, recovery, sample=False, steps=8, animated=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.fps = 60
@@ -241,6 +241,18 @@ def dent_test(yield_strain, recovery, sample=False, steps=8):
     body.recovery_rate = recovery
     body.vertex_group_plasticity = paint.name
     body.plastic_rate_max = 4
+    if animated:
+        for frame, flow in ((1, 0), (12, 0), (18, 4), (32, 4), (33, 0)):
+            body.plastic_rate_max = flow
+            body.keyframe_insert("plastic_rate_max", frame=frame)
+            body.use_skin = frame >= 32
+            body.keyframe_insert("use_skin", frame=frame)
+            body.skin_shear = 0.1 * flow
+            body.keyframe_insert("skin_shear", frame=frame)
+        for name in ("density_max", "damping_max", "shear_compliance_max", "volume_compliance_max",
+                     "skin_stretch_compliance", "skin_bending_compliance", "yield_strain",
+                     "plastic_rate", "recovery_rate"):
+            assert body.bl_rna.properties[name].is_animatable, name
     for frame in range(1, 122):
         scene.frame_set(frame)
         if sample and frame in (2, 12, 24, 31, 35, 40, 50):
@@ -261,3 +273,7 @@ np.testing.assert_allclose(dent_test(0.03, 0, sample=True), dented, atol=1e-6)
 np.testing.assert_allclose(dent_test(0.03, 0, steps=16), dented, atol=0.002)
 np.testing.assert_allclose(dent_test(1, 0), 1.0, atol=0.001)
 np.testing.assert_allclose(dent_test(0.03, 5), 1.0, atol=0.001)
+
+partial = dent_test(0.03, 0, animated=True)
+assert dented[2] < partial[2] < 1, partial
+np.testing.assert_allclose(dent_test(0.03, 0, sample=True, animated=True), partial, atol=1e-6)

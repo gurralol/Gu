@@ -1199,8 +1199,22 @@ static TissueControls interpolate_tissue(const TissueControls &a, const TissueCo
     return MaterialRange{std::lerp(x.base, y.base, t), std::lerp(x.painted, y.painted, t)};
   };
   return {range(a.density, b.density), range(a.shear, b.shear), range(a.bulk, b.bulk),
-          range(a.damping, b.damping), std::lerp(a.fiber_modulus, b.fiber_modulus, t),
+          range(a.damping, b.damping), range(a.plastic, b.plastic),
+          std::lerp(a.yield_strain, b.yield_strain, t),
+          std::lerp(a.recovery_rate, b.recovery_rate, t),
+          std::lerp(a.fiber_modulus, b.fiber_modulus, t),
           math::interpolate(a.fiber_direction, b.fiber_direction, t)};
+}
+
+static std::optional<SkinSettings> interpolate_skin(const BodyInputs &a, const BodyInputs &b,
+                                                    double t)
+{
+  if (!a.skin || !b.skin) {
+    return t < 1 ? a.skin : b.skin;
+  }
+  return SkinSettings{std::lerp(a.skin->stretch_compliance, b.skin->stretch_compliance, t),
+                      std::lerp(a.skin->bending_compliance, b.skin->bending_compliance, t),
+                      std::lerp(a.skin->shear, b.skin->shear, t)};
 }
 
 static FloorControls interpolate_floor(const FloorControls &a, const FloorControls &b, double t)
@@ -1231,6 +1245,15 @@ static void advance_substep(World &world,
     if (body_inputs.tissue && from_body.tissue) {
       apply_tissue(world, body, interpolate_tissue(
           *from_body.tissue, *body_inputs.tissue, target_fraction));
+    }
+    if (body_inputs.animate_skin) {
+      const auto skin = interpolate_skin(from_body, body_inputs, target_fraction);
+      if (skin != body.skin) {
+        set_skin(world, body, skin, body.sliding_volume);
+        if (world.device_solver) {
+          world.device_solver->invalidate_materials();
+        }
+      }
     }
     if (body_inputs.floor && from_body.floor) {
       const auto floor = interpolate_floor(*from_body.floor, *body_inputs.floor, target_fraction);
@@ -2450,6 +2473,9 @@ void advance_to_frame(World &world, const double time, const FrameInputs &inputs
         const BodyInputs &to = inputs.bodies[b];
         if (from_body.tissue && to.tissue) {
           body.tissue = interpolate_tissue(*from_body.tissue, *to.tissue, factor);
+        }
+        if (to.animate_skin) {
+          body.skin = interpolate_skin(from_body, to, factor);
         }
         if (from_body.floor && to.floor) {
           body.floor = interpolate_floor(*from_body.floor, *to.floor, factor);

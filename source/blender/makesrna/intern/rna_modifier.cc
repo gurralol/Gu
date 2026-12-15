@@ -8078,34 +8078,29 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
     RNA_def_property_ui_text(prop,
                              weighted ? "Plastic Flow at Weight 1" : "Plastic Flow",
                              "Rate per second at which strain beyond yield becomes permanent");
-    RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
     RNA_def_property_update(prop, 0, "rna_Modifier_update");
   }
 
   prop = RNA_def_property(srna, "yield_strain", PROP_FLOAT, PROP_FACTOR);
   RNA_def_property_range(prop, 0.0f, 1.0f);
   RNA_def_property_ui_text(prop, "Yield Strain", "Elastic strain tolerated before plastic flow");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "recovery_rate", PROP_FLOAT, PROP_NONE);
   RNA_def_property_range(prop, 0.0f, 100.0f);
   RNA_def_property_ui_range(prop, 0.0f, 10.0f, 0.1f, 2);
   RNA_def_property_ui_text(prop, "Recovery", "Rate per second of return to the original rest shape");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "skin_shear", PROP_FLOAT, PROP_NONE);
   RNA_def_property_range(prop, 0.0f, 100.0f);
   RNA_def_property_ui_range(prop, 0.0f, 5.0f, 0.1f, 2);
   RNA_def_property_ui_text(prop, "Shear Stiffness", "Multiplier for distortion at fixed mean strain");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "use_skin", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_ui_text(
       prop, "Use Skin", "Simulate an elastic skin attached to the tetrahedral surface");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "fiber_direction", PROP_FLOAT, PROP_DIRECTION);
@@ -8131,7 +8126,6 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
   RNA_def_property_ui_range(prop, 0.0f, 1.0f, 0.01f, 5);
   RNA_def_property_ui_text(
       prop, "Stretch Compliance", "Increase to let the skin stretch and shear more easily (m/N)");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "skin_bending_compliance", PROP_FLOAT, PROP_NONE);
@@ -8141,7 +8135,6 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
                            "Bending Compliance",
                            "Increase to let the skin fold more easily around its rest curvature "
                            "(inverse newton-meters)");
-  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "driver_object", PROP_POINTER, PROP_NONE);

@@ -52,7 +52,8 @@ struct MaterialRange {
 };
 
 struct TissueControls {
-  MaterialRange density, shear, bulk, damping;
+  MaterialRange density, shear, bulk, damping, plastic;
+  double yield_strain, recovery_rate;
   double fiber_modulus;
   double3 fiber_direction;
   bool operator==(const TissueControls &) const = default;
@@ -588,6 +589,7 @@ struct Body {
   BodySettings settings;
   double3x3 rest_transform = double3x3::identity();
   std::optional<TissueControls> applied_tissue;
+  bool sliding_volume = false;
   IndexRange points;
   /** The velocity kept after one full tick, per point of the body. */
   MaterialProperty substep_decay;
@@ -671,6 +673,8 @@ struct BodyInputs {
   Vector<double3> guides;
   std::optional<FloorControls> floor;
   std::optional<TissueControls> tissue;
+  std::optional<SkinSettings> skin;
+  bool animate_skin = false;
   bool operator==(const BodyInputs &) const = default;
 };
 
@@ -995,7 +999,7 @@ struct World {
   {
     PlasticSnapshot snapshot;
     for (const Body &body : bodies) {
-      if (body.volume && !body.volume->plastic.is_empty()) {
+      if (body.volume) {
         snapshot.append(body.volume->plastic);
       }
     }
@@ -1006,8 +1010,9 @@ struct World {
   {
     int i = 0;
     for (Body &body : bodies) {
-      if (body.volume && !body.volume->plastic.is_empty()) {
+      if (body.volume) {
         body.volume->plastic = snapshot[i++];
+        body.applied_tissue.reset();
       }
     }
   }
@@ -1116,9 +1121,9 @@ std::optional<int> add_deformable_body(World &world,
 void add_rigid_surface_attachments(World &world, int member, Span<double3> anchors,
                                    const Body &target, double max_distance, double strength);
 
-/** Add or remove the membrane on the body's material boundary. */
 void apply_tissue(World &world, Body &body, const TissueControls &controls);
 
+/** Add or remove the membrane on the body's material boundary. */
 void set_skin(World &world, Body &body, const std::optional<SkinSettings> &settings,
               const bool sliding_volume);
 

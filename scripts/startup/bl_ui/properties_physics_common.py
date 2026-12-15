@@ -562,9 +562,8 @@ class PHYSICS_PT_tetrahedral_soft_body_physical_properties(TetrahedralSoftBodyPa
         modifier = tetrahedral_soft_body_modifier(context.object)
         layout = self.layout
         layout.use_property_split = True
-        layout.use_property_decorate = False
-        layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
         layout.use_property_decorate = True
+        layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
         if elasticity_conflict(modifier):
             layout.label(text="Advanced Elasticity overrides Stiffness and Poisson's Ratio", icon='ERROR')
         layout.prop(modifier, "density", text="Density (kg/m³)")
@@ -607,7 +606,7 @@ class PHYSICS_PT_tetrahedral_soft_body_skin(TetrahedralSoftBodyPanel, Panel):
         modifier = tetrahedral_soft_body_modifier(context.object)
         layout = self.layout
         layout.use_property_split = True
-        layout.use_property_decorate = False
+        layout.use_property_decorate = True
         layout.active = modifier.use_skin and not physics_group(context.scene, context.object).point_cache.is_baked
         layout.prop(modifier, "skin_stretch_compliance")
         layout.prop(modifier, "skin_shear")
@@ -623,7 +622,7 @@ class PHYSICS_PT_tetrahedral_soft_body_property_weights(TetrahedralSoftBodyPanel
         modifier = tetrahedral_soft_body_modifier(context.object)
         layout = self.layout
         layout.use_property_split = True
-        layout.use_property_decorate = False
+        layout.use_property_decorate = True
         layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
 
         flow = layout.grid_flow(row_major=True, columns=0, even_columns=True, even_rows=False, align=True)
