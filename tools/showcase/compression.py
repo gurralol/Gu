@@ -49,8 +49,9 @@ def simulate():
     body = pad.modifiers.new("Tissue", 'TETRAHEDRAL_SOFT_BODY')
     body.distance_min = .003
     body.use_floor = True
-    body.young_modulus = 6500
+    body.young_modulus = 3200
     body.poisson_ratio = .4999
+    body.iterations = 20
     scene.physics_substeps = 24
     body.pin_groups.new().vertex_group = bottom.name
     bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=.033, depth=.05)
@@ -59,7 +60,7 @@ def simulate():
     press.modifiers.new("Contact", 'COLLISION')
     press.collision.thickness_outer = .001
     press.collision.cloth_friction = 12
-    for frame, height in [(1, .074), (24, .074), (68, .029), (88, .029), (108, .074)]:
+    for frame, height in [(1, .074), (24, .074), (68, .022), (88, .022), (108, .074)]:
         press.location.z = height + .025
         press.keyframe_insert("location", frame=frame)
 
@@ -80,8 +81,8 @@ def simulate():
     # Signed volume enclosed by the oriented boundary triangles, in cubic centimeters.
     a, b, c = samples[:, faces].transpose(2, 0, 1, 3)
     volumes = (np.cross(a, b) * c).sum(axis=(1, 2)) / 6
-    print("Width (cm), start / widest / end:", widths[0], widths.max(), widths[-1])
-    print("Minimum volume retained:", volumes.min() / volumes[0])
+    print("Width (cm), start / widest / end:", widths[0], widths.max(), widths[-1], flush=True)
+    print("Minimum volume retained:", volumes.min() / volumes[0], flush=True)
     assert volumes.min() > .95 * volumes[0]
     assert widths.max() > widths[0] * 1.35 and abs(widths[0] - widths[-1]) < .1
     np.savez(cache, samples=samples, heights=heights, faces=faces)
