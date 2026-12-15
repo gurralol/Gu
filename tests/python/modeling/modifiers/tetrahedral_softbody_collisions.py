@@ -181,15 +181,20 @@ def check_animated_clearance():
     for frame, distance in ((1, 0.012), (18, 0.012), (19, 0.001)):
         body.distance_min = distance
         body.keyframe_insert(data_path="distance_min", frame=frame)
+    for frame, enabled in ((1, True), (35, True), (36, False)):
+        body.use_collision = enabled
+        body.keyframe_insert("use_collision", frame=frame)
     heights = {}
-    for frame in range(1, 36):
+    for frame in range(1, 43):
         scene.frame_set(frame)
         heights[frame] = points(cube)[:, 2].min()
     assert abs(heights[18] - 0.013) < 0.0001
     # Shrinking the margin releases the supported cube. It takes several frames to fall.
     assert 0.010 < heights[19] < heights[18]
     assert abs(heights[35] - 0.002) < 0.0001
-    for frame in (18, 19, 35):
+    # Six frames at 60 fps give just under 5 cm of free fall with damping.
+    assert 0.04 < heights[36] - heights[42] < 0.055, heights
+    for frame in (18, 19, 35, 42):
         scene.frame_set(frame)
         assert abs(points(cube)[:, 2].min() - heights[frame]) < 1e-7
 

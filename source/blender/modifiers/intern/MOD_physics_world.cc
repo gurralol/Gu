@@ -92,12 +92,16 @@ static xpbd::MaterialProperty material_property(const Mesh &mesh,
   const int group = BKE_id_defgroup_name_index(&mesh.id, group_name);
   if (group >= 0) {
     const Span<MDeformVert> vertices = mesh.deform_verts();
-    result.per_vertex.reinitialize(vertices.size());
+    if (base != full_weight) {
+      result.per_vertex.reinitialize(vertices.size());
+    }
     result.weights.reinitialize(vertices.size());
     for (const int i : vertices.index_range()) {
       const double weight = std::clamp(BKE_defvert_find_weight(&vertices[i], group), 0.0f, 1.0f);
       result.weights[i] = float(weight);
-      result.per_vertex[i] = std::lerp(base, full_weight, weight);
+      if (base != full_weight) {
+        result.per_vertex[i] = std::lerp(base, full_weight, weight);
+      }
     }
   }
   return result;
@@ -309,6 +313,7 @@ struct AttachmentSpec {
   int attachment_index = -1;
   int control = -1;
   double2 bend = double2(1);
+  std::string name;
   double bone_position = 1.0;
   bool surface_slide = false;
   bool pivot = false;
@@ -643,10 +648,12 @@ static void sample_diagnostics(TetSoftbodyCache &cache, const double unit)
   }
   for (const auto &item : cache.history) {
     const auto &inputs = item.second;
-    bytes += sizeof(inputs) + inputs.rigid.size() * sizeof(xpbd::RigidInputs);
+    bytes += sizeof(inputs) + inputs.rigid.size() * sizeof(xpbd::RigidInputs) +
+             inputs.links.size() * sizeof(xpbd::LinkControls) +
+             inputs.joints.size() * sizeof(std::optional<xpbd::JointControls>);
     for (const auto &body : inputs.bodies) {
       bytes += sizeof(body) + (body.pins.size() + body.guides.size()) * sizeof(double3) +
-               body.pin_strengths.size() * sizeof(double);
+               (body.pin_strengths.size() + body.pin_damping.size()) * sizeof(double);
     }
   }
   for (const auto &entry : cache.checkpoints) {
@@ -1508,6 +1515,7 @@ static const char *read_body(const Depsgraph &depsgraph,
   if (settings.attachments) {
     for (const auto [index, attachment] : settings.attachments->enumerate()) {
       AttachmentSpec spec;
+      spec.name = attachment.name;
       spec.patch = patch_settings(attachment);
       spec.attachment_index = index;
       if (md.type == eModifierType_Strand && attachment.mode == PHYSICS_ATTACHMENT_SLIDING_EYELET) {
@@ -2003,6 +2011,7 @@ static RigidKey rigid_key(const Object &object)
   const Mesh *data = reinterpret_cast<const Mesh *>(object.runtime->data_orig);
   for (const PhysicsAttachment &attachment : object.rigidbody_object->attachments) {
     AttachmentSpec spec;
+    spec.name = attachment.name;
     spec.patch = patch_settings(attachment);
     const int group = data ? BKE_id_defgroup_name_index(&data->id, attachment.vertex_group) : -1;
     if (group >= 0) {
@@ -2696,6 +2705,7 @@ static void simulate(const ModifierEvalContext *ctx,
       if (bone.settings->flag & JIGGLE_USE_WORLD) {
         for (const PhysicsAttachment &attachment : bone.settings->attachments) {
           AttachmentSpec spec;
+          spec.name = attachment.name;
           spec.patch = patch_settings(attachment);
           spec.target = attachment.target ? original_uid(*attachment.target) : key.object;
           spec.strength = attachment.strength;
@@ -2831,12 +2841,18 @@ static void simulate(const ModifierEvalContext *ctx,
     if (specs.is_empty()) {
       return;
     }
-    bool animated = false;
+    Set<std::string> paths;
     BKE_fcurves_id_cb(DEG_get_original_id(const_cast<ID *>(&owner.id)), [&](ID *, FCurve *curve) {
-      animated |= !(curve->flag & FCURVE_MUTED) && std::string_view(curve->rna_path()).find(".attachments[") != std::string_view::npos;
+      if (!(curve->flag & FCURVE_MUTED)) {
+        paths.add(std::string(curve->rna_path()));
+      }
     });
     for (AttachmentSpec &spec : specs) {
-      if (!animated) {
+      const std::string part = ".attachments[\"" + BLI_str_escape(spec.name) + "\"].";
+      if (std::none_of(paths.begin(), paths.end(), [&](const std::string &path) {
+            return path.find(part) != std::string::npos;
+          }))
+      {
         for (float2 &weight : spec.bend_weights) {
           weight *= float2(spec.bend);
         }

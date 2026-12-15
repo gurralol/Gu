@@ -946,9 +946,7 @@ void apply_tissue(World &world, Body &body, const TissueControls &controls)
   invert_masses(sim, body);
   set.pressure.clear();
   prepare_pressure(sim, body, set);
-  if (world.device_solver) {
-    world.device_solver->invalidate_materials();
-  }
+  set.material_revision++;
 }
 
 /** Extend the particle arrays to \a size, keeping their contents. */
@@ -1137,7 +1135,9 @@ void apply_fabric(World &world, Body &body, const FabricControls &controls)
     }
     apply_shell_material(sim, body, &stretch, &bending, stretch.fit_triangles);
     /* Reapply the fit after updating the directional rest frame. */
-    stretch.fit = double2(-1e10);
+    const double2 previous_fit = stretch.fit;
+    stretch.fit = double2(0);
+    stretch.set_fit(sim.rest, previous_fit);
   }
   if (body.strand_set) {
     StrandSet &set = *body.strand_set;
@@ -1161,8 +1161,12 @@ void apply_fabric(World &world, Body &body, const FabricControls &controls)
     }
   }
   invert_masses(sim, body);
-  if (world.device_solver) {
-    world.device_solver->invalidate_materials();
+  if (body.cloth_stretch) {
+    body.cloth_stretch->material_revision++;
+    body.cloth_bending->material_revision++;
+  }
+  if (body.strand_set) {
+    body.strand_set->material_revision++;
   }
 }
 

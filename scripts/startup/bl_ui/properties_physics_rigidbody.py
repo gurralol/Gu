@@ -352,7 +352,7 @@ class PHYSICS_PT_rigid_body_attachments(PHYSICS_PT_rigidbody_panel, Panel):
     def draw(self, context):
         layout = self.layout
         layout.use_property_split = True
-        layout.use_property_decorate = False
+        layout.use_property_decorate = True
         obj = context.object
         for index, attachment in enumerate(obj.rigid_body.attachments):
             box = layout.box()

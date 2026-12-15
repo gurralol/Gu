@@ -125,6 +125,12 @@ def check_cloth_on_rigid_box():
     distance = cloth.collision_settings.distance_min
     assert abs(center[2] - (0.04 + distance)) < 0.004, center
     assert cloth_points[:, 2].min() < 0.04 - 0.02, cloth_points[:, 2].min()
+    # Disabling contacts must release even the cached rigid contact points.
+    for frame in (1, 30, 31):
+        cloth.collision_settings.use_collision = frame < 31
+        cloth.collision_settings.keyframe_insert("use_collision", frame=frame)
+    play(40)
+    assert coords(cloth_object, 40)[:, 2].max() < -0.2
     # The box doesn't move.
     np.testing.assert_allclose(transform(box, 30)[:3, 3], (0, 0, 0.02), atol=1e-6)
 
@@ -285,7 +291,6 @@ check_rigid_stack_on_pad()
 check_contact_subframes()
 check_scrubbing()
 check_separate_world_unchanged()
-print("Rigid world checks passed")
 
 
 def check_animated_rigid():
@@ -311,3 +316,25 @@ def check_animated_rigid():
 
 
 check_animated_rigid()
+
+
+def check_animated_joint():
+    reset()
+    soft_pad()
+    anchor = rigid_box((0, 0, 0.5), kind='PASSIVE')
+    box = rigid_box((0, 0, 0.4))
+    bpy.ops.object.empty_add(location=(0, 0, 0.45))
+    bpy.ops.rigidbody.constraint_add(type='FIXED')
+    joint = bpy.context.object.rigid_body_constraint
+    joint.object1 = anchor
+    joint.object2 = box
+    for frame in (1, 6, 7):
+        joint.enabled = frame < 7
+        joint.keyframe_insert("enabled", frame=frame)
+    samples = [transform(box, frame)[2, 3] for frame in range(1, 13)]
+    np.testing.assert_allclose(samples[:6], 0.4, atol=1e-4)
+    assert samples[-1] < 0.3, samples
+
+
+check_animated_joint()
+print("Rigid world checks passed")

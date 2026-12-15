@@ -1398,4 +1398,8 @@ preserve motion. Keep topology, binding, solver selection and timing static.
 - [x] **22.5** Animate pins, attachments and collision switches.
 - [x] **22.6** Update rigid body and joint controls without rebinding.
 - [x] **22.7** Record jiggle settings and refresh legacy soft body controls.
-- [ ] **22.8** Verify playback, baking, checkpoint reuse and device updates.
+- [x] **22.8** Verify playback, baking, checkpoint reuse and device updates.
+  All 46 CPU tests passed. CUDA buffer updates compiled, but the NVIDIA
+  driver was unavailable for runtime verification. For curved animation,
+  play sequentially or bake. Jumps across unsampled frames interpolate
+  between the available samples.

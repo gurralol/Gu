@@ -69,6 +69,11 @@ struct MaterialProperty {
   void apply(const MaterialRange &range)
   {
     base = range.base;
+    if (range.base == range.painted) {
+      per_vertex = {};
+      return;
+    }
+    per_vertex.reinitialize(weights.size());
     for (const int i : weights.index_range()) {
       per_vertex[i] = std::lerp(base, range.painted, double(weights[i]));
     }
@@ -157,6 +162,8 @@ Coloring color_constraints(Span<int> points, int stride);
 class ConstraintSet {
  public:
   enum class Kind { Volume, Stretch, Bending, Attachment, Strand };
+  /* Changes to coefficients keep the same coloring, offsets and device allocations. */
+  uint64_t material_revision = 0;
   virtual ~ConstraintSet() = default;
   virtual Kind kind() const = 0;
   /** Forget the multipliers accumulated during the previous tick. */

@@ -82,7 +82,10 @@ void reset_rigid(RigidContents &rigid)
 static Vector<int> contact_points_of(const Body &body)
 {
   Set<int> points;
-  for (const int3 &face : body.surface.object_faces) {
+  /* Keep the same point list even if the first sample has contacts disabled. */
+  const auto &faces = body.surface.object_faces.is_empty() ? body.disabled_surface.object_faces :
+                                                           body.surface.object_faces;
+  for (const int3 &face : faces) {
     points.add_multiple({face.x, face.y, face.z});
   }
   for (const int2 &edge : body.strand_edges) {
@@ -258,7 +261,7 @@ Vector<SoftRigidContact> find_soft_rigid_contacts(World &world,
   }
   for (const int b : world.bodies.index_range()) {
     const Body &body = world.bodies[b];
-    if (rigid.contact_points[b].is_empty()) {
+    if (!inputs.bodies[b].object_contacts || rigid.contact_points[b].is_empty()) {
       continue;
     }
     const contact::Settings &settings = inputs.bodies[b].collision;

@@ -39,10 +39,17 @@ def run_cache_op(body, operator, **kwargs):
         assert operator(**kwargs) == {'FINISHED'}
 
 
-def check_bake(directory, disk):
+def check_bake(directory, disk, animated=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     obj, body = new_body()
     name = obj.name
+    if animated:
+        modifier = obj.modifiers["Simulation"]
+        for frame, damping in ((3, 0), (7, 2), (10, 5)):
+            modifier.damping = damping
+            modifier.keyframe_insert("damping", frame=frame)
+            modifier.density = 500 + 50 * frame
+            modifier.keyframe_insert("density", frame=frame)
     cache = body.point_cache
     assert bpy.context.scene.path_resolve(cache.path_from_id()) == cache
     expected = {f: points(obj, f) for f in range(2, 11)}
@@ -77,6 +84,11 @@ def check_bake(directory, disk):
     body.point_cache.frame_end = 10
     bpy.context.scene.gravity.z = 9.81
     points(obj, 1)
+    if animated:
+        # Match the bake's evaluated samples. A first jump over unseen keyframes
+        # only has two endpoints and cannot infer the intermediate Bezier curve.
+        for frame in range(2, 8):
+            points(obj, frame)
     rising = points(obj, 8)
     assert rising[:, 2].mean() > expected[3][:, 2].mean() + 0.1
     run_cache_op(body, bpy.ops.ptcache.bake, bake=False)
@@ -393,5 +405,6 @@ with TemporaryDirectory() as temp:
     for disk in (False, True):
         check_partial_bake(Path(temp), disk)
         check_bake(Path(temp), disk)
+        check_bake(Path(temp), disk, animated=True)
         check_preroll(Path(temp), disk)
 check_scene_bake()

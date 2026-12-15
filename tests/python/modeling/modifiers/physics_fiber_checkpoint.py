@@ -135,6 +135,8 @@ states = {}
 for frame in range(1, 8):
     scene.frame_set(frame)
     states[frame] = mesh_state(cube)
+    if frame >= 3:
+        assert cube.evaluated_get(bpy.context.evaluated_depsgraph_get()).modifiers["Volume"].execution_time == 0
     ev = cube.evaluated_get(bpy.context.evaluated_depsgraph_get()).modifiers["Body"]
     assert abs(ev.damping - frame * 0.25) < 1e-5
 assert np.ptp(states[6][:, 2]) < np.ptp(states[1][:, 2]) - 0.001
@@ -142,12 +144,28 @@ for frame in (2, 6, 4, 7):
     scene.frame_set(frame)
     np.testing.assert_allclose(mesh_state(cube), states[frame], atol=1e-6)
 
-# Advanced curves override both derived controls, including when evaluated first.
+# The material panel must flag conflicting animation and accept the basic pair on its own.
+from bl_ui.properties_physics_common import elasticity_conflict
+assert not elasticity_conflict(body)
+# Advanced curves override both derived controls.
 body.edge_compliance = 0.0007
 body.keyframe_insert("edge_compliance", frame=1)
 body.volume_compliance = 0.00002
 body.keyframe_insert("volume_compliance", frame=1)
+assert elasticity_conflict(body)
 for frame in (1, 4, 6):
     scene.frame_set(frame)
     ev = cube.evaluated_get(bpy.context.evaluated_depsgraph_get()).modifiers["Body"]
     np.testing.assert_allclose([ev.edge_compliance, ev.volume_compliance], [0.0007, 0.00002])
+
+
+# When the advanced channels are inserted first, later basic curves must still be ignored.
+cube.animation_data_clear()
+for path, value in (("volume_compliance", 0.00004), ("edge_compliance", 0.0005),
+                    ("young_modulus", 30000), ("poisson_ratio", 0.1)):
+    setattr(body, path, value)
+    body.keyframe_insert(path, frame=1)
+assert elasticity_conflict(body)
+scene.frame_set(1)
+ev = cube.evaluated_get(bpy.context.evaluated_depsgraph_get()).modifiers["Body"]
+np.testing.assert_allclose([ev.edge_compliance, ev.volume_compliance], [0.0005, 0.00004])

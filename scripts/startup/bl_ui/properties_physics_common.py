@@ -118,7 +118,7 @@ def pin_groups_ui(layout, obj, modifier):
 def attachments_ui(layout, context, modifier, *, jiggle=False):
     """Draw attachments for the active body modifier or jiggle constraint."""
     layout.use_property_split = True
-    layout.use_property_decorate = False
+    layout.use_property_decorate = True
     layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
     obj = context.object
     if jiggle:
@@ -760,7 +760,7 @@ class BuiltInFloorPanel:
         modifier = self.floor_modifier(context)
         layout = self.layout
         layout.use_property_split = True
-        layout.use_property_decorate = False
+        layout.use_property_decorate = True
         layout.active = not self.floor_cache(context).is_baked and modifier.use_floor
         layout.prop(modifier, "floor_height")
         layout.prop(modifier, "floor_friction")
@@ -813,7 +813,7 @@ class PHYSICS_PT_strand_physical_properties(StrandPanel, Panel):
         modifier = strand_modifier(context.object)
         layout = self.layout
         layout.use_property_split = True
-        layout.use_property_decorate = False
+        layout.use_property_decorate = True
         layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
         layout.prop(modifier, "density", text="Density (kg/m)")
         layout.prop(modifier, "radius")

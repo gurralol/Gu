@@ -163,6 +163,7 @@ class CudaSolver final : public DeviceSolver {
     /** The bodies of the points its constraints move, such as an attachment's target. */
     BodyMask bodies = all_bodies;
     double2 cloth_fit = double2(0);
+    uint64_t revision = 0;
   };
   std::map<const ConstraintSet *, MaterialBuffer> materials;
   std::map<const TetrahedronSet *, MaterialBuffer> orientations;
@@ -1064,6 +1065,10 @@ class CudaSolver final : public DeviceSolver {
       buffer.bodies |= element_bodies(element);
     }
     const size_t bytes = packed.size() * sizeof(T);
+    if (buffer.elements) {
+      BLI_assert(buffer.offsets == buffer.elements + bytes);
+      return stage({{buffer.elements, packed.data(), bytes}});
+    }
     const size_t offsets_bytes = colors.offsets.size() * sizeof(int);
     CUresult status = cuMemAlloc(&buffer.elements, bytes + offsets_bytes);
     if (status == CUDA_SUCCESS) {
@@ -1150,21 +1155,31 @@ class CudaSolver final : public DeviceSolver {
                      solution_base + first * 2 * sizeof(double),
                      set.chain_offsets[c + 1] - set.chain_offsets[c]};
       }
-      CUresult status = cuMemAlloc(&buffer.elements, offsets_base + offsets_bytes);
-      if (status == CUDA_SUCCESS) {
-        buffer.offsets = buffer.elements + offsets_base;
-        status = cuMemcpyHtoDAsync(buffer.elements, chains.data(), rows_base, stream);
+      if (buffer.elements) {
+        BLI_assert(buffer.offsets == buffer.elements + offsets_base);
+        const CUresult status = stage({{buffer.elements + rows_base,
+                                        rows.data(), size_t(rows.size()) * sizeof(CudaStrandRow)}});
+        if (status != CUDA_SUCCESS) {
+          return status;
+        }
       }
-      if (status == CUDA_SUCCESS) {
-        status = cuMemcpyHtoDAsync(
-            buffer.elements + rows_base, rows.data(), rows.size() * sizeof(CudaStrandRow), stream);
-      }
-      if (status == CUDA_SUCCESS) {
-        status = cuMemcpyHtoDAsync(buffer.offsets, colors.offsets.data(), offsets_bytes, stream);
-      }
-      const CUresult finished = cuStreamSynchronize(stream);
-      if (status != CUDA_SUCCESS || finished != CUDA_SUCCESS) {
-        return status == CUDA_SUCCESS ? finished : status;
+      else {
+        CUresult status = cuMemAlloc(&buffer.elements, offsets_base + offsets_bytes);
+        if (status == CUDA_SUCCESS) {
+          buffer.offsets = buffer.elements + offsets_base;
+          status = cuMemcpyHtoDAsync(buffer.elements, chains.data(), rows_base, stream);
+        }
+        if (status == CUDA_SUCCESS) {
+          status = cuMemcpyHtoDAsync(
+              buffer.elements + rows_base, rows.data(), rows.size() * sizeof(CudaStrandRow), stream);
+        }
+        if (status == CUDA_SUCCESS) {
+          status = cuMemcpyHtoDAsync(buffer.offsets, colors.offsets.data(), offsets_bytes, stream);
+        }
+        const CUresult finished = cuStreamSynchronize(stream);
+        if (status != CUDA_SUCCESS || finished != CUDA_SUCCESS) {
+          return status == CUDA_SUCCESS ? finished : status;
+        }
       }
     }
     Array<CudaStrandRow> loop(set.loop_closures.size());
@@ -1286,10 +1301,14 @@ class CudaSolver final : public DeviceSolver {
       }
       auto [it, inserted] = materials.try_emplace(set.get());
       MaterialBuffer &buffer = it->second;
-      if (inserted || (set.get() == body.cloth_stretch &&
+      if (inserted || buffer.revision != set->material_revision ||
+          (set.get() == body.cloth_stretch &&
                        buffer.cloth_fit != body.cloth_stretch->fit))
       {
         status = upload_set(*set, buffer);
+        if (status == CUDA_SUCCESS) {
+          buffer.revision = set->material_revision;
+        }
       }
       if (status != CUDA_SUCCESS) {
         continue;
