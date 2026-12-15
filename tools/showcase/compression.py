@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Run in background BlendPhys with -- OUTPUT_DIR simulate, then render, then encode.
 
-Use an empty output directory. To preview specific frames, pass indices after render.
+For fast previews use workbench instead of render. Use an empty output directory.
+To preview specific frames, pass indices after render or workbench.
 Encoding requires FFmpeg with libx264.
 """
 from pathlib import Path
@@ -32,13 +33,13 @@ def simulate():
     scene.render.fps = 60
     bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, .03))
     pad = bpy.context.object
-    pad.scale = (.108, .092, .06)
+    pad.scale = (.06, .06, .06)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    bevel(pad, .014, 4)
+    bevel(pad, .009, 4)
     vol = pad.modifiers.new("Volume", 'TETRAHEDRALIZE')
     vol.allow_surface_modifications = True
     vol.use_remesh = True
-    vol.target_size = .008
+    vol.target_size = .006
     bpy.ops.object.modifier_apply(modifier=vol.name)
     print("Volume", len(pad.data.vertices), len(pad.data.polygons), flush=True)
     assert ".blendphys_tet_ab" in pad.data.attributes
@@ -49,7 +50,8 @@ def simulate():
     body.distance_min = .003
     body.use_floor = True
     body.young_modulus = 6500
-    scene.physics_substeps = 15
+    body.poisson_ratio = .4999
+    scene.physics_substeps = 24
     body.pin_groups.new().vertex_group = bottom.name
     bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=.033, depth=.05)
     press = bpy.context.object
@@ -57,7 +59,7 @@ def simulate():
     press.modifiers.new("Contact", 'COLLISION')
     press.collision.thickness_outer = .001
     press.collision.cloth_friction = 12
-    for frame, height in [(1, .074), (24, .074), (68, .033), (88, .033), (108, .074)]:
+    for frame, height in [(1, .074), (24, .074), (68, .029), (88, .029), (108, .074)]:
         press.location.z = height + .025
         press.keyframe_insert("location", frame=frame)
 
@@ -73,14 +75,21 @@ def simulate():
         if frame >= 27:
             samples.append(points * 100)
             heights.append((press.location.z - .025) * 100)
-    widths = np.ptp(np.array(samples)[:, :, 0], axis=1)
+    samples = np.asarray(samples)
+    widths = np.ptp(samples[:, :, 0], axis=1)
+    # Signed volume enclosed by the oriented boundary triangles, in cubic centimeters.
+    a, b, c = samples[:, faces].transpose(2, 0, 1, 3)
+    volumes = (np.cross(a, b) * c).sum(axis=(1, 2)) / 6
     print("Width (cm), start / widest / end:", widths[0], widths.max(), widths[-1])
-    assert widths.max() > widths[0] * 1.1 and abs(widths[0] - widths[-1]) < .1
+    print("Minimum volume retained:", volumes.min() / volumes[0])
+    assert volumes.min() > .95 * volumes[0]
+    assert widths.max() > widths[0] * 1.35 and abs(widths[0] - widths[-1]) < .1
     np.savez(cache, samples=samples, heights=heights, faces=faces)
 
 
 def material(name, color, metal=0, rough=.35, glow=0):
     mat = bpy.data.materials.new(name)
+    mat.diffuse_color = (*color, 1)
     bs = mat.node_tree.nodes.get('Principled BSDF')
     bs.inputs['Base Color'].default_value = (*color, 1)
     bs.inputs['Metallic'].default_value = metal
@@ -177,12 +186,12 @@ def render():
     softbox((5, 7, 10), 4, 10, 2900, (.17, .75, 1))
     softbox((-9, 4, 6), 4, 6, 1400, (.36, .12, 1))
     softbox((10, -5, 7), 2, 9, 750, (.46, .42, 1))
-    bpy.ops.object.camera_add(location=(13, -27, 15))
+    bpy.ops.object.camera_add(location=(12, -30, 12))
     scene = bpy.context.scene
     scene.camera = cam = bpy.context.object
-    aim(cam, (0, 0, 4.65))
+    aim(cam, (0, 0, 4.22))
     cam.data.type = 'ORTHO'
-    cam.data.ortho_scale = 18.8
+    cam.data.ortho_scale = 15.65
     scene.render.engine = 'CYCLES'
     scene.cycles.samples = 12
     scene.cycles.max_bounces = 2
@@ -194,6 +203,26 @@ def render():
     scene.render.image_settings.color_mode = 'RGB'
     scene.view_settings.view_transform = 'AgX'
     scene.view_settings.look = 'AgX - Medium High Contrast'
+    if args[1] == "workbench":
+        scene.render.engine = 'BLENDER_WORKBENCH'
+        shading = scene.display.shading
+        shading.light = 'STUDIO'
+        shading.studio_light = 'studio.sl'
+        shading.color_type = 'MATERIAL'
+        shading.show_shadows = False
+        scene.view_settings.exposure = .65
+        shading.show_cavity = True
+        shading.cavity_type = 'WORLD'
+        scene.display.render_aa = '5'
+        wire = obj.copy()
+        bpy.context.collection.objects.link(wire)
+        wire.modifiers.clear()
+        mesh.materials.append(material("Cyan", (.12, .76, 1)))
+        edges = wire.modifiers.new("Surface triangles", 'WIREFRAME')
+        edges.thickness = .048
+        edges.material_offset = 1
+        edges.use_even_offset = False
+        sub.show_render = False
     samples = data['samples']
     for i in (list(map(int, args[2:])) or range(len(samples))):
         mesh.vertices.foreach_set('co', samples[i, idx].ravel())
@@ -221,4 +250,4 @@ def encode():
                        cwd=out, check=True)
 
 
-{"simulate": simulate, "render": render, "encode": encode}[args[1]]()
+{"simulate": simulate, "render": render, "workbench": render, "encode": encode}[args[1]]()
