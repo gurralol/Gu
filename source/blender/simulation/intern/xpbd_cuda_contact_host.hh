@@ -12,6 +12,8 @@ namespace blender::xpbd {
 class CudaContacts {
  public:
   virtual ~CudaContacts() = default;
+  /** Discard contact layouts before prediction, including on retries. */
+  virtual void begin_substep() = 0;
   /**
    * Find and project the contacts of \a bodies, or those between bodies when it is empty,
    * all on the device. With \a deferred nothing waits for the device: hits that don't fit the

@@ -19,6 +19,7 @@
 #include <cstring>
 #include <map>
 #include <numeric>
+#include <optional>
 
 #include "xpbd_cuda_contact_host.hh"
 #include "xpbd_cuda_contact_types.hh"
@@ -231,6 +232,19 @@ class Contacts final : public CudaContacts {
   /** The least room for hits and tile pairs. */
   unsigned start_room = 65536;
   int active_particles = 0;
+
+  /* Filters, attachments, rest areas and collider samples are fixed between
+   * predictions. Retain at most one external layout and one between bodies.
+   * Positions, swept bounds and actual hits must still follow every projection. */
+  std::optional<Batch> between_layout, external_layout;
+  Vector<int> external_bodies;
+
+  void begin_substep() override
+  {
+    between_layout.reset();
+    external_layout.reset();
+    external_bodies.clear();
+  }
 
   ~Contacts() override
   {
@@ -735,7 +749,11 @@ class Contacts final : public CudaContacts {
                  bool deferred) override
   {
     if (bodies.is_empty()) {
-      Batch batch(world, inputs, attached, contact::between_sweeps, dt);
+      if (between_layout) {
+        return run(*between_layout, topologies[{0, -1}], positions, previous, masses, deferred,
+                   &world.sticking_faces);
+      }
+      Batch &batch = between_layout.emplace(world, inputs, attached, contact::between_sweeps, dt);
       Array<IndexRange> ranges(world.bodies.size());
       double margin = 0;
       for (const int b : world.bodies.index_range()) {
@@ -788,7 +806,12 @@ class Contacts final : public CudaContacts {
     const auto &surface = world.bodies[body].surface;
     const auto &settings = inputs.bodies[body].collision;
     if (!surface.object_faces.is_empty() && !frame.motions().is_empty()) {
-      Batch batch(world, inputs, {}, 1, dt);
+      Topology &topology = topologies[{1, bodies.size() == 1 ? body : -1}];
+      if (external_layout && bodies == external_bodies.as_span()) {
+        return run(*external_layout, topology, positions, previous, masses, deferred);
+      }
+      external_bodies.clear();
+      Batch &batch = external_layout.emplace(world, inputs, Span<int>{}, 1, dt);
       batch.external = frame.motions();
       Vector<IndexRange> ranges;
       for (const int index : bodies) {
@@ -833,7 +856,10 @@ class Contacts final : public CudaContacts {
         }
         return CUDA_SUCCESS;
       }
-      Topology &topology = topologies[{1, bodies.size() == 1 ? body : -1}];
+      /* The fast return must never bypass the following self search. */
+      if (surface.self_faces.is_empty()) {
+        external_bodies.extend(bodies);
+      }
       const CUresult result = run(batch, topology, positions, previous, masses, deferred);
       if (result != CUDA_SUCCESS || bodies.size() > 1) {
         return result;

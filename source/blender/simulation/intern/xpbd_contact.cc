@@ -1622,7 +1622,7 @@ void Frame::solve(ContactScratch &scratch,
   ContactScratch::BodyCache &cache = scratch.bodies[body_index];
   /* All other inputs are fixed during this substep. Only reuse a zero result
    * at exactly the same positions, never suppress friction or clamped motion. */
-  const bool reusable = !diagnostics && surface.self_faces.is_empty();
+  bool reusable = !diagnostics;
   if (reusable && positions.slice(points).as_span() == cache.quiet_positions.as_span()) {
     return;
   }
@@ -1698,7 +1698,10 @@ void Frame::solve(ContactScratch &scratch,
     }
     pass.closed_a = false;
     pass.closed_b = false;
-    if (reusable && std::all_of(points.begin(), points.end(), [&](int i) { return !counts[i]; })) {
+    reusable = reusable && std::all_of(points.begin(), points.end(), [&](int i) {
+      return !counts[i];
+    });
+    if (reusable && surface.self_faces.is_empty()) {
       cache.quiet_positions = Array<double3>(positions.slice(points).as_span());
       return;
     }
@@ -1725,6 +1728,12 @@ void Frame::solve(ContactScratch &scratch,
           surface.self_faces[pairs[p].indexA], surface.self_faces[pairs[p].indexB], body);
     });
     MEM_SAFE_DELETE(pairs);
+    /* Cache only a completely quiet pass. An external correction could
+     * otherwise mask a new self contact on the next visit. */
+    if (reusable && std::all_of(points.begin(), points.end(), [&](int i) { return !counts[i]; })) {
+      cache.quiet_positions = Array<double3>(positions.slice(points).as_span());
+      return;
+    }
     apply(corrections, counts, settings.self_impulse_clamp * dt);
   }
 }

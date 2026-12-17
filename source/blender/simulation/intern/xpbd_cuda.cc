@@ -822,6 +822,7 @@ class CudaSolver final : public DeviceSolver {
     if (current.active && materials_dirty) {
       clear_materials();
     }
+    contact_solver->begin_substep();
     body_points.clear();
     for (const Body &body : world.bodies) {
       body_points.append(body.points);

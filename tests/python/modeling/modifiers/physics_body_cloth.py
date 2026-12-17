@@ -277,6 +277,50 @@ def patch_balance(cuts, diagonal, upper=True):
     return np.array([v.co.z for v in result.data.vertices])
 
 
+def check_dense_self_contact():
+    """Two disconnected sheets exceed the coarse search threshold on one cloth."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.use_gravity = False
+    scene.physics_substeps = 2
+    bottom = sheet(1, 33, (0, 0, 0))
+    count = len(bottom.data.vertices)
+    sheet(1, 33, (0, 0, 0.002))
+    bottom.select_set(True)
+    bpy.context.view_layer.objects.active = bottom
+    bpy.ops.object.join()
+    settings = add_cloth(bottom).collision_settings
+    settings.use_self_collision = True
+    settings.self_distance_min = 0.006
+    settings.collision_quality = 3
+    z = play([bottom], 2)[0][:, 2]
+    assert abs(z[:count].mean() - z[count:].mean()) > 0.004
+
+
+def check_shared_floor():
+    """Different schedules switch between one and two active sheets in a substep."""
+    def drop(indices, self_contact=False):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.context.scene.physics_substeps = 3
+        floor = sheet(2, 8, (0, 0, 0))
+        floor.modifiers.new("Floor", 'COLLISION')
+        sheets = []
+        for i in indices:
+            obj = sheet(0.25, 4, (i - 0.5, 0, 0.04))
+            settings = add_cloth(obj).collision_settings
+            settings.collision_quality = 2 + i
+            settings.use_self_collision = self_contact
+            sheets.append(obj)
+        return play(sheets, 6)
+
+    together = drop([0, 1])
+    for i, sample in enumerate(together):
+        assert sample[:, 2].min() > 0
+        np.testing.assert_allclose(sample, drop([i])[0], atol=1e-6)
+    # The second path must still check the sheet against itself after the floor.
+    np.testing.assert_allclose(together, drop([0, 1], True), atol=1e-6)
+
+
 def check_patch_balance():
     for diagonal in (False, True):
         assert patch_balance(1, diagonal, upper=False).max() > 0.001
@@ -848,6 +892,8 @@ def check_fitted_dress():
           f"waist-to-hem length {lengths.mean() / height:.1%}, minimum clearance {1000 * clearance.min():.2f} mm")
 
 
+check_dense_self_contact()
+check_shared_floor()
 check_patch_balance()
 check_closed_sweep()
 check_rotating_sweep()
