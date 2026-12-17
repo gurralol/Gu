@@ -1451,5 +1451,38 @@ cloth, hair, strands, characters, pinch, hug, floor, attachments and rigid coupl
   Consolidate repeated features with their original weights, cull separated features
   and unnecessary sweeps, project in parallel and let quiet materials converge.
 - [x] **24.2** Cull CUDA tile groups and avoid unnecessary continuous tests.
-- [ ] **24.3** Check sustained contact, sliding, fast motion and loaded grids on
+- [x] **24.3** Check sustained contact, sliding, fast motion and loaded grids on
   both devices. Record performance and penetration.
+
+### Phase 24 measurements
+
+Same setup as phase 23. The CPU loaded grid baseline is the phase 23 result.
+The CUDA baseline ran before changing the device code. Sliding uses a 64 × 64
+grid of width 2, the same triangle spacing as the 128 × 128 grid of width 4,
+with horizontal acceleration of 2 m/s². Times are medians in ms for frames 5–23.
+
+| Case | CPU before | CPU after | CUDA before | CUDA after |
+| --- | ---: | ---: | ---: | ---: |
+| Loaded 128 × 128 grid | 301.52 | 169.73 | 63.36 | 50.43 |
+| Sliding, friction 0 | 296.67 | 168.52 | 59.83 | 50.04 |
+| Sliding, friction 40 | 274.92 | 160.52 | 57.04 | 46.86 |
+| Loaded two-triangle plane | 95.82 | 97.33 | 25.87 | 24.21 |
+
+The final gap on the loaded dense grid was 19.439 mm against a 20 mm target
+on both devices, unchanged from the baseline. The sliding runs ended at mean
+X positions of 113.909 and 85.517 mm respectively, also unchanged. These are
+single-scene comparisons. The simple plane showed no clear CPU improvement.
+
+CPU candidate reuse targets static colliders with at least 512 triangles.
+It combines equivalent constraints with their original multiplicity. Distinct
+contact points on flat faces retain their individual loads and friction.
+Moving surfaces and rapid changes retain full swept searches. Each advance
+allows up to four patch builds per body and collider, with a fallback above
+65,536 candidate triangle pairs. The solver still checks scheduled contact
+passes while the material is quiet. CUDA groups large external searches into
+runs of 16 tiles and rejects separated features using their swept bounds.
+
+All 45 checks passed in the final build (35 tetrahedral tests and CPU/CUDA
+pinch, hug, floor, strand and cloth tests). Additional closed, mixed and moving
+collider checks with XPBD_CUDA_CONTACT_ROOM=1 matched CPU diagnostic positions
+within 4e-9 scene units.
