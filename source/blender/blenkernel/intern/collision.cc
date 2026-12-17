@@ -22,6 +22,7 @@
 #include "BLI_listbase.hh"
 #include "BLI_math_geom_c.hh"
 #include "BLI_math_vector_c.hh"
+#include "BLI_task.hh"
 #include "BLI_task_c.hh"
 
 #include "BKE_cloth.hh"
@@ -128,38 +129,22 @@ void bvhtree_update_from_mvert(BVHTree *bvhtree,
     return;
   }
 
-  if (positions_moving == nullptr) {
-    moving = false;
-  }
-
-  for (int i = 0; i < tri_num; i++) {
-    float co[3][3];
-    bool ret;
-
-    copy_v3_v3(co[0], positions[vert_tris[i][0]]);
-    copy_v3_v3(co[1], positions[vert_tris[i][1]]);
-    copy_v3_v3(co[2], positions[vert_tris[i][2]]);
-
-    /* copy new locations into array */
-    if (moving) {
-      float co_moving[3][3];
-      /* update moving positions */
-      copy_v3_v3(co_moving[0], positions_moving[vert_tris[i][0]]);
-      copy_v3_v3(co_moving[1], positions_moving[vert_tris[i][1]]);
-      copy_v3_v3(co_moving[2], positions_moving[vert_tris[i][2]]);
-
-      ret = BLI_bvhtree_update_node(bvhtree, i, &co[0][0], &co_moving[0][0], 3);
+  /* Leaves own disjoint bounds. Refit their parents only after all writes finish. */
+  const int count = std::min(tri_num, BLI_bvhtree_get_len(bvhtree));
+  threading::parallel_for(IndexRange(count), 1024, [&](const IndexRange range) {
+    for (const int i : range) {
+      float co[3][3], co_moving[3][3];
+      const bool swept = moving && positions_moving;
+      for (const int j : IndexRange(3)) {
+        const int v = vert_tris[i][j];
+        copy_v3_v3(co[j], positions[v]);
+        if (swept) {
+          copy_v3_v3(co_moving[j], positions_moving[v]);
+        }
+      }
+      BLI_bvhtree_update_node(bvhtree, i, co[0], swept ? co_moving[0] : nullptr, 3);
     }
-    else {
-      ret = BLI_bvhtree_update_node(bvhtree, i, &co[0][0], nullptr, 3);
-    }
-
-    /* check if tree is already full */
-    if (ret == false) {
-      break;
-    }
-  }
-
+  });
   BLI_bvhtree_update_tree(bvhtree);
 }
 

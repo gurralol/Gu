@@ -1494,5 +1494,47 @@ within 4e-9 scene units.
   reuse endpoints, update sparse deformations and share substep normals.
 - [x] **25.2** Keep collider endpoints resident on CUDA and interpolate changed
   geometry on the device. Verify backend agreement and replay.
-- [ ] **25.3** Measure distant, translating, rotating and locally deforming meshes.
+- [x] **25.3** Measure distant, translating, rotating and locally deforming meshes.
+  Remove duplicate bounds work in the Collision modifier and refit leaves in parallel.
   Compare contact height, sliding, reflections and fast crossings.
+
+### Moving collider measurements (2026-12-17)
+
+Run `tetrahedral_collider_benchmark.py` with `-- CPU moving` or `-- CUDA moving`
+and four Blender threads. Each number is the median frame time in milliseconds
+for frames 5–23 of one run at 60 fps. A unit cube with 0.1 target size rests on
+a 128 × 128 grid. Motion spans 0.22 units along X or 0.22 radians around Z.
+The local deformation raises one distant corner by 0.1 units.
+
+| Grid | CPU before | CPU final | CUDA before 25.2 | CUDA final |
+| --- | ---: | ---: | ---: | ---: |
+| Distant, moving | 31.75 | 19.84 | 26.50 | 22.95 |
+| Stationary, loaded | 165.86 | 161.25 | 49.53 | 49.46 |
+| Tiny translation | 277.44 | 180.07 | 55.01 | 52.50 |
+| Translation | 285.31 | 186.44 | 56.58 | 52.57 |
+| Rotation | 281.45 | 201.17 | 56.06 | 53.42 |
+| Local deformation | 276.33 | 167.06 | 55.53 | 52.89 |
+
+CPU baseline timing predates phase 25. CUDA baseline timing already includes
+early CPU changes. Device sampling alone gave small, inconsistent timing gains.
+With no simulated body, an animated Collision grid took roughly 5–8 ms before
+the shared refit change and 2.3–2.7 ms afterwards. These isolated runs had
+different CPU loads. Static grid evaluation took about 0.1 ms in both.
+
+Dense CUDA colliders (at least 512 vertices) use object-space coordinates only
+when both endpoint transforms reproduce the sampled floats. Otherwise CUDA
+interpolates world-space endpoints and uploads the range between the first and
+last changed vertex. The CPU keeps full searches for fast rigid travel and
+oversized contact patches. Neither path changes linear interpolation between
+the sampled poses.
+
+The translating case ended with a 19.274 mm gap and 13.337 mm mean X on both
+devices, matching the baseline. Forced CUDA buffer retries matched CPU positions
+within 4e-9 scene units on dense, closed, mixed and moving cases. In a separate
+one-substep stress test, a dense wall sweeps 60 mm through a 10 mm cube.
+The trailing vertices finish 3.71 mm behind the wall on CPU and CUDA, including
+the CPU diagnostic search. The dense test checks impact transfer and agreement.
+The original two-triangle test still requires full clearance.
+
+All 45 checks passed (35 tetrahedral tests and CPU/CUDA cloth, strands, floor,
+pinch and hug tests).

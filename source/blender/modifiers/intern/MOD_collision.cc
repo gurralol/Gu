@@ -201,13 +201,14 @@ static void deform_verts(ModifierData *md,
             ob->pd->pdef_sboft);
       }
       else if (!collmd->is_static || !is_static) {
-        /* recalc static bounding boxes */
+        /* Both current arrays hold x here. collision_move_object supplies the
+         * second endpoint when a consumer requests swept bounds. */
         bvhtree_update_from_mvert(collmd->bvhtree,
                                   collmd->current_x,
-                                  collmd->current_xnew,
+                                  nullptr,
                                   reinterpret_cast<const int3 *>(collmd->vert_tris),
                                   collmd->tri_num,
-                                  true);
+                                  false);
       }
 
       collmd->is_static = is_static;

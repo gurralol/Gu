@@ -199,10 +199,15 @@ def check_animated_clearance():
         assert abs(points(cube)[:, 2].min() - heights[frame]) < 1e-7
 
 
-def check_swept_wall():
+def check_swept_wall(dense=False, diagnostics=False):
     scene = reset()
+    scene.physics_groups[0].show_diagnostics = diagnostics
     scene.gravity = (0, 0, 0)
-    bpy.ops.mesh.primitive_plane_add(size=0.3, rotation=(0, math.pi / 2, 0))
+    if dense:
+        bpy.ops.mesh.primitive_grid_add(
+            x_subdivisions=48, y_subdivisions=48, size=0.3, rotation=(0, math.pi / 2, 0))
+    else:
+        bpy.ops.mesh.primitive_plane_add(size=0.3, rotation=(0, math.pi / 2, 0))
     wall = bpy.context.object
     wall.modifiers.new("Wall", 'COLLISION')
     wall.collision.thickness_outer = 0.0005
@@ -223,6 +228,11 @@ def check_swept_wall():
     swept = points(cube)
     # Both endpoints of the wall's trajectory lie entirely outside the initial cube.
     surface = np.isclose(rest[:, 0], rest[:, 0].min())
+    if dense:
+        # Many incident edges share the correction. A single substep transfers
+        # the impact but leaves some penetration even in the full search.
+        assert swept[:, 0].min() > 0.026, swept
+        return swept
     assert swept[surface, 0].min() >= 0.0309, swept
     # Limit each pass to a tiny correction. The same crossing then distinguishes one
     # contact pass from three, independently of the number of material iterations.
@@ -355,4 +365,6 @@ check_self_contacts()
 check_rest_clearance()
 check_animated_clearance()
 check_swept_wall()
+np.testing.assert_allclose(
+    check_swept_wall(dense=True), check_swept_wall(dense=True, diagnostics=True), atol=2e-6, rtol=0)
 print("Tetrahedral object and self collision checks passed")
