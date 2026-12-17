@@ -33,7 +33,7 @@ struct Batch {
   /** The closed faces around each point, for its normal. */
   Array<int> normal_offsets;
   Vector<int> normal_refs;
-  Vector<double3> external, external_previous;
+  Span<contact::Frame::Motion> external;
   Vector<CudaPointMeta> meta;
   int particles, sweeps;
   /** The first tile of each face range that a group uses. */
@@ -183,6 +183,13 @@ class Contacts final : public CudaContacts {
     SlotCount
   };
   std::array<Buffer, SlotCount> buffers{};
+  /* Positions and Previous are shared across bodies. Only their particle prefix
+   * is overwritten by projection. Track the actual contents of each tail. */
+  struct ExternalPositions {
+    int particles = -1;
+    Vector<double3> samples;
+  };
+  ExternalPositions current_tail, previous_tail;
   /** Counters on the device: hits and tile pairs of the current search, then the most of each
    * that any search found and whether one dropped some, since #overflowed last read them. */
   enum Counter { HitCount, PairCount, MostHits, MostPairs, Dropped, CounterCount };
@@ -273,8 +280,43 @@ class Contacts final : public CudaContacts {
       status = finished;
     }
   }
+  void upload_tail(ExternalPositions &tail,
+                   CUdeviceptr destination,
+                   const Batch &batch,
+                   const bool previous)
+  {
+    const int count = int(batch.meta.size()) - batch.particles;
+    const bool resized = tail.particles != batch.particles || tail.samples.size() != count;
+    if (resized) {
+      tail.samples.resize(count);
+    }
+    int start = 0;
+    int first = count, end = 0;
+    for (const auto &motion : batch.external) {
+      const Span<double3> positions = !motion.from ? motion.to->positions.as_span() :
+                                      previous ? motion.previous.as_span() :
+                                                 motion.current.as_span();
+      const size_t bytes = positions.size() * sizeof(double3);
+      double3 *stored = tail.samples.data() + start;
+      if (resized || std::memcmp(stored, positions.data(), bytes) != 0) {
+        std::copy(positions.begin(), positions.end(), stored);
+        first = std::min(first, start);
+        end = start + int(positions.size());
+      }
+      start += int(positions.size());
+    }
+    BLI_assert(start == count);
+    if (first < end) {
+      write(destination + first * sizeof(double3),
+            tail.samples.data() + first,
+            (end - first) * sizeof(double3));
+      tail.particles = status == CUDA_SUCCESS ? batch.particles : -1;
+    }
+  }
+
   /** The device copy of \a data, uploaded only when it differs from the last upload. */
-  template<typename T> CUdeviceptr shape(Topology &topology, Shape kind, Span<T> data)
+  template<typename T>
+  CUdeviceptr shape(Topology &topology, Shape kind, Span<T> data, bool *changed = nullptr)
   {
     const size_t bytes = data.size() * sizeof(T);
     Vector<char> &host = topology.host[kind];
@@ -283,6 +325,9 @@ class Contacts final : public CudaContacts {
         (bytes == 0 || std::memcmp(host.data(), data.data(), bytes) == 0))
     {
       return device.ptr;
+    }
+    if (changed) {
+      *changed = true;
     }
     reserve(device, bytes);
     host.resize(int64_t(bytes));
@@ -325,7 +370,6 @@ class Contacts final : public CudaContacts {
       return CUDA_ERROR_NOT_SUPPORTED;
     }
     status = CUDA_SUCCESS;
-    batch.finish_normals();
     int vertices = int(batch.meta.size()), particles = batch.particles,
         faces_num = int(batch.faces.size()), tiles_num = int(batch.tiles.size()),
         groups_num = int(batch.groups.size());
@@ -339,19 +383,26 @@ class Contacts final : public CudaContacts {
       copy(p, world_positions, xyz);
       copy(old, world_previous, xyz);
       copy(m, world_masses, size_t(particles) * sizeof(double));
-      write(p + xyz, batch.external.data(), batch.external.size() * sizeof(double3));
-      write(old + xyz,
-            batch.external_previous.data(),
-            batch.external_previous.size() * sizeof(double3));
-      memset(m + size_t(particles) * sizeof(double), 0, batch.external.size() * sizeof(double));
+      upload_tail(current_tail, p + xyz, batch, false);
+      upload_tail(previous_tail, old + xyz, batch, true);
+      memset(m + size_t(particles) * sizeof(double), 0, (vertices - particles) * sizeof(double));
+    }
+    /* The adjacency list depends only on the closed face indices and vertex count.
+     * Normals themselves still follow the latest positions on the device. */
+    bool rebuild =
+        size_t(topology.host[NormalOffsets].size()) != (size_t(vertices) + 1) * sizeof(int);
+    CUdeviceptr faces = shape(topology, Faces, batch.faces.as_span(), &rebuild);
+    if (rebuild) {
+      batch.finish_normals();
+      shape(topology, NormalOffsets, batch.normal_offsets.as_span());
+      shape(topology, NormalRefs, batch.normal_refs.as_span());
     }
     CUdeviceptr meta = shape(topology, Meta, batch.meta.as_span()),
-                faces = shape(topology, Faces, batch.faces.as_span()),
                 groups = shape(topology, Groups, batch.groups.as_span()),
                 tile_list = shape(topology, Tiles, batch.tiles.as_span()),
                 pair_offsets = shape(topology, PairOffsets, batch.pair_offsets.as_span()),
-                normal_offsets = shape(topology, NormalOffsets, batch.normal_offsets.as_span()),
-                normal_refs = shape(topology, NormalRefs, batch.normal_refs.as_span());
+                normal_offsets = topology.device[NormalOffsets].ptr,
+                normal_refs = topology.device[NormalRefs].ptr;
     CUdeviceptr boxes = reserve(Boxes, size_t(faces_num) * sizeof(CudaBounds));
     CUdeviceptr face_n = reserve(FaceNormals, size_t(faces_num) * sizeof(CudaVec));
     CUdeviceptr point_n = reserve(Normals, size_t(vertices) * sizeof(CudaVec));
@@ -619,15 +670,13 @@ class Contacts final : public CudaContacts {
       const bool closed = !surface.outward_faces.is_empty();
       const IndexRange a = batch.add_faces(
           closed ? surface.outward_faces.as_span() : surface.object_faces.as_span(), closed);
-      for (const auto &motion : frame.motions()) {
+      batch.external = frame.motions();
+      for (const auto &motion : batch.external) {
         const auto &c = *motion.to;
         const IndexRange b = batch.add_faces(
             motion.outward ? motion.outward->as_span() : c.faces->as_span(),
             bool(motion.outward),
             int(batch.meta.size()));
-        batch.external.extend(motion.from ? motion.current.as_span() : c.positions.as_span());
-        batch.external_previous.extend(motion.from ? motion.previous.as_span() :
-                                                     c.positions.as_span());
         batch.meta.append_n_times(CudaPointMeta{{}, 0, -1, -1}, c.positions.size());
         const double dist = settings.distance + c.thickness;
         batch.pair(a, b, -1, -1, true, false, dist, dist, c.friction, 1.25 * c.friction, dt);
