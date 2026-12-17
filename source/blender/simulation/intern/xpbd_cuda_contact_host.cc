@@ -28,7 +28,9 @@ struct Batch {
   Vector<CudaFace> faces;
   Vector<CudaFacePairGroup> groups;
   Vector<CudaTile> tiles;
-  /** Where each group's tile pairs start in the broad phase, followed by their total. */
+  /** Broad-phase work offsets. Large external groups visit a run of tiles at once. */
+  int64_t max_pairs = 0;
+  bool coarse = false;
   Vector<int> pair_offsets = {0};
   /** The closed faces around each point, for its normal. */
   Array<int> normal_offsets;
@@ -117,7 +119,16 @@ struct Batch {
                    friction,
                    static_friction,
                    0.1 * dt});
-    pair_offsets.append(pair_offsets.last() + tile_count(a) * tile_count(b));
+    const int na = tile_count(a), nb = tile_count(b);
+    max_pairs += int64_t(na) * nb;
+    const bool grouped = external && nb >= cuda_contact_coarse_threshold;
+    coarse |= grouped;
+    const int runs = grouped ? (tile_b + nb - 1) / cuda_contact_tile -
+                                   tile_b / cuda_contact_tile + 1 :
+                               nb;
+    if (max_pairs <= INT_MAX) {
+      pair_offsets.append(pair_offsets.last() + na * runs);
+    }
   }
 
   void finish_normals()
@@ -171,6 +182,7 @@ class Contacts final : public CudaContacts {
     FaceNormals,
     Normals,
     TileBounds,
+    CoarseBounds,
     Pairs,
     Counters,
     Hits,
@@ -366,14 +378,15 @@ class Contacts final : public CudaContacts {
       return CUDA_SUCCESS;
     }
     /* Each hit's place in the CPU's order must fit in 64 bits. */
-    if (batch.faces.size() >= (1 << 24) || batch.groups.size() >= (1 << 12)) {
+    if (batch.faces.size() >= (1 << 24) || batch.groups.size() >= (1 << 12) ||
+        batch.max_pairs > INT_MAX) {
       return CUDA_ERROR_NOT_SUPPORTED;
     }
     status = CUDA_SUCCESS;
     int vertices = int(batch.meta.size()), particles = batch.particles,
         faces_num = int(batch.faces.size()), tiles_num = int(batch.tiles.size()),
         groups_num = int(batch.groups.size());
-    const int pairs_num = batch.pair_offsets.last();
+    const int pairs_num = int(batch.max_pairs);
     CUdeviceptr p = world_positions, old = world_previous, m = world_masses;
     if (!batch.external.is_empty()) {
       const size_t xyz = size_t(particles) * sizeof(double3);
@@ -433,15 +446,29 @@ class Contacts final : public CudaContacts {
            tile_list,
            tile_bounds,
            tiles_num);
+    CUdeviceptr coarse_bounds = 0;
+    if (batch.coarse) {
+      const int count = blocks(tiles_num, cuda_contact_tile);
+      coarse_bounds = reserve(CoarseBounds, size_t(count) * sizeof(CudaBounds));
+      CUdeviceptr contiguous = 0;
+      launch(tiles,
+             blocks(int64_t(count) * cuda_contact_tile, 128),
+             128,
+             tile_bounds,
+             contiguous,
+             coarse_bounds,
+             tiles_num);
+    }
     const int find_grid = std::min(pairs_num, processors * 8);
     const auto search = [&](const bool broad_phase) {
       /* The tile pair count follows the hit count. */
       memset(hit_count, 0, (broad_phase ? 2 : 1) * sizeof(uint64_t));
       if (broad_phase) {
         launch(broad,
-               blocks(pairs_num, 128),
+               blocks(batch.pair_offsets.last(), 128),
                128,
                tile_bounds,
+               coarse_bounds,
                groups,
                pair_offsets,
                groups_num,

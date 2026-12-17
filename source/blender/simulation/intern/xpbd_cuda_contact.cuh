@@ -104,6 +104,21 @@ __device__ bool swept(const Vec old[4], const Vec now[4], bool edges,
   return false;
 }
 
+__device__ Vec lower(Vec a, Vec b)
+{
+  return {fmin(a.x, b.x), fmin(a.y, b.y), fmin(a.z, b.z)};
+}
+__device__ Vec upper(Vec a, Vec b)
+{
+  return {fmax(a.x, b.x), fmax(a.y, b.y), fmax(a.z, b.z)};
+}
+__device__ bool overlaps(CudaBounds a, CudaBounds b, double margin)
+{
+  return a.low.x <= b.high.x + margin && b.low.x <= a.high.x + margin &&
+         a.low.y <= b.high.y + margin && b.low.y <= a.high.y + margin &&
+         a.low.z <= b.high.z + margin && b.low.z <= a.high.z + margin;
+}
+
 __device__ bool find_feature(CudaContact &out,
                              const Vec *positions,
                              const Vec *previous,
@@ -129,6 +144,25 @@ __device__ bool find_feature(CudaContact &out,
   Vec n;
   const int first = edges ? 2 : 1;
   const double distance = group.distance;
+  /* Swept boxes for the individual features are much tighter than their
+   * parent triangles. Disjoint boxes exclude a crossing, including when a
+   * point crosses twice. Keep signed recovery even past the ordinary gap. */
+  bool sweep = true;
+  if (group.external) {
+    CudaBounds a{lower(p[0], old[0]), upper(p[0], old[0])};
+    CudaBounds b{lower(p[3], old[3]), upper(p[3], old[3])};
+    for (int j = 1; j <= 2; j++) {
+      CudaBounds &box = j < first ? a : b;
+      box.low = lower(box.low, lower(p[j], old[j]));
+      box.high = upper(box.high, upper(p[j], old[j]));
+    }
+    const Vec size = (a.high - a.low) + (b.high - b.low);
+    const double tolerance = 1e-5 * fmax(size.x, fmax(size.y, size.z));
+    if ((edges || !closed_face) && !overlaps(a, b, distance + tolerance)) {
+      return false;
+    }
+    sweep = overlaps(a, b, tolerance);
+  }
   out.share = 1.0;
   out.pinch_depth = 0.0;
   out.clearance = distance;
@@ -137,7 +171,7 @@ __device__ bool find_feature(CudaContact &out,
     if (face_weights(p, w)) {
       n = unit(cross(p[2] - p[1], p[3] - p[1]));
     }
-    else if (!swept(old, p, false, w, n, true)) {
+    else if (!sweep || !swept(old, p, false, w, n, true)) {
       return false;
     }
     const double now = dot(sep(p, w), n), start = dot(sep(old, w), n);
@@ -183,7 +217,7 @@ __device__ bool find_feature(CudaContact &out,
     {
       n = layer_normal;
     }
-    else if (!swept(old, p, edges, w, n)) {
+    else if (!sweep || !swept(old, p, edges, w, n)) {
       if (edges) {
         if (covered_edges) {
           return false;
@@ -240,21 +274,6 @@ __device__ bool find_feature(CudaContact &out,
   out.normal = n;
   return out.denominator > 0 && ((total[0] > 0 && movable[0] >= 0.5 * total[0]) ||
                                  (total[1] > 0 && movable[1] >= 0.5 * total[1]));
-}
-
-__device__ Vec lower(Vec a, Vec b)
-{
-  return {fmin(a.x, b.x), fmin(a.y, b.y), fmin(a.z, b.z)};
-}
-__device__ Vec upper(Vec a, Vec b)
-{
-  return {fmax(a.x, b.x), fmax(a.y, b.y), fmax(a.z, b.z)};
-}
-__device__ bool overlaps(CudaBounds a, CudaBounds b, double margin)
-{
-  return a.low.x <= b.high.x + margin && b.low.x <= a.high.x + margin &&
-         a.low.y <= b.high.y + margin && b.low.y <= a.high.y + margin &&
-         a.low.z <= b.high.z + margin && b.low.z <= a.high.z + margin;
 }
 
 /** Orders doubles like their values, for an atomic maximum. */
@@ -544,7 +563,14 @@ extern "C" __global__ void xpbd_contact_tiles(const CudaBounds *boxes,
 {
   const int index = blockIdx.x * blockDim.x + threadIdx.x;
   const int t = index / cuda_contact_tile, lane = index % cuda_contact_tile;
-  const CudaTile tile = t < count ? tiles[t] : CudaTile{0, 0};
+  /* A second reduction over contiguous tile bounds builds the coarse level.
+   * Keep whole warps active through the shuffles, including the last partial run. */
+  const int first = t * cuda_contact_tile;
+  const int output_count = tiles ? count : (count + cuda_contact_tile - 1) / cuda_contact_tile;
+  CudaTile tile{};
+  if (t < output_count) {
+    tile = tiles ? tiles[t] : CudaTile{first, min(cuda_contact_tile, count - first)};
+  }
   /* Lanes past the end of a tile repeat its first face, which leaves the box unchanged. */
   CudaBounds box{};
   if (tile.size > 0) {
@@ -561,13 +587,14 @@ extern "C" __global__ void xpbd_contact_tiles(const CudaBounds *boxes,
     box.low = lower(box.low, other.low);
     box.high = upper(box.high, other.high);
   }
-  if (t < count && lane == 0) {
+  if (t < output_count && lane == 0) {
     bounds[t] = box;
   }
 }
 
-/** List the tile pairs whose boxes overlap, a thread per pair of every group. */
+/** List overlapping tile pairs. Reject entire runs on large external meshes. */
 extern "C" __global__ void xpbd_contact_broad(const CudaBounds *bounds,
+                                              const CudaBounds *coarse,
                                               const CudaFacePairGroup *groups,
                                               const int *pair_offsets,
                                               int group_count,
@@ -590,16 +617,35 @@ extern "C" __global__ void xpbd_contact_broad(const CudaBounds *bounds,
     }
   }
   const CudaFacePairGroup &g = groups[lo];
-  const int local = i - pair_offsets[lo], a = local / g.tiles_b, b = local % g.tiles_b;
-  /* Every face of a later tile comes after every face of an earlier one. */
-  if (g.self && a > b) {
-    return;
+  const int local = i - pair_offsets[lo];
+  int a, begin, end;
+  if (g.external && g.tiles_b >= cuda_contact_coarse_threshold) {
+    const int first = g.tile_b / cuda_contact_tile;
+    const int runs = (g.tile_b + g.tiles_b - 1) / cuda_contact_tile - first + 1;
+    a = local / runs;
+    const int run = first + local % runs;
+    if (!overlaps(bounds[g.tile_a + a], coarse[run], g.broad_margin)) {
+      return;
+    }
+    /* Global runs may straddle collider boundaries. Never emit a pair from
+     * the neighboring group, even when it contributed to this coarse box. */
+    begin = max(0, run * cuda_contact_tile - g.tile_b);
+    end = min(g.tiles_b, (run + 1) * cuda_contact_tile - g.tile_b);
   }
-  if (overlaps(bounds[g.tile_a + a], bounds[g.tile_b + b], g.broad_margin)) {
-    /* Pairs past the end are counted but not kept, so the caller can tell. */
-    const unsigned slot = atomicAdd(pair_count, 1u);
-    if (slot < pair_capacity) {
-      pairs[slot] = {lo, a, b};
+  else {
+    a = local / g.tiles_b;
+    begin = local % g.tiles_b;
+    end = begin + 1;
+    if (g.self && a > begin) {
+      return;
+    }
+  }
+  for (int b = begin; b < end; b++) {
+    if (overlaps(bounds[g.tile_a + a], bounds[g.tile_b + b], g.broad_margin)) {
+      const unsigned slot = atomicAdd(pair_count, 1u);
+      if (slot < pair_capacity) {
+        pairs[slot] = {lo, a, b};
+      }
     }
   }
 }

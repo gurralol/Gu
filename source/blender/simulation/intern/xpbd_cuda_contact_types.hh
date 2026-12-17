@@ -18,6 +18,7 @@ struct CudaBounds {
 
 /** Faces that the broad phase tests as one box. */
 constexpr int cuda_contact_tile = 16;
+constexpr int cuda_contact_coarse_threshold = 256;
 
 /** A run of up to #cuda_contact_tile faces. */
 struct CudaTile {
