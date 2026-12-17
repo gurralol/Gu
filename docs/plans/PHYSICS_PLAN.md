@@ -1635,4 +1635,31 @@ CPU can reuse a quiet self search at identical positions. All five CPU and
 CUDA benchmark trajectories still matched, and dense self contact and
 shared-floor schedule tests passed on both devices with forced CUDA retries.
 
-- [ ] **27.4** Check closed external colliders and measure final playback.
+- [x] **27.4** Check closed external colliders and measure final playback.
+
+For a closed external collider, discard separated pairs only when all
+three cloth vertices are in front of its outward face. A vertex behind the
+face can still need signed recovery. Keep the tests for swept crossings.
+
+Median scene evaluation time in ms for frames 5–13, with four Blender
+threads and no viewport drawing. The sheet has 1,152 triangles and the
+open floor has 8,192. The solid slab adds a bottom and side walls.
+
+| Scene | CUDA before | CUDA after | CPU before | CPU after |
+| --- | ---: | ---: | ---: | ---: |
+| Free fall | 42.27 | 42.31 | 6.08 | 6.25 |
+| Floor | 91.23 | 57.77 | 627.98 | 213.98 |
+| Floor with self checks | 99.71 | 68.76 | 714.12 | 266.72 |
+| Two independent sheets | 161.24 | 82.77 | 1174.64 | 317.46 |
+| Stacked sheets | 170.30 | 131.13 | 1205.81 | 732.21 |
+| Solid slab (27.4 alone) | 100.47 | 62.80 | 564.73 | 246.52 |
+
+CUDA baseline used the existing phase 26 executable. CPU baseline included
+the collision-layer update. The slab reference was taken after 27.3, with
+other GPU tests running during its CPU baseline. All six scenes reproduced
+their respective reference coordinates exactly on CPU and CUDA. These are
+short generated scenes, and a flat self-check does not measure folded cloth.
+
+All 26 targeted CTests passed on the final build (13 CPU, 13 CUDA), covering
+cloth, floor, characters, pinch, hug, hair, strands, attachment pairs,
+quality, material consistency, tetrahedral collisions and the shared world.

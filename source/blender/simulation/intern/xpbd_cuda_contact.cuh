@@ -312,7 +312,8 @@ struct Candidate {
 };
 
 /** Whether the faces of this thread's pair in the tiles may touch. */
-__device__ bool candidate(const CudaPointMeta *meta,
+__device__ bool candidate(const CudaPositions p,
+                          const CudaPointMeta *meta,
                           const CudaFace *faces,
                           const CudaBounds *boxes,
                           const CudaFacePairGroup &g,
@@ -328,15 +329,24 @@ __device__ bool candidate(const CudaPointMeta *meta,
     return false;
   }
   const CudaFace &a = faces[ai], &b = faces[bi];
-  /* The axis tests include the corners of a box. Open sheets need actual proximity
-   * or a crossing. Keep signed recovery beyond the margin on closed surfaces. */
-  if (!a.closed && !b.closed) {
+  /* Outside the rounded margin there is no crossing or ordinary contact.
+   * Keep signed recovery if any sheet point may be behind a closed face. */
+  if (!a.closed && (!b.closed || g.external)) {
     const CudaBounds x = boxes[ai], y = boxes[bi];
     const Vec gap = upper(Vec{}, upper(x.low - y.high, y.low - x.high));
     const Vec size = (x.high - x.low) + (y.high - y.low);
     const double limit = g.distance + 1e-5 * fmax(size.x, fmax(size.y, size.z));
     if (dot(gap, gap) > limit * limit) {
-      return false;
+      if (!b.closed) {
+        return false;
+      }
+      const Vec origin = p[b.v[0]];
+      const Vec normal = cross(p[b.v[1]] - origin, p[b.v[2]] - origin);
+      if (dot(p[a.v[0]] - origin, normal) > 0 && dot(p[a.v[1]] - origin, normal) > 0 &&
+          dot(p[a.v[2]] - origin, normal) > 0)
+      {
+        return false;
+      }
     }
   }
   int held = 0;
@@ -452,7 +462,7 @@ __device__ void search_tiles(const CudaPositions p,
   }
   __syncthreads();
   Candidate mine;
-  if (candidate(meta, faces, boxes, g, pair, mine)) {
+  if (candidate(p, meta, faces, boxes, g, pair, mine)) {
     Candidate &c = mine;
     if (!g.external && !g.self && !c.held) {
       const CudaFace &a = faces[c.a], &b = faces[c.b];

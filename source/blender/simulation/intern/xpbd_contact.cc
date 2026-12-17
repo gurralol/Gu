@@ -1041,7 +1041,7 @@ struct ContactPass {
     }
     /* BVH overlap includes the corners of the margin box. Keep the swept
      * interval and the feature tolerance, as in the device search. */
-    if (!closed_a && !closed_b) {
+    if (!closed_a && (!closed_b || body_a < 0)) {
       const auto bounds = [](const ContactMesh &mesh, const int3 face) {
         double3 lo = mesh.positions[face.x], hi = lo;
         for (const int v : {face.x, face.y, face.z}) {
@@ -1055,7 +1055,19 @@ struct ContactPass {
       const double3 gap = math::max(double3(0), math::max(lo_a - hi_b, lo_b - hi_a));
       const double limit = distance + 1e-5 * math::reduce_max((hi_a - lo_a) + (hi_b - lo_b));
       if (math::length_squared(gap) > limit * limit) {
-        return;
+        if (!closed_b) {
+          return;
+        }
+        /* Signed recovery may reach behind a closed collider, even past the margin. */
+        const double3 origin = other.positions[b.x];
+        const double3 normal = math::cross(other.positions[b.y] - origin,
+                                           other.positions[b.z] - origin);
+        if (math::dot(body.positions[a.x] - origin, normal) > 0 &&
+            math::dot(body.positions[a.y] - origin, normal) > 0 &&
+            math::dot(body.positions[a.z] - origin, normal) > 0)
+        {
+          return;
+        }
       }
     }
     /* Whether a point is attached to the other side's body. */

@@ -24,7 +24,12 @@ def measure(case, device):
     scene = bpy.context.scene
     scene.physics_device = device
     if case != 'free':
-        grid(0, 0, 64, 1.5).modifiers.new("Floor", 'COLLISION')
+        floor = grid(0, 0, 64, 1.5)
+        if case == 'closed':
+            solid = floor.modifiers.new("Slab", 'SOLIDIFY')
+            solid.thickness = 0.1
+            bpy.ops.object.modifier_apply(modifier=solid.name)
+        floor.modifiers.new("Floor", 'COLLISION')
     sheets = []
     for x, z in {'multi': [(-0.3, 0.04), (0.3, 0.04)],
                  'layers': [(0, 0.04), (0, 0.08)]}.get(case, [(0, 0.04)]):
@@ -50,4 +55,4 @@ def measure(case, device):
 
 
 device, path = sys.argv[sys.argv.index("--") + 1:]
-np.savez(path, **{case: measure(case, device) for case in ('free', 'floor', 'self', 'multi', 'layers')})
+np.savez(path, **{case: measure(case, device) for case in ('free', 'floor', 'self', 'multi', 'layers', 'closed')})
