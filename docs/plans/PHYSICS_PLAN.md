@@ -1492,7 +1492,7 @@ within 4e-9 scene units.
 - [x] **25.1** Recognize rigid samples, reuse a reference-space BVH, extend contact
   patches to moving surfaces and tighten substep bounds. Refit fallback trees,
   reuse endpoints, update sparse deformations and share substep normals.
-- [ ] **25.2** Keep collider endpoints resident on CUDA and interpolate changed
+- [x] **25.2** Keep collider endpoints resident on CUDA and interpolate changed
   geometry on the device. Verify backend agreement and replay.
 - [ ] **25.3** Measure distant, translating, rotating and locally deforming meshes.
   Compare contact height, sliding, reflections and fast crossings.

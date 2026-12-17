@@ -520,6 +520,39 @@ __device__ void search_tiles(const Vec *p,
 
 }  // namespace
 
+/* Match mul_m4_v3 in the Collision modifier before converting to metres.
+ * The trajectory between these two samples is linear even for rotations. */
+static __device__ Vec collider_point(const float *v, const CudaColliderPose &pose)
+{
+  const auto &m = pose.matrix;
+  double p[3];
+  for (int j = 0; j < 3; j++) {
+    p[j] = (m[0][j] * v[0] + m[1][j] * v[1] + m[2][j] * v[2] + m[3][j]) * pose.scale;
+  }
+  return {p[0], p[1], p[2]};
+}
+
+extern "C" __global__ void xpbd_contact_motion(const float *local,
+                                               const Vec *from,
+                                               const Vec *to,
+                                               Vec *previous,
+                                               Vec *current,
+                                               CudaColliderMotion pose,
+                                               int count)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < count) {
+    const Vec a = local ? collider_point(local + 3 * i, pose.from) : from[i];
+    const Vec b = local ? collider_point(local + 3 * i, pose.to) : to[i];
+    if (pose.sparse && a.x == b.x && a.y == b.y && a.z == b.z) {
+      previous[i] = current[i] = a;
+      return;
+    }
+    previous[i] = a * (1.0 - pose.start) + b * pose.start;
+    current[i] = a * (1.0 - pose.end) + b * pose.end;
+  }
+}
+
 extern "C" __global__ void xpbd_contact_prepare(const Vec *p,
                                                 const Vec *old,
                                                 const CudaFace *faces,

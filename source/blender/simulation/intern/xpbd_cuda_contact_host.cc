@@ -169,7 +169,7 @@ class Contacts final : public CudaContacts {
   /** Streaming multiprocessors, to size the searches that read their counts on the device. */
   int processors;
   CUresult status = CUDA_SUCCESS;
-  CUfunction prepare{}, normals{}, tiles{}, broad{}, find{}, pinch{}, pick{}, project{}, apply{};
+  CUfunction sample{}, prepare{}, normals{}, tiles{}, broad{}, find{}, pinch{}, pick{}, project{}, apply{};
   struct Buffer {
     CUdeviceptr ptr = 0;
     size_t size = 0;
@@ -177,6 +177,8 @@ class Contacts final : public CudaContacts {
   enum Slot {
     Positions,
     Previous,
+    EndpointA,
+    EndpointB,
     Masses,
     Boxes,
     FaceNormals,
@@ -198,10 +200,14 @@ class Contacts final : public CudaContacts {
   /* Positions and Previous are shared across bodies. Only their particle prefix
    * is overwritten by projection. Track the actual contents of each tail. */
   struct ExternalPositions {
-    int particles = -1;
-    Vector<double3> samples;
+    int offset = -1, count = 0;
+    std::shared_ptr<const Array<float3>> local;
+    Array<double3> a, b;
+    CudaColliderMotion pose{};
+    bool moving = false;
   };
-  ExternalPositions current_tail, previous_tail;
+  Array<ExternalPositions> tails;
+  int tail_particles = -1, tail_size = 0;
   /** Counters on the device: hits and tile pairs of the current search, then the most of each
    * that any search found and whether one dropped some, since #overflowed last read them. */
   enum Counter { HitCount, PairCount, MostHits, MostPairs, Dropped, CounterCount };
@@ -292,38 +298,98 @@ class Contacts final : public CudaContacts {
       status = finished;
     }
   }
-  void upload_tail(ExternalPositions &tail,
-                   CUdeviceptr destination,
-                   const Batch &batch,
-                   const bool previous)
+  /* Trim the unchanged prefix and suffix of a deforming sample. A localized
+   * edit costs one contiguous transfer, even on a large mesh. */
+  bool upload_range(CUdeviceptr destination, Array<double3> &stored, Span<double3> points)
   {
-    const int count = int(batch.meta.size()) - batch.particles;
-    const bool resized = tail.particles != batch.particles || tail.samples.size() != count;
-    if (resized) {
-      tail.samples.resize(count);
+    int first = 0, end = int(points.size());
+    if (stored.size() == end) {
+      if (std::memcmp(stored.data(), points.data(), points.size_in_bytes()) == 0) {
+        return false;
+      }
+      while (first < end && stored[first] == points[first]) {
+        first++;
+      }
+      while (end > first && stored[end - 1] == points[end - 1]) {
+        end--;
+      }
+    }
+    else {
+      stored.reinitialize(end);
+    }
+    stored.as_mutable_span().slice(first, end - first).copy_from(points.slice(first, end - first));
+    write(destination + first * sizeof(double3),
+          stored.data() + first,
+          (end - first) * sizeof(double3));
+    return true;
+  }
+
+  void upload_tails(CUdeviceptr p, CUdeviceptr old, const Batch &batch)
+  {
+    const int total = int(batch.meta.size()) - batch.particles;
+    if (tail_particles != batch.particles || tail_size != total ||
+        tails.size() != batch.external.size())
+    {
+      tails = Array<ExternalPositions>(batch.external.size());
+      tail_size = total;
     }
     int start = 0;
-    int first = count, end = 0;
-    for (const auto &motion : batch.external) {
-      const Span<double3> positions = !motion.from ? motion.to->positions.as_span() :
-                                      previous ? motion.previous.as_span() :
-                                                 motion.current.as_span();
-      const size_t bytes = positions.size() * sizeof(double3);
-      double3 *stored = tail.samples.data() + start;
-      if (resized || std::memcmp(stored, positions.data(), bytes) != 0) {
-        std::copy(positions.begin(), positions.end(), stored);
-        first = std::min(first, start);
-        end = start + int(positions.size());
+    for (const int index : batch.external.index_range()) {
+      const auto &motion = batch.external[index];
+      const auto &to = *motion.to;
+      int count = int(to.positions.size());
+      ExternalPositions &state = tails[index];
+      const bool moving = motion.from && count >= 512;
+      if (state.offset != start || state.count != count || state.moving != moving) {
+        state = {};
+        state.offset = start;
+        state.count = count;
+        state.moving = moving;
       }
-      start += int(positions.size());
+      const size_t offset = size_t(start) * sizeof(double3);
+      CUdeviceptr current = p + offset, previous = old + offset;
+      start += count;
+      if (!moving) {
+        upload_range(current, state.a, motion.from ? motion.current : to.positions);
+        upload_range(previous, state.b, motion.from ? motion.previous : to.positions);
+        continue;
+      }
+
+      /* EndpointA can hold either local floats or world-space doubles. */
+      CUdeviceptr a = reserve(EndpointA, sizeof(double3) * total) + offset;
+      CUdeviceptr b = 0, local = 0;
+      const auto &from = *motion.from;
+      CudaColliderMotion pose{};
+      pose.start = motion.start;
+      pose.sparse = motion.changed.size() < count / 2;
+      pose.end = motion.end;
+      bool changed = false;
+      if (motion.rigid && to.local_positions && from.local_positions == to.local_positions) {
+        local = a;
+        if (state.local != to.local_positions) {
+          state.local = to.local_positions;
+          state.a = {};
+          write(local, state.local->data(), sizeof(float3) * count);
+          changed = true;
+        }
+        std::memcpy(pose.from.matrix, from.object_to_world.ptr(), sizeof(pose.from.matrix));
+        std::memcpy(pose.to.matrix, to.object_to_world.ptr(), sizeof(pose.to.matrix));
+        pose.from.scale = from.meters_per_unit;
+        pose.to.scale = to.meters_per_unit;
+      }
+      else {
+        state.local.reset();
+        b = reserve(EndpointB, sizeof(double3) * total) + offset;
+        changed = upload_range(a, state.a, from.positions);
+        changed |= upload_range(b, state.b, to.positions);
+      }
+      if (changed || std::memcmp(&state.pose, &pose, sizeof(pose)) != 0) {
+        launch(sample, blocks(count, 128), 128, local, a, b, previous, current, pose, count);
+        state.pose = pose;
+      }
     }
-    BLI_assert(start == count);
-    if (first < end) {
-      write(destination + first * sizeof(double3),
-            tail.samples.data() + first,
-            (end - first) * sizeof(double3));
-      tail.particles = status == CUDA_SUCCESS ? batch.particles : -1;
-    }
+    BLI_assert(start == total);
+    tail_particles = status == CUDA_SUCCESS ? batch.particles : -1;
   }
 
   /** The device copy of \a data, uploaded only when it differs from the last upload. */
@@ -396,8 +462,7 @@ class Contacts final : public CudaContacts {
       copy(p, world_positions, xyz);
       copy(old, world_previous, xyz);
       copy(m, world_masses, size_t(particles) * sizeof(double));
-      upload_tail(current_tail, p + xyz, batch, false);
-      upload_tail(previous_tail, old + xyz, batch, true);
+      upload_tails(p + xyz, old + xyz, batch);
       memset(m + size_t(particles) * sizeof(double), 0, (vertices - particles) * sizeof(double));
     }
     /* The adjacency list depends only on the closed face indices and vertex count.
@@ -753,7 +818,8 @@ std::unique_ptr<CudaContacts> create_cuda_contacts(CUmodule module,
     return nullptr;
   }
   auto c = std::make_unique<Contacts>(stream, std::max(processors, 1));
-  for (auto [kernel, name] : {std::pair{&c->prepare, "xpbd_contact_prepare"},
+  for (auto [kernel, name] : {std::pair{&c->sample, "xpbd_contact_motion"},
+                              {&c->prepare, "xpbd_contact_prepare"},
                               {&c->normals, "xpbd_contact_normals"},
                               {&c->tiles, "xpbd_contact_tiles"},
                               {&c->broad, "xpbd_contact_broad"},

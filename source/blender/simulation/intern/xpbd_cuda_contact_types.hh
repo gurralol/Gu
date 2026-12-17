@@ -6,6 +6,17 @@
 
 #include "xpbd_cuda_material.hh"
 
+struct CudaColliderPose {
+  float matrix[4][4];
+  double scale;
+};
+
+struct CudaColliderMotion {
+  CudaColliderPose from, to;
+  double start, end;
+  int sparse, padding;
+};
+
 struct CudaFace {
   int v[3];
   int closed;

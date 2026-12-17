@@ -12,6 +12,7 @@
 #include "BKE_deform.hh"
 #include "BKE_mesh.hh"
 #include "BKE_modifier.hh"
+#include "BLI_math_matrix_c.hh"
 #include "BLI_math_vector.hh"
 #include "DEG_depsgraph_query.hh"
 #include "DNA_meshdata_types.h"
@@ -146,6 +147,33 @@ Colliders sample_colliders(const ModifierEvalContext &ctx,
     sample->thickness = thickness;
     sample->axes = double3x3(object->object_to_world());
     sample->finish(same_topology ? found->second : nullptr);
+    /* Collision supplies world-space floats. Only use a transform on the device
+     * if it reproduces every float, including any upstream deformation. */
+    if (md->mvert_num >= 512) {
+      sample->object_to_world = object->object_to_world();
+      sample->meters_per_unit = meters_per_unit;
+      if (sample->reference) {
+        sample->local_positions = sample->reference->local_positions;
+      }
+      else if (!same_topology) {
+        auto local = std::make_shared<Array<float3>>(md->mvert_num);
+        for (const int i : local->index_range()) {
+          (*local)[i] = float3(md->xnew[i]);
+          mul_m4_v3(object->world_to_object().ptr(), (*local)[i]);
+        }
+        sample->local_positions = std::move(local);
+      }
+      if (sample->local_positions) {
+        for (const int i : sample->positions.index_range()) {
+          float3 v = (*sample->local_positions)[i];
+          mul_m4_v3(sample->object_to_world.ptr(), v);
+          if (v != float3(md->xnew[i])) {
+            sample->local_positions.reset();
+            break;
+          }
+        }
+      }
+    }
     result.emplace(id, std::move(sample));
   }
   BKE_collision_objects_free(objects);

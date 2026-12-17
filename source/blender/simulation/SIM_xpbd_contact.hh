@@ -101,6 +101,10 @@ struct Collider {
   /* The first pose of a rigid sequence is its local coordinate system. Never
    * chain references through the frame history. */
   std::shared_ptr<const Collider> reference;
+  /* Optional exact object-space representation for device sampling. */
+  std::shared_ptr<const Array<float3>> local_positions;
+  float4x4 object_to_world = float4x4::identity();
+  double meters_per_unit = 1;
   double3x3 axes = double3x3::identity();
   double3x3 to_reference = double3x3::identity();
   double residual = 0.0;
