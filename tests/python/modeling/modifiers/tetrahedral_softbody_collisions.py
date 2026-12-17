@@ -336,6 +336,46 @@ def check_independent_bodies():
     assert points(cubes[1])[:, 2].min() > 0.0119
 
 
+def check_shared_colliders():
+    # Different schedules change the set of bodies in the external batch.
+    # Each one should respond exactly as it does in a separate world.
+    def run(split):
+        scene = reset()
+        scene.physics_substeps = 2
+        for x in (-0.075, 0.075):
+            bpy.ops.mesh.primitive_cube_add(size=0.15, location=(x, 0, -0.075))
+            platform = bpy.context.object
+            platform.modifiers.new("Contact", 'COLLISION')
+            platform.collision.thickness_outer = 0.001
+            for frame, dz in ((1, 0), (3, 0.003), (6, 0.001)):
+                platform.location.z = -0.075 + dz
+                platform.keyframe_insert(data_path="location", frame=frame)
+
+        cubes = []
+        for i, x in enumerate((-0.1, -0.05, 0.05, 0.1)):
+            bpy.ops.mesh.primitive_cube_add(size=0.02, location=(x, 0, 0.012))
+            cube = bpy.context.object
+            cubes.append(cube)
+            volume = cube.modifiers.new("Volume", 'TETRAHEDRALIZE')
+            volume.method = 'RADIAL'
+            volume.target_size = 0.02
+            body = cube.modifiers.new("Body", 'TETRAHEDRAL_SOFT_BODY')
+            body.use_floor = False
+            body.distance_min = 0.001
+            body.collision_quality = 1 if i % 2 else 2
+            body.collision_layers = tuple(j == i for j in range(20))
+            if split:
+                scene.physics_groups.new(str(i)).assign(cube)
+        samples = []
+        for frame in range(1, 7):
+            scene.frame_set(frame)
+            samples.append([points(cube) for cube in cubes])
+        assert min(sample[:, 2].min() for sample in samples[2]) > 0.004
+        return np.array(samples)
+
+    np.testing.assert_allclose(run(False), run(True), atol=2e-6, rtol=0)
+
+
 def check_reflected_platform():
     scene = reset()
     bpy.ops.mesh.primitive_cube_add(size=0.2, location=(0, 0, -0.1))
@@ -359,6 +399,7 @@ def check_reflected_platform():
 
 check_dense_contact()
 check_independent_bodies()
+check_shared_colliders()
 check_reflected_platform()
 check_object_contacts()
 check_self_contacts()

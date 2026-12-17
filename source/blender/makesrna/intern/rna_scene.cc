@@ -10300,7 +10300,8 @@ void RNA_def_scene(BlenderRNA *brna)
        "PREVIEW",
        0,
        "Preview",
-       "Use half the base substeps for live playback. Bake and render at Standard quality"},
+       "Use half the base substeps and skip extra volume contact passes during playback. "
+       "Bake and render at Standard quality"},
       {PHYS_QUALITY_STANDARD, "STANDARD", 0, "Standard", "Use the configured substeps"},
       {PHYS_QUALITY_HIGH, "HIGH", 0, "High", "Double the substeps for playback, baking and rendering"},
       {0, nullptr, 0, nullptr, nullptr},

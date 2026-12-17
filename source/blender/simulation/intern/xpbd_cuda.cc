@@ -149,7 +149,7 @@ class CudaSolver final : public DeviceSolver {
   /** Whether the groups have no body bit in common, so a group of unchanged bodies can wait. */
   bool groups_disjoint = false;
   CUfunction predict_kernel = nullptr;
-  CUfunction material_kernel = nullptr;
+  CUfunction material_kernel = nullptr, volume_kernel = nullptr;
   CUfunction strand_kernel = nullptr;
   CUfunction particle_kernel = nullptr;
   CUfunction embedding_kernel = nullptr;
@@ -588,6 +588,9 @@ class CudaSolver final : public DeviceSolver {
 #endif
     if (status == CUDA_SUCCESS) {
       status = cuModuleGetFunction(&predict_kernel, module, "xpbd_predict");
+    }
+    if (status == CUDA_SUCCESS) {
+      status = cuModuleGetFunction(&volume_kernel, module, "xpbd_volume_batch");
     }
     if (status == CUDA_SUCCESS) {
       status = cuModuleGetFunction(&material_kernel, module, "xpbd_material_groups");
@@ -1102,6 +1105,7 @@ class CudaSolver final : public DeviceSolver {
           out.rest_inverse[j][k] = tet.rest_inverse[j][k];
         }
       }
+      out.previous_bulk = out.damping = 0.0;
       out.shear_lambda = out.volume_lambda = 0.0;
     }
     return upload(packed.as_span(), volume.coloring, buffer);
@@ -1255,6 +1259,35 @@ class CudaSolver final : public DeviceSolver {
     const int groups = int(colors.offsets.size()) - 1;
     int serial = colors.last_is_serial ? groups - 1 : -1;
     const bool single_block = colors.order.size() <= (kind == 5 ? 128 : 2048);
+    if (single_block && kind == 0 && groups > 0) {
+      /* Merge consecutive disjoint launches. A repeated body begins a new
+       * iteration and must wait for every color of its previous solve. */
+      CudaVolumeBatch batch{};
+      Command *last = pending.is_empty() ? nullptr : &pending.last();
+      const bool append = last && last->kernel == volume_kernel &&
+                          last->grid < std::size(batch.volumes) && !(last->bodies & buffer.bodies);
+      if (append) {
+        std::memcpy(&batch, last->words.data(), sizeof(batch));
+      }
+      else {
+        batch.positions = reinterpret_cast<CudaVec *>(storage);
+        batch.previous = reinterpret_cast<const CudaVec *>(previous);
+        batch.masses = reinterpret_cast<const double *>(masses);
+      }
+      batch.volumes[append ? last->grid : 0] = {
+          reinterpret_cast<CudaTetrahedron *>(buffer.elements),
+          reinterpret_cast<const int *>(buffer.offsets),
+          contraction, inv_dt2, groups, serial, reset, 0};
+      if (append) {
+        last->grid++;
+        last->bodies |= buffer.bodies;
+        std::memcpy(last->words.data(), &batch, sizeof(batch));
+      }
+      else {
+        record(volume_kernel, 1, 128, buffer.bodies, batch);
+      }
+      return deferred_status;
+    }
     /* Double precision runs on few units per multiprocessor, so a color's constraints are spread
      * over as many multiprocessors as possible, a warp each. */
     const int block = single_block ? 128 : 32;
@@ -1333,7 +1366,12 @@ class CudaSolver final : public DeviceSolver {
         }
       }
     }
-    if (status == CUDA_SUCCESS && !body.pins.is_empty()) {
+    /* Full pins were placed by prediction and have zero inverse mass. */
+    if (status == CUDA_SUCCESS && std::any_of(body.pins.begin(), body.pins.end(), [&](int i) {
+          const double strength = particle_settings[i].pin_strength;
+          return strength > 0.0 && strength < 1.0;
+        }))
+    {
       status = ensure_positions(particles);
       if (status == CUDA_SUCCESS) {
         status = particle_pass(body.points, 0, inv_dt2);
@@ -1552,7 +1590,7 @@ class CudaSolver final : public DeviceSolver {
                 const FrameInputs &inputs,
                 const contact::Frame &frame,
                 Span<int> attached,
-                int body,
+                Span<int> bodies,
                 double dt) override
   {
     ContextScope current(context);
@@ -1564,9 +1602,9 @@ class CudaSolver final : public DeviceSolver {
     }
     if (status == CUDA_SUCCESS) {
       status = contact_solver->solve(
-          world, inputs, frame, attached, body, dt, storage, previous, masses, !world.rigid);
+          world, inputs, frame, attached, bodies, dt, storage, previous, masses, !world.rigid);
     }
-    unplaced |= body >= 0 ? body_bit(body) : all_bodies;
+    unplaced |= bodies.size() == 1 ? body_bit(bodies.first()) : all_bodies;
     return check(status, world.device_error);
   }
 

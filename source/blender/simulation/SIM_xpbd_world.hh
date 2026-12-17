@@ -950,8 +950,9 @@ class DeviceSolver : public rigid::Device {
    */
   virtual bool host_positions(World &world) = 0;
   virtual bool embed(World &world, bool carry) = 0;
+  /** Empty bodies requests inter-body contact. Otherwise solve the independent surfaces. */
   virtual bool contacts(World &world, const FrameInputs &inputs, const contact::Frame &colliders,
-                        Span<int> attached_to, int body, double dt) = 0;
+                        Span<int> attached_to, Span<int> bodies, double dt) = 0;
   /**
    * Whether contacts since the last call found more hits than the device had room for, so the
    * frame must be solved again from where it started. The room grows to fit them.
@@ -968,6 +969,7 @@ struct WorldSettings {
   double3 gravity;
   int start_frame;
   Device device = Device::Auto;
+  bool preview = false;
 
   bool operator==(const WorldSettings &) const = default;
 };

@@ -160,14 +160,19 @@ __device__ void solve_cell(Vec *world,
   for (int j = 0; j < 3; j++) {
     gradient[j] = cross(e[(j + 1) % 3], e[(j + 2) % 3]) * tet.inverse_rest_determinant;
   }
-  const Vec a = previous[tet.vertices[0]];
-  const double before = dot(previous[tet.vertices[1]] - a,
-                            cross(previous[tet.vertices[2]] - a, previous[tet.vertices[3]] - a)) *
-                        tet.inverse_rest_determinant;
+  /* The reference for the viscosity term is constant throughout a substep. */
+  if (reset) {
+    const Vec a = previous[tet.vertices[0]];
+    const double before = dot(previous[tet.vertices[1]] - a,
+                              cross(previous[tet.vertices[2]] - a, previous[tet.vertices[3]] - a)) *
+                          tet.inverse_rest_determinant;
+    tet.previous_bulk = blender::xpbd::material::volume(before).value;
+    tet.damping = blender::xpbd::material::damping(
+        tet.volume_compliance, tet.inverse_rest_determinant, inv_dt2);
+  }
   const auto bulk = blender::xpbd::material::volume(dot(e[0], gradient[0]));
-  const double gamma = blender::xpbd::material::damping(
-      tet.volume_compliance, tet.inverse_rest_determinant, inv_dt2);
-  const double delta = bulk.value - blender::xpbd::material::volume(before).value;
+  const double gamma = tet.damping;
+  const double delta = bulk.value - tet.previous_bulk;
   for (int j = 0; j < 3; j++) {
     gradient[j] = gradient[j] * bulk.slope;
   }
@@ -495,6 +500,23 @@ __device__ void solve_groups(Vec *positions,
                         reset,
                         kind);
         }
+      }
+    }
+    __syncthreads();
+  }
+}
+
+extern "C" __global__ void xpbd_volume_batch(const CudaVolumeBatch batch)
+{
+  const auto &v = batch.volumes[blockIdx.x];
+  for (int group = 0; group < v.groups; group++) {
+    const bool serial = group == v.serial;
+    if (!serial || threadIdx.x == 0) {
+      for (int i = v.offsets[group] + int(threadIdx.x); i < v.offsets[group + 1];
+           i += serial ? 1 : int(blockDim.x))
+      {
+        solve_cell(batch.positions, batch.previous, batch.masses, v.cells[i],
+                   v.contraction, v.inv_dt2, v.reset);
       }
     }
     __syncthreads();

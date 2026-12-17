@@ -15,6 +15,7 @@ struct CudaTetrahedron {
   double rest_inverse[3][3];
   double shear_lambda;
   double volume_lambda;
+  double previous_bulk, damping;
   double fiber[3];
   double fiber_compliance, fiber_lambda;
 };
@@ -45,6 +46,20 @@ struct CudaEmbedding {
 
 struct CudaVec {
   double x, y, z;
+};
+
+/* A block solves one small, independent volume in color order. */
+struct CudaVolumeBatch {
+  CudaVec *positions;
+  const CudaVec *previous;
+  const double *masses;
+  struct Volume {
+    CudaTetrahedron *cells;
+    const int *offsets;
+    double contraction, inv_dt2;
+    int groups, serial, reset, padding;
+  };
+  Volume volumes[8];
 };
 
 struct CudaStrandRow {

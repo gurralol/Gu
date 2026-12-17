@@ -120,8 +120,8 @@ __device__ bool overlaps(CudaBounds a, CudaBounds b, double margin)
 }
 
 __device__ bool find_feature(CudaContact &out,
-                             const Vec *positions,
-                             const Vec *previous,
+                             const CudaPositions positions,
+                             const CudaPositions previous,
                              const Vec *normals,
                              const double *masses,
                              const CudaPointMeta *meta,
@@ -138,7 +138,7 @@ __device__ bool find_feature(CudaContact &out,
     const int v = out.vertex[i];
     p[i] = positions[v];
     old[i] = previous[v];
-    m[i] = masses[v];
+    m[i] = v < positions.particles ? masses[v] : 0.0;
   }
   double *w = out.weights;
   Vec n;
@@ -148,7 +148,7 @@ __device__ bool find_feature(CudaContact &out,
    * parent triangles. Disjoint boxes exclude a crossing, including when a
    * point crosses twice. Keep signed recovery even past the ordinary gap. */
   bool sweep = true;
-  if (group.external) {
+  if (group.external || (!group.self && any_closed)) {
     CudaBounds a{lower(p[0], old[0]), upper(p[0], old[0])};
     CudaBounds b{lower(p[3], old[3]), upper(p[3], old[3])};
     for (int j = 1; j <= 2; j++) {
@@ -293,7 +293,8 @@ __device__ unsigned long long hit_key(const CudaContact &c)
 /** Pinches against external colliders are resolved independently per collider. */
 __device__ size_t pinch_slot(const CudaContact &c, const CudaFacePairGroup *groups, int vertices)
 {
-  return size_t(groups[c.group].external ? c.group : 0) * size_t(vertices) + size_t(c.vertex[0]);
+  const auto &group = groups[c.group];
+  return size_t(group.external ? group.owner_b : 0) * size_t(vertices) + size_t(c.vertex[0]);
 }
 
 __device__ unsigned long long fixed(double value)
@@ -336,8 +337,10 @@ __device__ bool candidate(const CudaPointMeta *meta,
         }
       }
     }
-    held |= (g.owner_b >= 0 && meta[a.v[i]].attached == g.owner_b) << i;
-    held |= (g.owner_a >= 0 && meta[b.v[i]].attached == g.owner_a) << (3 + i);
+    if (!g.external) {
+      held |= (g.owner_b >= 0 && meta[a.v[i]].attached == g.owner_b) << i;
+      held |= (g.owner_a >= 0 && meta[b.v[i]].attached == g.owner_a) << (3 + i);
+    }
   }
   if ((held & 7) == 7 || (held >> 3) == 7) {
     return false;
@@ -398,7 +401,7 @@ __device__ bool feature_points(const Candidate &c,
 }
 
 /* Scheduling hint only. The full sweep also checks for two crossings in a tick. */
-__device__ bool crosses(const CudaContact &out, const Vec *p, const Vec *old)
+__device__ bool crosses(const CudaContact &out, const CudaPositions p, const CudaPositions old)
 {
   Vec now[4], before[4];
   for (int k = 0; k < 4; k++) {
@@ -415,8 +418,8 @@ __device__ bool crosses(const CudaContact &out, const Vec *p, const Vec *old)
  * long search for the moment they did, so they wait and are taken together after the others,
  * which keeps the threads of a warp on the same work. Call with the whole block.
  */
-__device__ void search_tiles(const Vec *p,
-                             const Vec *old,
+__device__ void search_tiles(const CudaPositions p,
+                             const CudaPositions old,
                              const double *masses,
                              const CudaPointMeta *meta,
                              const CudaFace *faces,
@@ -508,7 +511,16 @@ __device__ void search_tiles(const Vec *p,
   };
   const int items = listed_num * face_pair_features;
   for (int item = threadIdx.x; item < items; item += blockDim.x) {
-    test(item, true);
+    /* Keep point/face tests together and edge tests together so a warp
+     * rarely takes both paths. Preserve the feature index used to break ties. */
+    const int points = listed_num * 6;
+    if (item < points) {
+      test(item / 6 * face_pair_features + (item % 6) / 2 * 5 + item % 2, true);
+    }
+    else {
+      const int edge = item - points;
+      test(edge / 9 * face_pair_features + (edge % 9) / 3 * 5 + 2 + edge % 3, true);
+    }
   }
   __syncthreads();
   for (int k = threadIdx.x; k < crossing_num; k += blockDim.x) {
@@ -553,8 +565,8 @@ extern "C" __global__ void xpbd_contact_motion(const float *local,
   }
 }
 
-extern "C" __global__ void xpbd_contact_prepare(const Vec *p,
-                                                const Vec *old,
+extern "C" __global__ void xpbd_contact_prepare(const CudaPositions p,
+                                                const CudaPositions old,
                                                 const CudaFace *faces,
                                                 CudaBounds *boxes,
                                                 Vec *face_normals,
@@ -625,6 +637,71 @@ extern "C" __global__ void xpbd_contact_tiles(const CudaBounds *boxes,
   }
 }
 
+/* Small surfaces have at most 128 tiles. One block owns the complete
+ * pair, so reject separated bodies before enumerating any tile pairs.
+ * Bound the swept tiles, never the positions from the last host read. */
+extern "C" __global__ void xpbd_contact_small_pairs(const CudaBounds *bounds,
+                                                    const CudaFacePairGroup *groups,
+                                                    CudaTilePair *pairs,
+                                                    unsigned *count,
+                                                    unsigned capacity)
+{
+  const int index = blockIdx.x;
+  const CudaFacePairGroup &g = groups[index];
+  __shared__ CudaBounds a[cuda_contact_small_tiles], b[cuda_contact_small_tiles];
+  const int lane = threadIdx.x;
+  if (lane < g.tiles_a) {
+    a[lane] = bounds[g.tile_a + lane];
+  }
+  if (lane < g.tiles_b) {
+    b[lane] = bounds[g.tile_b + lane];
+  }
+  __syncthreads();
+  /* Reduce the smaller set. Against the resulting box, one test per tile
+   * on the other side rejects the whole row. */
+  const bool swap = g.tiles_a > g.tiles_b;
+  const CudaBounds *small = swap ? b : a;
+  const int n = swap ? g.tiles_b : g.tiles_a;
+  const int m = swap ? g.tiles_a : g.tiles_b;
+  __shared__ CudaBounds row;
+  if (lane < 32) {
+    CudaBounds box = small[min(lane, n - 1)];
+    for (int j = lane + 32; j < n; j += 32) {
+      box.low = lower(box.low, small[j].low);
+      box.high = upper(box.high, small[j].high);
+    }
+    for (int step = 16; step; step /= 2) {
+      const Vec lo{__shfl_xor_sync(0xffffffffu, box.low.x, step),
+                   __shfl_xor_sync(0xffffffffu, box.low.y, step),
+                   __shfl_xor_sync(0xffffffffu, box.low.z, step)};
+      const Vec hi{__shfl_xor_sync(0xffffffffu, box.high.x, step),
+                   __shfl_xor_sync(0xffffffffu, box.high.y, step),
+                   __shfl_xor_sync(0xffffffffu, box.high.z, step)};
+      box.low = lower(box.low, lo);
+      box.high = upper(box.high, hi);
+    }
+    if (lane == 0) {
+      row = box;
+    }
+  }
+  __syncthreads();
+  if (lane >= m) {
+    return;
+  }
+  const CudaBounds tile = swap ? a[lane] : b[lane];
+  if (!overlaps(row, tile, g.broad_margin)) {
+    return;
+  }
+  for (int j = 0; j < n; j++) {
+    if (overlaps(tile, small[j], g.broad_margin)) {
+      const unsigned slot = atomicAdd(count, 1u);
+      if (slot < capacity) {
+        pairs[slot] = {index, swap ? lane : j, swap ? j : lane};
+      }
+    }
+  }
+}
+
 /** List overlapping tile pairs. Reject entire runs on large external meshes. */
 extern "C" __global__ void xpbd_contact_broad(const CudaBounds *bounds,
                                               const CudaBounds *coarse,
@@ -684,8 +761,8 @@ extern "C" __global__ void xpbd_contact_broad(const CudaBounds *bounds,
 }
 
 /** Search the listed tile pairs, a block per pair, with as many blocks as fill the device. */
-extern "C" __global__ void xpbd_contact_find(const Vec *p,
-                                             const Vec *old,
+extern "C" __global__ void xpbd_contact_find(const CudaPositions p,
+                                             const CudaPositions old,
                                              const double *masses,
                                              const CudaPointMeta *meta,
                                              const CudaFace *faces,
@@ -760,8 +837,8 @@ extern "C" __global__ void xpbd_contact_pick(const CudaContact *contacts,
 }
 
 /** Project each kept contact and add its share to each point's sum, as fixed point. */
-extern "C" __global__ void xpbd_contact_project(const Vec *pos,
-                                                const Vec *previous,
+extern "C" __global__ void xpbd_contact_project(const CudaPositions pos,
+                                                const CudaPositions previous,
                                                 const double *masses,
                                                 CudaContact *contacts,
                                                 const unsigned long long *count,

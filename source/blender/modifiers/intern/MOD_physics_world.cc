@@ -2476,7 +2476,7 @@ static void simulate(const ModifierEvalContext *ctx,
                               double3(0);
   const xpbd::WorldSettings world_settings{
       1.0 / steps_per_second, gravity * meters_per_unit, start,
-      static_cast<xpbd::Device>(scene.physics_settings.device)};
+      static_cast<xpbd::Device>(scene.physics_settings.device), preview};
 
   Vector<BodySource> sources(members.size());
   for (const int i : members.index_range()) {

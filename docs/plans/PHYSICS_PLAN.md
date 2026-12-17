@@ -1538,3 +1538,68 @@ The original two-triangle test still requires full clearance.
 
 All 45 checks passed (35 tetrahedral tests and CPU/CUDA cloth, strands, floor,
 pinch and hug tests).
+
+## Phase 26: Live anatomy playback
+
+- [x] **26.1** Batch independent muscles against shared external geometry, reject
+  separated pairs on the device, eliminate particle copies, and reduce work in
+  external and inter-body passes. Review automatic contact frequency and the
+  remaining material cost. Benchmark live playback and baking on six muscles
+  and three bones and compare the trajectories with phase 25.
+
+### Six-muscle benchmark (2026-12-17)
+
+Run `tests/python/modeling/modifiers/tetrahedral_anatomy_benchmark.py` with
+`-b -t 4 --factory-startup --python-exit-code 1`. Supply `-- DIRECTORY CUDA record`
+and `-- DIRECTORY CPU record` with the phase 25 executable, then omit `record`
+on the new build. Reuse that directory so the tetrahedra and vertex order
+stay fixed. Use an empty directory for a new comparison.
+
+Six pinned ellipsoids (3,456 surface triangles, 2,278 points) contact three
+moving closed meshes (5,952 triangles). At 60 fps with eight base substeps,
+eight iterations and collision quality two, the median time over frames 4–13
+includes scene evaluation and excludes drawing and vertex readback. Bake time
+covers the entire 13-frame bake operation.
+
+| Measurement | CUDA before | CUDA after | CPU before | CPU after |
+| --- | ---: | ---: | ---: | ---: |
+| Standard, contact (ms) | 254.95 | 130.58 | 370.56 | 363.56 |
+| Standard, distant bones (ms) | 189.78 | 80.16 | 136.38 | 123.08 |
+| Standard, muscles only (ms) | 86.93 | 78.38 | 136.85 | 125.94 |
+| Standard, collisions off (ms) | 61.09 | 55.92 | 33.75 | 34.69 |
+| Preview, contact (ms) | — | 52.55 | — | 164.14 |
+| Bake (seconds) | 3.415 | 2.047 | 5.019 | 5.002 |
+
+All Standard and baked samples matched phase 25 exactly on each backend.
+Preview playback repeated within 2e-6 scene units after backward seeks.
+Preview retains half the base substeps and now uses the requested volume
+contact frequency without raising it to half the material iterations.
+Compression and sliding can differ from production. Standard and High keep
+their existing contact counts, as do bakes started during Preview.
+
+CUDA now solves independent volumes together at each scheduled external
+contact pass. It reads particles in place, shares collider geometry between
+muscles and reuses external bounds and normals until the samples or layout
+change. Groups of small surfaces reject distant rows of tiles on the GPU
+before listing pairs. Larger surfaces keep the tiled search. Coupled bodies,
+self-contact and oversized batches keep ordered per-body calls. Internal
+volume contacts use swept feature bounds and retain all projection sweeps.
+
+The material kernels pack up to eight disjoint small volumes in one launch,
+reuse the starting volume response and damping during each substep, and skip
+partial pin projections if all pins are fully fixed or free. Staging positions
+in shared memory made this scene slightly slower and was dropped. These are
+single-scene timings. The small CPU differences are within run-to-run variation.
+
+Preview accuracy depends on the scene. The synthetic muscles have a 2 mm
+initial separation with a 15 mm contact margin. On CUDA, Preview differed from
+Standard by 7.78 mm on average and 50.71 mm at most over all points and frames.
+Setting contact quality to four to reproduce the earlier Preview schedule gave
+5.72 mm and 36.65 mm respectively. A bake launched from Preview with
+`XPBD_CUDA_CONTACT_ROOM=1` matched the Standard reference exactly.
+
+All 66 CTests passed, including volume safeguards, quality isolation, tissue,
+material consistency, character, cloth, strands, rigid attachments and the
+tetrahedral suite. The shared-collider test compares different projection
+schedules in one world against separate worlds. The full anatomy benchmark
+also matched the reference with forced CUDA buffer retries.

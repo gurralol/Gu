@@ -1695,9 +1695,11 @@ static void advance_substep(World &world,
     /* Stiff volume constraints can undo an external contact between
      * projections. Rebuild contacts at least every other material pass.
      * With a displacement cap the requested pass count defines the total
-     * allowed correction, so it must remain exact. */
-    if (quality[b] > 1 && inputs.bodies[b].collision.impulse_clamp == 0.0 &&
-        !body.surface.outward_faces.is_empty()) {
+     * allowed correction, so it must remain exact. Disposable previews use
+     * the requested volume pass count. Bakes always use production settings. */
+    if (!world.settings.preview && quality[b] > 1 &&
+        inputs.bodies[b].collision.impulse_clamp == 0.0 && !body.surface.outward_faces.is_empty())
+    {
       quality[b] = std::max(quality[b], (body.settings.iterations + 1) / 2);
     }
     if (quality[b] > 0 && !body.strand_edges.is_empty()) {
@@ -1728,7 +1730,7 @@ static void advance_substep(World &world,
   });
   /* Two volumes need fresh closest features as compression redistributes
    * load, especially across a change in triangle size. */
-  if (colliding >= 2 && between_quality > 1 &&
+  if (!world.settings.preview && colliding >= 2 && between_quality > 1 &&
       std::all_of(between.begin(), between.end(), [](const auto &faces) {
         return faces.faces.is_empty() || !faces.outward.is_empty();
       }) &&
@@ -1820,13 +1822,25 @@ static void advance_substep(World &world,
                                   sim.positions.as_span().slice(body.points),
                                   inputs.bodies[b].collision.distance));
   };
-  /* Only the conservative static patches may span substeps. Reset swept trees,
+  /* Only the conservative patches may span substeps. Reset swept trees,
    * whose padding may have changed, and all results of the last solve. */
   for (auto &cache : scratch.bodies) {
     cache.objects.reset();
     cache.self.reset();
     cache.quiet_positions = {};
   }
+  /* A free volume only writes its own particles. Its external projection
+   * commutes with the other volumes' material passes, but must still finish
+   * before inter-body contact. Preserve the original ordering for bindings,
+   * routed constraints and self contact. */
+  const auto independent_volume = [](const Body &b) {
+    return b.volume && !b.volume->cells.is_empty() && !b.attachments && !b.routed_strand &&
+           b.surface.self_faces.is_empty();
+  };
+  const bool batch_external = world.device_solver && world.bodies.size() > 1 &&
+                              !colliders.motions().is_empty() && world.embeddings.is_empty() &&
+                              std::all_of(world.bodies.begin(), world.bodies.end(), independent_volume);
+  Vector<int> external;
   contact::BetweenCache contact_cache;
   const bool measure = world.diagnostics && !world.device_solver;
   world.contact_samples.clear();
@@ -1949,7 +1963,10 @@ static void advance_substep(World &world,
       }
       if ((i + 1) * quality[b] / passes != i * quality[b] / passes && needs_contacts(b)) {
         if (world.device_solver) {
-          if (!world.device_solver->contacts(world, inputs, colliders, {}, b, dt)) {
+          if (batch_external) {
+            external.append(b);
+          }
+          else if (!world.device_solver->contacts(world, inputs, colliders, {}, {&b, 1}, dt)) {
             return false;
           }
         }
@@ -2045,9 +2062,15 @@ static void advance_substep(World &world,
         }
       });
     }
+    if (!external.is_empty()) {
+      if (!world.device_solver->contacts(world, inputs, colliders, {}, external, dt)) {
+        return;
+      }
+      external.clear();
+    }
     if ((i + 1) * between_quality / passes != i * between_quality / passes) {
       if (world.device_solver) {
-        if (!world.device_solver->contacts(world, inputs, colliders, attached_to, -1, dt)) {
+        if (!world.device_solver->contacts(world, inputs, colliders, attached_to, {}, dt)) {
           return;
         }
       }

@@ -606,7 +606,7 @@ struct ContactPass {
                const bool edges,
                const bool face_closed = false,
                const bool reversed = false,
-               const bool sweep = true)
+               bool sweep = true)
   {
     const int first_count = edges ? 2 : 1;
     Points old, now;
@@ -616,6 +616,21 @@ struct ContactPass {
       old[i] = mesh.previous[indices[i]];
       now[i] = mesh.positions[indices[i]];
       masses[i] = mesh.inverse_masses.is_empty() ? 0.0 : mesh.inverse_masses[indices[i]];
+    }
+    /* The face boxes overlap, but most edges of nearby volumes do not
+     * cross. Include the same tolerance as the swept segment test. Signed
+     * point/face recovery below must still run for points inside a volume. */
+    if (body_a >= 0 && edges && (closed_a || closed_b)) {
+      const double3 lo_a = math::min(math::min(old[0], now[0]), math::min(old[1], now[1]));
+      const double3 hi_a = math::max(math::max(old[0], now[0]), math::max(old[1], now[1]));
+      const double3 lo_b = math::min(math::min(old[2], now[2]), math::min(old[3], now[3]));
+      const double3 hi_b = math::max(math::max(old[2], now[2]), math::max(old[3], now[3]));
+      const double tolerance = 1e-5 * math::reduce_max((hi_a - lo_a) + (hi_b - lo_b));
+      const double gap = math::reduce_max(math::max(lo_b - hi_a, lo_a - hi_b));
+      if (gap > distance + tolerance) {
+        return;
+      }
+      sweep = gap <= tolerance;
     }
     double4 w;
     double3 normal;

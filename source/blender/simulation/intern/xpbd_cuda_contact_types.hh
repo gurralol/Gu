@@ -6,6 +6,21 @@
 
 #include "xpbd_cuda_material.hh"
 
+/* Faces index the dynamic particles followed by the shared external mesh.
+ * Keep both in their original allocations throughout contact projection. */
+struct CudaPositions {
+  const CudaVec *points;
+  const CudaVec *external;
+  int particles;
+
+#ifdef __CUDACC__
+  __device__ CudaVec operator[](int i) const
+  {
+    return i < particles ? points[i] : external[i - particles];
+  }
+#endif
+};
+
 struct CudaColliderPose {
   float matrix[4][4];
   double scale;
@@ -29,6 +44,7 @@ struct CudaBounds {
 
 /** Faces that the broad phase tests as one box. */
 constexpr int cuda_contact_tile = 16;
+constexpr int cuda_contact_small_tiles = 128;
 constexpr int cuda_contact_coarse_threshold = 256;
 
 /** A run of up to #cuda_contact_tile faces. */
@@ -40,6 +56,7 @@ struct CudaFacePairGroup {
   int first_a, size_a, first_b, size_b;
   /** The first tile of each face range, and how many tiles it has. */
   int tile_a, tiles_a, tile_b, tiles_b;
+  /** For external pairs owner_b is the collider index used for pinch resolution. */
   int owner_a, owner_b;
   int external, self;
   int layer_order;
