@@ -1415,6 +1415,7 @@ static FloorControls interpolate_floor(const FloorControls &a, const FloorContro
 
 static void advance_substep(World &world,
                             Array<double3> &previous_sweep,
+                            contact::ContactScratch &scratch,
                             const double dt,
                             const FrameInputs &from,
                             const FrameInputs &inputs,
@@ -1819,7 +1820,13 @@ static void advance_substep(World &world,
                                   sim.positions.as_span().slice(body.points),
                                   inputs.bodies[b].collision.distance));
   };
-  contact::ContactScratch scratch;
+  /* Only the conservative static patches may span substeps. Reset swept trees,
+   * whose padding may have changed, and all results of the last solve. */
+  for (auto &cache : scratch.bodies) {
+    cache.objects.reset();
+    cache.self.reset();
+    cache.quiet_positions = {};
+  }
   contact::BetweenCache contact_cache;
   const bool measure = world.diagnostics && !world.device_solver;
   world.contact_samples.clear();
@@ -1833,12 +1840,12 @@ static void advance_substep(World &world,
     if (measure && i + 1 == passes) {
       diagnostic_start = sim.positions;
     }
-    const auto solve_body = [&](const int b, const MaterialIsland *island) {
+    const auto solve_body = [&](const int b, const MaterialIsland *island, bool quiet = false) {
       Body &body = world.bodies[b];
       const bool coupled = !embedded_bodies.is_empty() && embedded_bodies[b];
       const BodySettings &settings = body.settings;
       /* Interleave material and contact passes, and finish both on the last pass. */
-      if ((i + 1) * settings.iterations / passes != i * settings.iterations / passes) {
+      if (!quiet && (i + 1) * settings.iterations / passes != i * settings.iterations / passes) {
         if (body.routed_strand) {
           if (world.device_solver && !world.device_solver->host_positions(world)) {
             return false;
@@ -1995,10 +2002,13 @@ static void advance_substep(World &world,
           const bool adaptive = check_residual && island.bodies.size() == 1 &&
                                 !first.attachments && island.embeddings.is_empty() &&
                                 first.settings.iterations == passes && !first.settings.use_floor &&
-                                !needs_contacts(island.bodies.first());
+                                first.surface.self_faces.is_empty();
           if (!adaptive) {
             island.quiet_sweeps = 0;
           }
+          /* Quiet islands still run scheduled contacts. Any correction wakes
+           * the material before the next iteration. */
+          bool quiet = false;
           const Span<double3> current = sim.positions.as_span().slice(first.points);
           if (adaptive) {
             MutableSpan<double3> previous = previous_sweep.as_mutable_span().slice(first.points);
@@ -2013,20 +2023,19 @@ static void advance_substep(World &world,
             {
               previous.copy_from(current);
               island.quiet_sweeps = 2;
-              continue;
             }
             if (island.quiet_sweeps > 0) {
               if (!sweep_converged(previous, current, dt)) {
                 island.quiet_sweeps = 0;
               }
               else if (island.quiet_sweeps >= 2) {
-                continue;
+                quiet = true;
               }
             }
             previous.copy_from(current);
           }
           for (const int b : island.bodies) {
-            solve_body(b, &island);
+            solve_body(b, &island, quiet);
           }
           if (adaptive) {
             const Span<double3> previous = previous_sweep.as_span().slice(first.points);
@@ -2328,6 +2337,7 @@ void advance(World &world,
   };
   const auto advance_ticks = [&](OrientationAttempt *attempt = nullptr) {
     Array<double3> previous_sweep;
+    contact::ContactScratch scratch;
     double step = first_step;
     while (step < stop && world.device_error.empty()) {
       const double next = std::min(step + 1.0, stop);
@@ -2336,6 +2346,7 @@ void advance(World &world,
       const double dt = (next - step) * world.settings.step_seconds;
       const uint32_t tick = uint32_t(int64_t(step));
       const auto solve = [&](contact::Frame &frame, const bool crossing) {
+        contact::ContactScratch crossing_scratch;
         int parts = 1;
         if (attempt && attempt->subdivisions.contains(tick)) {
           parts = attempt->subdivisions.at(tick);
@@ -2351,6 +2362,7 @@ void advance(World &world,
           }
           advance_substep(world,
                           previous_sweep,
+                          crossing ? crossing_scratch : scratch,
                           dt / parts,
                           from,
                           inputs,

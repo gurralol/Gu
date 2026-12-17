@@ -185,11 +185,14 @@ void solve_between_bodies(BetweenCache &cache,
                           ApplyCorrections apply,
                           Vector<Diagnostic> *diagnostics = nullptr);
 
-/** Shared only within a CPU substep. Each island writes disjoint point ranges. */
+struct StaticPatch;
+
+/** One frame advance on CPU. Each island writes disjoint point ranges. */
 struct ContactScratch {
   struct BodyCache {
     Tree objects, self;
-    bool quiet_at_previous = false;
+    Array<std::shared_ptr<StaticPatch>> patches;
+    Array<double3> quiet_positions;
   };
   CacheMutex init;
   void ensure(int64_t body_count, int64_t point_count);

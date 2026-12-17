@@ -1444,3 +1444,12 @@ The benchmark verifies the active backend and final height for each case.
 All 35 tetrahedral tests passed on the final build, including 14 CUDA tests.
 The CPU changes also passed 11 additional forced-CPU scene checks covering
 cloth, hair, strands, characters, pinch, hug, floor, attachments and rigid coupling.
+
+## Phase 24: Sustained external contact
+
+- [x] **24.1** Reuse conservative CPU contact candidates across passes and substeps.
+  Consolidate repeated features with their original weights, cull separated features
+  and unnecessary sweeps, project in parallel and let quiet materials converge.
+- [ ] **24.2** Cull CUDA tile groups and avoid unnecessary continuous tests.
+- [ ] **24.3** Check sustained contact, sliding, fast motion and loaded grids on
+  both devices. Record performance and penetration.

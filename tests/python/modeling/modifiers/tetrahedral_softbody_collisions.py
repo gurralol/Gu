@@ -244,6 +244,36 @@ def check_swept_wall():
     np.testing.assert_allclose(points(cube)[:, 0], rest[:, 0], atol=1e-7)
 
 
+def check_dense_contact():
+    # An odd grid exercises partial CUDA tiles. CPU diagnostics use the original
+    # pair order and provide a reference for the cached, weighted projections.
+    def run(diagnostics):
+        scene = reset()
+        scene.physics_groups[0].show_diagnostics = diagnostics
+        scene.gravity = (2, 0, -9.81)
+        bpy.ops.mesh.primitive_grid_add(x_subdivisions=49, y_subdivisions=49, size=0.4)
+        platform = bpy.context.object
+        platform.modifiers.new("Contact", 'COLLISION')
+        platform.collision.thickness_outer = 0.001
+        platform.collision.cloth_friction = 12
+        bpy.ops.mesh.primitive_cube_add(size=0.1, location=(0, 0, 0.054))
+        cube = bpy.context.object
+        cube.modifiers.new("Volume", 'TETRAHEDRALIZE').target_size = 0.025
+        body = cube.modifiers.new("Body", 'TETRAHEDRAL_SOFT_BODY')
+        body.distance_min = 0.003
+        body.use_floor = False
+        samples = []
+        for frame in range(1, 10):
+            scene.frame_set(frame)
+            samples.append(points(cube))
+        return np.array(samples)
+
+    cached = run(False)
+    assert cached[:, :, 2].min() > 0.003, cached[:, :, 2].min()
+    assert cached[-1, :, 0].mean() > cached[0, :, 0].mean()
+    np.testing.assert_allclose(cached, run(True), atol=2e-6, rtol=0)
+
+
 def check_independent_bodies():
     # A quiet island outside the collider must not sleep through the arrival of
     # a moving collider. The other island stays in contact with a closed mesh.
@@ -295,6 +325,7 @@ def check_reflected_platform():
     assert abs(bottom - 0.002) < 0.0002, bottom
 
 
+check_dense_contact()
 check_independent_bodies()
 check_reflected_platform()
 check_object_contacts()

@@ -446,7 +446,8 @@ struct ContactPass {
                const int4 indices,
                const bool edges,
                const bool face_closed = false,
-               const bool reversed = false)
+               const bool reversed = false,
+               const bool sweep = true)
   {
     const int first_count = edges ? 2 : 1;
     Points old, now;
@@ -466,7 +467,7 @@ struct ContactPass {
       if (!face_weights(now, w)) {
         /* A fast face can pass the point and move completely out from under
          * it. Keep the entry plane at impact, never the opposite exit face. */
-        if (!crossing(old, now, false, w, normal, true)) {
+        if (!sweep || !crossing(old, now, false, w, normal, true)) {
           return;
         }
       }
@@ -517,7 +518,7 @@ struct ContactPass {
     {
       normal = ordered;
     }
-    else if (!crossing(old, now, edges, w, normal)) {
+    else if (!sweep || !crossing(old, now, edges, w, normal)) {
       if (edges) {
         if (covered_edges) {
           return;
@@ -816,7 +817,7 @@ struct ContactPass {
                                    static_friction,
                                    this->clearance_from(0.0),
                                    signed_now,
-                                   area_weight};
+                                   body_a < 0 && !self ? 1 : area_weight};
       pinched.add_or_modify(
           key,
           [&](PinchedContact *value) { new (value) PinchedContact(contact); },
@@ -925,256 +926,6 @@ struct ContactPass {
   }
 };
 
-/**
- * Find contacts in fixed chunks. Project in pair order for external and self
- * contacts, or retain the chunks for repeated inter-body sweeps. Pinched
- * contacts stay in the pass for its ordered flush.
- */
-template<typename FindPair>
-static void find_and_project(ContactPass &pass,
-                             const int64_t pair_count,
-                             const FindPair &find_pair,
-                             Array<Vector<KeptContact>> *retained = nullptr)
-{
-  constexpr int64_t chunk_size = 256;
-  const int64_t chunk_count = (pair_count + chunk_size - 1) / chunk_size;
-  Array<Vector<KeptContact>> found(chunk_count);
-  Array<Map<int64_t, PinchedContact>> pinched(chunk_count);
-  threading::parallel_for(IndexRange(chunk_count), 1, [&](const IndexRange chunks) {
-    for (const int64_t c : chunks) {
-      ContactPass local = pass;
-      local.kept = nullptr;
-      local.found = &found[c];
-      local.pinched.clear();
-      const int64_t start = c * chunk_size;
-      for (const int64_t p : IndexRange(start, std::min(chunk_size, pair_count - start))) {
-        find_pair(local, p);
-      }
-      pinched[c] = std::move(local.pinched);
-    }
-  });
-  for (const int64_t c : IndexRange(chunk_count)) {
-    if (!retained) {
-      pass.project_kept(found[c]);
-    }
-    for (const auto item : pinched[c].items()) {
-      pass.pinched.add_or_modify(
-          item.key,
-          [&](PinchedContact *value) { new (value) PinchedContact(item.value); },
-          [&](PinchedContact *value) {
-            if (item.value.depth > value->depth) {
-              *value = item.value;
-            }
-          });
-    }
-  }
-  if (retained) {
-    *retained = std::move(found);
-  }
-}
-
-void apply_average(const IndexRange points,
-                   MutableSpan<double3> corrections,
-                   MutableSpan<int> counts,
-                   MutableSpan<double3> positions,
-                   const double max_displacement)
-{
-  for (const int i : points) {
-    if (counts[i] == 0) {
-      continue;
-    }
-    double3 correction = corrections[i] / counts[i];
-    const double length = math::length(correction);
-    if (max_displacement > 0.0 && length > max_displacement) {
-      correction *= max_displacement / length;
-    }
-    positions[i] += correction;
-    corrections[i] = double3(0);
-    counts[i] = 0;
-  }
-}
-
-void ContactScratch::ensure(const int64_t body_count, const int64_t point_count)
-{
-  init.ensure([&]() {
-    bodies.reinitialize(body_count);
-    corrections = Array<double3>(point_count, double3(0));
-    counts = Array<int>(point_count, 0);
-    normals.reinitialize(point_count);
-  });
-}
-
-/* Single-pass callers such as sculpt brushes have no world or substep cache. */
-void Frame::solve(const Surface &surface,
-                  const Settings &settings,
-                  const Span<double3> rest,
-                  const Span<double3> previous,
-                  const Span<double> inverse_masses,
-                  const Span<int> pieces,
-                  MutableSpan<double3> positions,
-                  const double dt,
-                  const ApplyCorrections apply,
-                  Vector<Diagnostic> *diagnostics) const
-{
-  ContactScratch scratch;
-  scratch.ensure(1, positions.size());
-  solve(scratch,
-        0,
-        positions.index_range(),
-        surface,
-        settings,
-        rest,
-        previous,
-        inverse_masses,
-        pieces,
-        positions,
-        dt,
-        apply,
-        diagnostics);
-}
-
-void Frame::solve(ContactScratch &scratch,
-                  const int body_index,
-                  const IndexRange points,
-                  const Surface &surface,
-                  const Settings &settings,
-                  const Span<double3> rest,
-                  const Span<double3> previous,
-                  const Span<double> inverse_masses,
-                  const Span<int> pieces,
-                  MutableSpan<double3> positions,
-                  const double dt,
-                  const ApplyCorrections apply,
-                  Vector<Diagnostic> *diagnostics) const
-{
-  const bool objects = !surface.object_faces.is_empty() && !colliders_.is_empty();
-  ContactScratch::BodyCache &cache = scratch.bodies[body_index];
-  /* All other inputs are fixed during this substep. Only reuse a zero result
-   * at exactly the same positions, never suppress friction or clamped motion. */
-  const bool stationary = !diagnostics && surface.self_faces.is_empty() &&
-                          positions.slice(points).as_span() == previous.slice(points);
-  if (stationary && cache.quiet_at_previous) {
-    return;
-  }
-  MutableSpan<double3> corrections = scratch.corrections;
-  MutableSpan<int> counts = scratch.counts;
-  const bool body_closed = objects && !surface.outward_faces.is_empty();
-  Span<double3> body_normals;
-  if (body_closed) {
-    update_normals(surface.outward_faces, positions, points, scratch.normals);
-    body_normals = scratch.normals;
-  }
-  const ContactMesh body{previous, positions, inverse_masses, body_normals};
-  ContactPass pass{body, rest, pieces, corrections, counts, settings.distance, 0.0, 0.0, false};
-  pass.diagnostics = diagnostics;
-  if (objects) {
-    const Span<int3> body_faces = body_closed ? surface.outward_faces.as_span() :
-                                                surface.object_faces.as_span();
-    refit_surface(cache.objects, surface.object_faces, positions, previous, settings.distance);
-    for (const Motion &motion : colliders_) {
-      const Collider &collider = *motion.to;
-      const BVHTree *tree = motion.from ? motion.swept.get() : collider.tree.get();
-      uint count = 0;
-      BVHTreeOverlap *pairs = BLI_bvhtree_overlap_ex(
-          cache.objects.get(), tree, &count, nullptr, nullptr, 0, BVH_OVERLAP_RETURN_PAIRS);
-      if (count == 0) {
-        MEM_SAFE_DELETE(pairs);
-        continue;
-      }
-      const Span<double3> collider_previous = motion.from ? motion.previous.as_span() :
-                                                            collider.positions.as_span();
-      const Span<double3> collider_positions = motion.from ? motion.current.as_span() :
-                                                             collider.positions.as_span();
-      const bool collider_closed = motion.outward != nullptr;
-      Array<double3> moving_normals;
-      Span<double3> collider_normals;
-      if (collider_closed) {
-        const auto compute = [&]() {
-          return point_normals(*motion.outward, collider_positions, int(collider_positions.size()));
-        };
-        if (motion.from) {
-          moving_normals = compute();
-          collider_normals = moving_normals;
-        }
-        else {
-          collider.normals_mutex.ensure([&]() { collider.normals = compute(); });
-          collider_normals = collider.normals;
-        }
-      }
-      const ContactMesh other{collider_previous, collider_positions, {}, collider_normals};
-      const Span<int3> collider_faces = collider_closed ? motion.outward->as_span() :
-                                                          collider.faces->as_span();
-      pass.distance = settings.distance + collider.thickness;
-      pass.friction = collider.friction;
-      pass.static_friction = 1.25 * collider.friction;
-      pass.closed_a = body_closed;
-      pass.closed_b = collider_closed;
-      find_and_project(pass, count, [&](ContactPass &local, const int64_t p) {
-        local.triangles(body_faces[pairs[p].indexA], collider_faces[pairs[p].indexB], other);
-      });
-      pass.flush_pinched();
-      MEM_SAFE_DELETE(pairs);
-    }
-    pass.closed_a = false;
-    pass.closed_b = false;
-    if (stationary && std::all_of(points.begin(), points.end(), [&](int i) { return !counts[i]; })) {
-      cache.quiet_at_previous = true;
-      return;
-    }
-    apply(corrections, counts, settings.impulse_clamp * dt);
-  }
-  if (!surface.self_faces.is_empty()) {
-    Tree &tree = cache.self;
-    refit_surface(tree, surface.self_faces, positions, previous, settings.self_distance * 0.5);
-    uint count = 0;
-    BVHTreeOverlap *pairs = BLI_bvhtree_overlap_ex(tree.get(),
-                                                   tree.get(),
-                                                   &count,
-                                                   nullptr,
-                                                   nullptr,
-                                                   0,
-                                                   BVH_OVERLAP_RETURN_PAIRS | BVH_OVERLAP_SELF);
-    pass.self = true;
-    pass.distance = settings.self_distance;
-    pass.friction = settings.self_friction;
-    pass.static_friction = settings.static_friction;
-    pass.push_out = push_out_speed * dt;
-    find_and_project(pass, count, [&](ContactPass &local, const int64_t p) {
-      local.triangles(
-          surface.self_faces[pairs[p].indexA], surface.self_faces[pairs[p].indexB], body);
-    });
-    MEM_SAFE_DELETE(pairs);
-    apply(corrections, counts, settings.self_impulse_clamp * dt);
-  }
-}
-
-Array<int> face_area_weights(const Span<int3> faces, const Span<double3> rest)
-{
-  /* Normalize within a body so that scaling the scene changes no weights.
-   * Keep the accumulation bounded on very uneven meshes. Strands have no
-   * area and keep a unit contribution relative to the average face. */
-  Array<int> result(faces.size(), 32);
-  Array<double> areas(faces.size());
-  double sum = 0;
-  int count = 0;
-  for (const int i : faces.index_range()) {
-    const int3 f = faces[i];
-    areas[i] = math::length(math::cross(rest[f.y] - rest[f.x], rest[f.z] - rest[f.x]));
-    if (areas[i] > 0) {
-      sum += areas[i];
-      count++;
-    }
-  }
-  if (sum > 0) {
-    for (const int i : faces.index_range()) {
-      if (areas[i] > 0) {
-        result[i] = int(std::clamp(32.0 * count * areas[i] / sum + 0.5, 1.0, 256.0));
-      }
-    }
-  }
-  return result;
-}
-
 /* Each block accumulates a Jacobi sweep independently. Fixed partitions
  * and a fixed merge order keep results independent of worker scheduling.
  * Limit scratch memory for sparse contacts in a large world. */
@@ -1237,6 +988,501 @@ static void project_blocks(ContactPass &pass,
       }
     }
   }
+}
+
+/**
+ * Find contacts in fixed chunks. Project in pair order for external and self
+ * contacts, or retain the chunks for repeated inter-body sweeps. Pinched
+ * contacts stay in the pass for its ordered flush.
+ */
+template<typename FindPair>
+static void find_and_project(ContactPass &pass,
+                             const int64_t pair_count,
+                             const FindPair &find_pair,
+                             Array<Vector<KeptContact>> *retained = nullptr)
+{
+  constexpr int64_t chunk_size = 256;
+  const int64_t chunk_count = (pair_count + chunk_size - 1) / chunk_size;
+  Array<Vector<KeptContact>> found(chunk_count);
+  Array<Map<int64_t, PinchedContact>> pinched(chunk_count);
+  threading::parallel_for(IndexRange(chunk_count), 1, [&](const IndexRange chunks) {
+    for (const int64_t c : chunks) {
+      ContactPass local = pass;
+      local.kept = nullptr;
+      local.found = &found[c];
+      local.pinched.clear();
+      const int64_t start = c * chunk_size;
+      for (const int64_t p : IndexRange(start, std::min(chunk_size, pair_count - start))) {
+        find_pair(local, p);
+      }
+      pinched[c] = std::move(local.pinched);
+    }
+  });
+  if (!retained) {
+    /* Independent external projections, with a deterministic reduction. Self
+     * contacts retain their original ordering. Do not copy pending pinches. */
+    const bool parallel = !pass.self && !pass.diagnostics && chunk_count >= 16 &&
+                          pass.counts.size() <= 65536;
+    Array<ContactBlock> blocks(parallel ? 4 : 0);
+    if (parallel) {
+      auto pending = std::move(pass.pinched);
+      project_blocks(pass, found, blocks);
+      pass.pinched = std::move(pending);
+    }
+    else {
+      project_blocks(pass, found, {});
+    }
+  }
+  for (const int64_t c : IndexRange(chunk_count)) {
+    for (const auto item : pinched[c].items()) {
+      pass.pinched.add_or_modify(
+          item.key,
+          [&](PinchedContact *value) { new (value) PinchedContact(item.value); },
+          [&](PinchedContact *value) {
+            if (item.value.depth > value->depth) {
+              *value = item.value;
+            }
+          });
+    }
+  }
+  if (retained) {
+    *retained = std::move(found);
+  }
+}
+
+void apply_average(const IndexRange points,
+                   MutableSpan<double3> corrections,
+                   MutableSpan<int> counts,
+                   MutableSpan<double3> positions,
+                   const double max_displacement)
+{
+  for (const int i : points) {
+    if (counts[i] == 0) {
+      continue;
+    }
+    double3 correction = corrections[i] / counts[i];
+    const double length = math::length(correction);
+    if (max_displacement > 0.0 && length > max_displacement) {
+      correction *= max_displacement / length;
+    }
+    positions[i] += correction;
+    corrections[i] = double3(0);
+    counts[i] = 0;
+  }
+}
+
+/* A static patch stores feature indices, never old forces, normals or mesh pointers.
+ * The moving vertices must stay inside their reference boxes at BOTH ends of the
+ * sweep. Any interpolated position is then inside too. */
+struct StaticPatch {
+  struct Feature {
+    int4 indices;
+    int first;
+    bool edge, reversed, sweep;
+  };
+  struct Candidate {
+    int3 a;
+    float3 lower, upper;
+  };
+  Array<double3> reference;
+  double radius, distance;
+  int builds = 0;
+  Vector<Feature> features;
+  Vector<Candidate> candidates;
+  /* Linked incidences (triangle pair, next incidence) for each feature. */
+  Vector<int2> incidences;
+  Array<bool> active;
+
+  bool contains(const Span<double3> positions) const
+  {
+    for (const int i : positions.index_range()) {
+      if (!(math::reduce_max(math::abs(positions[i] - reference[i])) <= radius)) {
+        return false;
+      }
+    }
+    return true;
+  }
+};
+
+static bool boxes_overlap(const float3 lo,
+                          const float3 hi,
+                          const float3 other_lo,
+                          const float3 other_hi)
+{
+  return lo.x <= other_hi.x && hi.x >= other_lo.x && lo.y <= other_hi.y &&
+         hi.y >= other_lo.y && lo.z <= other_hi.z && hi.z >= other_lo.z;
+}
+
+static void build_patch(StaticPatch &patch,
+                        const ContactPass &pass,
+                        const ContactMesh &other,
+                        const Span<int3> faces,
+                        const Span<int3> fixed,
+                        const Span<BVHTreeOverlap> pairs,
+                        const float thickness)
+{
+  Map<int4, int> vertices, reversed, edges;
+  const double r = patch.radius;
+  const auto p = pass.body.positions;
+  const auto q = other.positions;
+  patch.candidates.reserve(pairs.size());
+  patch.features.reserve(4 * pairs.size());
+  patch.incidences.reserve(8 * pairs.size());
+  vertices.reserve(pairs.size());
+  reversed.reserve(pairs.size());
+  edges.reserve(2 * pairs.size());
+  for (const BVHTreeOverlap pair : pairs) {
+    const int3 a = faces[pair.indexA], b = fixed[pair.indexB];
+    const double3 lo = math::min(p[a.x], math::min(p[a.y], p[a.z]));
+    const double3 hi = math::max(p[a.x], math::max(p[a.y], p[a.z]));
+    const float3 lower = float3(math::min(q[b.x], math::min(q[b.y], q[b.z]))) - thickness;
+    const float3 upper = float3(math::max(q[b.x], math::max(q[b.y], q[b.z]))) + thickness;
+    const int candidate = int(patch.candidates.append_and_get_index({a, lower, upper}));
+    const auto add = [&](int4 ids, const bool edge, const bool reverse, const bool closed) {
+      const auto x = reverse ? q : p;
+      const auto y = reverse ? p : q;
+      const double3 u = x[ids.x], v = edge ? x[ids.y] : u;
+      const double3 w = y[ids.z], z = y[ids.w], t = edge ? w : y[ids.y];
+      const double3 gap = math::max(math::min(u, v) - math::max(t, math::max(w, z)),
+                                    math::min(t, math::min(w, z)) - math::max(u, v));
+      /* Keep a tolerance for face barycentrics and the segment sweep's hit
+       * threshold. Signed closed-surface recovery can reach past the margin. */
+      const double scale = math::reduce_max(hi - lo) + math::reduce_max(upper - lower);
+      const double tolerance = 1e-5 * (scale + r);
+      const double3 remaining = math::max(gap - r, double3(0));
+      const double limit = pass.distance + tolerance;
+      /* A stationary collider point cannot be pushed out of a closed body.
+       * Entry from outside moves at most 2 sqrt(3) r < distance along the
+       * final normal. Only a moving point can require deeper recovery. */
+      if ((!closed || reverse) && math::length_squared(remaining) > limit * limit) {
+        return;
+      }
+      const bool sweep = math::reduce_max(remaining) <= tolerance;
+      /* Parallel segments choose a point starting at the first body's endpoint.
+       * Keep its direction. Only canonicalize the fixed segment for discrete tests. */
+      if (edge && !sweep && ids.z > ids.w) {
+        std::swap(ids.z, ids.w);
+      }
+      Map<int4, int> &lookup = edge ? edges : reverse ? reversed : vertices;
+      const int index = lookup.lookup_or_add(ids, int(patch.features.size()));
+      if (index == patch.features.size()) {
+        patch.features.append({ids, -1, edge, reverse, sweep});
+      }
+      auto &feature = patch.features[index];
+      feature.sweep |= sweep;
+      feature.first = int(patch.incidences.append_and_get_index({candidate, feature.first}));
+    };
+    for (const int i : IndexRange(3)) {
+      add(int4(a[i], b.x, b.y, b.z), false, false, pass.closed_b);
+      add(int4(b[i], a.x, a.y, a.z), false, true, pass.closed_a);
+      const int next = a[(i + 1) % 3];
+      if (a[i] != next) {
+        for (const int j : IndexRange(3)) {
+          if (b[j] != b[(j + 1) % 3]) {
+            add(int4(a[i], next, b[j], b[(j + 1) % 3]), true, false, false);
+          }
+        }
+      }
+    }
+  }
+}
+
+/* Allow a few rebuilds as the body slides or compresses. Fall back to the
+ * ordinary swept BVH when motion is too fast to amortize the search. */
+static bool solve_patch(std::shared_ptr<StaticPatch> &slot,
+                        ContactPass &pass,
+                        const ContactMesh &other,
+                        const IndexRange points,
+                        const Span<int3> faces,
+                        const Span<int3> fixed,
+                        const BVHTree *tree,
+                        const double distance)
+{
+  const auto current = pass.body.positions.slice(points);
+  const auto previous = pass.body.previous.slice(points);
+  const float padding = std::max(FLT_EPSILON, float(distance));
+  if (slot && slot->reference.is_empty()) {
+    return false;
+  }
+  if (!slot || slot->distance != distance || !slot->contains(current) || !slot->contains(previous)) {
+    const int builds = slot ? slot->builds : 0;
+    slot = std::make_shared<StaticPatch>();
+    if (builds == 4) {
+      return false;
+    }
+    StaticPatch &patch = *slot;
+    patch.builds = builds + 1;
+    patch.distance = distance;
+    /* Keep 2 sqrt(3) times the radius below the contact distance. */
+    patch.radius = 0.28 * pass.distance;
+    patch.reference = Array<double3>(current);
+    if (!patch.contains(previous)) {
+      patch.reference = {};
+      return false;
+    }
+    Tree envelope(BLI_bvhtree_new(faces.size(), padding, 4, 6));
+    for (const int i : faces.index_range()) {
+      float3 corners[6];
+      for (const int j : IndexRange(3)) {
+        const double3 x = pass.body.positions[faces[i][j]];
+        corners[j] = float3(x - patch.radius);
+        corners[j + 3] = float3(x + patch.radius);
+      }
+      BLI_bvhtree_insert(envelope.get(), i, corners[0], 6);
+    }
+    BLI_bvhtree_balance(envelope.get());
+    uint count = 0;
+    BVHTreeOverlap *pairs = BLI_bvhtree_overlap_ex(
+        envelope.get(), tree, &count, nullptr, nullptr, 0, BVH_OVERLAP_RETURN_PAIRS);
+    /* Bound temporary hash storage even for meshes with extreme overlap. */
+    if (count == 0 || count > 65536) {
+      MEM_SAFE_DELETE(pairs);
+      patch.reference = {};
+      return false;
+    }
+    build_patch(patch, pass, other, faces, fixed, {pairs, count}, BLI_bvhtree_get_epsilon(tree));
+    patch.active.reinitialize(count);
+    MEM_SAFE_DELETE(pairs);
+  }
+  StaticPatch &patch = *slot;
+  /* Reproduce the original swept triangle test before counting incidences.
+   * In particular, a point touching the margin need not have all its incident
+   * faces in the same set of candidates on two consecutive projections. */
+  threading::parallel_for(patch.candidates.index_range(), 512, [&](const IndexRange range) {
+    for (const int i : range) {
+      const auto &pair = patch.candidates[i];
+      float3 lo(FLT_MAX), hi(-FLT_MAX);
+      for (const int j : IndexRange(3)) {
+        const float3 a(pass.body.previous[pair.a[j]]), b(pass.body.positions[pair.a[j]]);
+        lo = math::min(lo, math::min(a, b));
+        hi = math::max(hi, math::max(a, b));
+      }
+      patch.active[i] = boxes_overlap(lo - padding, hi + padding, pair.lower, pair.upper);
+    }
+  });
+  find_and_project(pass, patch.features.size(), [&](ContactPass &local, const int64_t i) {
+    const auto &f = patch.features[i];
+    int weight = 0;
+    for (int j = f.first; j != -1; j = patch.incidences[j].y) {
+      weight += patch.active[patch.incidences[j].x];
+    }
+    if (weight == 0) {
+      return;
+    }
+    local.area_weight = weight;
+    local.feature(f.reversed ? other : pass.body,
+                  f.reversed ? pass.body : other,
+                  f.indices,
+                  f.edge,
+                  !f.edge && (f.reversed ? pass.closed_a : pass.closed_b),
+                  f.reversed,
+                  f.sweep);
+  });
+  return true;
+}
+
+void ContactScratch::ensure(const int64_t body_count, const int64_t point_count)
+{
+  init.ensure([&]() {
+    bodies.reinitialize(body_count);
+    corrections = Array<double3>(point_count, double3(0));
+    counts = Array<int>(point_count, 0);
+    normals.reinitialize(point_count);
+  });
+}
+
+/* Single-pass callers such as sculpt brushes have no world or substep cache. */
+void Frame::solve(const Surface &surface,
+                  const Settings &settings,
+                  const Span<double3> rest,
+                  const Span<double3> previous,
+                  const Span<double> inverse_masses,
+                  const Span<int> pieces,
+                  MutableSpan<double3> positions,
+                  const double dt,
+                  const ApplyCorrections apply,
+                  Vector<Diagnostic> *diagnostics) const
+{
+  ContactScratch scratch;
+  scratch.ensure(1, positions.size());
+  solve(scratch,
+        0,
+        positions.index_range(),
+        surface,
+        settings,
+        rest,
+        previous,
+        inverse_masses,
+        pieces,
+        positions,
+        dt,
+        apply,
+        diagnostics);
+}
+
+void Frame::solve(ContactScratch &scratch,
+                  const int body_index,
+                  const IndexRange points,
+                  const Surface &surface,
+                  const Settings &settings,
+                  const Span<double3> rest,
+                  const Span<double3> previous,
+                  const Span<double> inverse_masses,
+                  const Span<int> pieces,
+                  MutableSpan<double3> positions,
+                  const double dt,
+                  const ApplyCorrections apply,
+                  Vector<Diagnostic> *diagnostics) const
+{
+  const bool objects = !surface.object_faces.is_empty() && !colliders_.is_empty();
+  ContactScratch::BodyCache &cache = scratch.bodies[body_index];
+  /* All other inputs are fixed during this substep. Only reuse a zero result
+   * at exactly the same positions, never suppress friction or clamped motion. */
+  const bool reusable = !diagnostics && surface.self_faces.is_empty();
+  if (reusable && positions.slice(points).as_span() == cache.quiet_positions.as_span()) {
+    return;
+  }
+  MutableSpan<double3> corrections = scratch.corrections;
+  MutableSpan<int> counts = scratch.counts;
+  const bool body_closed = objects && !surface.outward_faces.is_empty();
+  Span<double3> body_normals;
+  if (body_closed) {
+    update_normals(surface.outward_faces, positions, points, scratch.normals);
+    body_normals = scratch.normals;
+  }
+  const ContactMesh body{previous, positions, inverse_masses, body_normals};
+  ContactPass pass{body, rest, pieces, corrections, counts, settings.distance, 0.0, 0.0, false};
+  pass.diagnostics = diagnostics;
+  if (objects) {
+    const Span<int3> body_faces = body_closed ? surface.outward_faces.as_span() :
+                                                surface.object_faces.as_span();
+    if (cache.patches.is_empty()) {
+      cache.patches.reinitialize(colliders_.size());
+    }
+    bool refitted = false;
+    for (const int index : colliders_.index_range()) {
+      const Motion &motion = colliders_[index];
+      const Collider &collider = *motion.to;
+      const BVHTree *tree = motion.from ? motion.swept.get() : collider.tree.get();
+      const Span<int3> collider_faces = motion.outward ? motion.outward->as_span() :
+                                                        collider.faces->as_span();
+      pass.distance = settings.distance + collider.thickness;
+      pass.friction = collider.friction;
+      pass.static_friction = 1.25 * collider.friction;
+      pass.closed_a = body_closed;
+      pass.closed_b = motion.outward != nullptr;
+      const auto static_normals = [&]() {
+        collider.normals_mutex.ensure([&]() {
+          collider.normals = point_normals(
+              *motion.outward, collider.positions, int(collider.positions.size()));
+        });
+        return collider.normals.as_span();
+      };
+      if (!motion.from && !diagnostics && collider_faces.size() >= 512 && pass.distance > 0) {
+        const ContactMesh other{collider.positions,
+                                collider.positions,
+                                {},
+                                motion.outward ? static_normals() : Span<double3>()};
+        if (solve_patch(cache.patches[index], pass, other, points, body_faces, collider_faces,
+                        tree, settings.distance))
+        {
+          pass.flush_pinched();
+          continue;
+        }
+      }
+      if (!refitted) {
+        refit_surface(cache.objects, surface.object_faces, positions, previous, settings.distance);
+        refitted = true;
+      }
+      uint count = 0;
+      BVHTreeOverlap *pairs = BLI_bvhtree_overlap_ex(
+          cache.objects.get(), tree, &count, nullptr, nullptr, 0, BVH_OVERLAP_RETURN_PAIRS);
+      if (count == 0) {
+        MEM_SAFE_DELETE(pairs);
+        continue;
+      }
+      const Span<double3> collider_previous = motion.from ? motion.previous.as_span() :
+                                                            collider.positions.as_span();
+      const Span<double3> collider_positions = motion.from ? motion.current.as_span() :
+                                                             collider.positions.as_span();
+      const bool collider_closed = motion.outward != nullptr;
+      Array<double3> moving_normals;
+      Span<double3> collider_normals;
+      if (collider_closed) {
+        if (motion.from) {
+          moving_normals = point_normals(
+              *motion.outward, collider_positions, int(collider_positions.size()));
+          collider_normals = moving_normals;
+        }
+        else {
+          collider_normals = static_normals();
+        }
+      }
+      const ContactMesh other{collider_previous, collider_positions, {}, collider_normals};
+      find_and_project(pass, count, [&](ContactPass &local, const int64_t p) {
+        local.triangles(body_faces[pairs[p].indexA], collider_faces[pairs[p].indexB], other);
+      });
+      pass.flush_pinched();
+      MEM_SAFE_DELETE(pairs);
+    }
+    pass.closed_a = false;
+    pass.closed_b = false;
+    if (reusable && std::all_of(points.begin(), points.end(), [&](int i) { return !counts[i]; })) {
+      cache.quiet_positions = Array<double3>(positions.slice(points).as_span());
+      return;
+    }
+    apply(corrections, counts, settings.impulse_clamp * dt);
+  }
+  if (!surface.self_faces.is_empty()) {
+    Tree &tree = cache.self;
+    refit_surface(tree, surface.self_faces, positions, previous, settings.self_distance * 0.5);
+    uint count = 0;
+    BVHTreeOverlap *pairs = BLI_bvhtree_overlap_ex(tree.get(),
+                                                   tree.get(),
+                                                   &count,
+                                                   nullptr,
+                                                   nullptr,
+                                                   0,
+                                                   BVH_OVERLAP_RETURN_PAIRS | BVH_OVERLAP_SELF);
+    pass.self = true;
+    pass.distance = settings.self_distance;
+    pass.friction = settings.self_friction;
+    pass.static_friction = settings.static_friction;
+    pass.push_out = push_out_speed * dt;
+    find_and_project(pass, count, [&](ContactPass &local, const int64_t p) {
+      local.triangles(
+          surface.self_faces[pairs[p].indexA], surface.self_faces[pairs[p].indexB], body);
+    });
+    MEM_SAFE_DELETE(pairs);
+    apply(corrections, counts, settings.self_impulse_clamp * dt);
+  }
+}
+
+Array<int> face_area_weights(const Span<int3> faces, const Span<double3> rest)
+{
+  /* Normalize within a body so that scaling the scene changes no weights.
+   * Keep the accumulation bounded on very uneven meshes. Strands have no
+   * area and keep a unit contribution relative to the average face. */
+  Array<int> result(faces.size(), 32);
+  Array<double> areas(faces.size());
+  double sum = 0;
+  int count = 0;
+  for (const int i : faces.index_range()) {
+    const int3 f = faces[i];
+    areas[i] = math::length(math::cross(rest[f.y] - rest[f.x], rest[f.z] - rest[f.x]));
+    if (areas[i] > 0) {
+      sum += areas[i];
+      count++;
+    }
+  }
+  if (sum > 0) {
+    for (const int i : faces.index_range()) {
+      if (areas[i] > 0) {
+        result[i] = int(std::clamp(32.0 * count * areas[i] / sum + 0.5, 1.0, 256.0));
+      }
+    }
+  }
+  return result;
 }
 
 void solve_between_bodies(BetweenCache &cache,
