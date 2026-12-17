@@ -1413,5 +1413,34 @@ preserve motion. Keep topology, binding, solver selection and timing static.
   Skip redundant passes when the complete contact input is unchanged and no
   correction was needed.
 - [x] **23.3** Reduce CUDA contact preparation and external position transfers.
-- [ ] **23.4** Benchmark free fall, distant, resting and loaded contact, and
+- [x] **23.4** Benchmark free fall, distant, resting and loaded contact, and
   verify the physics regression suite. Record device availability.
+
+### Phase 23 measurements
+
+Run `tests/python/modeling/modifiers/tetrahedral_collider_benchmark.py` with
+`-b -t 4 --factory-startup --python-exit-code 1 -P <script> -- CPU` or `-- CUDA`.
+Release, Ryzen 9 3900X and RTX 4070, 60 fps, eight substeps and eight iterations.
+The cube had 2,763 vertices and 1,536 surface triangles. Each number is the
+median wall time in ms for frames 5–23 of one run, including scene evaluation.
+The CPU baseline precedes 23.1. The GPU baseline precedes the CUDA changes
+and ran alongside CPU regression checks. Small differences may reflect load.
+
+| Case | CPU before | CPU after | CUDA before | CUDA after |
+| --- | ---: | ---: | ---: | ---: |
+| Free fall, no collider | 17.58 | 16.07 | 19.40 | 19.50 |
+| Free fall, distant plane | 61.81 | 16.65 | 19.83 | 20.17 |
+| Stationary, distant plane | 59.63 | 3.46 | 19.58 | 19.43 |
+| Touching plane without gravity | 83.51 | 82.74 | 21.62 | 21.71 |
+| Loaded plane | 95.82 | 99.74 | 25.63 | 25.31 |
+| Loaded closed cube | 97.80 | 96.60 | 25.64 | 25.80 |
+| Distant 128 × 128 grid | — | 18.05 | 22.94 | 21.29 |
+| Loaded 128 × 128 grid | — | 301.52 | 62.54 | 61.62 |
+
+The large gain was on CPU away from contact. Loaded contacts still use the
+full projection schedule. No consistent speedup was observed under load.
+The benchmark verifies the active backend and final height for each case.
+
+All 35 tetrahedral tests passed on the final build, including 14 CUDA tests.
+The CPU changes also passed 11 additional forced-CPU scene checks covering
+cloth, hair, strands, characters, pinch, hug, floor, attachments and rigid coupling.
