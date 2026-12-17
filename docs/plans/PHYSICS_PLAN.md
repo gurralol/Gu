@@ -1608,3 +1608,16 @@ material consistency, character, cloth, strands, rigid attachments and the
 tetrahedral suite. The shared-collider test compares different projection
 schedules in one world against separate worlds. The full anatomy benchmark
 also matched the reference with forced CUDA buffer retries.
+
+## Phase 27 — Cloth collision performance
+
+- [x] **27.1** Benchmark generated cloth and separate CUDA search from projection.
+  Run cloth_contact_benchmark.py with CUDA and a sample archive path. Set
+  XPBD_CUDA_CONTACT_PROFILE=1 for synchronized timings in microseconds per
+  call (preparation and search, then resolution). Leave it unset for frame
+  timings. On an RTX 4070 the floor case spent 513 ms searching and 21 ms
+  resolving over 480 calls. The stacked sheets spent 341 and 329 ms on
+  inter-body work alone, including retries.
+- [ ] **27.2** Cull separated cloth features, batch independent cloth and
+  check self-contact and the inter-body sweep count.
+- [ ] **27.3** Evaluate conservative contact reuse and verify playback.

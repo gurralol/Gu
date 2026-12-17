@@ -12,7 +12,9 @@
  */
 
 #include <algorithm>
+#include <chrono>
 #include <climits>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -451,6 +453,17 @@ class Contacts final : public CudaContacts {
       return CUDA_ERROR_NOT_SUPPORTED;
     }
     status = CUDA_SUCCESS;
+    /* Opt-in diagnostic only. Synchronizing each stage perturbs normal playback. */
+    static const bool profile = std::getenv("XPBD_CUDA_CONTACT_PROFILE") != nullptr;
+    using Clock = std::chrono::steady_clock;
+    const auto timestamp = [&]() {
+      if (profile) {
+        sync();
+        return Clock::now();
+      }
+      return Clock::time_point{};
+    };
+    const auto start = timestamp();
     int vertices = int(batch.meta.size()), particles = batch.particles,
         faces_num = int(batch.faces.size()), tiles_num = int(batch.tiles.size()),
         groups_num = int(batch.groups.size());
@@ -591,6 +604,7 @@ class Contacts final : public CudaContacts {
       }
       search(rebuild_pairs);
     }
+    const auto searched = timestamp();
     /* A batch is either all against colliders, each with its own pinches, or has none. */
     /* A pinched point has nonzero mass, hence belongs to exactly one body.
      * Sharing a collider slot across bodies cannot mix their point indices. */
@@ -653,6 +667,15 @@ class Contacts final : public CudaContacts {
              supports,
              output);
       launch(apply, blocks(particles, 128), 128, world_positions, meta, sums, counts, particles);
+    }
+    if (profile) {
+      const auto finished = timestamp();
+      using Micros = std::chrono::duration<double, std::micro>;
+      std::fprintf(stderr,
+                   "contact %s %.2f %.2f\n",
+                   external ? "external" : (sticking_faces ? "between" : "self"),
+                   Micros(searched - start).count(),
+                   Micros(finished - searched).count());
     }
     if (sticking_faces) {
       std::swap(buffers[Supports], buffers[NextSupports]);
