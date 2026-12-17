@@ -1819,6 +1819,7 @@ static void advance_substep(World &world,
                                   sim.positions.as_span().slice(body.points),
                                   inputs.bodies[b].collision.distance));
   };
+  contact::ContactScratch scratch;
   contact::BetweenCache contact_cache;
   const bool measure = world.diagnostics && !world.device_solver;
   world.contact_samples.clear();
@@ -1953,7 +1954,11 @@ static void advance_substep(World &world,
             contact::apply_average(
                 body.points, corrections, counts, sim.positions, max_displacement);
           };
-          colliders.solve(body.surface,
+          scratch.ensure(world.bodies.size(), sim.positions.size());
+          colliders.solve(scratch,
+                          b,
+                          body.points,
+                          body.surface,
                           inputs.bodies[b].collision,
                           sim.rest,
                           sim.previous,

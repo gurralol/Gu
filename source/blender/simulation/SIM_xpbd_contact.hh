@@ -15,6 +15,7 @@
 #include <memory>
 
 #include "BLI_array.hh"
+#include "BLI_cache_mutex.hh"
 #include "BLI_function_ref.hh"
 #include "BLI_index_range.hh"
 #include "BLI_kdopbvh.hh"
@@ -96,6 +97,9 @@ struct Collider {
   double thickness, friction;
   bool closed = false;
   Tree tree;
+  /* Only populated when the immutable sample is used as a static closed collider. */
+  mutable CacheMutex normals_mutex;
+  mutable Array<double3> normals;
 };
 
 /** Whether every oriented edge has exactly one reverse edge. */
@@ -181,6 +185,19 @@ void solve_between_bodies(BetweenCache &cache,
                           ApplyCorrections apply,
                           Vector<Diagnostic> *diagnostics = nullptr);
 
+/** Shared only within a CPU substep. Each island writes disjoint point ranges. */
+struct ContactScratch {
+  struct BodyCache {
+    Tree objects, self;
+    bool quiet_at_previous = false;
+  };
+  CacheMutex init;
+  void ensure(int64_t body_count, int64_t point_count);
+  Array<BodyCache> bodies;
+  Array<double3> normals, corrections;
+  Array<int> counts;
+};
+
 /* One swept tree per moving collider covers the whole frame. Static colliders reuse their tree. */
 class Frame {
  public:
@@ -211,6 +228,19 @@ class Frame {
    * no more gap than the features had at rest. Between pieces it keeps the full distance.
    */
   void solve(const Surface &surface,
+             const Settings &settings,
+             Span<double3> rest,
+             Span<double3> previous,
+             Span<double> inverse_masses,
+             Span<int> pieces,
+             MutableSpan<double3> positions,
+             double dt,
+             ApplyCorrections apply,
+             Vector<Diagnostic> *diagnostics = nullptr) const;
+  void solve(ContactScratch &scratch,
+             int body_index,
+             IndexRange points,
+             const Surface &surface,
              const Settings &settings,
              Span<double3> rest,
              Span<double3> previous,

@@ -56,6 +56,28 @@ Tree surface_tree(const Span<int3> faces,
   return tree;
 }
 
+/** Topology and padding are fixed for the lifetime of a substep cache. */
+static void refit_surface(Tree &tree,
+                          const Span<int3> faces,
+                          const Span<double3> positions,
+                          const Span<double3> previous,
+                          const double margin)
+{
+  if (!tree) {
+    tree = surface_tree(faces, positions, previous, margin);
+    return;
+  }
+  for (const int i : faces.index_range()) {
+    float3 points[6];
+    for (const int j : IndexRange(3)) {
+      points[j] = float3(positions[faces[i][j]]);
+      points[j + 3] = float3(previous[faces[i][j]]);
+    }
+    BLI_bvhtree_update_node(tree.get(), i, points[0], nullptr, 6);
+  }
+  BLI_bvhtree_update_tree(tree.get());
+}
+
 /** Reuse the known topology, checking its orientation at the sampled positions. */
 std::shared_ptr<const Array<int3>> orient_sample(
     const std::shared_ptr<const Array<int3>> &faces, const Span<double3> positions)
@@ -102,11 +124,12 @@ bool is_closed_surface(const Span<int3> faces)
 }
 
 /** The outward normals of the points of faces wound outward, weighted by the faces' areas. */
-static Array<double3> point_normals(const Span<int3> faces,
-                                    const Span<double3> positions,
-                                    const int size)
+static void update_normals(const Span<int3> faces,
+                           const Span<double3> positions,
+                           const IndexRange points,
+                           MutableSpan<double3> normals)
 {
-  Array<double3> normals(size, double3(0));
+  normals.slice(points).fill(double3(0));
   for (const int3 &face : faces) {
     const double3 normal = math::cross(positions[face.y] - positions[face.x],
                                        positions[face.z] - positions[face.x]);
@@ -114,11 +137,19 @@ static Array<double3> point_normals(const Span<int3> faces,
     normals[face.y] += normal;
     normals[face.z] += normal;
   }
-  for (double3 &normal : normals) {
+  for (double3 &normal : normals.slice(points)) {
     if (!math::is_zero(normal)) {
       normal = math::normalize(normal);
     }
   }
+}
+
+static Array<double3> point_normals(const Span<int3> faces,
+                                    const Span<double3> positions,
+                                    const int size)
+{
+  Array<double3> normals(size);
+  update_normals(faces, positions, normals.index_range(), normals);
   return normals;
 }
 
@@ -963,6 +994,17 @@ void apply_average(const IndexRange points,
   }
 }
 
+void ContactScratch::ensure(const int64_t body_count, const int64_t point_count)
+{
+  init.ensure([&]() {
+    bodies.reinitialize(body_count);
+    corrections = Array<double3>(point_count, double3(0));
+    counts = Array<int>(point_count, 0);
+    normals.reinitialize(point_count);
+  });
+}
+
+/* Single-pass callers such as sculpt brushes have no world or substep cache. */
 void Frame::solve(const Surface &surface,
                   const Settings &settings,
                   const Span<double3> rest,
@@ -974,29 +1016,67 @@ void Frame::solve(const Surface &surface,
                   const ApplyCorrections apply,
                   Vector<Diagnostic> *diagnostics) const
 {
+  ContactScratch scratch;
+  scratch.ensure(1, positions.size());
+  solve(scratch,
+        0,
+        positions.index_range(),
+        surface,
+        settings,
+        rest,
+        previous,
+        inverse_masses,
+        pieces,
+        positions,
+        dt,
+        apply,
+        diagnostics);
+}
+
+void Frame::solve(ContactScratch &scratch,
+                  const int body_index,
+                  const IndexRange points,
+                  const Surface &surface,
+                  const Settings &settings,
+                  const Span<double3> rest,
+                  const Span<double3> previous,
+                  const Span<double> inverse_masses,
+                  const Span<int> pieces,
+                  MutableSpan<double3> positions,
+                  const double dt,
+                  const ApplyCorrections apply,
+                  Vector<Diagnostic> *diagnostics) const
+{
   const bool objects = !surface.object_faces.is_empty() && !colliders_.is_empty();
-  Array<double3> corrections(positions.size(), double3(0));
-  Array<int> counts(positions.size(), 0);
-  /* A closed body and closed colliders keep the points of the other on their outside. */
+  ContactScratch::BodyCache &cache = scratch.bodies[body_index];
+  /* All other inputs are fixed during this substep. Only reuse a zero result
+   * at exactly the same positions, never suppress friction or clamped motion. */
+  const bool stationary = !diagnostics && surface.self_faces.is_empty() &&
+                          positions.slice(points).as_span() == previous.slice(points);
+  if (stationary && cache.quiet_at_previous) {
+    return;
+  }
+  MutableSpan<double3> corrections = scratch.corrections;
+  MutableSpan<int> counts = scratch.counts;
   const bool body_closed = objects && !surface.outward_faces.is_empty();
-  const Array<double3> body_normals = body_closed ? point_normals(surface.outward_faces,
-                                                                  positions,
-                                                                  int(positions.size())) :
-                                                    Array<double3>();
+  Span<double3> body_normals;
+  if (body_closed) {
+    update_normals(surface.outward_faces, positions, points, scratch.normals);
+    body_normals = scratch.normals;
+  }
   const ContactMesh body{previous, positions, inverse_masses, body_normals};
   ContactPass pass{body, rest, pieces, corrections, counts, settings.distance, 0.0, 0.0, false};
   pass.diagnostics = diagnostics;
   if (objects) {
     const Span<int3> body_faces = body_closed ? surface.outward_faces.as_span() :
                                                 surface.object_faces.as_span();
-    const Tree body_tree = surface_tree(
-        surface.object_faces, positions, previous, settings.distance);
+    refit_surface(cache.objects, surface.object_faces, positions, previous, settings.distance);
     for (const Motion &motion : colliders_) {
       const Collider &collider = *motion.to;
       const BVHTree *tree = motion.from ? motion.swept.get() : collider.tree.get();
       uint count = 0;
       BVHTreeOverlap *pairs = BLI_bvhtree_overlap_ex(
-          body_tree.get(), tree, &count, nullptr, nullptr, 0, BVH_OVERLAP_RETURN_PAIRS);
+          cache.objects.get(), tree, &count, nullptr, nullptr, 0, BVH_OVERLAP_RETURN_PAIRS);
       if (count == 0) {
         MEM_SAFE_DELETE(pairs);
         continue;
@@ -1006,11 +1086,21 @@ void Frame::solve(const Surface &surface,
       const Span<double3> collider_positions = motion.from ? motion.current.as_span() :
                                                              collider.positions.as_span();
       const bool collider_closed = motion.outward != nullptr;
-      const Array<double3> collider_normals = collider_closed ?
-                                                  point_normals(*motion.outward,
-                                                                collider_positions,
-                                                                int(collider_positions.size())) :
-                                                  Array<double3>();
+      Array<double3> moving_normals;
+      Span<double3> collider_normals;
+      if (collider_closed) {
+        const auto compute = [&]() {
+          return point_normals(*motion.outward, collider_positions, int(collider_positions.size()));
+        };
+        if (motion.from) {
+          moving_normals = compute();
+          collider_normals = moving_normals;
+        }
+        else {
+          collider.normals_mutex.ensure([&]() { collider.normals = compute(); });
+          collider_normals = collider.normals;
+        }
+      }
       const ContactMesh other{collider_previous, collider_positions, {}, collider_normals};
       const Span<int3> collider_faces = collider_closed ? motion.outward->as_span() :
                                                           collider.faces->as_span();
@@ -1027,11 +1117,15 @@ void Frame::solve(const Surface &surface,
     }
     pass.closed_a = false;
     pass.closed_b = false;
+    if (stationary && std::all_of(points.begin(), points.end(), [&](int i) { return !counts[i]; })) {
+      cache.quiet_at_previous = true;
+      return;
+    }
     apply(corrections, counts, settings.impulse_clamp * dt);
   }
   if (!surface.self_faces.is_empty()) {
-    const Tree tree = surface_tree(
-        surface.self_faces, positions, previous, settings.self_distance * 0.5);
+    Tree &tree = cache.self;
+    refit_surface(tree, surface.self_faces, positions, previous, settings.self_distance * 0.5);
     uint count = 0;
     BVHTreeOverlap *pairs = BLI_bvhtree_overlap_ex(tree.get(),
                                                    tree.get(),
@@ -1183,19 +1277,7 @@ void solve_between_bodies(BetweenCache &cache,
       if (surface.is_empty()) {
         continue;
       }
-      if (!trees[b]) {
-        trees[b] = surface_tree(surface, positions, previous, margin * 0.5);
-        continue;
-      }
-      for (const int i : surface.index_range()) {
-        float3 points[6];
-        for (const int j : IndexRange(3)) {
-          points[j] = float3(positions[surface[i][j]]);
-          points[j + 3] = float3(previous[surface[i][j]]);
-        }
-        BLI_bvhtree_update_node(trees[b].get(), i, points[0], nullptr, 6);
-      }
-      BLI_bvhtree_update_tree(trees[b].get());
+      refit_surface(trees[b], surface, positions, previous, margin * 0.5);
     }
   });
   /* A body whose collision faces are all attached to another doesn't collide with it, like a

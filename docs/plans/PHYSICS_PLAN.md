@@ -1409,7 +1409,7 @@ preserve motion. Keep topology, binding, solver selection and timing static.
 - [x] **23.1** Reject separated swept bounds on CPU. Keep independent islands parallel
   and allow quiet materials to skip work away from external contacts. Check moving
   platforms, simultaneous islands and swept crossings.
-- [ ] **23.2** Refit swept trees, reuse scratch arrays and cache static normals.
+- [x] **23.2** Refit swept trees, reuse scratch arrays and cache static normals.
   Skip redundant passes when the complete contact input is unchanged and no
   correction was needed.
 - [ ] **23.3** Reduce CUDA contact preparation and external position transfers.
