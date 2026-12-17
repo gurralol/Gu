@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 
 #include "BLI_map.hh"
 #include "BLI_math_vector.hh"
@@ -174,6 +175,35 @@ Frame::Frame(const Colliders &from, const Colliders &to)
     }
     colliders_.append(std::move(motion));
   }
+}
+
+bool Frame::may_overlap(const Span<double3> previous,
+                        const Span<double3> positions,
+                        const double distance) const
+{
+  if (positions.is_empty() || colliders_.is_empty()) {
+    return false;
+  }
+  /* Match surface_tree's float conversion and minimum padding. Include all points so
+   * constraints moving even a single corner into range wake the contact pass. */
+  float3 lower(FLT_MAX), upper(-FLT_MAX);
+  for (const int i : positions.index_range()) {
+    const float3 a(previous[i]), b(positions[i]);
+    lower = math::min(lower, math::min(a, b));
+    upper = math::max(upper, math::max(a, b));
+  }
+  const float padding = std::max(FLT_EPSILON, float(distance));
+  for (const Motion &motion : colliders_) {
+    float3 lo, hi;
+    BLI_bvhtree_get_bounding_box(motion.from ? motion.swept.get() : motion.to->tree.get(), lo, hi);
+    if (upper.x + padding >= lo.x && lower.x - padding <= hi.x &&
+        upper.y + padding >= lo.y && lower.y - padding <= hi.y &&
+        upper.z + padding >= lo.z && lower.z - padding <= hi.z)
+    {
+      return true;
+    }
+  }
+  return false;
 }
 
 void Frame::set_substep(const double start, const double end)

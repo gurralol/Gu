@@ -202,6 +202,8 @@ class Frame {
     return !surface.self_faces.is_empty() ||
            (!colliders_.is_empty() && !surface.object_faces.is_empty());
   }
+  /** Conservative test against collider trees covering the entire frame. */
+  bool may_overlap(Span<double3> previous, Span<double3> positions, double distance) const;
   void set_substep(double start, double end);
   /**
    * Collide one body's surface with the colliders, then with itself.

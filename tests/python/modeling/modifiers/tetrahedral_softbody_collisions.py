@@ -244,6 +244,36 @@ def check_swept_wall():
     np.testing.assert_allclose(points(cube)[:, 0], rest[:, 0], atol=1e-7)
 
 
+def check_independent_bodies():
+    # A quiet island outside the collider must not sleep through the arrival of
+    # a moving collider. The other island stays in contact with a closed mesh.
+    scene = reset()
+    scene.gravity = (0, 0, 0)
+    cubes = []
+    for x in (-0.1, 0.1):
+        bpy.ops.mesh.primitive_cube_add(size=0.1, location=(x, 0, -0.05))
+        platform = bpy.context.object
+        platform.modifiers.new("Contact", 'COLLISION')
+        platform.collision.thickness_outer = 0.001
+        if x > 0:
+            for frame, z in ((1, -0.1), (4, -0.1), (10, -0.04)):
+                platform.location.z = z
+                platform.keyframe_insert(data_path="location", frame=frame)
+        bpy.ops.mesh.primitive_cube_add(size=0.01, location=(x, 0, 0.006))
+        cube = bpy.context.object
+        cube.modifiers.new("Volume", 'TETRAHEDRALIZE').target_size = 0.005
+        body = cube.modifiers.new("Body", 'TETRAHEDRAL_SOFT_BODY')
+        body.use_floor = False
+        body.distance_min = 0.001
+        cubes.append(cube)
+    for frame in range(1, 11):
+        scene.frame_set(frame)
+        if frame == 4:
+            assert abs(points(cubes[1])[:, 2].min() - 0.001) < 1e-6
+    assert points(cubes[0])[:, 2].min() > 0.0019
+    assert points(cubes[1])[:, 2].min() > 0.0119
+
+
 def check_reflected_platform():
     scene = reset()
     bpy.ops.mesh.primitive_cube_add(size=0.2, location=(0, 0, -0.1))
@@ -265,6 +295,7 @@ def check_reflected_platform():
     assert abs(bottom - 0.002) < 0.0002, bottom
 
 
+check_independent_bodies()
 check_reflected_platform()
 check_object_contacts()
 check_self_contacts()

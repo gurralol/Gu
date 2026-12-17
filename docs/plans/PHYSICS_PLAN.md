@@ -1403,3 +1403,15 @@ preserve motion. Keep topology, binding, solver selection and timing static.
   driver was unavailable for runtime verification. For curved animation,
   play sequentially or bake. Jumps across unsampled frames interpolate
   between the available samples.
+
+## Phase 23: External collider performance
+
+- [x] **23.1** Reject separated swept bounds on CPU. Keep independent islands parallel
+  and allow quiet materials to skip work away from external contacts. Check moving
+  platforms, simultaneous islands and swept crossings.
+- [ ] **23.2** Refit swept trees, reuse scratch arrays and cache static normals.
+  Skip redundant passes when the complete contact input is unchanged and no
+  correction was needed.
+- [ ] **23.3** Reduce CUDA contact preparation and external position transfers.
+- [ ] **23.4** Benchmark free fall, distant, resting and loaded contact, and
+  verify the physics regression suite. Record device availability.

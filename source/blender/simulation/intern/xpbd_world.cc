@@ -445,7 +445,7 @@ static void inflate(Particles &sim, Body &body, double pressure, double dt)
   }
 }
 
-/* Only material constraints run concurrently. Contacts, sliders and rigid
+/* Material and external contacts run per island. Inter-body contacts, sliders and rigid
  * links synchronize all islands between sweeps. Preserve body and embedding
  * order within each island, including when several garments share a target. */
 struct MaterialIsland {
@@ -1795,11 +1795,10 @@ static void advance_substep(World &world,
   }
   passes = std::max(passes, between_quality);
 
-  /* Routed guides can read other bodies. External collision passes also
-   * share diagnostic buffers. Keep both paths in their original order. */
+  /* Routed guides can read other bodies. Preserve diagnostic append order too. */
   Vector<MaterialIsland> islands;
   if (!world.device_solver &&
-      std::all_of(quality.begin(), quality.end(), [](const int q) { return q == 0; }) &&
+      (!world.diagnostics || std::all_of(quality.begin(), quality.end(), [](int q) { return q == 0; })) &&
       std::none_of(world.bodies.begin(),
                    world.bodies.end(),
                    [](const Body &body) { return body.routed_strand || body.rod_set; }))
@@ -1809,6 +1808,17 @@ static void advance_substep(World &world,
   const bool check_residual = passes >= 3 && !islands.is_empty() && !rigid &&
                               world.eyelets.is_empty() && world.pivots.is_empty() &&
                               world.sliders.is_empty();
+  /* Never use host positions to cull device work. Self contacts are independent
+   * of external proximity. Recheck after material projection on every scheduled
+   * pass, and before skipping a quiet island after a coupling barrier. */
+  const auto needs_contacts = [&](const int b) {
+    const Body &body = world.bodies[b];
+    return quality[b] > 0 &&
+           (world.device_solver || !body.surface.self_faces.is_empty() ||
+            colliders.may_overlap(sim.previous.as_span().slice(body.points),
+                                  sim.positions.as_span().slice(body.points),
+                                  inputs.bodies[b].collision.distance));
+  };
   contact::BetweenCache contact_cache;
   const bool measure = world.diagnostics && !world.device_solver;
   world.contact_samples.clear();
@@ -1929,7 +1939,7 @@ static void advance_substep(World &world,
           inflate(sim, body, std::lerp(start.pressure, end.pressure, target_fraction), dt);
         }
       }
-      if ((i + 1) * quality[b] / passes != i * quality[b] / passes) {
+      if ((i + 1) * quality[b] / passes != i * quality[b] / passes && needs_contacts(b)) {
         if (world.device_solver) {
           if (!world.device_solver->contacts(world, inputs, colliders, {}, b, dt)) {
             return false;
@@ -1979,7 +1989,11 @@ static void advance_substep(World &world,
            * when fields, velocities, targets or material inputs can change. */
           const bool adaptive = check_residual && island.bodies.size() == 1 &&
                                 !first.attachments && island.embeddings.is_empty() &&
-                                first.settings.iterations == passes && !first.settings.use_floor;
+                                first.settings.iterations == passes && !first.settings.use_floor &&
+                                !needs_contacts(island.bodies.first());
+          if (!adaptive) {
+            island.quiet_sweeps = 0;
+          }
           const Span<double3> current = sim.positions.as_span().slice(first.points);
           if (adaptive) {
             MutableSpan<double3> previous = previous_sweep.as_mutable_span().slice(first.points);
