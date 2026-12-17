@@ -28,7 +28,8 @@ def check_object_contacts():
     scene = reset()
     bpy.ops.mesh.primitive_plane_add(size=0.4, location=(0, 0, 0.01))
     platform = bpy.context.object
-    platform.modifiers.new("Collider", 'COLLISION')
+    collider = platform.modifiers.new("Collider", 'COLLISION')
+    assert tuple(collider.collision_layers) == (True,) + (False,) * 19
     platform.collision.thickness_outer = 0.0005
     bpy.ops.mesh.primitive_cube_add(size=0.01, location=(0.016, 0, 0.03))
     cube = bpy.context.object
@@ -50,6 +51,20 @@ def check_object_contacts():
     np.testing.assert_allclose(points(cube), landed, atol=0.0001)
     scene.frame_set(20)
     np.testing.assert_allclose(points(cube), landed, atol=1e-7)
+    # Editing a stationary collider must invalidate its sample even at a paused frame.
+    collider.collision_layers = (False,) * 19 + (True,)
+    assert points(cube)[:, 2].max() < 0
+    body.collision_pair_object = platform
+    body.collision_pair_enabled = True
+    np.testing.assert_allclose(points(cube), landed, atol=1e-7)
+    body.collision_pair_enabled = False
+    collider.collision_layers[0] = True
+    assert points(cube)[:, 2].max() < 0
+    body.collision_pair_object = None
+    np.testing.assert_allclose(points(cube), landed, atol=1e-7)
+    duplicate = platform.copy()
+    assert tuple(duplicate.modifiers["Collider"].collision_layers) == tuple(collider.collision_layers)
+    bpy.data.objects.remove(duplicate)
     body.distance_min += 0.002
     assert abs(points(cube)[:, 2].min() - clearance - 0.002) < 0.0001
     body.distance_min = 0.001
@@ -102,6 +117,8 @@ def check_object_contacts():
         bpy.ops.wm.save_as_mainfile(filepath=path)
         bpy.ops.wm.open_mainfile(filepath=path)
         body = bpy.data.objects["Cube"].modifiers["Simulation"]
+        collider = bpy.data.objects["Plane"].modifiers["Collider"]
+        assert tuple(collider.collision_layers) == (True,) + (False,) * 18 + (True,)
         assert bpy.context.scene.physics_colliders == bpy.data.collections["Collider Filter"]
         assert body.vertex_group_self_collisions == "Exclude" and body.collision_quality == 4
         assert body.use_collision and not body.use_self_collision and not body.use_floor
@@ -345,7 +362,9 @@ def check_shared_colliders():
         for x in (-0.075, 0.075):
             bpy.ops.mesh.primitive_cube_add(size=0.15, location=(x, 0, -0.075))
             platform = bpy.context.object
-            platform.modifiers.new("Contact", 'COLLISION')
+            collider = platform.modifiers.new("Contact", 'COLLISION')
+            layers = (0, 1) if x < 0 else (2, 3)
+            collider.collision_layers = tuple(i in layers for i in range(20))
             platform.collision.thickness_outer = 0.001
             for frame, dz in ((1, 0), (3, 0.003), (6, 0.001)):
                 platform.location.z = -0.075 + dz

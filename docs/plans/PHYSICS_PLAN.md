@@ -1227,6 +1227,11 @@ solver settings. Preview is explicit and has its own disposable cache.
   Verify edits on a paused frame, copied modifiers, conflicting overrides and
   rigid collision collections. All 33 CPU and six CUDA checks passed.
 
+- [x] **13.3a** Add the 20 collision layers to the Collision modifier. New colliders
+  start on layer 1. Older files keep all layers enabled. Verify paused edits,
+  pair overrides, copying and save/reload. All 37 cloth and tetrahedral checks
+  passed, including the CUDA attachment test rerun on its own.
+
 ### Phase 14 — Soft materials
 
 - [x] **14.1a** Expose Young's modulus and Poisson's ratio, retain advanced

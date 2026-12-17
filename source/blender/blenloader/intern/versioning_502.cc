@@ -564,6 +564,18 @@ static void version_solid_color_width_height_defaults(Main &bmain)
 void blo_do_versions_502(FileData *fd, Library * /*lib*/, Main *bmain)
 {
   if (!DNA_struct_member_exists_with_alias(
+          fd->filesdna.get(), "CollisionModifierData", "int", "collision_layers"))
+  {
+    /* Existing colliders affected bodies on every layer. */
+    for (Object &object : bmain->objects) {
+      for (ModifierData &md : object.modifiers) {
+        if (md.type == eModifierType_Collision) {
+          reinterpret_cast<CollisionModifierData &>(md).collision_layers = (1 << 20) - 1;
+        }
+      }
+    }
+  }
+  if (!DNA_struct_member_exists_with_alias(
           fd->filesdna.get(), "VertexGroupsModifierData", "float", "noise_scale"))
   {
     const VertexGroupsModifierData defaults{};

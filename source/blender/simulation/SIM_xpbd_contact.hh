@@ -88,6 +88,7 @@ Tree surface_tree(Span<int3> faces, Span<double3> positions, Span<double3> previ
 
 /* Immutable samples can be shared between evaluations, including during a backward seek. */
 struct Collider {
+  Filter filter;
   Array<double3> positions;
   std::shared_ptr<const Array<int3>> faces;
   /**
@@ -247,11 +248,7 @@ class Frame {
  public:
   Frame(const Colliders &from, const Colliders &to);
   Span<Motion> motions() const { return colliders_; }
-  bool has_contacts(const Surface &surface) const
-  {
-    return !surface.self_faces.is_empty() ||
-           (!colliders_.is_empty() && !surface.object_faces.is_empty());
-  }
+  bool has_contacts(const Surface &surface, const Filter &filter) const;
   /** Conservative test against collider trees covering the entire frame. */
   bool may_overlap(Span<double3> previous, Span<double3> positions, double distance) const;
   void set_substep(double start, double end);

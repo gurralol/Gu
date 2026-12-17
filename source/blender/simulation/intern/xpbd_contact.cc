@@ -176,6 +176,7 @@ Colliders interpolate(const Colliders &from, const Colliders &to, const double f
       continue;
     }
     auto mid = std::make_shared<Collider>();
+    mid->filter = sample->filter;
     mid->faces = sample->faces;
     mid->friction = sample->friction;
     mid->thickness = sample->thickness;
@@ -339,6 +340,15 @@ Frame::Frame(const Colliders &from, const Colliders &to)
     }
     colliders_.append(std::move(motion));
   }
+}
+
+bool Frame::has_contacts(const Surface &surface, const Filter &filter) const
+{
+  return !surface.self_faces.is_empty() ||
+         (!surface.object_faces.is_empty() &&
+          std::any_of(colliders_.begin(), colliders_.end(), [&](const Motion &motion) {
+            return accepts(filter, motion.to->filter);
+          }));
 }
 
 bool Frame::may_overlap(const Span<double3> previous,
@@ -1618,6 +1628,9 @@ void Frame::solve(ContactScratch &scratch,
     for (const int index : colliders_.index_range()) {
       const Motion &motion = colliders_[index];
       const Collider &collider = *motion.to;
+      if (!accepts(settings.filter, collider.filter)) {
+        continue;
+      }
 
       const Span<int3> collider_faces = motion.outward ? motion.outward->as_span() :
                                                         collider.faces->as_span();

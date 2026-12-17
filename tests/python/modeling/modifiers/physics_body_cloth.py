@@ -385,14 +385,22 @@ def check_floor_plane():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.mesh.primitive_plane_add(size=1.0)
     plane = bpy.context.object
-    plane.modifiers.new("Collision", 'COLLISION')
+    collider = plane.modifiers.new("Collision", 'COLLISION')
     plane.collision.thickness_outer = 0.001
+    # Keep a matching collider in range below the first one when its layer changes.
+    lower = plane.copy()
+    lower.location.z = -0.1
+    bpy.context.collection.objects.link(lower)
     obj = sheet(0.3, 12, (0, 0, 0.2))
     cloth = add_cloth(obj)
     rest = world_coords(obj, 1)
     final = play([obj], 36)[0]
     expected = 0.001 + cloth.collision_settings.distance_min
     np.testing.assert_allclose(final[:, 2], expected, atol=0.002)
+    collider.collision_layers = (False, True) + (False,) * 18
+    np.testing.assert_allclose(world_coords(obj, 36)[:, 2], expected - 0.1, atol=0.002)
+    cloth.collision_layers[1] = True
+    np.testing.assert_allclose(world_coords(obj, 36), final, atol=1e-6)
     ratio = edges(final, obj) / edges(rest, obj)
     assert np.abs(ratio - 1).max() < 0.02, ratio
 

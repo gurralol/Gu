@@ -42,6 +42,13 @@ static void init_data(ModifierData *md)
   INIT_DEFAULT_STRUCT_AFTER(collmd, modifier);
 }
 
+static void copy_data(const ModifierData *md, ModifierData *target, const int /*flag*/)
+{
+  /* The mesh samples and BVH belong to the evaluated modifier. */
+  reinterpret_cast<CollisionModifierData *>(target)->collision_layers =
+      reinterpret_cast<const CollisionModifierData *>(md)->collision_layers;
+}
+
 static void free_data(ModifierData *md)
 {
   CollisionModifierData *collmd = reinterpret_cast<CollisionModifierData *>(md);
@@ -279,7 +286,7 @@ ModifierTypeInfo modifierType_Collision = {
     /*flags*/ eModifierTypeFlag_AcceptsMesh | eModifierTypeFlag_Single,
     /*icon*/ ICON_MOD_PHYSICS,
 
-    /*copy_data*/ nullptr,
+    /*copy_data*/ copy_data,
 
     /*deform_verts*/ deform_verts,
     /*deform_matrices*/ nullptr,

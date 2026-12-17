@@ -868,7 +868,11 @@ static void recover_tissue_contacts(World &world,
   Array<double3> delta(x.size(), double3(0));
   Array<int> count(x.size(), 0);
   const auto recover =
-      [&](const int target, const Span<int3> faces, const Span<double3> y, const double margin) {
+      [&](const int target,
+          const contact::Filter &filter,
+          const Span<int3> faces,
+          const Span<double3> y,
+          const double margin) {
         if (faces.is_empty()) {
           return;
         }
@@ -882,8 +886,7 @@ static void recover_tissue_contacts(World &world,
         for (const int b : world.bodies.index_range()) {
           const contact::Settings &settings = inputs.bodies[b].collision;
           if (b == target || sources[b].is_empty() ||
-              (target >= 0 &&
-               !contact::accepts(settings.filter, inputs.bodies[target].collision.filter)))
+              !contact::accepts(settings.filter, filter))
           {
             continue;
           }
@@ -974,12 +977,13 @@ static void recover_tissue_contacts(World &world,
         body.boundary_faces.size() == body.surface.outward_faces.size() &&
         settings.impulse_clamp == 0.0)
     {
-      recover(b, body.surface.outward_faces, x, settings.distance);
+      recover(b, settings.filter, body.surface.outward_faces, x, settings.distance);
     }
   }
   for (const contact::Frame::Motion &motion : colliders.motions()) {
     if (motion.outward) {
       recover(-1,
+              motion.to->filter,
               *motion.outward,
               motion.from ? motion.current.as_span() : motion.to->positions.as_span(),
               motion.to->thickness);
@@ -1691,7 +1695,8 @@ static void advance_substep(World &world,
         set->begin_substep();
       }
     }
-    quality[b] = colliders.has_contacts(body.surface) ? inputs.bodies[b].collision.quality : 0;
+    const contact::Settings &collision = inputs.bodies[b].collision;
+    quality[b] = colliders.has_contacts(body.surface, collision.filter) ? collision.quality : 0;
     /* Stiff volume constraints can undo an external contact between
      * projections. Rebuild contacts at least every other material pass.
      * With a displacement cap the requested pass count defines the total

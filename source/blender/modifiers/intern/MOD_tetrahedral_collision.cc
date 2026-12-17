@@ -110,6 +110,7 @@ Colliders sample_colliders(const ModifierEvalContext &ctx,
       continue;
     }
     const unsigned int id = DEG_get_original(object)->id.session_uid;
+    const Filter filter{id, md->collision_layers};
     const auto found = known.find(id);
     const Collider *prior = found == known.end() ? nullptr : found->second.get();
     const Span<int3> faces(reinterpret_cast<const int3 *>(md->vert_tris), md->tri_num);
@@ -118,7 +119,9 @@ Colliders sample_colliders(const ModifierEvalContext &ctx,
     const double thickness = object->pd->pdef_sboft * meters_per_unit;
     const double friction = object->pd->pdef_cfrict * 0.01;
     const auto point = [&](int i) { return double3(float3(md->xnew[i])) * meters_per_unit; };
-    if (same_topology && prior->thickness == thickness && prior->friction == friction) {
+    if (same_topology && prior->filter == filter && prior->thickness == thickness &&
+        prior->friction == friction)
+    {
       bool unchanged = true;
       for (const int i : prior->positions.index_range()) {
         if (prior->positions[i] != point(i)) {
@@ -132,6 +135,7 @@ Colliders sample_colliders(const ModifierEvalContext &ctx,
       }
     }
     auto sample = std::make_shared<Collider>();
+    sample->filter = filter;
     sample->faces = same_topology ? prior->faces : std::make_shared<Array<int3>>(faces);
     sample->positions.reinitialize(md->mvert_num);
     for (const int i : sample->positions.index_range()) {

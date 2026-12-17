@@ -1050,7 +1050,8 @@ struct CollisionModifierData {
   float time_x = -1000.0f, time_xnew = -1000.0f;
   /** Collider doesn't move this frame, i.e. x[].co==xnew[].co. */
   char is_static = false;
-  char _pad[7] = {};
+  char _pad[3] = {};
+  int collision_layers = 1;
 
   /** Bounding volume hierarchy for this cloth object. */
   struct BVHTree *bvhtree = nullptr;

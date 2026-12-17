@@ -788,7 +788,11 @@ class Contacts final : public CudaContacts {
             int(batch.meta.size()));
         batch.meta.append_n_times(CudaPointMeta{{}, 0, -1, -1}, c.positions.size());
         for (const int i : bodies.index_range()) {
-          const double dist = inputs.bodies[bodies[i]].collision.distance + c.thickness;
+          const auto &collision = inputs.bodies[bodies[i]].collision;
+          if (!contact::accepts(collision.filter, c.filter)) {
+            continue;
+          }
+          const double dist = collision.distance + c.thickness;
           batch.pair(
               ranges[i], b, -1, j, true, false, dist, dist, c.friction, 1.25 * c.friction, dt);
         }

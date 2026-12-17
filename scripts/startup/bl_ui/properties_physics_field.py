@@ -11,6 +11,7 @@ from bpy.app.translations import (
 from bl_ui.properties_physics_common import (
     basic_force_field_settings_ui,
     basic_force_field_falloff_ui,
+    collision_layers_ui,
 )
 
 
@@ -465,6 +466,8 @@ class PHYSICS_PT_collision_softbody(PhysicButtonsPanel, Panel):
 
         col = flow.column()
         col.prop(settings, "use_normal")
+
+        collision_layers_ui(layout, md)
 
 
 classes = (

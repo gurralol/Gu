@@ -4303,15 +4303,20 @@ static void rna_def_modifier_hook(BlenderRNA *brna)
   RNA_define_lib_overridable(false);
 }
 
-static void rna_def_modifier_body_contacts(StructRNA *srna)
+static void rna_def_modifier_collision_layers(StructRNA *srna)
 {
   PropertyRNA *prop = RNA_def_property(srna, "collision_layers", PROP_BOOLEAN, PROP_LAYER_MEMBER);
   RNA_def_property_boolean_bitset_array_sdna(prop, nullptr, "collision_layers", 1, 20);
   RNA_def_property_ui_text(prop, "Collision Layers", "Bodies need at least one layer in common");
   RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
+}
 
-  prop = RNA_def_property(srna, "collision_exclusion_group", PROP_INT, PROP_NONE);
+static void rna_def_modifier_body_contacts(StructRNA *srna)
+{
+  rna_def_modifier_collision_layers(srna);
+
+  PropertyRNA *prop = RNA_def_property(srna, "collision_exclusion_group", PROP_INT, PROP_NONE);
   RNA_def_property_range(prop, 0, 65535);
   RNA_def_property_ui_text(prop, "Exclusion Group", "Bodies with the same nonzero group ignore each other");
   RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
@@ -5727,6 +5732,8 @@ static void rna_def_modifier_collision(BlenderRNA *brna)
   RNA_def_property_pointer_funcs(
       prop, "rna_CollisionModifier_settings_get", nullptr, nullptr, nullptr);
   RNA_def_property_ui_text(prop, "Settings", "");
+
+  rna_def_modifier_collision_layers(srna);
 
   RNA_define_lib_overridable(false);
 }
