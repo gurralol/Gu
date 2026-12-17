@@ -30,7 +30,7 @@ struct Batch {
   Vector<CudaFace> faces;
   Vector<CudaFacePairGroup> groups;
   Vector<CudaTile> tiles;
-  /** Broad-phase work offsets. Large external groups visit a run of tiles at once. */
+  /** Broad-phase work offsets. Large groups visit a run of tiles at once. */
   int64_t max_pairs = 0;
   bool coarse = false, small = true;
   Vector<int> pair_offsets = {0};
@@ -125,7 +125,7 @@ struct Batch {
     const int na = tile_count(a), nb = tile_count(b);
     small &= !self && na <= cuda_contact_small_tiles && nb <= cuda_contact_small_tiles;
     max_pairs += int64_t(na) * nb;
-    const bool grouped = external && nb >= cuda_contact_coarse_threshold;
+    const bool grouped = nb >= cuda_contact_coarse_threshold;
     coarse |= grouped;
     const int runs = grouped ? (tile_b + nb - 1) / cuda_contact_tile -
                                    tile_b / cuda_contact_tile + 1 :

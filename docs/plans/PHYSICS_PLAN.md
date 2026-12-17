@@ -1618,6 +1618,13 @@ also matched the reference with forced CUDA buffer retries.
   timings. On an RTX 4070 the floor case spent 513 ms searching and 21 ms
   resolving over 480 calls. The stacked sheets spent 341 and 329 ms on
   inter-body work alone, including retries.
-- [ ] **27.2** Cull separated cloth features, batch independent cloth and
+- [x] **27.2** Cull separated cloth features, batch independent cloth and
   check self-contact and the inter-body sweep count.
 - [ ] **27.3** Evaluate conservative contact reuse and verify playback.
+
+Open triangles can reject the corners of a swept margin box. Keep the
+signed recovery path for closed faces. Large self and inter-body searches
+use coarse tile runs, preserving the self-pair triangle. Independent sheets
+share external batches. Four sweeps changed the stacked-sheet result by up
+to 0.72 mm, so keep eight. With eight, every sampled coordinate matched the
+original on its own backend in all five benchmark cases.

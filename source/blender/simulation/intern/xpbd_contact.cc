@@ -627,10 +627,10 @@ struct ContactPass {
       now[i] = mesh.positions[indices[i]];
       masses[i] = mesh.inverse_masses.is_empty() ? 0.0 : mesh.inverse_masses[indices[i]];
     }
-    /* The face boxes overlap, but most edges of nearby volumes do not
+    /* The face boxes overlap, but most edges of nearby surfaces do not
      * cross. Include the same tolerance as the swept segment test. Signed
      * point/face recovery below must still run for points inside a volume. */
-    if (body_a >= 0 && edges && (closed_a || closed_b)) {
+    if (edges && sweep) {
       const double3 lo_a = math::min(math::min(old[0], now[0]), math::min(old[1], now[1]));
       const double3 hi_a = math::max(math::max(old[0], now[0]), math::max(old[1], now[1]));
       const double3 lo_b = math::min(math::min(old[2], now[2]), math::min(old[3], now[3]));
@@ -683,7 +683,7 @@ struct ContactPass {
       const double3 delta = separation(now, w);
       const double side = math::dot(delta, ordered);
       if (math::length_squared(delta) >= distance * distance) {
-        if (!crossing(old, now, true, w, normal)) {
+        if (!sweep || !crossing(old, now, true, w, normal)) {
           return;
         }
       }
@@ -1038,6 +1038,25 @@ struct ContactPass {
         }
       }
       same_piece = pieces.is_empty() || pieces[a.x] == pieces[b.x];
+    }
+    /* BVH overlap includes the corners of the margin box. Keep the swept
+     * interval and the feature tolerance, as in the device search. */
+    if (!closed_a && !closed_b) {
+      const auto bounds = [](const ContactMesh &mesh, const int3 face) {
+        double3 lo = mesh.positions[face.x], hi = lo;
+        for (const int v : {face.x, face.y, face.z}) {
+          lo = math::min(lo, math::min(mesh.positions[v], mesh.previous[v]));
+          hi = math::max(hi, math::max(mesh.positions[v], mesh.previous[v]));
+        }
+        return std::pair{lo, hi};
+      };
+      const auto [lo_a, hi_a] = bounds(body, a);
+      const auto [lo_b, hi_b] = bounds(other, b);
+      const double3 gap = math::max(double3(0), math::max(lo_a - hi_b, lo_b - hi_a));
+      const double limit = distance + 1e-5 * math::reduce_max((hi_a - lo_a) + (hi_b - lo_b));
+      if (math::length_squared(gap) > limit * limit) {
+        return;
+      }
     }
     /* Whether a point is attached to the other side's body. */
     const auto held = [&](const int point, const int other_body) {

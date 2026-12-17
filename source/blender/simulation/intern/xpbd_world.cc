@@ -1834,17 +1834,18 @@ static void advance_substep(World &world,
     cache.self.reset();
     cache.quiet_positions = {};
   }
-  /* A free volume only writes its own particles. Its external projection
-   * commutes with the other volumes' material passes, but must still finish
+  /* A free cloth or volume only writes its own particles. Its external projection
+   * commutes with the other bodies' material passes, but must still finish
    * before inter-body contact. Preserve the original ordering for bindings,
    * routed constraints and self contact. */
-  const auto independent_volume = [](const Body &b) {
-    return b.volume && !b.volume->cells.is_empty() && !b.attachments && !b.routed_strand &&
+  const auto independent_surface = [](const Body &b) {
+    return (b.cloth_stretch || (b.volume && !b.volume->cells.is_empty())) &&
+           !b.attachments && !b.routed_strand &&
            b.surface.self_faces.is_empty();
   };
   const bool batch_external = world.device_solver && world.bodies.size() > 1 &&
                               !colliders.motions().is_empty() && world.embeddings.is_empty() &&
-                              std::all_of(world.bodies.begin(), world.bodies.end(), independent_volume);
+                              std::all_of(world.bodies.begin(), world.bodies.end(), independent_surface);
   Vector<int> external;
   contact::BetweenCache contact_cache;
   const bool measure = world.diagnostics && !world.device_solver;

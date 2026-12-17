@@ -148,7 +148,7 @@ __device__ bool find_feature(CudaContact &out,
    * parent triangles. Disjoint boxes exclude a crossing, including when a
    * point crosses twice. Keep signed recovery even past the ordinary gap. */
   bool sweep = true;
-  if (group.external || (!group.self && any_closed)) {
+  {
     CudaBounds a{lower(p[0], old[0]), upper(p[0], old[0])};
     CudaBounds b{lower(p[3], old[3]), upper(p[3], old[3])};
     for (int j = 1; j <= 2; j++) {
@@ -200,7 +200,7 @@ __device__ bool find_feature(CudaContact &out,
       const Vec delta = sep(p, w);
       const double side = dot(delta, layer_normal);
       if (dot(delta, delta) >= distance * distance) {
-        if (!swept(old, p, true, w, n)) {
+        if (!sweep || !swept(old, p, true, w, n)) {
           return false;
         }
       }
@@ -328,6 +328,17 @@ __device__ bool candidate(const CudaPointMeta *meta,
     return false;
   }
   const CudaFace &a = faces[ai], &b = faces[bi];
+  /* The axis tests include the corners of a box. Open sheets need actual proximity
+   * or a crossing. Keep signed recovery beyond the margin on closed surfaces. */
+  if (!a.closed && !b.closed) {
+    const CudaBounds x = boxes[ai], y = boxes[bi];
+    const Vec gap = upper(Vec{}, upper(x.low - y.high, y.low - x.high));
+    const Vec size = (x.high - x.low) + (y.high - y.low);
+    const double limit = g.distance + 1e-5 * fmax(size.x, fmax(size.y, size.z));
+    if (dot(gap, gap) > limit * limit) {
+      return false;
+    }
+  }
   int held = 0;
   for (int i = 0; i < 3; i++) {
     if (g.self) {
@@ -702,7 +713,7 @@ extern "C" __global__ void xpbd_contact_small_pairs(const CudaBounds *bounds,
   }
 }
 
-/** List overlapping tile pairs. Reject entire runs on large external meshes. */
+/** List overlapping tile pairs. Reject entire runs on large meshes. */
 extern "C" __global__ void xpbd_contact_broad(const CudaBounds *bounds,
                                               const CudaBounds *coarse,
                                               const CudaFacePairGroup *groups,
@@ -729,7 +740,7 @@ extern "C" __global__ void xpbd_contact_broad(const CudaBounds *bounds,
   const CudaFacePairGroup &g = groups[lo];
   const int local = i - pair_offsets[lo];
   int a, begin, end;
-  if (g.external && g.tiles_b >= cuda_contact_coarse_threshold) {
+  if (g.tiles_b >= cuda_contact_coarse_threshold) {
     const int first = g.tile_b / cuda_contact_tile;
     const int runs = (g.tile_b + g.tiles_b - 1) / cuda_contact_tile - first + 1;
     a = local / runs;
@@ -741,6 +752,9 @@ extern "C" __global__ void xpbd_contact_broad(const CudaBounds *bounds,
      * the neighboring group, even when it contributed to this coarse box. */
     begin = max(0, run * cuda_contact_tile - g.tile_b);
     end = min(g.tiles_b, (run + 1) * cuda_contact_tile - g.tile_b);
+    if (g.self) {
+      begin = max(a, begin);
+    }
   }
   else {
     a = local / g.tiles_b;
