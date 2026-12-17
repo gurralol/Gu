@@ -19,6 +19,7 @@
 #include "BLI_function_ref.hh"
 #include "BLI_index_range.hh"
 #include "BLI_kdopbvh.hh"
+#include "BLI_math_matrix_types.hh"
 #include "BLI_math_vector_types.hh"
 #include "BLI_span.hh"
 #include "BLI_vector.hh"
@@ -96,7 +97,17 @@ struct Collider {
   std::shared_ptr<const Array<int3>> outward;
   double thickness, friction;
   bool closed = false;
-  Tree tree;
+  double3 lower, upper;
+  /* The first pose of a rigid sequence is its local coordinate system. Never
+   * chain references through the frame history. */
+  std::shared_ptr<const Collider> reference;
+  double3x3 axes = double3x3::identity();
+  double3x3 to_reference = double3x3::identity();
+  double residual = 0.0;
+  mutable CacheMutex tree_mutex;
+  mutable Tree tree;
+  const BVHTree *ensure_tree() const;
+  void finish(const std::shared_ptr<const Collider> &prior = {});
   /* Only populated when the immutable sample is used as a static closed collider. */
   mutable CacheMutex normals_mutex;
   mutable Array<double3> normals;
@@ -185,13 +196,13 @@ void solve_between_bodies(BetweenCache &cache,
                           ApplyCorrections apply,
                           Vector<Diagnostic> *diagnostics = nullptr);
 
-struct StaticPatch;
+struct ContactPatch;
 
 /** One frame advance on CPU. Each island writes disjoint point ranges. */
 struct ContactScratch {
   struct BodyCache {
     Tree objects, self;
-    Array<std::shared_ptr<StaticPatch>> patches;
+    Array<std::shared_ptr<ContactPatch>> patches;
     Array<double3> quiet_positions;
   };
   CacheMutex init;
@@ -201,14 +212,29 @@ struct ContactScratch {
   Array<int> counts;
 };
 
-/* One swept tree per moving collider covers the whole frame. Static colliders reuse their tree. */
+/* Separate immutable frame data from the substep data shared by parallel islands. */
 class Frame {
  public:
   struct Motion {
     std::shared_ptr<const Array<int3>> outward;
     const Collider *from, *to;
-    Tree swept;
+    struct Geometry {
+      CacheMutex tree_mutex, normals_mutex, sweep_mutex;
+      Tree tree, sweep;
+      double3 overhang = double3(0);
+      Array<double3> normals;
+    };
+    std::unique_ptr<Geometry> geometry;
     Array<double3> previous, current;
+    Vector<int> changed;
+    double start = 0, end = -1;
+    double3 lower, upper;
+    bool translation = false;
+    bool rigid = false;
+    double3 travel = double3(0);
+    const BVHTree *substep_tree() const;
+    const BVHTree *patch_tree() const;
+    Span<double3> normals() const;
   };
 
  private:

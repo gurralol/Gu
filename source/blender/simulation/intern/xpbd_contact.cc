@@ -11,6 +11,7 @@
 #include <cfloat>
 
 #include "BLI_map.hh"
+#include "BLI_math_matrix.hh"
 #include "BLI_math_vector.hh"
 #include "BLI_set.hh"
 #include "BLI_task.hh"
@@ -184,10 +185,128 @@ Colliders interpolate(const Colliders &from, const Colliders &to, const double f
     if (mid->closed) {
       mid->outward = orient_sample(sample->outward ? sample->outward : mid->faces, mid->positions);
     }
-    mid->tree = surface_tree(*mid->faces, mid->positions, {}, mid->thickness);
+    mid->finish();
     sample = std::move(mid);
   }
   return result;
+}
+
+const BVHTree *Collider::ensure_tree() const
+{
+  tree_mutex.ensure([&]() { tree = surface_tree(*faces, positions, {}, thickness); });
+  return tree.get();
+}
+
+void Collider::finish(const std::shared_ptr<const Collider> &prior)
+{
+  lower = upper = positions[0];
+  for (const double3 &v : positions) {
+    lower = math::min(lower, v);
+    upper = math::max(upper, v);
+  }
+
+  /* Extract a proper rotation even for objects with constant non-uniform
+   * scale. Validate every point, including modifier and shape-key deltas. */
+  const double3 x = math::normalize(axes[0]);
+  const double3 z = math::normalize(math::cross(x, axes[1]));
+  axes = math::is_zero(z) ? double3x3::identity() : double3x3(x, math::cross(z, x), z);
+  if (!prior || prior->faces != faces) {
+    return;
+  }
+  const auto &base = prior->reference ? prior->reference : prior;
+  const double3x3 rotation = base->axes * math::transpose(axes);
+  const double tolerance = 16.0 * FLT_EPSILON * math::reduce_max(upper - lower);
+  double error = 0;
+  for (const int i : positions.index_range()) {
+    const double3 local = base->positions[0] + rotation * (positions[i] - positions[0]);
+    error = std::max(error, math::reduce_max(math::abs(local - base->positions[i])));
+    if (error > tolerance) {
+      return;
+    }
+  }
+  reference = base;
+  to_reference = rotation;
+  residual = error;
+}
+
+const BVHTree *Frame::Motion::substep_tree() const
+{
+  if (!from) {
+    return to->ensure_tree();
+  }
+  geometry->tree_mutex.ensure([&]() {
+    refit_surface(geometry->tree, *to->faces, current, previous, to->thickness);
+  });
+  return geometry->tree.get();
+}
+
+static double3 rotated_extent(const double3x3 &rotation, const double3 extent)
+{
+  return math::abs(rotation[0]) * extent.x + math::abs(rotation[1]) * extent.y +
+         math::abs(rotation[2]) * extent.z;
+}
+
+static double3 local_center(const Collider &to, const double3 center)
+{
+  return to.reference->positions[0] + to.to_reference * (center - to.positions[0]);
+}
+
+/* The rotation of a triangle's world-axis box may extend beyond the box of
+ * its rotated vertices. Bound that overhang, including the full frame sweep,
+ * once for all query bodies. This also accounts for the measured fitting error. */
+static double3 query_padding(const Collider &from, const Collider &to)
+{
+  const Collider &base = *to.reference;
+  double3 extra(0);
+  for (const int3 face : *to.faces) {
+    double3 lo(DBL_MAX), hi(-DBL_MAX), ref_lo(DBL_MAX), ref_hi(-DBL_MAX);
+    for (const int j : IndexRange(3)) {
+      const int i = face[j];
+      lo = math::min(lo, math::min(from.positions[i], to.positions[i]));
+      hi = math::max(hi, math::max(from.positions[i], to.positions[i]));
+      ref_lo = math::min(ref_lo, base.positions[i]);
+      ref_hi = math::max(ref_hi, base.positions[i]);
+    }
+    const double3 center = local_center(to, (lo + hi) * 0.5);
+    const double3 radius = rotated_extent(to.to_reference, (hi - lo) * 0.5);
+    extra = math::max(extra, radius + math::max(ref_lo - center, center - ref_hi));
+  }
+  return extra;
+}
+
+const BVHTree *Frame::Motion::patch_tree() const
+{
+  if (!from) {
+    return to->ensure_tree();
+  }
+  if (rigid) {
+    geometry->sweep_mutex.ensure([&]() { geometry->overhang = query_padding(*from, *to); });
+    return to->reference->ensure_tree();
+  }
+  geometry->sweep_mutex.ensure([&]() {
+    geometry->sweep = surface_tree(*to->faces, to->positions, from->positions, to->thickness);
+  });
+  return geometry->sweep.get();
+}
+
+Span<double3> Frame::Motion::normals() const
+{
+  if (!outward) {
+    return {};
+  }
+  if (!from || translation) {
+    const Collider &sample = translation ? *from : *to;
+    sample.normals_mutex.ensure([&]() {
+      sample.normals = point_normals(*outward, sample.positions, int(sample.positions.size()));
+    });
+    return sample.normals;
+  }
+  /* Interpolation between rotations is generally not orthogonal. Derive
+   * normals from the actual interpolated geometry once per substep. */
+  geometry->normals_mutex.ensure([&]() {
+    geometry->normals = point_normals(*outward, current, int(current.size()));
+  });
+  return geometry->normals;
 }
 
 Frame::Frame(const Colliders &from, const Colliders &to)
@@ -197,12 +316,26 @@ Frame::Frame(const Colliders &from, const Colliders &to)
     Motion motion{};
     motion.to = end.get();
     motion.outward = end->outward;
+    motion.lower = end->lower;
+    motion.upper = end->upper;
     if (start != from.end() && start->second != end && start->second->faces == end->faces) {
       motion.from = start->second.get();
-      motion.swept = surface_tree(
-          *end->faces, end->positions, motion.from->positions, end->thickness);
-      motion.previous.reinitialize(end->positions.size());
-      motion.current.reinitialize(end->positions.size());
+      const Collider &begin = *motion.from;
+      motion.geometry = std::make_unique<Motion::Geometry>();
+      motion.rigid = end->reference &&
+                     (end->reference.get() == &begin || end->reference == begin.reference);
+      motion.translation = begin.outward == end->outward;
+      const double3 delta = end->positions[0] - begin.positions[0];
+      for (const int i : end->positions.index_range()) {
+        const double3 displacement = end->positions[i] - begin.positions[i];
+        motion.translation &= displacement == delta;
+        motion.travel = math::max(motion.travel, math::abs(displacement));
+        if (!math::is_zero(displacement)) {
+          motion.changed.append(i);
+        }
+      }
+      motion.previous = begin.positions;
+      motion.current = begin.positions;
     }
     colliders_.append(std::move(motion));
   }
@@ -225,8 +358,9 @@ bool Frame::may_overlap(const Span<double3> previous,
   }
   const float padding = std::max(FLT_EPSILON, float(distance));
   for (const Motion &motion : colliders_) {
-    float3 lo, hi;
-    BLI_bvhtree_get_bounding_box(motion.from ? motion.swept.get() : motion.to->tree.get(), lo, hi);
+    const float thickness = std::max(FLT_EPSILON, float(motion.to->thickness));
+    const float3 lo = float3(motion.lower) - thickness;
+    const float3 hi = float3(motion.upper) + thickness;
     if (upper.x + padding >= lo.x && lower.x - padding <= hi.x &&
         upper.y + padding >= lo.y && lower.y - padding <= hi.y &&
         upper.z + padding >= lo.z && lower.z - padding <= hi.z)
@@ -240,15 +374,40 @@ bool Frame::may_overlap(const Span<double3> previous,
 void Frame::set_substep(const double start, const double end)
 {
   for (Motion &motion : colliders_) {
-    if (motion.from) {
-      interpolate_positions(motion.previous, *motion.from, *motion.to, start);
-      interpolate_positions(motion.current, *motion.from, *motion.to, end);
-      if (motion.to->closed) {
-        motion.outward = end == 1.0 ? motion.to->outward :
-                                      orient_sample(motion.to->outward ? motion.to->outward :
-                                                                         motion.to->faces,
-                                                    motion.current);
+    if (!motion.from) {
+      continue;
+    }
+    const Collider &a = *motion.from, &b = *motion.to;
+    const auto sample = [&](MutableSpan<double3> positions, double t) {
+      if (motion.changed.size() < positions.size() / 2) {
+        for (const int i : motion.changed) {
+          positions[i] = math::interpolate(a.positions[i], b.positions[i], t);
+        }
       }
+      else {
+        interpolate_positions(positions, a, b, t);
+      }
+    };
+    if (start == motion.end) {
+      std::swap(motion.previous, motion.current);
+    }
+    else if (motion.end >= 0 || start != 0.0) {
+      sample(motion.previous, start);
+    }
+    sample(motion.current, end);
+    motion.start = start;
+    motion.end = end;
+    motion.geometry->normals_mutex.tag_dirty();
+    motion.geometry->tree_mutex.tag_dirty();
+    /* The interpolation of endpoint extrema bounds every vertex, even when
+     * the identity of the extremal vertex changes during the frame. */
+    motion.lower = math::min(math::interpolate(a.lower, b.lower, start),
+                             math::interpolate(a.lower, b.lower, end));
+    motion.upper = math::max(math::interpolate(a.upper, b.upper, start),
+                             math::interpolate(a.upper, b.upper, end));
+    if (b.closed && !motion.translation) {
+      motion.outward = end == 1.0 ? b.outward :
+                                    orient_sample(b.outward ? b.outward : b.faces, motion.current);
     }
   }
 }
@@ -1071,22 +1230,24 @@ void apply_average(const IndexRange points,
   }
 }
 
-/* A static patch stores feature indices, never old forces, normals or mesh pointers.
+/* A contact patch stores feature indices, never old forces, normals or mesh pointers.
  * The moving vertices must stay inside their reference boxes at BOTH ends of the
  * sweep. Any interpolated position is then inside too. */
-struct StaticPatch {
+struct ContactPatch {
   struct Feature {
     int4 indices;
     int first;
     bool edge, reversed, sweep;
   };
   struct Candidate {
-    int3 a;
+    int3 a, b;
     float3 lower, upper;
   };
   Array<double3> reference;
   double radius, distance;
   int builds = 0;
+  double start = -1, end = -1;
+  Vector<int> moving;
   Vector<Feature> features;
   Vector<Candidate> candidates;
   /* Linked incidences (triangle pair, next incidence) for each feature. */
@@ -1113,9 +1274,9 @@ static bool boxes_overlap(const float3 lo,
          hi.y >= other_lo.y && lo.z <= other_hi.z && hi.z >= other_lo.z;
 }
 
-static void build_patch(StaticPatch &patch,
+static void build_patch(ContactPatch &patch,
                         const ContactPass &pass,
-                        const ContactMesh &other,
+                        const Frame::Motion &motion,
                         const Span<int3> faces,
                         const Span<int3> fixed,
                         const Span<BVHTreeOverlap> pairs,
@@ -1124,7 +1285,8 @@ static void build_patch(StaticPatch &patch,
   Map<int4, int> vertices, reversed, edges;
   const double r = patch.radius;
   const auto p = pass.body.positions;
-  const auto q = other.positions;
+  const auto q = motion.to->positions.as_span();
+  const auto old = motion.from ? motion.from->positions.as_span() : q;
   patch.candidates.reserve(pairs.size());
   patch.features.reserve(4 * pairs.size());
   patch.incidences.reserve(8 * pairs.size());
@@ -1137,24 +1299,56 @@ static void build_patch(StaticPatch &patch,
     const double3 hi = math::max(p[a.x], math::max(p[a.y], p[a.z]));
     const float3 lower = float3(math::min(q[b.x], math::min(q[b.y], q[b.z]))) - thickness;
     const float3 upper = float3(math::max(q[b.x], math::max(q[b.y], q[b.z]))) + thickness;
-    const int candidate = int(patch.candidates.append_and_get_index({a, lower, upper}));
+    if (motion.rigid) {
+      /* Remove false positives of the rotated envelope before building the
+       * feature lists. Use exactly the same world-space padding as the BVH. */
+      const float pad = std::max(FLT_EPSILON, float(patch.distance));
+      const float3 start_lo = float3(math::min(old[b.x], math::min(old[b.y], old[b.z]))) - thickness;
+      const float3 start_hi = float3(math::max(old[b.x], math::max(old[b.y], old[b.z]))) + thickness;
+      if (!boxes_overlap(float3(lo - r) - pad, float3(hi + r) + pad,
+                         math::min(start_lo, lower), math::max(start_hi, upper)))
+      {
+        continue;
+      }
+    }
+    const int candidate = int(patch.candidates.append_and_get_index({a, b, lower, upper}));
+    const double3 drift = math::max(math::abs(q[b.x] - old[b.x]),
+                                    math::max(math::abs(q[b.y] - old[b.y]),
+                                              math::abs(q[b.z] - old[b.z])));
+    if (!math::is_zero(drift)) {
+      patch.moving.append(candidate);
+    }
     const auto add = [&](int4 ids, const bool edge, const bool reverse, const bool closed) {
       const auto x = reverse ? q : p;
       const auto y = reverse ? p : q;
       const double3 u = x[ids.x], v = edge ? x[ids.y] : u;
       const double3 w = y[ids.z], z = y[ids.w], t = edge ? w : y[ids.y];
-      const double3 gap = math::max(math::min(u, v) - math::max(t, math::max(w, z)),
-                                    math::min(t, math::min(w, z)) - math::max(u, v));
+      double3 a_lo = math::min(u, v), a_hi = math::max(u, v);
+      double3 b_lo = math::min(t, math::min(w, z)), b_hi = math::max(t, math::max(w, z));
+      if (!math::is_zero(drift)) {
+        if (reverse) {
+          a_lo = math::min(a_lo, old[ids.x]);
+          a_hi = math::max(a_hi, old[ids.x]);
+        }
+        else {
+          const double3 w0 = old[ids.z], z0 = old[ids.w], t0 = edge ? w0 : old[ids.y];
+          b_lo = math::min(b_lo, math::min(t0, math::min(w0, z0)));
+          b_hi = math::max(b_hi, math::max(t0, math::max(w0, z0)));
+        }
+      }
+      const double3 gap = math::max(a_lo - b_hi, b_lo - a_hi);
       /* Keep a tolerance for face barycentrics and the segment sweep's hit
        * threshold. Signed closed-surface recovery can reach past the margin. */
       const double scale = math::reduce_max(hi - lo) + math::reduce_max(upper - lower);
-      const double tolerance = 1e-5 * (scale + r);
+      const double tolerance = 1e-5 * (scale + r + math::reduce_max(drift) * 2);
       const double3 remaining = math::max(gap - r, double3(0));
       const double limit = pass.distance + tolerance;
       /* A stationary collider point cannot be pushed out of a closed body.
        * Entry from outside moves at most 2 sqrt(3) r < distance along the
        * final normal. Only a moving point can require deeper recovery. */
-      if ((!closed || reverse) && math::length_squared(remaining) > limit * limit) {
+      if ((!closed || (reverse && math::is_zero(drift))) &&
+          math::length_squared(remaining) > limit * limit)
+      {
         return;
       }
       const bool sweep = math::reduce_max(remaining) <= tolerance;
@@ -1189,13 +1383,13 @@ static void build_patch(StaticPatch &patch,
 
 /* Allow a few rebuilds as the body slides or compresses. Fall back to the
  * ordinary swept BVH when motion is too fast to amortize the search. */
-static bool solve_patch(std::shared_ptr<StaticPatch> &slot,
+static bool solve_patch(std::shared_ptr<ContactPatch> &slot,
                         ContactPass &pass,
                         const ContactMesh &other,
                         const IndexRange points,
                         const Span<int3> faces,
                         const Span<int3> fixed,
-                        const BVHTree *tree,
+                        const Frame::Motion &motion,
                         const double distance)
 {
   const auto current = pass.body.positions.slice(points);
@@ -1206,11 +1400,11 @@ static bool solve_patch(std::shared_ptr<StaticPatch> &slot,
   }
   if (!slot || slot->distance != distance || !slot->contains(current) || !slot->contains(previous)) {
     const int builds = slot ? slot->builds : 0;
-    slot = std::make_shared<StaticPatch>();
+    slot = std::make_shared<ContactPatch>();
     if (builds == 4) {
       return false;
     }
-    StaticPatch &patch = *slot;
+    ContactPatch &patch = *slot;
     patch.builds = builds + 1;
     patch.distance = distance;
     /* Keep 2 sqrt(3) times the radius below the contact distance. */
@@ -1220,6 +1414,7 @@ static bool solve_patch(std::shared_ptr<StaticPatch> &slot,
       patch.reference = {};
       return false;
     }
+    const BVHTree *tree = motion.patch_tree();
     Tree envelope(BLI_bvhtree_new(faces.size(), padding, 4, 6));
     for (const int i : faces.index_range()) {
       float3 corners[6];
@@ -1228,7 +1423,33 @@ static bool solve_patch(std::shared_ptr<StaticPatch> &slot,
         corners[j] = float3(x - patch.radius);
         corners[j + 3] = float3(x + patch.radius);
       }
-      BLI_bvhtree_insert(envelope.get(), i, corners[0], 6);
+      if (motion.rigid) {
+        /* Query the original pose. Enclose the entire world-axis box, not
+         * just transformed triangle corners: the narrow phase counts pairs
+         * from overlapping world boxes. Include travel and sample roundoff. */
+        const Collider &to = *motion.to, &base = *to.reference;
+        const double3 x = pass.body.positions[faces[i].x];
+        const double3 y = pass.body.positions[faces[i].y];
+        const double3 z = pass.body.positions[faces[i].z];
+        const double3 lo = math::min(x, math::min(y, z));
+        const double3 hi = math::max(x, math::max(y, z));
+        const double3 center = local_center(to, (lo + hi) * 0.5);
+        const double scale = math::reduce_max(math::abs(center) + math::abs(lo) + math::abs(hi) +
+                                              math::abs(to.lower) + math::abs(to.upper) +
+                                              math::abs(base.lower) + math::abs(base.upper));
+        const double3 extent = (hi - lo) * 0.5 + patch.radius + padding +
+                               std::max(double(FLT_EPSILON), to.thickness);
+        const double3 radius = math::max(
+            double3(0), rotated_extent(to.to_reference, extent) + motion.geometry->overhang +
+                            to.residual + 16 * FLT_EPSILON * scale - padding -
+                            BLI_bvhtree_get_epsilon(tree));
+        corners[0] = float3(center - radius);
+        corners[1] = float3(center + radius);
+        BLI_bvhtree_insert(envelope.get(), i, corners[0], 2);
+      }
+      else {
+        BLI_bvhtree_insert(envelope.get(), i, corners[0], 6);
+      }
     }
     BLI_bvhtree_balance(envelope.get());
     uint count = 0;
@@ -1240,11 +1461,30 @@ static bool solve_patch(std::shared_ptr<StaticPatch> &slot,
       patch.reference = {};
       return false;
     }
-    build_patch(patch, pass, other, faces, fixed, {pairs, count}, BLI_bvhtree_get_epsilon(tree));
-    patch.active.reinitialize(count);
+    build_patch(patch, pass, motion, faces, fixed, {pairs, count},
+                std::max(FLT_EPSILON, float(motion.to->thickness)));
+    patch.active.reinitialize(patch.candidates.size());
     MEM_SAFE_DELETE(pairs);
   }
-  StaticPatch &patch = *slot;
+  ContactPatch &patch = *slot;
+  if (!patch.moving.is_empty() && (motion.start != patch.start || motion.end != patch.end)) {
+    const float thickness = std::max(FLT_EPSILON, float(motion.to->thickness));
+    threading::parallel_for(patch.moving.index_range(), 512, [&](const IndexRange range) {
+      for (const int j : range) {
+        auto &pair = patch.candidates[patch.moving[j]];
+        float3 lo(FLT_MAX), hi(-FLT_MAX);
+        for (const int i : IndexRange(3)) {
+          const float3 a(other.previous[pair.b[i]]), b(other.positions[pair.b[i]]);
+          lo = math::min(lo, math::min(a, b));
+          hi = math::max(hi, math::max(a, b));
+        }
+        pair.lower = lo - thickness;
+        pair.upper = hi + thickness;
+      }
+    });
+    patch.start = motion.start;
+    patch.end = motion.end;
+  }
   /* Reproduce the original swept triangle test before counting incidences.
    * In particular, a point touching the margin need not have all its incident
    * faces in the same set of candidates on two consecutive projections. */
@@ -1363,7 +1603,7 @@ void Frame::solve(ContactScratch &scratch,
     for (const int index : colliders_.index_range()) {
       const Motion &motion = colliders_[index];
       const Collider &collider = *motion.to;
-      const BVHTree *tree = motion.from ? motion.swept.get() : collider.tree.get();
+
       const Span<int3> collider_faces = motion.outward ? motion.outward->as_span() :
                                                         collider.faces->as_span();
       pass.distance = settings.distance + collider.thickness;
@@ -1371,25 +1611,26 @@ void Frame::solve(ContactScratch &scratch,
       pass.static_friction = 1.25 * collider.friction;
       pass.closed_a = body_closed;
       pass.closed_b = motion.outward != nullptr;
-      const auto static_normals = [&]() {
-        collider.normals_mutex.ensure([&]() {
-          collider.normals = point_normals(
-              *motion.outward, collider.positions, int(collider.positions.size()));
-        });
-        return collider.normals.as_span();
+      const auto collider_mesh = [&]() {
+        return ContactMesh{motion.from ? motion.previous.as_span() : collider.positions.as_span(),
+                           motion.from ? motion.current.as_span() : collider.positions.as_span(),
+                           {},
+                           motion.normals()};
       };
-      if (!motion.from && !diagnostics && collider_faces.size() >= 512 && pass.distance > 0) {
-        const ContactMesh other{collider.positions,
-                                collider.positions,
-                                {},
-                                motion.outward ? static_normals() : Span<double3>()};
+      /* Keep the fallback for reflected/degenerate intermediate poses. */
+      if (!diagnostics && collider_faces.size() >= 512 && pass.distance > 0 &&
+          motion.outward == collider.outward &&
+          (!motion.rigid || math::reduce_max(motion.travel) <= 4 * pass.distance))
+      {
+        const ContactMesh other = collider_mesh();
         if (solve_patch(cache.patches[index], pass, other, points, body_faces, collider_faces,
-                        tree, settings.distance))
+                        motion, settings.distance))
         {
           pass.flush_pinched();
           continue;
         }
       }
+      const BVHTree *tree = motion.substep_tree();
       if (!refitted) {
         refit_surface(cache.objects, surface.object_faces, positions, previous, settings.distance);
         refitted = true;
@@ -1401,24 +1642,7 @@ void Frame::solve(ContactScratch &scratch,
         MEM_SAFE_DELETE(pairs);
         continue;
       }
-      const Span<double3> collider_previous = motion.from ? motion.previous.as_span() :
-                                                            collider.positions.as_span();
-      const Span<double3> collider_positions = motion.from ? motion.current.as_span() :
-                                                             collider.positions.as_span();
-      const bool collider_closed = motion.outward != nullptr;
-      Array<double3> moving_normals;
-      Span<double3> collider_normals;
-      if (collider_closed) {
-        if (motion.from) {
-          moving_normals = point_normals(
-              *motion.outward, collider_positions, int(collider_positions.size()));
-          collider_normals = moving_normals;
-        }
-        else {
-          collider_normals = static_normals();
-        }
-      }
-      const ContactMesh other{collider_previous, collider_positions, {}, collider_normals};
+      const ContactMesh other = collider_mesh();
       find_and_project(pass, count, [&](ContactPass &local, const int64_t p) {
         local.triangles(body_faces[pairs[p].indexA], collider_faces[pairs[p].indexB], other);
       });

@@ -144,7 +144,8 @@ Colliders sample_colliders(const ModifierEvalContext &ctx,
     }
     sample->friction = friction;
     sample->thickness = thickness;
-    sample->tree = surface_tree(faces, sample->positions, {}, thickness);
+    sample->axes = double3x3(object->object_to_world());
+    sample->finish(same_topology ? found->second : nullptr);
     result.emplace(id, std::move(sample));
   }
   BKE_collision_objects_free(objects);

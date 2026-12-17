@@ -1486,3 +1486,13 @@ All 45 checks passed in the final build (35 tetrahedral tests and CPU/CUDA
 pinch, hug, floor, strand and cloth tests). Additional closed, mixed and moving
 collider checks with XPBD_CUDA_CONTACT_ROOM=1 matched CPU diagnostic positions
 within 4e-9 scene units.
+
+## Phase 25: Moving external colliders
+
+- [x] **25.1** Recognize rigid samples, reuse a reference-space BVH, extend contact
+  patches to moving surfaces and tighten substep bounds. Refit fallback trees,
+  reuse endpoints, update sparse deformations and share substep normals.
+- [ ] **25.2** Keep collider endpoints resident on CUDA and interpolate changed
+  geometry on the device. Verify backend agreement and replay.
+- [ ] **25.3** Measure distant, translating, rotating and locally deforming meshes.
+  Compare contact height, sliding, reflections and fast crossings.

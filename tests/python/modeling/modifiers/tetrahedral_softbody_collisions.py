@@ -247,12 +247,27 @@ def check_swept_wall():
 def check_dense_contact():
     # An odd grid exercises partial CUDA tiles. CPU diagnostics use the original
     # pair order and provide a reference for the cached, weighted projections.
-    def run(diagnostics):
+    def run(diagnostics, moving=False):
         scene = reset()
         scene.physics_groups[0].show_diagnostics = diagnostics
         scene.gravity = (2, 0, -9.81)
         bpy.ops.mesh.primitive_grid_add(x_subdivisions=49, y_subdivisions=49, size=0.4)
         platform = bpy.context.object
+        if moving:
+            # First move as a rigid surface, then deform only a small patch.
+            for f, fraction in ((1, 0), (5, 1)):
+                platform.location = (0.008 * fraction, 0, 0.004 * fraction)
+                platform.rotation_euler.z = 0.04 * fraction
+                platform.keyframe_insert(data_path="location", frame=f)
+                platform.keyframe_insert(data_path="rotation_euler", frame=f)
+            platform.shape_key_add(name="Basis")
+            lift = platform.shape_key_add(name="Lift")
+            for point in lift.data:
+                if point.co.length < 0.025:
+                    point.co.z += 0.001
+            for f, value in ((5, 0), (9, 1)):
+                lift.value = value
+                lift.keyframe_insert(data_path="value", frame=f)
         platform.modifiers.new("Contact", 'COLLISION')
         platform.collision.thickness_outer = 0.001
         platform.collision.cloth_friction = 12
@@ -266,12 +281,19 @@ def check_dense_contact():
         for frame in range(1, 10):
             scene.frame_set(frame)
             samples.append(points(cube))
+        if moving:
+            for frame in (4, 7, 9):
+                scene.frame_set(frame)
+                np.testing.assert_allclose(points(cube), samples[frame - 1], atol=2e-6, rtol=0)
         return np.array(samples)
 
     cached = run(False)
     assert cached[:, :, 2].min() > 0.003, cached[:, :, 2].min()
     assert cached[-1, :, 0].mean() > cached[0, :, 0].mean()
     np.testing.assert_allclose(cached, run(True), atol=2e-6, rtol=0)
+    moving = run(False, moving=True)
+    assert moving[-1, :, 2].min() > 0.006
+    np.testing.assert_allclose(moving, run(True, moving=True), atol=2e-6, rtol=0)
 
 
 def check_independent_bodies():
