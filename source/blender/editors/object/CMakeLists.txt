@@ -99,6 +99,7 @@ if(OPENCLARE_ROOT)
     quad_capture.cc
     quad_remesh.cc
     quad_remesh.hh
+    quad_validate.cc
   )
   list(APPEND LIB PRIVATE openclare_capi)
   install(FILES "${OPENCLARE_LIB}" DESTINATION lib)

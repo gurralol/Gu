@@ -40,7 +40,7 @@ Use `~/Documents/ChatGPT/BlendPhys/Native Studies/Sienna.blend` and `Sunstone.bl
 **Multires capture for 3.3.** When sculpt grids are active, read displaced positions from `SubdivCCG::positions`. Reconstruct grid faces and use the shared topology in `BKE_subdiv_ccg_neighbor_coords_get` to join duplicate samples. Preserve the link to Face Sets through `grid_to_face_map`. Keep close but separate lips or fingers apart. See `source/blender/blenkernel/BKE_subdiv_ccg.hh`.
 
 At level zero, use the displayed regular mesh. If expected grids are missing, report that capture failed. Verify the unhidden grid fixture has `grid_count × (grid_size − 1)²` faces before triangulation. Compare the snapshot with the displayed stroke using the pattern in `tests/python/sculpt_paint/native_sculpt_ui.py`.
-- [ ] **3.4 Validate inputs.** Separate genuine open borders from broken geometry. Exercise open sleeves, multiple parts, zero-area faces, inconsistent winding and edges shared by more than two faces. Preserve valid inputs and explain any rejection without modifying the source.
+- [x] **3.4 Validate inputs.** Separate genuine open borders from broken geometry. Exercise open sleeves, multiple parts, zero-area faces, inconsistent winding and edges shared by more than two faces. Preserve valid inputs and explain any rejection without modifying the source.
 - [ ] **3.5 Reproduce the winning automatic result.** Follow broad folds while avoiding excessive density on fine noise. Compare the native result with the selected candidate on the same fixtures, including smooth shading and subdivision.
 
 ## 4. Control the layout

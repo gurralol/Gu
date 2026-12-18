@@ -104,8 +104,8 @@ Result solve(const Surface &surface, const Options &options, const std::stop_tok
     request.cancel = true;
     openclare_hurry_set(request.hurry.get());
   });
-  if (request.cancel || surface.positions.empty() || surface.triangles.empty()) {
-    return failure("No surface to remesh");
+  if (std::string error = validate_input(surface, request.cancel); !error.empty()) {
+    return failure(std::move(error));
   }
   return remesh(surface, options, request);
 }
