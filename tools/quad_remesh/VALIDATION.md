@@ -128,3 +128,57 @@ Set INSTANT_MESHES to the executable and use compare.py ROOT instant. The first
 500-face hair request yielded 2,000 quads after conversion. Recalibrating
 against the converted result reached 494. All six final results were within
 5% of the requested count. Some contained concave or folded corners.
+
+## 2.6 Automatic comparison
+
+Each row lists the measured output. An asterisk marks a count more than 5%
+from the request. Stock sometimes missed too. Error columns use the 1.3
+definitions. Faults are bad corners / intersecting pairs. Seconds and peak
+RSS (MiB) include startup of each driver and its solver, excluding calibration
+retries. These are different processes with different dependencies. Blender's
+stock process starts with a much larger memory footprint. Compare topology
+and shape at similar counts first.
+
+| Case | Method | Quads | Angle ° | Raw | Subdivided | Faults | s | MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| hair-1000 | baseline | 1010 | 5.28 | 0.01385 | 0.02198 | 0 / 0 | 1.29 | 347 |
+| hair-1000 | extended | 777\* | 1.99 | 0.010584 | 0.016948 | 0 / 0 | 0.50 | 41 |
+| hair-1000 | instant | 1022 | 8.5 | 0.009233 | 0.014631 | 1 / 0 | 0.09 | 10 |
+| hair-1000 | openclare | 1015 | 2.95 | 0.006877 | 0.009021 | 0 / 0 | 1.46 | 85 |
+| hair-1000 | quadwild | 1034 | 7.99 | 0.012619 | 0.019747 | 0 / 0 | 12.84 | 44 |
+| hair-500 | baseline | 530\* | 5.67 | 0.014366 | 0.022556 | 0 / 0 | 0.74 | 297 |
+| hair-500 | extended | 625\* | 7.33 | 0.017651 | 0.026428 | 0 / 0 | 0.39 | 35 |
+| hair-500 | instant | 494 | 8.26 | 0.016837 | 0.025092 | 0 / 0 | 0.09 | 10 |
+| hair-500 | openclare | 503 | 3.13 | 0.010559 | 0.014082 | 0 / 0 | 1.54 | 84 |
+| hair-500 | quadwild | 508 | 7.7 | 0.020465 | 0.034001 | 0 / 0 | 7.95 | 44 |
+| holdout-5000 | baseline | 4972 | — | 0.000821 | 0.001183 | 15 / 138 | 4.47 | 590 |
+| holdout-5000 | extended | 3943\* | — | 0.001112 | 0.001668 | 0 / 170 | 3.86 | 289 |
+| holdout-5000 | openclare | 4935 | — | 0.00053 | 0.000543 | 0 / 0 | 6.99 | 234 |
+| holdout-5000 | quadwild | 4974 | — | 0.001804 | 0.002445 | 0 / 0 | 14.95 | 235 |
+| portrait-2500 | baseline | 2620 | 21.82 | 0.005142 | 0.007807 | 4 / 0 | 4.25 | 603 |
+| portrait-2500 | extended | 2236\* | 15.56 | 0.005092 | 0.008159 | 0 / 0 | 4.28 | 326 |
+| portrait-2500 | instant | 2556 | 19.21 | 0.004629 | 0.007369 | 2 / 0 | 1.79 | 79 |
+| portrait-2500 | openclare | 2517 | 17.7 | 0.004048 | 0.003554 | 0 / 0 | 7.18 | 160 |
+| portrait-2500 | quadwild | 2447 | 8.62 | 0.006011 | 0.00877 | 0 / 0 | 32.63 | 215 |
+| portrait-5000 | baseline | 5343\* | 17.96 | 0.00217 | 0.003691 | 23 / 56 | 5.79 | 615 |
+| portrait-5000 | extended | 4308\* | 16.64 | 0.002567 | 0.004233 | 0 / 40 | 4.05 | 329 |
+| portrait-5000 | instant | 5080 | 16.55 | 0.002268 | 0.003941 | 1 / 0 | 1.72 | 81 |
+| portrait-5000 | openclare | 5055 | 12.38 | 0.002031 | 0.001804 | 0 / 0 | 11.43 | 234 |
+| portrait-5000 | quadwild | 5074 | 10.44 | 0.004237 | 0.005843 | 0 / 0 | 16.93 | 215 |
+| sleeve-1600 | baseline | 1593 | 6.68 | 0.009576 | 0.01288 | 0 / 0 | 1.31 | 343 |
+| sleeve-1600 | extended | 1647 | 9.08 | 0.009557 | 0.012355 | 0 / 0 | 0.99 | 76 |
+| sleeve-1600 | instant | 1563 | 6.66 | 0.009977 | 0.013191 | 0 / 0 | 0.16 | 12 |
+| sleeve-1600 | openclare | 1620 | 7.3 | 0.005456 | 0.008703 | 0 / 0 | 1.04 | 76 |
+| sleeve-1600 | quadwild | 1586 | 4.28 | 0.009913 | 0.013477 | 0 / 0 | 4.56 | 44 |
+| sleeve-800 | baseline | 820 | 7.61 | 0.01444 | 0.020762 | 0 / 0 | 0.87 | 311 |
+| sleeve-800 | extended | 738\* | 7.84 | 0.0152 | 0.021262 | 0 / 0 | 0.40 | 34 |
+| sleeve-800 | instant | 806 | 7.27 | 0.01636 | 0.022447 | 0 / 0 | 0.09 | 10 |
+| sleeve-800 | openclare | 817 | 7.57 | 0.010099 | 0.013793 | 0 / 0 | 0.93 | 75 |
+| sleeve-800 | quadwild | 792 | 4.62 | 0.015221 | 0.021005 | 0 / 0 | 4.20 | 43 |
+
+Generate the blind sheets with review.py OUTPUT.png followed by the matching
+OBJ paths. Read OUTPUT.png.key after scoring. In the 2,500 portrait sheet D
+retains a distinct lower eyelid and nostril after subdivision. E has smooth
+rows but loses the eyelid. A twists across the nose. D and B follow the hair
+well. All five preserve the two rims, with E particularly regular on the cloth.
+The key was A stock, B extended, C Instant, D openclare, E QuadWild.
