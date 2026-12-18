@@ -95,8 +95,10 @@ if(OPENCLARE_ROOT)
   set_source_files_properties(quad_remesh.cc PROPERTIES
     INCLUDE_DIRECTORIES "${OPENCLARE_ROOT}/include"
   )
+  set_source_files_properties(object_ops.cc PROPERTIES COMPILE_DEFINITIONS WITH_OPENCLARE)
   list(APPEND SRC
     quad_capture.cc
+    quad_copy.cc
     quad_guides.cc
     quad_job.hh
     quad_overlay.cc

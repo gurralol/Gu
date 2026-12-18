@@ -374,6 +374,7 @@ void TRANSFORM_OT_vertex_random(wmOperatorType *ot);
 void OBJECT_OT_voxel_remesh(wmOperatorType *ot);
 void OBJECT_OT_voxel_size_edit(wmOperatorType *ot);
 void OBJECT_OT_quadriflow_remesh(wmOperatorType *ot);
+void OBJECT_OT_quad_copy(wmOperatorType *ot);
 
 /* object_data_transfer.cc */
 

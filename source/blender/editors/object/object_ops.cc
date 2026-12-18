@@ -281,6 +281,9 @@ void operatortypes_object()
   WM_operatortype_append(OBJECT_OT_voxel_size_edit);
 
   WM_operatortype_append(OBJECT_OT_quadriflow_remesh);
+#ifdef WITH_OPENCLARE
+  WM_operatortype_append(OBJECT_OT_quad_copy);
+#endif
 
   /* Light linking. */
 
