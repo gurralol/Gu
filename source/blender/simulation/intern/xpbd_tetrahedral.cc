@@ -282,13 +282,19 @@ static void solve_skin_bending(Particles &sim,
   /* Discretize the angular dashpot implicitly. Use the change of dihedral
    * angle so rigid motion dissipates no energy, even for large rotations. */
   if (hinge.relaxation_time > 0.0) {
-    const double3 old_e = sim.previous[b] - sim.previous[a];
-    const double3 old_n1 = math::cross(old_e, sim.previous[c] - sim.previous[a]);
-    const double3 old_n2 = math::cross(sim.previous[d] - sim.previous[a], old_e);
-    if (math::length_squared(old_n1) > 0 && math::length_squared(old_n2) > 0) {
-      const double old_angle = hinge_angle(math::normalize(old_e), old_n1, old_n2);
-      const double gamma = hinge.relaxation_time * std::sqrt(inv_dt2);
-      delta = (delta + gamma * std::remainder(angle - old_angle, 2.0 * std::numbers::pi)) /
+    if (hinge.damping_gamma < 0.0) {
+      const double3 old_e = sim.previous[b] - sim.previous[a];
+      const double3 old_n1 = math::cross(old_e, sim.previous[c] - sim.previous[a]);
+      const double3 old_n2 = math::cross(sim.previous[d] - sim.previous[a], old_e);
+      hinge.damping_gamma = 0.0;
+      if (math::length_squared(old_n1) > 0 && math::length_squared(old_n2) > 0) {
+        hinge.previous_angle = hinge_angle(math::normalize(old_e), old_n1, old_n2);
+        hinge.damping_gamma = hinge.relaxation_time * std::sqrt(inv_dt2);
+      }
+    }
+    const double gamma = hinge.damping_gamma;
+    if (gamma > 0.0) {
+      delta = (delta + gamma * std::remainder(angle - hinge.previous_angle, 2.0 * std::numbers::pi)) /
               (1.0 + gamma);
       compliance /= 1.0 + gamma;
     }
@@ -562,6 +568,7 @@ void HingeBendingSet::begin_substep()
 {
   for (SkinHinge &hinge : this->hinges) {
     hinge.lambda = 0.0;
+    hinge.damping_gamma = -1.0;
   }
 }
 

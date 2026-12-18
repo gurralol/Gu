@@ -191,13 +191,13 @@ __device__ void solve_cell(Vec *world,
 
 namespace {
 
-__device__ void solve_surface(Vec *world,
-                              const Vec *previous,
-                              const double *masses,
-                              CudaSurfaceConstraint &s,
-                              double inv_dt2,
-                              bool reset,
-                              int kind)
+__device__ __forceinline__ void solve_surface(Vec *world,
+                                              const Vec *previous,
+                                              const double *masses,
+                                              CudaSurfaceConstraint &s,
+                                              double inv_dt2,
+                                              bool reset,
+                                              int kind)
 {
   if (reset) {
     s.lambda[0] = s.lambda[1] = s.lambda[2] = 0.0;
@@ -300,6 +300,18 @@ __device__ void solve_surface(Vec *world,
     m[3] = 0.0;
   }
   else {
+    /* A hinge owns two unused weight slots. Refresh them even if the current
+     * hinge is degenerate on the first pass. Previous positions stay fixed. */
+    if (reset && s.weights[0] > 0.0) {
+      const Vec a = previous[s.vertices[0]], old_e = previous[s.vertices[1]] - a;
+      const Vec f = cross(old_e, previous[s.vertices[2]] - a);
+      const Vec g = cross(previous[s.vertices[3]] - a, old_e);
+      s.weights[2] = 0.0;
+      if (dot(f, f) > 0 && dot(g, g) > 0) {
+        s.weights[1] = atan2(dot(old_e, cross(f, g)) / sqrt(dot(old_e, old_e)), dot(f, g));
+        s.weights[2] = s.weights[0] * sqrt(inv_dt2);
+      }
+    }
     const Vec ad = p[3] - p[0], n1 = cross(e, ac), n2 = cross(ad, e);
     const double l2 = dot(e, e), n1_sq = dot(n1, n1), n2_sq = dot(n2, n2);
     if (l2 == 0.0 || n1_sq == 0.0 || n2_sq == 0.0) {
@@ -308,17 +320,11 @@ __device__ void solve_surface(Vec *world,
     const double length = sqrt(l2);
     const double angle = atan2(dot(e * (1.0 / length), cross(n1, n2)), dot(n1, n2));
     value = remainder(angle - s.rest, 6.2831853071795864769);
-    if (s.weights[0] > 0.0) {
-      const Vec a = previous[s.vertices[0]], old_e = previous[s.vertices[1]] - a;
-      const Vec f = cross(old_e, previous[s.vertices[2]] - a);
-      const Vec g = cross(previous[s.vertices[3]] - a, old_e);
-      if (dot(f, f) > 0 && dot(g, g) > 0) {
-        const double before = atan2(dot(old_e, cross(f, g)) / sqrt(dot(old_e, old_e)), dot(f, g));
-        const double gamma = s.weights[0] * sqrt(inv_dt2);
-        value = (value + gamma * remainder(angle - before, 6.2831853071795864769)) /
-                (1.0 + gamma);
-        compliance /= 1.0 + gamma;
-      }
+    const double gamma = s.weights[2];
+    if (gamma > 0.0) {
+      value = (value + gamma * remainder(angle - s.weights[1], 6.2831853071795864769)) /
+              (1.0 + gamma);
+      compliance /= 1.0 + gamma;
     }
     gradient[1] = n1 * (-length / n1_sq);
     gradient[2] = n2 * (-length / n2_sq);
@@ -520,6 +526,36 @@ extern "C" __global__ void xpbd_volume_batch(const CudaVolumeBatch batch)
       }
     }
     __syncthreads();
+  }
+}
+
+/* Each launch spans one independent color. Specialize the arithmetic and
+ * pass the actual range, avoiding offset reads and intra-block barriers. */
+extern "C" __global__ void xpbd_stretch(Vec *p,
+                                        const Vec *previous,
+                                        const double *masses,
+                                        CudaSurfaceConstraint *rows,
+                                        int count,
+                                        double inv_dt2,
+                                        int reset)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < count) {
+    solve_surface(p, previous, masses, rows[i], inv_dt2, reset, 1);
+  }
+}
+
+extern "C" __global__ void xpbd_bend(Vec *p,
+                                     const Vec *previous,
+                                     const double *masses,
+                                     CudaSurfaceConstraint *rows,
+                                     int count,
+                                     double inv_dt2,
+                                     int reset)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < count) {
+    solve_surface(p, previous, masses, rows[i], inv_dt2, reset, 2);
   }
 }
 

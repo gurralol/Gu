@@ -250,6 +250,9 @@ struct SkinHinge {
   double compliance;
   double relaxation_time = 0.0;
   double lambda = 0.0;
+  /** Negative until the first nondegenerate solve of this substep. */
+  double damping_gamma = -1.0;
+  double previous_angle = 0.0;
 };
 
 struct ClothFitTriangle {

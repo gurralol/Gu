@@ -150,6 +150,7 @@ class CudaSolver final : public DeviceSolver {
   bool groups_disjoint = false;
   CUfunction predict_kernel = nullptr;
   CUfunction material_kernel = nullptr, volume_kernel = nullptr;
+  CUfunction stretch_kernel = nullptr, bend_kernel = nullptr;
   CUfunction strand_kernel = nullptr;
   CUfunction particle_kernel = nullptr;
   CUfunction embedding_kernel = nullptr;
@@ -594,6 +595,12 @@ class CudaSolver final : public DeviceSolver {
     }
     if (status == CUDA_SUCCESS) {
       status = cuModuleGetFunction(&material_kernel, module, "xpbd_material_groups");
+    }
+    if (status == CUDA_SUCCESS) {
+      status = cuModuleGetFunction(&stretch_kernel, module, "xpbd_stretch");
+    }
+    if (status == CUDA_SUCCESS) {
+      status = cuModuleGetFunction(&bend_kernel, module, "xpbd_bend");
     }
     if (status == CUDA_SUCCESS) {
       status = cuModuleGetFunction(&strand_kernel, module, "xpbd_strand_groups");
@@ -1259,7 +1266,9 @@ class CudaSolver final : public DeviceSolver {
     const Coloring &colors = *buffer.colors;
     const int groups = int(colors.offsets.size()) - 1;
     int serial = colors.last_is_serial ? groups - 1 : -1;
-    const bool single_block = colors.order.size() <= (kind == 5 ? 128 : 2048);
+    const bool surface = kind == 1 || kind == 2;
+    const int limit = surface ? 256 : (kind == 5 ? 128 : 2048);
+    const bool single_block = colors.order.size() <= limit;
     if (single_block && kind == 0 && groups > 0) {
       /* Merge consecutive disjoint launches. A repeated body begins a new
        * iteration and must wait for every color of its previous solve. */
@@ -1295,7 +1304,21 @@ class CudaSolver final : public DeviceSolver {
     for (int group = 0; group < groups;) {
       int end = single_block ? groups : group + 1;
       const int count = colors.offsets[end] - colors.offsets[group];
-      if (count) {
+      if (count && surface && !single_block && group != serial) {
+        const CUdeviceptr rows = buffer.elements + colors.offsets[group] * sizeof(CudaSurfaceConstraint);
+        record(kind == 1 ? stretch_kernel : bend_kernel,
+               blocks(count, block),
+               block,
+               buffer.bodies,
+               storage,
+               previous,
+               masses,
+               rows,
+               count,
+               inv_dt2,
+               reset);
+      }
+      else if (count) {
         record(kind >= 5 ? strand_kernel : material_kernel,
                single_block ? 1 : blocks(count, block),
                block,

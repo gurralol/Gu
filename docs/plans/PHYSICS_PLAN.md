@@ -1672,6 +1672,12 @@ groups and contact ordering. Compare all sampled coordinates on each backend.
 - [x] **28.1** Benchmark moving and freely falling cloth across CUDA scheduling
   thresholds with cloth_material_benchmark.py. The 26-cut pinned grid took
   52.52 ms, compared with 26.57 ms for 33 cuts on the RTX 4070.
-- [ ] **28.2** Specialize cloth scheduling and reuse bending damping inputs.
+- [x] **28.2** Specialize cloth scheduling and reuse bending damping inputs.
 - [ ] **28.3** Evaluate early convergence and multi-sheet scheduling, then
   verify the candidate against the reference trajectories and integration tests.
+
+Distributing each color over multiple blocks brought the pinned 24-cut
+case to 25.47 ms but slowed the smallest grid. Keep the single block for
+up to 256 rows. Specializing the two kernels and caching the previous
+dihedral angle and damping factor brought it to 19.42 ms. All eight CPU
+and CUDA material samples and six CUDA contact scenes matched exactly.
