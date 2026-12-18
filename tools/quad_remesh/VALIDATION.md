@@ -277,3 +277,12 @@ directions, even in draft. Equatorial Face Sets brought this under a second at
 a small cost in shape error. Leave that choice to the artist. Esc requests
 cancellation without blocking the modal timer. File or mode teardown can still
 wait for the worker to return.
+
+## 6.4 Regression run
+
+Both modifier_remesh tests passed in 6.15 s. tools/sculpt_dev/test passed all
+37 tests in 109.18 s, including the four new cases, native sculpt, masks, Face
+Sets, voxel, Multires, painting, layer, cache and physics coverage. The exact
+float comparison that failed in bl_sculpt_advanced at baseline passed this
+time. No code change targeted it. A repeat stock QuadriFlow hair run at 500
+was byte-identical to the 1.4 result. No new regression failures.
