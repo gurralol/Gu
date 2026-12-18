@@ -49,7 +49,14 @@ constexpr int cuda_contact_coarse_threshold = 256;
 
 /** A run of up to #cuda_contact_tile faces. */
 struct CudaTile {
-  int first, size;
+  int first, size, range_start;
+};
+
+/* Spatial order is independent of the face IDs used for contact priorities. */
+struct CudaTileFace {
+  int id;
+  unsigned short incident[3];
+  unsigned short adjacent;
 };
 
 struct CudaFacePairGroup {

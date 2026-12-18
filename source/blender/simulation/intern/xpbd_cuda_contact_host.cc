@@ -81,8 +81,8 @@ struct Batch {
                                                      int(tiles.size()));
     if (added) {
       for (int64_t f = range.start(); f < range.one_after_last(); f += cuda_contact_tile) {
-        tiles.append(
-            {int(f), int(std::min<int64_t>(cuda_contact_tile, range.one_after_last() - f))});
+        const int count = int(std::min<int64_t>(cuda_contact_tile, range.one_after_last() - f));
+        tiles.append({int(f), count, int(range.start())});
       }
     }
     return it->second;
@@ -134,6 +134,73 @@ struct Batch {
     if (max_pairs <= INT_MAX) {
       pair_offsets.append(pair_offsets.last() + na * runs);
     }
+  }
+
+  /* Split the longest centroid axis at a tile boundary. Positions only
+   * affect search efficiency. The device refits bounds on every motion. */
+  Array<CudaTileFace> spatial_order() const
+  {
+    Array<double3> points(meta.size());
+    for (int i = 0; i < particles; i++) {
+      const auto &v = meta[i].rest;
+      points[i] = double3(v.x, v.y, v.z);
+    }
+    int start = particles;
+    for (const auto &motion : external) {
+      const auto &positions = motion.to->positions;
+      points.as_mutable_span().slice(start, positions.size()).copy_from(positions);
+      start += positions.size();
+    }
+    Array<double3> centers(faces.size());
+    Array<CudaTileFace> order(faces.size(), CudaTileFace{});
+    for (const int i : faces.index_range()) {
+      const auto &v = faces[i].v;
+      centers[i] = (points[v[0]] + points[v[1]] + points[v[2]]) / 3.0;
+      order[i].id = i;
+    }
+    const auto partition = [&](auto &recurse, const int first, const int size) -> void {
+      CudaTileFace *items = order.data() + first;
+      if (size <= cuda_contact_tile) {
+        /* The first incident face must win an equal-depth pinch. */
+        std::sort(items, items + size, [](auto &a, auto &b) { return a.id < b.id; });
+        for (int i = 0; i < size; i++) {
+          const auto &v = faces[items[i].id].v;
+          for (int j = 0; j < size; j++) {
+            const auto &w = faces[items[j].id].v;
+            for (int k = 0; k < 3; k++) {
+              if (v[k] == w[0] || v[k] == w[1] || v[k] == w[2]) {
+                items[i].incident[k] |= 1u << j;
+                items[i].adjacent |= 1u << j;
+              }
+            }
+          }
+        }
+        return;
+      }
+      double3 lo = centers[items[0].id], hi = lo;
+      for (int i = 1; i < size; i++) {
+        const double3 p = centers[items[i].id];
+        for (int j = 0; j < 3; j++) {
+          lo[j] = std::min(lo[j], p[j]);
+          hi[j] = std::max(hi[j], p[j]);
+        }
+      }
+      const double3 extent = hi - lo;
+      int axis = extent.y > extent.x ? 1 : 0;
+      if (extent.z > extent[axis]) {
+        axis = 2;
+      }
+      const int mid = ((size + cuda_contact_tile - 1) / cuda_contact_tile / 2) * cuda_contact_tile;
+      std::nth_element(items, items + mid, items + size, [&](auto &a, auto &b) {
+        return centers[a.id][axis] < centers[b.id][axis];
+      });
+      recurse(recurse, first, mid);
+      recurse(recurse, first + mid, size - mid);
+    };
+    for (const auto &entry : range_tiles) {
+      partition(partition, entry.first.first, entry.first.second);
+    }
+    return order;
   }
 
   void finish_normals()
@@ -219,7 +286,7 @@ class Contacts final : public CudaContacts {
    * that any search found and whether one dropped some, since #overflowed last read them. */
   enum Counter { HitCount, PairCount, MostHits, MostPairs, Dropped, CounterCount };
   /** What describes one kind of search. It rarely changes, so it is uploaded when it does. */
-  enum Shape { Meta, Faces, Groups, Tiles, PairOffsets, NormalOffsets, NormalRefs, ShapeCount };
+  enum Shape { Meta, Faces, Groups, Tiles, Order, PairOffsets, NormalOffsets, NormalRefs, ShapeCount };
   struct Topology {
     std::array<Vector<char>, ShapeCount> host;
     std::array<Buffer, ShapeCount> device;
@@ -503,9 +570,16 @@ class Contacts final : public CudaContacts {
       shape(topology, NormalOffsets, batch.normal_offsets.as_span());
       shape(topology, NormalRefs, batch.normal_refs.as_span());
     }
+    bool layout_changed = rebuild;
+    CUdeviceptr tile_list = shape(topology, Tiles, batch.tiles.as_span(), &layout_changed);
+    if (layout_changed) {
+      const Array<CudaTileFace> order = batch.spatial_order();
+      shape(topology, Order, order.as_span());
+      updated = true;
+    }
+    CUdeviceptr order = topology.device[Order].ptr;
     CUdeviceptr meta = shape(topology, Meta, batch.meta.as_span()),
                 groups = shape(topology, Groups, batch.groups.as_span()),
-                tile_list = shape(topology, Tiles, batch.tiles.as_span(), &updated),
                 pair_offsets = shape(topology, PairOffsets, batch.pair_offsets.as_span()),
                 normal_offsets = topology.device[NormalOffsets].ptr,
                 normal_refs = topology.device[NormalRefs].ptr;
@@ -537,7 +611,7 @@ class Contacts final : public CudaContacts {
     launch(normals, blocks(point_count, 128), 128,
            face_n, normal_offsets, normal_refs, point_n, point_count);
     launch(tiles, blocks(int64_t(tile_count) * cuda_contact_tile, 128), 128,
-           boxes, tile_list, tile_bounds, tile_count);
+           boxes, tile_list, order, tile_bounds, tile_count);
     if (external) {
       prepared = status == CUDA_SUCCESS ? &topology : nullptr;
     }
@@ -550,6 +624,7 @@ class Contacts final : public CudaContacts {
              blocks(int64_t(count) * cuda_contact_tile, 128),
              128,
              tile_bounds,
+             contiguous,
              contiguous,
              coarse_bounds,
              tiles_num);
@@ -583,6 +658,7 @@ class Contacts final : public CudaContacts {
              world_masses,
              meta,
              faces,
+             order,
              boxes,
              point_n,
              groups,

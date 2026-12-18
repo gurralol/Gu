@@ -314,6 +314,7 @@ struct Candidate {
   /** Bits 0 to 2 for the points of face a, 3 to 5 for those of face b. */
   int held;
   bool covered;
+  unsigned char lane;
 };
 
 /** Whether the faces of this thread's pair in the tiles may touch. */
@@ -321,16 +322,21 @@ __device__ bool candidate(const CudaPositions p,
                           const CudaPositions old,
                           const CudaPointMeta *meta,
                           const CudaFace *faces,
+                          const CudaTileFace *order,
                           const CudaBounds *boxes,
                           const CudaFacePairGroup &g,
                           const CudaTilePair pair,
                           Candidate &out)
 {
-  const int ai = g.first_a + pair.a * cuda_contact_tile + int(threadIdx.x) / cuda_contact_tile;
-  const int bi = g.first_b + pair.b * cuda_contact_tile + int(threadIdx.x) % cuda_contact_tile;
-  if (ai >= g.first_a + g.size_a || bi >= g.first_b + g.size_b || (g.self && ai >= bi)) {
+  const int ia = g.first_a + pair.a * cuda_contact_tile + int(threadIdx.x) / cuda_contact_tile;
+  const int ib = g.first_b + pair.b * cuda_contact_tile + int(threadIdx.x) % cuda_contact_tile;
+  if (ia >= g.first_a + g.size_a || ib >= g.first_b + g.size_b || (g.self && ia >= ib)) {
     return false;
   }
+  const int fa = order[ia].id, fb = order[ib].id;
+  /* Restore the original orientation for self pairs, including parallel edges. */
+  const int ai = g.self ? min(fa, fb) : fa;
+  const int bi = g.self ? max(fa, fb) : fb;
   if (!overlaps(boxes[ai], boxes[bi], g.broad_margin)) {
     return false;
   }
@@ -371,9 +377,13 @@ __device__ bool candidate(const CudaPositions p,
       }
     }
   }
+  const bool diagonal = g.self && pair.a == pair.b;
+  if (diagonal && (order[ia].adjacent & (1u << (threadIdx.x % cuda_contact_tile)))) {
+    return false;
+  }
   int held = 0;
   for (int i = 0; i < 3; i++) {
-    if (g.self) {
+    if (g.self && !diagonal) {
       for (int j = 0; j < 3; j++) {
         if (a.v[i] == b.v[j]) {
           return false;
@@ -388,7 +398,7 @@ __device__ bool candidate(const CudaPositions p,
   if ((held & 7) == 7 || (held >> 3) == 7) {
     return false;
   }
-  out = {ai, bi, held, false};
+  out = {ai, bi, held, false, static_cast<unsigned char>(threadIdx.x)};
   return true;
 }
 
@@ -466,6 +476,7 @@ __device__ void search_tiles(const CudaPositions p,
                              const double *masses,
                              const CudaPointMeta *meta,
                              const CudaFace *faces,
+                             const CudaTileFace *order,
                              const CudaBounds *boxes,
                              const Vec *normals,
                              const CudaFacePairGroup *groups,
@@ -478,14 +489,23 @@ __device__ void search_tiles(const CudaPositions p,
   __shared__ Candidate listed[face_pairs];
   __shared__ short crossing[face_pairs * face_pair_features];
   __shared__ int listed_num, crossing_num;
+  __shared__ unsigned rows[cuda_contact_tile], columns[cuda_contact_tile];
+  if (threadIdx.x < cuda_contact_tile) {
+    rows[threadIdx.x] = columns[threadIdx.x] = 0;
+  }
   const CudaFacePairGroup &g = groups[pair.group];
   if (threadIdx.x == 0) {
     listed_num = crossing_num = 0;
   }
   __syncthreads();
   Candidate mine;
-  if (candidate(p, old, meta, faces, boxes, g, pair, mine)) {
+  if (candidate(p, old, meta, faces, order, boxes, g, pair, mine)) {
     Candidate &c = mine;
+    if (g.external) {
+      const int i = threadIdx.x / cuda_contact_tile, j = threadIdx.x % cuda_contact_tile;
+      atomicOr(&rows[i], 1u << j);
+      atomicOr(&columns[j], 1u << i);
+    }
     if (!g.external && !g.self && !c.held) {
       const CudaFace &a = faces[c.a], &b = faces[c.b];
       const auto normal = [&](const CudaFace &f) {
@@ -512,6 +532,21 @@ __device__ void search_tiles(const CudaPositions p,
   const auto test = [&](const int item, const bool defer) {
     const Candidate c = listed[item / face_pair_features];
     const int feature = item % face_pair_features;
+    /* The same point can occur on several candidate faces. Test it once
+     * per opposite face, keeping its multiplicity in the integer reduction.
+     * Directed edge pairs retain their original closest-point ordering. */
+    int multiplicity = 1;
+    if (g.external && feature % 5 < 2) {
+      const int i = c.lane / cuda_contact_tile, j = c.lane % cuda_contact_tile;
+      const bool reverse = feature % 5 == 1;
+      const int index = reverse ? g.first_b + pair.b * cuda_contact_tile + j :
+                                  g.first_a + pair.a * cuda_contact_tile + i;
+      const unsigned mask = (reverse ? rows[i] : columns[j]) & order[index].incident[feature / 5];
+      if (__ffs(mask) - 1 != (reverse ? j : i)) {
+        return;
+      }
+      multiplicity = __popc(mask);
+    }
     CudaContact out{};
     bool edges, closed_face, any_closed;
     if (!feature_points(c, feature, faces, out, edges, closed_face, any_closed)) {
@@ -543,6 +578,9 @@ __device__ void search_tiles(const CudaPositions p,
         if (c.covered && !edges && masses[out.vertex[0]] == 0) {
           out.denominator = fmax(masses[out.vertex[1]],
                                  fmax(masses[out.vertex[2]], masses[out.vertex[3]]));
+        }
+        if (out.pinch_depth == 0) {
+          out.area_weight *= multiplicity;
         }
         out.group = pair.group;
         out.face_a = c.a;
@@ -646,6 +684,7 @@ extern "C" __global__ void xpbd_contact_normals(
 /** The box around each tile's faces, from a lane per face. Launch whole warps. */
 extern "C" __global__ void xpbd_contact_tiles(const CudaBounds *boxes,
                                               const CudaTile *tiles,
+                                              const CudaTileFace *order,
                                               CudaBounds *bounds,
                                               int count)
 {
@@ -662,7 +701,8 @@ extern "C" __global__ void xpbd_contact_tiles(const CudaBounds *boxes,
   /* Lanes past the end of a tile repeat its first face, which leaves the box unchanged. */
   CudaBounds box{};
   if (tile.size > 0) {
-    box = boxes[tile.first + (lane < tile.size ? lane : 0)];
+    const int i = tile.first + (lane < tile.size ? lane : 0);
+    box = boxes[order ? order[i].id : i];
   }
   for (int offset = cuda_contact_tile / 2; offset > 0; offset /= 2) {
     CudaBounds other;
@@ -812,6 +852,7 @@ extern "C" __global__ void xpbd_contact_find(const CudaPositions p,
                                              const double *masses,
                                              const CudaPointMeta *meta,
                                              const CudaFace *faces,
+                                             const CudaTileFace *order,
                                              const CudaBounds *boxes,
                                              const Vec *normals,
                                              const CudaFacePairGroup *groups,
@@ -825,7 +866,7 @@ extern "C" __global__ void xpbd_contact_find(const CudaPositions p,
   const unsigned listed = min(*pair_count, pair_capacity);
   for (unsigned i = blockIdx.x; i < listed; i += gridDim.x) {
     search_tiles(
-        p, old, masses, meta, faces, boxes, normals, groups, pairs[i], found, count, capacity);
+        p, old, masses, meta, faces, order, boxes, normals, groups, pairs[i], found, count, capacity);
   }
 }
 

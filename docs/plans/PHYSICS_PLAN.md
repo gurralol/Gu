@@ -1735,7 +1735,7 @@ Use cloth_drape_benchmark.py with CUDA and an archive path for comparisons.
 - [x] **29.1** Capture all 21 frames of a pinned sheet over static and moving
   spheres, including a narrower margin and self checks.
 - [x] **29.2** Tighten distance tests and skip redundant external crossing hints.
-- [ ] **29.3** Group nearby triangles, merge repeated features and cache self exclusions.
+- [x] **29.3** Group nearby triangles, merge repeated features and cache self exclusions.
 - [ ] **29.4** Reuse conservative contact candidates with motion checks.
 - [ ] **29.5** Measure active material work and validate combined changes.
 
@@ -1744,3 +1744,9 @@ reject a sheet wholly beyond the margin when the projections of both
 endpoint pairs onto the same normal rule out a crossing. Retain the exact
 continuous tests. The moving sphere dropped from 58.94 to 48.27 ms with
 all seven trajectories unchanged.
+
+Spatial tiles retain original face IDs and self-pair orientation. Per-tile
+incidence masks exclude shared vertices and collapse repeated external
+point-face work with integer multiplicity. Pinch winners retain unit weight.
+Keep directed edge tests distinct because parallel closest points depend on
+endpoint order. Moving contact reached 45.93 ms with no coordinate changes.
