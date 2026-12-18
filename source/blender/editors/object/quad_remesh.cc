@@ -133,9 +133,10 @@ static Result remesh(const Surface &surface,
     }
     groups = reinterpret_cast<const uint32_t *>(surface.groups.data());
   }
-  /* Dense constraints can make integer loop closure disproportionately expensive.
-   * Bound that search while retaining the rest of the quality pipeline. */
-  if (recovery) {
+  /* The solver can repeatedly rebuild a dense constrained layout. Keep the
+   * first layout for large symmetric or segmented inputs. All layouts still
+   * undergo the same final topology and intersection checks. */
+  if (recovery || ((groups || options.symmetry != -1) && surface.triangles.size() >= 100000)) {
     settings += "draft = true\n";
   }
   else if (groups || options.symmetry != -1) {

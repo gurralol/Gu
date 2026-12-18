@@ -249,3 +249,31 @@ fixed undo and redo. Full viewport tests passed at 1180 × 815 and 1760 × 1060
 with the latter using 135% UI scale. Simulated mouse events exercised guide
 draw and erase, density, retry, stale Keep, cancel, discard, Multires, layer
 visibility and undo/redo. Physical tablet input remains unverified.
+
+## 6.3 Performance
+
+Run profile_preview.py in a fresh factory-startup test window with simulated
+events, followed by --, the portrait OBJ and a new screenshot path. On the
+230,396-triangle surface, capture and launch took 2–3 ms. Time to a visible
+5,055-quad wireframe was 7.26 s, 6.08 s and 6.37 s on three launches. Retry
+through acceptance took 6.17 s. Sampling resolution was roughly 0.3 s.
+Process RSS began at 828 MiB, peaked at 1,330 MiB and settled at 1,180, 1,222
+and 1,216 MiB after keeping one object then discarding two further previews.
+The process retains memory after a solve. This short run cannot establish a
+long-term bound. It includes the UI, GPU driver, accepted mesh and undo data.
+
+Integer search limits alone left dense X symmetry and combined controls over
+120 s. For segmented or symmetric inputs at 100,000 or more triangles, ask
+openclare for its first layout (draft). This skips alternative layout searches,
+retaining strict counts, geometry validation and a recovery attempt. At 4,999
+requested on Sienna this gave 4,790 quads with X symmetry in 15.48 s and 4,410
+with combined controls in 24.89 s. Groups alone in Adaptive took 6.79 s.
+Automatic unrestricted results remained byte-identical across all seven cases.
+
+Stopping the native portrait worker after 0, 25, 200 and 1,250 ms took a further
+2, 35, 1,613 and 282 ms respectively. The stage callback cannot interrupt every
+library operation. A nearly perfect unmarked sphere spent about 15 s finding
+directions, even in draft. Equatorial Face Sets brought this under a second at
+a small cost in shape error. Leave that choice to the artist. Esc requests
+cancellation without blocking the modal timer. File or mode teardown can still
+wait for the worker to return.
