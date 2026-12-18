@@ -339,10 +339,10 @@ __device__ __forceinline__ void solve_surface(Vec *world,
     }
     const double length = sqrt(l2);
     const double angle = atan2(dot(e * (1.0 / length), cross(n1, n2)), dot(n1, n2));
-    value = remainder(angle - s.rest, 6.2831853071795864769);
+    value = blender::xpbd::material::hinge_delta(angle, s.rest);
     const double gamma = s.weights[2];
     if (gamma > 0.0) {
-      value = (value + gamma * remainder(angle - s.weights[1], 6.2831853071795864769)) /
+      value = (value + gamma * blender::xpbd::material::hinge_delta(angle, s.weights[1])) /
               (1.0 + gamma);
       compliance /= 1.0 + gamma;
     }

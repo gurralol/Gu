@@ -1737,7 +1737,7 @@ Use cloth_drape_benchmark.py with CUDA and an archive path for comparisons.
 - [x] **29.2** Tighten distance tests and skip redundant external crossing hints.
 - [x] **29.3** Group nearby triangles, merge repeated features and cache self exclusions.
 - [x] **29.4** Reuse conservative contact candidates with motion checks.
-- [ ] **29.5** Measure active material work and validate combined changes.
+- [x] **29.5** Measure active material work and validate combined changes.
 
 Use the distance between swept feature bounds. Closed external faces can
 reject a sheet wholly beyond the margin when the projections of both
@@ -1758,3 +1758,26 @@ forces a fresh list. Test every surviving pair against the original margin.
 Keep the uncached path above 16 MiB. Separating the two point directions
 also reduces warp divergence. Together these reached 43.38 ms moving and
 52.76 ms with self checks, with all coordinates unchanged.
+
+Pack three or more remaining surface colors with at most 64 total rows
+into one warp, retaining barriers between colors. Wrap hinge angle changes
+once on both devices since the input angles come from atan2.
+
+On the RTX 4070, the 625-vertex pinned sheet over a 5,120-triangle sphere
+gave these median scene evaluation times in ms for frames 7–21, excluding
+viewport drawing. Use cloth_drape_benchmark.py with CUDA to reproduce.
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| No collider | 19.94 | 18.27 |
+| Distant sphere | 21.09 | 19.30 |
+| Coarse sphere | 30.91 | 26.02 |
+| Static sphere | 60.45 | 42.50 |
+| Moving sphere | 58.94 | 41.44 |
+| Moving with self-collision | 69.27 | 51.29 |
+| Moving with smaller margins | 41.15 | 32.26 |
+
+All 21 frames of each case matched the original vertex coordinates exactly,
+including a repeat with XPBD_CUDA_CONTACT_ROOM=1. The six CUDA contact
+cases and eight material cases on each device also matched their baselines.
+All 31 selected CPU and CUDA modifier integration tests passed.

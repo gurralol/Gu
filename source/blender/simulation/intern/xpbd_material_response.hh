@@ -7,7 +7,7 @@
 /** \file
  * \ingroup sim
  *
- * Scalar strain energies shared by the host and CUDA tetrahedron projections.
+ * Scalar material responses shared by host and CUDA projections.
  * For a strain q, energy density is modulus * value(q)^2 / 2. Multiply its
  * gradient by slope(q) before evaluating the effective inverse mass.
  */
@@ -20,6 +20,15 @@
 #endif
 
 namespace blender::xpbd::material {
+
+/* Dihedral angles come from atan2. Their difference lies in [-2pi, 2pi],
+ * so one wrap suffices. At exactly +/-pi, remainder chooses zero turns. */
+XPBD_RESPONSE_INLINE double hinge_delta(const double angle, const double reference)
+{
+  constexpr double pi = 3.14159265358979323846;
+  const double d = angle - reference;
+  return d > pi ? d - 2 * pi : d < -pi ? d + 2 * pi : d;
+}
 
 struct Response {
   double value;

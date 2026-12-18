@@ -1306,9 +1306,13 @@ class CudaSolver final : public DeviceSolver {
      * over as many multiprocessors as possible, a warp each. */
     const int block = single_block ? 128 : 32;
     for (int group = 0; group < groups;) {
-      int end = single_block ? groups : group + 1;
+      /* A few sparse final colors can share one warp and synchronize in
+       * color order without launching another grid for each color. */
+      const bool tail = surface && groups - group >= 3 &&
+                        colors.offsets.last() - colors.offsets[group] <= 64;
+      const int end = single_block || tail ? groups : group + 1;
       const int count = colors.offsets[end] - colors.offsets[group];
-      if (count && surface && !single_block && group != serial) {
+      if (count && surface && !single_block && !tail && group != serial) {
         const CUdeviceptr rows = buffer.elements + colors.offsets[group] * sizeof(CudaSurfaceConstraint);
         record(kind == 1 ? stretch_kernel : bend_kernel,
                blocks(count, block),
@@ -1324,7 +1328,7 @@ class CudaSolver final : public DeviceSolver {
       }
       else if (count) {
         record(kind >= 5 ? strand_kernel : material_kernel,
-               single_block ? 1 : blocks(count, block),
+               single_block || tail ? 1 : blocks(count, block),
                block,
                buffer.bodies,
                storage,

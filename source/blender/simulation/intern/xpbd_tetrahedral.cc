@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <numbers>
 
 #include "BLI_map.hh"
 #include "BLI_math_matrix.hh"
@@ -277,7 +276,7 @@ static void solve_skin_bending(Particles &sim,
   }
   const double length = std::sqrt(l2);
   const double angle = hinge_angle(e / length, n1, n2);
-  double delta = std::remainder(angle - hinge.rest_angle, 2.0 * std::numbers::pi);
+  double delta = material::hinge_delta(angle, hinge.rest_angle);
   double compliance = hinge.compliance;
   /* Discretize the angular dashpot implicitly. Use the change of dihedral
    * angle so rigid motion dissipates no energy, even for large rotations. */
@@ -294,7 +293,7 @@ static void solve_skin_bending(Particles &sim,
     }
     const double gamma = hinge.damping_gamma;
     if (gamma > 0.0) {
-      delta = (delta + gamma * std::remainder(angle - hinge.previous_angle, 2.0 * std::numbers::pi)) /
+      delta = (delta + gamma * material::hinge_delta(angle, hinge.previous_angle)) /
               (1.0 + gamma);
       compliance /= 1.0 + gamma;
     }
