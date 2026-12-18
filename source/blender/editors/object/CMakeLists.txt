@@ -99,6 +99,8 @@ if(OPENCLARE_ROOT)
     quad_capture.cc
     quad_guides.cc
     quad_job.hh
+    quad_overlay.cc
+    quad_overlay.hh
     quad_remesh.cc
     quad_remesh.hh
     quad_validate.cc

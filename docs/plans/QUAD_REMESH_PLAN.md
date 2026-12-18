@@ -53,7 +53,7 @@ At level zero, use the displayed regular mesh. If expected grids are missing, re
 
 ## 5. Preview, retry and accept
 - [x] **5.1 Add a cancellable job.** Solve on the snapshot away from the interface thread. Return results to the main thread. Cancel during preparation, solving and finalization. Check that outdated jobs cannot replace a newer result.
-- [ ] **5.2 Add the temporary wireframe.** Let the artist switch between the original and the preview, orbit the view and inspect the actual quad count. Check that previewing creates no saved object and leaves the original unchanged.
+- [x] **5.2 Add the temporary wireframe.** Let the artist switch between the original and the preview, orbit the view and inspect the actual quad count. Check that previewing creates no saved object and leaves the original unchanged.
 - [ ] **5.3 Connect the sculpt controls.** Place Quad Copy in the Sculpt Mode Remesh panel. Expose budget, symmetry, adjustable guide strokes, density paint and Face Sets. Check drawing, erasing and clearing with mouse and pen. Keep sculpt masks and existing paint separate.
 - [ ] **5.4 Implement Retry and Discard.** Retry from the same source with the edited controls. On failure, retain the previous preview and label stale results. Invalidate outdated input when the sculpt, visible layers or Multires level change. Check that discard, mode changes and closing the file release temporary data.
 - [ ] **5.5 Implement Keep Copy.** Accept only the current valid result. Create one independent quad object with the correct placement and combined shape. Verify that one undo removes it and redo restores it. Save and reopen. Editing layers or changing Multires on the original must leave the copy unchanged.
