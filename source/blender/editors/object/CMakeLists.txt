@@ -98,6 +98,7 @@ if(OPENCLARE_ROOT)
   list(APPEND SRC
     quad_capture.cc
     quad_guides.cc
+    quad_job.hh
     quad_remesh.cc
     quad_remesh.hh
     quad_validate.cc
