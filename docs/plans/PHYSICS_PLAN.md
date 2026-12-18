@@ -1663,3 +1663,15 @@ short generated scenes, and a flat self-check does not measure folded cloth.
 All 26 targeted CTests passed on the final build (13 CPU, 13 CUDA), covering
 cloth, floor, characters, pinch, hug, hair, strands, attachment pairs,
 quality, material consistency, tetrahedral collisions and the shared world.
+
+## Phase 28 — Cloth material performance
+
+Keep the existing artist controls, file format, material response, constraints,
+groups and contact ordering. Compare all sampled coordinates on each backend.
+
+- [x] **28.1** Benchmark moving and freely falling cloth across CUDA scheduling
+  thresholds with cloth_material_benchmark.py. The 26-cut pinned grid took
+  52.52 ms, compared with 26.57 ms for 33 cuts on the RTX 4070.
+- [ ] **28.2** Specialize cloth scheduling and reuse bending damping inputs.
+- [ ] **28.3** Evaluate early convergence and multi-sheet scheduling, then
+  verify the candidate against the reference trajectories and integration tests.
