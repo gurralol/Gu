@@ -1951,6 +1951,16 @@ endif()
 # SCULPTING & PAINTING TESTS
 # ------------------------------------------------------------------------------
 
+if(OPENCLARE_ROOT)
+  foreach(case regular multires geometry invalid)
+    add_blender_test(
+      bl_sculpt_quad_remesh_${case}
+      --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/quad_remesh.py
+      -- ${case}
+    )
+  endforeach()
+endif()
+
 if(TEST_SRC_DIR_EXISTS)
   add_blender_test(
     bl_voxel_remesh
