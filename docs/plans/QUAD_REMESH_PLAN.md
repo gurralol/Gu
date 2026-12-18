@@ -41,7 +41,7 @@ Use `~/Documents/ChatGPT/BlendPhys/Native Studies/Sienna.blend` and `Sunstone.bl
 
 At level zero, use the displayed regular mesh. If expected grids are missing, report that capture failed. Verify the unhidden grid fixture has `grid_count × (grid_size − 1)²` faces before triangulation. Compare the snapshot with the displayed stroke using the pattern in `tests/python/sculpt_paint/native_sculpt_ui.py`.
 - [x] **3.4 Validate inputs.** Separate genuine open borders from broken geometry. Exercise open sleeves, multiple parts, zero-area faces, inconsistent winding and edges shared by more than two faces. Preserve valid inputs and explain any rejection without modifying the source.
-- [ ] **3.5 Reproduce the winning automatic result.** Follow broad folds while avoiding excessive density on fine noise. Compare the native result with the selected candidate on the same fixtures, including smooth shading and subdivision.
+- [x] **3.5 Reproduce the winning automatic result.** Follow broad folds while avoiding excessive density on fine noise. Compare the native result with the selected candidate on the same fixtures, including smooth shading and subdivision.
 
 ## 4. Control the layout
 - [ ] **4.1 Add symmetry.** Use the requested sculpt symmetry settings and show which side supplies the shape. Apply the same mapping to controls. Test a centered head, an asymmetric input and a cuff crossing the mirror plane. Verify matching quads and one welded seam.

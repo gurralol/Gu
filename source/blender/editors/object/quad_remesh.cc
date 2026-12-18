@@ -5,6 +5,7 @@
  */
 
 #include <algorithm>
+#include <charconv>
 #include <climits>
 #include <memory>
 
@@ -38,7 +39,13 @@ static Result failure(std::string error)
 
 static Result remesh(const Surface &surface, const Options &options, Request &request)
 {
-  const std::string settings = "quads = " + std::to_string(options.target) + "\n";
+  /* Match the organic comparison preset. Always serialize decimals independently
+   * of the language selected in Preferences. */
+  char adaptivity[32];
+  const auto end = std::to_chars(adaptivity, adaptivity + sizeof(adaptivity), options.adaptivity);
+  std::string settings = "quads = " + std::to_string(options.target) + "\nadaptivity = ";
+  settings.append(adaptivity, end.ptr);
+  settings += "\n";
   const std::unique_ptr<OpenclareResult, decltype(&openclare_result_free)> output(
       openclare_remesh_watched(reinterpret_cast<const float *>(surface.positions.data()),
                                surface.positions.size(),
