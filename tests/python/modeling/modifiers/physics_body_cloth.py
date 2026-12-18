@@ -277,6 +277,32 @@ def patch_balance(cuts, diagonal, upper=True):
     return np.array([v.co.z for v in result.data.vertices])
 
 
+def check_free_sheet_wakeup():
+    """An isolated sheet must resume work when fit changes after quiet free fall."""
+    def sample(companion=False, floor=False):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        if companion:
+            # Put the animated sheet after another body's points in the shared arrays.
+            add_cloth(sheet(0.1, 2, (2, 0, 1))).collision_settings.use_collision = False
+        obj = sheet(0.5, 23, (0, 0, 1))
+        cloth = add_cloth(obj)
+        cloth.collision_settings.use_collision = False
+        for frame, amount, damping in [(1, 0, 0.5), (4, 0, 0.5), (6, 8, 2), (9, 0, 0)]:
+            cloth.settings.fit_amount = amount
+            cloth.settings.bending_damping = damping
+            for key in ("fit_amount", "bending_damping"):
+                cloth.settings.keyframe_insert(data_path=key, frame=frame)
+        # A distant floor forces the interleaved path without changing the motion.
+        cloth.use_floor = floor
+        cloth.floor_height = -100
+        return np.array([world_coords(obj, frame) for frame in range(1, 11)])
+
+    free = sample()
+    assert np.ptp(free[5, :, 0]) < np.ptp(free[3, :, 0]) - 0.005
+    np.testing.assert_allclose(free, sample(companion=True), atol=1e-6, rtol=0)
+    np.testing.assert_allclose(free, sample(floor=True), atol=1e-6, rtol=0)
+
+
 def check_dense_self_contact():
     """Two disconnected sheets exceed the coarse search threshold on one cloth."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -892,6 +918,7 @@ def check_fitted_dress():
           f"waist-to-hem length {lengths.mean() / height:.1%}, minimum clearance {1000 * clearance.min():.2f} mm")
 
 
+check_free_sheet_wakeup()
 check_dense_self_contact()
 check_shared_floor()
 check_patch_balance()

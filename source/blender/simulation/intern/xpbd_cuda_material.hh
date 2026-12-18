@@ -30,6 +30,15 @@ struct CudaSurfaceConstraint {
   blender::xpbd::Fabric fabric{};
 };
 
+/* One block owns all points of a small isolated sheet. */
+constexpr int cuda_sheet_points = 800;
+struct CudaSheetRows {
+  CudaSurfaceConstraint *rows;
+  const int *offsets;
+  int colors;
+  int serial;
+};
+
 struct CudaParticleSettings {
   double target[3], target_velocity[3], pin_lambda[3];
   double pin_strength, pin_damping;

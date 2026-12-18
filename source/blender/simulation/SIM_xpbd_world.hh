@@ -942,7 +942,7 @@ class DeviceSolver : public rigid::Device {
   virtual ~DeviceSolver() = default;
   virtual bool predict(World &world, Span<PinTick> pins, double dt) = 0;
   virtual bool solve_materials(Particles &particles, Body &body, double inverse_dt_squared,
-                               bool first_pass, std::string &error) = 0;
+                               bool first_pass, bool uninterrupted, std::string &error) = 0;
   virtual void invalidate_materials() = 0;
   virtual bool finish_pass(World &world) = 0;
   virtual bool update_velocities(World &world, double dt) = 0;

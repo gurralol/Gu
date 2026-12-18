@@ -191,13 +191,35 @@ __device__ void solve_cell(Vec *world,
 
 namespace {
 
+__device__ double sheet_strain(const CudaSurfaceConstraint &s,
+                               Vec e,
+                               Vec ac,
+                               Vec &u,
+                               Vec &v,
+                               double &sx,
+                               double &sy,
+                               double &sxy)
+{
+  u = e * s.weights[0];
+  v = e * s.weights[1] + ac * s.weights[2];
+  const double xx = 0.5 * (dot(u, u) - 1.0), yy = 0.5 * (dot(v, v) - 1.0), xy = 0.5 * dot(u, v);
+  /* Triangle rows use the rest slot for the relative shear modulus. */
+  const double mean = 0.5 * (xx + yy);
+  sx = xx + (s.rest - 1.0) * (xx - mean);
+  sy = yy + (s.rest - 1.0) * (yy - mean);
+  sxy = xy * s.rest;
+  return sqrt(fmax(0.0, xx * sx + yy * sy + 2.0 * xy * sxy));
+}
+
 __device__ __forceinline__ void solve_surface(Vec *world,
                                               const Vec *previous,
                                               const double *masses,
                                               CudaSurfaceConstraint &s,
                                               double inv_dt2,
                                               bool reset,
-                                              int kind)
+                                              int kind,
+                                              int base = 0,
+                                              bool *worked = nullptr)
 {
   if (reset) {
     s.lambda[0] = s.lambda[1] = s.lambda[2] = 0.0;
@@ -205,7 +227,7 @@ __device__ __forceinline__ void solve_surface(Vec *world,
   Vec p[4];
   double m[4];
   for (int i = 0; i < 4; i++) {
-    p[i] = world[s.vertices[i]];
+    p[i] = world[s.vertices[i] - base];
     m[i] = masses[s.vertices[i]];
   }
   if (kind == 4) {
@@ -217,7 +239,7 @@ __device__ __forceinline__ void solve_surface(Vec *world,
       double lambda = 0.0;
       project(p, m, gradient, ratio - 0.05, 0.0, lambda);
       for (int i = 0; i < 4; i++) {
-        world[s.vertices[i]] = p[i];
+        world[s.vertices[i] - base] = p[i];
       }
     }
     return;
@@ -250,10 +272,10 @@ __device__ __forceinline__ void solve_surface(Vec *world,
       s.lambda[0] += step;
       correction = delta * (step / len);
     }
-    world[s.vertices[0]] = world[s.vertices[0]] + correction * m[0];
+    world[s.vertices[0] - base] = world[s.vertices[0] - base] + correction * m[0];
     for (int i = 1; i < 4; i++) {
       /* Edge attachments can repeat a triangle corner. */
-      world[s.vertices[i]] = world[s.vertices[i]] - correction * (w[i - 1] * m[i]);
+      world[s.vertices[i] - base] = world[s.vertices[i] - base] - correction * (w[i - 1] * m[i]);
     }
     return;
   }
@@ -262,6 +284,9 @@ __device__ __forceinline__ void solve_surface(Vec *world,
   double value;
   double compliance = s.compliance;
   if (kind == 1 && s.fabric.warp > 0) {
+    if (worked) {
+      *worked = true;
+    }
     m[3] = 0.0;
     const Vec old_e = previous[s.vertices[1]] - previous[s.vertices[0]];
     const Vec old_f = previous[s.vertices[2]] - previous[s.vertices[0]];
@@ -277,19 +302,14 @@ __device__ __forceinline__ void solve_surface(Vec *world,
       project(p, m, gradient, projection.value, projection.alpha, s.lambda[i]);
     }
     for (int i = 0; i < 3; i++) {
-      world[s.vertices[i]] = p[i];
+      world[s.vertices[i] - base] = p[i];
     }
     return;
   }
   if (kind == 1) {
-    const Vec u = e * s.weights[0], v = e * s.weights[1] + ac * s.weights[2];
-    const double xx = 0.5 * (dot(u, u) - 1.0), yy = 0.5 * (dot(v, v) - 1.0), xy = 0.5 * dot(u, v);
-    /* Triangle rows use the rest slot for the relative shear modulus. */
-    const double mean = 0.5 * (xx + yy);
-    const double sx = xx + (s.rest - 1.0) * (xx - mean);
-    const double sy = yy + (s.rest - 1.0) * (yy - mean);
-    const double sxy = xy * s.rest;
-    value = sqrt(fmax(0.0, xx * sx + yy * sy + 2.0 * xy * sxy));
+    Vec u, v;
+    double sx, sy, sxy;
+    value = sheet_strain(s, e, ac, u, v, sx, sy, sxy);
     if (value <= 1e-12) {
       return;
     }
@@ -330,9 +350,15 @@ __device__ __forceinline__ void solve_surface(Vec *world,
     gradient[2] = n2 * (-length / n2_sq);
     gradient[0] = (gradient[1] * dot(ac, e) + gradient[2] * dot(ad, e)) * (-1.0 / l2);
   }
+  if (worked) {
+    if (value == 0.0 && s.lambda[0] == 0.0) {
+      return;
+    }
+    *worked = true;
+  }
   project(p, m, gradient, value, compliance * inv_dt2, s.lambda[0]);
   for (int i = 0; i < (kind == 1 ? 3 : 4); i++) {
-    world[s.vertices[i]] = p[i];
+    world[s.vertices[i] - base] = p[i];
   }
 }
 
@@ -526,6 +552,81 @@ extern "C" __global__ void xpbd_volume_batch(const CudaVolumeBatch batch)
       }
     }
     __syncthreads();
+  }
+}
+
+/* An exactly flat hinge has zero angle. Opposed normals (a fold) and
+ * degenerate faces must still go through the full solver. */
+__device__ bool flat_hinge(const Vec *x, const int *v, int base)
+{
+  const Vec a = x[v[0] - base], e = x[v[1] - base] - a;
+  const Vec f = cross(e, x[v[2] - base] - a), g = cross(x[v[3] - base] - a, e);
+  const Vec n = cross(f, g);
+  return n.x == 0 && n.y == 0 && n.z == 0 && dot(f, g) > 0;
+}
+
+/* Keep isolated cloth in shared memory across uninterrupted material passes.
+ * Stop only after a pass with no projections, including accumulated multipliers.
+ * A new prediction always starts awake. */
+extern "C" __global__ void xpbd_sheet(Vec *p,
+                                      const Vec *previous,
+                                      const double *masses,
+                                      CudaSheetRows stretch,
+                                      CudaSheetRows bend,
+                                      int base,
+                                      int count,
+                                      int iterations,
+                                      double inv_dt2)
+{
+  __shared__ Vec x[cuda_sheet_points];
+  for (int i = threadIdx.x; i < count; i += blockDim.x) {
+    x[i] = p[base + i];
+  }
+  __syncthreads();
+  /* Before any writes, all constraints can be checked in parallel. With
+   * zero initial multipliers a sheet at rest needs no color barriers. */
+  bool active = false;
+  for (int i = threadIdx.x; i < stretch.offsets[stretch.colors]; i += blockDim.x) {
+    const CudaSurfaceConstraint &s = stretch.rows[i];
+    const Vec a = x[s.vertices[0] - base];
+    const Vec e = x[s.vertices[1] - base] - a, ac = x[s.vertices[2] - base] - a;
+    Vec u, v;
+    double sx, sy, sxy;
+    active |= s.fabric.warp > 0 || sheet_strain(s, e, ac, u, v, sx, sy, sxy) > 1e-12;
+  }
+  if (!__syncthreads_or(active)) {
+    const int hinges = bend.colors ? bend.offsets[bend.colors] : 0;
+    for (int i = threadIdx.x; i < hinges; i += blockDim.x) {
+      const CudaSurfaceConstraint &s = bend.rows[i];
+      active |= s.rest != 0 || !flat_hinge(x, s.vertices, base) ||
+                (s.weights[0] > 0 && !flat_hinge(previous, s.vertices, 0));
+    }
+    if (!__syncthreads_or(active)) {
+      return;
+    }
+  }
+  for (int pass = 0; pass < iterations; pass++) {
+    bool worked = false;
+    for (int kind = 1; kind <= 2; kind++) {
+      const CudaSheetRows set = kind == 1 ? stretch : bend;
+      for (int group = 0; group < set.colors; group++) {
+        const bool serial = group == set.serial;
+        if (!serial || threadIdx.x == 0) {
+          for (int i = set.offsets[group] + int(threadIdx.x); i < set.offsets[group + 1];
+               i += serial ? 1 : int(blockDim.x))
+          {
+            solve_surface(x, previous, masses, set.rows[i], inv_dt2, pass == 0, kind, base, &worked);
+          }
+        }
+        __syncthreads();
+      }
+    }
+    if (!__syncthreads_or(worked)) {
+      break;
+    }
+  }
+  for (int i = threadIdx.x; i < count; i += blockDim.x) {
+    p[base + i] = x[i];
   }
 }
 

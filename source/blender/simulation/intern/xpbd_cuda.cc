@@ -150,6 +150,7 @@ class CudaSolver final : public DeviceSolver {
   bool groups_disjoint = false;
   CUfunction predict_kernel = nullptr;
   CUfunction material_kernel = nullptr, volume_kernel = nullptr;
+  CUfunction sheet_kernel = nullptr;
   CUfunction stretch_kernel = nullptr, bend_kernel = nullptr;
   CUfunction strand_kernel = nullptr;
   CUfunction particle_kernel = nullptr;
@@ -595,6 +596,9 @@ class CudaSolver final : public DeviceSolver {
     }
     if (status == CUDA_SUCCESS) {
       status = cuModuleGetFunction(&material_kernel, module, "xpbd_material_groups");
+    }
+    if (status == CUDA_SUCCESS) {
+      status = cuModuleGetFunction(&sheet_kernel, module, "xpbd_sheet");
     }
     if (status == CUDA_SUCCESS) {
       status = cuModuleGetFunction(&stretch_kernel, module, "xpbd_stretch");
@@ -1345,8 +1349,18 @@ class CudaSolver final : public DeviceSolver {
                        Body &body,
                        double inv_dt2,
                        bool first_pass,
+                       bool uninterrupted,
                        std::string &error) override
   {
+    const bool sheet = uninterrupted && body.points.size() <= cuda_sheet_points &&
+                       body.constraints.size() == 3 && body.cloth_stretch && body.cloth_bending &&
+                       body.constraints[0].get() == body.cloth_stretch &&
+                       body.constraints[1].get() == body.cloth_bending &&
+                       body.volume && body.constraints[2].get() == body.volume &&
+                       body.volume->cells.is_empty() && !body.cloth_stretch->triangles.is_empty();
+    if (sheet && !first_pass) {
+      return true;
+    }
     ContextScope current(context);
     CUresult status = current.active ? CUDA_SUCCESS : CUDA_ERROR_INVALID_CONTEXT;
     for (auto &set : body.constraints) {
@@ -1375,7 +1389,7 @@ class CudaSolver final : public DeviceSolver {
         continue;
       }
       status = ensure_positions(particles);
-      if (status == CUDA_SUCCESS && buffer.elements) {
+      if (status == CUDA_SUCCESS && buffer.elements && !sheet) {
         status = solve_set(buffer,
                            masses,
                            strand ? 5 : int(set->kind()),
@@ -1389,6 +1403,29 @@ class CudaSolver final : public DeviceSolver {
           status = solve_set(loop, masses, 6, inv_dt2, first_pass);
         }
       }
+    }
+    if (sheet && status == CUDA_SUCCESS) {
+      const auto rows = [&](const ConstraintSet *set) {
+        const MaterialBuffer &buffer = materials.at(set);
+        const int colors = int(buffer.colors->offsets.size()) - 1;
+        return CudaSheetRows{reinterpret_cast<CudaSurfaceConstraint *>(buffer.elements),
+                             reinterpret_cast<const int *>(buffer.offsets),
+                             colors,
+                             buffer.colors->last_is_serial ? colors - 1 : -1};
+      };
+      record(sheet_kernel,
+             1,
+             128,
+             bodies_of(body.points),
+             storage,
+             previous,
+             masses,
+             rows(body.cloth_stretch),
+             rows(body.cloth_bending),
+             int(body.points.start()),
+             int(body.points.size()),
+             body.settings.iterations,
+             inv_dt2);
     }
     /* Full pins were placed by prediction and have zero inverse mass. */
     if (status == CUDA_SUCCESS && std::any_of(body.pins.begin(), body.pins.end(), [&](int i) {

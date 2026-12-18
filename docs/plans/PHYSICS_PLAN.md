@@ -1673,7 +1673,7 @@ groups and contact ordering. Compare all sampled coordinates on each backend.
   thresholds with cloth_material_benchmark.py. The 26-cut pinned grid took
   52.52 ms, compared with 26.57 ms for 33 cuts on the RTX 4070.
 - [x] **28.2** Specialize cloth scheduling and reuse bending damping inputs.
-- [ ] **28.3** Evaluate early convergence and multi-sheet scheduling, then
+- [x] **28.3** Evaluate early convergence and multi-sheet scheduling, then
   verify the candidate against the reference trajectories and integration tests.
 
 Distributing each color over multiple blocks brought the pinned 24-cut
@@ -1681,3 +1681,48 @@ case to 25.47 ms but slowed the smallest grid. Keep the single block for
 up to 256 rows. Specializing the two kernels and caching the previous
 dihedral angle and damping factor brought it to 19.42 ms. All eight CPU
 and CUDA material samples and six CUDA contact scenes matched exactly.
+
+For uninterrupted CUDA solves with at most 800 points, one block keeps the
+sheet in shared memory. Before any writes, check strain and undamped or
+damped rest angles across the whole sheet. After projection, stop only
+when a pass makes no corrections. Prediction rechecks the shape every
+substep. Pins, attachments, pressure, sewing, floor and contact barriers
+retain interleaved scheduling. Concurrent independent bodies keep their
+own graph branches. The 800-point limit bounds work assigned to one block.
+
+Median scene evaluation time in ms on the RTX 4070, four Blender threads,
+Standard quality, 24 fps scene, frames 5–13, excluding drawing. The
+contact benchmark uses the same 24-cut sheet. The initial benchmark and
+the isolated repeat both ran without concurrent GPU tests.
+
+| Generated scene | CUDA before | CUDA after |
+| --- | ---: | ---: |
+| 8 cuts, pinned | 18.85 | 14.25 |
+| 24 cuts, free fall | 41.86 | 1.61 |
+| 24 cuts, pinned | 42.54 | 19.93 |
+| 26 cuts, pinned | 52.52 | 19.88 |
+| 27 cuts, pinned | 33.07 | 19.83 |
+| 33 cuts, pinned | 26.57 | 20.84 |
+| 48 cuts, pinned | 28.21 | 21.85 |
+| Three pinned sheets | 49.03 | 24.57 |
+| Dense floor | 57.65 | 35.00 |
+| Floor with self checks | 68.24 | 45.99 |
+| Two sheets on floor | 82.23 | 57.40 |
+| Stacked sheets | 129.48 | 106.34 |
+| Solid slab | 62.59 | 39.76 |
+
+The CPU 24-cut pinned case went from 37.02 to 29.67 ms. All recorded
+coordinates matched the corresponding pre-change backend in the eight
+material cases and all six CUDA collision cases. The new wakeup test
+compares animated fit and damping against a forced interleaved solve.
+
+Reducing scene substeps from eight to four on the CPU pinned sheet changed
+vertex positions by up to 42.6 mm over 13 frames. Keep the existing
+timestep, iteration budget, double precision and dihedral bending model.
+The zero-strain fast path is specific to quiet sheets. Pinned, deforming
+and contacting garments should be evaluated separately.
+
+All 31 targeted checks passed on the final build (16 CPU and group
+compatibility checks, 15 CUDA). They include layers, cloth attachments,
+fabric weights, fit animation, floor, skin, cache, shared worlds and
+interactions with characters, strands and volumes.

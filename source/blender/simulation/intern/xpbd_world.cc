@@ -1846,6 +1846,14 @@ static void advance_substep(World &world,
   const bool batch_external = world.device_solver && world.bodies.size() > 1 &&
                               !colliders.motions().is_empty() && world.embeddings.is_empty() &&
                               std::all_of(world.bodies.begin(), world.bodies.end(), independent_surface);
+  /* Independent material iterations may run together until the next prediction.
+   * A binding on another body can still write this sheet's vertices. */
+  const bool isolated = world.device_solver && !rigid && between_quality == 0 &&
+                        world.embeddings.is_empty() && world.eyelets.is_empty() &&
+                        world.pivots.is_empty() && world.sliders.is_empty() &&
+                        std::all_of(world.bodies.begin(), world.bodies.end(), [](const Body &b) {
+                          return !b.attachments && !b.routed_strand && !b.rod_set;
+                        });
   Vector<int> external;
   contact::BetweenCache contact_cache;
   const bool measure = world.diagnostics && !world.device_solver;
@@ -1882,10 +1890,14 @@ static void advance_substep(World &world,
                                                  !body.volume->pressure.is_empty());
         const bool patch = body.attachments && body.attachments->has_patch;
         if (world.device_solver && !coupled && !host_volume && !body.rod_set && !patch) {
+          const bool uninterrupted = isolated && quality[b] == 0 && !settings.use_floor &&
+                                     settings.pressure_scale == 0 && body.seam_lambda.is_empty() &&
+                                     body.pins.is_empty();
           if (!world.device_solver->solve_materials(sim,
                                                     body,
                                                     inverse_dt_squared,
                                                     i * settings.iterations / passes == 0,
+                                                    uninterrupted,
                                                     world.device_error))
           {
             return false;
