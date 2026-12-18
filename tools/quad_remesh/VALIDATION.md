@@ -182,3 +182,30 @@ retains a distinct lower eyelid and nostril after subdivision. E has smooth
 rows but loses the eyelid. A twists across the nose. D and B follow the hair
 well. All five preserve the two rims, with E particularly regular on the cloth.
 The key was A stock, B extended, C Instant, D openclare, E QuadWild.
+
+## 2.7 Controls on Sienna
+
+Use controls.py followed by each adapter with the fourth positional argument
+set to a control JSON file. Run evaluate_controls.py for the surface statistics.
+Guide numbers measure the lid alone. Density columns count faces in two equal
+regions, first painting +X dense and then reversing the paint.
+
+| Method | Lid at 0 / 50 / 100% (degrees) | Dense +X | Dense −X |
+| --- | --- | --- | --- |
+| Extended | 16.25 / 22.33 / 13.91 | 44 / 53 | 30 / 86 |
+| QuadWild | 14.76 / 14.76 / 14.76 | 40 / 31 | 36 / 42 |
+| Openclare | 13.76 / 8.29 / 2.89 | 99 / 31 | 49 / 83 |
+
+QuadWild responded to region borders (26.33° to 23.71°) but its lid outputs
+were byte-identical across the three strengths. Its strict run produced 4,908
+quads under a 4,999 limit. Symmetry was unsupported. The extended experiment
+only mirrors a prepared hemisphere. Stock and Instant were automatic references.
+
+Openclare Face Set alignment improved from 28.12° to 24.46° and distance from
+0.014345 to 0.010738. Full quality exceeded a 100 s timeout but finished in
+240.67 s, matching the faster draft mode on those metrics. Strict produced
+4,994 quads. The full X symmetry run also timed out at 100 s. Draft symmetry
+and strict retried from 5,116 to 4,790. Merging density-positive, groups,
+guide-100 and symmetry-strict with draft enabled yielded 4,442 quads after
+retry under the same 4,999 limit in 14.89 s. This illustrates the cost of
+strict whole-mesh budgeting and the need for cancellation.
