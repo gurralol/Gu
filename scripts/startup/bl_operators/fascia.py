@@ -1032,6 +1032,147 @@ class OBJECT_OT_adjust_fat_tet_size(Operator):
         return {'FINISHED'}
 
 
+def same_topology(left, right):
+    import numpy as np
+
+    if (len(left.vertices), len(left.loops), len(left.polygons)) != (
+            len(right.vertices), len(right.loops), len(right.polygons)):
+        return False
+    for attr, prop, width in (("loops", "vertex_index", 1), ("polygons", "loop_start", 1), ("edges", "vertices", 2)):
+        values = [np.empty(len(getattr(mesh, attr)) * width, dtype=np.int32) for mesh in (left, right)]
+        for mesh, array in zip((left, right), values):
+            getattr(mesh, attr).foreach_get(prop, array)
+        if not np.array_equal(*values):
+            return False
+    return True
+
+
+def transfer_layer(old, new, *, volume=False, structural=()):
+    """Transfer editable data in rest space. Never interpolate shell membership or bone anchors."""
+    from mathutils.kdtree import KDTree
+
+    losses = set()
+    exact = same_topology(old.data, new.data)
+    if volume:
+        structural = {"Inner Shell", "Outer Shell"}
+    groups = {}
+    existing = set(new.vertex_groups.keys())
+    for group in old.vertex_groups:
+        if group.name in structural:
+            continue
+        target = new.vertex_groups.get(group.name) or new.vertex_groups.new(name=group.name)
+        target.lock_weight = group.lock_weight
+        groups[group.index] = target
+
+    def region(obj, v):
+        if volume:
+            for g in v.groups:
+                name = obj.vertex_groups[g.group].name
+                if name in structural and g.weight > 0:
+                    return name
+        return None
+
+    def weights(vertex, key):
+        result = {g.group: g.weight for g in vertex.groups if g.group in groups}
+        if volume and key == "Inner Shell":
+            result.setdefault(old.vertex_groups["Slide Freedom"].index, 0)
+        return result
+
+    def is_slide(name):
+        return volume and name == "Slide Freedom"
+
+    sources = {}
+    painted = set()
+    for v in old.data.vertices:
+        key = region(old, v)
+        sources.setdefault(key, []).append(v)
+        for index, value in weights(v, key).items():
+            name = groups[index].name
+            if value != (1 if is_slide(name) else 0):
+                painted.add((key, name))
+    trees = {}
+    for key, vertices in sources.items():
+        if exact and not volume:
+            continue
+        tree = KDTree(len(vertices))
+        for v in vertices:
+            tree.insert(old.matrix_world @ v.co, v.index)
+        tree.balance()
+        trees[key] = tree
+
+    # Warn when the match lies farther away than the longest incident edge.
+    spacing = {}
+    if not exact:
+        transform = old.matrix_world.to_3x3()
+        for edge in old.data.edges:
+            i, j = edge.vertices
+            length = (transform @ (old.data.vertices[i].co - old.data.vertices[j].co)).length
+            for index in (i, j):
+                spacing[index] = max(spacing.get(index, 0), length)
+    transferred = set()
+    batches = {}
+    for v in new.data.vertices:
+        key = region(new, v)
+        if exact and region(old, old.data.vertices[v.index]) == key:
+            index, distance = v.index, 0
+        elif key in trees:
+            _, index, distance = trees[key].find(new.matrix_world @ v.co)
+        else:
+            continue
+        for source, weight in weights(old.data.vertices[index], key).items():
+            target = groups[source]
+            if is_slide(target.name) and key != "Inner Shell":
+                continue
+            if weight != (1 if is_slide(target.name) else 0):
+                transferred.add((key, target.name))
+                if distance > spacing.get(index, 0):
+                    losses.add(target.name)
+            batches.setdefault((target.name, weight), []).append(v.index)
+    for target in groups.values():
+        if target.name in existing and not is_slide(target.name):
+            target.remove(range(len(new.data.vertices)))
+    for (name, weight), ids in batches.items():
+        new.vertex_groups[name].add(ids, weight, 'REPLACE')
+    losses.update(name for key, name in painted - transferred)
+
+    transfer_materials_and_attributes(old, new, exact, losses)
+    return [f"{old.name}: {name}" for name in sorted(losses)]
+
+
+def transfer_materials_and_attributes(old, new, exact, losses):
+    # Object-linked overrides remain on the live object when its mesh changes.
+    indices = [p.material_index for p in old.data.polygons]
+    new.data.materials.clear()
+    for material in old.data.materials:
+        new.data.materials.append(material)
+    if exact:
+        new.data.polygons.foreach_set("material_index", indices)
+    elif any(indices):
+        losses.add("face material assignments")
+    if old.data.shape_keys:
+        losses.add("shape keys")
+    for attr in old.data.attributes:
+        if attr.name.startswith(".") or attr.name in {"position", "material_index", "sharp_face", "sharp_edge"}:
+            continue
+        target = new.data.attributes.get(attr.name)
+        if not exact:
+            losses.add(attr.name)
+            continue
+        if not target:
+            target = new.data.attributes.new(attr.name, attr.data_type, attr.domain)
+        if (target.domain, target.data_type, len(target.data)) != (attr.domain, attr.data_type, len(attr.data)):
+            losses.add(attr.name)
+            continue
+        if not attr.data:
+            continue
+        prop = next((name for name in ("value", "vector", "color") if hasattr(attr.data[0], name)), None)
+        if not prop:
+            losses.add(attr.name)
+            continue
+        for src, dst in zip(attr.data, target.data):
+            setattr(dst, prop, getattr(src, prop))
+
+
 def transfer_fat_groups(fat, candidate):
     """Keep generated labels exact and sample painted weights from the same wall."""
     from mathutils.kdtree import KDTree

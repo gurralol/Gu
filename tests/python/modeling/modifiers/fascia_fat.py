@@ -406,6 +406,25 @@ def check_character_generation():
     assert body.blendphys_setup.skin != bpy.context.object
 
 
+def check_layer_transfer():
+    from bl_operators import fascia
+
+    scene, body, bone, muscles = character_setup()
+    new = ellipsoid("Reshaped", (.085, .080, .198), (0, 0, 0))
+    body.data.attributes.new("Mask", 'FLOAT', 'POINT').data[0].value = .5
+    assert not fascia.transfer_layer(body, new)
+    assert new.data.attributes["Mask"].data[0].value == .5
+    body.data.attributes.remove(body.data.attributes["Mask"])
+    assert new.vertex_groups["Skin weights"].weight(0) == .75
+    assert new.data.materials[0] == body.data.materials[0]
+    remesh = ellipsoid("Remeshed", (.075, .080, .198), (0, 0, 0), 3)
+    assert fascia.transfer_layer(body, remesh) == [body.name + ": UVMap"]
+    assert remesh.vertex_groups["Skin weights"].weight(0) == .75
+    remesh.location.x = 2
+    bpy.context.view_layer.update()
+    assert any("Skin weights" in loss for loss in fascia.transfer_layer(body, remesh))
+
+
 def check_character_inputs():
     from bl_operators import fascia
     import tempfile
@@ -449,6 +468,7 @@ def check_failed_binding():
 
 
 check_character_inputs()
+check_layer_transfer()
 check_character_generation()
 check_failed_binding()
 check_fat_size()
