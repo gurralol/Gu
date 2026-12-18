@@ -26,7 +26,7 @@ Use `~/Documents/ChatGPT/BlendPhys/Native Studies/Sienna.blend` and `Sunstone.bl
 - [x] **2.5 Collect an Instant Meshes reference.** Include the conversion to all quads in the output count and timing. Record unmatched results separately if conversion prevents a fair comparison.
 - [x] **2.6 Run automatic comparisons.** Use fixed settings per method and no guide inputs. Aim for final counts within 5% of the baseline using at most two calibration retries per case. Label misses. Hide solver names in matching wireframe and shaded views. Keep reference contours out of the solvers.
 - [x] **2.7 Test the controls separately.** Compare off, medium and strong guide settings, Face Set borders alone and equal areas with swapped density paint. Combine the controls on a symmetric example with an odd strict limit. Record unsupported controls separately from failures.
-- [ ] **2.8 Choose a method from the evidence.** Repeat the finalists on the reserved portrait. Save comparison views, quality measures, failures, dependency costs and the reason for the choice. Confirm a repeatable local build of the candidate before integration.
+- [x] **2.8 Choose a method from the evidence.** Repeat the finalists on the reserved portrait. Save comparison views, quality measures, failures, dependency costs and the reason for the choice. Confirm a repeatable local build of the candidate before integration.
 
 **Proposed selection rule.** Require valid all-quad output and preserved openings. Look for better automatic flow than stock on the portrait and at least one other case without a material loss on the third. Check surface error and pinching after subdivision. Require a demonstrated route to adjustable guides and local density. Prefer the better topology over a faster solve.
 

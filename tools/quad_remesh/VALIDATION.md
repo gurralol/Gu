@@ -209,3 +209,20 @@ and strict retried from 5,116 to 4,790. Merging density-positive, groups,
 guide-100 and symmetry-strict with draft enabled yielded 4,442 quads after
 retry under the same 4,999 limit in 14.89 s. This illustrates the cost of
 strict whole-mesh budgeting and the need for cancellation.
+
+## 2.8 Selection
+
+Select openclare 0.44.0. It improved hair and portrait flow over stock, kept
+the sleeve open at both targets and gave the lowest post-subdivision error on
+all six cases. Fine sleeve alignment lost 0.62° to stock. QuadWild had better
+angles on the sleeve and portrait but lost eyelid detail, responded poorly to
+localized controls and was less faithful to the reserved portrait. On Sunstone
+openclare had no crossings and p95 error 0.000543 after subdivision versus
+0.002445 for QuadWild and 0.001183 with 138 crossing pairs on stock. This
+comparison does not establish parity with commercial tools on other models.
+
+Use prepare_sdk.py ARCHIVE BUILD_DIR for the pinned Linux x64 package. Tested
+repeat extraction against the trial binary byte for byte. It requires glibc
+2.28 or newer. Builds without the optional SDK retain stock remeshing. Keep
+the license with the library and include corresponding source and dependency
+notices when preparing a distribution. Only the local Linux build was tested.
