@@ -226,3 +226,26 @@ repeat extraction against the trial binary byte for byte. It requires glibc
 2.28 or newer. Builds without the optional SDK retain stock remeshing. Keep
 the license with the library and include corresponding source and dependency
 notices when preparing a distribution. Only the local Linux build was tested.
+
+## 3 to 6.2 Native integration and viewport
+
+The linked solver reproduced the seven automatic openclare OBJ files byte for
+byte, including the reserved portrait. Regular capture passed layer gain,
+visibility, solo, mask, placement and save/reopen tests. Multires passed the
+fresh open ridge with viewport/sculpt/render levels 1/2/3, a hidden layer and
+level zero. The first asymmetric cuff differed by 2.19% against the library's
+2% tolerance and was rejected. The centered cuff yielded 780 quads under 801
+with a welded X seam and two openings. The two-part case yielded 798.
+Standalone validation passed the six automatic outputs of each finalist,
+including open rims, and synthetic broken cases. The original 4,442 combined
+result from 2.7 contained two mirrored concavities. The native validator
+rejects these and retries from the original surface at a reduced target.
+
+All four background tests passed. The first UI check confused a splash screen
+and then a blue brush cursor with the turquoise wire. Startup dismissal and a
+color-specific assertion corrected the test. The next check exposed a missing
+scene restore when undo followed a sculpt mask step. Grouped scene snapshots
+fixed undo and redo. Full viewport tests passed at 1180 × 815 and 1760 × 1060
+with the latter using 135% UI scale. Simulated mouse events exercised guide
+draw and erase, density, retry, stale Keep, cancel, discard, Multires, layer
+visibility and undo/redo. Physical tablet input remains unverified.
