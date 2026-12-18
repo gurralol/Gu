@@ -158,10 +158,15 @@ __device__ bool find_feature(CudaContact &out,
     }
     const Vec size = (a.high - a.low) + (b.high - b.low);
     const double tolerance = 1e-5 * fmax(size.x, fmax(size.y, size.z));
-    if ((edges || !closed_face) && !overlaps(a, b, distance + tolerance)) {
-      return false;
+    const Vec gap = upper(a.low - b.high, b.low - a.high);
+    sweep = fmax(gap.x, fmax(gap.y, gap.z)) <= tolerance;
+    if (!sweep && (edges || !closed_face)) {
+      const Vec separation = upper(gap, Vec{});
+      const double limit = distance + tolerance;
+      if (dot(separation, separation) > limit * limit) {
+        return false;
+      }
     }
-    sweep = overlaps(a, b, tolerance);
   }
   out.share = 1.0;
   out.pinch_depth = 0.0;
@@ -313,6 +318,7 @@ struct Candidate {
 
 /** Whether the faces of this thread's pair in the tiles may touch. */
 __device__ bool candidate(const CudaPositions p,
+                          const CudaPositions old,
                           const CudaPointMeta *meta,
                           const CudaFace *faces,
                           const CudaBounds *boxes,
@@ -336,16 +342,32 @@ __device__ bool candidate(const CudaPositions p,
     const Vec gap = upper(Vec{}, upper(x.low - y.high, y.low - x.high));
     const Vec size = (x.high - x.low) + (y.high - y.low);
     const double limit = g.distance + 1e-5 * fmax(size.x, fmax(size.y, size.z));
-    if (dot(gap, gap) > limit * limit) {
-      if (!b.closed) {
-        return false;
-      }
+    const bool separated = dot(gap, gap) > limit * limit;
+    if (separated && !b.closed) {
+      return false;
+    }
+    if (b.closed) {
       const Vec origin = p[b.v[0]];
       const Vec normal = cross(p[b.v[1]] - origin, p[b.v[2]] - origin);
-      if (dot(p[a.v[0]] - origin, normal) > 0 && dot(p[a.v[1]] - origin, normal) > 0 &&
-          dot(p[a.v[2]] - origin, normal) > 0)
-      {
+      const auto nearest = [&](CudaPositions points) {
+        return fmin(dot(points[a.v[0]] - origin, normal),
+                    fmin(dot(points[a.v[1]] - origin, normal),
+                         dot(points[a.v[2]] - origin, normal)));
+      };
+      const double front = nearest(p);
+      if (separated && front > 0) {
         return false;
+      }
+      /* Project both endpoints onto the same axis. Linear interpolation cannot
+       * cross the plane if the old and new projected intervals stay separated. */
+      const double length = sqrt(dot(normal, normal));
+      if (front > limit * length) {
+        const double back = fmax(dot(old[b.v[0]] - origin, normal),
+                                fmax(dot(old[b.v[1]] - origin, normal),
+                                     dot(old[b.v[2]] - origin, normal)));
+        if (nearest(old) - back > (limit - g.distance) * length) {
+          return false;
+        }
       }
     }
   }
@@ -462,7 +484,7 @@ __device__ void search_tiles(const CudaPositions p,
   }
   __syncthreads();
   Candidate mine;
-  if (candidate(p, meta, faces, boxes, g, pair, mine)) {
+  if (candidate(p, old, meta, faces, boxes, g, pair, mine)) {
     Candidate &c = mine;
     if (!g.external && !g.self && !c.held) {
       const CudaFace &a = faces[c.a], &b = faces[c.b];
@@ -495,7 +517,7 @@ __device__ void search_tiles(const CudaPositions p,
     if (!feature_points(c, feature, faces, out, edges, closed_face, any_closed)) {
       return;
     }
-    if (defer && !(closed_face && !edges) && crosses(out, p, old)) {
+    if (defer && !g.external && !(closed_face && !edges) && crosses(out, p, old)) {
       crossing[atomicAdd(&crossing_num, 1)] = short(item);
       return;
     }
