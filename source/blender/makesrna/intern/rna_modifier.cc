@@ -8604,6 +8604,16 @@ static void rna_def_modifier_quad_remesh(BlenderRNA *brna)
   RNA_def_property_ui_text(prop, "Target Quads", "Target across all components and mirrored sides");
   pending(prop);
 
+  prop = RNA_def_property(srna, "quality", PROP_INT, PROP_NONE);
+  RNA_def_property_range(prop, 1, 4);
+  RNA_def_property_ui_range(prop, 1, 4, 1, 0);
+  RNA_def_property_ui_text(
+      prop,
+      "Quality",
+      "Lower levels shorten the search for edge loops and alternative layouts. "
+      "Use 1 for speed or 4 for the full search, in both previews and saved results");
+  pending(prop);
+
   prop = RNA_def_property(srna, "strict", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_boolean_sdna(prop, nullptr, "flag", MOD_QUAD_REMESH_STRICT);
   RNA_def_property_ui_text(prop, "Strict Limit", "Never exceed the target quad count");

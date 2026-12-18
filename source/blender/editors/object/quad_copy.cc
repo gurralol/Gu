@@ -6,6 +6,7 @@
 
 #include "MEM_guardedalloc.h"
 
+#include "BLI_listbase.hh"
 #include "BLI_offset_indices.hh"
 
 #include "BKE_collection.hh"
@@ -40,23 +41,12 @@
 
 #include "object_intern.hh"
 #include "quad_modifier.hh"
+#include "quad_panel.hh"
 #include "quad_preview.hh"
 
 namespace blender::ed::object {
 
 namespace quad {
-
-static Options read_options(const wmOperator &op)
-{
-  Options options;
-  options.target = RNA_int_get(op.ptr, "target_faces");
-  options.strict = RNA_boolean_get(op.ptr, "strict");
-  options.face_sets = RNA_boolean_get(op.ptr, "use_face_sets");
-  options.symmetry = RNA_enum_get(op.ptr, "symmetry") - 1;
-  options.adaptivity = RNA_float_get(op.ptr, "adaptivity");
-  options.strength = RNA_float_get(op.ptr, "guide_strength");
-  return options;
-}
 
 static bool poll(bContext *C)
 {
@@ -168,13 +158,14 @@ struct Session {
   const int mode;
   const Destination destination;
   const int modifier_uid;
-  const Options initial;
+  const Settings initial;
   ARegion *region;
   ARegionType *region_type;
   void *view_handle = nullptr;
   void *pixel_handle = nullptr;
   wmTimer *timer = nullptr;
   Preview preview;
+  std::optional<GuidePanel> panel;
 
   Session(Object &source,
           ARegion *region,
@@ -190,7 +181,7 @@ struct Session {
         initial(data ? modifier_settings(*data) : Options{}),
         region(region),
         region_type(region ? region->runtime->type : nullptr),
-        preview(std::move(surface), std::move(options), data != nullptr)
+        preview(std::move(surface), std::move(options))
   {
   }
 
@@ -203,20 +194,29 @@ struct Session {
     return reinterpret_cast<QuadRemeshModifierData *>(md);
   }
 
-  bool settings_match(const QuadRemeshModifierData &data) const
-  {
-    const Options now = modifier_settings(data);
-    return now.target == initial.target && now.strict == initial.strict &&
-           now.adaptivity == initial.adaptivity && now.symmetry == initial.symmetry &&
-           now.face_sets == initial.face_sets && now.strength == initial.strength;
-  }
-
   bool current(const Object *source) const
   {
     return source && source->id.session_uid == source_uid && source->mode == mode &&
            source->data && source->data->session_uid == mesh_uid;
   }
 };
+
+GuidePanel *active_guide_panel(const bContext *C)
+{
+  const ScrArea *area = CTX_wm_area(C);
+  wmWindow *win = CTX_wm_window(C);
+  if (!area || !win) {
+    return nullptr;
+  }
+  for (const char *id : {"OBJECT_OT_quad_remesh_guides", "OBJECT_OT_quad_copy"}) {
+    wmOperator *op = WM_operator_find_modal_by_type(win, WM_operatortype_find(id, true));
+    auto *session = op ? static_cast<Session *>(op->customdata) : nullptr;
+    if (session && session->panel && BLI_findindex(&area->regionbase, session->region) != -1) {
+      return &*session->panel;
+    }
+  }
+  return nullptr;
+}
 
 static void draw_view(const bContext *C, ARegion *region, void *data)
 {
@@ -233,12 +233,9 @@ static void draw_pixel(const bContext *C, ARegion *region, void *data)
   const Session &session = *static_cast<Session *>(data);
   if (region == session.region && session.current(CTX_data_active_object(C))) {
     const Preview &preview = session.preview;
-    preview.overlay.draw_pixel(C,
-                               preview.options,
-                               preview.visible(),
-                               preview.job.running(),
-                               preview.stale,
-                               preview.message);
+    if (!preview.job.running()) {
+      preview.overlay.draw_cursor();
+    }
   }
 }
 
@@ -253,6 +250,7 @@ static void close(bContext *C, wmOperator *op)
     ED_workspace_status_text(C, nullptr);
   }
   else {
+    session->panel->close(C);
     ED_region_draw_cb_exit(session->region_type, session->view_handle);
     ED_region_draw_cb_exit(session->region_type, session->pixel_handle);
   }
@@ -325,6 +323,7 @@ static wmOperatorStatus invoke(bContext *C, wmOperator *op, const wmEvent * /*ev
       data->modifier.mode |= eModifierMode_DisableTemporary;
       DEG_id_tag_update(&source.id, ID_RECALC_GEOMETRY);
     }
+    session->panel.emplace(*op, session->preview, data != nullptr);
     session->view_handle = ED_region_draw_cb_activate(
         session->region_type, draw_view, session, REGION_DRAW_POST_VIEW);
     session->pixel_handle = ED_region_draw_cb_activate(
@@ -333,7 +332,12 @@ static wmOperatorStatus invoke(bContext *C, wmOperator *op, const wmEvent * /*ev
   }
   session->timer = WM_event_timer_add(CTX_wm_manager(C), CTX_wm_window(C), TIMER, 0.05);
   WM_event_add_modal_handler_ex(CTX_wm_window(C), area, region, op);
-  session->preview.start();
+  if (destination == Destination::Guides) {
+    session->preview.result = saved_preview(*data, session->preview.surface);
+  }
+  if (!session->preview.result) {
+    session->preview.start();
+  }
   return OPERATOR_RUNNING_MODAL;
 }
 
@@ -364,25 +368,10 @@ static wmOperatorStatus modal(bContext *C, wmOperator *op, const wmEvent *event)
       return OPERATOR_CANCELLED;
     }
   }
-  else if (tick) {
-    if (preview.update()) {
-      ED_region_tag_redraw(session.region);
-    }
-    return OPERATOR_RUNNING_MODAL;
-  }
   const bool busy = preview.job.running();
-  Action action = update ? Action::Keep :
-                           preview.overlay.event(C, *source, *event, preview.options, busy);
-  if (!update && event->val == KM_PRESS && !(event->flag & WM_EVENT_IS_REPEAT)) {
-    if (event->type == EVT_ESCKEY) {
-      action = busy ? Action::Cancel : Action::Discard;
-    }
-    else if (!busy && event->type == EVT_RKEY) {
-      action = Action::Retry;
-    }
-    else if (ELEM(event->type, EVT_RETKEY, EVT_PADENTER) && preview.can_keep()) {
-      action = Action::Keep;
-    }
+  const Action action = update ? Action::Keep : session.panel->event(C, *source, *event, tick);
+  if (tick && !update && action == Action::Pass) {
+    return OPERATOR_RUNNING_MODAL;
   }
   switch (action) {
     case Action::Keep:
@@ -397,7 +386,7 @@ static wmOperatorStatus modal(bContext *C, wmOperator *op, const wmEvent *event)
       QuadRemeshModifierData *data = nullptr;
       if (session.destination != Destination::Copy) {
         data = session.modifier(*source);
-        if (!data || !session.settings_match(*data)) {
+        if (!data || session.initial != modifier_settings(*data)) {
           BKE_report(op->reports, RPT_WARNING, "Modifier changed. Start Quad Remesh again");
           close(C, op);
           return OPERATOR_CANCELLED;
@@ -425,6 +414,21 @@ static wmOperatorStatus modal(bContext *C, wmOperator *op, const wmEvent *event)
       preview.start();
       break;
     }
+    case Action::UndoGuide:
+      if (!preview.options.guides.empty()) {
+        preview.options.guides.pop_back();
+        preview.changed();
+      }
+      break;
+    case Action::Clear:
+      if (Tool(RNA_enum_get(op->ptr, "tool")) == Tool::Density) {
+        preview.overlay.clear_density(preview.options);
+      }
+      else {
+        preview.options.guides.clear();
+      }
+      preview.changed();
+      break;
     case Action::Changed:
       preview.changed();
       break;
@@ -436,6 +440,9 @@ static wmOperatorStatus modal(bContext *C, wmOperator *op, const wmEvent *event)
       close(C, op);
       return OPERATOR_CANCELLED;
     case Action::Pass:
+      if (session.panel && session.panel->over_hud) {
+        return OPERATOR_PASS_THROUGH;
+      }
       /* Allow viewport navigation and unrelated timers, but never pass a
        * sculpt stroke or an editing shortcut through the temporary overlay. */
       if (ELEM(event->type, MIDDLEMOUSE, WHEELUPMOUSE, WHEELDOWNMOUSE, MOUSEPAN, MOUSEZOOM) ||
@@ -447,6 +454,9 @@ static wmOperatorStatus modal(bContext *C, wmOperator *op, const wmEvent *event)
     case Action::Handled:
       break;
   }
+  if (session.panel) {
+    session.panel->redraw(C);
+  }
   ED_region_tag_redraw(session.region);
   return OPERATOR_RUNNING_MODAL;
 }
@@ -455,13 +465,6 @@ static wmOperatorStatus modal(bContext *C, wmOperator *op, const wmEvent *event)
 
 void OBJECT_OT_quad_copy(wmOperatorType *ot)
 {
-  static const EnumPropertyItem axes[] = {
-      {0, "NONE", 0, "None", "Remesh the complete sculpt"},
-      {1, "X", 0, "X", "Keep and reflect positive local X"},
-      {2, "Y", 0, "Y", "Keep and reflect positive local Y"},
-      {3, "Z", 0, "Z", "Keep and reflect positive local Z"},
-      {0, nullptr, 0, nullptr, nullptr},
-  };
   ot->name = "Quad Copy";
   ot->description = "Remesh the visible sculpt as a separate quad object";
   ot->idname = "OBJECT_OT_quad_copy";
@@ -472,12 +475,7 @@ void OBJECT_OT_quad_copy(wmOperatorType *ot)
   ot->cancel = quad::close;
   /* keep() groups the sculpt-to-scene undo transition explicitly. */
 
-  RNA_def_int(ot->srna, "target_faces", 5000, 50, 1000000, "Quads", "Whole mesh target", 50, 50000);
-  RNA_def_boolean(ot->srna, "strict", false, "Strict", "Reject copies above the target");
-  RNA_def_boolean(ot->srna, "use_face_sets", false, "Face Sets", "Follow Face Set borders");
-  RNA_def_enum(ot->srna, "symmetry", axes, 0, "Symmetry", "Mirror the positive local side");
-  RNA_def_float(ot->srna, "adaptivity", 0.5f, 0, 1, "Adaptivity", "Favor detail on bends", 0, 1);
-  RNA_def_float(ot->srna, "guide_strength", 0.75f, 0, 1, "Guide Strength", "Follow strokes", 0, 1);
+  quad::preview_properties(ot);
 }
 
 void OBJECT_OT_quad_remesh_update(wmOperatorType *ot)
@@ -505,6 +503,7 @@ void OBJECT_OT_quad_remesh_guides(wmOperatorType *ot)
   ot->cancel = quad::close;
   ot->flag = OPTYPE_UNDO | OPTYPE_INTERNAL;
   edit_modifier_properties(ot);
+  quad::preview_properties(ot);
 }
 
 }  // namespace blender::ed::object

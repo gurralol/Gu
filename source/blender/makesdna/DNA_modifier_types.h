@@ -2215,7 +2215,8 @@ struct QuadRemeshModifierData {
   int symmetry = 0;
   float adaptivity = 0.5f;
   float guide_strength = 0.75f;
-  int dirty = 0;
+  short quality = 4;
+  short dirty = 0;
 
   /** Frozen local-space output. Evaluation never calls the solver. */
   int verts_num = 0;

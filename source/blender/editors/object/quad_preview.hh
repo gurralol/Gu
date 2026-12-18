@@ -14,16 +14,15 @@ namespace blender::ed::object::quad {
 struct Preview {
   const Surface surface;
   Options options;
+  Settings submitted;
   Overlay overlay;
   std::optional<Result> result;
   std::string message;
   bool stale = false;
   PreviewJob job;
 
-  Preview(Surface &&snapshot, Options settings, const bool modifier = false)
-      : surface(std::move(snapshot)),
-        options(std::move(settings)),
-        overlay(surface, options, modifier)
+  Preview(Surface &&snapshot, Options settings)
+      : surface(std::move(snapshot)), options(std::move(settings)), overlay(surface, options)
   {
   }
 
@@ -52,6 +51,7 @@ struct Preview {
   void start()
   {
     changed();
+    submitted = options;
     job.start(surface, options);
   }
 
@@ -67,7 +67,7 @@ struct Preview {
     }
     else {
       result = std::move(next);
-      stale = false;
+      stale = submitted != options;
       message.clear();
     }
     return true;

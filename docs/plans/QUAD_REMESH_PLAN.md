@@ -68,6 +68,8 @@ At level zero, use the displayed regular mesh. If expected grids are missing, re
 ## 7. Use the result as a modifier
 - [x] **7.1 Deliver the on-demand Quad Remesh modifier.** Add a dedicated Generate modifier. Capture the input at its stack position, run the selected solver only on request, and keep the last successful result through edits, failed solves, undo, duplication and file reload. Reuse the viewport guide and density tools. Keep the sculpt source editable, protect layer and Multires data from Apply, and verify both workflows.
 
+- [x] **7.2 Use native controls and offer faster solves.** Match Blender's other modifiers. Replace the custom guide popup with a native viewport panel. Expose one Quality control for previews and accepted output, preserve the current solver at the default level and compare speed and mesh checks across levels. Check the controls in a running viewport and reopen an older saved result.
+
 ## Where to work
 
 Start with `source/blender/modifiers/intern/MOD_quad_remesh.cc` and `tests/python/modeling/modifiers/quad_remesh.py`. The existing Remesh modifier and the Sculpt Mode Quad Copy operation remain independent.

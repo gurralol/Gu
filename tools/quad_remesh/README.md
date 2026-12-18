@@ -5,13 +5,18 @@
 1. In Object Mode, select the sculpt and choose **Add Modifier → Generate → Quad Remesh**.
    Place it after the modifiers that define the surface you want to capture.
    For Multires, set **Levels Viewport** to the level you want to remesh.
-2. Set **Target Quads**. Turn on **Strict Limit** if you need a hard upper bound.
-   Click **Update**. The first update replaces the input in the viewport with
-   the saved quads. It leaves the original mesh on the same object.
+2. Set **Target Quads** and **Quality**. Try **1** for a quick first pass or
+   leave **4** for the most extensive search. Turn on **Strict Limit** if you
+   need a hard upper bound. Click **Update**. The first update replaces the
+   input in the viewport with the saved quads. It leaves the original mesh
+   on the same object.
 3. Use **Edit Guides & Density** to paint on the input. Press **G** for guides
-   or **D** for density. Press **R** to retry and **Enter** to save the preview
-   and its controls in the modifier. **Esc** cancels a solve. Press it while
-   idle to leave without changing the saved result.
+   or **D** for density. You can also choose these tools in the lower-left panel.
+   The editor reuses the saved preview if the input and settings still match.
+   With **Face Sets** enabled, it refreshes the preview to pick up border changes.
+   Change **Quality** in the panel and press **R** to retry. **Enter** accepts the
+   displayed mesh and its settings at any quality without another solve.
+   **Esc** cancels a solve. Press it while idle to leave without saving.
 4. Toggle the modifier to compare with the source. In Sculpt Mode the modifier
    steps aside automatically so you can edit the original sculpt. Return to
    Object Mode and click **Update** when you want to refresh the quads.
@@ -32,6 +37,21 @@ controls. Undo restores the previous settings and result.
 any upstream effects already baked into it to avoid applying them twice.
 Meshes with Sculpt Layers, Multires data or shape keys are protected against
 Apply. Use **Quad Copy** if you want a separate, editable object.
+
+## Choose a quality level
+
+| Quality | Solver behavior |
+| --- | --- |
+| 1 | Uses the first layout and searches up to 5,000 states per piece to close edge loops. |
+| 2 | Increases the loop search to 50,000 states per piece. |
+| 3 | Uses the first layout with the usual loop search budget. |
+| 4 | Keeps the original quality settings, including alternative layouts where available. |
+
+These are search budgets. All levels use your full input, target count,
+paint, guides and mesh checks. Neighboring settings may produce identical
+geometry if the solver finishes early. Speed depends on the shape. A strict
+count or a failed geometry check can still require another pass. Existing
+limits for symmetry and Face Sets apply at all levels.
 
 ## Make a separate copy
 
@@ -55,10 +75,10 @@ inspect the copy on its own.
 
 | Control | How to use it |
 | --- | --- |
-| Target | Drag horizontally to change the whole-mesh budget. Hold **Shift** for precision. The count includes the mirrored half and all separate pieces. |
-| Adaptive count / Strict limit | Press **A** to switch. Adaptive allows a count above or below the target. Strict retries at lower counts and rejects results over budget. |
+| Target Quads | Drag or type the whole-mesh budget. The count includes the mirrored half and all separate pieces. |
+| Strict Limit | Press **A** to switch. Adaptive allows a count above or below the target. Strict retries at lower counts and rejects results over budget. |
 | Adaptivity | Raise this to concentrate quads on bends. Lower it for more even spacing. |
-| Mirror | Quad Copy starts with sculpt symmetry when exactly one axis is enabled. Press **X**, **Y** or **Z** to reflect the positive local side. Press the same key again to disable mirroring. |
+| Symmetry | Quad Copy starts with sculpt symmetry when exactly one axis is enabled. Press **X**, **Y** or **Z** to reflect the positive local side. Press the same key again to disable mirroring. |
 | Face Sets | Press **F** to encourage edges along existing Face Set borders. |
 | Guide | Press **G** and drag along a fold, such as an eyelid. **Ctrl**-drag erases a guide. **Backspace** removes the last one. |
 | Density | Press **D** and paint orange for more quads or **Ctrl**-drag for fewer in blue. **Shift**-drag restores neutral density. |

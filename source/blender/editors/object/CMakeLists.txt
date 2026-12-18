@@ -105,6 +105,8 @@ if(OPENCLARE_ROOT)
     quad_modifier.hh
     quad_overlay.cc
     quad_overlay.hh
+    quad_panel.cc
+    quad_panel.hh
     quad_preview.hh
     quad_remesh.cc
     quad_remesh.hh

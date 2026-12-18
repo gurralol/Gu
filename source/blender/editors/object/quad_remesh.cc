@@ -133,13 +133,18 @@ static Result remesh(const Surface &surface,
     }
     groups = reinterpret_cast<const uint32_t *>(surface.groups.data());
   }
-  /* The solver can repeatedly rebuild a dense constrained layout. Keep the
-   * first layout for large symmetric or segmented inputs. All layouts still
-   * undergo the same final topology and intersection checks. */
-  if (recovery || ((groups || options.symmetry != -1) && surface.triangles.size() >= 100000)) {
+  /* Keep the same input and target at every quality. Draft skips expensive
+   * alternative layouts. The two fastest levels also bound the number of
+   * states searched per component when closing edge loops. */
+  const bool constrained = groups || options.symmetry != -1;
+  const bool dense = surface.triangles.size() >= 100000;
+  if (options.quality < 4 || recovery || (constrained && dense)) {
     settings += "draft = true\n";
   }
-  else if (groups || options.symmetry != -1) {
+  if (options.quality == 1) {
+    settings += "closing_work = 5000\n";
+  }
+  else if (options.quality == 2 || (constrained && !dense && !recovery)) {
     settings += "closing_work = 50000\n";
   }
   if (!options.density.empty() && options.density.size() != surface.positions.size()) {

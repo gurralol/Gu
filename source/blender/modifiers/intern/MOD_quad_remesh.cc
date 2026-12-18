@@ -6,15 +6,18 @@
 
 #include <climits>
 #include <cmath>
+#include <fmt/format.h>
 
 #include "MEM_guardedalloc.h"
 
 #include "BLI_offset_indices.hh"
 #include "BLI_span.hh"
+#include "BLI_string.hh"
 
 #include "DNA_modifier_types.h"
 #include "DNA_object_types.h"
 #include "DNA_screen_types.h"
+#include "DNA_userdef_types.h"
 
 #include "BKE_mesh.h"
 #include "BKE_mesh.hh"
@@ -29,6 +32,7 @@
 #include "RNA_access.hh"
 #include "RNA_prototypes.hh"
 
+#include "UI_interface_c.hh"
 #include "UI_interface_layout.hh"
 #include "UI_resources.hh"
 #include "WM_types.hh"
@@ -131,6 +135,10 @@ static bool valid_result(const QuadRemeshModifierData &data)
 static void blend_read(BlendDataReader *reader, ModifierData *md)
 {
   auto &data = *reinterpret_cast<QuadRemeshModifierData *>(md);
+  /* Files saved before the quality control always used the full input. */
+  if (data.quality < 1 || data.quality > 4) {
+    data.quality = 4;
+  }
   data.capture = nullptr;
   const bool had_result = data.verts_num || data.faces_num;
   BLO_read_array_and_validate_size(reader, &data.positions, &data.verts_num);
@@ -192,17 +200,21 @@ static void panel_draw(const bContext * /*C*/, Panel *panel)
   ui::Layout &layout = *panel->layout;
   PointerRNA ob_ptr;
   PointerRNA *ptr = modifier_panel_get_property_pointers(panel, &ob_ptr);
+
   layout.use_property_split_set(true);
-  layout.use_property_decorate_set(false);
   layout.prop(ptr, "target_faces", UI_ITEM_NONE, std::nullopt, ICON_NONE);
+  layout.prop(ptr, "quality", ui::ITEM_R_SLIDER, std::nullopt, ICON_NONE);
   layout.prop(ptr, "strict", UI_ITEM_NONE, std::nullopt, ICON_NONE);
   layout.prop(ptr, "adaptivity", ui::ITEM_R_SLIDER, std::nullopt, ICON_NONE);
   layout.prop(ptr, "symmetry", UI_ITEM_NONE, std::nullopt, ICON_NONE);
   layout.prop(ptr, "use_face_sets", UI_ITEM_NONE, std::nullopt, ICON_NONE);
-  ui::Layout &strength = layout.row(false);
-  strength.use_property_split_set(false);
-  strength.prop(ptr, "guide_strength", ui::ITEM_R_SLIDER, std::nullopt, ICON_NONE);
-  layout.prop(ptr, "quad_count", UI_ITEM_NONE, IFACE_("Saved Quads"), ICON_NONE);
+  const char *strength = layout.width() < 15 * UI_UNIT_X ? IFACE_("Strength") :
+                                                         IFACE_("Guide Strength");
+  layout.prop(ptr, "guide_strength", ui::ITEM_R_SLIDER, strength, ICON_NONE);
+
+  char face_count[BLI_STR_FORMAT_INT32_GROUPED_SIZE];
+  BLI_str_format_int_grouped(face_count, RNA_int_get(ptr, "quad_count"));
+  layout.label(fmt::format(fmt::runtime(RPT_("Face Count: {}")), face_count), ICON_NONE);
 
 #ifdef WITH_OPENCLARE
   const auto &object = *static_cast<const Object *>(ob_ptr.data);
@@ -210,22 +222,16 @@ static void panel_draw(const bContext * /*C*/, Panel *panel)
   ui::Layout &actions = layout.column(false);
   actions.operator_context_set(wm::OpCallContext::InvokeDefault);
   actions.enabled_set(object.mode == OB_MODE_OBJECT);
-  actions.op("OBJECT_OT_quad_remesh_guides", IFACE_("Edit Guides & Density"), ICON_BRUSH_DATA);
-  ui::Layout &update = actions.row(false);
-  update.scale_y_set(1.25f);
-  update.op("OBJECT_OT_quad_remesh_update", IFACE_("Update"), ICON_FILE_REFRESH);
+  actions.op("OBJECT_OT_quad_remesh_update", IFACE_("Update"), ICON_NONE);
+  actions.op("OBJECT_OT_quad_remesh_guides", IFACE_("Edit Guides & Density"), ICON_NONE);
   if (object.mode != OB_MODE_OBJECT) {
-    layout.label_multiline(RPT_("Switch to Object Mode to edit guides or update."), ICON_INFO);
+    layout.label(RPT_("Requires Object Mode"), ICON_INFO);
   }
   else if (data.dirty && data.faces_num) {
-    layout.label_multiline(RPT_("Changes pending. Update to replace the saved result."), ICON_INFO);
-  }
-  else {
-    layout.label_multiline(RPT_("Update rebuilds the quads from the current input."), ICON_INFO);
+    layout.label(RPT_("Changes pending"), ICON_INFO);
   }
 #else
-  layout.label_multiline(RPT_("This build can display saved quads. Updating requires openclare."),
-                         ICON_INFO);
+  layout.label(RPT_("Updating requires openclare"), ICON_INFO);
 #endif
   modifier_error_message_draw(layout, ptr);
 }

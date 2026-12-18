@@ -147,13 +147,27 @@ static void hud_region_hide(ARegion *region)
 /** \name Redo Panel
  * \{ */
 
+static bool hud_panel_operator_redo_poll(const bContext *C, PanelType *pt);
+
+/* A tool can register a panel for the duration of a modal operation. While
+ * active it takes the place of the previous operation's redo controls. */
+static bool hud_has_tool_panel(const bContext *C, ARegionType &art)
+{
+  for (PanelType &pt : art.paneltypes) {
+    if (pt.poll && pt.poll != hud_panel_operator_redo_poll && pt.poll(C, &pt)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static bool hud_panel_operator_redo_poll(const bContext *C, PanelType * /*pt*/)
 {
   ScrArea *area = CTX_wm_area(C);
   ARegion *region = BKE_area_find_region_type(area, RGN_TYPE_HUD);
   if (region != nullptr) {
     HudRegionData *hrd = static_cast<HudRegionData *>(region->regiondata);
-    if (hrd != nullptr) {
+    if (hrd != nullptr && !hud_has_tool_panel(C, *region->runtime->type)) {
       return last_redo_poll(C, hrd->regionid, hrd->region_index_hint);
     }
   }
@@ -227,7 +241,9 @@ static void hud_region_free(ARegion *region)
 static void hud_region_layout(const bContext *C, ARegion *region)
 {
   HudRegionData *hrd = static_cast<HudRegionData *>(region->regiondata);
-  if (hrd == nullptr || !last_redo_poll(C, hrd->regionid, hrd->region_index_hint)) {
+  if (hrd == nullptr || (!hud_has_tool_panel(C, *region->runtime->type) &&
+                         !last_redo_poll(C, hrd->regionid, hrd->region_index_hint)))
+  {
     ED_region_tag_redraw(region);
     hud_region_hide(region);
     return;
@@ -382,7 +398,9 @@ void ED_area_type_hud_ensure(bContext *C, ScrArea *area)
   ARegion *region_op = CTX_wm_region(C);
   BLI_assert((region_op == nullptr) || (region_op->regiontype != RGN_TYPE_HUD));
   const int region_index_hint = region_op ? area_calc_region_type_index(area, region_op) : -1;
-  if (!last_redo_poll(C, region_op ? region_op->regiontype : -1, region_index_hint)) {
+  if (!hud_has_tool_panel(C, *art) &&
+      !last_redo_poll(C, region_op ? region_op->regiontype : -1, region_index_hint))
+  {
     if (region) {
       ED_region_tag_redraw(region);
       hud_region_hide(region);

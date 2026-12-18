@@ -133,6 +133,14 @@ def test():
 
     yield from launch(GUIDES)
     yield from wait_preview()
+    hud = next(region for region in ui.viewport()["area"].regions if region.type == 'HUD')
+    assert hud.height > 100 and hud.width > 100, "Missing native guide panel"
+    session = next(op for op in bpy.context.window.modal_operators if op.bl_idname == GUIDES)
+    assert session.properties.quality == mod.quality == 4
+    session.properties.quality = 1
+    yield .25
+    yield from ui.keypress('RET')
+    assert running(GUIDES) and mod.quality == 4, "A pending setting replaced the saved result"
     yield from paint('G', 10)
     yield from ui.keypress('RIGHT_BRACKET')
     yield from paint('D', -25)
@@ -146,6 +154,7 @@ def test():
     edited = saved_result()
     assert not np.array_equal(automatic, edited), "Guide and density edits had no effect"
     assert abs(mod.guide_strength - .8) < 1e-5
+    assert mod.quality == 1, "Accepting a fast preview must keep its quality"
     np.testing.assert_array_equal(original, ui.positions(obj.data))
     print("PASS guide and density strokes, stale preview, retry and modifier commit", flush=True)
 
@@ -154,16 +163,27 @@ def test():
     yield .5
     np.testing.assert_array_equal(automatic, saved_result())
     assert bpy.data.objects["Ellipsoid"].modifiers["Quad Remesh"].guide_strength == .75
+    assert bpy.data.objects["Ellipsoid"].modifiers["Quad Remesh"].quality == 4
     with bpy.context.temp_override(**ui.viewport()):
         assert bpy.ops.ed.redo() == {'FINISHED'}
     yield .5
     np.testing.assert_array_equal(edited, saved_result())
+    assert bpy.data.objects["Ellipsoid"].modifiers["Quad Remesh"].quality == 1
     # Undo/redo passes through DNA serialization. Rebuilding the same result
     # after redo requires both the painted weights and the saved guide stroke.
     yield from launch(UPDATE)
     yield from wait_finished(UPDATE)
     np.testing.assert_array_equal(edited, saved_result())
     np.testing.assert_array_equal(original, ui.positions(bpy.data.objects["Ellipsoid"].data))
+    # An unchanged result is ready as soon as the guide editor opens. A single
+    # Esc must leave immediately, without cancelling a redundant solve first.
+    yield from launch(GUIDES)
+    yield .45
+    assert ui.wire_pixels() > 25
+    yield from ui.keypress('ESC')
+    yield from wait_finished(GUIDES)
+    np.testing.assert_array_equal(edited, saved_result())
+    print("PASS reusing saved preview with painted controls", flush=True)
     print("PASS Quad Remesh modifier viewport and undo/redo", flush=True)
 
 

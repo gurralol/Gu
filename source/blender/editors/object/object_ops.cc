@@ -285,6 +285,7 @@ void operatortypes_object()
   WM_operatortype_append(OBJECT_OT_quad_copy);
   WM_operatortype_append(OBJECT_OT_quad_remesh_update);
   WM_operatortype_append(OBJECT_OT_quad_remesh_guides);
+  quad_remesh_panel_register();
 #endif
 
   /* Light linking. */

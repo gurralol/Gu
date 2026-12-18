@@ -22,13 +22,19 @@ struct Surface {
   std::vector<int> groups;
 };
 
-struct Options {
+struct Settings {
   int target = 5000;
+  int quality = 4;
   bool strict = false;
   int symmetry = -1; /* No symmetry, or local axis 0, 1, 2. */
   float adaptivity = 0.5f;
   bool face_sets = false;
   float strength = 0.75f;
+
+  bool operator==(const Settings &) const = default;
+};
+
+struct Options : Settings {
   std::vector<std::vector<float3>> guides;
   std::vector<float> density; /* Multipliers, empty for an unpainted sculpt. */
 };

@@ -92,6 +92,9 @@ def test_quad_remesh():
     assert before != source
 
     remesh = obj.modifiers.new("Quad Remesh", 'QUAD_REMESH')
+    quality = remesh.bl_rna.properties["quality"]
+    assert quality.type == 'INT' and (quality.hard_min, quality.hard_max) == (1, 4)
+    assert remesh.quality == 4
     remesh.target_faces = 500
     remesh.strict = True
     remesh.adaptivity = 0.5
@@ -117,6 +120,9 @@ def test_quad_remesh():
     obj.modifiers.remove(downstream)
     obj.modifiers.remove(subdiv)
 
+    # A pending quality level must not replace the full-quality mesh on evaluation.
+    remesh.quality = 2
+    assert geometry(evaluated(obj)) == first and remesh.quad_count == count
     remesh.target_faces = 320
     remesh.strict = False
     remesh.adaptivity = 0.25
@@ -142,9 +148,12 @@ def test_quad_remesh():
     obj.select_set(False)
     other = duplicate.modifiers[remesh.name]
     assert geometry(evaluated(duplicate)) == first and other.quad_count == count
+    assert other.quality == 2
+    other.quality = 1
     other.symmetry = 'NONE'
     other.use_face_sets = False
     update(duplicate, other)
+    assert other.quality == 1 and remesh.quality == 2
     check_quads(evaluated(duplicate), other.quad_count, -3.0)
     second = geometry(evaluated(duplicate))
     assert geometry(evaluated(obj)) == first and remesh.quad_count == count
@@ -159,13 +168,18 @@ def test_quad_remesh():
         duplicate = bpy.data.objects["Independent"]
         remesh = obj.modifiers["Quad Remesh"]
         other = duplicate.modifiers["Quad Remesh"]
+        assert remesh.quality == 2 and other.quality == 1
         assert remesh.symmetry == 'X' and remesh.use_face_sets and not remesh.strict
         assert remesh.target_faces == 320 and remesh.adaptivity == remesh.guide_strength == 0.25
         assert geometry(evaluated(obj)) == first and remesh.quad_count == count
         assert geometry(evaluated(duplicate)) == second and other.quad_count == len(second[1])
         assert geometry(obj.data) == geometry(duplicate.data) == source
 
-        # Applying a lone modifier must use the committed mesh, even after its input changes.
+        # Changing quality after reload and then applying must keep the level 1 result
+        # until Update is explicitly requested, even when the upstream input also changes.
+        other.quality = 3
+        assert other.quality == 3 and remesh.quality == 2
+        assert geometry(evaluated(duplicate)) == second and other.quad_count == len(second[1])
         bpy.context.view_layer.objects.active = duplicate
         duplicate.modifiers.remove(duplicate.modifiers["Before"])
         assert geometry(evaluated(duplicate)) == second

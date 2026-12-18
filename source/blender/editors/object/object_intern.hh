@@ -379,6 +379,7 @@ void OBJECT_OT_voxel_remesh(wmOperatorType *ot);
 void OBJECT_OT_voxel_size_edit(wmOperatorType *ot);
 void OBJECT_OT_quadriflow_remesh(wmOperatorType *ot);
 void OBJECT_OT_quad_copy(wmOperatorType *ot);
+void quad_remesh_panel_register();
 void OBJECT_OT_quad_remesh_update(wmOperatorType *ot);
 void OBJECT_OT_quad_remesh_guides(wmOperatorType *ot);
 

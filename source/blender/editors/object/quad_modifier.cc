@@ -34,6 +34,7 @@ Options modifier_settings(const QuadRemeshModifierData &data)
 {
   Options options;
   options.target = data.target_faces;
+  options.quality = data.quality;
   options.strict = data.flag & MOD_QUAD_REMESH_STRICT;
   options.face_sets = data.flag & MOD_QUAD_REMESH_FACE_SETS;
   options.symmetry = data.symmetry - 1;
@@ -76,6 +77,24 @@ Options modifier_options(wmOperator &op, const QuadRemeshModifierData &data, con
   return options;
 }
 
+std::optional<Result> saved_preview(const QuadRemeshModifierData &data, const Surface &input)
+{
+  /* Reopening the controls shouldn't require another solve. Face Sets have no
+   * saved fingerprint, so always refresh the preview when they are enabled. */
+  if (data.dirty || !data.faces_num || (data.flag & MOD_QUAD_REMESH_FACE_SETS) ||
+      data.surface_hash != fingerprint(input.positions) ||
+      data.topology_hash != fingerprint(input.triangles))
+  {
+    return std::nullopt;
+  }
+  const Span<float3> positions = Span(data.positions, data.verts_num).cast<float3>();
+  const Span<int4> faces = Span(data.faces, data.faces_num).cast<int4>();
+  Result result;
+  result.positions.assign(positions.begin(), positions.end());
+  result.faces.assign(faces.begin(), faces.end());
+  return result;
+}
+
 void store_result(bContext *C,
                   wmOperator &op,
                   Object &source,
@@ -95,6 +114,7 @@ void store_result(bContext *C,
   MutableSpan(data.faces, data.faces_num).cast<int4>().copy_from(Span(result.faces));
 
   data.target_faces = options.target;
+  data.quality = short(options.quality);
   data.flag = {};
   if (options.strict) {
     data.flag |= MOD_QUAD_REMESH_STRICT;

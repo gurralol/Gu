@@ -326,3 +326,32 @@ to Object Mode displayed the saved quads again.
 The first link ran against an older build graph that omitted the new
 modifier source. Regenerating the build files and reinstalling resolved it.
 No tests failed on the installed build.
+
+## 7.2 Native guide panel and quality settings
+
+The pinned openclare C interface rejects an iteration count. The Quality slider
+uses the supported draft and loop-closing search settings. A separate experiment
+with a 40,000-triangle working copy was slower on both portrait fixtures and
+increased the angular error on Sienna. All four levels keep the full input.
+
+On the installed build, alternating level 4 then level 1 three times on the
+layered Sienna example with a 5,000-quad target gave the following timings.
+
+| Quality | Three updates in seconds | Median | Quads |
+| --- | --- | --- | --- |
+| 1 | 5.08, 5.02, 5.03 | 5.03 s | 5,073 |
+| 4 | 6.93, 6.41, 5.99 | 6.41 s | 5,055 |
+
+Level 4 reproduced the pre-change mesh exactly. The fast solver results for
+both Sienna and Sunstone passed the separate edge, corner and intersection
+checks. Sienna produced the same output at levels 1 and 2, and the same output
+at levels 3 and 4. The hair and sleeve fixtures changed little in runtime.
+Earlier standalone timings during the build used different CPU limits and
+overstated the speedup compared with the installed modifier.
+
+The modifier viewport test covers changing quality in the native panel,
+rejecting an outdated preview, preserving quality through undo and redo,
+and reopening painted controls with the saved wireframe already available.
+On the portrait, simulated clicks selected Guide, moved the Quality slider,
+retried, then accepted the result. The previous example file opened at
+quality 4 with the original saved quads.
