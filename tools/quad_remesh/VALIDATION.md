@@ -21,3 +21,18 @@ SHA-256 prefix) were Sienna 115200 / 230396 da89c1e91c3d, Sunstone 126978 /
 253952 9b5741d40f0b, hair 4162 / 8320 99267c3e1bd7, sleeve 4160 / 8192
 9faed4f5562b. Sienna includes the Lower lid layer. The synthetic ridges follow
 the swept sections of fixtures.shape. Sunstone stays out of tuning.
+
+## 1.3 Geometry checks
+
+Run measure.py in Blender with -- followed by the inputs directory and one or
+more output OBJs. Built-in tests detected crossing surfaces, unexpected bridges,
+invalid indices, folded faces and duplicate edges. A unit square gave zero
+surface and alignment errors. Compare the output topology against each fixture
+(one closed sphere-like component for hair and portraits, one tube with two
+openings for the sleeve).
+
+Report the larger directed 95th percentile distance from sampled vertices to the
+other surface in object units, before and after two Catmull-Clark levels. The
+angle in degrees measures the nearest face's best aligned edge at samples
+along the original lid and brow strokes or synthetic ridges. It is an alignment
+proxy, not a measurement of uninterrupted edge loops. Check wireframes too.
