@@ -577,16 +577,20 @@ def check_regenerate():
 
 def check_protruding_anatomy():
     from bl_operators import fascia
+    from unittest.mock import patch
 
     scene, body, bone, muscles = character_setup()
     body.scale.x = .4
     bpy.context.view_layer.update()
+    body.blendphys_setup.voxel_size = 0
+    body.blendphys_setup.bridge_distance = 0
     sculpt, muscle = points(body), points(muscles[0])
     assert muscle[:, 0].min() < sculpt[:, 0].min()
     assert bpy.ops.object.blendphys_generate() == {'FINISHED'}
     setup = body.blendphys_setup
     skin = setup.skin
     assert setup.generated and fascia.fat_rig(skin)
+    np.testing.assert_allclose(setup.fascia["fascia_voxel_size"], max(body.dimensions) / 48)
     np.testing.assert_array_equal(points(body), sculpt)
     np.testing.assert_array_equal(points(muscles[0]), muscle)
     np.testing.assert_allclose(points(skin), sculpt, atol=1e-6)
@@ -594,11 +598,14 @@ def check_protruding_anatomy():
     old = [obj.data for obj in (skin, setup.fat, setup.fascia)]
 
     # No room even for an inset. Keep a single visible mesh and the working rig.
+    setup.voxel_size = .013
+    setup.bridge_distance = .024
     body.scale.x = .05
     bpy.context.view_layer.update()
     for _ in range(2):
         assert bpy.ops.object.regenerate_body() == {'FINISHED'}
         wire, = set(scene.objects) - objects
+        assert "inset fascia" in body["fascia_fit_failure"]
         assert wire.show_in_front and not wire.hide_get() and wire.hide_render
         assert "Envelope Issues" in wire.vertex_groups and not wire.modifiers
         assert old == [obj.data for obj in (skin, setup.fat, setup.fascia)]
@@ -609,6 +616,7 @@ def check_protruding_anatomy():
     bpy.context.view_layer.update()
     assert bpy.ops.object.regenerate_body() == {'FINISHED'}
     assert set(scene.objects) == objects and fascia.fat_rig(skin)
+    assert "fascia_fit_failure" not in body
 
     scene, body, bone, muscles = character_setup()
     body.scale.x = .05
@@ -618,10 +626,22 @@ def check_protruding_anatomy():
     assert bpy.ops.object.generate_fascia_fat(**settings) == {'FINISHED'}
     wire, = set(scene.objects) - original
     assert "Envelope Issues" in wire.vertex_groups and not body.hide_get()
+    assert body["fascia_fit_failure"] == wire["fascia_fit_failure"]
     body.scale.x = .4
     bpy.context.view_layer.update()
-    assert bpy.ops.object.generate_fascia_fat(**settings) == {'FINISHED'}
-    assert len(set(scene.objects) - original) == 3 and fascia.fat_rig(bpy.context.object)
+    # The Rachel hip fixture split the first inset into three islands. Retry at the same spacing.
+    inset = fascia.inset_envelope
+
+    def split_first(*args, **kwargs):
+        if "inset" not in kwargs:
+            raise ValueError("Fitting split the fascia into 3 pieces")
+        return inset(*args, **kwargs)
+
+    with patch.object(fascia, "inset_envelope", split_first):
+        assert bpy.ops.object.generate_fascia_fat(**settings) == {'FINISHED'}
+    assert len(set(scene.objects) - original) == 3
+    assert fascia.fat_rig(bpy.context.object)[2]["fascia_regularized_wall"]
+    assert "fascia_fit_failure" not in body
 
 
 def check_character_inputs():

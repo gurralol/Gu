@@ -538,7 +538,7 @@ def regularized_wall(context, collection, outer, voxel):
         delete_object(work)
 
 
-def inset_envelope(context, collection, body, sheet, outer, voxel, options):
+def inset_envelope(context, collection, body, sheet, outer, voxel, options, *, inset=1.0):
     """Intersect the generated fascia with an inset body, even if muscles cross that wall."""
     import numpy as np
     import openvdb as vdb
@@ -549,16 +549,18 @@ def inset_envelope(context, collection, body, sheet, outer, voxel, options):
     field = vdb.FloatGrid.createLevelSetFromPolygons(points, triangles=faces, transform=xform)
     wall = vdb.FloatGrid.createLevelSetFromPolygons(outer[0], triangles=outer[1], transform=xform)
     # Negative distances are inside. Leave space for a regularized triangle at the boundary.
-    field.combine(wall, lambda fascia, body: max(fascia, body + voxel))
+    field.combine(wall, lambda fascia, body: max(fascia, body + inset * voxel))
     points, tris, quads = field.convertToPolygons(0, .1)
     if not len(points):
-        raise ValueError("No common interior")
+        raise ValueError("No room for an inset fascia at this voxel size")
     fitted = new_surface(collection, sheet.name, points, [*tris.tolist(), *quads.tolist()])
     try:
         regularize(context, fitted, 1.8 * voxel)
         islands = prepare_sheet(fitted)
-        if len(islands) != 1 or issues(fitted, islands, outer, voxel, False, options.clearance_tolerance):
-            raise ValueError("Could not fit a single fascia inside the sculpt")
+        if len(islands) != 1:
+            raise ValueError(f"Fitting split the fascia into {len(islands)} pieces")
+        if issues(fitted, islands, outer, voxel, False, options.clearance_tolerance):
+            raise ValueError("The fitted fascia still intersects the sculpt or has too little clearance")
         fat, binding = conform(context, collection, fitted, body, outer, options)
         fitted["fascia_voxel_size"] = voxel
         fitted["fascia_bridge_distance"] = sheet["fascia_bridge_distance"]
@@ -568,11 +570,31 @@ def inset_envelope(context, collection, body, sheet, outer, voxel, options):
         raise
 
 
+def fit_volume(context, collection, body, sheet, outer, voxel, options):
+    try:
+        return inset_envelope(context, collection, body, sheet, outer, voxel, options)
+    except (ValueError, RuntimeError) as original:
+        if not options.auto_prepare:
+            raise
+        # Give triangles bridging folds extra room on a regularized copy of the physics wall.
+        try:
+            wall = regularized_wall(context, collection, outer, voxel)
+            fitted, fat, binding = inset_envelope(context, collection, body, sheet, wall, voxel, options, inset=1.4)
+        except (ValueError, RuntimeError) as retry:
+            if str(original) == str(retry):
+                raise
+            raise ValueError(f"{original}. Outer wall retry: {retry}") from retry
+    fitted["fascia_regularized_wall"] = True
+    return fitted, fat, binding
+
+
 def find_volume(context, collection, body, geom, outer, settings, options, notes):
-    # Test the same walls in preview. Defer physics membership until the rig binds.
+    # Keep previews diagnostic. Only full builds may fit the fascia inside protruding anatomy.
     sheet = None
     error = "No usable envelope"
     retry_outer = None
+    fallback = None
+    tried_fit = None
     for voxel, radius in settings:
         try:
             candidate, problem = make_sheet(context, collection, body, geom, outer, voxel, radius, options)
@@ -580,11 +602,28 @@ def find_volume(context, collection, body, geom, outer, settings, options, notes
             if sheet is None:
                 error = str(exc)
             continue
-        if sheet:
+        if sheet and sheet != fallback:
             delete_object(sheet)
         sheet = candidate
         sheet["fascia_voxel_size"] = voxel
         sheet["fascia_bridge_distance"] = radius * 2
+        if problem == CLEARANCE_ISSUE and not options.preview and tried_fit != voxel:
+            # Try to fit at this spacing before multiplying the number of surface samples.
+            tried_fit = voxel
+            try:
+                fitted, fat, binding = fit_volume(context, collection, body, sheet, outer, voxel, options)
+            except (ValueError, RuntimeError) as exc:
+                if fallback is None:
+                    fallback = sheet
+                    fallback["fascia_fit_failure"] = str(exc)
+            else:
+                name = sheet.name
+                delete_object(sheet)
+                if fallback:
+                    delete_object(fallback)
+                fitted.name = name
+                notes.append("fit fascia inside the sculpt")
+                return fitted, fat, binding, None
         if problem:
             error = problem
             continue
@@ -592,6 +631,8 @@ def find_volume(context, collection, body, geom, outer, settings, options, notes
             return sheet, None, None, None
         try:
             fat, binding = conform(context, collection, sheet, body, outer, options)
+            if fallback:
+                delete_object(fallback)
             return sheet, fat, binding, None
         except (ValueError, RuntimeError) as exc:
             error = str(exc)
@@ -608,22 +649,17 @@ def find_volume(context, collection, body, geom, outer, settings, options, notes
             fat, binding = conform(context, collection, sheet, body, wall, options)
             sheet["fascia_regularized_wall"] = True
             notes.append(f"{body.name}: regularized the outer physics wall")
+            if fallback:
+                delete_object(fallback)
             return sheet, fat, binding, None
         except (ValueError, RuntimeError) as exc:
             error = str(exc)
     if sheet is None:
         raise ValueError(f"{body.name}: envelope generation failed: {error}")
-    if error == CLEARANCE_ISSUE and not options.preview:
-        try:
-            fitted, fat, binding = inset_envelope(
-                context, collection, body, sheet, outer, sheet["fascia_voxel_size"], options)
-        except (ValueError, RuntimeError):
-            return sheet, None, None, CLEARANCE_ISSUE
-        name = sheet.name
-        delete_object(sheet)
-        fitted.name = name
-        notes.append("fit fascia inside the sculpt")
-        return fitted, fat, binding, None
+    if fallback:
+        if sheet != fallback:
+            delete_object(sheet)
+        return fallback, None, None, CLEARANCE_ISSUE
     if "Envelope Issues" not in sheet.vertex_groups:
         error = "Fat volume: " + error
         if options.preview:
@@ -763,7 +799,7 @@ class GenerationSettings:
     bridge_distance: FloatProperty(name="Bridge Distance", subtype='DISTANCE', min=0, default=0,
                                    description="Gap width (zero starts at four voxels, Auto Prepare tries up to six)")
     voxel_size: FloatProperty(name="Voxel Size", subtype='DISTANCE', min=0, default=0,
-                              description="Sampling distance (zero starts at 1/48 of the body and allows refinement)")
+                              description="Larger voxels give coarser fascia. Zero starts at 1/48 of the body and allows refinement")
     clearance_tolerance: FloatProperty(name="Clearance Tolerance (voxels)", min=0, max=3, default=0.75,
                                        description="Maximum local inward adjustment of the fascia in voxel widths; "
                                        "zero restores the strict half-voxel clearance check")
@@ -883,6 +919,13 @@ def clear_envelopes(context, body, keep=None):
             delete_collection(previous, preview_only=True)
 
 
+def report_missing_fat(body, sheet, report):
+    reason = sheet["fascia_fit_failure"]
+    body["fascia_fit_failure"] = reason
+    result = "Kept existing rig" if body.blendphys_setup.generated else "Created fascia mesh only"
+    report({'WARNING'}, f"{result}. No new fat volume: {reason}")
+
+
 def show_envelope(context, collection, body, sheet):
     collection["fascia_preview_body"] = body
     collection["fascia_preview_mesh"] = sheet
@@ -913,7 +956,7 @@ def generate_body(context, body, parts, options, report, *, preview=False, confi
                 delete_object(fat)
             show_envelope(context, collection, body, sheet)
             if not preview:
-                report({'INFO'}, "Created fascia mesh only, without a fat volume")
+                report_missing_fat(body, sheet, report)
                 return {'FINISHED'}
             if problem:
                 report({'WARNING'}, problem)
@@ -939,6 +982,7 @@ def generate_body(context, body, parts, options, report, *, preview=False, confi
                 summary += " (" + ", ".join(notes) + ")"
             report({'WARNING'} if problem or any("excluded" in n for n in notes) else {'INFO'}, summary)
         if not preview:
+            body.pop("fascia_fit_failure", None)
             clear_envelopes(context, body)
         return {'FINISHED'}
     except (ValueError, RuntimeError, ImportError, TypeError) as exc:
@@ -1058,8 +1102,8 @@ class OBJECT_OT_regenerate_body(Operator):
         body = context.scene.blendphys_character
         try:
             with replacement_layers(context, body) as replacement:
-                if replacement is None:
-                    self.report({'INFO'}, "Created fascia mesh only, keeping the existing rig")
+                if isinstance(replacement, bpy.types.Object):
+                    report_missing_fat(body, replacement, self.report)
                     return {'FINISHED'}
                 live, layers, deform, losses = replacement
                 for obj in live:
@@ -1077,6 +1121,7 @@ class OBJECT_OT_regenerate_body(Operator):
                     raise ValueError("Confirm in the BlendPhys panel: " + ", ".join(losses))
                 install_layers(context, live, layers, deform)
                 remember_rest_meshes(live)
+            body.pop("fascia_fit_failure", None)
             clear_envelopes(context, body)
             show_body(context, body, False)
         except (ValueError, RuntimeError, ImportError, TypeError) as exc:
@@ -1108,6 +1153,16 @@ class VIEW3D_PT_blendphys_character(bpy.types.Panel):
         if panel:
             for name in GenerationSettings.__annotations__:
                 panel.prop(setup, name)
+        if body.get("fascia_fit_failure"):
+            import textwrap
+            box = layout.box()
+            box.label(text="No new fat volume", icon='ERROR')
+            for line in textwrap.wrap(body["fascia_fit_failure"], max(18, int(context.region.width / 8))):
+                box.label(text=line)
+            box.label(text="Previous rig kept" if setup.generated else "Fascia mesh only")
+        if setup.fascia and setup.fat:
+            layout.label(text=f"Fascia: {len(setup.fascia.data.vertices):,} vertices")
+            layout.label(text=f"Fat: {tet_count(setup.fat.data):,} tetrahedra")
         if not setup.generated:
             layout.operator("object.blendphys_generate", icon='MOD_PHYSICS')
         else:
@@ -1172,7 +1227,7 @@ def replacement_layers(context, body):
             context.view_layer.objects.active = active
             show_envelope(context, collection, body, candidate)
             collection = None  # The editable wire mesh now belongs to the scene.
-            yield None
+            yield candidate
             return
         if problem:
             raise ValueError(problem)

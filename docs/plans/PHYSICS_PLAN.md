@@ -314,6 +314,8 @@ results move slightly. That's fine: the tests check behavior and replay, not sto
 
 - [x] **5.12n** Allow anatomy to protrude through the fat. Fit the fascia inside the sculpt or keep an editable envelope when a volume cannot be built. Test generation and regeneration in `fascia_fat.py`.
 
+- [x] **5.12o** Fit protruding anatomy before refining the fascia, retry with a regularized outer wall, and explain missing fat in the sidebar. Verify the coarse fit and mesh-only fallback in `fascia_fat.py`.
+
 - [x] **5.13 Bend a mesh strand at a sliding eyelet.** An optional point at the guide splits the evaluated edge. Its two legs share the edge's rest length as the strand slides. Preserve the authored points and record the active edge for baked playback. Cover bending, edge crossings, and replay in the sliding eyelet tests.
 
 - [x] **5.14 Thread an open mesh strand through multiple bending eyelets.** Bind rings in strand order, share the stretch budget when several occupy one edge, and preserve each guide in evaluated geometry and baked playback.
