@@ -54,3 +54,23 @@ Blender startup. Time in seconds and peak RSS in KiB from GNU time.
 Repeating hair at 500 produced a byte-identical OBJ. Calibrated stock
 results on the portrait at 2620 and 5343 faces measured 0.005142 and 0.002170
 surface error before subdivision, 0.007807 and 0.003691 afterward.
+
+## 2.1 Comparison protocol
+
+From tools/quad_remesh in a fresh directory ROOT with inputs from fixtures.py:
+
+    python3 compare.py ROOT baseline
+    python3 controls.py ROOT/inputs/portrait.obj ROOT/controls
+    python3 compare.py ROOT SOLVER
+
+Replace SOLVER with the candidate. Keep timing logs and any unsuccessful
+attempts. Use --holdout only after selecting settings. The command interface is
+source triangle OBJ, destination OBJ, target faces, optional controls JSON.
+For the stock reference set BLENDER to the executable if using a different build.
+Run Blender in background with --factory-startup --python-exit-code 1 -P measure.py
+-- ROOT/inputs followed by the selected result paths. Never mix a solver's attempts
+with its final output. Compare final counts within 5%, otherwise mark them unmatched.
+Retries calibrate by the ratio of requested to actual count. The automatic path
+was exercised end to end on all six baseline and Instant Meshes inputs.
+Solver builds and binary packages used by these tools are local comparison
+dependencies. Check the upstream licenses and transitive dependencies before redistribution.
