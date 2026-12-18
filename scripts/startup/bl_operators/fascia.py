@@ -5,7 +5,7 @@
 """Build a closed fascia and a conforming fat volume from rest-pose meshes."""
 
 import bpy
-from bpy.props import BoolProperty, FloatProperty
+from bpy.props import BoolProperty, FloatProperty, PointerProperty
 from bpy.types import Operator
 
 
@@ -709,13 +709,7 @@ def prepare_layers(context, collection, body, parts, options, notes):
     return geom, keep, sheet, fat, binding, problem, voxel
 
 
-class OBJECT_OT_generate_fascia_fat(Operator):
-    """Wrap selected physics anatomy inside the active body mesh using temporary physics surfaces"""
-
-    bl_idname = "object.generate_fascia_fat"
-    bl_label = "Generate Fascia and Fat"
-    bl_options = {'REGISTER', 'UNDO'}
-
+class GenerationSettings:
     fat_tet_size: FloatProperty(name="Fat Tet Size", subtype='DISTANCE', min=0, default=0, precision=5,
                                 description="Interior tet spacing. Zero disables refinement and retains the walls")
     auto_prepare: BoolProperty(name="Auto Prepare", default=True,
@@ -727,6 +721,92 @@ class OBJECT_OT_generate_fascia_fat(Operator):
     clearance_tolerance: FloatProperty(name="Clearance Tolerance (voxels)", min=0, max=3, default=0.75,
                                        description="Maximum local inward adjustment of the fascia in voxel widths; "
                                        "zero restores the strict half-voxel clearance check")
+
+
+def mesh_object(self, obj):
+    return obj.type == 'MESH'
+
+
+class BlendPhysCharacter(GenerationSettings, bpy.types.PropertyGroup):
+    skeleton: PointerProperty(name="Skeleton", type=bpy.types.Collection)
+    muscles: PointerProperty(name="Muscles", type=bpy.types.Collection)
+    skin: PointerProperty(type=bpy.types.Object)
+    fat: PointerProperty(type=bpy.types.Object)
+    fascia: PointerProperty(type=bpy.types.Object)
+    generated: BoolProperty(default=False)
+
+    @classmethod
+    def register(cls):
+        bpy.types.Object.blendphys_setup = PointerProperty(type=cls)
+        bpy.types.Scene.blendphys_character = PointerProperty(
+            name="Character", type=bpy.types.Object, poll=mesh_object)
+
+    @classmethod
+    def unregister(cls):
+        del bpy.types.Scene.blendphys_character
+        del bpy.types.Object.blendphys_setup
+
+
+def validate_anatomy(context, body, parts, preview=False):
+    if not preview and not body.is_editable:
+        raise ValueError("Use a local body object so its display copy can replace it in renders")
+    if any(m.type in {'COLLISION', 'CLOTH', 'TETRAHEDRAL_SOFT_BODY'} for m in body.modifiers):
+        raise ValueError("Use the outer sculpt before adding body physics")
+    types = {obj: {m.type for m in obj.modifiers if m.show_viewport} for obj in parts}
+    for obj, modifiers in types.items():
+        if not modifiers.intersection({'COLLISION', 'TETRAHEDRAL_SOFT_BODY'}):
+            raise ValueError(f"{obj.name} needs Collision or Tetrahedral Soft Body")
+    bones = [obj for obj in parts if 'COLLISION' in types[obj] and 'TETRAHEDRAL_SOFT_BODY' not in types[obj]]
+    if not bones:
+        raise ValueError("Select at least one Collision bone mesh to anchor the sheet")
+    groups = context.scene.physics_groups
+
+    def membership(obj):
+        return next((g for g in groups if any(m.object == obj for m in g.members)), groups[0])
+
+    group = membership(next((o for o in parts if o not in bones), bones[0]))
+    if any(membership(o) != group for o in parts if o not in bones):
+        raise ValueError("Selected muscles must share a physics group")
+    if (context.scene.frame_current_final != group.effective_frame_start or group.point_cache.is_baked
+            or group.point_cache.is_baking or (context.screen and context.screen.is_animation_playing)):
+        raise ValueError("Use the start frame of an unbaked physics group")
+    if not group.enabled:
+        raise ValueError("Enable the anatomy physics group before generating fascia")
+    if any(not m.use_collision for o in parts for m in o.modifiers if m.type == 'TETRAHEDRAL_SOFT_BODY'):
+        raise ValueError("Enable body collisions on the selected muscles")
+    colliders = group.effective_colliders
+    if colliders and any(o.name not in colliders.all_objects for o in bones):
+        raise ValueError("Include each selected bone in the physics group's collider collection")
+    return group, bones
+
+
+def anatomy_parts(context, body):
+    setup = body.blendphys_setup
+    if not setup.skeleton or not setup.muscles:
+        raise ValueError("Assign the Skeleton and Muscles collections")
+    if body.name not in context.view_layer.objects:
+        raise ValueError("Include the body sculpt in the current view layer")
+    parts = set()
+    for collection, role in ((setup.skeleton, 'COLLISION'), (setup.muscles, 'TETRAHEDRAL_SOFT_BODY')):
+        for obj in collection.all_objects:
+            if obj.type != 'MESH' or obj in (body, setup.skin, setup.fat, setup.fascia):
+                continue
+            types = {m.type for m in obj.modifiers if m.show_viewport}
+            if role not in types or (role == 'COLLISION' and 'TETRAHEDRAL_SOFT_BODY' in types):
+                continue
+            if obj.name not in context.view_layer.objects:
+                raise ValueError(f"Include {obj.name} in the current view layer")
+            parts.add(obj)
+    return sorted(parts, key=lambda obj: obj.name)
+
+
+class OBJECT_OT_generate_fascia_fat(GenerationSettings, Operator):
+    """Wrap selected physics anatomy inside the active body mesh using temporary physics surfaces"""
+
+    bl_idname = "object.generate_fascia_fat"
+    bl_label = "Generate Fascia and Fat"
+    bl_options = {'REGISTER', 'UNDO'}
+
     preview: BoolProperty(name="Preview Envelope Only", default=False,
                           description="Mark problems on a wire envelope. Auto Prepare checks the volume and discards it")
 
@@ -746,34 +826,7 @@ class OBJECT_OT_generate_fascia_fat(Operator):
         try:
             if body not in selected or not parts or any(obj.type != 'MESH' for obj in parts):
                 raise ValueError("Select the bone and muscle meshes, with the closed body mesh active")
-            if not self.preview and not body.is_editable:
-                raise ValueError("Use a local body object so its display copy can replace it in renders")
-            if any(m.type in {'COLLISION', 'CLOTH', 'TETRAHEDRAL_SOFT_BODY'} for m in body.modifiers):
-                raise ValueError("Use the outer sculpt before adding body physics")
-            types = {obj: {m.type for m in obj.modifiers if m.show_viewport} for obj in parts}
-            for obj, modifiers in types.items():
-                if not modifiers.intersection({'COLLISION', 'TETRAHEDRAL_SOFT_BODY'}):
-                    raise ValueError(f"{obj.name} needs Collision or Tetrahedral Soft Body")
-            bones = [obj for obj in parts if 'COLLISION' in types[obj] and 'TETRAHEDRAL_SOFT_BODY' not in types[obj]]
-            if not bones:
-                raise ValueError("Select at least one Collision bone mesh to anchor the sheet")
-            groups = context.scene.physics_groups
-
-            def membership(obj):
-                return next((g for g in groups if any(m.object == obj for m in g.members)), groups[0])
-
-            group = membership(next((o for o in parts if o not in bones), bones[0]))
-            if any(membership(o) != group for o in parts if o not in bones):
-                raise ValueError("Selected muscles must share a physics group")
-            if context.scene.frame_current_final != group.effective_frame_start or group.point_cache.is_baked:
-                raise ValueError("Use the start frame of an unbaked physics group")
-            if not group.enabled:
-                raise ValueError("Enable the anatomy physics group before generating fascia")
-            if any(not m.use_collision for o in parts for m in o.modifiers if m.type == 'TETRAHEDRAL_SOFT_BODY'):
-                raise ValueError("Enable body collisions on the selected muscles")
-            colliders = group.effective_colliders
-            if colliders and any(o.name not in colliders.all_objects for o in bones):
-                raise ValueError("Include each selected bone in the physics group's collider collection")
+            group, bones = validate_anatomy(context, body, parts, self.preview)
             prefix = "Fascia preview - " if self.preview else "Fascia rig - "
             collection = bpy.data.collections.new(prefix + body.name)
             context.scene.collection.children.link(collection)
@@ -1089,6 +1142,7 @@ class VIEW3D_PT_fat_tet_size(bpy.types.Panel):
 
 
 classes = (
+    BlendPhysCharacter,
     OBJECT_OT_generate_fascia_fat,
     OBJECT_OT_adjust_fat_tet_size,
     OBJECT_OT_apply_fat_tet_size,

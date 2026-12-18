@@ -364,6 +364,47 @@ def check_fat_size():
     assert fat.get("fascia_rest_walls") and deform.is_bound
 
 
+def character_setup():
+    scene, body, bone, muscles = setup()
+    scene.blendphys_character = body
+    config = body.blendphys_setup
+    config.skeleton = bpy.data.collections.new("Skeleton")
+    config.muscles = bpy.data.collections.new("Muscles")
+    scene.collection.children.link(config.skeleton)
+    scene.collection.children.link(config.muscles)
+    config.skeleton.objects.link(bone)
+    nested = bpy.data.collections.new("Arm")
+    config.muscles.children.link(nested)
+    for obj in muscles:
+        nested.objects.link(obj)
+    config.voxel_size = .013
+    config.bridge_distance = .024
+    return scene, body, bone, muscles
+
+
+def check_character_inputs():
+    from bl_operators import fascia
+    import tempfile
+
+    scene, body, bone, muscles = character_setup()
+    config = body.blendphys_setup
+    config.muscles.objects.link(muscles[0])
+    config.muscles.name = "Renamed"
+    assert fascia.anatomy_parts(bpy.context, body) == [bone, *muscles]
+    config.muscles.children[0].objects.unlink(muscles[1])
+    assert fascia.anatomy_parts(bpy.context, body) == [bone, muscles[0]]
+    select(muscles[1], [])
+    assert scene.blendphys_character == body
+    with tempfile.TemporaryDirectory() as directory:
+        path = directory + "/character.blend"
+        bpy.ops.wm.save_as_mainfile(filepath=path, check_existing=False)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        body = bpy.context.scene.blendphys_character
+        assert body.blendphys_setup.muscles.name == "Renamed"
+        assert abs(body.blendphys_setup.voxel_size - .013) < 1e-6
+        assert len(fascia.anatomy_parts(bpy.context, body)) == 2
+
+
 def check_failed_binding():
     from bl_operators import fascia
     from unittest.mock import patch
@@ -383,6 +424,7 @@ def check_failed_binding():
     assert set(bpy.context.selected_objects) == {body, bone, *muscles}
 
 
+check_character_inputs()
 check_failed_binding()
 check_fat_size()
 check_voxel_repair()
