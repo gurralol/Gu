@@ -44,7 +44,7 @@ At level zero, use the displayed regular mesh. If expected grids are missing, re
 - [x] **3.5 Reproduce the winning automatic result.** Follow broad folds while avoiding excessive density on fine noise. Compare the native result with the selected candidate on the same fixtures, including smooth shading and subdivision.
 
 ## 4. Control the layout
-- [ ] **4.1 Add symmetry.** Use the requested sculpt symmetry settings and show which side supplies the shape. Apply the same mapping to controls. Test a centered head, an asymmetric input and a cuff crossing the mirror plane. Verify matching quads and one welded seam.
+- [x] **4.1 Add symmetry.** Use the requested sculpt symmetry settings and show which side supplies the shape. Apply the same mapping to controls. Test a centered head, an asymmetric input and a cuff crossing the mirror plane. Verify matching quads and one welded seam.
 - [ ] **4.2 Implement adjustable strokes.** Sample curves on the surface, then blend their influence with the natural edge directions. Compare successive strengths at fixed density. Check that influence stays off nearby disconnected surfaces.
 - [ ] **4.3 Use Face Set borders.** Read the source regions and smooth the sampled border direction where needed. Check an irregular eyelid region with the option on and off. Verify the original Face Sets remain unchanged.
 - [ ] **4.4 Implement density painting.** Combine painted weights with automatic spacing and smooth the transition. Swap high and low weights on equal areas. Measure quads per surface area and verify the change follows the paint.

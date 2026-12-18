@@ -46,6 +46,15 @@ static Result remesh(const Surface &surface, const Options &options, Request &re
   std::string settings = "quads = " + std::to_string(options.target) + "\nadaptivity = ";
   settings.append(adaptivity, end.ptr);
   settings += "\n";
+  if (options.symmetry != -1) {
+    if (options.symmetry < 0 || options.symmetry > 2) {
+      return failure("Choose one symmetry axis");
+    }
+    /* Openclare checks the full surface and mirrors the positive local half. */
+    settings += "symmetry = ";
+    settings += "xyz"[options.symmetry];
+    settings += "\n";
+  }
   const std::unique_ptr<OpenclareResult, decltype(&openclare_result_free)> output(
       openclare_remesh_watched(reinterpret_cast<const float *>(surface.positions.data()),
                                surface.positions.size(),
