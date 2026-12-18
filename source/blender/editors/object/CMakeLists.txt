@@ -101,6 +101,7 @@ if(OPENCLARE_ROOT)
     quad_job.hh
     quad_overlay.cc
     quad_overlay.hh
+    quad_preview.hh
     quad_remesh.cc
     quad_remesh.hh
     quad_validate.cc
