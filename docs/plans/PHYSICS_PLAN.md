@@ -1726,3 +1726,15 @@ All 31 targeted checks passed on the final build (16 CPU and group
 compatibility checks, 15 CUDA). They include layers, cloth attachments,
 fabric weights, fit animation, floor, skin, cache, shared worlds and
 interactions with characters, strands and volumes.
+
+## Phase 29 — Active cloth contact
+
+Keep settings, contact order, multiplicities and swept tests for moving surfaces.
+Use cloth_drape_benchmark.py with CUDA and an archive path for comparisons.
+
+- [x] **29.1** Capture all 21 frames of a pinned sheet over static and moving
+  spheres, including a narrower margin and self checks.
+- [ ] **29.2** Tighten distance tests and avoid repeated feature work.
+- [ ] **29.3** Group nearby triangles and cache self exclusions.
+- [ ] **29.4** Reuse conservative contact candidates with motion checks.
+- [ ] **29.5** Measure active material work and validate combined changes.
