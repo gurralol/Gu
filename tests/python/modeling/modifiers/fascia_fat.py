@@ -575,6 +575,55 @@ def check_regenerate():
         assert body.blendphys_setup.skin == skin and fascia.fat_rig(skin)
 
 
+def check_protruding_anatomy():
+    from bl_operators import fascia
+
+    scene, body, bone, muscles = character_setup()
+    body.scale.x = .4
+    bpy.context.view_layer.update()
+    sculpt, muscle = points(body), points(muscles[0])
+    assert muscle[:, 0].min() < sculpt[:, 0].min()
+    assert bpy.ops.object.blendphys_generate() == {'FINISHED'}
+    setup = body.blendphys_setup
+    skin = setup.skin
+    assert setup.generated and fascia.fat_rig(skin)
+    np.testing.assert_array_equal(points(body), sculpt)
+    np.testing.assert_array_equal(points(muscles[0]), muscle)
+    np.testing.assert_allclose(points(skin), sculpt, atol=1e-6)
+    objects = set(scene.objects)
+    old = [obj.data for obj in (skin, setup.fat, setup.fascia)]
+
+    # No room even for an inset. Keep a single visible mesh and the working rig.
+    body.scale.x = .05
+    bpy.context.view_layer.update()
+    for _ in range(2):
+        assert bpy.ops.object.regenerate_body() == {'FINISHED'}
+        wire, = set(scene.objects) - objects
+        assert wire.show_in_front and not wire.hide_get() and wire.hide_render
+        assert "Envelope Issues" in wire.vertex_groups and not wire.modifiers
+        assert old == [obj.data for obj in (skin, setup.fat, setup.fascia)]
+        assert fascia.fat_rig(skin)
+        select(wire, [])
+
+    body.scale.x = .4
+    bpy.context.view_layer.update()
+    assert bpy.ops.object.regenerate_body() == {'FINISHED'}
+    assert set(scene.objects) == objects and fascia.fat_rig(skin)
+
+    scene, body, bone, muscles = character_setup()
+    body.scale.x = .05
+    bpy.context.view_layer.update()
+    original = set(scene.objects)
+    settings = dict(voxel_size=.013, bridge_distance=.024)
+    assert bpy.ops.object.generate_fascia_fat(**settings) == {'FINISHED'}
+    wire, = set(scene.objects) - original
+    assert "Envelope Issues" in wire.vertex_groups and not body.hide_get()
+    body.scale.x = .4
+    bpy.context.view_layer.update()
+    assert bpy.ops.object.generate_fascia_fat(**settings) == {'FINISHED'}
+    assert len(set(scene.objects) - original) == 3 and fascia.fat_rig(bpy.context.object)
+
+
 def check_character_inputs():
     from bl_operators import fascia
     import tempfile
@@ -618,6 +667,7 @@ def check_failed_binding():
 
 
 check_character_inputs()
+check_protruding_anatomy()
 check_regenerate()
 check_install_layers()
 check_layer_transfer()
@@ -636,16 +686,8 @@ scene, source, bone, muscles = setup()
 start = points(source)
 settings = dict(voxel_size=.013, bridge_distance=.024)
 create = bpy.ops.object.generate_fascia_fat
-original_objects = set(scene.objects)
 source.scale.x = 0.4
 bpy.context.view_layer.update()
-try:
-    create(**settings)
-except RuntimeError as err:
-    assert "Insufficient room" in str(err), err
-else:
-    raise AssertionError("Intersecting walls accepted")
-assert set(scene.objects) == original_objects and not source.hide_get()
 assert create(preview=True, **settings) == {'FINISHED'}
 diagnostic = next(c for c in scene.collection.children if c.get("fascia_preview_body") == source)
 assert "Envelope Issues" in diagnostic.objects[0].vertex_groups

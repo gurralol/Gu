@@ -267,6 +267,9 @@ def prepare_sheet(obj):
         bm.free()
 
 
+CLEARANCE_ISSUE = "Insufficient room for fat; inspect the Envelope Issues group"
+
+
 def issues(sheet, islands, outer, voxel, preview, tolerance, *, adjust=True):
     from mathutils.bvhtree import BVHTree
 
@@ -352,7 +355,7 @@ def issues(sheet, islands, outer, voxel, preview, tolerance, *, adjust=True):
     if bad:
         mark_issues(sheet, bad, voxel, preview, "Envelope Issues")
         return ("Disconnected envelope; increase Bridge Distance" if len(islands) != 1 else
-                "Insufficient room for fat; inspect the Envelope Issues group")
+                CLEARANCE_ISSUE)
     return None
 
 
@@ -535,6 +538,36 @@ def regularized_wall(context, collection, outer, voxel):
         delete_object(work)
 
 
+def inset_envelope(context, collection, body, sheet, outer, voxel, options):
+    """Intersect the generated fascia with an inset body, even if muscles cross that wall."""
+    import numpy as np
+    import openvdb as vdb
+
+    xform = vdb.createLinearTransform(voxel)
+    points = np.array([v.co[:] for v in sheet.data.vertices], dtype=np.float32)
+    faces = np.array([p.vertices[:] for p in sheet.data.polygons], dtype=np.uint32)
+    field = vdb.FloatGrid.createLevelSetFromPolygons(points, triangles=faces, transform=xform)
+    wall = vdb.FloatGrid.createLevelSetFromPolygons(outer[0], triangles=outer[1], transform=xform)
+    # Negative distances are inside. Leave space for a regularized triangle at the boundary.
+    field.combine(wall, lambda fascia, body: max(fascia, body + voxel))
+    points, tris, quads = field.convertToPolygons(0, .1)
+    if not len(points):
+        raise ValueError("No common interior")
+    fitted = new_surface(collection, sheet.name, points, [*tris.tolist(), *quads.tolist()])
+    try:
+        regularize(context, fitted, 1.8 * voxel)
+        islands = prepare_sheet(fitted)
+        if len(islands) != 1 or issues(fitted, islands, outer, voxel, False, options.clearance_tolerance):
+            raise ValueError("Could not fit a single fascia inside the sculpt")
+        fat, binding = conform(context, collection, fitted, body, outer, options)
+        fitted["fascia_voxel_size"] = voxel
+        fitted["fascia_bridge_distance"] = sheet["fascia_bridge_distance"]
+        return fitted, fat, binding
+    except Exception:
+        delete_object(fitted)
+        raise
+
+
 def find_volume(context, collection, body, geom, outer, settings, options, notes):
     # Test the same walls in preview. Defer physics membership until the rig binds.
     sheet = None
@@ -580,6 +613,17 @@ def find_volume(context, collection, body, geom, outer, settings, options, notes
             error = str(exc)
     if sheet is None:
         raise ValueError(f"{body.name}: envelope generation failed: {error}")
+    if error == CLEARANCE_ISSUE and not options.preview:
+        try:
+            fitted, fat, binding = inset_envelope(
+                context, collection, body, sheet, outer, sheet["fascia_voxel_size"], options)
+        except (ValueError, RuntimeError):
+            return sheet, None, None, CLEARANCE_ISSUE
+        name = sheet.name
+        delete_object(sheet)
+        fitted.name = name
+        notes.append("fit fascia inside the sculpt")
+        return fitted, fat, binding, None
     if "Envelope Issues" not in sheet.vertex_groups:
         error = "Fat volume: " + error
         if options.preview:
@@ -833,6 +877,21 @@ class OBJECT_OT_generate_fascia_fat(GenerationSettings, Operator):
         return generate_body(context, body, parts, self, self.report, preview=self.preview)
 
 
+def clear_envelopes(context, body, keep=None):
+    for previous in list(context.scene.collection.children):
+        if previous != keep and previous.get("fascia_preview_body") == body:
+            delete_collection(previous, preview_only=True)
+
+
+def show_envelope(context, collection, body, sheet):
+    collection["fascia_preview_body"] = body
+    collection["fascia_preview_mesh"] = sheet
+    sheet.display_type = 'WIRE'
+    sheet.show_in_front = True
+    sheet.hide_render = True
+    clear_envelopes(context, body, collection)
+
+
 def generate_body(context, body, parts, options, report, *, preview=False, configured=False):
     selected = list(context.selected_objects)
     active = context.view_layer.objects.active
@@ -849,14 +908,13 @@ def generate_body(context, body, parts, options, report, *, preview=False, confi
         notes = []
         geom, keep, sheet, fat, binding, problem, voxel = prepare_layers(
             context, collection, body, parts, options, notes)
-        if preview:
+        if preview or problem == CLEARANCE_ISSUE:
             if fat:
                 delete_object(fat)
-            collection["fascia_preview_body"] = body
-            collection["fascia_preview_mesh"] = sheet
-            sheet.display_type = 'WIRE'
-            sheet.show_in_front = True
-            sheet.hide_render = True
+            show_envelope(context, collection, body, sheet)
+            if not preview:
+                report({'INFO'}, "Created fascia mesh only, without a fat volume")
+                return {'FINISHED'}
             if problem:
                 report({'WARNING'}, problem)
         else:
@@ -880,9 +938,8 @@ def generate_body(context, body, parts, options, report, *, preview=False, confi
             if notes:
                 summary += " (" + ", ".join(notes) + ")"
             report({'WARNING'} if problem or any("excluded" in n for n in notes) else {'INFO'}, summary)
-        for previous in list(context.scene.collection.children):
-            if previous != collection and previous.get("fascia_preview_body") == body:
-                delete_collection(previous, preview_only=True)
+        if not preview:
+            clear_envelopes(context, body)
         return {'FINISHED'}
     except (ValueError, RuntimeError, ImportError, TypeError) as exc:
         if collection:
@@ -1000,7 +1057,11 @@ class OBJECT_OT_regenerate_body(Operator):
     def rebuild(self, context, interactive):
         body = context.scene.blendphys_character
         try:
-            with replacement_layers(context, body) as (live, layers, deform, losses):
+            with replacement_layers(context, body) as replacement:
+                if replacement is None:
+                    self.report({'INFO'}, "Created fascia mesh only, keeping the existing rig")
+                    return {'FINISHED'}
+                live, layers, deform, losses = replacement
                 for obj in live:
                     if obj.get("fascia_rest_signature", "") and obj["fascia_rest_signature"] != rest_signature(obj):
                         losses.append(f"{obj.name}: edits to generated geometry")
@@ -1016,6 +1077,7 @@ class OBJECT_OT_regenerate_body(Operator):
                     raise ValueError("Confirm in the BlendPhys panel: " + ", ".join(losses))
                 install_layers(context, live, layers, deform)
                 remember_rest_meshes(live)
+            clear_envelopes(context, body)
             show_body(context, body, False)
         except (ValueError, RuntimeError, ImportError, TypeError) as exc:
             self.report({'ERROR'}, str(exc))
@@ -1103,6 +1165,15 @@ def replacement_layers(context, body):
     try:
         geom, keep, candidate, volume, binding, problem, voxel = prepare_layers(
             context, collection, body, parts, setup, [])
+        if problem == CLEARANCE_ISSUE:
+            # Restore selection before replacing a previous wire mesh that may itself be selected.
+            for obj in selected:
+                obj.select_set(True)
+            context.view_layer.objects.active = active
+            show_envelope(context, collection, body, candidate)
+            collection = None  # The editable wire mesh now belongs to the scene.
+            yield None
+            return
         if problem:
             raise ValueError(problem)
         skin = build_rig(context, collection, candidate, body, volume, binding,
@@ -1119,10 +1190,11 @@ def replacement_layers(context, body):
                 losses.append(f"{sheet.name}: {link.vertex_group} attachment")
         yield live, layers, deform, losses
     finally:
-        delete_collection(collection)
-        for obj in selected:
-            obj.select_set(True)
-        context.view_layer.objects.active = active
+        if collection:
+            delete_collection(collection)
+            for obj in selected:
+                obj.select_set(True)
+            context.view_layer.objects.active = active
 
 
 def cloth_modifier(sheet):
