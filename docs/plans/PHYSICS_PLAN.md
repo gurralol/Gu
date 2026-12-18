@@ -310,7 +310,7 @@ results move slightly. That's fine: the tests check behavior and replay, not sto
 
 - [x] **5.12l** Install regenerated layers in place and roll back failed bindings. Verify in `fascia_fat.py`.
 
-- [ ] **5.12m** Expose sculpt editing, regeneration and loss confirmation. Verify in `fascia_fat.py`.
+- [x] **5.12m** Expose sculpt editing, regeneration and loss confirmation. Verify in `fascia_fat.py`.
 
 - [x] **5.13 Bend a mesh strand at a sliding eyelet.** An optional point at the guide splits the evaluated edge. Its two legs share the edge's rest length as the strand slides. Preserve the authored points and record the active edge for baked playback. Cover bending, edge crossings, and replay in the sliding eyelet tests.
 

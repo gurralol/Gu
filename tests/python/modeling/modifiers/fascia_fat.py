@@ -493,6 +493,88 @@ def check_install_layers():
     assert [link.target for link in fascia.cloth_modifier(sheet).attachments] == [replacement]
 
 
+def check_regenerate():
+    from bl_operators import fascia
+    import tempfile
+
+    scene, body, bone, muscles = character_setup()
+    assert bpy.ops.object.blendphys_generate() == {'FINISHED'}
+    setup = body.blendphys_setup
+    skin = setup.skin
+    assert bpy.ops.object.edit_body_sculpt() == {'FINISHED'}
+    assert bpy.context.object == body and skin.hide_get()
+    assert bpy.ops.object.edit_body_sculpt() == {'FINISHED'}
+    assert bpy.context.object == skin and body.hide_get()
+    assert bpy.ops.object.edit_body_sculpt() == {'FINISHED'}
+    body.data.vertices[0].co.z -= .005
+    body.data.update()
+    assert bpy.ops.object.regenerate_body() == {'FINISHED'}
+    assert bpy.context.object == skin and body.hide_get()
+    objects = set(scene.objects)
+    skin.data.vertices[0].co.z += .001
+    skin.data.update()
+    try:
+        bpy.ops.object.regenerate_body()
+    except RuntimeError as err:
+        assert "generated geometry" in str(err)
+    else:
+        raise AssertionError("Overwrote direct skin edits")
+    skin.data.vertices[0].co = body.data.vertices[0].co
+    skin.data.update()
+    skin.shape_key_add(name="Basis")
+    skin.shape_key_add(name="Manual edit")
+    mesh = skin.data
+    try:
+        bpy.ops.object.regenerate_body()
+    except RuntimeError as err:
+        assert "shape keys" in str(err), err
+    else:
+        raise AssertionError("Replaced shape keys without confirmation")
+    assert set(scene.objects) == objects and skin.data == mesh
+    assert fascia.fat_rig(skin)
+    # Drive both dialog paths in background mode. The warning must leave no temporary IDs.
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    class DialogContext:
+        window_manager = SimpleNamespace(invoke_props_dialog=Mock(return_value={'RUNNING_MODAL'}))
+
+        def __getattr__(self, key):
+            return getattr(bpy.context, key)
+
+    operator = SimpleNamespace(report=Mock())
+    rebuild = fascia.OBJECT_OT_regenerate_body.rebuild
+    assert rebuild(operator, DialogContext(), True) == {'RUNNING_MODAL'}
+    assert set(scene.objects) == objects and skin.data == mesh
+    assert "shape keys" in operator.warning[-1][0]
+    setup.fat_tet_size = .035
+    assert rebuild(operator, bpy.context, False) == {'CANCELLED'}
+    assert skin.data == mesh
+    setup.fat_tet_size = 0
+    assert rebuild(operator, DialogContext(), True) == {'RUNNING_MODAL'}
+    assert rebuild(operator, bpy.context, False) == {'FINISHED'}
+    assert not skin.data.shape_keys and fascia.fat_rig(skin)
+    rest = skin.data.vertices[0].co.copy()
+    body.data.vertices[0].co.z -= .003
+    body.data.update()
+    bpy.ops.ed.undo_push(message="Before regeneration")
+    assert bpy.ops.object.regenerate_body() == {'FINISHED'}
+    assert skin.data.vertices[0].co != rest
+    bpy.ops.ed.undo_push(message="Regenerate")
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    body = bpy.context.scene.blendphys_character
+    skin = body.blendphys_setup.skin
+    assert skin.data.vertices[0].co == rest and fascia.fat_rig(skin)
+    with tempfile.TemporaryDirectory() as directory:
+        path = directory + "/rig.blend"
+        bpy.ops.wm.save_as_mainfile(filepath=path, check_existing=False)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        body = bpy.context.scene.blendphys_character
+        skin = body.blendphys_setup.skin
+        assert bpy.ops.object.regenerate_body() == {'FINISHED'}
+        assert body.blendphys_setup.skin == skin and fascia.fat_rig(skin)
+
+
 def check_character_inputs():
     from bl_operators import fascia
     import tempfile
@@ -536,6 +618,7 @@ def check_failed_binding():
 
 
 check_character_inputs()
+check_regenerate()
 check_install_layers()
 check_layer_transfer()
 check_character_generation()

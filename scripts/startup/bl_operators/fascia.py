@@ -738,6 +738,7 @@ class BlendPhysCharacter(GenerationSettings, bpy.types.PropertyGroup):
     skin: PointerProperty(type=bpy.types.Object)
     fat: PointerProperty(type=bpy.types.Object)
     fascia: PointerProperty(type=bpy.types.Object)
+    editing: BoolProperty(default=False)
     generated: BoolProperty(default=False)
 
     @classmethod
@@ -868,6 +869,7 @@ def generate_body(context, body, parts, options, report, *, preview=False, confi
             if configured:
                 options.skin, options.fat, options.fascia = skin, fat, sheet
                 options.generated = True
+                remember_rest_meshes((skin, fat, sheet))
         if options.auto_prepare:
             bridge = sheet["fascia_bridge_distance"]
             if "Adjusted Clearance" in sheet.vertex_groups:
@@ -914,6 +916,114 @@ class OBJECT_OT_blendphys_generate(Operator):
         return generate_body(context, body, parts, body.blendphys_setup, self.report, configured=True)
 
 
+def rest_signature(obj):
+    """Detect direct edits to the generated mesh, independent of evaluated simulation motion."""
+    from hashlib import blake2b
+    import numpy as np
+
+    coords = np.empty(len(obj.data.vertices) * 3, dtype=np.float32)
+    obj.data.vertices.foreach_get("co", coords)
+    return blake2b(coords, digest_size=16).hexdigest()
+
+
+def remember_rest_meshes(layers):
+    for obj in layers:
+        obj["fascia_rest_signature"] = rest_signature(obj)
+
+
+def show_body(context, body, editing):
+    setup = body.blendphys_setup
+    for obj in (body, setup.skin, setup.fat, setup.fascia):
+        if not obj or obj.name not in context.view_layer.objects:
+            raise ValueError("Restore the character layers in this view layer")
+    for obj in (setup.fat, setup.fascia):
+        obj.hide_set(True)
+    body.hide_set(not editing)
+    setup.skin.hide_set(editing)
+    make_active(context, body if editing else setup.skin)
+    setup.editing = editing
+
+
+class OBJECT_OT_edit_body_sculpt(Operator):
+    """Switch between the source sculpt and the generated skin without rebuilding"""
+
+    bl_idname = "object.edit_body_sculpt"
+    bl_label = "Edit Body Sculpt"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        body = context.scene.blendphys_character
+        return context.mode == 'OBJECT' and body is not None and body.blendphys_setup.generated
+
+    def execute(self, context):
+        body = context.scene.blendphys_character
+        try:
+            show_body(context, body, not body.blendphys_setup.editing)
+        except ValueError as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+def regeneration_key(context, body, live, losses):
+    """Reject acceptance of an earlier warning if the target or its inputs changed."""
+    setup = body.blendphys_setup
+    objects = (body, *live, *anatomy_parts(context, body))
+    return (tuple((obj.session_uid, obj.data.session_uid, rest_signature(obj), obj.matrix_world.copy())
+                  for obj in objects),
+            tuple(getattr(setup, name) for name in GenerationSettings.__annotations__), tuple(losses))
+
+
+class OBJECT_OT_regenerate_body(Operator):
+    """Rebuild fascia, fat and skin using this character's current sculpt and collections"""
+
+    bl_idname = "object.regenerate_body"
+    bl_label = "Regenerate Body"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return OBJECT_OT_edit_body_sculpt.poll(context)
+
+    def invoke(self, context, event):
+        return self.rebuild(context, interactive=True)
+
+    def execute(self, context):
+        return self.rebuild(context, interactive=False)
+
+    def draw(self, context):
+        self.layout.label(text="These edits may be lost or need touch-ups", icon='ERROR')
+        for loss in self.warning[-1]:
+            self.layout.label(text=loss)
+
+    def rebuild(self, context, interactive):
+        body = context.scene.blendphys_character
+        try:
+            with replacement_layers(context, body) as (live, layers, deform, losses):
+                for obj in live:
+                    if obj.get("fascia_rest_signature", "") and obj["fascia_rest_signature"] != rest_signature(obj):
+                        losses.append(f"{obj.name}: edits to generated geometry")
+                key = regeneration_key(context, body, live, losses) if losses or hasattr(self, "warning") else None
+                if interactive and losses:
+                    # Discard the temporary build before showing the dialog. Cancel leaves no IDs.
+                    self.warning = key
+                    return context.window_manager.invoke_props_dialog(
+                        self, width=480, title=body.name, confirm_text="Regenerate Anyway")
+                if getattr(self, "warning", key) != key:
+                    raise ValueError("Character or warnings changed. Run Regenerate again")
+                if losses and not hasattr(self, "warning"):
+                    raise ValueError("Confirm in the BlendPhys panel: " + ", ".join(losses))
+                install_layers(context, live, layers, deform)
+                remember_rest_meshes(live)
+            show_body(context, body, False)
+        except (ValueError, RuntimeError, ImportError, TypeError) as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        self.report({'INFO'}, f"Regenerated {body.name}")
+        return {'FINISHED'}
+
+
 class VIEW3D_PT_blendphys_character(bpy.types.Panel):
     bl_label = "Character Setup"
     bl_space_type = 'VIEW_3D'
@@ -938,8 +1048,12 @@ class VIEW3D_PT_blendphys_character(bpy.types.Panel):
                 panel.prop(setup, name)
         if not setup.generated:
             layout.operator("object.blendphys_generate", icon='MOD_PHYSICS')
-        elif setup.skin:
-            layout.label(text=setup.skin.name, icon='MESH_DATA')
+        else:
+            if context.mode != 'OBJECT':
+                layout.label(text="Return to Object Mode to rebuild", icon='INFO')
+            label = "Return to Skin" if setup.editing else "Edit Body Sculpt"
+            layout.operator("object.edit_body_sculpt", text=label)
+            layout.operator("object.regenerate_body", text="Regenerate " + body.name, icon='FILE_REFRESH')
 
 
 def fat_rig(skin):
@@ -1409,6 +1523,7 @@ def apply_fat_preview(context, preview, skin, fat, deform):
         for obj in context.scene.objects:
             if obj.get("blendphys_setup") and obj.blendphys_setup.fat == fat:
                 obj.blendphys_setup.fat_tet_size = fat["fascia_tet_size"]
+                remember_rest_meshes((fat,))
         if not fat.get("fascia_rest_walls"):
             fat["fascia_rest_walls"] = preview.data
         if not old.users:
@@ -1513,6 +1628,8 @@ class VIEW3D_PT_fat_tet_size(bpy.types.Panel):
 classes = (
     BlendPhysCharacter,
     OBJECT_OT_blendphys_generate,
+    OBJECT_OT_edit_body_sculpt,
+    OBJECT_OT_regenerate_body,
     VIEW3D_PT_blendphys_character,
     OBJECT_OT_generate_fascia_fat,
     OBJECT_OT_adjust_fat_tet_size,
