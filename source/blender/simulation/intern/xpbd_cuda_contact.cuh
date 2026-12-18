@@ -596,7 +596,10 @@ __device__ void search_tiles(const CudaPositions p,
      * rarely takes both paths. Preserve the feature index used to break ties. */
     const int points = listed_num * 6;
     if (item < points) {
-      test(item / 6 * face_pair_features + (item % 6) / 2 * 5 + item % 2, true);
+      /* A closed collider has a signed point test in only one direction. */
+      const int reverse = item >= listed_num * 3;
+      const int point = item - reverse * listed_num * 3;
+      test(point / 3 * face_pair_features + point % 3 * 5 + reverse, true);
     }
     else {
       const int edge = item - points;
@@ -788,6 +791,8 @@ extern "C" __global__ void xpbd_contact_small_pairs(const CudaBounds *bounds,
 /** List overlapping tile pairs. Reject entire runs on large meshes. */
 extern "C" __global__ void xpbd_contact_broad(const CudaBounds *bounds,
                                               const CudaBounds *coarse,
+                                              CudaCandidateRun *candidates,
+                                              int reuse,
                                               const CudaFacePairGroup *groups,
                                               const int *pair_offsets,
                                               int group_count,
@@ -817,13 +822,47 @@ extern "C" __global__ void xpbd_contact_broad(const CudaBounds *bounds,
     const int runs = (g.tile_b + g.tiles_b - 1) / cuda_contact_tile - first + 1;
     a = local / runs;
     const int run = first + local % runs;
-    if (!overlaps(bounds[g.tile_a + a], coarse[run], g.broad_margin)) {
-      return;
-    }
     /* Global runs may straddle collider boundaries. Never emit a pair from
      * the neighboring group, even when it contributed to this coarse box. */
     begin = max(0, run * cuda_contact_tile - g.tile_b);
     end = min(g.tiles_b, (run + 1) * cuda_contact_tile - g.tile_b);
+    const CudaBounds tile = bounds[g.tile_a + a];
+    if (candidates) {
+      CudaCandidateRun &saved = candidates[i];
+      /* The collider has not moved on a cache hit. The complete trajectory
+       * of each cloth point is inside its swept tile. Recheck exact bounds
+       * for every retained pair before emitting it, even on a hit. */
+      if (!reuse || tile.low.x < saved.envelope.low.x || tile.low.y < saved.envelope.low.y ||
+          tile.low.z < saved.envelope.low.z || tile.high.x > saved.envelope.high.x ||
+          tile.high.y > saved.envelope.high.y || tile.high.z > saved.envelope.high.z)
+      {
+        const double r = g.broad_margin * 0.05;
+        const Vec pad{r, r, r};
+        const CudaBounds box{tile.low - pad, tile.high + pad};
+        unsigned mask = 0;
+        if (overlaps(box, coarse[run], g.broad_margin)) {
+          for (int b = begin; b < end; b++) {
+            if (overlaps(box, bounds[g.tile_b + b], g.broad_margin)) {
+              mask |= 1u << (b - begin);
+            }
+          }
+        }
+        saved = {box, mask};
+      }
+      for (unsigned mask = saved.mask; mask; mask &= mask - 1) {
+        const int b = begin + __ffs(mask) - 1;
+        if (overlaps(tile, bounds[g.tile_b + b], g.broad_margin)) {
+          const unsigned slot = atomicAdd(pair_count, 1u);
+          if (slot < pair_capacity) {
+            pairs[slot] = {lo, a, b};
+          }
+        }
+      }
+      return;
+    }
+    if (!overlaps(tile, coarse[run], g.broad_margin)) {
+      return;
+    }
     if (g.self) {
       begin = max(a, begin);
     }

@@ -70,6 +70,12 @@ struct CudaFacePairGroup {
   double broad_margin, distance, friction, static_friction, push_out;
 };
 
+/* The collider tiles overlapping a padded swept cloth tile, one bit per tile. */
+struct CudaCandidateRun {
+  CudaBounds envelope;
+  unsigned mask;
+};
+
 /** Tiles of one group whose boxes overlap, so their faces are tested pair by pair. */
 struct CudaTilePair {
   int group, a, b;

@@ -1736,7 +1736,7 @@ Use cloth_drape_benchmark.py with CUDA and an archive path for comparisons.
   spheres, including a narrower margin and self checks.
 - [x] **29.2** Tighten distance tests and skip redundant external crossing hints.
 - [x] **29.3** Group nearby triangles, merge repeated features and cache self exclusions.
-- [ ] **29.4** Reuse conservative contact candidates with motion checks.
+- [x] **29.4** Reuse conservative contact candidates with motion checks.
 - [ ] **29.5** Measure active material work and validate combined changes.
 
 Use the distance between swept feature bounds. Closed external faces can
@@ -1750,3 +1750,11 @@ incidence masks exclude shared vertices and collapse repeated external
 point-face work with integer multiplicity. Pinch winners retain unit weight.
 Keep directed edge tests distinct because parallel closest points depend on
 endpoint order. Moving contact reached 45.93 ms with no coordinate changes.
+
+For large external meshes, cache a bit mask of collider tiles near each
+swept tile per coarse run. A 5% margin expansion controls rebuild frequency
+only. A changed collider sample, layout, group or escaping swept bound
+forces a fresh list. Test every surviving pair against the original margin.
+Keep the uncached path above 16 MiB. Separating the two point directions
+also reduces warp divergence. Together these reached 43.38 ms moving and
+52.76 ms with self checks, with all coordinates unchanged.

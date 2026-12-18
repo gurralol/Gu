@@ -260,6 +260,7 @@ class Contacts final : public CudaContacts {
     ExternalNormals,
     ExternalTiles,
     CoarseBounds,
+    ExternalCandidates,
     Pairs,
     Counters,
     Hits,
@@ -579,7 +580,7 @@ class Contacts final : public CudaContacts {
     }
     CUdeviceptr order = topology.device[Order].ptr;
     CUdeviceptr meta = shape(topology, Meta, batch.meta.as_span()),
-                groups = shape(topology, Groups, batch.groups.as_span()),
+                groups = shape(topology, Groups, batch.groups.as_span(), &updated),
                 pair_offsets = shape(topology, PairOffsets, batch.pair_offsets.as_span()),
                 normal_offsets = topology.device[NormalOffsets].ptr,
                 normal_refs = topology.device[NormalRefs].ptr;
@@ -629,6 +630,16 @@ class Contacts final : public CudaContacts {
              coarse_bounds,
              tiles_num);
     }
+    /* Bound optional storage for very large surfaces. Only external batches
+     * can reuse a run: its collider samples must match the prepared layout. */
+    const size_t run_bytes = size_t(batch.pair_offsets.last()) * sizeof(CudaCandidateRun);
+    CUdeviceptr candidates = 0;
+    int reuse_runs = 0;
+    if (external && batch.coarse && run_bytes <= 16 * 1024 * 1024) {
+      const bool allocated = reserve(buffers[ExternalCandidates], run_bytes);
+      candidates = buffers[ExternalCandidates].ptr;
+      reuse_runs = reuse && !allocated;
+    }
     const int find_grid = std::min(pairs_num, processors * 8);
     const auto search = [&](const bool broad_phase) {
       /* The tile pair count follows the hit count. */
@@ -643,6 +654,8 @@ class Contacts final : public CudaContacts {
                128,
                tile_bounds,
                coarse_bounds,
+               candidates,
+               reuse_runs,
                groups,
                pair_offsets,
                groups_num,
