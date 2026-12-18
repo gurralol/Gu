@@ -1088,6 +1088,11 @@ class VIEW3D_PT_sculpt_voxel_remesh(Panel, View3DPaintPanel):
         col.prop(mesh, "use_remesh_preserve_attributes", text="Attributes")
 
         layout.operator("object.voxel_remesh", text="Remesh")
+        if "quad_copy" in dir(bpy.ops.object):
+            layout.separator()
+            row = layout.row()
+            row.operator_context = 'INVOKE_REGION_WIN'
+            row.operator("object.quad_copy", text="Quad Copy", icon='MESH_GRID')
 
 
 class VIEW3D_PT_sculpt_options(Panel, View3DPaintPanel):
