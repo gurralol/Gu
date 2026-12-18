@@ -1,0 +1,30 @@
+diff --git a/components/quad_from_patches/main.cpp b/components/quad_from_patches/main.cpp
+index 347d810..7419c67 100644
+--- a/components/quad_from_patches/main.cpp
++++ b/components/quad_from_patches/main.cpp
+@@ -46,2 +46,5 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ #include <libTimekeeper/StopWatch.hh>
++#include <cmath>
++#include <cstdlib>
++#include <fstream>
+ #include <libTimekeeper/StopWatchPrinting.hh>
+@@ -205,3 +208,14 @@ int actual_main(int argc, char *argv[])
+     std::cout<<"Edge Size "<<EdgeSize<<std::endl;
+-    const std::vector<double> edgeFactor(trimeshPartitions.size(), EdgeSize);
++    std::vector<double> edgeFactor(trimeshPartitions.size(), EdgeSize);
++    if (const char* path = std::getenv("BP_QUADWILD_EDGE_FACTORS")) {
++        std::ifstream input(path);
++        for (double& length : edgeFactor) {
++            double factor;
++            if (!(input >> factor) || !std::isfinite(factor) || factor <= 0.0) {
++                throw std::runtime_error("Invalid patch spacing factor");
++            }
++            length *= factor;
++        }
++        std::cout << "Applied patch spacing factors: " << edgeFactor.size() << std::endl;
++    }
+     auto qfp_result = qfp::quadrangulationFromPatches(trimesh, trimeshPartitions, trimeshCorners, edgeFactor, parameters, fixedChartClusters, quadmesh, quadmeshPartitions, quadmeshCorners, ilpResult);
+@@ -328,2 +342,3 @@ int actual_main(int argc, char *argv[])
+     }
++    return 0;
+ }

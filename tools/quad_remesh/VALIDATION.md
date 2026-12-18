@@ -88,3 +88,18 @@ damaged quads at the lips than stock. Guides, triangle groups and point density
 are supported. An unlocked curve at full strength can change the layout. At
 intermediate strengths the prototype fits a connected edge row with movement
 limited to 35% of the shortest adjacent edge. The observed response is in 2.7.
+
+## 2.3 QuadWild-BiMDF
+
+Used version 0.0.2 with the organic preset and LEMON. See quadwild.py for
+dependencies and build flags. The first run aborted after writing the mesh.
+The local comparison patch fixes the missing success return. Complete times
+including preparation and calibration were 7.95 / 12.84 s on hair, 4.20 / 4.56 s
+on sleeve and 32.63 / 16.93 s on Sienna, coarse / fine respectively.
+
+Maximum of directed p95 distances on Sienna rose from 0.001469 after remeshing
+to 0.002562 after tracing. At the finer target, p95 edge midpoint error at
+patch seams / interiors was 0.005290 / 0.003296 on Sienna (23 patches),
+0.005415 / 0.006930 on hair (8) and 0.002511 / 0.006315 on sleeve (2).
+Doubling density on 183 vertices inside Sienna patch 11 shortened that patch’s
+target spacing by only 1.22%. The output remained byte-identical.
