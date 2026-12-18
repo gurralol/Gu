@@ -103,3 +103,13 @@ patch seams / interiors was 0.005290 / 0.003296 on Sienna (23 patches),
 0.005415 / 0.006930 on hair (8) and 0.002511 / 0.006315 on sleeve (2).
 Doubling density on 183 vertices inside Sienna patch 11 shortened that patch’s
 target spacing by only 1.22%. The output remained byte-identical.
+
+## 2.4 Extended QuadriFlow
+
+Run extended.py from the daily checkout. The driver applies the trial patch in
+a temporary tree. It links the existing static libraries and does not change
+stock QuadriFlow. Directions and area-normalized spacing feed the subdivided work
+mesh. Hierarchy weights change the resulting mesh at each tested guide setting,
+but the measured lid angle does not improve consistently with strength.
+The extracted sleeve retained both openings, including a separate small-rim
+test at 60 quads. Untangling still left crossings in the finer portrait.

@@ -1,0 +1,849 @@
+diff --git a/extern/quadriflow/src/parametrizer-flip.cpp b/extern/quadriflow/src/parametrizer-flip.cpp
+index 67b6ebbb8e2..8e75a7c63a5 100644
+--- a/extern/quadriflow/src/parametrizer-flip.cpp
++++ b/extern/quadriflow/src/parametrizer-flip.cpp
+@@ -142,6 +142,15 @@ void Parametrizer::FixHoles() {
+             Quad_edges.insert(key);
+         }
+     }
++    // Distinguish an intentional opening from a gap introduced by extraction.
++    std::vector<bool> original_rim;
++    if (flag_preserve_boundary == preserve_open_rims) {
++        original_rim.resize(hierarchy.mV[0].cols(), false);
++        for (int e = 0; e < hierarchy.mE2E.size(); ++e) {
++            if (hierarchy.mE2E[e] == -1)
++                original_rim[hierarchy.mF(e % 3, e / 3)] = true;
++        }
++    }
+     std::vector<int> detected_boundary(E2E_compact.size(), 0);
+     for (int i = 0; i < E2E_compact.size(); ++i) {
+         if (detected_boundary[i] != 0 || E2E_compact[i] != -1) continue;
+@@ -161,6 +170,18 @@ void Parametrizer::FixHoles() {
+         for (int j = 0; j < loop_edges.size(); ++j) {
+             loop_vertices[j] = F_compact[loop_edges[j] / 4][loop_edges[j] % 4];
+         }
++        if (!original_rim.empty()) {
++            int matches = 0;
++            for (int vertex : loop_vertices) {
++                for (int sample : Vset[vertex]) {
++                    if (original_rim[sample]) {
++                        ++matches;
++                        break;
++                    }
++                }
++            }
++            if (matches * 2 > loop_vertices.size()) continue;
++        }
+         if (loop_vertices.size() < 25) FixHoles(loop_vertices);
+     }
+ }
+diff --git a/extern/quadriflow/src/parametrizer.hpp b/extern/quadriflow/src/parametrizer.hpp
+index 9703ebbfff6..38add812966 100644
+--- a/extern/quadriflow/src/parametrizer.hpp
++++ b/extern/quadriflow/src/parametrizer.hpp
+@@ -163,6 +163,8 @@ class Parametrizer {
+
+     // flag
+     int flag_preserve_sharp = 0;
++    // Retain original open rims through the small-hole repair stage.
++    static constexpr int preserve_open_rims = 2;
+     int flag_preserve_boundary = 0;
+     int flag_adaptive_scale = 0;
+     int flag_aggresive_sat = 0;
+diff --git a/intern/quadriflow/quadriflow_capi.cpp b/intern/quadriflow/quadriflow_capi.cpp
+index 7d581290675..2994c8fe7a5 100644
+--- a/intern/quadriflow/quadriflow_capi.cpp
++++ b/intern/quadriflow/quadriflow_capi.cpp
+@@ -9,6 +9,7 @@
+ #include "optimizer.hpp"
+ #include "parametrizer.hpp"
+ #include "quadriflow_capi.hpp"
++#include "quadriflow_organic.hh"
+
+ using namespace qflow;
+
+@@ -51,9 +52,10 @@ static int check_if_canceled(float progress,
+   return cancel;
+ }
+
+-void QFLOW_quadriflow_remesh(QuadriflowRemeshData *qrd,
+-                             void (*update_cb)(void *, float progress, int *cancel),
+-                             void *update_cb_data)
++static void remesh(QuadriflowRemeshData *qrd,
++                   const QuadriflowOrganicSettings *organic,
++                   void (*update_cb)(void *, float progress, int *cancel),
++                   void *update_cb_data)
+ {
+   Parametrizer field;
+   VertexMap vertexMap;
+@@ -65,9 +67,9 @@ void QFLOW_quadriflow_remesh(QuadriflowRemeshData *qrd,
+     field.flag_preserve_sharp = 1;
+   }
+   if (qrd->preserve_boundary) {
+-    field.flag_preserve_boundary = 1;
++    field.flag_preserve_boundary = organic ? Parametrizer::preserve_open_rims : 1;
+   }
+-  if (qrd->adaptive_scale) {
++  if (!organic && qrd->adaptive_scale) {
+     field.flag_adaptive_scale = 1;
+   }
+   if (qrd->minimum_cost_flow) {
+@@ -139,7 +141,17 @@ void QFLOW_quadriflow_remesh(QuadriflowRemeshData *qrd,
+   }
+
+   /* Setup mesh boundary constraints if needed */
+-  if (field.flag_preserve_boundary) {
++  if (organic) {
++    std::vector<unsigned int> source;
++    source.reserve(vertices.size());
++    for (const ObjVertex &vertex : vertices) {
++      source.push_back(vertex.p);
++    }
++    if (!organic_prepare(field, *organic, source)) {
++      return;
++    }
++  }
++  else if (field.flag_preserve_boundary) {
+     Hierarchy &mRes = field.hierarchy;
+     mRes.clearConstraints();
+     for (uint32_t i = 0; i < 3 * mRes.mF.cols(); ++i) {
+@@ -176,7 +188,9 @@ void QFLOW_quadriflow_remesh(QuadriflowRemeshData *qrd,
+     return;
+   }
+
+-  Optimizer::optimize_scale(field.hierarchy, field.rho, field.flag_adaptive_scale);
++  if (!organic) {
++    Optimizer::optimize_scale(field.hierarchy, field.rho, field.flag_adaptive_scale);
++  }
+   field.flag_adaptive_scale = 1;
+
+   Optimizer::optimize_positions(field.hierarchy, field.flag_adaptive_scale);
+@@ -188,7 +202,7 @@ void QFLOW_quadriflow_remesh(QuadriflowRemeshData *qrd,
+   }
+
+   /* Compute the final quad geometry using a maxflow solver */
+-  if (!field.ComputeIndexMap()) {
++  if (!field.ComputeIndexMap(organic != nullptr)) {
+     /* Error computing the result. */
+     return;
+   }
+@@ -197,6 +211,10 @@ void QFLOW_quadriflow_remesh(QuadriflowRemeshData *qrd,
+     return;
+   }
+
++  if (organic && !organic_validate(field)) {
++    return;
++  }
++
+   /* Get the output mesh data */
+   qrd->out_totverts = field.O_compact.size();
+   qrd->out_totfaces = field.F_compact.size();
+@@ -218,3 +236,24 @@ void QFLOW_quadriflow_remesh(QuadriflowRemeshData *qrd,
+     qrd->out_faces[i * 4 + 3] = field.F_compact[i][3];
+   }
+ }
++
++void QFLOW_quadriflow_remesh(QuadriflowRemeshData *qrd,
++                             void (*update_cb)(void *, float progress, int *cancel),
++                             void *update_cb_data)
++{
++  remesh(qrd, nullptr, update_cb, update_cb_data);
++}
++
++void QFLOW_organic_remesh(QuadriflowRemeshData *qrd,
++                          const QuadriflowOrganicSettings *settings,
++                          void (*update_cb)(void *, float progress, int *cancel),
++                          void *update_cb_data)
++{
++  qrd->out_faces = nullptr;
++  qrd->out_verts = nullptr;
++  qrd->out_totverts = qrd->out_totfaces = 0;
++  if (!settings || qrd->target_faces < 1 || qrd->totfaces < 1 || qrd->totverts < 3) {
++    return;
++  }
++  remesh(qrd, settings, update_cb, update_cb_data);
++}
+diff --git a/intern/quadriflow/quadriflow_capi.hpp b/intern/quadriflow/quadriflow_capi.hpp
+index 4c0bd2b063c..2ac7344835e 100644
+--- a/intern/quadriflow/quadriflow_capi.hpp
++++ b/intern/quadriflow/quadriflow_capi.hpp
+@@ -29,6 +29,26 @@ struct QuadriflowRemeshData {
+   int rng_seed;
+ };
+
++/** Optional fields are indexed by input vertex, before QuadriFlow subdivision.
++ * Density is a relative face count per unit area (1 = neutral). Guide and Face Set
++ * tangents use local XYZ coordinates and separate [0, 1] confidence weights. */
++struct QuadriflowOrganicSettings {
++  float adaptivity;
++  float alignment;
++  const float *density;
++  const float *guide_directions;
++  const float *guide_weights;
++  const float *group_directions;
++  const float *group_weights;
++};
++
++/** Same allocation and cancellation contract as QFLOW_quadriflow_remesh.
++ * The caller supplies consistently oriented, manifold, non-degenerate triangles. */
++void QFLOW_organic_remesh(QuadriflowRemeshData *qrd,
++                          const QuadriflowOrganicSettings *settings,
++                          void (*update_cb)(void *, float progress, int *cancel),
++                          void *update_cb_data);
++
+ void QFLOW_quadriflow_remesh(QuadriflowRemeshData *qrd,
+                              void (*update_cb)(void *, float progress, int *cancel),
+                              void *update_cb_data);
+diff --git a/intern/quadriflow/quadriflow_guides.hh b/intern/quadriflow/quadriflow_guides.hh
+new file mode 100644
+index 00000000000..36eb8aa2627
+--- /dev/null
++++ b/intern/quadriflow/quadriflow_guides.hh
+@@ -0,0 +1,239 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++#pragma once
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <cstdint>
++#include <functional>
++#include <numeric>
++#include <queue>
++#include <span>
++#include <unordered_map>
++#include <vector>
++
++/* Surface inputs shared by native and standalone remeshing. All coordinates
++ * use object space and all arrays reference the same triangulated snapshot. */
++namespace qflow_guides {
++
++using Point = std::array<float, 3>;
++
++struct Stroke {
++  std::vector<Point> points;
++  float strength = 1;
++};
++
++struct Field {
++  std::vector<float> directions, weights;
++
++  explicit Field(int n) : directions(3 * n, 0), weights(n, 0) {}
++
++  void set(int i, const Point &tangent, float weight)
++  {
++    std::copy_n(tangent.begin(), 3, directions.begin() + 3 * i);
++    weights[i] = weight;
++  }
++};
++
++namespace detail {
++
++inline Point point(std::span<const float> xyz, int i)
++{
++  return {xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]};
++}
++
++inline Point subtract(const Point &a, const Point &b)
++{
++  return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
++}
++
++inline float length_squared(const Point &v)
++{
++  return v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
++}
++
++/* Median-split search tree for snapping sampled stroke points to mesh vertices. */
++class Nearest {
++ private:
++  std::span<const float> xyz_;
++  std::vector<int> order_;
++
++  void build(int begin, int end, int axis)
++  {
++    if (end - begin < 2) {
++      return;
++    }
++    const int mid = begin + (end - begin) / 2;
++    std::nth_element(order_.begin() + begin,
++                     order_.begin() + mid,
++                     order_.begin() + end,
++                     [&](int i, int j) { return xyz_[3 * i + axis] < xyz_[3 * j + axis]; });
++    build(begin, mid, (axis + 1) % 3);
++    build(mid + 1, end, (axis + 1) % 3);
++  }
++
++  void find(int begin, int end, int axis, const Point &p, int &best, float &distance_sq) const
++  {
++    if (begin >= end) {
++      return;
++    }
++    const int mid = begin + (end - begin) / 2;
++    const int i = order_[mid];
++    const Point delta = subtract(p, point(xyz_, i));
++    const float d = length_squared(delta);
++    if (d < distance_sq) {
++      best = i;
++      distance_sq = d;
++    }
++    const bool left = delta[axis] < 0;
++    const int next = (axis + 1) % 3;
++    find(left ? begin : mid + 1, left ? mid : end, next, p, best, distance_sq);
++    if (delta[axis] * delta[axis] <= distance_sq) {
++      find(left ? mid + 1 : begin, left ? end : mid, next, p, best, distance_sq);
++    }
++  }
++
++ public:
++  explicit Nearest(std::span<const float> xyz) : xyz_(xyz), order_(xyz.size() / 3)
++  {
++    std::iota(order_.begin(), order_.end(), 0);
++    build(0, int(order_.size()), 0);
++  }
++
++  int lookup(const Point &p, float radius) const
++  {
++    int index = -1;
++    float distance_sq = radius * radius;
++    find(0, int(order_.size()), 0, p, index, distance_sq);
++    return index;
++  }
++};
++
++}  // namespace detail
++
++/** Spread a soft tangent along the surface. The strongest influence wins at
++ * crossings. Using edge distance avoids painting through a nearby thin sheet. */
++inline Field strokes(std::span<const float> xyz,
++                     std::span<const int> triangles,
++                     std::span<const Stroke> guides,
++                     float radius)
++{
++  using namespace detail;
++  const int n = int(xyz.size() / 3);
++  Field field(n);
++  if (guides.empty() || !(radius > 0) || n == 0) {
++    return field;
++  }
++  Nearest nearest(xyz);
++  using Entry = std::pair<float, int>;
++  std::priority_queue<Entry> pending;
++  for (const Stroke &stroke : guides) {
++    const float weight = std::clamp(stroke.strength, 0.0f, 1.0f);
++    if (weight == 0) {
++      continue;
++    }
++    for (int j = 1; j < int(stroke.points.size()); ++j) {
++      const Point &a = stroke.points[j - 1], &b = stroke.points[j];
++      const Point tangent = subtract(b, a);
++      const float length = std::sqrt(length_squared(tangent));
++      if (!(length > 0)) {
++        continue;
++      }
++      const int steps = int(std::min(float(n), std::ceil(3 * length / radius)));
++      for (int k = 0; k <= steps; ++k) {
++        Point p;
++        for (int axis = 0; axis < 3; axis++) {
++          p[axis] = std::lerp(a[axis], b[axis], float(k) / steps);
++        }
++        const int i = nearest.lookup(p, radius);
++        if (i >= 0 && weight > field.weights[i]) {
++          field.set(i, tangent, weight);
++          pending.emplace(weight, i);
++        }
++      }
++    }
++  }
++  if (pending.empty()) {
++    return field;
++  }
++
++  /* Both directions of each triangle side, including open boundary edges. */
++  std::vector<int> offset(n + 1, 0);
++  for (int v : triangles) {
++    offset[v + 1] += 2;
++  }
++  std::partial_sum(offset.begin(), offset.end(), offset.begin());
++  std::vector<int> adjacent(offset.back());
++  std::vector<int> cursor = offset;
++  for (int f = 0; f < int(triangles.size()); f += 3) {
++    for (int j = 0; j < 3; j++) {
++      const int a = triangles[f + j], b = triangles[f + (j + 1) % 3];
++      adjacent[cursor[a]++] = b;
++      adjacent[cursor[b]++] = a;
++    }
++  }
++  while (!pending.empty()) {
++    const auto [weight, i] = pending.top();
++    pending.pop();
++    if (weight < field.weights[i]) {
++      continue;
++    }
++    for (int e = offset[i]; e < offset[i + 1]; ++e) {
++      const int j = adjacent[e];
++      const float len = std::sqrt(length_squared(subtract(point(xyz, i), point(xyz, j))));
++      const float next = weight - len / radius;
++      if (next > field.weights[j]) {
++        field.set(j, point(field.directions, i), next);
++        pending.emplace(next, j);
++      }
++    }
++  }
++  return field;
++}
++
++/** Use the chord through the two neighboring border vertices so that a jagged
++ * triangle edge is not itself a hard crease. Leave ambiguous junctions free. */
++inline Field groups(std::span<const float> xyz,
++                    std::span<const int> triangles,
++                    std::span<const int> face_sets,
++                    float strength)
++{
++  using namespace detail;
++  const int n = int(xyz.size() / 3);
++  Field field(n);
++  if (face_sets.size() * 3 != triangles.size() || strength <= 0) {
++    return field;
++  }
++  std::unordered_map<uint64_t, int> first_set;
++  std::vector<int> degree(n);
++  std::vector<std::array<int, 2>> neighbors(n);
++  const auto insert = [&](int a, int b) {
++    if (degree[a] < 2) {
++      neighbors[a][degree[a]] = b;
++    }
++    ++degree[a];
++  };
++  for (int f = 0; f < int(face_sets.size()); ++f) {
++    for (int k = 0; k < 3; ++k) {
++      const int i = triangles[3 * f + k], j = triangles[3 * f + (k + 1) % 3];
++      const uint64_t edge = (uint64_t(std::min(i, j)) << 32) | unsigned(std::max(i, j));
++      auto [it, first] = first_set.emplace(edge, face_sets[f]);
++      if (!first && it->second != face_sets[f]) {
++        insert(i, j);
++        insert(j, i);
++      }
++    }
++  }
++  for (int i = 0; i < n; ++i) {
++    if (degree[i] == 2) {
++      const auto [a, b] = neighbors[i];
++      field.set(i, subtract(point(xyz, b), point(xyz, a)), std::min(strength, 1.0f));
++    }
++  }
++  return field;
++}
++
++}  // namespace qflow_guides
+diff --git a/intern/quadriflow/quadriflow_organic.cpp b/intern/quadriflow/quadriflow_organic.cpp
+new file mode 100644
+index 00000000000..34d0157e3f0
+--- /dev/null
++++ b/intern/quadriflow/quadriflow_organic.cpp
+@@ -0,0 +1,381 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++#include "quadriflow_organic.hh"
++
++#include <algorithm>
++#include <cmath>
++#include <climits>
++#include <unordered_map>
++
++using namespace qflow;
++
++namespace {
++
++/* A quad has four equivalent directions. Average in four-angle space to avoid
++ * cancelling opposite tangents or imposing a preferred stroke direction. */
++struct Cross {
++  Vector3d u, v;
++  Vector2d sum = Vector2d::Zero();
++
++  explicit Cross(const Vector3d &normal)
++      : u(normal.unitOrthogonal()), v(normal.cross(u))
++  {
++  }
++
++  void add(const Vector3d &direction, double weight)
++  {
++    const double x = u.dot(direction);
++    const double y = v.dot(direction);
++    const double length_sq = x * x + y * y;
++    if (weight <= 0 || length_sq < 1e-20) {
++      return;
++    }
++    const double c = (x * x - y * y) / length_sq;
++    const double s = 2 * x * y / length_sq;
++    sum += weight * Vector2d(c * c - s * s, 2 * c * s);
++  }
++
++  Vector3d direction() const
++  {
++    const double a = 0.25 * std::atan2(sum.y(), sum.x());
++    return u * std::cos(a) + v * std::sin(a);
++  }
++};
++
++/* Compute a local shape operator from the variation of normals on the tangent
++ * plane. The difference between its principal curvatures suppresses arbitrary
++ * directions on spheres, while the mean magnitude controls sampling. */
++static double measure_bend(const Hierarchy &h,
++                           const MatrixXd &normals,
++                           const int i,
++                           double strength,
++                           Cross &cross)
++{
++  Matrix2d metric = Matrix2d::Zero(), change = Matrix2d::Zero();
++  for (const auto &link : h.mAdj[0][i]) {
++    const Vector3d edge = h.mV[0].col(link.id) - h.mV[0].col(i);
++    const Vector3d dn = normals.col(link.id) - normals.col(i);
++    const Vector2d x(cross.u.dot(edge), cross.v.dot(edge));
++    const Vector2d y(cross.u.dot(dn), cross.v.dot(dn));
++    metric += x * x.transpose();
++    change += y * x.transpose();
++  }
++  if (metric.determinant() <= 1e-6 * metric.trace() * metric.trace()) {
++    return 0;
++  }
++  const Matrix2d shape = change * metric.inverse();
++  const double a = shape(0, 0) - shape(1, 1);
++  const double b = shape(0, 1) + shape(1, 0);
++  const double angle = 0.5 * std::atan2(b, a);
++  const double gap = std::hypot(a, b) * h.mScale;
++  const double curvature = std::max(gap, std::abs(shape.trace()) * h.mScale);
++  cross.add(cross.u * std::cos(angle) + cross.v * std::sin(angle),
++            strength * 0.20 * gap / (0.25 + curvature));
++  return std::min(curvature, 2.0);
++}
++
++/* Propagate the direction and spacing together. The standard boundary-only
++ * propagator promotes every nonzero weight to one at coarser levels. */
++static void propagate(Hierarchy &h)
++{
++  for (int l = 1; l < int(h.mV.size()); ++l) {
++    for (int i = 0; i < h.mV[l].cols(); ++i) {
++      Cross cross(h.mN[l].col(i));
++      double scale = 0;
++      int count = 0;
++      double weight = 0;
++      Vector3d position = Vector3d::Zero();
++      for (int k = 0; k < 2; ++k) {
++        const int j = h.mToUpper[l - 1](k, i);
++        if (j < 0) {
++          continue;
++        }
++        ++count;
++        cross.add(h.mCQ[l - 1].col(j), h.mCQw[l - 1][j]);
++        scale += h.mS[l - 1](0, j);
++        const double w = h.mCOw[l - 1][j];
++        if (w > 0) {
++          position += w * h.mCO[l - 1].col(j);
++          weight += w;
++        }
++      }
++      h.mS[l].col(i).setConstant(scale / count);
++      h.mCQ[l].col(i) = cross.direction();
++      h.mCQw[l][i] = std::min(1.0, cross.sum.norm() / count);
++      if (weight > 0) {
++        h.mCO[l].col(i) = position / weight;
++        h.mCOw[l][i] = weight / count;
++      }
++    }
++  }
++}
++
++}  // namespace
++
++bool organic_prepare(Parametrizer &field,
++                     const QuadriflowOrganicSettings &settings,
++                     const std::vector<unsigned int> &source)
++{
++  Hierarchy &h = field.hierarchy;
++  const int n = int(h.mV[0].cols());
++  if (!h.mV[0].allFinite() || !h.mN[0].allFinite() || !(h.mScale > 0)) {
++    return false;
++  }
++  h.clearConstraints();
++  /* Subdivision appends samples. Extend artist data along the surface so two
++   * nearby folds never borrow controls across the intervening air. */
++  std::vector<unsigned int> samples = source;
++  if (int(samples.size()) < n) {
++    std::vector<int> queue;
++    queue.reserve(n);
++    for (int i = 0; i < int(samples.size()); ++i) {
++      queue.push_back(i);
++    }
++    samples.resize(n, UINT_MAX);
++    for (int k = 0; k < int(queue.size()); ++k) {
++      const int i = queue[k];
++      for (const auto &link : h.mAdj[0][i]) {
++        if (samples[link.id] == UINT_MAX) {
++          samples[link.id] = samples[i];
++          queue.push_back(link.id);
++        }
++      }
++    }
++    if (int(queue.size()) != n) {
++      return false;
++    }
++  }
++
++  MatrixXd normals(3, n);
++  for (int i = 0; i < n; ++i) {
++    Vector3d normal = h.mN[0].col(i) * double(h.mAdj[0][i].size());
++    for (const auto &link : h.mAdj[0][i]) {
++      normal += h.mN[0].col(link.id);
++    }
++    normals.col(i) = normal.normalized();
++  }
++  VectorXd density(n);
++  for (int i = 0; i < n; ++i) {
++    Cross cross(h.mN[0].col(i));
++    const double bend = measure_bend(h, normals, i, settings.alignment, cross);
++    const unsigned int j = samples[i];
++    const double painted = settings.density ? std::clamp(settings.density[j], 0.125f, 8.0f) : 1;
++    density[i] = painted * (1 + settings.adaptivity * 3 * bend / (0.5 + bend));
++    const auto apply = [&](const float *directions, const float *weights) {
++      if (directions && weights && weights[j] > 0) {
++        cross.add(Map<const Vector3f>(directions + 3 * j).cast<double>(),
++                  std::min(1.0f, weights[j]));
++      }
++    };
++    apply(settings.guide_directions, settings.guide_weights);
++    apply(settings.group_directions, settings.group_weights);
++    h.mCQ[0].col(i) = cross.direction();
++    h.mCQw[0][i] = std::min(1.0, cross.sum.norm());
++  }
++
++  /* Remove jumps and normalize by area, not vertex count. A face density of
++   * four means half the edge spacing at a fixed global scale. */
++  VectorXd smoothed(n);
++  for (int pass = 0; pass < 3; ++pass) {
++    for (int i = 0; i < n; ++i) {
++      double sum = 0;
++      for (const auto &link : h.mAdj[0][i]) {
++        sum += density[link.id];
++      }
++      smoothed[i] = 0.5 * (density[i] + sum / h.mAdj[0][i].size());
++    }
++    density.swap(smoothed);
++  }
++  const double mean = h.mA[0].dot(density) / h.mA[0].sum();
++  if (!std::isfinite(mean) || mean <= 0 || !h.mCQ[0].allFinite()) {
++    return false;
++  }
++  for (int i = 0; i < n; ++i) {
++    h.mS[0].col(i).setConstant(std::clamp(std::sqrt(mean / density[i]), 0.4, 2.5));
++  }
++
++  if (field.flag_preserve_boundary) {
++    for (int e = 0; e < h.mE2E.size(); ++e) {
++      if (h.mE2E[e] == -1) {
++        const int i = h.mF(e % 3, e / 3), j = h.mF((e + 1) % 3, e / 3);
++        h.mCO[0].col(i) = h.mV[0].col(i);
++        h.mCQ[0].col(i) = (h.mV[0].col(j) - h.mV[0].col(i)).normalized();
++        h.mCQw[0][i] = h.mCOw[0][i] = 1;
++      }
++    }
++  }
++  propagate(h);
++  return true;
++}
++
++/* The final position solve may fold a corner near a pole. Move only the
++ * local one-ring, minimizing the worst signed corner with a small safety
++ * margin. Backtracking keeps already sound neighbors and open rims intact. */
++static bool untangle(Parametrizer &field, const std::vector<int> &boundary)
++{
++  auto &points = field.O_compact;
++  const auto &faces = field.F_compact;
++  const auto quality = [&](const Vector4i &quad) {
++    const Vector3d normal = (points[quad[2]] - points[quad[0]])
++                                .cross(points[quad[3]] - points[quad[1]]);
++    const double area = normal.norm();
++    if (!(area > 1e-14)) {
++      return -1.0;
++    }
++    double score = 1;
++    for (int j = 0; j < 4; ++j) {
++      const Vector3d a = points[quad[(j + 1) % 4]] - points[quad[j]];
++      const Vector3d b = points[quad[(j + 3) % 4]] - points[quad[j]];
++      const double denom = a.squaredNorm() + b.squaredNorm();
++      if (!(denom > 1e-22)) {
++        return -1.0;
++      }
++      score = std::min(score, 2 * a.cross(b).dot(normal) / (area * denom));
++    }
++    return score;
++  };
++
++  std::vector<std::vector<int>> incident(points.size());
++  for (int f = 0; f < int(faces.size()); ++f) {
++    for (int j = 0; j < 4; ++j) {
++      incident[faces[f][j]].push_back(f);
++    }
++  }
++  constexpr double margin = 0.08;
++  for (int pass = 0; pass < 8; ++pass) {
++    bool changed = false;
++    for (const Vector4i &quad : faces) {
++      if (quality(quad) >= margin) {
++        continue;
++      }
++      for (int k = 0; k < 4; ++k) {
++        const int i = quad[k];
++        if (boundary[i] != -1) {
++          continue;
++        }
++        const auto penalty = [&]() {
++          double loss = 0;
++          for (int f : incident[i]) {
++            const double deficit = std::max(0.0, margin - quality(faces[f]));
++            loss += deficit * deficit;
++          }
++          return loss;
++        };
++        double best = penalty();
++        if (best == 0) {
++          continue;
++        }
++        Vector3d centroid = Vector3d::Zero();
++        for (int f : incident[i]) {
++          const Vector4i &face = faces[f];
++          for (int j = 0; j < 4; ++j) {
++            if (face[j] == i) {
++              centroid += points[face[(j + 1) % 4]];
++            }
++          }
++        }
++        centroid /= double(incident[i].size());
++        const Vector3d original = points[i];
++        Vector3d chosen = original;
++        const Vector3d parallelogram = points[quad[(k + 1) % 4]] + points[quad[(k + 3) % 4]] -
++                                       points[quad[(k + 2) % 4]];
++        for (const Vector3d &target : {centroid, parallelogram}) {
++          for (double step = 0.0625; step <= 1; step *= 2) {
++            points[i] = original + step * (target - original);
++            const double loss = penalty();
++            if (loss < best) {
++              best = loss;
++              chosen = points[i];
++              changed = true;
++            }
++          }
++        }
++        points[i] = chosen;
++      }
++    }
++    if (!changed) {
++      break;
++    }
++  }
++  return std::all_of(faces.begin(), faces.end(), [&](const Vector4i &q) {
++    return quality(q) > 1e-6;
++  });
++}
++
++/* Index-map extraction can fail without reporting an error. Check winding,
++ * area and boundary cycles before allocating a result for the caller. */
++bool organic_validate(Parametrizer &field)
++{
++  const auto &p = field.O_compact;
++  if (p.empty() || field.F_compact.empty()) {
++    return false;
++  }
++  std::unordered_map<uint64_t, int> edges;
++  for (const Vector4i &quad : field.F_compact) {
++    if (quad.minCoeff() < 0 || quad.maxCoeff() >= int(p.size())) {
++      return false;
++    }
++    const Vector3d normal = (p[quad[2]] - p[quad[0]]).cross(p[quad[3]] - p[quad[1]]);
++    if (!normal.allFinite() || normal.squaredNorm() < 1e-30) {
++      return false;
++    }
++    for (int k = 0; k < 4; ++k) {
++      const int a = quad[k], b = quad[(k + 1) % 4];
++      const uint64_t key = (uint64_t(std::min(a, b)) << 32) | unsigned(std::max(a, b));
++      const int orientation = a < b ? 1 : -1;
++      auto [it, first] = edges.emplace(key, orientation);
++      if (a == b || (!first && it->second != -orientation)) {
++        return false;
++      }
++      if (!first) {
++        it->second = 0;
++      }
++    }
++  }
++  const auto count_loops = [](std::vector<int> &next) {
++    int loops = 0;
++    for (int start = 0; start < int(next.size()); ++start) {
++      if (next[start] < 0) {
++        continue;
++      }
++      ++loops;
++      int i = start;
++      do {
++        const int j = next[i];
++        if (j < 0) {
++          return -1;
++        }
++        next[i] = -1;
++        i = j;
++      } while (i != start);
++    }
++    return loops;
++  };
++  std::vector<int> result(p.size(), -1);
++  for (const auto &[key, orientation] : edges) {
++    if (orientation) {
++      int a = int(key >> 32), b = int(uint32_t(key));
++      if (orientation < 0) {
++        std::swap(a, b);
++      }
++      if (result[a] != -1) {
++        return false;
++      }
++      result[a] = b;
++    }
++  }
++  const auto &h = field.hierarchy;
++  std::vector<int> input(h.mV[0].cols(), -1);
++  for (int e = 0; e < h.mE2E.size(); ++e) {
++    if (h.mE2E[e] == -1) {
++      input[h.mF(e % 3, e / 3)] = h.mF((e + 1) % 3, e / 3);
++    }
++  }
++  if (!untangle(field, result)) {
++    return false;
++  }
++  const int loops = count_loops(result);
++  return loops >= 0 && loops == count_loops(input);
++}
+diff --git a/intern/quadriflow/quadriflow_organic.hh b/intern/quadriflow/quadriflow_organic.hh
+new file mode 100644
+index 00000000000..26dbf5e15db
+--- /dev/null
++++ b/intern/quadriflow/quadriflow_organic.hh
+@@ -0,0 +1,15 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++#pragma once
++
++#include <vector>
++
++#include "parametrizer.hpp"
++#include "quadriflow_capi.hpp"
++
++bool organic_prepare(qflow::Parametrizer &field,
++                     const QuadriflowOrganicSettings &settings,
++                     const std::vector<unsigned int> &source);
++bool organic_validate(qflow::Parametrizer &field);
