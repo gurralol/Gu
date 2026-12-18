@@ -12,7 +12,7 @@ Run the solvers locally. Keep geometry, background work and drawing in native co
 
 ## 1. Establish a fair baseline
 - [x] **1.1 Record the starting state.** Capture the revision, existing edits, build options and hardware. Rebuild and run the existing remesh and sculpt tests. Save any failures so the new work can be judged against the same starting point.
-- [ ] **1.2 Prepare repeatable inputs.** Use a copy of Sienna with the lower eyelid layer visible, a stylized lock of hair and an open folded sleeve. Reserve Sunstone’s portrait for final confirmation. Freeze transforms, triangulation, camera views and reference contours. Confirm that the exports show the intended folds and openings.
+- [x] **1.2 Prepare repeatable inputs.** Use a copy of Sienna with the lower eyelid layer visible, a stylized lock of hair and an open folded sleeve. Reserve Sunstone’s portrait for final confirmation. Freeze transforms, triangulation, camera views and reference contours. Confirm that the exports show the intended folds and openings.
 - [ ] **1.3 Check the measurement tools.** Measure valid quads, connected pieces, open borders, surface distance in both directions and edge alignment along marked folds. Run known good and intentionally broken examples. Catch repeated corners, folds through a face, flipped faces, new bridges and missing openings.
 - [ ] **1.4 Capture stock QuadriFlow.** Run each input without artist controls at a coarse and a finer target. Record settings, actual counts, elapsed time, memory, failures and the result before and after two levels of subdivision. Repeat a fixed seed to check variation.
 
