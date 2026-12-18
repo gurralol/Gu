@@ -36,3 +36,21 @@ other surface in object units, before and after two Catmull-Clark levels. The
 angle in degrees measures the nearest face's best aligned edge at samples
 along the original lid and brow strokes or synthetic ridges. It is an alignment
 proxy, not a measurement of uninterrupted edge loops. Check wireframes too.
+
+## 1.4 Stock QuadriFlow
+
+Seed 1, boundary preservation on, symmetry off. First automatic runs including
+Blender startup. Time in seconds and peak RSS in KiB from GNU time.
+
+| Case | Target | Actual | Time | RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Hair | 500 | 530 | 0.75 | 304212 |
+| Hair | 1000 | 472 | 1.03 | 321716 |
+| Sleeve | 800 | 756 | 0.94 | 317944 |
+| Sleeve | 1600 | 1508 | 1.31 | 349684 |
+| Sienna | 2500 | 2023 | 4.71 | 615524 |
+| Sienna | 5000 | 4276 | 4.65 | 622096 |
+
+Repeating hair at 500 produced a byte-identical OBJ. Calibrated stock
+results on the portrait at 2620 and 5343 faces measured 0.005142 and 0.002170
+surface error before subdivision, 0.007807 and 0.003691 afterward.
