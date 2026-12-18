@@ -597,7 +597,11 @@ def create_slide_weights(fat, binding, sheet):
     return slide
 
 
-def build_rig(context, collection, sheet, body, fat, binding, bones, voxel, group, keep):
+def bind_skin(deform):
+    bpy.ops.object.deform_points_bind(modifier=deform.name)
+
+
+def build_rig(context, collection, sheet, body, fat, binding, bones, voxel, keep):
     from mathutils.bvhtree import BVHTree
 
     evaluated = body.evaluated_get(context.evaluated_depsgraph_get())
@@ -623,7 +627,7 @@ def build_rig(context, collection, sheet, body, fat, binding, bones, voxel, grou
     make_active(context, skin)
     deform = skin.modifiers.new("Follow Fat", 'DEFORM_POINTS')
     deform.target = fat
-    bpy.ops.object.deform_points_bind(modifier=deform.name)
+    bind_skin(deform)
     if not deform.is_bound:
         raise ValueError("Could not bind the display skin to the generated volume")
 
@@ -669,6 +673,10 @@ def build_rig(context, collection, sheet, body, fat, binding, bones, voxel, grou
 
     if link.target != sheet or not cloth.attachments:
         raise ValueError("Missing fascia attachments")
+    return skin
+
+
+def publish_rig(body, sheet, fat, group):
     group.assign(sheet)
     group.assign(fat)
     for obj in (sheet, fat):
@@ -677,7 +685,28 @@ def build_rig(context, collection, sheet, body, fat, binding, bones, voxel, grou
         obj.hide_set(True)
     body.hide_set(True)
     body.hide_render = True
-    return skin
+
+
+def prepare_layers(context, collection, body, parts, options, notes):
+    import numpy as np
+    keep = None
+    if options.auto_prepare:
+        geom = {obj: prepare_surface(context, collection, obj, notes)[0] for obj in parts}
+        outer, keep = prepare_surface(context, collection, body, notes, geom.values())
+    else:
+        graph = context.evaluated_depsgraph_get()
+        outer = surface(body, graph)
+        geom = {obj: surface(obj, graph) for obj in parts}
+    span = float(np.ptp(outer[0], axis=0).max())
+    if span == 0:
+        raise ValueError("The outer body has zero size")
+
+    settings = list(candidates(span, options.voxel_size, options.bridge_distance, options.auto_prepare))
+    if not settings:
+        raise ValueError("Choose a coarser voxel size or a smaller bridge distance")
+    sheet, fat, binding, problem = find_volume(context, collection, body, geom, outer, settings, options, notes)
+    voxel = sheet["fascia_voxel_size"]
+    return geom, keep, sheet, fat, binding, problem, voxel
 
 
 class OBJECT_OT_generate_fascia_fat(Operator):
@@ -709,8 +738,6 @@ class OBJECT_OT_generate_fascia_fat(Operator):
         return context.window_manager.invoke_props_dialog(self)
 
     def execute(self, context):
-        import numpy as np
-
         body = context.object
         selected = list(context.selected_objects)
         parts = sorted((obj for obj in selected if obj != body), key=lambda o: o.name)
@@ -750,25 +777,10 @@ class OBJECT_OT_generate_fascia_fat(Operator):
             prefix = "Fascia preview - " if self.preview else "Fascia rig - "
             collection = bpy.data.collections.new(prefix + body.name)
             context.scene.collection.children.link(collection)
-            stage = "Input preparation"
+            stage = "Input preparation and volume"
             notes = []
-            keep = None
-            if self.auto_prepare:
-                geom = {obj: prepare_surface(context, collection, obj, notes)[0] for obj in parts}
-                outer, keep = prepare_surface(context, collection, body, notes, geom.values())
-            else:
-                graph = context.evaluated_depsgraph_get()
-                outer = surface(body, graph)
-                geom = {obj: surface(obj, graph) for obj in parts}
-            span = float(np.ptp(outer[0], axis=0).max())
-            if span == 0:
-                raise ValueError("The outer body has zero size")
-            stage = "Envelope and volume"
-            settings = list(candidates(span, self.voxel_size, self.bridge_distance, self.auto_prepare))
-            if not settings:
-                raise ValueError("Choose a coarser voxel size or a smaller bridge distance")
-            sheet, fat, binding, problem = find_volume(context, collection, body, geom, outer, settings, self, notes)
-            voxel = sheet["fascia_voxel_size"]
+            geom, keep, sheet, fat, binding, problem, voxel = prepare_layers(
+                context, collection, body, parts, self, notes)
             if self.preview:
                 if fat:
                     delete_object(fat)
@@ -784,7 +796,8 @@ class OBJECT_OT_generate_fascia_fat(Operator):
                     raise ValueError(problem + ". Use Preview Envelope Only to locate the problem")
                 stage = f"{body.name} rig binding"
                 build_rig(context, collection, sheet, body, fat, binding, [(o, geom[o]) for o in bones],
-                          voxel, group, keep)
+                          voxel, keep)
+                publish_rig(body, sheet, fat, group)
             if self.auto_prepare:
                 bridge = sheet["fascia_bridge_distance"]
                 if "Adjusted Clearance" in sheet.vertex_groups:

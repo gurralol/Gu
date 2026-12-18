@@ -364,6 +364,26 @@ def check_fat_size():
     assert fat.get("fascia_rest_walls") and deform.is_bound
 
 
+def check_failed_binding():
+    from bl_operators import fascia
+    from unittest.mock import patch
+
+    scene, body, bone, muscles = setup()
+    before = set(scene.objects)
+    meshes = set(bpy.data.meshes)
+    with patch.object(fascia, "bind_skin", return_value=None):
+        try:
+            bpy.ops.object.generate_fascia_fat(voxel_size=.013, bridge_distance=.024)
+        except RuntimeError as err:
+            assert "Could not bind" in str(err), err
+        else:
+            raise AssertionError("Unbound rig published")
+    assert set(scene.objects) == before and set(bpy.data.meshes) == meshes
+    assert bpy.context.object == body and not body.hide_get()
+    assert set(bpy.context.selected_objects) == {body, bone, *muscles}
+
+
+check_failed_binding()
 check_fat_size()
 check_voxel_repair()
 check_volume_retry()
