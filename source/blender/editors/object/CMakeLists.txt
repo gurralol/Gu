@@ -78,6 +78,32 @@ set(LIB
 )
 
 
+set(OPENCLARE_ROOT "" CACHE PATH "Optional openclare 0.44.0 C SDK for Quad Copy")
+if(OPENCLARE_ROOT)
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT WITH_INSTALL_PORTABLE)
+    message(FATAL_ERROR "Quad Copy currently requires a portable Linux build")
+  endif()
+  set(OPENCLARE_LIB "${OPENCLARE_ROOT}/lib/libopenclare_capi.so")
+  if(NOT EXISTS "${OPENCLARE_LIB}" OR NOT EXISTS "${OPENCLARE_ROOT}/include/openclare.h")
+    message(FATAL_ERROR "Use tools/quad_remesh/prepare_sdk.py to prepare OPENCLARE_ROOT")
+  endif()
+  add_library(openclare_capi SHARED IMPORTED GLOBAL)
+  set_target_properties(openclare_capi PROPERTIES
+    IMPORTED_LOCATION "${OPENCLARE_LIB}"
+    IMPORTED_NO_SONAME TRUE
+  )
+  set_source_files_properties(quad_remesh.cc PROPERTIES
+    INCLUDE_DIRECTORIES "${OPENCLARE_ROOT}/include"
+  )
+  list(APPEND SRC
+    quad_remesh.cc
+    quad_remesh.hh
+  )
+  list(APPEND LIB PRIVATE openclare_capi)
+  install(FILES "${OPENCLARE_LIB}" DESTINATION lib)
+  install(FILES "${OPENCLARE_ROOT}/LICENSE" DESTINATION license RENAME openclare.txt)
+endif()
+
 if(WITH_PYTHON)
   add_definitions(-DWITH_PYTHON)
 endif()

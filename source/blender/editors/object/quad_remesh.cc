@@ -1,0 +1,113 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+
+/** \file
+ * \ingroup edobj
+ */
+
+#include <algorithm>
+#include <climits>
+#include <memory>
+
+#include <openclare.h>
+
+#include "quad_remesh.hh"
+
+#include "BLI_string_ref.hh"
+
+namespace blender::ed::object::quad {
+
+static_assert(sizeof(int3) == 3 * sizeof(uint32_t));
+static_assert(sizeof(int4) == 4 * sizeof(uint32_t));
+static_assert(sizeof(float3) == 3 * sizeof(float));
+
+struct Request {
+  std::atomic_bool cancel = false;
+  std::unique_ptr<OpenclareHurry, decltype(&openclare_hurry_free)> hurry{openclare_hurry_new(),
+                                                                      openclare_hurry_free};
+};
+
+static int32_t check_cancel(const char * /*stage*/, void *data)
+{
+  return static_cast<Request *>(data)->cancel.load();
+}
+
+static Result failure(std::string error)
+{
+  return {{}, {}, std::move(error)};
+}
+
+static Result remesh(const Surface &surface, const Options &options, Request &request)
+{
+  const std::string settings = "quads = " + std::to_string(options.target) + "\n";
+  const std::unique_ptr<OpenclareResult, decltype(&openclare_result_free)> output(
+      openclare_remesh_watched(reinterpret_cast<const float *>(surface.positions.data()),
+                               surface.positions.size(),
+                               reinterpret_cast<const uint32_t *>(surface.triangles.data()),
+                               surface.triangles.size(),
+                               nullptr,
+                               0,
+                               nullptr,
+                               nullptr,
+                               nullptr,
+                               0,
+                               nullptr,
+                               nullptr,
+                               nullptr,
+                               0,
+                               nullptr,
+                               nullptr,
+                               0,
+                               "organic",
+                               settings.c_str(),
+                               check_cancel,
+                               nullptr,
+                               nullptr,
+                               request.hurry.get(),
+                               &request),
+      openclare_result_free);
+  if (request.cancel) {
+    return failure("Quad Copy cancelled");
+  }
+  if (!openclare_result_ok(output.get())) {
+    return failure(openclare_result_error(output.get()));
+  }
+
+  const size_t vertices = openclare_result_vertex_count(output.get());
+  const size_t faces = openclare_result_face_count(output.get());
+  if (!vertices || vertices > INT_MAX || !faces || faces > INT_MAX / 4 ||
+      openclare_result_corner_count(output.get()) != faces * 4)
+  {
+    return failure("Solver did not produce a usable quad mesh");
+  }
+  Result result;
+  result.positions.resize(vertices);
+  result.faces.resize(faces);
+  std::vector<uint32_t> sizes(faces);
+  openclare_result_copy_positions(output.get(), reinterpret_cast<float *>(result.positions.data()));
+  openclare_result_copy_faces(
+      output.get(), sizes.data(), reinterpret_cast<uint32_t *>(result.faces.data()));
+  if (std::any_of(sizes.begin(), sizes.end(), [](uint32_t size) { return size != 4; })) {
+    return failure("Solver left non-quad faces");
+  }
+  return result;
+}
+
+Result solve(const Surface &surface, const Options &options, const std::stop_token stop)
+{
+  if (StringRef(openclare_version()) != "0.44.0") {
+    return failure("This version of Quad Copy needs openclare 0.44.0");
+  }
+  Request request;
+  /* The stage callback can stop work between stages. The hurry token also interrupts
+   * the long search for integer edge lengths inside a stage. Drop partial results. */
+  std::stop_callback interrupt(stop, [&]() {
+    request.cancel = true;
+    openclare_hurry_set(request.hurry.get());
+  });
+  if (request.cancel || surface.positions.empty() || surface.triangles.empty()) {
+    return failure("No surface to remesh");
+  }
+  return remesh(surface, options, request);
+}
+
+}  // namespace blender::ed::object::quad
