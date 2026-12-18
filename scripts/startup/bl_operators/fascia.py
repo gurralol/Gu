@@ -4,6 +4,8 @@
 
 """Build a closed fascia and a conforming fat volume from rest-pose meshes."""
 
+from contextlib import contextmanager
+
 import bpy
 from bpy.props import BoolProperty, FloatProperty, PointerProperty
 from bpy.types import Operator
@@ -957,7 +959,163 @@ def fat_rig(skin):
     return None
 
 
-def check_resize(context, skin):
+@contextmanager
+def replacement_layers(context, body):
+    """Build and check disposable layers without publishing them to a physics group."""
+    setup = body.blendphys_setup
+    live = (setup.skin, setup.fat, setup.fascia)
+    if not all(obj and obj.is_editable and obj.name in context.view_layer.objects for obj in live):
+        raise ValueError("The character needs all three editable layers in this view layer")
+    if len(set(live)) != 3 or body in live:
+        raise ValueError("Invalid character layer references")
+    for obj in bpy.data.objects:
+        if obj != body and obj.get("blendphys_setup") and obj.blendphys_setup.skin == setup.skin:
+            raise ValueError(f"{body.name} and {obj.name} share the same rig. Give each sculpt its own setup")
+    if any(obj.get("fascia_resize_skin") == setup.skin for obj in bpy.data.objects):
+        raise ValueError("Finish or cancel the Fat Tet Size preview first")
+    deform, fat, sheet = check_resize(context, setup.skin, rebuilding=True)
+    if (fat, sheet) != live[1:]:
+        raise ValueError("The saved rig no longer matches the skin binding")
+    parts = anatomy_parts(context, body)
+    group, bones = validate_anatomy(context, body, parts)
+    groups = context.scene.physics_groups
+    for layer in (fat, sheet):
+        if next((g for g in groups if any(m.object == layer for m in g.members)), groups[0]) != group:
+            raise ValueError("Keep the fascia, fat and muscles in the same physics group")
+    active = context.view_layer.objects.active
+    selected = list(context.selected_objects)
+    collection = bpy.data.collections.new("Temporary body layers")
+    context.scene.collection.children.link(collection)
+    try:
+        geom, keep, candidate, volume, binding, problem, voxel = prepare_layers(
+            context, collection, body, parts, setup, [])
+        if problem:
+            raise ValueError(problem)
+        skin = build_rig(context, collection, candidate, body, volume, binding,
+                         [(o, geom[o]) for o in bones], voxel, keep)
+        layers = (skin, volume, candidate)
+        anchors = {link.vertex_group for link in cloth_modifier(sheet).attachments
+                   if link.vertex_group.startswith("Anchor - ")}
+        losses = transfer_layer(setup.skin, skin)
+        losses.extend(transfer_layer(fat, volume, volume=True))
+        losses.extend(transfer_layer(sheet, candidate, structural=anchors | {"Adjusted Clearance"}))
+        new_targets = {a.target for a in cloth_modifier(candidate).attachments}
+        for link in cloth_modifier(sheet).attachments:
+            if link.vertex_group in anchors and link.target not in new_targets:
+                losses.append(f"{sheet.name}: {link.vertex_group} attachment")
+        yield live, layers, deform, losses
+    finally:
+        delete_collection(collection)
+        for obj in selected:
+            obj.select_set(True)
+        context.view_layer.objects.active = active
+
+
+def cloth_modifier(sheet):
+    cloth = next((mod for mod in sheet.modifiers if mod.type == 'CLOTH'), None)
+    if not cloth:
+        raise ValueError("Missing fascia cloth modifier")
+    return cloth
+
+
+def sync_anchors(sheet, candidate):
+    links = cloth_modifier(sheet).attachments
+    existing = {link.target: link for link in links if link.vertex_group.startswith("Anchor - ")}
+    added = []
+    renamed = []
+    try:
+        for anchor in cloth_modifier(candidate).attachments:
+            link = existing.pop(anchor.target, None)
+            if link is None:
+                link = links.new()
+                added.append(link)
+                link.target = anchor.target
+                link.max_distance = anchor.max_distance
+            else:
+                renamed.append((link, link.vertex_group))
+            link.vertex_group = anchor.vertex_group
+    except Exception:
+        for link in added:
+            links.remove(link)
+        for link, name in renamed:
+            link.vertex_group = name
+        raise
+    for link in existing.values():
+        links.remove(link)
+
+@contextmanager
+def backup_binding(skin, deform):
+    """Keep a copy of the exact old binding in case even rebinding the old mesh fails."""
+    name = deform.name
+    index = skin.modifiers.find(name)
+    active = skin.modifiers.active
+    if bpy.ops.object.modifier_copy(modifier=name) != {'FINISHED'}:
+        raise ValueError("Could not back up the display skin binding")
+    backup = skin.modifiers[index + 1]
+    enabled = backup.show_viewport
+    backup.show_viewport = False
+    try:
+        if not backup.is_bound:
+            raise ValueError("Could not preserve the original display skin binding")
+        yield
+    except Exception:
+        if not deform.is_bound and backup.is_bound:
+            # Keeping the original name also keeps animation paths pointing to the same slot.
+            if active == deform:
+                active = backup
+            skin.modifiers.remove(deform)
+            backup.name = name
+            backup.show_viewport = enabled
+            backup = None
+        raise
+    finally:
+        if backup:
+            skin.modifiers.remove(backup)
+        if active:
+            skin.modifiers.active = active
+
+
+def install_layers(context, live, layers, deform):
+    """Keep live object IDs and modifiers. Only dispose of old meshes after a successful bind."""
+    skin, fat, sheet = live
+    old = [(obj.data, obj.matrix_world.copy()) for obj in live]
+    walls = fat.get("fascia_rest_walls")
+    with context.temp_override(object=skin, active_object=skin), backup_binding(skin, deform):
+        bind_skin(deform)
+        if deform.is_bound:
+            raise ValueError("Could not release the existing skin binding")
+        try:
+            for obj, new in zip(live, layers):
+                obj.data = new.data
+                obj.matrix_world = new.matrix_world
+            context.view_layer.update()
+            bind_skin(deform)
+            if not deform.is_bound:
+                raise ValueError("Could not rebind the display skin")
+            sync_anchors(sheet, layers[2])
+        except Exception:
+            if deform.is_bound:
+                bind_skin(deform)
+            for obj, (mesh, matrix) in zip(live, old):
+                obj.data = mesh
+                obj.matrix_world = matrix
+            context.view_layer.update()
+            bpy.ops.object.deform_points_bind(modifier=deform.name)
+            raise
+    for obj, new in zip(live[1:], layers[1:]):
+        for key in ("fascia_rest_walls", "fascia_tet_size", "fascia_voxel_size",
+                    "fascia_bridge_distance", "fascia_regularized_wall"):
+            if key in new:
+                obj[key] = new[key]
+            elif key in obj:
+                del obj[key]
+        obj.update_tag(refresh={'DATA'})
+    for mesh in [walls, *(mesh for mesh, _ in old)]:
+        if mesh and not mesh.users:
+            bpy.data.meshes.remove(mesh)
+
+
+def check_resize(context, skin, *, rebuilding=False):
     rig = fat_rig(skin)
     if not rig:
         raise ValueError("Select the bound display skin of a generated fascia rig")
@@ -969,8 +1127,10 @@ def check_resize(context, skin):
     if (context.scene.frame_current_final != group.effective_frame_start or group.point_cache.is_baked
             or group.point_cache.is_baking or (context.screen and context.screen.is_animation_playing)):
         raise ValueError("Stop playback and return to the start frame of the unbaked fat group")
-    if not skin.is_editable or not fat.is_editable or fat.data.shape_keys or fat.data.users > 1:
-        raise ValueError("Resizing needs a local rig with a single-user fat mesh without shape keys")
+    if not skin.is_editable or not fat.is_editable or fat.data.users > 1:
+        raise ValueError("Use a local rig with a single-user fat mesh")
+    if fat.data.shape_keys and not rebuilding:
+        raise ValueError("Resizing needs a fat mesh without shape keys")
     if any(m.type == 'DEFORM_POINTS' and m.target == fat and m != deform and m.is_bound
            for obj in bpy.data.objects for m in obj.modifiers):
         raise ValueError("Unbind additional Deform Points modifiers targeting the fat before resizing")

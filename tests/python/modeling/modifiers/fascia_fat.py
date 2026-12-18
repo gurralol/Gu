@@ -425,6 +425,74 @@ def check_layer_transfer():
     assert any("Skin weights" in loss for loss in fascia.transfer_layer(body, remesh))
 
 
+def check_install_layers():
+    from bl_operators import fascia
+    from unittest.mock import patch
+
+    scene, body, bone, muscles = character_setup()
+    assert bpy.ops.object.blendphys_generate() == {'FINISHED'}
+    config = body.blendphys_setup
+    skin, fat, sheet = config.skin, config.fat, config.fascia
+    deform, _, _ = fascia.fat_rig(skin)
+    sim = fat.modifiers[-1]
+    sim.damping = 6.0
+    skin.modifiers.new("Finish", 'SMOOTH')
+    inner = next(v for v in fat.data.vertices if any(g.group == fat.vertex_groups["Inner Shell"].index
+                                                     for g in v.groups))
+    inner_index = inner.index
+    fat.vertex_groups["Slide Freedom"].add([inner.index], 0, 'REPLACE')
+    fat.vertex_groups.new(name="Paint").add([inner.index], .375, 'REPLACE')
+    sheet.vertex_groups.new(name="Mask").add([0], .25, 'REPLACE')
+    old = [obj.data for obj in (skin, fat, sheet)]
+    objects = set(scene.objects)
+    body.data.vertices[0].co.z -= .005
+    body.data.update()
+    select(muscles[0], [])
+    with fascia.replacement_layers(bpy.context, body) as (live, layers, binding, losses):
+        assert not losses, losses
+        original = fascia.bind_skin
+
+        def fail_rebind(mod):
+            if mod.is_bound:
+                original(mod)
+            else:
+                raise ValueError("forced failure")
+
+        with patch.object(fascia, "bind_skin", fail_rebind):
+            try:
+                fascia.install_layers(bpy.context, live, layers, binding)
+            except ValueError as exc:
+                assert "forced failure" in str(exc)
+            else:
+                raise AssertionError("Expected rollback")
+        assert [obj.data for obj in live] == old and deform.is_bound
+    assert set(scene.objects) == objects and bpy.context.object == muscles[0]
+    with fascia.replacement_layers(bpy.context, body) as (live, layers, binding, losses):
+        fascia.install_layers(bpy.context, live, layers, binding)
+    assert set(scene.objects) == objects
+    assert (skin, fat, sheet) == (config.skin, config.fat, config.fascia)
+    assert fascia.fat_rig(skin) == (deform, fat, sheet)
+    assert fat.vertex_groups["Slide Freedom"].weight(inner_index) == 0
+    assert fat.vertex_groups["Paint"].weight(inner_index) == .375
+    assert sheet.vertex_groups["Mask"].weight(0) == .25
+    assert sim.damping == 6 and skin.modifiers[-1].name == "Finish"
+    assert (skin.data.vertices[0].co - body.data.vertices[0].co).length < 1e-6
+    scene.frame_set(2)
+    assert np.isfinite(points(skin)).all()
+    scene.frame_set(1)
+    select(skin, [])
+    assert bpy.ops.object.adjust_fat_tet_size() == {'FINISHED'}
+    assert bpy.ops.object.cancel_fat_tet_size() == {'FINISHED'}
+    replacement = bone.copy()
+    config.skeleton.objects.link(replacement)
+    config.skeleton.objects.unlink(bone)
+    bpy.context.view_layer.update()
+    with fascia.replacement_layers(bpy.context, body) as (live, layers, binding, losses):
+        assert any("attachment" in loss for loss in losses)
+        fascia.install_layers(bpy.context, live, layers, binding)
+    assert [link.target for link in fascia.cloth_modifier(sheet).attachments] == [replacement]
+
+
 def check_character_inputs():
     from bl_operators import fascia
     import tempfile
@@ -468,6 +536,7 @@ def check_failed_binding():
 
 
 check_character_inputs()
+check_install_layers()
 check_layer_transfer()
 check_character_generation()
 check_failed_binding()

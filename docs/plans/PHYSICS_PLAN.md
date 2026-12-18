@@ -308,7 +308,7 @@ results move slightly. That's fine: the tests check behavior and replay, not sto
 
 - [x] **5.12k** Transfer painted groups and materials and detect losses. Verify in `fascia_fat.py`.
 
-- [ ] **5.12l** Install regenerated layers in place and roll back failed bindings. Verify in `fascia_fat.py`.
+- [x] **5.12l** Install regenerated layers in place and roll back failed bindings. Verify in `fascia_fat.py`.
 
 - [ ] **5.12m** Expose sculpt editing, regeneration and loss confirmation. Verify in `fascia_fat.py`.
 
