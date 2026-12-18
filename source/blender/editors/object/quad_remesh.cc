@@ -78,13 +78,16 @@ static std::vector<float> density_weights(const Surface &surface,
   return weights;
 }
 
-static Result remesh(const Surface &surface, const Options &options, Request &request)
+static Result remesh(const Surface &surface,
+                     const Options &options,
+                     const int target,
+                     Request &request)
 {
   /* Match the organic comparison preset. Always serialize decimals independently
    * of the language selected in Preferences. */
   char adaptivity[32];
   const auto end = std::to_chars(adaptivity, adaptivity + sizeof(adaptivity), options.adaptivity);
-  std::string settings = "quads = " + std::to_string(options.target) + "\nadaptivity = ";
+  std::string settings = "quads = " + std::to_string(target) + "\nadaptivity = ";
   settings.append(adaptivity, end.ptr);
   settings += "\n";
   if (options.symmetry != -1) {
@@ -202,7 +205,23 @@ Result solve(const Surface &surface, const Options &options, const std::stop_tok
   if (std::string error = validate_input(surface, request.cancel); !error.empty()) {
     return failure(std::move(error));
   }
-  Result result = remesh(surface, options, request);
+  if (options.target < 1) {
+    return failure("Set a positive quad budget");
+  }
+  /* Count the final mesh, including all components and the mirrored half.
+   * Leave headroom for integer rounding when re-solving an over-budget layout. */
+  int target = options.target;
+  Result result;
+  for (int attempt = 0; attempt < 3; attempt++) {
+    result = remesh(surface, options, target, request);
+    if (!result.error.empty() || !options.strict || result.faces.size() <= size_t(options.target)) {
+      break;
+    }
+    target = int(0.97 * target * options.target / double(result.faces.size()));
+    if (attempt == 2 || target < 1) {
+      return failure("Could not fit the strict quad limit. Increase the target or use Adaptive");
+    }
+  }
   if (result.error.empty()) {
     result.error = fit_guides(options, result, request.cancel);
   }
