@@ -49,7 +49,7 @@ At level zero, use the displayed regular mesh. If expected grids are missing, re
 - [x] **4.3 Use Face Set borders.** Read the source regions and smooth the sampled border direction where needed. Check an irregular eyelid region with the option on and off. Verify the original Face Sets remain unchanged.
 - [x] **4.4 Implement density painting.** Combine painted weights with automatic spacing and smooth the transition. Swap high and low weights on equal areas. Measure quads per surface area and verify the change follows the paint.
 - [x] **4.5 Enforce the count modes.** Apply one target across all components and symmetry copies. For Strict, check after mirroring and final cleanup. Retry a limited number of times at lower targets. Reject impossible limits explicitly. Verify that every accepted strict result is within budget.
-- [ ] **4.6 Validate the finished mesh.** Reuse the comparison checks for damaged faces, missing pieces, collapsed borders and seam errors. Exercise deliberately invalid output. Never present it as an acceptable result.
+- [x] **4.6 Validate the finished mesh.** Reuse the comparison checks for damaged faces, missing pieces, collapsed borders and seam errors. Exercise deliberately invalid output. Never present it as an acceptable result.
 
 ## 5. Preview, retry and accept
 - [ ] **5.1 Add a cancellable job.** Solve on the snapshot away from the interface thread. Return results to the main thread. Cancel during preparation, solving and finalization. Check that outdated jobs cannot replace a newer result.

@@ -81,6 +81,7 @@ static std::vector<float> density_weights(const Surface &surface,
 static Result remesh(const Surface &surface,
                      const Options &options,
                      const int target,
+                     const bool recovery,
                      Request &request)
 {
   /* Match the organic comparison preset. Always serialize decimals independently
@@ -131,6 +132,14 @@ static Result remesh(const Surface &surface,
       return failure("Face Sets no longer match the captured surface");
     }
     groups = reinterpret_cast<const uint32_t *>(surface.groups.data());
+  }
+  /* Dense constraints can make integer loop closure disproportionately expensive.
+   * Bound that search while retaining the rest of the quality pipeline. */
+  if (recovery) {
+    settings += "draft = true\n";
+  }
+  else if (groups || options.symmetry != -1) {
+    settings += "closing_work = 50000\n";
   }
   if (!options.density.empty() && options.density.size() != surface.positions.size()) {
     return failure("Density paint no longer matches the captured surface");
@@ -213,7 +222,7 @@ Result solve(const Surface &surface, const Options &options, const std::stop_tok
   int target = options.target;
   Result result;
   for (int attempt = 0; attempt < 3; attempt++) {
-    result = remesh(surface, options, target, request);
+    result = remesh(surface, options, target, false, request);
     if (!result.error.empty() || !options.strict || result.faces.size() <= size_t(options.target)) {
       break;
     }
@@ -222,8 +231,26 @@ Result solve(const Surface &surface, const Options &options, const std::stop_tok
       return failure("Could not fit the strict quad limit. Increase the target or use Adaptive");
     }
   }
-  if (result.error.empty()) {
-    result.error = fit_guides(options, result, request.cancel);
+  if (!result.error.empty()) {
+    return result;
+  }
+  for (int attempt = 0; attempt < 2; attempt++) {
+    if (std::string error = fit_guides(options, result, request.cancel); !error.empty()) {
+      return failure(std::move(error));
+    }
+    result.error = validate_output(surface, options, result, request.cancel);
+    if (result.error.empty() || attempt == 1 || request.cancel) {
+      break;
+    }
+    /* A different integer layout can resolve a folded corner. Rebuild once
+     * from the original surface and subject it to the same acceptance tests. */
+    result = remesh(surface, options, std::max(1, options.target * 9 / 10), true, request);
+    if (!result.error.empty()) {
+      return result;
+    }
+  }
+  if (request.cancel || !result.error.empty()) {
+    return failure(request.cancel ? "Quad Copy cancelled" : std::move(result.error));
   }
   return result;
 }
