@@ -96,6 +96,7 @@ if(OPENCLARE_ROOT)
     INCLUDE_DIRECTORIES "${OPENCLARE_ROOT}/include"
   )
   list(APPEND SRC
+    quad_capture.cc
     quad_remesh.cc
     quad_remesh.hh
   )

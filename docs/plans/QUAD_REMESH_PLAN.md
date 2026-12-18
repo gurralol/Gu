@@ -34,7 +34,7 @@ Use `~/Documents/ChatGPT/BlendPhys/Native Studies/Sienna.blend` and `Sunstone.bl
 
 ## 3. Integrate the solver in BlendPhys
 - [x] **3.1 Separate the solver from Blender state.** Pass an owned surface snapshot, settings, guide data and cancellation signal into the selected method. Return geometry, diagnostics and the actual count. Verify the same case through the comparison tool and native path.
-- [ ] **3.2 Capture regular meshes and Sculpt Layers.** Take a snapshot of the current layer mix after a stroke finishes. Check influence, masks, hidden layers and solo mode. Toggle an eyelid layer and verify the input changes. Block active Dyntopo with an explanation and verify it stays enabled.
+- [x] **3.2 Capture regular meshes and Sculpt Layers.** Take a snapshot of the current layer mix after a stroke finishes. Check influence, masks, hidden layers and solo mode. Toggle an eyelid layer and verify the input changes. Block active Dyntopo with an explanation and verify it stays enabled.
 - [ ] **3.3 Capture Multires at the active sculpt level.** Copy the displayed surface on the main thread. Check a fresh ridge across a grid seam with different viewport, sculpt and render levels. Repeat with a layer hidden. Verify the input matches the visible detail, retains open borders and leaves the source levels and layers intact.
 
 **Multires capture for 3.3.** When sculpt grids are active, read displaced positions from `SubdivCCG::positions`. Reconstruct grid faces and use the shared topology in `BKE_subdiv_ccg_neighbor_coords_get` to join duplicate samples. Preserve the link to Face Sets through `grid_to_face_map`. Keep close but separate lips or fingers apart. See `source/blender/blenkernel/BKE_subdiv_ccg.hh`.
