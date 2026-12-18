@@ -82,6 +82,13 @@ static Result remesh(const Surface &surface, const Options &options, Request &re
       flags.push_back(OPENCLARE_CURVE_FREE | (closed ? OPENCLARE_CURVE_CLOSED : 0));
     }
   }
+  const uint32_t *groups = nullptr;
+  if (options.face_sets && !surface.groups.empty()) {
+    if (surface.groups.size() != surface.triangles.size()) {
+      return failure("Face Sets no longer match the captured surface");
+    }
+    groups = reinterpret_cast<const uint32_t *>(surface.groups.data());
+  }
   const std::unique_ptr<OpenclareResult, decltype(&openclare_result_free)> output(
       openclare_remesh_watched(reinterpret_cast<const float *>(surface.positions.data()),
                                surface.positions.size(),
@@ -90,7 +97,7 @@ static Result remesh(const Surface &surface, const Options &options, Request &re
                                nullptr,
                                0,
                                nullptr,
-                               nullptr,
+                               groups,
                                nullptr,
                                0,
                                curves.empty() ? nullptr :
