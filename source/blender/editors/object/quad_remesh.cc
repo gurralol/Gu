@@ -14,6 +14,7 @@
 
 #include "quad_remesh.hh"
 
+#include "BLI_kdtree.hh"
 #include "BLI_string_ref.hh"
 
 namespace blender::ed::object::quad {
@@ -36,6 +37,45 @@ static int32_t check_cancel(const char * /*stage*/, void *data)
 static Result failure(std::string error)
 {
   return {{}, {}, std::move(error)};
+}
+
+static std::vector<float> density_weights(const Surface &surface,
+                                          const Options &options,
+                                          const std::atomic_bool &cancel)
+{
+  /* The organic preset interpolates density logarithmically with 4:1 contrast.
+   * Neutral paint maps to the midpoint, leaving curvature adaptation in charge. */
+  std::vector<float> weights(options.density.size());
+  for (size_t i = 0; i < weights.size(); i++) {
+    weights[i] = 0.5f * std::log2(2.0f * std::clamp(options.density[i], 0.5f, 2.0f));
+  }
+  const int axis = options.symmetry;
+  if (weights.empty() || axis < 0) {
+    return weights;
+  }
+  /* Mirror the paint as well as the mesh. Keep explicit paint on the retained
+   * side when strokes on both sides disagree. */
+  KDTree<float3> *tree = kdtree_new<float3>(uint(weights.size()));
+  for (int i = 0; i < int(weights.size()); i++) {
+    kdtree_insert(tree, i, surface.positions[i]);
+  }
+  kdtree_balance(tree);
+  for (int i = 0; i < int(weights.size()) && !cancel; i++) {
+    float3 reflected = surface.positions[i];
+    if (reflected[axis] >= 0.0f) {
+      continue;
+    }
+    reflected[axis] *= -1.0f;
+    const int other = kdtree_find_nearest<float3>(tree, reflected, nullptr);
+    if (other != -1) {
+      if (weights[other] == 0.5f) {
+        weights[other] = weights[i];
+      }
+      weights[i] = weights[other];
+    }
+  }
+  kdtree_free(tree);
+  return weights;
 }
 
 static Result remesh(const Surface &surface, const Options &options, Request &request)
@@ -89,6 +129,10 @@ static Result remesh(const Surface &surface, const Options &options, Request &re
     }
     groups = reinterpret_cast<const uint32_t *>(surface.groups.data());
   }
+  if (!options.density.empty() && options.density.size() != surface.positions.size()) {
+    return failure("Density paint no longer matches the captured surface");
+  }
+  const std::vector<float> density = density_weights(surface, options, request.cancel);
   const std::unique_ptr<OpenclareResult, decltype(&openclare_result_free)> output(
       openclare_remesh_watched(reinterpret_cast<const float *>(surface.positions.data()),
                                surface.positions.size(),
@@ -96,7 +140,7 @@ static Result remesh(const Surface &surface, const Options &options, Request &re
                                surface.triangles.size(),
                                nullptr,
                                0,
-                               nullptr,
+                               density.empty() ? nullptr : density.data(),
                                groups,
                                nullptr,
                                0,
