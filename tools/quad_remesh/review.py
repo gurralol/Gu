@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Make a blind comparison sheet. Use system Python (Pillow) and the bundled Blender.
 
-Only a projection of the front surface is shown. This is a review aid, not a
-replacement for turning the mesh and checking the interior and back in Blender.
+Pass --named before the destination to label the columns after scoring.
+Only the front projection is shown. Turn the mesh in Blender to check the
+interior and back.
 """
 from pathlib import Path
 import sys
@@ -44,8 +45,10 @@ def main():
     import random
     import subprocess
     import tempfile
-    dest, *files = sys.argv[1:]
-    random.Random(17).shuffle(files)
+    named = sys.argv[1] == "--named"
+    dest, *files = sys.argv[2 if named else 1:]
+    if not named:
+        random.Random(17).shuffle(files)
     blender = os.getenv('BLENDER', str(Path.home()/'Projects/build_blendphys/bin/blender'))
     image = Image.new("RGB", (660*len(files), 1350), "#17222c")
     font = ImageFont.truetype("DejaVuSans.ttf", 28)
@@ -59,14 +62,21 @@ def main():
                 name = Path(file).stem.split("-")[0]
                 center, scale = {"portrait": ((.23, .16), 585), "holdout": ((0, .1), 384),
                                  "sleeve": ((0, 1), 239), "hair": ((0, 1), 253)}[name]
-                ImageDraw.Draw(image).text((i*660+25, 14), f"{chr(65+i)}     {len(f):,} quads",
+                label = chr(65+i)
+                if named:
+                    folder = Path(file).parent.name
+                    label = {"baseline": "QuadriFlow", "installed": "Quad Copy",
+                             "instant": "Instant Meshes", "extended": "Extended",
+                             "quadwild": "QuadWild", "openclare": "openclare"}.get(folder, folder)
+                ImageDraw.Draw(image).text((i*660+25, 14), f"{label}     {len(f):,} quads",
                                            fill="#f3f5f7", font=font)
                 for j, (points, faces) in enumerate(((v, f), (sv, sf))):
                     patch = Image.new("RGB", (640, 630), "#2c3945")
                     draw(patch, points, faces, center, scale, j == 0)
                     image.paste(patch, (i*660+10, 64+j*642))
     image.resize((image.width//2, image.height//2), Image.Resampling.LANCZOS).save(dest)
-    Path(dest+".key").write_text("\n".join(files)+"\n")
+    if not named:
+        Path(dest+".key").write_text("\n".join(files)+"\n")
 
 
 if __name__ == "__main__":

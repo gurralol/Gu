@@ -164,8 +164,8 @@ def patch_spacing(source, paint, prepared, areas, cell_size, patch_path):
 
 
 def remesh(source, target, controls, work, prepared=None):
-    root = Path(os.environ.get("QUADWILD_ROOT", "/tmp/bp-quadwild/source"))
-    binaries = Path(os.environ.get("QUADWILD_BIN", "/tmp/bp-quadwild/build/Build/bin")).resolve()
+    root = Path(os.environ["QUADWILD_ROOT"])
+    binaries = Path(os.environ["QUADWILD_BIN"]).resolve()
     shutil.copytree(root / "config", work / "config")
     shutil.copyfile(source, work / "input.obj")
     env = os.environ.copy()

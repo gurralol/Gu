@@ -286,3 +286,22 @@ Sets, voxel, Multires, painting, layer, cache and physics coverage. The exact
 float comparison that failed in bl_sculpt_advanced at baseline passed this
 time. No code change targeted it. A repeat stock QuadriFlow hair run at 500
 was byte-identical to the 1.4 result. No new regression failures.
+
+## 6.5 Artist review
+
+The installed operator produced the original candidate OBJs byte for byte
+on both portraits, hair and cloth. Sienna in Sculpt Mode gave 2,517 and
+5,055 faces. Hiding Lower lid changed the source by up to 0.002467 per
+coordinate and produced 4,926 faces. The study was closed without saving.
+Sunstone gave 4,935. The fine hair and sleeve retained the ridges and both
+sleeve openings. The wireframe comparison shows cleaner continuous rows at
+Sienna's nose and a more distinct lower lid after subdivision. Inspect small
+recesses by eye. A lower distance score cannot establish animation readiness.
+
+Use review.py --named OUTPUT.png STOCK.obj INSTALLED.obj for matching
+wireframe and subdivided front views after the blind comparison. A separate
+portable installation into an empty prefix contained the solver and license,
+opened the four-mesh review scene and passed the generated geometry and full
+viewport tests at 1120 × 820. The normal install's solver reproduced the hair
+reference using the pinned adapter. See the [artist guide](README.md) for
+controls, supported inputs, version and build instructions.

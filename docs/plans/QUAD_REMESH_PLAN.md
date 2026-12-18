@@ -63,7 +63,7 @@ At level zero, use the displayed regular mesh. If expected grids are missing, re
 - [x] **6.2 Drive the actual viewport.** Use event simulation for guide and density strokes, preview switching, cancel, retry, acceptance, undo and redo. Include regular and Multires sculpts with layers. Check the Dyntopo warning, narrow panels and high-resolution layouts. Record physical tablet checks separately.
 - [x] **6.3 Measure and optimize.** Profile a dense sculpt from capture to first preview and on retry. Record peak memory, cancellation delay and retained memory after repeated runs. Optimize the measured bottlenecks. Repeat the quality comparison after each change.
 - [x] **6.4 Run regressions.** Check stock QuadriFlow, Uniform Triangles, voxel remeshing, Sculpt Layers, masks, Face Sets, Multires, painting and physics. Compare with step 1.1. Report new failures separately from pre-existing failures.
-- [ ] **6.5 Complete the artist review.** Inspect the final portrait, hair and cloth in identical views. Confirm a fresh install can reproduce the chosen workflow. Document controls, unsupported inputs, measured tradeoffs and remaining limitations in the sculpt guide and validation log.
+- [x] **6.5 Complete the artist review.** Inspect the final portrait, hair and cloth in identical views. Confirm a fresh install can reproduce the chosen workflow. Document controls, unsupported inputs, measured tradeoffs and remaining limitations in the sculpt guide and validation log.
 
 ## Where to work
 

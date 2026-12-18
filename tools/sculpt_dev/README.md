@@ -56,6 +56,16 @@ Use a regular single-user mesh. Copies appear beside the source without its rig 
 - **Refine Unmasked Copy** splits long edges in one pass. Curvature reduces target spacing. Masked endpoints, hidden points, open borders, seams and face set transitions are protected. Matching mirrored points share protection.
 - **Show Transfer Error** loads the projection distance as a mask. A value of one corresponds to two target lengths. Check closely spaced surfaces by eye, since the nearest triangle can belong to a different sheet.
 
+### Quad Copy
+
+Open **Sculpt Mode → Remesh → Quad Copy** for an independent quad mesh at
+the original location. The preview uses the visible Sculpt Layer mix or the
+active Multires sculpt level. Finish any stroke and turn off Dyntopo first.
+Use **G** for flow guides and **D** for density. Press **R** to retry, **Tab**
+to compare and **Enter** to keep the copy. **Esc** cancels a solve or discards
+an idle preview. See the [Quad Copy guide](../quad_remesh/README.md) for
+symmetry, strict limits and the optional openclare build.
+
 ## Masks and painting
 
 Use **Mask → Surface and Saved Masks** on a regular mesh. Generate cavity, ridge, local up, direction, thickness, selected-object proximity, density, material, face set or scalar attribute masks. Grow, shrink or feather the result. Connected and Surface Distance spread from existing masked points. Combine with Add, Subtract or Intersect. Saved masks are point attributes. They can be used again after reopening the file.
