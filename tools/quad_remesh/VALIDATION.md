@@ -113,3 +113,18 @@ mesh. Hierarchy weights change the resulting mesh at each tested guide setting,
 but the measured lid angle does not improve consistently with strength.
 The extracted sleeve retained both openings, including a separate small-rim
 test at 60 quads. Untangling still left crossings in the finer portrait.
+
+## 2.5 Instant Meshes
+
+Used [Instant Meshes](https://github.com/wjakob/instant-meshes) at
+7b3160864a2e1025af498c84cfed91cbfb613698 with its pinned recursive
+submodules. With CMake 4 set CMP0042 to NEW in ext/nanogui/ext/glfw/CMakeLists.txt.
+Configure with the following options and build with Ninja.
+
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release
+    -DCMAKE_CXX_FLAGS='-include cstdint -include limits -include stdexcept -include algorithm -fpermissive -w'
+
+Set INSTANT_MESHES to the executable and use compare.py ROOT instant. The first
+500-face hair request yielded 2,000 quads after conversion. Recalibrating
+against the converted result reached 494. All six final results were within
+5% of the requested count. Some contained concave or folded corners.
