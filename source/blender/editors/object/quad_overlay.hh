@@ -20,7 +20,7 @@ class Overlay {
   std::unique_ptr<OverlayState> state_;
 
  public:
-  explicit Overlay(const Surface &surface);
+  Overlay(const Surface &surface, const Options &options, bool modifier);
   ~Overlay();
 
   void draw_view(const bContext *C,

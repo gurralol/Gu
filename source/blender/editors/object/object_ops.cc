@@ -283,6 +283,8 @@ void operatortypes_object()
   WM_operatortype_append(OBJECT_OT_quadriflow_remesh);
 #ifdef WITH_OPENCLARE
   WM_operatortype_append(OBJECT_OT_quad_copy);
+  WM_operatortype_append(OBJECT_OT_quad_remesh_update);
+  WM_operatortype_append(OBJECT_OT_quad_remesh_guides);
 #endif
 
   /* Light linking. */

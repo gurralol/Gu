@@ -305,3 +305,24 @@ opened the four-mesh review scene and passed the generated geometry and full
 viewport tests at 1120 × 820. The normal install's solver reproduced the hair
 reference using the pinned adapter. See the [artist guide](README.md) for
 controls, supported inputs, version and build instructions.
+
+## 7.1 Quad Remesh modifier
+
+The Linux daily build passed the two new modifier tests, four Quad Copy
+tests and both existing Remesh tests. The foreground modifier test ran from
+Properties at 1360 × 920. It checked automatic completion, cancellation,
+drawing guides and density, stale preview rejection, retry, undo and redo.
+Another Update after redo reproduced all 488 edited quads. The original
+Quad Copy viewport test also passed. The modifier source compiled with and
+without the solver. End-to-end tests used the solver-enabled build.
+
+On Sienna, an adaptive target of 5,000 produced 5,055 quads in 6.91 seconds.
+The saved geometry matched the separate Quad Copy export byte for byte.
+Reopening the example restored the result, the original 115,200 vertices
+and all eight Sculpt Layers. A direct click on Update followed by Esc kept
+the saved result. Entering Sculpt Mode showed the original mesh and returning
+to Object Mode displayed the saved quads again.
+
+The first link ran against an older build graph that omitted the new
+modifier source. Regenerating the build files and reinstalling resolved it.
+No tests failed on the installed build.

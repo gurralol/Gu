@@ -70,6 +70,7 @@ enum class Button {
 struct OverlayState {
   explicit OverlayState(const Surface &surface) : surface(surface) {}
   const Surface &surface;
+  bool modifier = false;
   bool wire = true;
   gpu::Batch *batch = nullptr;
   const int4 *batch_faces = nullptr;
@@ -92,7 +93,22 @@ struct OverlayState {
   }
 };
 
-Overlay::Overlay(const Surface &surface) : state_(std::make_unique<OverlayState>(surface)) {}
+Overlay::Overlay(const Surface &surface, const Options &options, const bool modifier)
+    : state_(std::make_unique<OverlayState>(surface))
+{
+  state_->modifier = modifier;
+  /* Rebuild the sparse display of saved paint only when the editor opens. */
+  if (!options.density.empty()) {
+    for (const int index : IndexRange(surface.triangles.size())) {
+      const int3 &tri = surface.triangles[index];
+      if (options.density[tri[0]] != 1.0f || options.density[tri[1]] != 1.0f ||
+          options.density[tri[2]] != 1.0f)
+      {
+        state_->painted_tris.add(index);
+      }
+    }
+  }
+}
 Overlay::~Overlay() = default;
 
 /* Upload only when the job hands over a new result. Keep the four outline edges of each
@@ -302,7 +318,14 @@ struct Panel {
 
     add(Button::Discard, 12, 14, 77, busy ? "Cancel" : "Discard");
     add(Button::Retry, 93, 14, 85, "Retry   R", !state.can_keep);
-    add(Button::Keep, 182, 14, 106, "Keep Copy", true, 0, state.can_keep);
+    add(Button::Keep,
+        182,
+        14,
+        106,
+        state.modifier ? "Update" : "Keep Copy",
+        true,
+        0,
+        state.can_keep);
   }
 };
 
@@ -349,7 +372,7 @@ void Overlay::draw_pixel(const bContext *C,
 
   ui::draw_roundbox_corner_set(ui::CNR_ALL);
   ui::draw_roundbox_4fv(&panel.bounds, true, 9 * scale, float4(0.095f, 0.10f, 0.12f, 0.97f));
-  label(panel.rect(13, 256, 90), "Quad Copy", white, 15, -1);
+  label(panel.rect(13, 256, 114), state.modifier ? "Quad Remesh" : "Quad Copy", white, 15, -1);
   std::string status = preview ? std::to_string(preview->faces.size()) + " quads" : "";
   if (busy) {
     status += "   Solving...";
@@ -357,7 +380,7 @@ void Overlay::draw_pixel(const bContext *C,
   else if (stale) {
     status += "   Outdated";
   }
-  label(panel.rect(103, 256, 184), status, stale ? amber : muted, 12, 1);
+  label(panel.rect(127, 256, 160), status, stale ? amber : muted, 12, 1);
   label(panel.rect(13, 168, 60), "Mirror", muted, 12, -1);
   panel.buttons(state, options, busy, [&](Button id,
                                          const rctf &rect,
@@ -388,9 +411,10 @@ void Overlay::draw_pixel(const bContext *C,
     hint = "Paint dense   /   Ctrl sparse   /   Shift erase";
   }
   label(panel.rect(13, 76, 274), hint, muted, 11, -1);
+  const char *keep_hint = state.modifier ? "Enter updates the modifier" :
+                                          "Enter keeps a separate copy";
   const std::string note = busy ? "Esc cancels the solve" :
-                           state.can_keep ? "Enter keeps a separate copy" :
-                                            "Retry to update the preview";
+                           state.can_keep ? keep_hint : "Retry to update the preview";
   if (message.empty()) {
     label(panel.rect(13, 49, 274), note, stale ? amber : muted, 12, -1);
   }

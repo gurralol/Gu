@@ -13,6 +13,7 @@
 #include "BKE_attribute.hh"
 #include "BKE_context.hh"
 #include "BKE_mesh.hh"
+#include "BKE_modifier.hh"
 #include "BKE_object.hh"
 #include "BKE_object_types.hh"
 #include "BKE_paint.hh"
@@ -22,7 +23,13 @@
 #include "DNA_modifier_types.h"
 #include "DNA_object_types.h"
 
+#include "DEG_depsgraph.hh"
 #include "DEG_depsgraph_query.hh"
+
+#include "MOD_quad_remesh.hh"
+
+#include "object_intern.hh"
+#include "quad_modifier.hh"
 
 namespace blender::ed::object::quad {
 
@@ -50,6 +57,45 @@ static bool capture_mesh(const Mesh &mesh,
     surface.groups[i] = sets[faces[i]];
   }
   return true;
+}
+
+bool capture_input(bContext *C,
+                   Object &object,
+                   QuadRemeshModifierData &data,
+                   Surface &surface,
+                   std::string &error)
+{
+  Depsgraph *graph = CTX_data_ensure_evaluated_depsgraph(C);
+  auto *eval = reinterpret_cast<QuadRemeshModifierData *>(
+      BKE_modifier_get_evaluated(graph, &object, &data.modifier));
+  if (!eval || eval == &data || eval->capture) {
+    error = "Quad Remesh input is unavailable";
+    return false;
+  }
+
+  /* Do not read the final evaluated object. The snapshot must precede our own
+   * saved result and everything below it, even when the modifier is hidden. */
+  struct Request {
+    Surface &surface;
+    std::string &error;
+    bool captured = false;
+  } request{surface, error};
+  QuadRemeshCapture capture{&request, [](void *user_data, const Mesh &input) {
+                             auto &request = *static_cast<Request *>(user_data);
+                             request.captured = capture_mesh(
+                                 input, input.vert_positions(), request.surface, request.error);
+                           }};
+  const ModifierMode mode = eval->modifier.mode;
+  eval->modifier.mode &= ~eModifierMode_DisableTemporary;
+  eval->capture = &capture;
+  object_force_modifier_bind_simple_options(graph, &object, &data.modifier);
+  eval->capture = nullptr;
+  eval->modifier.mode = mode;
+  DEG_id_tag_update(&object.id, ID_RECALC_GEOMETRY);
+  if (!request.captured && error.empty()) {
+    error = "No mesh reached Quad Remesh in the modifier stack";
+  }
+  return request.captured;
 }
 
 static bool capture_grids(const Mesh &base,

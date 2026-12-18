@@ -1952,6 +1952,14 @@ endif()
 # ------------------------------------------------------------------------------
 
 if(OPENCLARE_ROOT)
+  add_blender_test(
+    modifier_quad_remesh
+    --python ${CMAKE_CURRENT_LIST_DIR}/modeling/modifiers/quad_remesh.py
+  )
+  add_blender_test(
+    modifier_quad_remesh_sculpt
+    --python ${CMAKE_CURRENT_LIST_DIR}/modeling/modifiers/quad_remesh_sculpt.py
+  )
   foreach(case regular multires geometry invalid)
     add_blender_test(
       bl_sculpt_quad_remesh_${case}

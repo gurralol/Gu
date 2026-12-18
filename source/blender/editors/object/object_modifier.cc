@@ -145,9 +145,9 @@ static void object_force_modifier_update_for_bind(Depsgraph *depsgraph, Object *
   }
 }
 
-static void object_force_modifier_bind_simple_options(Depsgraph *depsgraph,
-                                                      Object *object,
-                                                      ModifierData *md)
+void object_force_modifier_bind_simple_options(Depsgraph *depsgraph,
+                                               Object *object,
+                                               ModifierData *md)
 {
   ModifierData *md_eval = BKE_modifier_get_evaluated(depsgraph, object, md);
   const ModifierMode mode = md_eval->mode;
@@ -1266,6 +1266,40 @@ static bool modifier_apply_obdata(ReportList *reports,
   return true;
 }
 
+static const char *quad_remesh_apply_error(const Object &object,
+                                           const ModifierData &md,
+                                           const int mode)
+{
+  if (md.type != eModifierType_QuadRemesh) {
+    return nullptr;
+  }
+  if (mode == MODIFIER_APPLY_SHAPE) {
+    return N_("Quad Remesh changes topology and cannot be applied as a shape key");
+  }
+  if (object.mode & OB_MODE_SCULPT) {
+    return N_("Switch to Object Mode to apply the saved Quad Remesh result");
+  }
+  const auto &remesh = reinterpret_cast<const QuadRemeshModifierData &>(md);
+  /* Changes to the controls leave the last successful result available for Apply. */
+  if (!remesh.positions || !remesh.faces || remesh.verts_num < 4 || remesh.faces_num < 1) {
+    return N_("Update Quad Remesh before applying it");
+  }
+  const Mesh &mesh = *id_cast<const Mesh *>(object.data);
+  if (mesh.key) {
+    return N_("Cannot apply Quad Remesh to a mesh with shape keys");
+  }
+  const IDProperty *layers = IDP_GetPropertyFromGroup_null(mesh.id.properties, "_bp_sculpt_layers");
+  if (layers && layers->type == IDP_GROUP) {
+    return N_("Cannot apply Quad Remesh to a mesh with Sculpt Layers");
+  }
+  if (BKE_modifiers_findby_type(&object, eModifierType_Multires) ||
+      CustomData_has_layer(&mesh.corner_data, CD_MDISPS))
+  {
+    return N_("Cannot apply Quad Remesh to a mesh with Multires data");
+  }
+  return nullptr;
+}
+
 bool modifier_apply(Main *bmain,
                     ReportList *reports,
                     Depsgraph *depsgraph,
@@ -1278,6 +1312,10 @@ bool modifier_apply(Main *bmain,
 {
   if (BKE_object_is_in_editmode(ob)) {
     BKE_report(reports, RPT_ERROR, "Modifiers cannot be applied in edit mode");
+    return false;
+  }
+  if (const char *error = quad_remesh_apply_error(*ob, *md, mode)) {
+    BKE_report(reports, RPT_ERROR, error);
     return false;
   }
   if (mode != MODIFIER_APPLY_SHAPE && ID_REAL_USERS(ob->data) > 1) {
@@ -1989,6 +2027,10 @@ static bool modifier_apply_poll(bContext *C)
     return false;
   }
   if (md != nullptr) {
+    if (const char *error = quad_remesh_apply_error(*ob, *md, MODIFIER_APPLY_DATA)) {
+      CTX_wm_operator_poll_msg_set(C, error);
+      return false;
+    }
     if ((ob->mode & OB_MODE_SCULPT) && find_multires_modifier_before(scene, md) &&
         (BKE_modifier_is_same_topology(md) == false))
     {
@@ -2037,6 +2079,11 @@ static wmOperatorStatus modifier_apply_exec_ex(bContext *C,
     const ModifierTypeInfo *mti = BKE_modifier_get_info(md->type);
 
     if (do_single_user && ID_REAL_USERS(ob->data) > 1) {
+      /* Reject unsafe applications before making any changes to the source data. */
+      if (const char *error = quad_remesh_apply_error(*ob, *md, apply_as)) {
+        BKE_report(op->reports, RPT_ERROR, error);
+        continue;
+      }
       single_obdata_user_make(bmain, scene, ob);
       BKE_main_id_newptr_and_tag_clear(bmain);
       WM_event_add_notifier(C, NC_WINDOW, nullptr);

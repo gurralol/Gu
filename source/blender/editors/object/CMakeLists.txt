@@ -78,10 +78,10 @@ set(LIB
 )
 
 
-set(OPENCLARE_ROOT "" CACHE PATH "Optional openclare 0.44.0 C SDK for Quad Copy")
+set(OPENCLARE_ROOT "" CACHE PATH "Optional openclare 0.44.0 C SDK for Quad Remesh and Quad Copy")
 if(OPENCLARE_ROOT)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT WITH_INSTALL_PORTABLE)
-    message(FATAL_ERROR "Quad Copy currently requires a portable Linux build")
+    message(FATAL_ERROR "The Quad Remesh solver currently requires a portable Linux build")
   endif()
   set(OPENCLARE_LIB "${OPENCLARE_ROOT}/lib/libopenclare_capi.so")
   if(NOT EXISTS "${OPENCLARE_LIB}" OR NOT EXISTS "${OPENCLARE_ROOT}/include/openclare.h")
@@ -101,6 +101,8 @@ if(OPENCLARE_ROOT)
     quad_copy.cc
     quad_guides.cc
     quad_job.hh
+    quad_modifier.cc
+    quad_modifier.hh
     quad_overlay.cc
     quad_overlay.hh
     quad_preview.hh

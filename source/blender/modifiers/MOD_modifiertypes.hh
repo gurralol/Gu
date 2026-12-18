@@ -61,6 +61,7 @@ extern ModifierTypeInfo modifierType_Skin;
 extern ModifierTypeInfo modifierType_LaplacianSmooth;
 extern ModifierTypeInfo modifierType_Triangulate;
 extern ModifierTypeInfo modifierType_Polyfill;
+extern ModifierTypeInfo modifierType_QuadRemesh;
 extern ModifierTypeInfo modifierType_Tetrahedralize;
 extern ModifierTypeInfo modifierType_VertexGroups;
 extern ModifierTypeInfo modifierType_DeformPoints;

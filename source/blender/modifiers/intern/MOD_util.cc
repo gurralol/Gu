@@ -251,6 +251,7 @@ void modifier_type_init(ModifierTypeInfo *types[])
   INIT_TYPE(LaplacianSmooth);
   INIT_TYPE(Triangulate);
   INIT_TYPE(Polyfill);
+  INIT_TYPE(QuadRemesh);
   INIT_TYPE(Tetrahedralize);
   INIT_TYPE(DeformPoints);
   INIT_TYPE(VertexGroups);

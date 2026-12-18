@@ -15,6 +15,7 @@
 namespace blender {
 
 struct bContext;
+struct Depsgraph;
 struct ModifierData;
 struct Object;
 struct StructRNA;
@@ -204,6 +205,9 @@ void edit_modifier_properties(wmOperatorType *ot);
 bool edit_modifier_invoke_properties(bContext *C, wmOperator *op);
 
 ModifierData *edit_modifier_property_get(wmOperator *op, Object *ob, int type);
+void object_force_modifier_bind_simple_options(Depsgraph *depsgraph,
+                                               Object *object,
+                                               ModifierData *md);
 
 void OBJECT_OT_modifier_add(wmOperatorType *ot);
 void OBJECT_OT_modifier_remove(wmOperatorType *ot);
@@ -375,6 +379,8 @@ void OBJECT_OT_voxel_remesh(wmOperatorType *ot);
 void OBJECT_OT_voxel_size_edit(wmOperatorType *ot);
 void OBJECT_OT_quadriflow_remesh(wmOperatorType *ot);
 void OBJECT_OT_quad_copy(wmOperatorType *ot);
+void OBJECT_OT_quad_remesh_update(wmOperatorType *ot);
+void OBJECT_OT_quad_remesh_guides(wmOperatorType *ot);
 
 /* object_data_transfer.cc */
 

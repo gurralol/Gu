@@ -239,6 +239,11 @@ const EnumPropertyItem rna_enum_object_modifier_type_items[] = {
      ICON_MOD_TRIANGULATE,
      "Polyfill",
      "Fill mesh boundary loops"},
+    {eModifierType_QuadRemesh,
+     "QUAD_REMESH",
+     ICON_MOD_REMESH,
+     "Quad Remesh",
+     "Build a quad surface on demand and keep the result until the next update"},
     {eModifierType_Tetrahedralize,
      "TETRAHEDRALIZE",
      ICON_MOD_TRIANGULATE,
@@ -1042,6 +1047,12 @@ static void rna_Modifier_update(Main *bmain, Scene * /*scene*/, PointerRNA *ptr)
     }
   }
   WM_main_add_notifier(NC_OBJECT | ND_MODIFIER, ptr->owner_id);
+}
+
+static void rna_QuadRemeshModifier_update(Main *bmain, Scene *scene, PointerRNA *ptr)
+{
+  static_cast<QuadRemeshModifierData *>(ptr->data)->dirty = 1;
+  rna_Modifier_update(bmain, scene, ptr);
 }
 
 static void rna_Modifier_dependency_update(Main *bmain, Scene *scene, PointerRNA *ptr)
@@ -8568,6 +8579,62 @@ static void rna_def_modifier_deform_points(BlenderRNA *brna)
   RNA_def_property_clear_flag(prop, PROP_EDITABLE);
 }
 
+static void rna_def_modifier_quad_remesh(BlenderRNA *brna)
+{
+  StructRNA *srna = RNA_def_struct(brna, "QuadRemeshModifier", "Modifier");
+  RNA_def_struct_sdna(srna, "QuadRemeshModifierData");
+  RNA_def_struct_ui_text(srna, "Quad Remesh Modifier", "Build an all-quad surface on demand");
+  RNA_def_struct_ui_icon(srna, ICON_MOD_REMESH);
+
+  static const EnumPropertyItem axes[] = {
+      {0, "NONE", 0, "None", "Remesh the full surface"},
+      {1, "X", 0, "X", "Reflect the positive local X side"},
+      {2, "Y", 0, "Y", "Reflect the positive local Y side"},
+      {3, "Z", 0, "Z", "Reflect the positive local Z side"},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  const auto pending = [](PropertyRNA *prop) {
+    RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+    RNA_def_property_update(prop, 0, "rna_QuadRemeshModifier_update");
+  };
+
+  PropertyRNA *prop = RNA_def_property(srna, "target_faces", PROP_INT, PROP_NONE);
+  RNA_def_property_range(prop, 50, 1000000);
+  RNA_def_property_ui_range(prop, 50, 50000, 50, 0);
+  RNA_def_property_ui_text(prop, "Target Quads", "Target across all components and mirrored sides");
+  pending(prop);
+
+  prop = RNA_def_property(srna, "strict", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_sdna(prop, nullptr, "flag", MOD_QUAD_REMESH_STRICT);
+  RNA_def_property_ui_text(prop, "Strict Limit", "Never exceed the target quad count");
+  pending(prop);
+
+  prop = RNA_def_property(srna, "adaptivity", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_range(prop, 0.0, 1.0);
+  RNA_def_property_ui_text(prop, "Adaptivity", "Concentrate more quads on bends");
+  pending(prop);
+
+  prop = RNA_def_property(srna, "symmetry", PROP_ENUM, PROP_NONE);
+  RNA_def_property_enum_items(prop, axes);
+  RNA_def_property_ui_text(prop, "Symmetry", "Mirror the positive local side");
+  pending(prop);
+
+  prop = RNA_def_property(srna, "use_face_sets", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_sdna(prop, nullptr, "flag", MOD_QUAD_REMESH_FACE_SETS);
+  RNA_def_property_ui_text(prop, "Face Sets", "Guide edges along Face Set boundaries");
+  pending(prop);
+
+  prop = RNA_def_property(srna, "guide_strength", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_range(prop, 0.0, 1.0);
+  RNA_def_property_ui_text(prop, "Guide Strength", "Influence of the painted guides");
+  pending(prop);
+
+  prop = RNA_def_property(srna, "quad_count", PROP_INT, PROP_NONE);
+  RNA_def_property_int_sdna(prop, nullptr, "faces_num");
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE | PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Quads", "Number of quads in the saved result");
+}
+
 static void rna_def_modifier_polyfill(BlenderRNA *brna)
 {
   StructRNA *srna = RNA_def_struct(brna, "PolyfillModifier", "Modifier");
@@ -13437,6 +13504,7 @@ void RNA_def_modifier(BlenderRNA *brna)
   rna_def_modifier_laplaciansmooth(brna);
   rna_def_modifier_triangulate(brna);
   rna_def_modifier_polyfill(brna);
+  rna_def_modifier_quad_remesh(brna);
   rna_def_modifier_tetrahedralize(brna);
   rna_def_modifier_deform_points(brna);
   rna_def_modifier_vertex_groups(brna);

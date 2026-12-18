@@ -1,6 +1,6 @@
 # BlendPhys quad remeshing
 
-Build a native Sculpt Mode tool that turns the current sculpt into a separate quad mesh. Choose the algorithm by comparing the quality of finished meshes before building the full interface.
+Build a native quad remesher for organic and stylized sculpts. Choose the algorithm by comparing the quality of finished meshes before building the full interface. Make the on-demand modifier the primary workflow and retain Quad Copy for standalone results.
 
 ## Working rules
 
@@ -65,9 +65,12 @@ At level zero, use the displayed regular mesh. If expected grids are missing, re
 - [x] **6.4 Run regressions.** Check stock QuadriFlow, Uniform Triangles, voxel remeshing, Sculpt Layers, masks, Face Sets, Multires, painting and physics. Compare with step 1.1. Report new failures separately from pre-existing failures.
 - [x] **6.5 Complete the artist review.** Inspect the final portrait, hair and cloth in identical views. Confirm a fresh install can reproduce the chosen workflow. Document controls, unsupported inputs, measured tradeoffs and remaining limitations in the sculpt guide and validation log.
 
+## 7. Use the result as a modifier
+- [x] **7.1 Deliver the on-demand Quad Remesh modifier.** Add a dedicated Generate modifier. Capture the input at its stack position, run the selected solver only on request, and keep the last successful result through edits, failed solves, undo, duplication and file reload. Reuse the viewport guide and density tools. Keep the sculpt source editable, protect layer and Multires data from Apply, and verify both workflows.
+
 ## Where to work
 
-Start with `source/blender/modifiers/intern/MOD_remesh.cc` and `tests/python/modeling/modifiers/remesh_uniform.py` to protect the existing modifier. The proposed Quad Copy workflow is a Sculpt Mode operation with an explicit run and accept step.
+Start with `source/blender/modifiers/intern/MOD_quad_remesh.cc` and `tests/python/modeling/modifiers/quad_remesh.py`. The existing Remesh modifier and the Sculpt Mode Quad Copy operation remain independent.
 
 Use `source/blender/editors/object/object_remesh.cc` for the existing job and symmetry patterns. Follow `source/blender/blenkernel/intern/mesh_remesh_voxel.cc` and `intern/quadriflow/quadriflow_capi.cpp` for the current solver boundary. Keep experimental changes distinct from the existing entry point.
 
@@ -79,8 +82,9 @@ Run from the daily checkout. The new test filter and `quad_remesh_ui.py` apply o
 
 ```bash
 ninja -C ~/Projects/build_blendphys -j 10 install
-ctest --test-dir ~/Projects/build_blendphys --no-tests=error --output-on-failure -R '^bl_sculpt_quad_remesh_'
+ctest --test-dir ~/Projects/build_blendphys --no-tests=error --output-on-failure -R '^(modifier_quad_remesh|bl_sculpt_quad_remesh_)'
 ctest --test-dir ~/Projects/build_blendphys --no-tests=error --output-on-failure -R '^modifier_remesh_(uniform|solidify)$'
 tools/sculpt_dev/test
 ~/Projects/build_blendphys/bin/blender --factory-startup --enable-event-simulate -P tests/python/sculpt_paint/quad_remesh_ui.py
+~/Projects/build_blendphys/bin/blender --factory-startup --enable-event-simulate -P tests/python/modeling/modifiers/quad_remesh_ui.py
 ```

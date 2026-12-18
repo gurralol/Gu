@@ -20,8 +20,10 @@ struct Preview {
   bool stale = false;
   PreviewJob job;
 
-  Preview(Surface &&snapshot, Options settings)
-      : surface(std::move(snapshot)), options(std::move(settings)), overlay(surface)
+  Preview(Surface &&snapshot, Options settings, const bool modifier = false)
+      : surface(std::move(snapshot)),
+        options(std::move(settings)),
+        overlay(surface, options, modifier)
   {
   }
 

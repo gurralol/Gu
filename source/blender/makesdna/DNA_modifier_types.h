@@ -131,6 +131,7 @@ enum ModifierType : int {
   eModifierType_Strand = 90,
   eModifierType_VertexGroups = 91,
   eModifierType_Polyfill = 92,
+  eModifierType_QuadRemesh = 93,
   NUM_MODIFIER_TYPES,
 };
 
@@ -2181,6 +2182,57 @@ struct VertexGroupsModifierData {
   int noise_seed = 0;
   float noise_scale = 1.0f;
   char _pad[4] = {};
+};
+
+struct QuadRemeshVertex {
+  float co[3];
+};
+
+struct QuadRemeshFace {
+  int vertices[4];
+};
+
+struct QuadRemeshGuidePoint {
+  float co[3];
+  int stroke;
+};
+
+struct QuadRemeshWeight {
+  float weight;
+};
+
+enum QuadRemeshFlag : int {
+  MOD_QUAD_REMESH_STRICT = 1 << 0,
+  MOD_QUAD_REMESH_FACE_SETS = 1 << 1,
+};
+ENUM_OPERATORS(QuadRemeshFlag);
+
+struct QuadRemeshModifierData {
+  ModifierData modifier;
+
+  int target_faces = 5000;
+  QuadRemeshFlag flag = {};
+  int symmetry = 0;
+  float adaptivity = 0.5f;
+  float guide_strength = 0.75f;
+  int dirty = 0;
+
+  /** Frozen local-space output. Evaluation never calls the solver. */
+  int verts_num = 0;
+  int faces_num = 0;
+  QuadRemeshVertex *positions = nullptr;
+  QuadRemeshFace *faces = nullptr;
+
+  /** Guides are stored in input space. Density is indexed by the input vertices. */
+  int guide_points_num = 0;
+  int weights_num = 0;
+  QuadRemeshGuidePoint *guide_points = nullptr;
+  QuadRemeshWeight *weights = nullptr;
+  uint32_t topology_hash = 0;
+  uint32_t surface_hash = 0;
+
+  /** Temporary input capture, on the evaluated modifier only. Never serialized. */
+  struct QuadRemeshCapture *capture = nullptr;
 };
 
 struct DeformPointsBinding {

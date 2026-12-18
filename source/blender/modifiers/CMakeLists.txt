@@ -114,6 +114,7 @@ set(SRC
   intern/MOD_tetrahedralize_symmetry.cc
   intern/MOD_tetrahedralize.hh
   intern/MOD_polyfill.cc
+  intern/MOD_quad_remesh.cc
   intern/MOD_triangulate.cc
   intern/MOD_ui_common.cc
   intern/MOD_util.cc
@@ -136,6 +137,7 @@ set(SRC
   intern/lineart/lineart_util.cc
 
   MOD_modifiertypes.hh
+  MOD_quad_remesh.hh
   MOD_nodes.hh
   intern/MOD_grease_pencil_util.hh
   intern/MOD_meshcache_util.hh
@@ -221,6 +223,10 @@ if(WITH_EXPERIMENTAL_FEATURES)
 endif()
 
 # So we can have special tricks in modifier system.
+
+if(OPENCLARE_ROOT)
+  set_source_files_properties(intern/MOD_quad_remesh.cc PROPERTIES COMPILE_DEFINITIONS WITH_OPENCLARE)
+endif()
 
 blender_add_lib(bf_modifiers "${SRC}" "${INC}" "${INC_SYS}" "${LIB}")
 
