@@ -74,3 +74,17 @@ Retries calibrate by the ratio of requested to actual count. The automatic path
 was exercised end to end on all six baseline and Instant Meshes inputs.
 Solver builds and binary packages used by these tools are local comparison
 dependencies. Check the upstream licenses and transitive dependencies before redistribution.
+
+## 2.2 Openclare
+
+Used the organic preset of the [0.44.0 C library](https://github.com/marcgardent/openclare/releases/tag/v0.44.0)
+via openclare.py. The release includes the Rust solver, C header and GPL-3.0-or-later
+license. Loading the verified shared library needs no Rust toolchain. Check the
+archive hash in the driver before extracting it. Build from the same tag using
+Cargo and the upstream C API instructions if modifying the library.
+
+All six automatic outputs preserved components and openings. Sienna had fewer
+damaged quads at the lips than stock. Guides, triangle groups and point density
+are supported. An unlocked curve at full strength can change the layout. At
+intermediate strengths the prototype fits a connected edge row with movement
+limited to 35% of the shortest adjacent edge. The observed response is in 2.7.

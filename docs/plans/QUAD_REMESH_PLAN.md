@@ -20,7 +20,7 @@ Use `~/Documents/ChatGPT/BlendPhys/Native Studies/Sienna.blend` and `Sunstone.bl
 
 ## 2. Compare candidate algorithms
 - [x] **2.1 Define a common test interface.** Give each method the same surface, target, symmetry request and optional controls. Collect output geometry, timings, errors and unsupported settings. Pin versions and check build, dependency and distribution requirements. Verify a round trip on a known mesh.
-- [ ] **2.2 Evaluate openclare.** Test the standard C interface with weights, unlocked curves and triangle groups. Compare actual edge alignment at different strengths. Inspect lips, recesses and small components. Record the work needed to integrate its Rust library.
+- [x] **2.2 Evaluate openclare.** Test the standard C interface with weights, unlocked curves and triangle groups. Compare actual edge alignment at different strengths. Inspect lips, recesses and small components. Record the work needed to integrate its Rust library.
 - [ ] **2.3 Evaluate QuadWild with Bi-MDF.** Try the open solver configuration. Compare the prepared surface with the source and check both patch edges and interiors. Test a painted area smaller than one patch. Include preparation in timing.
 - [ ] **2.4 Evaluate extended QuadriFlow.** Keep stock behavior available. Supply directions from broad folds and variable spacing after the working mesh is subdivided. Verify the effect of guide weights through coarse levels and inspect the resulting quads. Test the cuff against unwanted hole filling.
 - [ ] **2.5 Collect an Instant Meshes reference.** Include the conversion to all quads in the output count and timing. Record unmatched results separately if conversion prevents a fair comparison.
