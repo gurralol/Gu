@@ -41,6 +41,7 @@ struct Result {
 
 bool capture(bContext *C, Object &object, Surface &surface, std::string &error);
 std::string validate_input(const Surface &surface, const std::atomic_bool &cancel);
+std::string fit_guides(const Options &options, Result &result, const std::atomic_bool &cancel);
 Result solve(const Surface &surface, const Options &options, std::stop_token stop = {});
 
 }  // namespace ed::object::quad

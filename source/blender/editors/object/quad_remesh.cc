@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <charconv>
 #include <climits>
+#include <cmath>
 #include <memory>
 
 #include <openclare.h>
@@ -55,6 +56,32 @@ static Result remesh(const Surface &surface, const Options &options, Request &re
     settings += "xyz"[options.symmetry];
     settings += "\n";
   }
+  std::vector<float3> curves;
+  std::vector<uint32_t> sizes_in;
+  std::vector<uint8_t> flags;
+  if (options.strength == 1.0f) {
+    for (const std::vector<float3> &stroke : options.guides) {
+      const size_t start = curves.size();
+      for (float3 point : stroke) {
+        if (options.symmetry >= 0) {
+          point[options.symmetry] = std::abs(point[options.symmetry]);
+        }
+        if (curves.size() == start || curves.back() != point) {
+          curves.push_back(point);
+        }
+      }
+      if (curves.size() - start < 2) {
+        curves.resize(start);
+        continue;
+      }
+      const bool closed = curves.size() - start > 3 && curves[start] == curves.back();
+      if (closed) {
+        curves.pop_back();
+      }
+      sizes_in.push_back(uint32_t(curves.size() - start));
+      flags.push_back(OPENCLARE_CURVE_FREE | (closed ? OPENCLARE_CURVE_CLOSED : 0));
+    }
+  }
   const std::unique_ptr<OpenclareResult, decltype(&openclare_result_free)> output(
       openclare_remesh_watched(reinterpret_cast<const float *>(surface.positions.data()),
                                surface.positions.size(),
@@ -66,10 +93,11 @@ static Result remesh(const Surface &surface, const Options &options, Request &re
                                nullptr,
                                nullptr,
                                0,
-                               nullptr,
-                               nullptr,
-                               nullptr,
-                               0,
+                               curves.empty() ? nullptr :
+                                                reinterpret_cast<const float *>(curves.data()),
+                               sizes_in.data(),
+                               flags.data(),
+                               sizes_in.size(),
                                nullptr,
                                nullptr,
                                0,
@@ -123,7 +151,11 @@ Result solve(const Surface &surface, const Options &options, const std::stop_tok
   if (std::string error = validate_input(surface, request.cancel); !error.empty()) {
     return failure(std::move(error));
   }
-  return remesh(surface, options, request);
+  Result result = remesh(surface, options, request);
+  if (result.error.empty()) {
+    result.error = fit_guides(options, result, request.cancel);
+  }
+  return result;
 }
 
 }  // namespace blender::ed::object::quad
