@@ -304,7 +304,7 @@ results move slightly. That's fine: the tests check behavior and replay, not sto
 
 - [x] **5.12i** Remember character inputs and resolve nested anatomy collections. Verify in `fascia_fat.py`.
 
-- [ ] **5.12j** Generate characters from the BlendPhys sidebar and F3. Verify in `fascia_fat.py`.
+- [x] **5.12j** Generate characters from the BlendPhys sidebar and F3. Verify in `fascia_fat.py`.
 
 - [ ] **5.12k** Transfer painted groups and materials and detect losses. Verify in `fascia_fat.py`.
 

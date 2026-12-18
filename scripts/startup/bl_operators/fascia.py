@@ -724,10 +724,13 @@ class GenerationSettings:
 
 
 def mesh_object(self, obj):
-    return obj.type == 'MESH'
+    return (obj.type == 'MESH' and obj.is_editable and obj.name in self.objects
+            and not any(m.type in {'COLLISION', 'CLOTH', 'TETRAHEDRAL_SOFT_BODY', 'DEFORM_POINTS'}
+                        for m in obj.modifiers))
 
 
 class BlendPhysCharacter(GenerationSettings, bpy.types.PropertyGroup):
+    preview = False
     skeleton: PointerProperty(name="Skeleton", type=bpy.types.Collection)
     muscles: PointerProperty(name="Muscles", type=bpy.types.Collection)
     skin: PointerProperty(type=bpy.types.Object)
@@ -821,58 +824,120 @@ class OBJECT_OT_generate_fascia_fat(GenerationSettings, Operator):
         body = context.object
         selected = list(context.selected_objects)
         parts = sorted((obj for obj in selected if obj != body), key=lambda o: o.name)
-        collection = None
-        stage = "Selection"
-        try:
-            if body not in selected or not parts or any(obj.type != 'MESH' for obj in parts):
-                raise ValueError("Select the bone and muscle meshes, with the closed body mesh active")
-            group, bones = validate_anatomy(context, body, parts, self.preview)
-            prefix = "Fascia preview - " if self.preview else "Fascia rig - "
-            collection = bpy.data.collections.new(prefix + body.name)
-            context.scene.collection.children.link(collection)
-            stage = "Input preparation and volume"
-            notes = []
-            geom, keep, sheet, fat, binding, problem, voxel = prepare_layers(
-                context, collection, body, parts, self, notes)
-            if self.preview:
-                if fat:
-                    delete_object(fat)
-                collection["fascia_preview_body"] = body
-                collection["fascia_preview_mesh"] = sheet
-                sheet.display_type = 'WIRE'
-                sheet.show_in_front = True
-                sheet.hide_render = True
-                if problem:
-                    self.report({'WARNING'}, problem)
-            else:
-                if problem:
-                    raise ValueError(problem + ". Use Preview Envelope Only to locate the problem")
-                stage = f"{body.name} rig binding"
-                build_rig(context, collection, sheet, body, fat, binding, [(o, geom[o]) for o in bones],
-                          voxel, keep)
-                publish_rig(body, sheet, fat, group)
-            if self.auto_prepare:
-                bridge = sheet["fascia_bridge_distance"]
-                if "Adjusted Clearance" in sheet.vertex_groups:
-                    notes.append("adjusted fascia clearance")
-                if not self.preview and sheet.get("fascia_regularized_wall") and 0 < len(binding[1]) < len(binding[0]):
-                    notes.append(f"supported {len(binding[1])} of {len(binding[0])} inner vertices with Slide Freedom")
-                summary = f"{body.name}: voxel size {voxel:.6g}, bridge distance {bridge:.6g}"
-                if notes:
-                    summary += " (" + ", ".join(notes) + ")"
-                self.report({'WARNING'} if problem or any("excluded" in n for n in notes) else {'INFO'}, summary)
-            for previous in list(context.scene.collection.children):
-                if previous != collection and previous.get("fascia_preview_body") == body:
-                    delete_collection(previous, preview_only=True)
-            return {'FINISHED'}
-        except (ValueError, RuntimeError, ImportError) as exc:
-            if collection:
-                delete_collection(collection)
-            for obj in selected:
-                obj.select_set(True)
-            context.view_layer.objects.active = body
-            self.report({'ERROR'}, f"{stage}: {exc}")
+        if body not in selected:
+            self.report({'ERROR'}, "Select the active body mesh")
             return {'CANCELLED'}
+        return generate_body(context, body, parts, self, self.report, preview=self.preview)
+
+
+def generate_body(context, body, parts, options, report, *, preview=False, configured=False):
+    selected = list(context.selected_objects)
+    active = context.view_layer.objects.active
+    collection = None
+    stage = "Selection"
+    try:
+        if not parts or any(obj.type != 'MESH' for obj in parts):
+            raise ValueError("Include at least one Collision bone mesh in the anatomy")
+        group, bones = validate_anatomy(context, body, parts, preview)
+        prefix = "Fascia preview - " if preview else "Fascia rig - "
+        collection = bpy.data.collections.new(prefix + body.name)
+        context.scene.collection.children.link(collection)
+        stage = "Input preparation and volume"
+        notes = []
+        geom, keep, sheet, fat, binding, problem, voxel = prepare_layers(
+            context, collection, body, parts, options, notes)
+        if preview:
+            if fat:
+                delete_object(fat)
+            collection["fascia_preview_body"] = body
+            collection["fascia_preview_mesh"] = sheet
+            sheet.display_type = 'WIRE'
+            sheet.show_in_front = True
+            sheet.hide_render = True
+            if problem:
+                report({'WARNING'}, problem)
+        else:
+            if problem:
+                raise ValueError(problem + ". Use Preview Envelope Only to locate the problem")
+            stage = f"{body.name} rig binding"
+            skin = build_rig(context, collection, sheet, body, fat, binding,
+                             [(o, geom[o]) for o in bones], voxel, keep)
+            publish_rig(body, sheet, fat, group)
+            if configured:
+                options.skin, options.fat, options.fascia = skin, fat, sheet
+                options.generated = True
+        if options.auto_prepare:
+            bridge = sheet["fascia_bridge_distance"]
+            if "Adjusted Clearance" in sheet.vertex_groups:
+                notes.append("adjusted fascia clearance")
+            if not preview and sheet.get("fascia_regularized_wall") and 0 < len(binding[1]) < len(binding[0]):
+                notes.append(f"supported {len(binding[1])} of {len(binding[0])} inner vertices with Slide Freedom")
+            summary = f"{body.name}: voxel size {voxel:.6g}, bridge distance {bridge:.6g}"
+            if notes:
+                summary += " (" + ", ".join(notes) + ")"
+            report({'WARNING'} if problem or any("excluded" in n for n in notes) else {'INFO'}, summary)
+        for previous in list(context.scene.collection.children):
+            if previous != collection and previous.get("fascia_preview_body") == body:
+                delete_collection(previous, preview_only=True)
+        return {'FINISHED'}
+    except (ValueError, RuntimeError, ImportError, TypeError) as exc:
+        if collection:
+            delete_collection(collection)
+        for obj in selected:
+            obj.select_set(True)
+        context.view_layer.objects.active = active
+        report({'ERROR'}, f"{stage}: {exc}")
+        return {'CANCELLED'}
+
+
+class OBJECT_OT_blendphys_generate(Operator):
+    """Build fascia, fat and skin for the character selected in the BlendPhys sidebar"""
+
+    bl_idname = "object.blendphys_generate"
+    bl_label = "Generate Body"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        body = context.scene.blendphys_character
+        return context.mode == 'OBJECT' and body is not None and not body.blendphys_setup.generated
+
+    def execute(self, context):
+        body = context.scene.blendphys_character
+        try:
+            parts = anatomy_parts(context, body)
+        except ValueError as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return generate_body(context, body, parts, body.blendphys_setup, self.report, configured=True)
+
+
+class VIEW3D_PT_blendphys_character(bpy.types.Panel):
+    bl_label = "Character Setup"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "BlendPhys"
+
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
+        layout.prop(scene, "blendphys_character")
+        body = scene.blendphys_character
+        if not body:
+            layout.label(text="Choose the original body sculpt")
+            return
+        setup = body.blendphys_setup
+        layout.prop(setup, "skeleton")
+        layout.prop(setup, "muscles")
+        header, panel = layout.panel("blendphys_generation_settings", default_closed=True)
+        header.label(text="Generation Settings")
+        if panel:
+            for name in GenerationSettings.__annotations__:
+                panel.prop(setup, name)
+        if not setup.generated:
+            layout.operator("object.blendphys_generate", icon='MOD_PHYSICS')
+        elif setup.skin:
+            layout.label(text=setup.skin.name, icon='MESH_DATA')
 
 
 def fat_rig(skin):
@@ -1040,6 +1105,9 @@ def apply_fat_preview(context, preview, skin, fat, deform):
                     bpy.ops.object.deform_points_bind(modifier=deform.name)
                 raise
         fat["fascia_tet_size"] = preview_modifier(preview).target_size
+        for obj in context.scene.objects:
+            if obj.get("blendphys_setup") and obj.blendphys_setup.fat == fat:
+                obj.blendphys_setup.fat_tet_size = fat["fascia_tet_size"]
         if not fat.get("fascia_rest_walls"):
             fat["fascia_rest_walls"] = preview.data
         if not old.users:
@@ -1143,6 +1211,8 @@ class VIEW3D_PT_fat_tet_size(bpy.types.Panel):
 
 classes = (
     BlendPhysCharacter,
+    OBJECT_OT_blendphys_generate,
+    VIEW3D_PT_blendphys_character,
     OBJECT_OT_generate_fascia_fat,
     OBJECT_OT_adjust_fat_tet_size,
     OBJECT_OT_apply_fat_tet_size,

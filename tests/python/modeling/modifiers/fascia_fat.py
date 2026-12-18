@@ -382,6 +382,30 @@ def character_setup():
     return scene, body, bone, muscles
 
 
+def check_character_generation():
+    from bl_operators import fascia
+
+    scene, body, bone, muscles = character_setup()
+    select(muscles[0], [])
+    assert bpy.ops.object.blendphys_generate() == {'FINISHED'}
+    config = body.blendphys_setup
+    assert config.generated and config.skin == bpy.context.object
+    assert scene.blendphys_character == body and body.hide_get()
+    deform, fat, sheet = fascia.fat_rig(config.skin)
+    assert (fat, sheet) == (config.fat, config.fascia)
+    assert not bpy.ops.object.blendphys_generate.poll()
+    other = ellipsoid("Second sculpt", (.075, .080, .198), (0, 0, 0))
+    scene.blendphys_character = other
+    other.blendphys_setup.skeleton = config.skeleton
+    other.blendphys_setup.muscles = config.muscles
+    other.blendphys_setup.voxel_size = .013
+    other.blendphys_setup.bridge_distance = .024
+    assert bpy.ops.object.blendphys_generate() == {'FINISHED'}
+    assert other.blendphys_setup.skin != config.skin
+    scene.blendphys_character = body
+    assert body.blendphys_setup.skin != bpy.context.object
+
+
 def check_character_inputs():
     from bl_operators import fascia
     import tempfile
@@ -425,6 +449,7 @@ def check_failed_binding():
 
 
 check_character_inputs()
+check_character_generation()
 check_failed_binding()
 check_fat_size()
 check_voxel_repair()
