@@ -617,6 +617,12 @@ struct View3DShading {
   char lookdev_light[/*FILE_MAXFILE*/ 256] = "";
   char matcap[/*FILE_MAXFILE*/ 256] = "";
 
+  /** Direction towards the MatCap key light, in view or world coordinates. */
+  float matcap_light_direction[3] = {0.36f, 0.48f, 0.8f};
+  char use_enhanced_matcap = 0;
+  char matcap_world_space = 0;
+  char _pad_matcap[2] = {};
+
   float shadow_intensity = 0.5f;
   float single_color[3] = {0.8f, 0.8f, 0.8f};
 

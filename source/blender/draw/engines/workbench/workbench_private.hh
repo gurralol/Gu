@@ -90,6 +90,9 @@ class ShaderCache {
 
   /* Transparency */
   StaticShader transparent_resolve = {"workbench_transparent_resolve"};
+  StaticShader matcap_depth = {"workbench_prepass_matcap_depth"};
+  StaticShader matcap_resolve[2][2];
+
   StaticShader merge_depth = {"workbench_merge_depth"};
 
   /* ShadowView */
@@ -186,6 +189,8 @@ struct SceneState {
   bool draw_cavity = false;
   bool draw_curvature = false;
   bool draw_shadows = false;
+  bool matcap_shadows = false;
+  bool interacting = false;
   bool draw_outline = false;
   bool draw_dof = false;
   bool draw_aa = false;
@@ -357,8 +362,26 @@ enum class StencilBits : uint8_t {
   OBJECT_IN_FRONT = 1u << 1,
 };
 
+/** Orthographic depth map built from the same opaque triangles as the viewport. */
+class MatcapShadowPass {
+ private:
+  PassMain pass_ = {"MatCap.Shadows"};
+  Framebuffer fb_ = {"MatCap.Shadows"};
+  View view_ = {"MatCap.Light"};
+  std::optional<Bounds<float3>> bounds_;
+
+ public:
+  Texture depth_tx = {"matcap_shadow_tx"};
+
+  void sync(bool enabled);
+  void include(const Object &object);
+  void add(gpu::Batch *batch, ResourceHandleRange handle);
+  void draw(Manager &manager, const SceneState &state, SceneResources &resources);
+};
+
 class OpaquePass {
  public:
+  MatcapShadowPass matcap_shadow;
   TextureFromPool gbuffer_normal_tx = {"gbuffer_normal_tx"};
   TextureFromPool gbuffer_material_tx = {"gbuffer_material_tx"};
 

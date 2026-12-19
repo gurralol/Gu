@@ -16,6 +16,8 @@
  */
 
 #include "BKE_object.hh"
+#include "BLI_bounds.hh"
+#include "BLI_math_matrix.hh"
 #include "DNA_scene_types.h"
 #include "DRW_render.hh"
 #include "GPU_compute.hh"
@@ -25,6 +27,65 @@
 #include "workbench_private.hh"
 
 namespace blender::workbench {
+
+void MatcapShadowPass::sync(bool enabled)
+{
+  bounds_.reset();
+  pass_.init();
+  if (!enabled) {
+    depth_tx.free();
+    return;
+  }
+  pass_.state_set(DRW_STATE_WRITE_DEPTH | DRW_STATE_DEPTH_LESS);
+  pass_.shader_set(ShaderCache::get().matcap_depth.get());
+}
+
+void MatcapShadowPass::include(const Object &object)
+{
+  if (const auto local = BKE_object_boundbox_get(&object)) {
+    bounds_ = bounds::merge(bounds_, bounds::transform_bounds(object.object_to_world(), *local));
+  }
+}
+
+void MatcapShadowPass::add(gpu::Batch *batch, ResourceHandleRange handle)
+{
+  pass_.draw(batch, handle);
+}
+
+void MatcapShadowPass::draw(Manager &manager, const SceneState &state, SceneResources &resources)
+{
+  const int resolution = state.interacting ? 1024 : 2048;
+  depth_tx.ensure_2d(gpu::TextureFormat::SFLOAT_32_DEPTH,
+                     int2(resolution),
+                     GPU_TEXTURE_USAGE_ATTACHMENT | GPU_TEXTURE_USAGE_SHADER_READ);
+  fb_.ensure(GPU_ATTACHMENT_TEXTURE(depth_tx));
+  fb_.bind();
+  GPU_framebuffer_clear_depth(fb_, 1.0f);
+
+  const View &camera = View::default_get();
+  float3 light = math::normalize(float3(state.shading.matcap_light_direction));
+  if (math::is_zero(light)) {
+    light = float3(0.36f, 0.48f, 0.8f);
+  }
+  if (!state.shading.matcap_world_space) {
+    light = math::transform_direction(camera.viewinv(), light);
+  }
+
+  /* A bounding sphere keeps the texel scale constant while orbiting. */
+  const float radius = bounds_ ? math::max(0.0001f, 0.51f * math::length(bounds_->size())) : 1.0f;
+  float4x4 light_to_world = math::from_up_axis<float4x4>(light);
+  light_to_world.location() = (bounds_ ? bounds_->center() : float3(0.0f)) + light * radius;
+  const float4x4 viewmat = math::invert(light_to_world);
+  const float4x4 winmat = math::projection::orthographic(
+      -radius, radius, -radius, radius, 0.0f, 2.0f * radius);
+  view_.sync(viewmat, winmat);
+  resources.world_buf.matcap_world_to_clip = winmat * viewmat;
+  resources.world_buf.matcap_light = float4(math::transform_direction(camera.viewmat(), light),
+                                            state.shading.shadow_intensity);
+  resources.world_buf.push_update();
+  manager.submit(pass_, view_);
+}
+
 
 void ShadowPass::ShadowView::setup(View &view, float3 light_direction, bool force_fail_method)
 {

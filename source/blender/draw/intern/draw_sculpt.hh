@@ -26,6 +26,7 @@ struct SculptBatch {
   gpu::Batch *batch;
   int material_slot;
   int debug_index;
+  bool offscreen = false;
   float3 debug_color();
 };
 
@@ -35,7 +36,9 @@ enum SculptBatchFeature {
   SCULPT_BATCH_MASK = 1 << 1,
   SCULPT_BATCH_FACE_SET = 1 << 2,
   SCULPT_BATCH_VERTEX_COLOR = 1 << 3,
-  SCULPT_BATCH_UV = 1 << 4
+  SCULPT_BATCH_UV = 1 << 4,
+  /** Include offscreen nodes when the same geometry also casts shadows. */
+  SCULPT_BATCH_ALL_VISIBLE = 1 << 5
 };
 ENUM_OPERATORS(SculptBatchFeature);
 

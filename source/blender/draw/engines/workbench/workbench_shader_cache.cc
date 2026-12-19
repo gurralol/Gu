@@ -50,6 +50,12 @@ ShaderCache::ShaderCache()
     }
   }
 
+  for (int ca : IndexRange(2)) {
+    for (int cu : IndexRange(2)) {
+      matcap_resolve[ca][cu] = {"workbench_resolve_enhanced" + cavity[ca] + curvature[cu]};
+    }
+  }
+
   const std::string pass[] = {"_fail", "_pass"};
   const std::string manifold[] = {"_no_manifold", "_manifold"};
   const std::string caps[] = {"_no_caps", "_caps"};

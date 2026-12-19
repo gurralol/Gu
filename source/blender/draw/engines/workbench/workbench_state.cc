@@ -62,6 +62,12 @@ static bool operator!=(const View3DShading &a, const View3DShading &b)
   if (StringRefNull(a.matcap) != StringRefNull(b.matcap)) {
     return true;
   }
+  if (a.use_enhanced_matcap != b.use_enhanced_matcap ||
+      a.matcap_world_space != b.matcap_world_space ||
+      float3(a.matcap_light_direction) != float3(b.matcap_light_direction))
+  {
+    return true;
+  }
   if (a.shadow_intensity != b.shadow_intensity) {
     return true;
   }
@@ -264,7 +270,10 @@ void SceneState::init(const DRWContext *context,
   draw_curvature = shading.flag & V3D_SHADING_CAVITY && ELEM(shading.cavity_type,
                                                              V3D_SHADING_CAVITY_CURVATURE,
                                                              V3D_SHADING_CAVITY_BOTH);
-  draw_shadows = shading.flag & V3D_SHADING_SHADOW;
+  interacting = is_navigating || is_playback;
+  matcap_shadows = shading.light == V3D_LIGHTING_MATCAP && shading.use_enhanced_matcap &&
+                   !xray_mode && !is_panoramic && shading.shadow_intensity > 0.0f;
+  draw_shadows = !matcap_shadows && (shading.flag & V3D_SHADING_SHADOW);
   draw_outline = shading.flag & V3D_SHADING_OBJECT_OUTLINE;
   draw_dof = camera && camera->dof.flag & CAM_DOF_ENABLED &&
              shading.flag & V3D_SHADING_DEPTH_OF_FIELD;

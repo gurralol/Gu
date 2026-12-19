@@ -125,6 +125,30 @@ struct VertOut {
   [[flat]] float metallic;
 };
 
+struct DepthIn {
+  [[attribute(0)]] float3 pos;
+};
+
+[[vertex]] void vert_matcap_depth([[resource_table]] draw::View &views,
+                                  [[resource_table]] draw::Model &models,
+                                  [[resource_table]] draw::Resource &resources,
+                                  [[instance_index]] const int inst_id,
+                                  [[in]] const DepthIn &v_in,
+                                  [[position]] float4 &out_position)
+{
+  draw::ID id = resources.get(inst_id);
+  ObjectMatrices obj = models.get(id.resource_id<1>());
+  ViewMatrices view = views.get(id.view_id<1>());
+  out_position = view.point_world_to_homogenous(obj.point_object_to_world(v_in.pos));
+}
+
+[[fragment]] void frag_matcap_depth()
+{
+  /* Depth only. */
+}
+
+PipelineGraphic matcap_depth(vert_matcap_depth, frag_matcap_depth);
+
 struct MeshIn {
   [[attribute(0)]] float3 pos;
   [[attribute(1)]] float3 nor;

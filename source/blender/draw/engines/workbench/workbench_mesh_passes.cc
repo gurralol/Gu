@@ -129,10 +129,19 @@ void OpaquePass::sync(const SceneState &scene_state, SceneResources &resources)
 
   deferred_ps_.init();
   deferred_ps_.state_set(DRW_STATE_WRITE_COLOR);
-  deferred_ps_.shader_set(ShaderCache::get().resolve_get(scene_state.lighting_type,
-                                                         scene_state.draw_cavity,
-                                                         scene_state.draw_curvature,
-                                                         scene_state.draw_shadows));
+  matcap_shadow.sync(scene_state.matcap_shadows);
+  ShaderCache &shaders = ShaderCache::get();
+  if (scene_state.matcap_shadows) {
+    deferred_ps_.shader_set(
+        shaders.matcap_resolve[scene_state.draw_cavity][scene_state.draw_curvature].get());
+    deferred_ps_.bind_texture("matcap_depth_tx", &matcap_shadow.depth_tx);
+  }
+  else {
+    deferred_ps_.shader_set(shaders.resolve_get(scene_state.lighting_type,
+                                               scene_state.draw_cavity,
+                                               scene_state.draw_curvature,
+                                               scene_state.draw_shadows));
+  }
   deferred_ps_.push_constant("force_shadowing", false);
   deferred_ps_.bind_ubo(WB_WORLD_SLOT, resources.world_buf);
   deferred_ps_.bind_texture(WB_MATCAP_SLOT, resources.matcap_tx);

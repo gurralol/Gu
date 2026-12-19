@@ -58,6 +58,9 @@ struct [[host_shared]] WorldData {
    * matcaps and shadows are defined. Only differs from identity for panoramic cube faces.
    */
   float4x4 view_to_lighting;
+  float4x4 matcap_world_to_clip;
+  /** Toward the light in view space, followed by the shadow strength. */
+  float4 matcap_light;
 };
 
 struct [[host_shared]] ExtrudedFrustum {

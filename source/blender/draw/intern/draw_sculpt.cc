@@ -50,7 +50,8 @@ float3 SculptBatch::debug_color()
 
 static Vector<SculptBatch> sculpt_batches_get_ex(const Object *ob,
                                                  const bool use_wire,
-                                                 const Span<pbvh::AttributeRequest> attrs)
+                                                 const Span<pbvh::AttributeRequest> attrs,
+                                                 const bool include_offscreen = false)
 {
   /* pbvh::Tree should always exist for non-empty meshes, created by depsgraph eval. */
   bke::pbvh::Tree *pbvh = ob->runtime->sculpt_session ?
@@ -99,11 +100,17 @@ static Vector<SculptBatch> sculpt_batches_get_ex(const Object *ob,
   pbvh::DrawCache &draw_data = pbvh::ensure_draw_data(pbvh->draw_data);
 
   IndexMaskMemory memory;
-  const IndexMask visible_nodes = bke::pbvh::search_nodes(
+  const IndexMask camera_nodes = bke::pbvh::search_nodes(
       *pbvh, memory, [&](const bke::pbvh::Node &node) {
         return !BKE_pbvh_node_fully_hidden_get(node) &&
                bke::pbvh::node_frustum_contain_aabb(node, draw_frustum_planes);
       });
+  IndexMask visible_nodes = camera_nodes;
+  if (include_offscreen) {
+    visible_nodes = bke::pbvh::search_nodes(*pbvh, memory, [](const bke::pbvh::Node &node) {
+      return !BKE_pbvh_node_fully_hidden_get(node);
+    });
+  }
 
   const IndexMask nodes_to_update = update_only_visible ? visible_nodes :
                                                           bke::pbvh::all_leaf_nodes(*pbvh, memory);
@@ -127,6 +134,7 @@ static Vector<SculptBatch> sculpt_batches_get_ex(const Object *ob,
                                             0 :
                                             std::clamp(material_indices[i], 0, max_material);
     result_batches[pos].debug_index = pos;
+    result_batches[pos].offscreen = include_offscreen && !camera_nodes.contains(i);
   });
 
   return result_batches;
@@ -159,7 +167,10 @@ Vector<SculptBatch> sculpt_batches_get(const Object *ob, SculptBatchFeature feat
     }
   }
 
-  return sculpt_batches_get_ex(ob, features & SCULPT_BATCH_WIREFRAME, attrs);
+  return sculpt_batches_get_ex(ob,
+                               features & SCULPT_BATCH_WIREFRAME,
+                               attrs,
+                               features & SCULPT_BATCH_ALL_VISIBLE);
 }
 
 Vector<SculptBatch> sculpt_batches_per_material_get(const Object *ob,

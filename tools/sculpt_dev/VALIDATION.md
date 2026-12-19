@@ -420,3 +420,12 @@ idiff confirmed both installed maps matched. Captured 16 views with the
 two new maps. Grey shares the brown lighting's linear Rec.709 luminance.
 Use Single Color white and Specular Lighting for the intended appearance.
 The original clay_brown.exr and the sculpting default remain unchanged.
+
+22.3. The live probe placed a cube outside the camera above a grid. The center
+sample fell from 0.467 to 0.239 with a shadow and recovered to 0.463 when
+the light moved. Mesh, Multires and Dyntopo all passed. In the integrated
+build, with BP_TEST_ENHANCED=1, three Clay strokes at 1M points had median
+latencies of 5.48, 6.92 and 4.99 ms. At 5M the results were 20.53, 18.37
+and 18.28 ms. These are within the 16.7 and 33.3 ms interaction budgets.
+The shadow map uses a 1024 square depth texture while moving and 2048 at
+rest. Only the first temporal sample redraws it.

@@ -200,6 +200,9 @@ class Instance : public DrawEngine {
     ResourceHandleRange emitter_handle = {};
 
     if (is_object_data_visible) {
+      if (scene_state_.matcap_shadows && ob->type == OB_MESH) {
+        opaque_ps_.matcap_shadow.include(*ob);
+      }
       if (object_state.sculpt_pbvh) {
         ResourceHandleRange handle = manager.unique_handle_for_sculpt(ob_ref);
         this->sculpt_sync(manager, ob_ref, handle, object_state);
@@ -276,8 +279,17 @@ class Instance : public DrawEngine {
                  gpu::Batch *batch,
                  ResourceHandleRange handle,
                  const MaterialTexture *texture = nullptr,
-                 bool show_missing_texture = false)
+                 bool show_missing_texture = false,
+                 bool offscreen = false)
   {
+    if (scene_state_.matcap_shadows && !material.is_transparent() &&
+        !(ob_ref.object->dtx & OB_DRAW_NO_SHADOW_CAST))
+    {
+      opaque_ps_.matcap_shadow.add(batch, handle);
+    }
+    if (offscreen) {
+      return;
+    }
     resources_.material_buf.append(material);
     int material_index = resources_.material_buf.size() - 1;
 
@@ -372,6 +384,9 @@ class Instance : public DrawEngine {
       features = SCULPT_BATCH_UV;
     }
 
+    if (scene_state_.matcap_shadows) {
+      features |= SCULPT_BATCH_ALL_VISIBLE;
+    }
     if (object_state.use_per_material_batches) {
       for (SculptBatch &batch : sculpt_batches_get(ob_ref.object, features)) {
         Material mat = this->get_material(ob_ref, object_state.color_type, batch.material_slot);
@@ -384,8 +399,13 @@ class Instance : public DrawEngine {
           texture = MaterialTexture(manager, ob_ref.object, batch.material_slot);
         }
 
-        this->draw_mesh(
-            ob_ref, mat, batch.batch, handle, &texture, object_state.show_missing_texture);
+        this->draw_mesh(ob_ref,
+                        mat,
+                        batch.batch,
+                        handle,
+                        &texture,
+                        object_state.show_missing_texture,
+                        batch.offscreen);
       }
     }
     else {
@@ -395,7 +415,8 @@ class Instance : public DrawEngine {
           mat.base_color = batch.debug_color();
         }
 
-        this->draw_mesh(ob_ref, mat, batch.batch, handle, &object_state.image_paint_override);
+        this->draw_mesh(
+            ob_ref, mat, batch.batch, handle, &object_state.image_paint_override, false, batch.offscreen);
       }
     }
   }
@@ -513,6 +534,10 @@ class Instance : public DrawEngine {
     GPU_framebuffer_multi_clear(resources_.clear_fb, clear_colors);
     GPU_framebuffer_clear_depth_stencil(resources_.clear_fb, 1.0f, 0x00);
 
+    /* The light projection does not change between temporal AA samples. */
+    if (scene_state_.matcap_shadows && scene_state_.sample == 0) {
+      opaque_ps_.matcap_shadow.draw(manager, scene_state_, resources_);
+    }
     opaque_ps_.draw(
         manager, view, resources_, resolution, scene_state_.draw_shadows ? &shadow_ps_ : nullptr);
     transparent_ps_.draw(manager, view, resources_, resolution);

@@ -111,6 +111,31 @@ def profile():
             print('VIEW',json.dumps(dict(brush=name,points=size**2,median_ms=round(float(np.median(timings)),2),
                   p95_ms=round(float(np.percentile(timings,95)),2),undo_redo_ms=costs,
                   rss_MiB=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss//1024)),flush=True)
+        if matcap:
+            for repeat in range(3):
+                for action in ('orbit', 'zoom'):
+                    times = []
+                    if action == 'orbit':
+                        send('MOUSEMOVE', 'NOTHING', 0)
+                        yield .1
+                        send('MIDDLEMOUSE', 'PRESS', 0)
+                        yield .15
+                    for i in range(12):
+                        timestamps.clear()
+                        start = clock()
+                        if action == 'orbit':
+                            send('MOUSEMOVE', 'NOTHING', (i + 1 if i < 6 else 11 - i) * 6)
+                        else:
+                            send('WHEELUPMOUSE' if i < 6 else 'WHEELDOWNMOUSE', 'PRESS', 0)
+                        while not timestamps:
+                            yield .001
+                            assert clock() - start < 4, 'Navigation redraw timeout'
+                        times.append(1000 * (timestamps[0] - start))
+                    if action == 'orbit':
+                        send('MIDDLEMOUSE', 'RELEASE', 0)
+                    yield .25
+                    print('NAV', action, size, repeat, np.round(np.percentile(times, [50, 95]), 2),
+                          flush=True)
     print("PASS viewport measurements",flush=True)
 
 
