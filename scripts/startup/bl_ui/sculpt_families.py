@@ -164,14 +164,22 @@ class VIEW3D_MT_sculpt_variants(Menu):
         self.layout.operator("sculpt.choose_variant", text="Search Variants", icon='VIEWZOOM')
 
 
-def draw_selector(layout, context):
+def draw_selector(layout, context, *, header=True):
     name = active(context)
     family = BY_NAME.get(name)
     if family:
-        row = layout.row(align=True)
-        menu = row.row(align=True)
-        menu.ui_units_x = 4.5
-        menu.menu("VIEW3D_MT_sculpt_variants", text="Variants", icon='DOWNARROW_HLT')
+        if header:
+            row = layout.row(align=True)
+            menu = row.row(align=True)
+            menu.ui_units_x = 4.5
+            menu.menu("VIEW3D_MT_sculpt_variants", text="Variants", icon='DOWNARROW_HLT')
+        else:
+            split = layout.split(factor=0.4)
+            label = split.row()
+            label.alignment = 'RIGHT'
+            label.label(text="Preset")
+            row = split.row(align=True)
+            row.menu("VIEW3D_MT_sculpt_variants", text=name, translate=False)
         if name != FAMILIES[family][0]:
             row.operator("sculpt.choose_variant", text="", icon='LOOP_BACK').variant = FAMILIES[family][0]
 

@@ -29,6 +29,8 @@ from bl_ui.properties_paint_common import (
     brush_mask_texture_settings,
     brush_settings,
     brush_settings_advanced,
+    draw_brush_options,
+    has_brush_behavior,
     draw_color_settings,
     draw_brush_jitter,
     draw_sculpt_dynamics,
@@ -336,6 +338,25 @@ class VIEW3D_PT_tools_brush_settings(Panel, View3DPaintBrushPanel):
         brush = settings.brush
 
         brush_settings(layout.column(), context, brush, popover=self.is_popover)
+
+
+class VIEW3D_PT_tools_brush_behavior(Panel, View3DPaintBrushPanel):
+    bl_context = ".paint_common"
+    bl_parent_id = "VIEW3D_PT_tools_brush_settings"
+    bl_label = "Brush Behavior"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, context):
+        settings = cls.paint_settings_from_active_tool(context)
+        return bool(settings and settings.brush and has_brush_behavior(cls.get_brush_mode(context), settings.brush))
+
+    def draw(self, context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        brush = self.paint_settings_from_active_tool(context).brush
+        draw_brush_options(layout, context, brush, self.get_brush_mode(context))
 
 
 class VIEW3D_PT_tools_brush_settings_advanced(Panel, View3DPaintBrushPanel):
@@ -2577,6 +2598,7 @@ classes = (
     VIEW3D_PT_slots_vertex_groups,
     VIEW3D_PT_tools_brush_select,
     VIEW3D_PT_tools_brush_settings,
+    VIEW3D_PT_tools_brush_behavior,
     VIEW3D_PT_tools_brush_color,
     VIEW3D_PT_tools_brush_swatches,
     VIEW3D_PT_tools_brush_settings_advanced,

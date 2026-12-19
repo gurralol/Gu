@@ -1071,16 +1071,24 @@ def brush_settings(layout, context, brush, popover=False):
     ### Draw simple settings unique to each paint mode. ###
     brush_shared_settings(layout, context, brush, popover)
 
-    # Sculpt Mode #
+    if mode == 'SCULPT':
+        from .sculpt_families import draw_selector
+        draw_selector(layout, context, header=False)
+
+    if popover or not has_brush_behavior(mode, brush):
+        draw_brush_options(layout, context, brush, mode, popover)
+
+
+def has_brush_behavior(mode, brush):
+    if mode == 'SCULPT':
+        return brush.sculpt_brush_type not in {'MASK', 'PAINT', 'SMEAR', 'DRAW_FACE_SETS', 'TOPOLOGY'}
+    return mode == 'PAINT_TEXTURE' and has_paint_behavior(brush)
+
+
+def draw_brush_options(layout, context, brush, mode, popover=False):
     if mode == 'SCULPT':
         capabilities = brush.sculpt_capabilities
         sculpt_brush_type = brush.sculpt_brush_type
-
-        if not popover and sculpt_brush_type not in {'MASK', 'PAINT', 'SMEAR', 'DRAW_FACE_SETS', 'TOPOLOGY'}:
-            header, layout = layout.panel("sculpt_brush_behavior", default_closed=True)
-            header.label(text="Brush Behavior")
-            if layout is None:
-                return
 
         # normal_radius_factor
         if capabilities.has_normal_radius:
@@ -1372,10 +1380,6 @@ def brush_settings(layout, context, brush, popover=False):
     # 3D and 2D Texture Paint Mode.
     elif mode in {'PAINT_TEXTURE', 'PAINT_2D'}:
         if not popover and mode == 'PAINT_TEXTURE' and has_paint_behavior(brush):
-            header, layout = layout.panel("paint_brush_behavior", default_closed=True)
-            header.label(text="Brush Behavior")
-            if layout is None:
-                return
             draw_paint_behavior(layout, context, brush, mode, context.tool_settings.image_paint, grouped=True)
 
         if brush.image_brush_type == 'FILL':
