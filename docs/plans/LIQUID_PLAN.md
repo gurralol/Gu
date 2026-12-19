@@ -1,0 +1,193 @@
+# Native liquid physics for BlendPhys
+
+**Proposed, implementation has not started.** Add a Liquid modifier to the
+[shared character solver](PHYSICS_PLAN.md). Keep Fluid (Mantaflow) available for
+existing liquid scenes, smoke and fire. Preserve its Python API, files and caches.
+Native Liquid must work in builds without Mantaflow.
+
+**First scene.** Fill a tank with a closed mesh, click Liquid, add an ordinary
+Collision tank and a light active rigid cube, then play. The cube displaces
+water, bobs and settles. Pushing it down makes a wave. Bake the group once,
+scrub backwards and render the same motion.
+
+**Character scene.** A soft ball splashes beside a hanging sleeve and hair
+guides. The sleeve moves, darkens where it gets wet and hangs heavier. The
+guides gather and drip. Moving either the ball or the cloth moves the water.
+
+## Follow the other physics modifiers
+
+| Where | Behaviour |
+| --- | --- |
+| Physics Properties | Add and remove Liquid on a mesh beside Cloth, Tetrahedral Soft Body and Strand. Reuse the stack's viewport and render toggles. Keep the existing Fluid entry distinct and explain both in tooltips. |
+| Preset and Material | Lead with the shared preset selector. Default to Water. Show Density in kg/m³ and other physical properties as they become functional. Presets affect material only and show Custom after edits. |
+| Shape | Start with the evaluated closed volume entering the modifier at the group's start frame. Show particle spacing in scene units and an estimated particle count. Later add continuous emission and drains here. |
+| Collisions | Reuse Object Collisions, the built-in floor and existing filtering where applicable. Ordinary Collision objects are one-way boundaries. Enabled bodies in the same group exchange forces. Liquid density constraints remain active when object contacts are off. |
+| Advanced | Keep local solver iterations here. Omit pins, attachments and self-collision controls that have no equivalent for moving liquid particles. |
+| Simulation Group | Reuse the group footer, baked-state locks and assignment UI. Respect scene and group switches, inherited settings and group overrides. |
+| Scene → Simulation | Follow [world settings](WORLD_SETTINGS_PLAN.md) for quality, substeps, device, range, collider collection, baked inputs, storage, slots, bake and free. No extra domain object, per-liquid timeline or second bake. |
+| Receiving bodies | Add Liquid Interaction only where supported. Put absorption, drying and wet response on the material getting wet. Reuse property weights where available. Leave dry behaviour unchanged. |
+
+For the first release, one Liquid volume owns the water in a group. Use separate
+groups for independent tanks. Diagnose a second volume in the same group or
+conflicting simulation modifiers on the source. Never silently pick a winner.
+Use the scene's existing unit and timestep conversions. Particle spacing sets
+spatial resolution independently of the group's time quality.
+
+## Implementation rules
+
+Work on `blendphys`. Never push to `origin`. Make one buildable, tested commit
+per numbered step with a title such as `Liquid: 1.1 Add tank fixtures`. Tick its
+box in that commit and record measured results or limitations here. Keep new
+controls hidden until the corresponding behaviour works.
+
+- Start with `MOD_strand.cc` and `MOD_physics_world.cc` in
+  `source/blender/modifiers/intern/`. Keep `MOD_liquid.cc` a thin adapter.
+  The scene evaluates the group once and publishes geometry to the modifier.
+- Keep the CPU reference in `source/blender/simulation/` beside
+  `SIM_xpbd_world.hh` and `intern/xpbd_world.cc`. Keep DNA, RNA and depsgraph
+  access outside the solver. Use separate liquid particle storage so particle
+  counts can change without renumbering pins, attachments or body points.
+- Extend `PhysicsMaterialPreset`, `PhysicsGroupFooter` and collision helpers in
+  `scripts/startup/bl_ui/properties_physics_common.py`. Check preset operators,
+  modifier registration, DNA/RNA, file I/O and both add paths together.
+- Add `physics_liquid_*.py` in `tests/python/modeling/modifiers/` and register
+  as `modifier_physics_liquid_*` in `tests/python/CMakeLists.txt`. Run focused
+  solver tests and the existing suite after each step. Include the Mantaflow
+  cache test when enabled. Confirm the new tests appear in CTest.
+
+```sh
+ctest --test-dir ~/Projects/build_blendphys -C Release \
+  -R '^(modifier_(tetrahedral|physics)|physics_cuda_drop|physics_fluid_cache)' \
+  -j 4 --output-on-failure
+```
+
+## 1. Prove the solver before adding public settings
+
+- [x] **1.1 Establish repeatable measurements.** Build small CPU fixtures for
+  still water, a dam break, a translating wall and a floating cube. Specify
+  dimensions, particle spacing, timestep and fixed sampling order. Record
+  reference dry-body trajectories and the cost of an empty liquid path.
+  Define the occupied-volume estimator independently of particle mass and
+  render meshing. Compare a matched Mantaflow tank where practical.
+- [ ] **1.2 Solve a closed tank.** Prototype [Position Based Fluids](https://mmacklin.com/pbf_sig_preprint.pdf)
+  inside the shared substep. Sample equal-mass particles, build a deterministic
+  spatial neighbour index, predict motion, project density with boundary
+  contributions and update velocities. Handle isolated particles and zero
+  neighbours. Test rest, release and settling at two spacings and two group
+  qualities. Measure interior compression separately from free-surface error.
+- [ ] **1.3 Prove two-way displacement.** Couple sampled rigid boundaries to
+  the density and contact solve. Apply reaction impulses and torque at the
+  contact points. Test a half-density cube, a sinking dense cube and an
+  off-centre impact. Compare with a prescribed moving wall. Avoid adding a
+  separate buoyancy force on top of pressure. Check momentum in a gravity-free
+  isolated pair and ensure retries restore both sides.
+- [ ] **1.4 Decide whether to proceed with PBF.** Publish results for the same
+  fixtures, including particle counts, memory and median and slow-frame times.
+  Proposed targets over 10 seconds at the documented reference settings are
+  zero escaped particles in a sealed static tank, under 5% settled volume
+  drift, and a half-density cube resting 40–60% submerged by volume. Require
+  finite results, repeatable replay and no measurable dry-scene regression.
+  If these fail, isolate boundary, resolution and convergence errors. Compare
+  a particle/grid pressure solve on the same fixtures before choosing the
+  production method. Record the decision before exposing solver-specific UI.
+
+## 2. Make Liquid a normal simulation group member
+
+- [ ] **2.1 Evaluate a liquid source.** Add internal modifier data, defaults,
+  copy/free, serialization and scene membership. Handle liquid-only and
+  liquid-plus-rigid groups, keeping rigid-only worlds unchanged. Sample the
+  incoming mesh once in world space. Check open meshes, empty fills, excessive
+  counts, non-uniform transforms and upstream edits. Publish a diagnostic
+  vertex mesh with stable particle IDs and velocities. Test undo, duplication,
+  disabled modifiers and evaluation order without dependency cycles.
+- [ ] **2.2 Integrate collisions.** Support the floor, static and animated
+  Collision meshes, group filters and live rigid bodies. Use swept tests or
+  bounded retries for thin moving walls. Verify disabled contacts, collider
+  collection overrides, moving containers and one-way baked solid inputs.
+  Report insufficient resolution with the affected object and a remedy.
+- [ ] **2.3 Extend group replay and baking.** Version the liquid records.
+  Store member identity, particle IDs, positions, velocities and restart state
+  in the same group sample as the bodies. Test live rewind, retries, memory
+  and disk bakes, saved slots, rename, reopen, free and rebake. Reject missing
+  or incompatible samples without displaying a stale frame. Preserve unrelated
+  bakes and old dry caches. Initially report unsupported liquid-as-input
+  requests explicitly. Follow existing group device policy and report the
+  actual device for a CPU-only liquid group.
+- [ ] **2.4 Expose the workflow.** Implement the panels above. Verify preset
+  isolation, baked locks, inherited quality, group switching and narrow layouts
+  alongside Strand and Cloth. Show estimated memory and spacing before play,
+  then live count and actual device. Run the first scene from a fresh file.
+
+## 3. Deliver renderable water and character contact
+
+- [ ] **3.1 Reconstruct the surface.** Generate a mesh from cached particles
+  with consistent normals, material assignment and interpolated velocity.
+  Offer a particle preview and independent surface detail. Changing display
+  or meshing must preserve the physics bake. Check still-water flicker, thin
+  sheets, disconnected drops, empty frames and viewport/render agreement.
+- [ ] **3.2 Couple flesh and cloth.** Distribute boundary reactions through
+  triangle weights to the existing simulation points. Handle embedded skin,
+  pinned vertices, two-sided cloth and fast motion. Test a soft ball splash
+  and a hanging sleeve, both free and pinned. Check equal and opposite
+  reactions on free bodies and unchanged dry motion.
+- [ ] **3.3 Couple strands and hair.** Use segment radius and relative
+  velocity for submerged drag and displacement. Preserve roots and taper.
+  Check a swinging cord and Curves guides entering and leaving water.
+  Verify that motion reaches attached bodies through existing constraints.
+- [ ] **3.4 Add material behaviour.** Implement and validate viscosity with
+  a flow test and surface tension with a resting drop. Add Oil and Syrup
+  presets only for supported ranges. Repeat tests at two spacings and frame
+  rates, and document approximations in tooltips.
+
+## 4. Wet surfaces and moving sources
+
+- [ ] **4.1 Track surface wetness.** Accumulate contact and drying over
+  simulation time on receiving meshes and curves. Publish an optional 0–1
+  point attribute for shaders with an explicit name-conflict policy. Preserve
+  existing Dynamic Paint outputs. Cache wetness, test scrubbing and show a
+  sleeve darkening and drying. This first effect transfers no water mass.
+- [ ] **4.2 Support changing particle counts.** Add animated inflow, inherited
+  velocity and drains. Persist emission remainders and ID allocation. Define
+  birth and death during interpolation. Test empty-to-full-to-empty playback,
+  render subframes, restart and a mass balance against sources and sinks.
+- [ ] **4.3 Absorb and release water.** Track retained mass separately from
+  visual wetness. Transfer momentum, update effective masses without changing
+  dry presets or pins, and release drops when saturated. Account for evaporation.
+  Test a soaked towel against a waterproof one and balance free, retained,
+  emitted, drained and evaporated mass across save and replay.
+- [ ] **4.4 Add wet hair cohesion and fabric adhesion.** Bound clumping and
+  sticking, release as surfaces dry and guard against self-contact instability.
+  Run the character scene. Compare [wet hair](https://uwspace.uwaterloo.ca/items/8daab7dd-fcb3-44a8-b9d7-7c195b286448)
+  and [wet fabric](https://www.cs.columbia.edu/cg/wetcloth/index.html) examples.
+
+## 5. Scale up after profiling
+
+- [ ] **5.1 Profile full shots.** Separate neighbour search, density, boundary
+  coupling, meshing, transfers and cache I/O. Compare tank and character scenes
+  at three resolutions. Record hardware, time per frame and peak memory.
+- [ ] **5.2 Accelerate measured bottlenecks.** Follow the existing CPU, Auto
+  and CUDA paths. Keep coupled bodies synchronized through each substep.
+  Compare conservation, motion tolerances, device reporting, replay and
+  low-memory behaviour against CPU. Evaluate sparse tiles for surface
+  extraction only if dense grid allocation dominates.
+- [ ] **5.3 Evaluate secondary effects.** Derive optional spray, foam and
+  bubbles from recorded motion without changing the primary bake. Test stable
+  IDs, reproducible playback and bounded memory. Document final shot settings.
+
+Separate future proposals include multiple interacting liquids, Mantaflow
+field sampling and gas solver changes. The first release can ship after
+phase 3 with a single initial volume, two-way contact and a renderable surface.
+
+## Phase 1 measurements
+
+**1.1** Configure with `-DWITH_XPBD_LIQUID_TESTS=ON`, build
+`xpbd_liquid_test` and run `ctest -R modifier_physics_liquid_cpu`. The prototype
+has no Python interface. Release on Ryzen 9 3900X, dry rigid integration and
+velocity reconstruction with trajectory checks took 120–127 ns/step over
+1.2 million steps. From 0.45 m at 120 Hz the cube reached −4.495875 m at 1 s.
+Tank side 0.6 m, fill depth 0.3 m, dam half-width and full height, wall travel
+0.06 m in a one-second cosine cycle, cube side 0.3 m. Sample cell centres in
+x-fastest order at 75 and 50 mm. Compare the union of circumspheres on a
+quarter-spacing grid to its initial value. This measures changes in the
+occupied envelope, including gaps and surface roughness, independently of mass.
+Mantaflow has no matching two-way rigid fixture. Keep its cache regression.
