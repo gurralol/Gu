@@ -1000,9 +1000,99 @@ class VIEW3D_PT_tools_brush_falloff_normal(View3DPaintPanel, Panel):
         row.prop(ipaint, "normal_angle", text="Angle")
 
 
+def layer_section(layout, identifier, label):
+    header, panel = layout.panel("brush_layers_" + identifier, default_closed=True)
+    header.label(text=label)
+    return panel
+
+
+def sculpt_layer_button(layout, action, text="", icon='NONE', index=0, selected=False):
+    op = layout.operator("sculpt.layer_edit", text=text, icon=icon, depress=selected,
+                         emboss=action != 'VISIBILITY')
+    op.action = action
+    op.layer = index
+    return op
+
+
+def draw_layer_stack(layout, stack, *, sculpt):
+    # Sculpt uses stable IDs in a mesh dictionary. Paint uses collection indices.
+    order = list(stack["order"]) if sculpt else range(len(stack.layers))
+    active = stack["active"] if sculpt else stack.active_index
+    position = order.index(active)
+    row = layout.row()
+    rows = row.box().column(align=True)
+    previous_group = ""
+    for index in reversed(order):
+        layer = stack["layer_%d" % index] if sculpt else stack.layers[index]
+        group = layer.get("group", "") if sculpt else layer.group
+        if group and group != previous_group:
+            if sculpt:
+                icon = 'HIDE_ON' if layer.get("group_hidden") else 'FILE_FOLDER'
+                sculpt_layer_button(rows, 'GROUP', group, icon, index)
+            elif group in stack.groups:
+                entry = stack.groups[group]
+                rows.prop(entry, "visible", text=group, icon='FILE_FOLDER', toggle=True)
+        previous_group = group
+        split = rows.split(factor=0.68, align=True)
+        line = split.row(align=True)
+        if sculpt:
+            icon = 'HIDE_ON' if layer.get("hidden") else 'HIDE_OFF'
+            sculpt_layer_button(line, 'VISIBILITY', icon=icon, index=index)
+            sculpt_layer_button(line, 'SELECT', layer.get("name", "Layer"), index=index, selected=index == active)
+            split.row().template_sculpt_layer_influence(index)
+        else:
+            line.prop(layer, "visible", text="", icon='HIDE_OFF' if layer.visible else 'HIDE_ON', emboss=False)
+            select = line.operator("wm.context_set_int", text=layer.name, translate=False, depress=index == active)
+            select.data_path = "object.active_material.paint_stack.active_index"
+            select.value = index
+            split.row().prop(layer, "opacity", text="")
+
+    can_remove = not stack["layer_%d" % active].get("locked") if sculpt else len(order) > 1
+    actions = row.column(align=True)
+    for action, icon, enabled in (
+        ('ADD', 'ADD', True),
+        ('REMOVE', 'REMOVE', can_remove),
+        ('DUPLICATE', 'DUPLICATE', True),
+        ('UP', 'TRIA_UP', position + 1 < len(order)),
+        ('DOWN', 'TRIA_DOWN', position > 0),
+    ):
+        button = actions.row(align=True)
+        button.enabled = enabled
+        if sculpt:
+            sculpt_layer_button(button, action, icon=icon)
+        elif action == 'ADD':
+            button.operator("material.paint_layer_add", text="", icon=icon)
+        else:
+            op = button.operator("material.paint_layer_edit", text="", icon=icon)
+            op.action = 'COPY' if action == 'DUPLICATE' else action
+
+    split = layout.split(factor=0.4)
+    label = split.row()
+    label.alignment = 'RIGHT'
+    if sculpt:
+        label.label(text="Influence")
+        split.row().template_sculpt_layer_influence(active)
+    else:
+        label.label(text="Opacity")
+        split.prop(stack.active, "opacity", text="", slider=True)
+
+
+def draw_sculpt_transfer(layout, obj):
+    material = obj.active_material
+    layer = material.paint_stack.active if material else None
+    if not layer:
+        layout.label(text="Set up a paint layer first", icon='INFO')
+    elif not obj.data.uv_layers.active:
+        layout.label(text="Transfer requires a UV map", icon='INFO')
+    else:
+        layout.operator("material.paint_sculpt_transfer", text="Paint Transfer", icon='BRUSH_DATA')
+        if not layer.fill and not any(mod.type == 'MULTIRES' for mod in obj.modifiers):
+            layout.prop(layer, "sculpt_flow", text="Paint " + layer.name, slider=True)
+
+
 class VIEW3D_PT_sculpt_layers(Panel, View3DPaintPanel):
     bl_context = ".sculpt_mode"
-    bl_label = "Sculpt Layers"
+    bl_label = "Layers"
     bl_ui_units_x = 16
 
     @classmethod
@@ -1011,89 +1101,153 @@ class VIEW3D_PT_sculpt_layers(Panel, View3DPaintPanel):
 
     def draw(self, context):
         layout = self.layout
-        mesh = context.sculpt_object.data
+        obj = context.sculpt_object
+        mesh = obj.data
         stack = mesh.get("_bp_sculpt_layers")
-        if mesh.shape_keys or context.sculpt_object.use_dynamic_topology_sculpting:
+        if mesh.shape_keys or obj.use_dynamic_topology_sculpting:
             layout.label(text="Requires stable mesh or Multires", icon='INFO')
             return
         if mesh.users > 1:
             layout.label(text="Make mesh single-user first", icon='INFO')
             return
 
-        def button(row, action, label="", icon='NONE', index=0, selected=False):
-            op = row.operator("sculpt.layer_edit", text=label, icon=icon, depress=selected)
-            op.action = action
-            op.layer = index
-            return op
-
-        row = layout.row(align=True)
-        button(row, 'ADD', "New Layer", 'ADD')
-        if context.sculpt_object.active_material and context.sculpt_object.active_material.paint_stack.active:
-            row.operator("material.paint_sculpt_transfer", text="Paint Transfer", icon='BRUSH_DATA')
-            layer = context.sculpt_object.active_material.paint_stack.active
-            if mesh.uv_layers.active and not layer.fill and not context.sculpt_object.use_dynamic_topology_sculpting and not any(
-                    mod.type == 'MULTIRES' for mod in context.sculpt_object.modifiers):
-                layout.prop(layer, "sculpt_flow", text="Paint " + layer.name, slider=True)
         if not stack:
+            sculpt_layer_button(layout, 'ADD', "New Layer", 'ADD')
+            if obj.active_material and obj.active_material.paint_stack.active:
+                draw_sculpt_transfer(layout, obj)
             return
-        button(row, 'DUPLICATE', icon='DUPLICATE')
-        button(row, 'REMOVE', icon='REMOVE')
-        active = stack.get("active")
-        order = list(stack.get("order", []))
-        previous_group = ""
-        for index in reversed(order):
-            item = stack.get("layer_%d" % index)
-            if not item:
-                continue
-            row = layout.row(align=True)
-            group = item.get("group", "")
-            if group and group != previous_group:
-                button(row, 'GROUP', group, 'HIDE_ON' if item.get("group_hidden") else 'FILE_FOLDER', index)
-                row = layout.row(align=True)
-            previous_group = group
-            button(row, 'VISIBILITY', icon='HIDE_ON' if item.get("hidden") else 'HIDE_OFF', index=index)
-            button(row, 'SELECT', item.get("name", "Layer"), index=index, selected=index == active)
-            row.template_sculpt_layer_influence(index)
-            op = button(row, 'EDIT', icon='PREFERENCES', index=index)
+        draw_layer_stack(layout, stack, sculpt=True)
+        active = stack["active"]
+        item = stack["layer_%d" % active]
+        if item.get("locked"):
+            layout.label(text="Active layer locked", icon='LOCKED')
+        elif item.get("hidden") or item.get("group_hidden"):
+            layout.label(text="Active layer hidden", icon='HIDE_ON')
+        panel = layer_section(layout, "settings", "Layer Settings")
+        if panel:
+            op = sculpt_layer_button(panel, 'EDIT', "Name, Group & Blending", 'PREFERENCES', active)
             op.name = item.get("name", "")
-            op.group = group
+            op.group = item.get("group", "")
             op.influence = item.get("influence", 1.0)
             op.replace = bool(item.get("replace"))
-            button(row, 'LOCK', icon='LOCKED' if item.get("locked") else 'UNLOCKED', index=index)
-            button(row, 'SOLO', icon='SOLO_ON' if index == stack.get("solo") else 'SOLO_OFF', index=index)
-        size = len(stack.get("basis", ())) * 4
-        for index in order:
-            item = stack.get("layer_%d" % index, {})
-            size += sum(len(item.get(key, ())) * 4 for key in ("indices", "offsets", "mask"))
-        layout.label(text="%d layers  ·  %.2f MiB data" % (len(order), size / 1048576))
-        row = layout.row(align=True)
-        button(row, 'UP', icon='TRIA_UP')
-        button(row, 'DOWN', icon='TRIA_DOWN')
-        button(row, 'MERGE', "Merge Down")
-        button(row, 'BAKE', "Bake")
-        row = layout.row(align=True)
-        if "mask" in stack.get("layer_%d" % active, {}):
-            button(row, 'UNMASK', "Clear Layer Mask")
-        else:
-            button(row, 'MASK', "Use Mask")
-        button(row, 'ERASE', "Erase Masked")
-        row = layout.row(align=True)
-        button(row, 'SMOOTH', "Smooth Layer")
-        if not stack.get("grid_area"):
-            button(row, 'MIRROR', "Flip X")
-            layout.label(text="Create Separate Object")
-            row = layout.row(align=True)
-            button(row, 'COPY', "Baked Copy")
-            button(row, 'KEYS', "Shape Keys")
-            row = layout.row(align=True)
-            row.prop(mesh, "remesh_voxel_size", text="Size")
-            button(row, 'VOXEL', "Voxel Copy")
-            button(row, 'UNIFORM', "Uniform Copy")
-            layout.operator("sculpt.layer_edit", text="Refine Unmasked Copy").action = 'ADAPTIVE'
-            if "Sculpt Transfer Error" in mesh.attributes:
-                metric = layout.operator("sculpt.surface_mask", text="Show Transfer Error")
-                metric.source = 'ATTRIBUTE'
-                metric.name = "Sculpt Transfer Error"
+            row = panel.row(align=True)
+            locked = bool(item.get("locked"))
+            solo = stack.get("solo") == active
+            sculpt_layer_button(row, 'LOCK', "Lock", 'LOCKED' if locked else 'UNLOCKED', active, locked)
+            sculpt_layer_button(row, 'SOLO', "Solo", 'SOLO_ON' if solo else 'SOLO_OFF', active, solo)
+
+        panel = layer_section(layout, "mask", "Mask")
+        if panel:
+            if "mask" in item:
+                sculpt_layer_button(panel, 'UNMASK', "Clear Layer Mask")
+            else:
+                sculpt_layer_button(panel, 'MASK', "Use Mask")
+            sculpt_layer_button(panel, 'ERASE', "Erase Masked")
+
+        panel = layer_section(layout, "operations", "Layer Operations")
+        if panel:
+            row = panel.row()
+            row.enabled = active != stack["order"][0]
+            sculpt_layer_button(row, 'MERGE', "Merge Down")
+            sculpt_layer_button(panel, 'SMOOTH', "Smooth Layer")
+            if not stack.get("grid_area"):
+                sculpt_layer_button(panel, 'MIRROR', "Flip X")
+
+        panel = layer_section(layout, "transfer", "Transfer")
+        if panel:
+            draw_sculpt_transfer(panel, obj)
+            if not stack.get("grid_area"):
+                sculpt_layer_button(panel, 'KEYS', "Create Shape Key Copy")
+
+        panel = layer_section(layout, "advanced", "Advanced")
+        if panel:
+            order = stack["order"]
+            size = len(stack.get("basis", ())) * 4
+            for index in order:
+                layer = stack["layer_%d" % index]
+                size += sum(len(layer.get(key, ())) * 4 for key in ("indices", "offsets", "mask"))
+            panel.label(text="%d layers  ·  %.2f MiB data" % (len(order), size / 1048576))
+            sculpt_layer_button(panel, 'BAKE', "Bake")
+            if not stack.get("grid_area"):
+                panel.label(text="Create Separate Object")
+                sculpt_layer_button(panel, 'COPY', "Baked Copy")
+                panel.prop(mesh, "remesh_voxel_size", text="Size")
+                row = panel.row(align=True)
+                sculpt_layer_button(row, 'VOXEL', "Voxel Copy")
+                sculpt_layer_button(row, 'UNIFORM', "Uniform Copy")
+                sculpt_layer_button(panel, 'ADAPTIVE', "Refine Unmasked Copy")
+                if "Sculpt Transfer Error" in mesh.attributes:
+                    metric = panel.operator("sculpt.surface_mask", text="Show Transfer Error")
+                    metric.source = 'ATTRIBUTE'
+                    metric.name = "Sculpt Transfer Error"
+
+
+class VIEW3D_PT_paint_layers(Panel, View3DPaintPanel):
+    bl_context = ".imagepaint"
+    bl_label = "Layers"
+
+    @classmethod
+    def poll(cls, context):
+        return bool(context.image_paint_object)
+
+    def draw(self, context):
+        from . import properties_material as material_ui
+
+        layout = self.layout
+        obj = context.image_paint_object
+        material = obj.active_material
+        if not material:
+            layout.label(text="Select a material to paint layers", icon='INFO')
+            return
+        if len(obj.material_slots) > 1:
+            layout.label(text=material.name, translate=False, icon='MATERIAL')
+        if context.scene.paint_stencil.generated:
+            layout.operator("material.paint_map_restrict", text="Restore Previous Stencil")
+        layout.enabled = material.is_editable
+        stack = material.paint_stack
+        if not stack.version:
+            material_ui.draw_paint_setup(layout, stack)
+            return
+        if stack.version != 1 or not stack.active:
+            layout.label(text="Unsupported or empty paint stack", icon='ERROR')
+            return
+
+        layer = stack.active
+        draw_layer_stack(layout, stack, sculpt=False)
+        if context.tool_settings.image_paint.mode != 'MATERIAL':
+            layout.label(text="Switch to Material to paint layers", icon='INFO')
+            layout.prop(context.tool_settings.image_paint, "mode", text="Painting Mode")
+        if stack.inspection != 'MATERIAL':
+            layout.prop(stack, "inspection")
+        if not layer.visible or (layer.group in stack.groups and not stack.groups[layer.group].visible):
+            layout.label(text="Active layer hidden", icon='HIDE_ON')
+        if layer.edit_mask:
+            layout.label(text="Painting mask alpha", icon='IMAGE_DATA')
+        elif layer.fill:
+            layout.label(text="Fill overrides painted coverage", icon='INFO')
+
+        panel = layer_section(layout, "settings", "Layer Settings")
+        if panel:
+            panel.prop(layer, "name", text="Name")
+            material_ui.draw_paint_canvas(panel, context, stack)
+            material_ui.draw_paint_settings(panel, stack)
+        panel = layer_section(layout, "mask", "Mask")
+        if panel:
+            material_ui.draw_paint_mask(panel, layer)
+        panel = layer_section(layout, "operations", "Layer Operations")
+        if panel:
+            material_ui.draw_paint_adjustments(panel, layer)
+            material_ui.draw_paint_merge(panel, stack)
+        panel = layer_section(layout, "transfer", "Transfer")
+        if panel:
+            if obj.data.uv_layers.active:
+                panel.label(text="Use Layers > Transfer in Sculpt Mode")
+                panel.operator("object.mode_set", text="Switch to Sculpt Mode", icon='SCULPTMODE_HLT').mode = 'SCULPT'
+            else:
+                panel.label(text="Transfer requires a UV map", icon='INFO')
+        panel = layer_section(layout, "advanced", "Advanced")
+        if panel:
+            material_ui.draw_paint_advanced(panel, context, stack)
 
 
 class VIEW3D_PT_sculpt_dyntopo(Panel, View3DPaintPanel):
@@ -2618,6 +2772,7 @@ classes = (
     VIEW3D_PT_tools_weight_gradient,
 
     VIEW3D_PT_sculpt_layers,
+    VIEW3D_PT_paint_layers,
     VIEW3D_PT_sculpt_dyntopo,
     VIEW3D_PT_sculpt_voxel_remesh,
     VIEW3D_PT_sculpt_symmetry,

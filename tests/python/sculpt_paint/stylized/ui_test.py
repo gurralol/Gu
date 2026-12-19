@@ -87,6 +87,66 @@ def check_details(context):
         assert 'hardness' in tip or 'tip_roundness' in tip
 
 
+class LayerLayout(Layout):
+    """Record the sidebar actions while expanding all sections against real layer data."""
+    def __init__(self):
+        super().__init__()
+        self.buttons = []
+        self.labels = []
+
+    box = split = Layout.row
+
+    def operator(self, name, **kwargs):
+        op = SimpleNamespace()
+        self.buttons.append((name, kwargs, op))
+        return op
+
+    def operator_menu_enum(self, *args, **kwargs):
+        pass
+
+    def label(self, *, text, **kwargs):
+        self.labels.append(text)
+
+    def template_sculpt_layer_influence(self, index):
+        self.order.append(index)
+
+
+def check_layers():
+    from bl_ui.space_view3d_toolbar import VIEW3D_PT_paint_layers, VIEW3D_PT_sculpt_layers
+    bpy.ops.wm.read_factory_settings()
+    mat = bpy.context.object.active_material
+    mat.paint_stack.resolution = 64
+    assert bpy.ops.material.paint_stack_setup() == {'FINISHED'}
+    assert bpy.ops.material.paint_layer_add() == {'FINISHED'}
+    mat.paint_stack.layers[0].name = 'Lower'
+    mat.paint_stack.layers[1].name = 'Upper'
+
+    for mode, panel in (('SCULPT', VIEW3D_PT_sculpt_layers), ('TEXTURE_PAINT', VIEW3D_PT_paint_layers)):
+        bpy.ops.object.mode_set(mode=mode)
+        if mode == 'SCULPT':
+            for name in ('Lower', 'Upper'):
+                assert bpy.ops.sculpt.layer_edit(action='ADD', name=name) == {'FINISHED'}
+        layout = LayerLayout()
+        assert panel.poll(bpy.context)
+        panel.draw(SimpleNamespace(layout=layout), bpy.context)
+        expected = ['Layer Settings', 'Mask', 'Layer Operations', 'Transfer', 'Advanced']
+        assert [label for label in layout.labels if label in expected] == expected
+        rows = [(kw['text'], kw['depress']) for _, kw, _ in layout.buttons if kw.get('text') in {'Lower', 'Upper'}]
+        assert rows == [('Upper', True), ('Lower', False)], rows
+        icons = [kw.get('icon') for _, kw, _ in layout.buttons]
+        assert [i for i in icons if i in {'ADD', 'REMOVE', 'DUPLICATE', 'TRIA_UP', 'TRIA_DOWN'}] == [
+            'ADD', 'REMOVE', 'DUPLICATE', 'TRIA_UP', 'TRIA_DOWN']
+        if mode == 'SCULPT':
+            assert 'Influence' in layout.labels and layout.order[:3] == [2, 1, 2]
+        else:
+            assert 'Opacity' in layout.labels and layout.order.count('opacity') == 3
+            select = next(op for _, kw, op in layout.buttons if kw.get('text') == 'Lower')
+            bpy.ops.wm.context_set_int(data_path=select.data_path, value=select.value)
+            assert mat.paint_stack.active.name == 'Lower'
+            assert mat.node_tree.nodes.active.image == mat.paint_stack.active.coverage
+        bpy.ops.object.mode_set(mode='OBJECT')
+
+
 if __name__ == '__main__':
     ctx, image, transform = setup(512, False, True)
     common = ['size', 'use_pressure_size', 'strength', 'use_pressure_strength']
@@ -137,3 +197,5 @@ if __name__ == '__main__':
                 check_details(bpy.context)
             elif Dynamics.poll(bpy.context):
                 assert 'jitter' not in BrushPanel().controls(Dynamics.draw, bpy.context)
+
+    check_layers()

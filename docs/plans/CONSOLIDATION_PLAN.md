@@ -29,7 +29,7 @@ Share controls where the actions match. Keep meaningful differences visible.
   **Review** — Find spacing and falloff on both Draw brushes, then try Grab
   and Smear. Check that irrelevant controls stay hidden.
 
-- [ ] **3. Layers** — Give both modes a Layers panel in the same viewport
+- [x] **3. Layers** — Give both modes a Layers panel in the same viewport
   location. Reuse the material stack controls from `properties_material.py`
   and the sculpt panel in `space_view3d_toolbar.py`. Align visibility, active
   row, add, duplicate, move and remove. Retain Material Properties access.
