@@ -436,3 +436,14 @@ initially loaded a zero vector. Shared scene and viewport loading now
 restores the default direction. Run tools/sculpt_dev/matcap_live.py in a
 factory foreground session with --enable-event-simulate to check shadows
 without using the image-render path.
+
+22.5. Workbench now requests CPU images for the array texture. This skips
+two redundant 512 × 512 packed 32-bit textures per layered clay map, or
+2 MiB of texel storage by format calculation. Driver allocation and first
+selection latency were not profiled separately. OpenImageIO idiff found
+31 of 32 standard captures pixel-identical to the earlier build. On the first
+clay_studio head capture, the maximum difference was 4/255 and the mean
+absolute difference 0.000035. No repeatable issue warranted changing the
+stock MatCap filter. Cavity and curvature stay separately adjustable.
+For the portrait comparison use Single Color white, Specular Lighting,
+Shadow 0.62, Cavity Both and curvature ridge/valley 0.45/0.75.

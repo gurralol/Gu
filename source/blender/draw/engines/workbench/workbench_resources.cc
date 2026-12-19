@@ -26,9 +26,9 @@ namespace blender::workbench {
 
 static bool get_matcap_tx(Texture &matcap_tx, StudioLight &studio_light)
 {
-  BKE_studiolight_ensure_flag(&studio_light,
-                              STUDIOLIGHT_MATCAP_DIFFUSE_GPUTEXTURE |
-                                  STUDIOLIGHT_MATCAP_SPECULAR_GPUTEXTURE);
+  /* Workbench uploads its own array below. Requesting the individual GPU textures too
+   * duplicates both passes and converts every pixel to packed RGB unnecessarily. */
+  BKE_studiolight_ensure_flag(&studio_light, STUDIOLIGHT_EXTERNAL_IMAGE_LOADED);
   ImBuf *matcap_diffuse = studio_light.matcap_diffuse.ibuf;
   ImBuf *matcap_specular = studio_light.matcap_specular.ibuf;
   if (matcap_diffuse && matcap_diffuse->float_data()) {
