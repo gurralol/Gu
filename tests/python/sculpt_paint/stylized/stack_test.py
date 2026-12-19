@@ -246,6 +246,54 @@ def masks():
     assert mat.node_tree.nodes.active.image == layer.coverage
 
 
+def mask_controls():
+    from bl_operators.paint_stack import composite
+
+    mat = bpy.context.object.active_material
+    tree, stack = mat.node_tree, mat.paint_stack
+    source = stack.active_index
+    # Exercise the controls on a copy so the rest of the suite retains the original mask.
+    assert bpy.ops.material.paint_layer_edit(action='COPY') == {'FINISHED'}
+    layer = stack.active
+    layer.edit_mask = layer.use_mask = True
+    layer.invert_mask = False
+    image = layer.mask
+    original = pixels(image)
+    # Do not silently detach a mask which also feeds a custom shader.
+    extra = tree.nodes.new("ShaderNodeMath")
+    tree.links.new(tree.nodes.active.outputs["Alpha"], extra.inputs[0])
+    assert bpy.ops.material.paint_layer_mask_clear() == {'CANCELLED'}
+    assert layer.mask == image and extra.inputs[0].is_linked
+    tree.nodes.remove(extra)
+    output = tree.get_output_node('ALL')
+    stack.inspection = 'mask'
+    preview = tree.get_output_node('ALL')
+    emission = preview.inputs['Surface'].links[0].from_node
+    mask = emission.inputs['Color'].links[0].from_node
+    assert mask.get('paint_role') == 'invert' and mask.get('paint_uid') == layer.uid
+    assert mask.inputs[0].links[0].from_node.image == image
+    assert mask.inputs[1].default_value == 1
+    layer.invert_mask = True
+    assert mask.inputs[1].default_value == -1 and mask.inputs[2].default_value == 1
+    assert tree.nodes.active.image == image
+    stack.active_index = 0
+    assert stack.inspection == 'MATERIAL' and tree.get_output_node('ALL') == output
+    stack.active_index = len(stack.layers) - 1
+    layer.use_mask = False
+    expected = composite(stack, 'color')[1]
+    layer.use_mask = True
+    stack.inspection = 'mask'
+    assert bpy.ops.material.paint_layer_mask_clear() == {'FINISHED'}
+    assert stack.inspection == 'MATERIAL' and tree.get_output_node('ALL') == output
+    assert not layer.mask and not layer.edit_mask and not layer.invert_mask
+    assert tree.nodes.active.image == layer.coverage
+    np.testing.assert_array_equal(pixels(image), original)
+    np.testing.assert_array_equal(composite(stack, 'color')[1], expected)
+    assert bpy.ops.material.paint_layer_mask() == {'FINISHED'}
+    assert bpy.ops.material.paint_layer_edit(action='REMOVE') == {'FINISHED'}
+    stack.active_index = source
+
+
 def grouping():
     from bl_operators.paint_stack import composite
     stack = bpy.context.object.active_material.paint_stack
@@ -563,6 +611,7 @@ if __name__ == '__main__':
     compositing()
     edit()
     masks()
+    mask_controls()
     grouping()
     cache()
     merge()

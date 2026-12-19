@@ -347,6 +347,59 @@ class MATERIAL_OT_paint_layer_mask(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class MATERIAL_OT_paint_layer_mask_clear(bpy.types.Operator):
+    """Detach the active layer mask without erasing its image or the painted layer"""
+    bl_idname = "material.paint_layer_mask_clear"
+    bl_label = "Clear Layer Mask"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        mat = getattr(context.object, "active_material", None)
+        return bool(mat and mat.is_editable and mat.node_tree and mat.paint_stack.active and
+                    mat.paint_stack.active.mask and mat.paint_stack.inspection in {'MATERIAL', 'mask'})
+
+    def execute(self, context):
+        mat = context.object.active_material
+        stack = mat.paint_stack
+        layer = stack.active
+        tree = mat.node_tree
+        # Only undo the links installed by add_mask. Leave hand-edited graphs intact.
+        nodes = {n.get("paint_role"): n for n in tree.nodes if n.get("paint_uid") == layer.uid}
+        image, invert, product, coverage = (nodes.get(key) for key in ("mask", "invert", "masked", "coverage"))
+        if not (image and invert and product and coverage and image.type == 'TEX_IMAGE' and
+                image.image == layer.mask and invert.type == product.type == coverage.type == 'MATH' and
+                invert.operation == 'MULTIPLY_ADD' and product.operation == 'MULTIPLY' and
+                product.inputs[0].is_linked and
+                product.inputs[0].links[0].from_node == nodes.get("clip")):
+            self.report({'WARNING'}, "The layer mask nodes have been edited")
+            return {'CANCELLED'}
+
+        expected = {(image.outputs["Alpha"], invert.inputs[0]),
+                    (invert.outputs[0], product.inputs[1]),
+                    (product.outputs[0], coverage.inputs[0])}
+        owned = {image, invert, product}
+        actual = {(link.from_socket, link.to_socket) for link in tree.links
+                  if link.from_node in owned and not link.to_node.get("paint_inspection")}
+        if (actual != expected or image.inputs[0].is_linked or
+                any(s.is_linked for s in invert.inputs[1:]) or product.inputs[2].is_linked):
+            self.report({'WARNING'}, "The layer mask connections have been edited")
+            return {'CANCELLED'}
+
+        if stack.inspection == 'mask':
+            stack.inspection = 'MATERIAL'
+        layer.edit_mask = False
+        tree.links.new(product.inputs[0].links[0].from_socket, coverage.inputs[0])
+        for node in (product, invert, image):
+            tree.nodes.remove(node)
+        layer.mask = None
+        layer.invert_mask = False
+        layer.use_mask = True
+        context.view_layer.update()
+        select_canvas(mat)
+        return {'FINISHED'}
+
+
 class PaintStyle(PropertyGroup):
     use_gpu: BoolProperty(name="GPU Brushwork", description="Use a compute shader with a CPU fallback")
     finish: FloatProperty(name="Surface Grain", min=0, max=1)
@@ -421,9 +474,14 @@ def inspect_channel(stack, _context):
     if not shader:
         return
     original = tree.get_output_node('ALL')
-    if stack.inspection == 'coverage':
+    if stack.inspection in {'coverage', 'mask'}:
+        # Inspect the effective mask before layer opacity, clipping and painted coverage.
+        role = 'invert' if stack.inspection == 'mask' else 'coverage'
         source = next((node.outputs[0] for node in tree.nodes if node.get("paint_uid") == stack.active.uid
-                       and node.get("paint_role") == "coverage"), None)
+                       and node.get("paint_role") == role), None)
+        if not source and stack.inspection == 'mask':
+            stack.inspection = 'MATERIAL'
+            return
     else:
         socket = shader.inputs["Normal" if stack.inspection in {'normal', 'height'}
                                else CHANNELS[stack.inspection]]
@@ -784,7 +842,8 @@ class MaterialPaintStack(PropertyGroup):
                ('roughness', "Roughness", "Unlit roughness"),
                ('metallic', "Metallic", "Unlit metallic value"),
                ('height', "Height", "Signed height centered on middle gray"),
-               ('normal', "Normal", "World-space shading normal encoded as RGB")],
+               ('normal', "Normal", "World-space shading normal encoded as RGB"),
+               ('mask', "Layer Mask", "Inspect mask coverage in the material output, white reveals the layer")],
     )
     version: IntProperty(default=0, options={'HIDDEN'})
     resolution: IntProperty(name="Resolution", default=2048, min=32, max=8192)
@@ -1239,6 +1298,7 @@ classes = (
     MATERIAL_OT_paint_stack_select,
     MATERIAL_OT_paint_layer_add,
     MATERIAL_OT_paint_layer_mask,
+    MATERIAL_OT_paint_layer_mask_clear,
     MATERIAL_OT_paint_layer_edit,
     MATERIAL_OT_paint_stack_preset,
 )

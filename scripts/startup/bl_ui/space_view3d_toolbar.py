@@ -1080,6 +1080,96 @@ def draw_sculpt_transfer(layout, obj):
             layout.prop(layer, "sculpt_flow", text="Paint " + layer.name, slider=True)
 
 
+def mask_summary(layout, target, effect):
+    for label, value in (("Target", target), ("Effect", effect)):
+        split = layout.split(factor=0.4)
+        title = split.row()
+        title.alignment = 'RIGHT'
+        title.label(text=label)
+        split.label(text=value)
+
+
+def draw_surface_mask(layout, context, item=None):
+    mask_summary(layout, "Surface", "Protect")
+    overlay = getattr(context.space_data, "overlay", None)
+    if overlay:
+        if not overlay.show_overlays:
+            layout.prop(overlay, "show_overlays", text="Show Overlays", toggle=True)
+        layout.prop(overlay, "show_sculpt_mask", text="Show Mask", toggle=True, icon='HIDE_OFF')
+    row = layout.row(align=True)
+    row.operator("paint.mask_flood_fill", text="Invert").mode = 'INVERT'
+    clear = row.operator("paint.mask_flood_fill", text="Clear")
+    clear.mode = 'VALUE'
+    clear.value = 0
+
+    settings = layer_section(layout, "surface_options", "Mask Settings")
+    if settings:
+        if overlay:
+            settings.prop(overlay, "sculpt_mode_mask_opacity", text="Overlay Opacity", slider=True)
+        settings.menu("VIEW3D_MT_surface_mask", text="Surface Masks")
+        if item is not None:
+            settings.separator()
+            settings.label(text="Sculpt Layer")
+            if "mask" in item:
+                settings.label(text="Saved mask reveals layer detail", icon='INFO')
+                sculpt_layer_button(settings, 'UNMASK', "Clear Layer Mask")
+            else:
+                sculpt_layer_button(settings, 'MASK', "Use Surface Mask as Layer Coverage")
+            sculpt_layer_button(settings, 'ERASE', "Erase Masked Detail")
+
+
+def draw_brush_stencil(layout, context):
+    paint = context.tool_settings.image_paint
+    brush = paint.brush
+    enabled = paint.use_stencil_layer and paint.stencil_image
+    title = "Brush Stencil (Active)" if enabled else "Brush Stencil"
+    panel = layer_section(layout, "stencil", title)
+    if not panel:
+        return
+    panel.prop(paint, "use_stencil_layer", text="Enable Stencil")
+    panel.template_ID(paint, "stencil_image", new="image.new", open="image.open")
+    if paint.stencil_image:
+        mask_summary(panel, "Brush Stencil", "White allows strokes" if paint.invert_stencil else "White blocks strokes")
+        panel.prop(paint, "invert_stencil", text="Invert Stencil", toggle=True)
+        panel.prop(paint, "stencil_color", text="Display Color")
+        overlay = getattr(context.space_data, "overlay", None)
+        if overlay:
+            panel.prop(overlay, "texture_paint_mode_opacity", text="Overlay Opacity", slider=True)
+    if brush and brush.mask_texture and brush.mask_texture_slot.mask_map_mode == 'STENCIL':
+        panel.label(text="Brush tip stencil in Texture Mask", icon='INFO')
+
+
+def draw_layer_mask(layout, context, stack):
+    layer = stack.active
+    if not layer.mask:
+        mask_summary(layout, "Layer", "No mask")
+        layout.operator("material.paint_layer_mask", icon='ADD')
+    else:
+        effect = "Hide" if layer.invert_mask else "Reveal"
+        mask_summary(layout, "Layer", effect if layer.use_mask else "Disabled")
+        preview = stack.inspection == 'mask'
+        row = layout.row()
+        row.enabled = stack.inspection in {'mask', 'MATERIAL'} and (preview or layer.use_mask)
+        toggle = row.operator("wm.context_set_enum", text="Show Mask", icon='HIDE_OFF', depress=preview)
+        toggle.data_path = "object.active_material.paint_stack.inspection"
+        toggle.value = 'MATERIAL' if preview else 'mask'
+        row = layout.row(align=True)
+        row.prop(layer, "invert_mask", text="Invert", toggle=True)
+        row.operator("material.paint_layer_mask_clear", text="Clear")
+        if preview:
+            layout.label(text="Mask preview affects material output", icon='INFO')
+            shading = getattr(context.space_data, "shading", None)
+            if shading and shading.type not in {'MATERIAL', 'RENDERED'}:
+                layout.prop_enum(shading, "type", 'MATERIAL', text="Switch to Material Preview")
+        settings = layer_section(layout, "layer_options", "Mask Settings")
+        if settings:
+            settings.prop(layer, "use_mask")
+            settings.prop(layer, "edit_mask", text="Paint Mask", toggle=True)
+            if layer.edit_mask:
+                settings.label(text="Erase Alpha reveals" if layer.invert_mask else "Erase Alpha hides")
+    draw_brush_stencil(layout, context)
+
+
 class VIEW3D_PT_sculpt_layers(Panel, View3DPaintPanel):
     bl_context = ".sculpt_mode"
     bl_label = "Layers"
@@ -1094,17 +1184,18 @@ class VIEW3D_PT_sculpt_layers(Panel, View3DPaintPanel):
         obj = context.sculpt_object
         mesh = obj.data
         stack = mesh.get("_bp_sculpt_layers")
-        if mesh.shape_keys or obj.use_dynamic_topology_sculpting:
-            layout.label(text="Requires stable mesh or Multires", icon='INFO')
-            return
-        if mesh.users > 1:
-            layout.label(text="Make mesh single-user first", icon='INFO')
-            return
-
-        if not stack:
-            sculpt_layer_button(layout, 'ADD', "New Layer", 'ADD')
-            if obj.active_material and obj.active_material.paint_stack.active:
-                draw_sculpt_transfer(layout, obj)
+        if not stack or mesh.shape_keys or obj.use_dynamic_topology_sculpting or mesh.users > 1:
+            if mesh.shape_keys or obj.use_dynamic_topology_sculpting:
+                layout.label(text="Requires stable mesh or Multires", icon='INFO')
+            elif mesh.users > 1:
+                layout.label(text="Make mesh single-user first", icon='INFO')
+            else:
+                sculpt_layer_button(layout, 'ADD', "New Layer", 'ADD')
+                if obj.active_material and obj.active_material.paint_stack.active:
+                    draw_sculpt_transfer(layout, obj)
+            panel = layer_section(layout, "mask", "Mask")
+            if panel:
+                draw_surface_mask(panel, context)
             return
         draw_layer_stack(layout, stack, sculpt=True)
         active = stack["active"]
@@ -1128,11 +1219,7 @@ class VIEW3D_PT_sculpt_layers(Panel, View3DPaintPanel):
 
         panel = layer_section(layout, "mask", "Mask")
         if panel:
-            if "mask" in item:
-                sculpt_layer_button(panel, 'UNMASK', "Clear Layer Mask")
-            else:
-                sculpt_layer_button(panel, 'MASK', "Use Mask")
-            sculpt_layer_button(panel, 'ERASE', "Erase Masked")
+            draw_surface_mask(panel, context, item)
 
         panel = layer_section(layout, "operations", "Layer Operations")
         if panel:
@@ -1188,6 +1275,7 @@ class VIEW3D_PT_paint_layers(Panel, View3DPaintPanel):
         material = obj.active_material
         if not material:
             layout.label(text="Select a material to paint layers", icon='INFO')
+            draw_brush_stencil(layout, context)
             return
         if len(obj.material_slots) > 1:
             layout.label(text=material.name, translate=False, icon='MATERIAL')
@@ -1197,6 +1285,7 @@ class VIEW3D_PT_paint_layers(Panel, View3DPaintPanel):
         stack = material.paint_stack
         if not stack.version:
             material_ui.draw_paint_setup(layout, stack)
+            draw_brush_stencil(layout, context)
             return
         if stack.version != 1 or not stack.active:
             layout.label(text="Unsupported or empty paint stack", icon='ERROR')
@@ -1207,12 +1296,15 @@ class VIEW3D_PT_paint_layers(Panel, View3DPaintPanel):
         if context.tool_settings.image_paint.mode != 'MATERIAL':
             layout.label(text="Switch to Material to paint layers", icon='INFO')
             layout.prop(context.tool_settings.image_paint, "mode", text="Painting Mode")
-        if stack.inspection != 'MATERIAL':
+        if stack.inspection not in {'MATERIAL', 'mask'}:
             layout.prop(stack, "inspection")
         if not layer.visible or (layer.group in stack.groups and not stack.groups[layer.group].visible):
             layout.label(text="Active layer hidden", icon='HIDE_ON')
-        if layer.edit_mask:
-            layout.label(text="Painting mask alpha", icon='IMAGE_DATA')
+        brush = context.tool_settings.image_paint.brush
+        if brush and brush.image_brush_type == 'MASK':
+            layout.label(text="Painting the brush stencil", icon='IMAGE_DATA')
+        elif layer.edit_mask:
+            layout.label(text="Painting layer mask alpha", icon='IMAGE_DATA')
         elif layer.fill:
             layout.label(text="Fill overrides painted coverage", icon='INFO')
 
@@ -1221,9 +1313,10 @@ class VIEW3D_PT_paint_layers(Panel, View3DPaintPanel):
             panel.prop(layer, "name", text="Name")
             material_ui.draw_paint_canvas(panel, context, stack)
             material_ui.draw_paint_settings(panel, stack)
-        panel = layer_section(layout, "mask", "Mask")
+        title = "Mask (Preview)" if stack.inspection == 'mask' else "Mask"
+        panel = layer_section(layout, "mask", title)
         if panel:
-            material_ui.draw_paint_mask(panel, layer)
+            draw_layer_mask(panel, context, stack)
         panel = layer_section(layout, "operations", "Layer Operations")
         if panel:
             material_ui.draw_paint_adjustments(panel, layer)

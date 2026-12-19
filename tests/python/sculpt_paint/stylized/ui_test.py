@@ -96,6 +96,12 @@ class LayerLayout(Layout):
 
     box = split = Layout.row
 
+    def menu(self, *args, **kwargs):
+        pass
+
+    def template_ID(self, owner, key, **kwargs):
+        self.prop(owner, key)
+
     def operator(self, name, **kwargs):
         op = SimpleNamespace()
         self.buttons.append((name, kwargs, op))
@@ -120,6 +126,7 @@ def check_layers():
     assert bpy.ops.material.paint_layer_add() == {'FINISHED'}
     mat.paint_stack.layers[0].name = 'Lower'
     mat.paint_stack.layers[1].name = 'Upper'
+    assert bpy.ops.material.paint_layer_mask() == {'FINISHED'}
 
     for mode, panel in (('SCULPT', VIEW3D_PT_sculpt_layers), ('TEXTURE_PAINT', VIEW3D_PT_paint_layers)):
         bpy.ops.object.mode_set(mode=mode)
@@ -137,9 +144,15 @@ def check_layers():
         assert [i for i in icons if i in {'ADD', 'REMOVE', 'DUPLICATE', 'TRIA_UP', 'TRIA_DOWN'}] == [
             'ADD', 'REMOVE', 'DUPLICATE', 'TRIA_UP', 'TRIA_DOWN']
         if mode == 'SCULPT':
+            assert {'Target', 'Surface', 'Effect', 'Protect', 'Mask Settings'} <= set(layout.labels)
+            flood = [op for name, _, op in layout.buttons if name == 'paint.mask_flood_fill']
+            assert [op.mode for op in flood] == ['INVERT', 'VALUE'] and flood[1].value == 0
             assert 'Influence' not in layout.labels
             assert [key for key in layout.order if isinstance(key, int)] == [2, 1]
         else:
+            assert {'Target', 'Layer', 'Effect', 'Reveal', 'Brush Stencil', 'Mask Settings'} <= set(layout.labels)
+            assert {'invert_mask', 'use_mask', 'edit_mask', 'stencil_image'} <= layout.controls
+            assert any(name == 'material.paint_layer_mask_clear' for name, _, _ in layout.buttons)
             assert 'Opacity' not in layout.labels and layout.order.count('opacity') == 2
             select = next(op for _, kw, op in layout.buttons if kw.get('text') == 'Lower')
             bpy.ops.wm.context_set_int(data_path=select.data_path, value=select.value)

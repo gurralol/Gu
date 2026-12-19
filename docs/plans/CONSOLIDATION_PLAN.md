@@ -37,7 +37,7 @@ Share controls where the actions match. Keep meaningful differences visible.
   **Review** — Create two layers in each mode, reorder, hide, undo and reopen.
   Can you predict which layer the next stroke will change?
 
-- [ ] **4. Masks** — Show the current target and whether marked areas are
+- [x] **4. Masks** — Show the current target and whether marked areas are
   protected or revealed. Distinguish the Sculpt surface mask, paint layer
   mask and brush stencil. Align equivalent preview, invert and clear actions.
   **Review** — Protect one cheek in Sculpt and reveal it on a paint layer.
