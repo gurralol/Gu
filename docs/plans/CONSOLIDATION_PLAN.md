@@ -55,12 +55,12 @@ For steps 1–2 check `bl_sculpt_families`, `bl_stylized_paint_ui` and
 
 Choose one after reviewing the first pass. Give each its own preview and decision.
 
-- [x] **6. Geometry** — Open Remesh from Add Modifier or the Sculpt Remesh
-  popover. Choose Quads, Uniform Triangles, Voxels or Tetrahedra and configure
-  the new modifier before adding it. Quads require Update in Object Mode.
-  **Review** — Verified both entry points, cancellation, confirmation and undo.
-  All four mappings passed in `modifier_remesh_chooser`, along with 16 existing
-  modifier and sculpt tests.
+- [x] **6. Geometry** — Use Add Modifier → Generate → Remesh or the Sculpt
+  Remesh popover. Quads, Uniform Triangles, Voxels and Tetrahedra add native
+  modifiers directly. Edit settings in the stack. Quads require Update in
+  Object Mode.
+  **Review** — Check the four menu presets with `modifier_remesh_chooser` and
+  verify adding and undoing Uniform Triangles from the Properties editor.
 - [ ] **7. Physics** — Prototype material-first setup. Check that a user can
   set up flesh and cloth and find scene quality without opening solver details.
 - [ ] **8. Workspaces** — Try Model, Sculpt, Paint, Animate, Simulate and Render

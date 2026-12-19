@@ -1459,8 +1459,13 @@ static wmOperatorStatus modifier_add_exec(bContext *C, wmOperator *op)
   bool changed = false;
   for (const PointerRNA &ptr : modifier_get_edit_objects(*C, *op)) {
     Object *ob = static_cast<Object *>(ptr.data);
-    if (!modifier_add(op->reports, bmain, scene, ob, nullptr, type)) {
+    ModifierData *md = modifier_add(op->reports, bmain, scene, ob, nullptr, type);
+    if (!md) {
       continue;
+    }
+    if (type == eModifierType_Remesh && RNA_struct_property_is_set(op->ptr, "remesh_mode")) {
+      auto &remesh = *reinterpret_cast<RemeshModifierData *>(md);
+      remesh.mode = eRemeshModifierMode(RNA_enum_get(op->ptr, "remesh_mode"));
     }
     changed = true;
     WM_event_add_notifier(C, NC_OBJECT | ND_MODIFIER | NA_ADDED, ob);
@@ -1553,6 +1558,14 @@ void OBJECT_OT_modifier_add(wmOperatorType *ot)
       ot->srna, "type", rna_enum_object_modifier_type_items, eModifierType_Subsurf, "Type", "");
   RNA_def_enum_funcs(prop, modifier_add_itemf);
   ot->prop = prop;
+  static const EnumPropertyItem remesh_modes[] = {
+      {MOD_REMESH_UNIFORM_TRIANGLES, "UNIFORM_TRIANGLES", 0, "Uniform Triangles", ""},
+      {MOD_REMESH_VOXEL, "VOXEL", 0, "Voxels", ""},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  prop = RNA_def_enum(
+      ot->srna, "remesh_mode", remesh_modes, MOD_REMESH_VOXEL, "Remesh Mode", "");
+  RNA_def_property_flag(prop, PROP_HIDDEN | PROP_SKIP_SAVE);
   modifier_register_use_selected_objects_prop(ot);
 }
 

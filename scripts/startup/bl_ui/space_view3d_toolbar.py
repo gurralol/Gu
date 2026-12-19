@@ -1421,9 +1421,7 @@ class VIEW3D_PT_sculpt_voxel_remesh(Panel, View3DPaintPanel):
             row.operator("object.quad_copy", text="Quad Copy", icon='MESH_GRID')
 
         layout.separator()
-        row = layout.row()
-        row.operator_context = 'INVOKE_REGION_WIN'
-        row.operator("object.remesh_modifier_add", text="Add Remesh Modifier...", icon='MOD_REMESH')
+        layout.menu("OBJECT_MT_modifier_add_remesh", text="Add Remesh Modifier", icon='MOD_REMESH')
 
 
 class VIEW3D_PT_sculpt_options(Panel, View3DPaintPanel):

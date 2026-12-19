@@ -1,8 +1,22 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Check that each Remesh choice adds one configured modifier without applying the stack."""
+"""Exercise the actual modifier operators and presets exposed by Generate > Remesh."""
+
+from types import SimpleNamespace
 
 import bpy
+from bl_ui.properties_data_modifier import OBJECT_MT_modifier_add_remesh
+
+
+class MenuLayout:
+    def __init__(self):
+        self.items = {}
+
+    def operator(self, operator, *, text, **kwargs):
+        assert operator == "object.modifier_add"
+        props = SimpleNamespace()
+        self.items[text] = props
+        return props
 
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -11,39 +25,31 @@ obj = bpy.context.object
 mesh = obj.data
 first = obj.modifiers.new("Existing", 'TRIANGULATE')
 
+menu = SimpleNamespace(layout=MenuLayout(), operator_modifier_add=OBJECT_MT_modifier_add_remesh.operator_modifier_add)
+OBJECT_MT_modifier_add_remesh.draw(menu, bpy.context)
+items = menu.layout.items
 
-def add(method, expected_type, **settings):
-    assert bpy.ops.object.remesh_modifier_add(method=method, **settings) == {'FINISHED'}
+expected = {}
+if "quad_remesh_update" in dir(bpy.ops.object):
+    expected["Quads"] = ('QUAD_REMESH', None)
+expected["Uniform Triangles"] = ('REMESH', 'UNIFORM_TRIANGLES')
+if bpy.app.build_options.openvdb:
+    expected["Voxels"] = ('REMESH', 'VOXEL')
+expected["Tetrahedra"] = ('TETRAHEDRALIZE', None)
+assert list(items) == list(expected), items
+
+for label, props in items.items():
+    assert bpy.ops.object.modifier_add(**vars(props)) == {'FINISHED'}
     assert len(obj.modifiers) == 2 and obj.modifiers[0] == first
     assert obj.data == mesh and len(mesh.polygons) == 6
     mod = obj.modifiers[-1]
+    expected_type, mode = expected[label]
     assert mod.type == expected_type
-    return mod
-
-
-mod = add('UNIFORM_TRIANGLES', 'REMESH', target_edge_length=0.25, min_edge_length=0.125,
-          use_fill_holes=True, use_smooth_shade=True)
-assert mod.mode == 'UNIFORM_TRIANGLES' and mod.target_edge_length == 0.25
-assert mod.min_edge_length == 0.125 and mod.use_fill_holes and mod.use_smooth_shade
-obj.modifiers.remove(mod)
-
-if bpy.app.build_options.openvdb:
-    mod = add('VOXEL', 'REMESH', voxel_size=0.25, voxel_adaptivity=0.75)
-    assert mod.mode == 'VOXEL' and mod.voxel_size == 0.25 and mod.adaptivity == 0.75
+    if mode:
+        assert mod.mode == mode
     obj.modifiers.remove(mod)
-
-if "quad_remesh_update" in dir(bpy.ops.object):
-    mod = add('QUADS', 'QUAD_REMESH', target_faces=640, symmetry='X', strict=True, quad_adaptivity=0.25)
-    assert mod.target_faces == 640 and mod.symmetry == 'X' and mod.strict and mod.adaptivity == 0.25
-    obj.modifiers.remove(mod)
-
-mod = add('TETRAHEDRA', 'TETRAHEDRALIZE', target_size=0.5, use_symmetry_axis=(False, True, False),
-          use_repair=True, use_high_quality=False)
-assert mod.target_size == 0.5 and tuple(mod.use_symmetry_axis) == (False, True, False)
-assert mod.use_repair and not mod.use_high_quality
-obj.modifiers.remove(mod)
 
 bpy.ops.object.mode_set(mode='SCULPT')
-add('UNIFORM_TRIANGLES', 'REMESH', target_edge_length=0.5)
-assert obj.mode == 'SCULPT'
+assert bpy.ops.object.modifier_add(**vars(items["Uniform Triangles"])) == {'FINISHED'}
+assert obj.mode == 'SCULPT' and obj.modifiers[-1].mode == 'UNIFORM_TRIANGLES'
 print("Remesh choices verified")
