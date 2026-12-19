@@ -1298,10 +1298,8 @@ static bool foreach_object_modifier_ptcache(Scene *scene, Object *object, PointC
 {
   PTCacheID pid;
   for (ModifierData *md = object->modifiers.first(); md != nullptr; md = md->next) {
-    if (ELEM(md->type,
-             eModifierType_Cloth,
-             eModifierType_TetrahedralSoftbody,
-             eModifierType_Strand))
+    if ((md->type == eModifierType_Liquid && scene && scene->physics_groups.first()) ||
+        ELEM(md->type, eModifierType_Cloth, eModifierType_TetrahedralSoftbody, eModifierType_Strand))
     {
       PhysicsGroup *group = scene ? BKE_scene_physics_group_for_object(*scene, *object) : nullptr;
       if (group) {

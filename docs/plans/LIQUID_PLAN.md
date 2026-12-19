@@ -105,7 +105,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
   bounded retries for thin moving walls. Verify disabled contacts, collider
   collection overrides, moving containers and one-way baked solid inputs.
   Report insufficient resolution with the affected object and a remedy.
-- [ ] **2.3 Extend group replay and baking.** Version the liquid records.
+- [x] **2.3 Extend group replay and baking.** Version the liquid records.
   Store member identity, particle IDs, positions, velocities and restart state
   in the same group sample as the bodies. Test live rewind, retries, memory
   and disk bakes, saved slots, rename, reopen, free and rebake. Reject missing

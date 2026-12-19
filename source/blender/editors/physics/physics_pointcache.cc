@@ -283,6 +283,13 @@ static bool ptcache_validate_group_inputs(PTCacheBaker &baker, ReportList *repor
       BKE_reportf(reports, RPT_ERROR, "Bake the input for '%s' first", receiver.name);
       return false;
     }
+    for (const PhysicsCacheMember &member : source->cache->active->physics_members) {
+      if (STRPREFIX(member.bone, "@liquid_")) {
+        BKE_reportf(reports, RPT_ERROR, "Baked Liquid group '%s' cannot be a motion input",
+                    source->name);
+        return false;
+      }
+    }
     PhysicsGroup *ancestor = source;
     for (int i = 0, count = scene.physics_groups.count(); ancestor; i++) {
       if (ancestor == &receiver || i >= count) {

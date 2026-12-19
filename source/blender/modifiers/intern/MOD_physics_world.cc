@@ -646,6 +646,9 @@ static void sample_diagnostics(TetSoftbodyCache &cache, const double unit)
   }
   int64_t bytes = x.size() * (4 * sizeof(double3) + 2 * sizeof(double) + sizeof(int)) +
                   cache.output.size() * sizeof(float3) + cache.lines.size() * sizeof(DiagnosticLine);
+  if (cache.liquid) {
+    bytes += cache.liquid->state.positions.size() * (5 * sizeof(double3) + 2 * sizeof(float3));
+  }
   for (const auto &body : cache.bodies) {
     if (body.volume) {
       bytes += body.volume->cells.size() * sizeof(xpbd::Tetrahedron);
@@ -663,6 +666,9 @@ static void sample_diagnostics(TetSoftbodyCache &cache, const double unit)
   }
   for (const auto &entry : cache.checkpoints) {
     const auto &state = entry.second;
+    if (state.liquid) {
+      bytes += 2 * state.liquid->positions.size() * sizeof(double3);
+    }
     bytes += sizeof(state) + 2 * state.positions.size() * sizeof(double3) +
              state.sticking.size() * sizeof(int) + state.damage.size() * sizeof(double);
   }
@@ -2325,7 +2331,30 @@ static void simulate(const ModifierEvalContext *ctx,
   const int64_t liquid_start = route_start + 2 * route_members.size();
   std::shared_ptr<LiquidSource> fill;
   xpbd::liquid::Boundaries boundaries;
-  if (liquid_object) {
+  /* Frozen fills have immutable IDs. Record i is particle i, so local
+   * modifier order and object names never participate in the lookup.
+   * Each record stores world position and velocity in scene units. */
+  constexpr const char *liquid_key = "@liquid_v1";
+  int64_t liquid_size = 0;
+  const bool locked_liquid = liquid_object && !partial && (point_cache.flag & PTCACHE_BAKED);
+  if (locked_liquid) {
+    for (const PhysicsCacheMember &member : point_cache.physics_members) {
+      if (member.object == DEG_get_original(liquid_object) && STREQ(member.bone, liquid_key)) {
+        if (liquid_size || member.point_count <= 0 || member.point_count % 2 ||
+            member.point_count > 2000000)
+        {
+          report(false, "Invalid liquid cache layout. Rebake the group");
+          return;
+        }
+        liquid_size = member.point_count;
+      }
+    }
+    if (!liquid_size || point_cache.physics_version != PHYSICS_CACHE_VERSION) {
+      report(false, "Missing or incompatible liquid records. Rebake the group");
+      return;
+    }
+  }
+  else if (liquid_object) {
     boundaries.filter = body_filter(*liquid_data);
     boundaries.filter.object = original_uid(*liquid_object);
     boundaries.collide = liquid_data->use_collision;
@@ -2372,7 +2401,9 @@ static void simulate(const ModifierEvalContext *ctx,
       }
     }
   }
-  const int64_t liquid_size = fill ? 2 * fill->fill.size() : 0;
+  if (fill) {
+    liquid_size = 2 * fill->fill.size();
+  }
   const int64_t frame_size = liquid_start + liquid_size;
   Vector<PhysicsCacheMember> frame_members;
   const auto add_frame_member = [&](Object &object, int point_count, const char *bone = "") {
@@ -2406,7 +2437,7 @@ static void simulate(const ModifierEvalContext *ctx,
     add_frame_member(*members[m], 2, name.c_str());
   }
   if (liquid_object) {
-    add_frame_member(*liquid_object, liquid_size, "@liquid_v1");
+    add_frame_member(*liquid_object, liquid_size, liquid_key);
   }
   /* Each optional pair range belongs to a deformable object (which has no bone entries).
    * Old caches have no such ranges. The regular point cache interpolates their endpoints. */
@@ -2491,6 +2522,12 @@ static void simulate(const ModifierEvalContext *ctx,
   const bool timing_changed = cache && cache->steps_per_frame != steps_per_frame;
   const bool empty_bake = (point_cache.flag & PTCACHE_BAKED) &&
                           !BKE_ptcache_id_exist(&pid, start);
+  if (locked_liquid && (empty_bake || !BKE_ptcache_id_exist(&pid, whole_frame) ||
+                        (time != whole_frame && !BKE_ptcache_id_exist(&pid, whole_frame + 1))))
+  {
+    report(false, "Missing liquid cache frame %d. Rebake the group", whole_frame);
+    return;
+  }
   const bool baked = !partial && (point_cache.flag & PTCACHE_BAKED) && !empty_bake;
   if (baked && point_cache.physics_version > PHYSICS_CACHE_VERSION) {
     report(false, "%s", "Unsupported physics cache version. Rebuild the bake");
@@ -2535,7 +2572,15 @@ static void simulate(const ModifierEvalContext *ctx,
     }
     Array<float3> cached(ranges.is_empty() ? frame.positions.size() : stored_size);
     frame.positions = cached;
-    const bool any_read = BKE_ptcache_read(&pid, time, false) && frame.has_positions;
+    const int status = BKE_ptcache_read(&pid, time, false);
+    if (locked_liquid &&
+        (status != (time == whole_frame ? PTCACHE_READ_EXACT : PTCACHE_READ_INTERPOLATED) ||
+         frame.error || !frame.has_positions))
+    {
+      report(false, "Incomplete liquid cache at frame %d. Rebake the group", whole_frame);
+      return;
+    }
+    const bool any_read = status && frame.has_positions;
     const bool read = any_read && !frame.error;
     if (read) {
       if (!cache || !cache->history.empty()) {
@@ -2625,6 +2670,11 @@ static void simulate(const ModifierEvalContext *ctx,
         (source->cache->active->flag & PTCACHE_SOURCE_CHANGED) || !sample || !sample->output_time)
     {
       report(false, "The selected input needs a valid bake");
+      runtime.reset();
+      return;
+    }
+    if (sample->liquid_owner) {
+      report(false, "Baked Liquid groups cannot be used as motion inputs");
       runtime.reset();
       return;
     }
