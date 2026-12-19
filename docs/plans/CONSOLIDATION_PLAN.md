@@ -43,14 +43,11 @@ Share controls where the actions match. Keep meaningful differences visible.
   **Review** — Protect one cheek in Sculpt and reveal it on a paint layer.
   Predict the affected side before each stroke, then undo.
 
-- [ ] **5. Mask transfer** — Expose the existing `material.paint_sculpt_transfer`
-  operation from both modes with explicit source, destination and inversion.
-  Explain unavailable transfers such as missing UVs. Keep transfers explicit.
-  **Review** — Transfer an asymmetric cheek mask in both directions. Check
-  coverage across a UV seam, source preservation and undo.
+- **5. Mask transfer — skipped by decision.** Keep sculpt masks on geometry
+  and texture masks on images. Each system retains its own resolution.
 
 For steps 1–2 check `bl_sculpt_families`, `bl_stylized_paint_ui` and
-`bl_stylized_paint_settings`. For steps 3–5 check `bl_sculpt_native`,
+`bl_stylized_paint_settings`. For steps 3–4 check `bl_sculpt_native`,
 `bl_sculpt_advanced`, `bl_sculpt_mask`, `bl_paint_stack_material` and
 `bl_paint_stack_udim`. Add focused UI coverage for changed controls.
 
@@ -58,8 +55,12 @@ For steps 1–2 check `bl_sculpt_families`, `bl_stylized_paint_ui` and
 
 Choose one after reviewing the first pass. Give each its own preview and decision.
 
-- [ ] **6. Geometry** — Prototype one chooser for quads, uniform triangles,
-  voxels and tetrahedra. Check that the intended output is clear before applying.
+- [x] **6. Geometry** — Open Remesh from Add Modifier or the Sculpt Remesh
+  popover. Choose Quads, Uniform Triangles, Voxels or Tetrahedra and configure
+  the new modifier before adding it. Quads require Update in Object Mode.
+  **Review** — Verified both entry points, cancellation, confirmation and undo.
+  All four mappings passed in `modifier_remesh_chooser`, along with 16 existing
+  modifier and sculpt tests.
 - [ ] **7. Physics** — Prototype material-first setup. Check that a user can
   set up flesh and cloth and find scene quality without opening solver details.
 - [ ] **8. Workspaces** — Try Model, Sculpt, Paint, Animate, Simulate and Render

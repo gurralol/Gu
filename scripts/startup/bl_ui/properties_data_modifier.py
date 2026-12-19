@@ -52,6 +52,140 @@ class ModifierAddMenu:
         props.relative_asset_identifier = "nodes/geometry_nodes_essentials.blend/NodeTree/" + name
 
 
+class OBJECT_OT_remesh_modifier_add(Operator):
+    """Choose a surface or volume method and add an editable modifier to the active mesh"""
+
+    bl_idname = "object.remesh_modifier_add"
+    bl_label = "Remesh"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    methods = []
+    if "quad_remesh_update" in dir(bpy.ops.object):
+        methods.append(('QUADS', "Quads", "Retopologize the surface with quadrilaterals"))
+    if bpy.app.build_options.mod_remesh:
+        methods.append(('UNIFORM_TRIANGLES', "Uniform Triangles", "Build an evenly spaced triangle surface"))
+        if bpy.app.build_options.openvdb:
+            methods.append(('VOXEL', "Voxels", "Rebuild a surface from a voxel grid"))
+    methods.append(('TETRAHEDRA', "Tetrahedra", "Fill a closed surface with volume elements"))
+
+    method: bpy.props.EnumProperty(
+        name="Method", items=methods,
+        default='UNIFORM_TRIANGLES' if bpy.app.build_options.mod_remesh else 'TETRAHEDRA',
+    )
+    target_faces: bpy.props.IntProperty(name="Target Quad Count", min=50, max=1000000, default=5000)
+    quad_adaptivity: bpy.props.FloatProperty(name="Adaptivity", subtype='FACTOR', default=0.5, min=0, max=1)
+    strict: bpy.props.BoolProperty(name="Strict Limit")
+    symmetry: bpy.props.EnumProperty(
+        name="Axis", items=[(axis, axis.title(), "") for axis in ('NONE', 'X', 'Y', 'Z')],
+    )
+    target_edge_length: bpy.props.FloatProperty(
+        name="Edge Length", subtype='DISTANCE', min=0.0001, default=0.1, precision=4,
+    )
+    min_edge_length: bpy.props.FloatProperty(name="Minimum Size", subtype='DISTANCE', min=0)
+    use_fill_holes: bpy.props.BoolProperty(name="Fill Holes")
+    voxel_size: bpy.props.FloatProperty(
+        name="Voxel Size", subtype='DISTANCE', min=0.0001, default=0.1, precision=4,
+    )
+    voxel_adaptivity: bpy.props.FloatProperty(name="Adaptivity", subtype='FACTOR', min=0, max=1)
+    use_smooth_shade: bpy.props.BoolProperty(name="Smooth Shading")
+    target_size: bpy.props.FloatProperty(name="Element Size", subtype='DISTANCE', min=0, default=1)
+    use_symmetry_axis: bpy.props.BoolVectorProperty(name="Axes", size=3, subtype='XYZ')
+    use_repair: bpy.props.BoolProperty(name="Repair Surface")
+    use_high_quality: bpy.props.BoolProperty(name="High Quality", default=True)
+
+    show_distribution: bpy.props.BoolProperty(name="Distribution", options={'SKIP_SAVE'})
+    show_symmetry: bpy.props.BoolProperty(name="Symmetry", options={'SKIP_SAVE'})
+    show_advanced: bpy.props.BoolProperty(name="Advanced", options={'SKIP_SAVE'})
+
+    @classmethod
+    def poll(cls, context):
+        ob = context.object
+        return ob and ob.type == 'MESH' and ob.is_editable and bpy.ops.object.modifier_add.poll()
+
+    def invoke(self, context, _event):
+        return context.window_manager.invoke_props_dialog(self, width=380, confirm_text="Add Modifier")
+
+    def check(self, _context):
+        return True
+
+    def draw(self, _context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        layout.prop(self, "method")
+        layout.label(text=self.properties.bl_rna.properties["method"].enum_items[self.method].description, icon='INFO')
+        layout.separator()
+        layout.label(text="Resolution")
+        size = {
+            'QUADS': "target_faces",
+            'UNIFORM_TRIANGLES': "target_edge_length",
+            'VOXEL': "voxel_size",
+            'TETRAHEDRA': "target_size",
+        }
+        layout.prop(self, size[self.method])
+
+        def section(prop):
+            expanded = getattr(self, prop)
+            row = layout.row()
+            row.use_property_split = False
+            row.alignment = 'LEFT'
+            row.prop(self, prop, icon='TRIA_DOWN' if expanded else 'TRIA_RIGHT', emboss=False)
+            return expanded
+
+        if self.method != 'TETRAHEDRA' and section("show_distribution"):
+            if self.method == 'QUADS':
+                layout.prop(self, "quad_adaptivity")
+                layout.prop(self, "strict")
+            elif self.method == 'UNIFORM_TRIANGLES':
+                layout.prop(self, "min_edge_length")
+            else:
+                layout.prop(self, "voxel_adaptivity")
+        if self.method in {'QUADS', 'TETRAHEDRA'} and section("show_symmetry"):
+            if self.method == 'QUADS':
+                layout.prop(self, "symmetry")
+            else:
+                axes = layout.row(align=True, heading="Axes")
+                for index, axis in enumerate("XYZ"):
+                    axes.prop(self, "use_symmetry_axis", index=index, text=axis, toggle=True)
+        if self.method == 'QUADS':
+            layout.label(text="Use Update in Object Mode to generate quads", icon='MODIFIER')
+        elif section("show_advanced"):
+            if self.method == 'TETRAHEDRA':
+                layout.prop(self, "use_repair")
+                layout.prop(self, "use_high_quality")
+            else:
+                if self.method == 'UNIFORM_TRIANGLES':
+                    layout.prop(self, "use_fill_holes")
+                layout.prop(self, "use_smooth_shade")
+
+    def execute(self, context):
+        ob = context.object
+        if self.method == 'QUADS':
+            mod = ob.modifiers.new("Quad Remesh", 'QUAD_REMESH')
+            mod.target_faces = self.target_faces
+            mod.adaptivity = self.quad_adaptivity
+            mod.strict = self.strict
+            mod.symmetry = self.symmetry
+        elif self.method == 'TETRAHEDRA':
+            mod = ob.modifiers.new("Tetrahedralize", 'TETRAHEDRALIZE')
+            mod.target_size = self.target_size
+            mod.use_symmetry_axis = self.use_symmetry_axis
+            mod.use_repair = self.use_repair
+            mod.use_high_quality = self.use_high_quality
+        else:
+            mod = ob.modifiers.new("Remesh", 'REMESH')
+            mod.mode = self.method
+            mod.use_smooth_shade = self.use_smooth_shade
+            if self.method == 'UNIFORM_TRIANGLES':
+                mod.target_edge_length = self.target_edge_length
+                mod.min_edge_length = self.min_edge_length
+                mod.use_fill_holes = self.use_fill_holes
+            else:
+                mod.voxel_size = self.voxel_size
+                mod.adaptivity = self.voxel_adaptivity
+        return {'FINISHED'}
+
+
 class DATA_PT_modifiers(ModifierButtonsPanel, Panel):
     bl_label = "Modifiers"
 
@@ -92,6 +226,10 @@ class OBJECT_MT_modifier_add(ModifierAddMenu, Menu):
             layout.separator()
 
         layout.operator_context = 'INVOKE_REGION_WIN'
+
+        if ob_type == 'MESH':
+            layout.operator("object.remesh_modifier_add", text="Remesh...", icon='MOD_REMESH')
+            layout.separator()
 
         if ob_type in {'MESH', 'CURVE', 'CURVES', 'FONT', 'SURFACE', 'LATTICE', 'GREASEPENCIL', 'POINTCLOUD'}:
             layout.menu("OBJECT_MT_modifier_add_edit")
@@ -313,6 +451,7 @@ class AddModifierMenu(Operator):
 
 
 classes = (
+    OBJECT_OT_remesh_modifier_add,
     DATA_PT_modifiers,
     OBJECT_MT_modifier_add,
     OBJECT_MT_modifier_add_edit,

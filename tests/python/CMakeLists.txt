@@ -639,6 +639,10 @@ add_blender_test(
 
 if(WITH_MOD_REMESH)
   add_blender_test(
+    modifier_remesh_chooser
+    --python ${TEST_PYTHON_DIR}/modeling/modifiers/remesh_chooser.py
+  )
+  add_blender_test(
     modifier_remesh_uniform
     --python ${TEST_PYTHON_DIR}/modeling/modifiers/remesh_uniform.py
   )
