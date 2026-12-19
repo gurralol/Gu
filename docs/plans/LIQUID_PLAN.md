@@ -100,7 +100,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
   counts, non-uniform transforms and upstream edits. Publish a diagnostic
   vertex mesh with stable particle IDs and velocities. Test undo, duplication,
   disabled modifiers and evaluation order without dependency cycles.
-- [ ] **2.2 Integrate collisions.** Support the floor, static and animated
+- [x] **2.2 Integrate collisions.** Support the floor, static and animated
   Collision meshes, group filters and live rigid bodies. Use swept tests or
   bounded retries for thin moving walls. Verify disabled contacts, collider
   collection overrides, moving containers and one-way baked solid inputs.

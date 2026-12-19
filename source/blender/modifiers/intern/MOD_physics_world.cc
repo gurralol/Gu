@@ -2324,7 +2324,14 @@ static void simulate(const ModifierEvalContext *ctx,
   const float scene_time = DEG_get_ctime(ctx->depsgraph);
   const int64_t liquid_start = route_start + 2 * route_members.size();
   std::shared_ptr<LiquidSource> fill;
+  xpbd::liquid::Boundaries boundaries;
   if (liquid_object) {
+    boundaries.filter = body_filter(*liquid_data);
+    boundaries.filter.object = original_uid(*liquid_object);
+    boundaries.collide = liquid_data->use_collision;
+    boundaries.floor = liquid_data->use_floor;
+    boundaries.height = liquid_data->floor_height * meters_per_unit;
+    boundaries.friction = liquid_data->floor_friction;
     const auto id = original_uid(*liquid_object);
     const double spacing = liquid_data->spacing * meters_per_unit;
     if (cache && cache->slot == &point_cache && cache->liquid_source &&
@@ -2999,6 +3006,9 @@ static void simulate(const ModifierEvalContext *ctx,
     if (!has_history) {
       return "";
     }
+    if (cache->liquid && cache->liquid->boundaries != boundaries) {
+      return "Liquid boundaries changed";
+    }
     if (cache->liquid_source != fill) {
       return "Liquid source changed";
     }
@@ -3120,6 +3130,12 @@ static void simulate(const ModifierEvalContext *ctx,
     if (fill) {
       auto &tank = *(cache->liquid = std::make_unique<xpbd::liquid::Tank>());
       tank.bounded = false;
+      tank.boundaries = boundaries;
+      for (int i = members.size(); i < sources.size(); i++) {
+        if (!sources[i].kinematic_surface && !sources[i].key.surface.object_faces.is_empty()) {
+          tank.recorded_surfaces.push_back(i);
+        }
+      }
       tank.lower = double3(0);
       tank.spacing = fill->spacing;
       tank.density = fill->density;

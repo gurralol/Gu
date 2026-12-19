@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include "SIM_xpbd_liquid.hh"
+#include "SIM_xpbd_rigid_world.hh"
 
 #include "BLI_math_vector.hh"
 
@@ -51,6 +52,7 @@ struct Contact {
   int index;
   double3 normal, arm;
   double gradient, distance, weight;
+  int body = 0;
 };
 
 static Contact sample(const rigid::Body &box,
@@ -166,7 +168,12 @@ struct Projection {
   }
 };
 
-void Tank::step(const double3 &gravity, const double dt, rigid::Body *box)
+void Tank::step(const double3 &gravity,
+                const double dt,
+                rigid::Body *box,
+                const contact::Frame *colliders,
+                Span<rigid::RigidBody *> bodies,
+                Span<contact::MovingSurface> recorded)
 {
   auto &p = state.positions;
   if (p.empty()) {
@@ -185,12 +192,27 @@ void Tank::step(const double3 &gravity, const double dt, rigid::Body *box)
   }
   const double mass = density * cube(spacing);
   std::vector<Contact> contacts;
+  const int count = box ? 1 : bodies.size();
+  std::vector<double3> reaction(count), torque(count);
+  const auto solid = [&](int j) -> rigid::Body & { return box ? *box : bodies[j]->state; };
   for (int pass = 0; pass < iterations; pass++) {
     solver.gather(*this);
     contacts.clear();
-    if (box) {
+    for (int j = 0; j < count; j++) {
+      const rigid::Body &body = solid(j);
       for (int i = 0; i < int(p.size()); i++) {
-        Contact hit = sample(*box, half_extent, p[i], mass, i);
+        Contact hit{};
+        if (box) {
+          hit = sample(*box, half_extent, p[i], mass, i);
+        }
+        else {
+          double side = 0;
+          double3 normal;
+          rigid::previous_surface_distance(*bodies[j], previous[i], side, normal);
+          const double distance = rigid::surface_distance(*bodies[j], p[i], side, normal);
+          const double3 arm = p[i] - body.position - normal * distance;
+          hit = {i, normal, arm, 0, distance, mass * body.positional_weight(arm, normal), j};
+        }
         const double r = std::max(0.5, 0.5 + hit.distance / spacing);
         const double q = h2 - r * r;
         if (q <= 0) {
@@ -216,27 +238,51 @@ void Tank::step(const double3 &gravity, const double dt, rigid::Body *box)
       p[pair.a] += solver.constraints[pair.b].lambda * pair.gradient;
       p[pair.b] -= solver.constraints[pair.a].lambda * pair.gradient;
     }
-    if (box) {
-      double3 reaction(0), torque(0);
+    if (count) {
+      std::fill(reaction.begin(), reaction.end(), double3(0));
+      std::fill(torque.begin(), torque.end(), double3(0));
       for (const Contact &hit : contacts) {
         const double pressure = solver.constraints[hit.index].lambda * hit.gradient;
         /* Pressure already excludes the solid layer. Reserve a quarter cell
          * as a hard stop to avoid double-counting displaced volume. */
         const double remaining = 0.25 * spacing -
-                                 math::dot(p[hit.index] - box->position - hit.arm, hit.normal);
+                                 math::dot(p[hit.index] - solid(hit.body).position - hit.arm, hit.normal);
         const double contact = std::max(0.0, remaining) / (1 + hit.weight);
         p[hit.index] += contact * hit.normal;
         const double3 correction = -mass * (pressure + contact) * hit.normal;
-        reaction += correction;
-        torque += math::cross(hit.arm, correction);
+        reaction[hit.body] += correction;
+        torque[hit.body] += math::cross(hit.arm, correction);
       }
-      if (box->is_dynamic()) {
-        box->position += reaction * box->inverse_mass;
-        box->rotation = rigid::turn_exactly(box->rotation, box->apply_inverse_inertia(torque));
+      for (int j = 0; j < count; j++) {
+        rigid::Body &body = solid(j);
+        if (body.is_dynamic()) {
+          body.position += reaction[j] * body.inverse_mass;
+          body.rotation = rigid::turn_exactly(body.rotation, body.apply_inverse_inertia(torque[j]));
+          if (!box && !math::is_zero(reaction[j])) {
+            bodies[j]->sleeping = false;
+          }
+        }
       }
     }
-    for (double3 &point : p) {
-      point = bound(point);
+    for (int i = 0; i < int(p.size()); i++) {
+      p[i] = bound(p[i]);
+      if (colliders && boundaries.collide) {
+        colliders->project_liquid(boundaries.filter, previous[i], 0.25 * spacing, p[i]);
+      }
+      for (const auto &surface : recorded) {
+        surface.project(previous[i], 0.25 * spacing, p[i]);
+      }
+      if (boundaries.floor) {
+        const double depth = boundaries.height + 0.5 * spacing - p[i].z;
+        if (depth > 0) {
+          const double2 slide = p[i].xy() - previous[i].xy();
+          const double length = math::length(slide);
+          if (length > 0) {
+            p[i] -= double3(slide, 0) * std::min(1.0, boundaries.friction * depth / length);
+          }
+          p[i].z += depth;
+        }
+      }
     }
   }
   for (int i = 0; i < int(p.size()); i++) {

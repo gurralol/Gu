@@ -1671,7 +1671,26 @@ static void advance_substep(World &world,
     if (rigid && m >= 0 && m < rigid->members.size() && rigid->members[m].use_collision) {
       box = &rigid->body(m).state;
     }
-    world.liquid->step(world.settings.gravity, dt, box);
+    const auto &boundary = world.liquid->boundaries;
+    Vector<rigid::RigidBody *> solids;
+    if (rigid && boundary.collide && !box) {
+      for (const int i : rigid->members.index_range()) {
+        const auto &member = rigid->members[i];
+        auto &body = rigid->body(i);
+        if (member.use_collision &&
+            contact::accepts(boundary.filter, {member.object, body.collision_groups}))
+        {
+          solids.append(&body);
+        }
+      }
+    }
+    Vector<contact::MovingSurface> recorded;
+    for (int i : world.liquid->recorded_surfaces) {
+      if (boundary.collide && contact::accepts(boundary.filter, inputs.bodies[i].collision.filter)) {
+        recorded.append({world.bodies[i].surface.object_faces, sim.previous, sim.positions});
+      }
+    }
+    world.liquid->step(world.settings.gravity, dt, box, &colliders, solids, recorded);
   }
   /* A group with only rigid anchors uses the rigid world's solver iterations. */
   int passes = rigid ? std::max(1, rigid->attachment_iterations) : 0;

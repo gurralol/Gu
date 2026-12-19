@@ -521,6 +521,52 @@ static bool crossing(const Points &old, const Points &now, bool edges,
   return false;
 }
 
+void Frame::project_liquid(const Filter &filter,
+                           const double3 &previous,
+                           const double radius,
+                           double3 &position) const
+{
+  for (const Motion &motion : colliders_) {
+    const Collider &collider = *motion.to;
+    const double gap = radius + collider.thickness;
+    if (!accepts(filter, collider.filter) ||
+        math::reduce_max(motion.lower - math::max(previous, position)) > gap ||
+        math::reduce_max(math::min(previous, position) - motion.upper) > gap)
+    {
+      continue;
+    }
+    const auto &from = motion.from ? motion.previous : collider.positions;
+    const auto &to = motion.from ? motion.current : collider.positions;
+    MovingSurface{*collider.faces, from, to}.project(previous, gap, position);
+  }
+}
+
+void MovingSurface::project(const double3 &previous, const double gap, double3 &position) const
+{
+  for (const int3 &face : faces) {
+    const Points old{previous, from[face.x], from[face.y], from[face.z]};
+    const Points now{position, to[face.x], to[face.y], to[face.z]};
+    double4 w;
+    double3 normal;
+    if (!crossing(old, now, false, w, normal)) {
+      if (!face_weights(now, w)) {
+        continue;
+      }
+      normal = math::normalize(math::cross(now[2] - now[1], now[3] - now[1]));
+      if (math::dot(separation(old, w), normal) < 0) {
+        normal = -normal;
+      }
+      if (math::dot(separation(now, w), normal) < -gap) {
+        continue;
+      }
+    }
+    const double depth = gap - math::dot(separation(now, w), normal);
+    if (depth > 0) {
+      position += depth * normal;
+    }
+  }
+}
+
 /** The speed in m/s at which pieces that overlap the contact distance are separated. */
 constexpr double push_out_speed = 0.1;
 /**

@@ -218,6 +218,12 @@ struct ContactScratch {
 };
 
 /* Separate immutable frame data from the substep data shared by parallel islands. */
+struct MovingSurface {
+  Span<int3> faces;
+  Span<double3> from, to;
+  void project(const double3 &previous, double gap, double3 &position) const;
+};
+
 class Frame {
  public:
   struct Motion {
@@ -252,6 +258,11 @@ class Frame {
   /** Conservative test against collider trees covering the entire frame. */
   bool may_overlap(Span<double3> previous, Span<double3> positions, double distance) const;
   void set_substep(double start, double end);
+  /** Keep a liquid sample on its incident side of each moving triangle. */
+  void project_liquid(const Filter &filter,
+                      const double3 &previous,
+                      double radius,
+                      double3 &position) const;
   /**
    * Collide one body's surface with the colliders, then with itself.
    * \param pieces: The connected piece of each point. Self contact within one piece keeps
