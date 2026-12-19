@@ -413,3 +413,10 @@ These are latency measurements, not displayed FPS.
 Capture a sphere and subdivided Suzanne using
 `blender --factory-startup -p 0 0 1000 800 -P tools/sculpt_dev/matcap_view.py -- /tmp/stock clay_studio.exr metal_bronze.exr`.
 OpenGL stills test appearance. They do not measure interactive sculpt shadows.
+
+22.2. Generated both layered half-float EXRs twice with identical SHA-256
+results using the bundled Python with NumPy and oiiotool on PATH. OpenImageIO
+idiff confirmed both installed maps matched. Captured 16 views with the
+two new maps. Grey shares the brown lighting's linear Rec.709 luminance.
+Use Single Color white and Specular Lighting for the intended appearance.
+The original clay_brown.exr and the sculpting default remain unchanged.

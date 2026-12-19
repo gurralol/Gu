@@ -385,7 +385,7 @@ access in `tools/sculpt_dev/README.md`.
 ## 22. Enhanced MatCap
 
 - [x] 22.1 Capture stock MatCaps and establish foreground stroke timings.
-- [ ] 22.2 Bundle layered BlendPhys Clay Brown and Clay Grey without changing defaults.
+- [x] 22.2 Bundle layered BlendPhys Clay Brown and Clay Grey without changing defaults.
 - [ ] 22.3 Prototype adaptive shadow maps from live sculpt batches and measure interaction.
 - [ ] 22.4 Expose opt-in per-view controls and adjustable view or world lighting.
 - [ ] 22.5 Check shading stability, cavity and texture uploads. Verify improvements.
