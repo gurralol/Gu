@@ -541,9 +541,52 @@ void Frame::project_liquid(const Filter &filter,
   }
 }
 
-void MovingSurface::project(const double3 &previous, const double gap, double3 &position) const
+void MovingSurface::project(const double3 &previous,
+                            const double gap,
+                            double3 &position,
+                            const bool drag) const
 {
   for (const int3 &face : faces) {
+    if (face.y == face.z) {
+      if (strand_radii.is_empty()) {
+        continue;
+      }
+      const int a = face.x, b = face.y;
+      const double3 edge = to[b] - to[a];
+      const double length_sq = math::length_squared(edge);
+      if (length_sq == 0) {
+        continue;
+      }
+      const double t = std::clamp(math::dot(position - to[a], edge) / length_sq, 0.0, 1.0);
+      const double radius = std::lerp(strand_radii[a], strand_radii[b], t);
+      const double3 center = to[a] + edge * t;
+      const double3 offset = position - center;
+      const double range = radius + 4 * gap;
+      if (radius <= 0 || math::length_squared(offset) >= range * range) {
+        continue;
+      }
+      const double distance = math::length(offset);
+      const double3 relative = offset - (previous - math::interpolate(from[a], from[b], t));
+      const double3 normal = distance > 1e-12 ? offset / distance : -math::normalize(relative);
+      /* Sub-grid fibers entrain liquid over one particle spacing. Exchange a bounded
+       * fraction of relative displacement once per tick, independent of solver iterations.
+       * Weight by the segment length so subdividing a guide does not multiply the drag. */
+      double3 delta(0);
+      if (drag) {
+        const double coverage = std::min(1.0, std::sqrt(length_sq) / range);
+        const double falloff = 1 - distance / range;
+        const double coupling = coverage * falloff * falloff * std::min(1.0, radius / gap);
+        delta = -coupling * relative;
+      }
+      const double depth = radius + std::min(radius, gap) - distance;
+      delta += std::max(0.0, depth - math::dot(delta, normal)) * normal;
+      const double wa = inverse_masses[a] * (1 - t), wb = inverse_masses[b] * t;
+      delta /= 1 + particle_mass * ((1 - t) * wa + t * wb);
+      position += delta;
+      predicted[a] -= (particle_mass * wa) * delta;
+      predicted[b] -= (particle_mass * wb) * delta;
+      continue;
+    }
     const Points old{previous, from[face.x], from[face.y], from[face.z]};
     const Points now{position, to[face.x], to[face.y], to[face.z]};
     double4 w;

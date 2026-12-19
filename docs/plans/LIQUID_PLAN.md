@@ -130,7 +130,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
   pinned vertices, two-sided cloth and fast motion. Test a soft ball splash
   and a hanging sleeve, both free and pinned. Check equal and opposite
   reactions on free bodies and unchanged dry motion.
-- [ ] **3.3 Couple strands and hair.** Use segment radius and relative
+- [x] **3.3 Couple strands and hair.** Use segment radius and relative
   velocity for submerged drag and displacement. Preserve roots and taper.
   Check a swinging cord and Curves guides entering and leaving water.
   Verify that motion reaches attached bodies through existing constraints.
@@ -292,3 +292,9 @@ A separate build without Mantaflow has not been tested.
   Contact from either side conserved free-body momentum within 1e-12 in the
   isolated triangle fixture. Rim contact uses the closest edge at the end of
   each substep, so thin, fast features can still need more substeps.
+- **3.3** Strand segments use the closest point, local radius and relative
+  displacement. Taper follows rod-chain rest length. The 11 focused tests
+  passed, including immersion and exit of a cord and Curves guide, anchored
+  roots, and motion reaching a cloth tag with its own collisions disabled.
+  Drag is a bounded substep approximation across one particle spacing.
+  Segment contact is discrete. Use more substeps for fast, narrow guides.

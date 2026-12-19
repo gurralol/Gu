@@ -1685,6 +1685,7 @@ static void advance_substep(World &world,
       }
     }
     Vector<contact::MovingSurface> surfaces;
+    Array<double> radii;
     const auto &tank = *world.liquid;
     const double mass = tank.density * tank.spacing * tank.spacing * tank.spacing;
     for (const int i : world.bodies.index_range()) {
@@ -1699,6 +1700,28 @@ static void advance_substep(World &world,
         surface.predicted = sim.positions;
         surface.inverse_masses = sim.inverse_masses;
         surface.particle_mass = mass;
+        if (!body.strand_edges.is_empty()) {
+          if (radii.is_empty()) {
+            radii.reinitialize(sim.positions.size());
+          }
+          const StrandSettings &strand = body.settings.strand;
+          radii.as_mutable_span().slice(body.points).fill(strand.radius);
+          if (body.rod_set) {
+            for (const RodChain &chain : body.rod_set->rods) {
+              double length = 0;
+              for (const RodSegment &segment : chain.segments) {
+                length += segment.length;
+              }
+              double arc = 0;
+              for (const int j : chain.segments.index_range()) {
+                arc += chain.segments[j].length;
+                radii[chain.points[j + 1]] = strand.radius *
+                    std::lerp(1.0, strand.tip_ratio, arc / std::max(length, 1e-12));
+              }
+            }
+          }
+          surface.strand_radii = radii;
+        }
       }
       else if (std::find(tank.recorded_surfaces.begin(), tank.recorded_surfaces.end(), i) ==
                tank.recorded_surfaces.end())

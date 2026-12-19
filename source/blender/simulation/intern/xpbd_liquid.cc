@@ -270,7 +270,7 @@ void Tank::step(const double3 &gravity,
         colliders->project_liquid(boundaries.filter, previous[i], 0.25 * spacing, p[i]);
       }
       for (const auto &surface : surfaces) {
-        surface.project(previous[i], 0.25 * spacing, p[i]);
+        surface.project(previous[i], 0.25 * spacing, p[i], pass == 0);
       }
       if (boundaries.floor) {
         const double depth = boundaries.height + 0.5 * spacing - p[i].z;

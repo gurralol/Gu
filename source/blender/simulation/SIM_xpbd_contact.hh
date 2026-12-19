@@ -225,7 +225,8 @@ struct MovingSurface {
   MutableSpan<double3> predicted = {};
   Span<double> inverse_masses = {};
   double particle_mass = 0;
-  void project(const double3 &previous, double gap, double3 &position) const;
+  Span<double> strand_radii = {};
+  void project(const double3 &previous, double gap, double3 &position, bool drag = false) const;
 };
 
 class Frame {

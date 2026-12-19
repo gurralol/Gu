@@ -30,6 +30,28 @@ static void check(bool passed, const char *message)
   }
 }
 
+static void strand_drag()
+{
+  const int3 edge[] = {{0, 1, 1}};
+  const double3 rest[] = {{0, 0, 0}, {1, 0, 0}};
+  const double weights[] = {1, 1};
+  const double radii[] = {0.01, 0.002};
+  double transfer[2];
+  for (int i = 0; i < 2; i++) {
+    double3 points[] = {rest[0], rest[1]};
+    contact::MovingSurface cord{{edge, 1}, {rest, 2}, {points, 2}, {points, 2}, {weights, 2}, 1, {radii, 2}};
+    const double3 start(i, 0.05, 0);
+    double3 p = start + double3(0, 0, 0.01);
+    cord.project(start, 0.025, p, true);
+    transfer[i] = points[i].z;
+    check(std::abs(p.z + transfer[i] - 0.01) < 1e-12, "equal strand reaction");
+    double3 dry(i, 0.2, 0);
+    cord.project(start, 0.025, dry, true);
+    check(dry == double3(i, 0.2, 0), "dry segment");
+  }
+  check(transfer[0] > transfer[1] && transfer[1] > 0, "strand taper reduces drag");
+}
+
 static void deformable_impact()
 {
   const int3 face[] = {{0, 1, 2}};
@@ -415,6 +437,7 @@ static void baseline()
 
 int main()
 {
+  blender::xpbd::test::strand_drag();
   blender::xpbd::test::deformable_impact();
   blender::xpbd::test::baseline();
   blender::xpbd::test::impact();
