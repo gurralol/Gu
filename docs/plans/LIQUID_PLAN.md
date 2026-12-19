@@ -1,7 +1,7 @@
 # Native liquid physics for BlendPhys
 
-**Phase 1 complete. The CPU prototype is internal.** Add a Liquid modifier to the
-[shared character solver](PHYSICS_PLAN.md). Keep Fluid (Mantaflow) available for
+**Phase 2 complete.** The Liquid modifier runs on the CPU in the
+[shared character solver](PHYSICS_PLAN.md). Fluid (Mantaflow) remains available for
 existing liquid scenes, smoke and fire. Preserve its Python API, files and caches.
 Native Liquid must work in builds without Mantaflow.
 
@@ -113,7 +113,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
   bakes and old dry caches. Initially report unsupported liquid-as-input
   requests explicitly. Follow existing group device policy and report the
   actual device for a CPU-only liquid group.
-- [ ] **2.4 Expose the workflow.** Implement the panels above. Verify preset
+- [x] **2.4 Expose the workflow.** Implement the panels above. Verify preset
   isolation, baked locks, inherited quality, group switching and narrow layouts
   alongside Strand and Cloth. Show estimated memory and spacing before play,
   then live count and actual device. Run the first scene from a fresh file.
@@ -242,4 +242,35 @@ The closed tank clamps particles to its walls. Its containment result says
 nothing about thin triangle meshes or high-speed tunnelling. The envelope
 estimate includes surface roughness. The coarser cube floats too high by about
 five percentage points. Keep the finer run for comparison when integrating
-scene collisions. No modifier, baked liquid format or GPU path is exposed yet.
+scene collisions.
+
+## Phase 2 results
+
+- **2.1** A closed fill publishes a vertex per particle with point attributes
+  `id` and `velocity`. The source test covers non-uniform transforms, mesh edits
+  earlier in the stack, disabled output, duplicate objects, undo and file I/O.
+  The sampler limits the bounding grid to one million cells. Start playback at
+  the group start frame for animated inputs. A cold live evaluation samples the
+  mesh available on the first evaluation and refreshes it at the start frame.
+- **2.2** Tests exercise the floor, swept moving walls, a moving container,
+  contact filters, a baked cloth boundary and a live rigid cube. Triangle
+  contacts scan faces after a collider bounds check. Detailed collision meshes
+  and large fills need further performance testing.
+- **2.3** The group stores a versioned `@liquid_v1` member. Each particle's
+  fixed index identifies a pair of world-space position and velocity records.
+  Memory and disk replay, partial rebake, missing frames, slot switching and
+  reopening after rename are covered. Liquid groups use the CPU and cannot yet
+  provide baked motion to another group.
+- **2.4** In a fresh scene, 256 particles at 75 mm spacing support a 13.5 kg,
+  30 cm cube in an open Collision tank. Its center falls from 0.45 m to
+  approximately 0.295 m by frame 48. Replaying frames 48, 12, 27 and 1 from
+  the group bake matches live particle and cube positions within 0.00001 m.
+  The UI test also checks an invalid bake followed by a corrected fill, presets,
+  group overrides and baked locks. Checked the panel at 179 and 310 pixels.
+  State memory excludes neighbors, solver scratch space and cache history.
+  Renderable surfaces and live deformable coupling remain in Phase 3.
+
+The Release build with Mantaflow enabled passed all 90 tests in the suite
+above across batches, including all five Liquid tests. The CUDA jiggle
+stability test passed in isolation after the combined run was interrupted.
+A separate build without Mantaflow has not been tested.

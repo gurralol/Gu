@@ -473,7 +473,7 @@ const EnumPropertyItem rna_enum_object_modifier_type_items[] = {
      "FLUID",
      ICON_MOD_FLUIDSIM,
      "Fluid",
-     "Physics simulation for fluids, like water, oil and smoke"},
+     "Simulate liquids, smoke and fire in a Mantaflow domain"},
     {eModifierType_Ocean, "OCEAN", ICON_MOD_OCEAN, "Ocean", "Generate a moving ocean surface"},
     {eModifierType_ParticleInstance,
      "PARTICLE_INSTANCE",

@@ -293,6 +293,7 @@ class OBJECT_MT_modifier_add_physics(ModifierAddMenu, Menu):
             self.operator_modifier_add(layout, 'DYNAMIC_PAINT')
             self.operator_modifier_add(layout, 'EXPLODE')
             self.operator_modifier_add(layout, 'FLUID')
+            self.operator_modifier_add(layout, 'LIQUID')
             self.operator_modifier_add(layout, 'OCEAN')
             self.operator_modifier_add(layout, 'PARTICLE_INSTANCE')
             self.operator_modifier_add(layout, 'PARTICLE_SYSTEM')

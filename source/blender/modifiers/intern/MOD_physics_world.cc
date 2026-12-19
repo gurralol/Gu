@@ -2209,8 +2209,14 @@ static void simulate(const ModifierEvalContext *ctx,
   Scene &scene = *DEG_get_evaluated_scene(ctx->depsgraph);
   PhysicsGroup &group = *BKE_scene_physics_group_for_object(scene, *ctx->object);
   ModifierData *md = const_cast<ModifierData *>(find_body_modifier(*ctx->object));
+  PointCache &point_cache = *group.cache->active;
+  const bool partial = point_cache.physics_rebake != PHYS_REBAKE_NONE;
+  Object *liquid_object = nullptr;
   /* A group of only rigid bodies or bones reports through its point cache. */
   const auto report = [&](bool warning, const char *format, auto... args) {
+    if (!warning && liquid_object && !partial && (point_cache.flag & PTCACHE_BAKING)) {
+      point_cache.physics_rebake = PHYS_REBAKE_MISMATCH;
+    }
     if (md) {
       (warning ? BKE_modifier_set_warning :
                  BKE_modifier_set_error)(ctx->object, md, format, args...);
@@ -2226,7 +2232,6 @@ static void simulate(const ModifierEvalContext *ctx,
   }
   /* Deformable members share the points, rigid members join as rigid bodies, and the jiggle
    * bones of rigs as capsules. */
-  Object *liquid_object = nullptr;
   const LiquidModifierData *liquid_data = nullptr;
   Vector<Object *> deformable_members, rigid_members, rigs;
   for (Object *body : world) {
@@ -2237,6 +2242,7 @@ static void simulate(const ModifierEvalContext *ctx,
         report(false, "Only one Liquid volume is supported per simulation group");
         return;
       }
+      liquid_object = body;
       for (const ModifierData &other : body->modifiers) {
         if (&other != liquid && (is_body_modifier(other) || other.type == eModifierType_Fluid)) {
           report(false, "%s: Use a separate object for Liquid", body->id.name + 2);
@@ -2247,7 +2253,6 @@ static void simulate(const ModifierEvalContext *ctx,
         report(false, "%s: A Liquid source cannot also be a rigid body", body->id.name + 2);
         return;
       }
-      liquid_object = body;
       liquid_data = reinterpret_cast<const LiquidModifierData *>(liquid);
     }
     else if (find_body_modifier(*body)) {
@@ -2297,8 +2302,6 @@ static void simulate(const ModifierEvalContext *ctx,
     rigid_start += count;
   }
   const int64_t transform_start = rigid_start + 3 * member_objects.size();
-  PointCache &point_cache = *group.cache->active;
-  const bool partial = point_cache.physics_rebake != PHYS_REBAKE_NONE;
   /* The first group-cache format stored only local points. Its playback still uses the
    * object's animated transform. New bakes record the complete affine transform per frame. */
   constexpr const char *transform_key = "@object_to_world";
@@ -3904,6 +3907,13 @@ static void simulate(const ModifierEvalContext *ctx,
   if (cache->rejected_volume_frame && time == *cache->rejected_volume_frame) {
     cache->rejected_volume_frame.reset();
   }
+  for (const float3 &value : world_frame.as_span().slice(liquid_start, liquid_size)) {
+    if (!std::isfinite(value.x) || !std::isfinite(value.y) || !std::isfinite(value.z)) {
+      report(false, "%s: Liquid diverged. Increase simulation substeps", liquid_object->id.name + 2);
+      runtime.reset();
+      return;
+    }
+  }
   for (const float4x4 &transform : rigid_output) {
     if (!std::all_of(transform.base_ptr(), transform.base_ptr() + 16, [](const float v) {
           return std::isfinite(v);
@@ -4009,8 +4019,12 @@ static void simulate(const ModifierEvalContext *ctx,
     }
     point_cache.physics_version = PHYSICS_CACHE_VERSION;
     BKE_ptcache_validate(&point_cache, whole_frame);
-    if (BKE_ptcache_write(&pid, whole_frame) && partial) {
+    const bool written = BKE_ptcache_write(&pid, whole_frame);
+    if (written && partial) {
       point_cache.physics_rebake = PHYS_REBAKE_DONE;
+    }
+    else if (!written && liquid_object && (point_cache.flag & PTCACHE_BAKING)) {
+      report(false, "Cannot write liquid cache frame %d", whole_frame);
     }
   }
 }

@@ -498,6 +498,18 @@ class AddPresetTetrahedralSoftBody(AddPresetBase, Operator):
     preset_subdir = "tetrahedral_soft_body"
 
 
+class AddPresetLiquid(AddPresetBase, Operator):
+    """Add or remove a Liquid material preset"""
+    bl_idname = "object.liquid_preset_add"
+    bl_label = "Add Liquid Preset"
+    preset_menu = "PHYSICS_PT_native_liquid_presets"
+    preset_defines = [
+        "modifier = next(md for md in bpy.context.object.modifiers if md.type == 'LIQUID')",
+    ]
+    preset_values = ["modifier.density"]
+    preset_subdir = "liquid"
+
+
 class AddPresetStrand(AddPresetBase, Operator):
     """Add or remove a Strand material preset"""
     bl_idname = "object.strand_preset_add"
@@ -1143,6 +1155,7 @@ classes = (
     AddPresetCamera,
     AddPresetCloth,
     AddPresetTetrahedralSoftBody,
+    AddPresetLiquid,
     AddPresetStrand,
     AddPresetSoftBody,
     AddPresetFluid,

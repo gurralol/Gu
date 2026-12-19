@@ -476,7 +476,7 @@ def physics_group_members(scene, group):
     for obj in scene.objects:
         if obj in assigned:
             continue
-        if (obj.rigid_body and scene.rigidbody_world) or any(m.type in {'TETRAHEDRAL_SOFT_BODY', 'STRAND', 'CLOTH'}
+        if (obj.rigid_body and scene.rigidbody_world) or any(m.type in {'TETRAHEDRAL_SOFT_BODY', 'STRAND', 'CLOTH', 'LIQUID'}
                                  for m in obj.modifiers):
             implicit.append(obj)
         elif obj.pose and any(con.type == 'JIGGLE' and con.use_world and con.is_valid and not con.mute

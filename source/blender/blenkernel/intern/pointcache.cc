@@ -3460,22 +3460,23 @@ void BKE_ptcache_bake(PTCacheBaker *baker)
    * whose own point caches are not being written. */
   auto &bakes = DEG_get_input_scene(depsgraph)->runtime->point_cache_bakes;
   const char *volume_mode = BLI_getenv("BLENDPHYS_STRICT_VOLUME");
-  const bool strict_bake = (bake || render) && !baker->from_current_frame && volume_mode &&
-                           STREQ(volume_mode, "2");
+  const bool strict_volume = volume_mode && STREQ(volume_mode, "2");
   bakes++;
   for (int fr = scene->r.cfra; fr <= endframe; fr += baker->quick_step, scene->r.cfra = fr) {
     if (baker->from_current_frame) {
       cache->physics_rebake = fr < cfrao ? PHYS_REBAKE_VERIFY : PHYS_REBAKE_WRITE;
     }
     BKE_scene_graph_update_for_newframe(depsgraph);
-    if (strict_bake) {
-      /* A failed strict-volume frame has no point-cache entry. Stop both group and scene
+    if ((bake || render) && !baker->from_current_frame) {
+      /* A rejected simulation frame has no point-cache entry. Stop both group and scene
        * bakes before a later step can fill the gap or lock the incomplete take. */
       for (PhysicsGroup &group : scene->physics_groups) {
         PointCache &target = *group.cache->active;
         if ((target.flag & PTCACHE_BAKING) && target.physics_rebake == PHYS_REBAKE_MISMATCH) {
           target.physics_rebake = PHYS_REBAKE_NONE;
-          baker->physics_error = "Strict volume solve failed. Check the physics group diagnostics";
+          baker->physics_error = strict_volume ?
+                                     "Strict volume solve failed. Check the physics group diagnostics" :
+                                     "Liquid bake failed. Check the source mesh and group diagnostics";
           cancel = 1;
           bake = false;
         }

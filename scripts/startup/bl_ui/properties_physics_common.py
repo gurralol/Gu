@@ -59,6 +59,10 @@ def tetrahedral_soft_body_modifier(obj):
     return next((md for md in obj.modifiers if md.type == 'TETRAHEDRAL_SOFT_BODY'), None)
 
 
+def liquid_modifier(obj):
+    return next((md for md in obj.modifiers if md.type == 'LIQUID'), None)
+
+
 def strand_modifier(obj):
     return next((md for md in obj.modifiers if md.type == 'STRAND'), None)
 
@@ -222,7 +226,8 @@ class PHYSICS_PT_add(PhysicButtonsPanel, Panel):
             physics_add(col, context.soft_body, "Soft Body", 'SOFT_BODY', 'MOD_SOFT', True)
 
         if obj.type == 'MESH':
-            physics_add(col, context.fluid, "Fluid", 'FLUID', 'MOD_FLUIDSIM', True)
+            physics_add(col, liquid_modifier(obj), "Liquid", 'LIQUID', 'MOD_FLUIDSIM', True)
+            physics_add(col, context.fluid, "Fluid (Mantaflow)", 'FLUID', 'MOD_FLUIDSIM', True)
 
             physics_add_special(
                 col, obj.rigid_body, "Rigid Body",
@@ -514,10 +519,14 @@ class PhysicsMaterialPreset(PresetPanel):
 
     @staticmethod
     def signature(modifier):
-        from bl_operators.presets import AddPresetCloth, AddPresetTetrahedralSoftBody
+        from bl_operators.presets import AddPresetCloth, AddPresetLiquid, AddPresetTetrahedralSoftBody
         from operator import attrgetter
 
-        preset = AddPresetCloth if modifier.type == 'CLOTH' else AddPresetTetrahedralSoftBody
+        preset = {
+            'CLOTH': AddPresetCloth,
+            'LIQUID': AddPresetLiquid,
+            'TETRAHEDRAL_SOFT_BODY': AddPresetTetrahedralSoftBody,
+        }[modifier.type]
         values = []
         for path in preset.preset_values:
             value = attrgetter(path.split(".", 1)[1])(modifier)
@@ -526,7 +535,12 @@ class PhysicsMaterialPreset(PresetPanel):
 
     @classmethod
     def post_cb(cls, context, _filepath):
-        modifier = context.cloth if cls.preset_subdir == "cloth" else tetrahedral_soft_body_modifier(context.object)
+        if cls.preset_subdir == "cloth":
+            modifier = context.cloth
+        elif cls.preset_subdir == "liquid":
+            modifier = liquid_modifier(context.object)
+        else:
+            modifier = tetrahedral_soft_body_modifier(context.object)
         key = (modifier.id_data.session_uid, modifier.persistent_uid, modifier.type)
         cls._applied[key] = (cls.bl_label, cls.signature(modifier))
 
@@ -535,6 +549,8 @@ class PhysicsMaterialPreset(PresetPanel):
         key = (modifier.id_data.session_uid, modifier.persistent_uid, modifier.type)
         last = cls._applied.get(key)
         label = iface_("Choose Preset")
+        if modifier.type == 'LIQUID':
+            label = iface_("Water") if modifier.density == 1000.0 else iface_("Custom")
         if last:
             label = last[0] if last[1] == cls.signature(modifier) else iface_("Custom")
         split = layout.split(factor=0.4)
@@ -840,6 +856,131 @@ class PHYSICS_PT_tetrahedral_soft_body_floor(BuiltInFloorPanel, TetrahedralSoftB
         return tetrahedral_soft_body_modifier(context.object)
 
 
+def liquid_narrow(context):
+    return context.region is not None and context.region.width < 260 * context.preferences.system.ui_scale
+
+
+class LiquidPanel(PhysicButtonsPanel):
+    COMPAT_ENGINES = PHYSICS_PT_add.COMPAT_ENGINES
+
+    @classmethod
+    def poll(cls, context):
+        return super().poll(context) and liquid_modifier(context.object) is not None
+
+    def settings(self, context):
+        self.layout.use_property_split = not liquid_narrow(context)
+        self.layout.use_property_decorate = False
+        self.layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
+        return liquid_modifier(context.object)
+
+
+class PHYSICS_PT_native_liquid_presets(PhysicsMaterialPreset, Panel):
+    bl_label = "Liquid Presets"
+    preset_subdir = "liquid"
+    preset_operator = "script.execute_preset"
+    preset_add_operator = "object.liquid_preset_add"
+
+
+class PHYSICS_PT_native_liquid(LiquidPanel, Panel):
+    """Fill a closed mesh at the start of the group's simulation"""
+    bl_label = "Liquid"
+
+    def draw(self, context):
+        PHYSICS_PT_native_liquid_presets.draw_selector(self.layout, context, liquid_modifier(context.object))
+
+
+class PHYSICS_PT_native_liquid_material(LiquidPanel, Panel):
+    bl_label = "Material"
+    bl_parent_id = "PHYSICS_PT_native_liquid"
+
+    def draw(self, context):
+        modifier = self.settings(context)
+        if liquid_narrow(context):
+            self.layout.label(text="Density (kg/m³)")
+            self.layout.prop(modifier, "density", text="")
+        else:
+            self.layout.prop(modifier, "density", text="Density (kg/m³)")
+
+
+class PHYSICS_PT_native_liquid_shape(LiquidPanel, Panel):
+    bl_label = "Shape"
+    bl_parent_id = "PHYSICS_PT_native_liquid"
+
+    def draw(self, context):
+        modifier = self.settings(context)
+        layout = self.layout
+        if liquid_narrow(context):
+            layout.label(text="Particle Spacing")
+            layout.prop(modifier, "spacing", text="")
+        else:
+            layout.prop(modifier, "spacing")
+        obj = context.object
+        graph = context.evaluated_depsgraph_get()
+        mesh = obj.evaluated_get(graph).data
+        group = physics_group(context.scene, obj)
+        evaluated = graph.scene_eval.physics_groups.get(group.name)
+        if evaluated and evaluated.active_device != 'NONE':
+            layout.prop(evaluated, "active_device", text="Device")
+        if modifier.show_viewport and mesh and "id" in mesh.attributes and "velocity" in mesh.attributes:
+            count = len(mesh.vertices)
+            layout.label(text=iface_("%d particles") % count, translate=False)
+        else:
+            from math import prod
+            count = prod(max(0, int(length / modifier.spacing + 1e-6)) for length in obj.dimensions)
+            layout.label(text=iface_("Estimated particles: %d") % count, translate=False)
+        # Five double3 arrays in the solver and two float3 arrays for display.
+        layout.label(text=iface_("State: %.2f MiB") % (count * 144 / 1048576), translate=False)
+
+
+class PHYSICS_PT_native_liquid_collisions(LiquidPanel, Panel):
+    bl_label = "Collisions"
+    bl_parent_id = "PHYSICS_PT_native_liquid"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        pass
+
+
+class PHYSICS_PT_native_liquid_object_collision(LiquidPanel, Panel):
+    bl_label = "Object Collisions"
+    bl_parent_id = "PHYSICS_PT_native_liquid_collisions"
+
+    def draw_header(self, context):
+        self.layout.prop(self.settings(context), "use_collision", text="")
+
+    def draw(self, context):
+        modifier = self.settings(context)
+        self.layout.enabled = modifier.use_collision
+        body_collision_filter_ui(self.layout, modifier)
+
+
+class PHYSICS_PT_native_liquid_floor(BuiltInFloorPanel, LiquidPanel, Panel):
+    bl_parent_id = "PHYSICS_PT_native_liquid_collisions"
+
+    def floor_modifier(self, context):
+        return liquid_modifier(context.object)
+
+
+class PHYSICS_PT_native_liquid_advanced(LiquidPanel, Panel):
+    bl_label = "Advanced"
+    bl_parent_id = "PHYSICS_PT_native_liquid"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        self.layout.prop(self.settings(context), "iterations")
+
+
+class PHYSICS_PT_native_liquid_group(PhysicsGroupFooter, LiquidPanel, Panel):
+    bl_parent_id = "PHYSICS_PT_native_liquid"
+
+    def draw(self, context):
+        if liquid_narrow(context):
+            self.layout.label(text="Simulation Group")
+            self.layout.label(text=physics_group(context.scene, context.object).name, translate=False)
+        else:
+            super().draw(context)
+
+
 class StrandPanel(PhysicButtonsPanel):
     COMPAT_ENGINES = PHYSICS_PT_add.COMPAT_ENGINES
 
@@ -1012,6 +1153,15 @@ classes = (
     PHYSICS_PT_tetrahedral_soft_body_property_weights,
     PHYSICS_PT_tetrahedral_soft_body_advanced,
     PHYSICS_PT_tetrahedral_soft_body_group,
+    PHYSICS_PT_native_liquid_presets,
+    PHYSICS_PT_native_liquid,
+    PHYSICS_PT_native_liquid_material,
+    PHYSICS_PT_native_liquid_shape,
+    PHYSICS_PT_native_liquid_collisions,
+    PHYSICS_PT_native_liquid_object_collision,
+    PHYSICS_PT_native_liquid_floor,
+    PHYSICS_PT_native_liquid_advanced,
+    PHYSICS_PT_native_liquid_group,
     PHYSICS_PT_strand_presets,
     PHYSICS_PT_strand,
     PHYSICS_PT_strand_physical_properties,
