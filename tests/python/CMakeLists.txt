@@ -239,6 +239,11 @@ add_blender_test(
 )
 
 add_blender_test(
+  bl_blendphys_template
+  --python ${CMAKE_CURRENT_LIST_DIR}/bl_blendphys_template.py
+)
+
+add_blender_test(
   script_load_modules
   --python ${CMAKE_CURRENT_LIST_DIR}/bl_load_py_modules.py
 )

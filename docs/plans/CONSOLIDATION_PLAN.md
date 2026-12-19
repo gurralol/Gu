@@ -68,5 +68,10 @@ Choose one after reviewing the first pass. Give each its own preview and decisio
   **Review** — Selected Flesh and Cotton, checked Custom after density edits,
   and verified scene quality, group overrides and cache access. Nine focused
   physics tests passed.
-- [ ] **8. Workspaces** — Try Model, Sculpt, Paint, Animate, Simulate and Render
-  in an optional layout. Walk one character through them before changing defaults.
+- [x] **8. Workspaces** — File → New → BlendPhys opens the original Layout
+  first, followed by Model, Sculpt, Paint, Animate, Simulate and Render.
+  General remains the default. Use + → General for additional workspaces.
+  **Review** — Compared Layout with General at the same window size and
+  verified that only the tab strip changed. Took Suzanne through all seven
+  workspaces, rendered a frame and returned to General. The template round-trip
+  test `bl_blendphys_template` passed.
