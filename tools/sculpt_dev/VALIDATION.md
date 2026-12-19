@@ -447,3 +447,35 @@ absolute difference 0.000035. No repeatable issue warranted changing the
 stock MatCap filter. Cavity and curvature stay separately adjustable.
 For the portrait comparison use Single Color white, Specular Lighting,
 Shadow 0.62, Cavity Both and curvature ridge/valley 0.45/0.75.
+
+22.6. Interactive results on the RTX 4070, measured as the median of the
+three run medians in milliseconds. Use the same command as 22.1, adding
+BP_TEST_ENHANCED=1 for the second mode. Navigation measures input to
+POST_PIXEL for 12 events per run. These figures include normal timing
+variation and must not be interpreted as GPU throughput.
+
+| Points | Enhanced | Clay | Orbit | Zoom |
+| --- | --- | --- | --- | --- |
+| 1M | Off | 5.07 | 7.55 | 7.03 |
+| 1M | On | 5.48 | 8.68 | 7.03 |
+| 5M | Off | 18.85 | 7.24 | 3.20 |
+| 5M | On | 18.37 | 9.30 | 4.54 |
+
+The largest change in the disabled stroke median relative to 22.1 was
++3.5% at 5M points. Worst enhanced stroke p95 was 7.52 ms at 1M and
+24.02 ms at 5M. Simulated strokes moved vertices and undo/redo succeeded.
+No physical tablet, separate GPU timing breakdown or direct monitor FPS
+measurement was available.
+
+OpenGL passed 19/19 Workbench tests and Vulkan passed 20/20.
+The sculpt/Multires group passed 14/15 initially. bl_sculpt_advanced
+compared brush arrays for exact equality with a maximum difference of
+2.38e-7. It passed both single-threaded and on the unchanged CTest rerun.
+The Vulkan live test verified shadow direction during a half-turn, hidden
+faces, all cavity combinations, X-Ray, MatCap flip and three sculpt backends.
+The original Sienna study loaded with the expected direction and enhancement
+off. Paired Workbench renders and a 60-frame orbit show the result.
+Forced OpenGL foreground sessions timed out before reaching the test
+script, including an X11 retry. The OpenGL background portrait renders
+with enhanced shading and cavity completed. Live OpenGL behavior remains
+unverified.

@@ -78,6 +78,48 @@ def check():
         base, dark, lit, restored = values
         assert base > .01 and dark < base * .9
         assert abs(lit - base) < .02 and abs(restored - base) < .02
+        # Rotate the camera around its axis. In world space the shadow stays on the origin.
+        shading.use_enhanced_matcap = True
+        shading.matcap_light_direction = (.8, 0, .6)
+        view.view_rotation = (0, 0, 0, 1)
+        for world, expected in ((False, lit), (True, dark)):
+            shading.matcap_world_space = world
+            area.tag_redraw()
+            yield .45
+            assert abs(read_pixel(area, target) - expected) < .02, (kind, world)
+        view.view_rotation = (1, 0, 0, 0)
+        shading.matcap_world_space = False
+        if kind == 'mesh':
+            # Exercise all resolve variants and verify X-Ray bypasses the depth map.
+            shading.show_cavity = True
+            for cavity in ('WORLD', 'SCREEN', 'BOTH'):
+                shading.cavity_type = cavity
+                area.tag_redraw()
+                yield .4
+                assert read_pixel(area, target) < base * .9, cavity
+            shading.show_cavity = False
+            shading.show_xray = True
+            shading.xray_alpha = .5
+            xray = []
+            for enabled in (False, True):
+                shading.use_enhanced_matcap = enabled
+                area.tag_redraw()
+                yield .4
+                xray.append(read_pixel(area, target))
+            assert abs(xray[0] - xray[1]) < .02
+            shading.show_xray = False
+            with bpy.context.temp_override(area=area, region=target):
+                assert bpy.ops.view3d.toggle_matcap_flip() == {'FINISHED'}
+                assert bpy.ops.view3d.toggle_matcap_flip() == {'FINISHED'}
+            with bpy.context.temp_override(area=area, region=target):
+                bpy.ops.object.mode_set(mode='OBJECT')
+                for poly in obj.data.polygons:
+                    poly.hide = poly.center.z > 1
+                obj.data.update()
+                bpy.ops.object.mode_set(mode='SCULPT')
+            yield .5
+            assert abs(read_pixel(area, target) - lit) < .02, 'Hidden occluder'
+        shading.use_enhanced_matcap = False
     print('PASS live MatCap shadows', flush=True)
 
 
