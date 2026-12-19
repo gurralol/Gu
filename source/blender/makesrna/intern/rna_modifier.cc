@@ -8366,6 +8366,24 @@ static void rna_def_modifier_liquid(BlenderRNA *brna)
   RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
+  prop = RNA_def_property(srna, "viscosity", PROP_FLOAT, PROP_NONE);
+  RNA_def_property_range(prop, 0.0f, 20.0f);
+  RNA_def_property_ui_range(prop, 0.0f, 10.0f, 0.01f, 4);
+  RNA_def_property_ui_text(prop, "Viscosity",
+                           "Dynamic viscosity (Pa·s), approximated by local velocity diffusion. "
+                           "Very thick liquids may need more substeps");
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "surface_tension", PROP_FLOAT, PROP_NONE);
+  RNA_def_property_range(prop, 0.0f, 0.2f);
+  RNA_def_property_ui_range(prop, 0.0f, 0.2f, 0.01f, 4);
+  RNA_def_property_ui_text(prop, "Surface Tension",
+                           "Approximate surface tension (N/m) from short-range particle attraction. "
+                           "Drop shape depends on particle spacing");
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
   prop = RNA_def_property(srna, "spacing", PROP_FLOAT, PROP_DISTANCE);
   RNA_def_property_range(prop, 0.00001f, FLT_MAX);
   RNA_def_property_ui_range(prop, 0.001f, 1.0f, 0.01f, 4);

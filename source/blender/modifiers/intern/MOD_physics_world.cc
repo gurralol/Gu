@@ -2393,6 +2393,8 @@ static void simulate(const ModifierEvalContext *ctx,
     if (cache && cache->slot == &point_cache && cache->liquid_source &&
         cache->liquid_source->object == id && cache->liquid_source->spacing == spacing &&
         cache->liquid_source->density == liquid_data->density &&
+        cache->liquid_source->viscosity == liquid_data->viscosity &&
+        cache->liquid_source->surface_tension == liquid_data->surface_tension &&
         cache->liquid_source->iterations == liquid_data->iterations)
     {
       fill = cache->liquid_source;
@@ -2417,6 +2419,8 @@ static void simulate(const ModifierEvalContext *ctx,
         fill->object = id;
         fill->spacing = spacing;
         fill->density = liquid_data->density;
+        fill->viscosity = liquid_data->viscosity;
+        fill->surface_tension = liquid_data->surface_tension;
         fill->iterations = liquid_data->iterations;
         fill->vertices = std::move(vertices);
         fill->triangles = std::move(triangles);
@@ -3217,6 +3221,8 @@ static void simulate(const ModifierEvalContext *ctx,
       tank.lower = double3(0);
       tank.spacing = fill->spacing;
       tank.density = fill->density;
+      tank.viscosity = fill->viscosity;
+      tank.surface_tension = fill->surface_tension;
       tank.iterations = fill->iterations;
       tank.initial.positions = fill->fill;
       tank.initial.velocities.resize(fill->fill.size(), double3(0));

@@ -506,7 +506,7 @@ class AddPresetLiquid(AddPresetBase, Operator):
     preset_defines = [
         "modifier = next(md for md in bpy.context.object.modifiers if md.type == 'LIQUID')",
     ]
-    preset_values = ["modifier.density"]
+    preset_values = ["modifier.density", "modifier.viscosity", "modifier.surface_tension"]
     preset_subdir = "liquid"
 
 

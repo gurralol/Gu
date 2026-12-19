@@ -30,6 +30,77 @@ static void check(bool passed, const char *message)
   }
 }
 
+static void material_checks()
+{
+  for (const double spacing : {0.01, 0.02}) {
+    for (const int fps : {24, 48}) {
+      const double dt = 1.0 / (5 * fps);
+      const auto make_drop = [&]() {
+        liquid::Tank tank;
+        tank.lower = double3(0);
+        tank.bounded = false;
+        tank.spacing = spacing;
+        for (int z = -1; z <= 1; z++) {
+          for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+              tank.state.positions.push_back(1.05 * spacing * double3(x, y, z));
+              tank.state.velocities.emplace_back(0);
+            }
+          }
+        }
+        return tank;
+      };
+      /* Two counter-flowing layers with equal mass must slow without drifting. */
+      const auto shear = [&](double viscosity, double density) {
+        auto tank = make_drop();
+        tank.density = density;
+        tank.viscosity = viscosity;
+        for (int i = 0; i < 27; i++) {
+          tank.state.velocities[i].x = (i / 9 - 1) * 0.001;
+        }
+        for (int i = 0; i < fps; i++) {
+          tank.step(double3(0), dt);
+        }
+        double3 total(0);
+        double speed = 0;
+        for (const double3 &v : tank.state.velocities) {
+          total += v;
+          speed += math::length_squared(v);
+        }
+        check(math::length(total) < 1e-9, "diffusion conserves momentum");
+        return speed;
+      };
+      const double water = shear(0.001, 1000);
+      const double oil = shear(0.08, 910);
+      const double syrup = shear(6, 1350);
+      check(syrup < oil && oil < water && water <= 1.80001e-5, "viscous flow ordering");
+      auto drop = make_drop();
+      drop.surface_tension = 0.072;
+      drop.viscosity = 6;
+      double before = 0;
+      for (const double3 &p : drop.state.positions) {
+        before += math::length_squared(p);
+      }
+      for (int i = 0; i < 10 * fps; i++) {
+        drop.step(double3(0), dt);
+      }
+      double after = 0;
+      double3 center(0);
+      double peak = 0;
+      for (int i = 0; i < 27; i++) {
+        center += drop.state.positions[i];
+        after += math::length_squared(drop.state.positions[i]);
+        peak = std::max(peak, math::length(drop.state.velocities[i]));
+      }
+      printf("drop d=%.3f fps=%d radius ratio=%.6f peak=%.6g\n",
+             spacing, fps, std::sqrt(after / before), peak);
+      check(math::length(center) < 1e-8 && after < before && after > 0.65 * before &&
+                peak < 0.005,
+            "resting drop contracts without collapsing or drifting");
+    }
+  }
+}
+
 static void strand_drag()
 {
   const int3 edge[] = {{0, 1, 1}};
@@ -437,6 +508,7 @@ static void baseline()
 
 int main()
 {
+  blender::xpbd::test::material_checks();
   blender::xpbd::test::strand_drag();
   blender::xpbd::test::deformable_impact();
   blender::xpbd::test::baseline();

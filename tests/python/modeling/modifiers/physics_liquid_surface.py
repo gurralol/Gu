@@ -86,10 +86,18 @@ with bpy.context.temp_override(point_cache=group.point_cache):
 
 # A single layer and two isolated drops must each form a watertight surface.
 scene.gravity.z = 0
+md.surface_tension = 0
 water.scale.z = 0.25
 md.surface_detail = 'SURFACE'
 still = check_surface(1)[0]
 np.testing.assert_array_equal(still, check_surface(5)[0])
+# A free surface can now contract even in zero gravity. Confirm material edits
+# invalidate the solver while switching detail alone leaves positions unchanged.
+md.surface_tension = 0.1
+scene.frame_set(1)
+contracted = check_surface(5)[0]
+assert np.ptp(contracted[:, 0]) < np.ptp(still[:, 0])
+md.surface_tension = 0
 scene.frame_set(1)
 water.scale = (0.25, 0.25, 0.25)
 water.modifiers.clear()

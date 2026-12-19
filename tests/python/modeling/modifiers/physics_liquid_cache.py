@@ -32,7 +32,8 @@ def run(directory, disk):
     group = scene.physics_groups[0]
     bpy.ops.mesh.primitive_cube_add(size=0.4, location=(0, 0, 1))
     obj = bpy.context.object
-    obj.modifiers.new("Liquid", 'LIQUID')
+    # Removing gravity must leave the unbaked slot stationary, including the free surface.
+    obj.modifiers.new("Liquid", 'LIQUID').surface_tension = 0
     samples = {f: sample(obj, f) for f in range(1, 9)}
     assert bpy.context.evaluated_depsgraph_get().scene_eval.physics_groups[0].active_device == 'CPU'
     assert samples[8][:, 2].mean() < -0.3

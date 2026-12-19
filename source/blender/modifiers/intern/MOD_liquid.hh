@@ -17,7 +17,7 @@ namespace physics_world {
 
 struct LiquidSource {
   unsigned int object;
-  double spacing, density;
+  double spacing, density, viscosity, surface_tension;
   int iterations;
   Array<double3> vertices;
   Array<int3> triangles;

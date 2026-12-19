@@ -2172,6 +2172,8 @@ struct StrandModifierData {
 struct LiquidModifierData {
   ModifierData modifier;
   float density = 1000.0f;
+  float viscosity = 0.001f;
+  float surface_tension = 0.072f;
   float spacing = 0.1f;
   int iterations = 5;
   int collision_layers = 1;

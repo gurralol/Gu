@@ -187,6 +187,33 @@ void Tank::step(const double3 &gravity,
     return math::clamp(point, lower + 0.5 * spacing, upper - 0.5 * spacing);
   };
   Projection solver(*this);
+  if (viscosity > 0 || surface_tension > 0) {
+    solver.gather(*this);
+    /* Equal mass pairs exchange opposite impulses before prediction. Normalize the diffusion
+     * weights symmetrically so even a large timestep cannot reverse an isolated shear mode. */
+    const double inv_scale = dt / (density * spacing * spacing);
+    const double diffusion = -0.5 * std::expm1(-12 * viscosity * inv_scale);
+    std::vector<double3> change(p.size(), double3(0));
+    for (const Pair &pair : solver.pairs) {
+      const int i = pair.a, j = pair.b;
+      const double3 offset = (p[j] - p[i]) / spacing;
+      const double r = math::length(offset);
+      const double norm = std::max({1.0, solver.constraints[i].density - 1,
+                                    solver.constraints[j].density - 1});
+      double3 impulse = (state.velocities[j] - state.velocities[i]) * (diffusion * kernel(r) / norm);
+      if (r > 1) {
+        /* Cohesion vanishes at one spacing and at the edge of support. Cap the total pull
+         * at a fraction of a cell per tick for fine drops at low temporal resolution. */
+        const double pull = std::min(surface_tension * inv_scale, 0.1 * spacing / dt);
+        impulse += offset * (pull * (r - 1) * kernel(r) / (r * norm));
+      }
+      change[i] += impulse;
+      change[j] -= impulse;
+    }
+    for (int i = 0; i < int(p.size()); i++) {
+      state.velocities[i] += change[i];
+    }
+  }
   for (int i = 0; i < int(p.size()); i++) {
     p[i] = bound(p[i] + dt * (state.velocities[i] + gravity * dt));
   }

@@ -550,7 +550,9 @@ class PhysicsMaterialPreset(PresetPanel):
         last = cls._applied.get(key)
         label = iface_("Choose Preset")
         if modifier.type == 'LIQUID':
-            label = iface_("Water") if modifier.density == 1000.0 else iface_("Custom")
+            water = (modifier.density == 1000.0 and abs(modifier.viscosity - 0.001) < 1e-8 and
+                     abs(modifier.surface_tension - 0.072) < 1e-8)
+            label = iface_("Water") if water else iface_("Custom")
         if last:
             label = last[0] if last[1] == cls.signature(modifier) else iface_("Custom")
         split = layout.split(factor=0.4)
@@ -895,11 +897,14 @@ class PHYSICS_PT_native_liquid_material(LiquidPanel, Panel):
 
     def draw(self, context):
         modifier = self.settings(context)
-        if liquid_narrow(context):
-            self.layout.label(text="Density (kg/m³)")
-            self.layout.prop(modifier, "density", text="")
-        else:
-            self.layout.prop(modifier, "density", text="Density (kg/m³)")
+        for name, label in (("density", "Density (kg/m³)"),
+                            ("viscosity", "Viscosity (Pa·s)"),
+                            ("surface_tension", "Tension (N/m)")):
+            if liquid_narrow(context):
+                self.layout.label(text=label)
+                self.layout.prop(modifier, name, text="")
+            else:
+                self.layout.prop(modifier, name, text=label)
 
 
 class PHYSICS_PT_native_liquid_shape(LiquidPanel, Panel):

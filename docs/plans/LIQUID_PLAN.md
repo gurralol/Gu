@@ -1,6 +1,6 @@
 # Native liquid physics for BlendPhys
 
-**Phase 2 complete.** The Liquid modifier runs on the CPU in the
+**Phase 3 complete.** The Liquid modifier runs on the CPU in the
 [shared character solver](PHYSICS_PLAN.md). Fluid (Mantaflow) remains available for
 existing liquid scenes, smoke and fire. Preserve its Python API, files and caches.
 Native Liquid must work in builds without Mantaflow.
@@ -134,7 +134,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
   velocity for submerged drag and displacement. Preserve roots and taper.
   Check a swinging cord and Curves guides entering and leaving water.
   Verify that motion reaches attached bodies through existing constraints.
-- [ ] **3.4 Add material behaviour.** Implement and validate viscosity with
+- [x] **3.4 Add material behaviour.** Implement and validate viscosity with
   a flow test and surface tension with a resting drop. Add Oil and Syrup
   presets only for supported ranges. Repeat tests at two spacings and frame
   rates, and document approximations in tooltips.
@@ -298,3 +298,19 @@ A separate build without Mantaflow has not been tested.
   roots, and motion reaching a cloth tag with its own collisions disabled.
   Drag is a bounded substep approximation across one particle spacing.
   Segment contact is discrete. Use more substeps for fast, narrow guides.
+- **3.4** Water, Seawater, Oil and Syrup are illustrative presets. Symmetric
+  velocity diffusion approximates dynamic viscosity, and bounded pairwise
+  attraction approximates surface tension. These are resolution-dependent
+  models. Pre-existing files load the new fields at zero to retain their
+  original behaviour. Apply a preset to opt into the new material response.
+  A counter-flow test at 10 and 20 mm, each at 24 and 48 fps with five
+  substeps per frame, retained the most shear energy for Water and the least
+  for Syrup. A 27-particle drop at 6 Pa·s and 0.072 N/m contracted to
+  91.8–97.2% of its initial RMS radius after two seconds, with peak final
+  speeds under 0.0006 m/s. The shader is assigned separately in Material
+  Properties and is independent of the physics preset.
+
+Focused tests ran at each step. The final Release build passed 93 distinct
+tests across batches, including eight Liquid tests and Mantaflow cache replay.
+CUDA regressions that ran out of device memory passed on individual retries.
+Liquid itself still runs on the CPU.

@@ -40,6 +40,8 @@ struct Tank {
   int live_bodies = 0;
   std::vector<int> recorded_surfaces;
   double density = 1000;
+  /** Dynamic viscosity in Pa s and pairwise surface tension in N/m. */
+  double viscosity = 0, surface_tension = 0;
   int box_member = -1;
   double3 half_extent = double3(0.15);
   State initial, state;

@@ -85,11 +85,18 @@ other.effective_substeps = 3
 group.assign(water)
 assert ui.physics_group(scene, water) == group and group.effective_substeps == 5
 assert "Water" in draw(ui.PHYSICS_PT_native_liquid).labels
+preset("Oil")
+assert abs(md.viscosity - 0.08) < 1e-6 and abs(md.surface_tension - 0.032) < 1e-6
+preset("Syrup")
+assert md.density == 1350 and md.viscosity == 6
+md.surface_tension = 0
+assert "Custom" in draw(ui.PHYSICS_PT_native_liquid).labels
 preset("Seawater")
 assert md.density == 1025 and "Seawater" in draw(ui.PHYSICS_PT_native_liquid).labels
 md.density = 900
 assert "Custom" in draw(ui.PHYSICS_PT_native_liquid).labels
 preset("Water")
+assert abs(md.viscosity - 0.001) < 1e-7 and abs(md.surface_tension - 0.072) < 1e-7
 assert md.density == 1000 and abs(md.spacing - 0.075) < 1e-6 and md.iterations == 5
 assert "256 particles" in draw(ui.PHYSICS_PT_native_liquid_shape).labels
 draw(ui.PHYSICS_PT_native_liquid_object_collision)
