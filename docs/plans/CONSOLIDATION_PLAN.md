@@ -1,0 +1,66 @@
+# BlendPhys consolidation
+
+The goal is to switch between Sculpt and Texture Paint without relearning common
+actions. Each numbered item is an independent stopping point.
+
+## Review process
+
+Use the same UV-mapped mesh, material, viewport and panel width throughout.
+Capture before and after screenshots with Sculpt and Texture Paint side by side.
+Try the task below, run the relevant regression tests and record the result.
+Stop for review. Choose **keep**, **revise** or **stop**. Tick a step only when
+accepted and commit it separately. Start the next step only on request.
+
+Keep existing shortcuts, brush behavior, file formats and data ownership.
+Share controls where the actions match. Keep meaningful differences visible.
+
+## First pass
+
+- [x] **1. Brush basics** — In the 3D Viewport Brush Settings panel, align
+  Size, Strength and their pressure toggles for Sculpt Draw and Texture Paint
+  Draw. Reuse `brush_shared_settings` in `scripts/startup/bl_ui/properties_paint_common.py`.
+  Leave headers, shelves, presets and other modes alone.
+  **Review** — Switch modes, adjust both values and draw a stroke. Can you do
+  it in the same place without scrolling or losing access to paint color?
+
+- [ ] **2. Brush details** — Give related tip, stroke, falloff and dynamics
+  settings the same labels and section order wherever both modes support them.
+  Keep mixing in Paint and deformation in Sculpt.
+  **Review** — Find spacing and falloff on both Draw brushes, then try Grab
+  and Smear. Check that irrelevant controls stay hidden.
+
+- [ ] **3. Layers** — Give both modes a Layers panel in the same viewport
+  location. Reuse the material stack controls from `properties_material.py`
+  and the sculpt panel in `space_view3d_toolbar.py`. Align visibility, active
+  row, add, duplicate, move and remove. Retain Material Properties access.
+  Label mesh Influence and material Opacity distinctly.
+  **Review** — Create two layers in each mode, reorder, hide, undo and reopen.
+  Can you predict which layer the next stroke will change?
+
+- [ ] **4. Masks** — Show the current target and whether marked areas are
+  protected or revealed. Distinguish the Sculpt surface mask, paint layer
+  mask and brush stencil. Align equivalent preview, invert and clear actions.
+  **Review** — Protect one cheek in Sculpt and reveal it on a paint layer.
+  Predict the affected side before each stroke, then undo.
+
+- [ ] **5. Mask transfer** — Expose the existing `material.paint_sculpt_transfer`
+  operation from both modes with explicit source, destination and inversion.
+  Explain unavailable transfers such as missing UVs. Keep transfers explicit.
+  **Review** — Transfer an asymmetric cheek mask in both directions. Check
+  coverage across a UV seam, source preservation and undo.
+
+For steps 1–2 check `bl_sculpt_families`, `bl_stylized_paint_ui` and
+`bl_stylized_paint_settings`. For steps 3–5 check `bl_sculpt_native`,
+`bl_sculpt_advanced`, `bl_sculpt_mask`, `bl_paint_stack_material` and
+`bl_paint_stack_udim`. Add focused UI coverage for changed controls.
+
+## Optional follow-ups
+
+Choose one after reviewing the first pass. Give each its own preview and decision.
+
+- [ ] **6. Geometry** — Prototype one chooser for quads, uniform triangles,
+  voxels and tetrahedra. Check that the intended output is clear before applying.
+- [ ] **7. Physics** — Prototype material-first setup. Check that a user can
+  set up flesh and cloth and find scene quality without opening solver details.
+- [ ] **8. Workspaces** — Try Model, Sculpt, Paint, Animate, Simulate and Render
+  in an optional layout. Walk one character through them before changing defaults.

@@ -1444,7 +1444,9 @@ def brush_shared_settings(layout, context, brush, popover=False):
     ### Draw settings. ###
     ups = UnifiedPaintPanel.paint_settings_from_active_tool(context).unified_paint_settings
 
-    if blend_mode:
+    # Keep Size and Strength (or Flow and Stroke Opacity) together in the 3D tool panel.
+    align_basics = not popover and mode in {'SCULPT', 'PAINT_TEXTURE'}
+    if blend_mode and not align_basics:
         layout.prop(brush, "blend", text="Blend")
         layout.separator()
 
@@ -1491,7 +1493,7 @@ def brush_shared_settings(layout, context, brush, popover=False):
                     curve_visibility_name="show_size_curve",
                     custom_curve_name="curve_size",
                 )
-        if size_mode:
+        if size_mode and not align_basics:
             layout.row().prop(size_owner, "use_locked_size", expand=True)
             layout.separator()
 
@@ -1531,6 +1533,11 @@ def brush_shared_settings(layout, context, brush, popover=False):
 
     if direction:
         layout.row().prop(brush, "direction", expand=True)
+    if align_basics:
+        if blend_mode:
+            layout.prop(brush, "blend", text="Blend")
+        if size_mode:
+            layout.row().prop(size_owner, "use_locked_size", expand=True)
 
 
 def draw_color_jitter_panel(layout, context, brush):
