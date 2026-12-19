@@ -172,3 +172,27 @@ def check_group_clock():
 
 
 check_group_clock()
+
+
+def check_quality_menu():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    assert scene.physics_quality_preset == 'MEDIUM'
+    scene.physics_substeps = 7
+    group = scene.physics_groups[0]
+    group.effective_substeps = 3
+    for preset, mode in (('PREVIEW', 'PREVIEW'), ('MEDIUM', 'STANDARD'), ('HIGH', 'HIGH')):
+        scene.physics_quality_preset = preset
+        assert scene.physics_quality == mode and scene.physics_quality_preset == preset
+        scene.physics_quality_preset = 'CUSTOM'
+        assert scene.physics_quality_preset == 'CUSTOM' and scene.physics_quality == mode
+        assert scene.physics_substeps == 7
+        assert group.override_substeps and group.effective_substeps == 3
+    scene.physics_substeps = 5
+    scene.physics_quality_preset = 'MEDIUM'
+    assert scene.physics_substeps == 5 and group.effective_substeps == 3
+    scene.physics_quality = 'PREVIEW'
+    assert scene.physics_quality_preset == 'PREVIEW'
+
+
+check_quality_menu()

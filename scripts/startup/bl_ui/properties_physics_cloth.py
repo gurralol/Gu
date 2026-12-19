@@ -5,7 +5,6 @@
 from bpy.types import (
     Panel,
 )
-from bl_ui.utils import PresetPanel
 
 from bl_ui.properties_physics_common import (
     BuiltInFloorPanel,
@@ -13,7 +12,9 @@ from bl_ui.properties_physics_common import (
     body_collision_filter_ui,
     body_friction_ui,
     physics_group,
-    physics_group_ui,
+    physics_diagnostics_ui,
+    PhysicsGroupFooter,
+    PhysicsMaterialPreset,
 )
 
 
@@ -21,7 +22,7 @@ def cloth_panel_enabled(context):
     return not physics_group(context.scene, context.object).point_cache.is_baked
 
 
-class CLOTH_PT_presets(PresetPanel, Panel):
+class CLOTH_PT_presets(PhysicsMaterialPreset, Panel):
     bl_label = "Cloth Presets"
     preset_subdir = "cloth"
     preset_operator = "script.execute_preset"
@@ -47,14 +48,13 @@ class PHYSICS_PT_cloth(PhysicButtonsPanel, Panel):
         'BLENDER_WORKBENCH',
     }
 
-    def draw_header_preset(self, _context):
-        CLOTH_PT_presets.draw_panel_header(self.layout)
-
     def draw(self, context):
-        layout = self.layout
-        layout.use_property_split = True
+        CLOTH_PT_presets.draw_selector(self.layout, context, context.cloth)
 
-        physics_group_ui(layout, context)
+
+class PHYSICS_PT_cloth_group(PhysicsGroupFooter, PhysicButtonsPanel, Panel):
+    bl_parent_id = "PHYSICS_PT_cloth"
+    COMPAT_ENGINES = PHYSICS_PT_cloth.COMPAT_ENGINES
 
 
 class PHYSICS_PT_cloth_physical_properties(PhysicButtonsPanel, Panel):
@@ -70,52 +70,34 @@ class PHYSICS_PT_cloth_physical_properties(PhysicButtonsPanel, Panel):
         layout = self.layout
         layout.use_property_split = True
 
-        md = context.cloth
-        cloth = md.settings
-
+        cloth = context.cloth.settings
         layout.active = cloth_panel_enabled(context)
-
-        flow = layout.grid_flow(row_major=False, columns=0, even_columns=True, even_rows=False, align=True)
-
-        col = flow.column()
-        col.prop(cloth, "density", text="Density (kg/m²)")
-        col = flow.column()
-        col.prop(cloth, "air_damping", text="Air Viscosity")
+        directional = cloth.use_directional_fabric
+        layout.prop(cloth, "density", text="Density (kg/m²)")
+        layout.prop(cloth, "tension_stiffness", text="Warp" if directional else "Stretch")
+        layout.prop(cloth, "bending_stiffness", text="Warp Bending" if directional else "Bending")
+        layout.prop(cloth, "air_damping", text="Air Viscosity")
 
 
-class PHYSICS_PT_cloth_stiffness(PhysicButtonsPanel, Panel):
-    bl_label = "Stiffness"
-    bl_parent_id = "PHYSICS_PT_cloth_physical_properties"
-    COMPAT_ENGINES = {
-        'BLENDER_RENDER',
-        'BLENDER_EEVEE',
-        'BLENDER_WORKBENCH',
-    }
+class PHYSICS_PT_cloth_advanced(PhysicButtonsPanel, Panel):
+    bl_label = "Advanced"
+    bl_parent_id = "PHYSICS_PT_cloth"
+    bl_options = {'DEFAULT_CLOSED'}
+    COMPAT_ENGINES = PHYSICS_PT_cloth.COMPAT_ENGINES
 
     def draw(self, context):
         layout = self.layout
         layout.use_property_split = True
-
-        md = context.cloth
-        cloth = md.settings
-
         layout.active = cloth_panel_enabled(context)
-
-        flow = layout.grid_flow(row_major=False, columns=0, even_columns=True, even_rows=False, align=True)
-
-        col = flow.column()
+        cloth = context.cloth.settings
+        col = layout.column()
         col.prop(cloth, "use_directional_fabric")
         directional = cloth.use_directional_fabric
         if directional:
             col.prop_search(cloth, "fit_uv_map", context.object.data, "uv_layers", text="Fabric UV")
-        col.prop(cloth, "tension_stiffness", text="Warp" if directional else "Stretch")
-        if directional:
             col.prop(cloth, "weft_stiffness")
             col.prop(cloth, "compression_stiffness", text="Compression")
             col.prop(cloth, "shear_stiffness", text="Shear")
-        col = flow.column()
-        col.prop(cloth, "bending_stiffness", text="Warp Bending" if directional else "Bending")
-        if directional:
             col.prop(cloth, "weft_bending")
             col.prop(cloth, "tension_damping", text="Stretch Damping (ms)")
             col.prop(cloth, "compression_damping", text="Compression Damping (ms)")
@@ -135,6 +117,7 @@ class PHYSICS_PT_cloth_stiffness(PhysicButtonsPanel, Panel):
                 column.prop(cloth, value, text="At Weight 1")
                 if group == "vertex_group_structural_stiffness" and directional:
                     column.prop(cloth, "compression_stiffness_max", text="Compression at 1")
+        physics_diagnostics_ui(layout, context)
 
 
 class PHYSICS_PT_cloth_shape(PhysicButtonsPanel, Panel):
@@ -178,7 +161,8 @@ class PHYSICS_PT_cloth_shape(PhysicButtonsPanel, Panel):
 
 class PHYSICS_PT_cloth_fit(PhysicButtonsPanel, Panel):
     bl_label = "Fit"
-    bl_parent_id = "PHYSICS_PT_cloth_shape"
+    bl_parent_id = "PHYSICS_PT_cloth"
+    bl_options = {'DEFAULT_CLOSED'}
     COMPAT_ENGINES = PHYSICS_PT_cloth_shape.COMPAT_ENGINES
 
     def draw(self, context):
@@ -326,14 +310,15 @@ classes = (
     CLOTH_PT_presets,
     PHYSICS_PT_cloth,
     PHYSICS_PT_cloth_physical_properties,
-    PHYSICS_PT_cloth_stiffness,
     PHYSICS_PT_cloth_shape,
     PHYSICS_PT_cloth_fit,
+    PHYSICS_PT_cloth_attachments,
     PHYSICS_PT_cloth_collision,
     PHYSICS_PT_cloth_object_collision,
     PHYSICS_PT_cloth_self_collision,
     PHYSICS_PT_cloth_floor,
-    PHYSICS_PT_cloth_attachments,
+    PHYSICS_PT_cloth_advanced,
+    PHYSICS_PT_cloth_group,
 )
 
 if __name__ == "__main__":  # only for live edit.

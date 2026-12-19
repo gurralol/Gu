@@ -61,7 +61,12 @@ Choose one after reviewing the first pass. Give each its own preview and decisio
   Object Mode.
   **Review** — Check the four menu presets with `modifier_remesh_chooser` and
   verify adding and undoing Uniform Triangles from the Properties editor.
-- [ ] **7. Physics** — Prototype material-first setup. Check that a user can
-  set up flesh and cloth and find scene quality without opening solver details.
+- [x] **7. Physics** — Lead Tetrahedral Soft Body and Cloth with presets and
+  material settings. Keep solver controls in Advanced and show the group below.
+  Scene → Simulation offers Preview, Medium (Standard), High and Custom.
+  Cache follows the active physics group.
+  **Review** — Selected Flesh and Cotton, checked Custom after density edits,
+  and verified scene quality, group overrides and cache access. Nine focused
+  physics tests passed.
 - [ ] **8. Workspaces** — Try Model, Sculpt, Paint, Animate, Simulate and Render
   in an optional layout. Walk one character through them before changing defaults.

@@ -325,27 +325,63 @@ def physics_frame_range_ui(layout, owner, start, end):
     flow.prop(owner, end, text="End")
 
 
+# Presets use the existing playback/bake policies. Custom exposes both inputs
+# without rewriting the base step count or any per-group overrides.
+_quality_modes = ('PREVIEW', 'STANDARD', 'HIGH')
+
+
+def physics_quality_get(scene):
+    if scene.physics_manual_quality:
+        return 3
+    return _quality_modes.index(scene.physics_quality)
+
+
+def physics_quality_set(scene, value):
+    scene.physics_manual_quality = value == 3
+    if not scene.physics_manual_quality:
+        scene.physics_quality = _quality_modes[value]
+
+
 class SCENE_PT_simulation(SceneButtonsPanel, Panel):
     bl_label = "Simulation"
     bl_options = {'DEFAULT_CLOSED'}
 
+    @classmethod
+    def register(cls):
+        bpy.types.Scene.physics_manual_quality = bpy.props.BoolProperty(options={'HIDDEN'})
+        bpy.types.Scene.physics_quality_preset = bpy.props.EnumProperty(
+            name="Quality",
+            items=(
+                ('PREVIEW', "Preview", "Reduce playback steps and use full base quality for output"),
+                ('MEDIUM', "Medium", "Use the configured base substeps"),
+                ('HIGH', "High", "Double the steps for playback, baking and rendering"),
+                ('CUSTOM', "Custom", "Adjust base substeps and playback policy individually"),
+            ),
+            get=physics_quality_get, set=physics_quality_set, options=set(),
+        )
+
+    @classmethod
+    def unregister(cls):
+        del bpy.types.Scene.physics_quality_preset
+        del bpy.types.Scene.physics_manual_quality
+
     def draw(self, context):
         layout = self.layout
         layout.use_property_split = True
-
         scene = context.scene
-        layout.label(text="Scene Settings")
         layout.prop(scene, "physics_enabled")
-        layout.prop(scene, "physics_device")
-        layout.prop(scene, "physics_quality", text="Quality", expand=True)
-        layout.prop(scene, "physics_substeps", text="Base Substeps")
+        layout.prop(scene, "physics_quality_preset")
+        if scene.physics_manual_quality:
+            layout.prop(scene, "physics_substeps", text="Base Substeps")
+            layout.prop(scene, "physics_quality", text="Step Policy")
         if scene.physics_quality == 'PREVIEW':
-            layout.label(text="Half the steps during live playback", icon='INFO')
-            layout.label(text="Bakes and renders use Standard")
+            layout.label(text="Half steps in playback, full base steps for output", icon='INFO')
         elif scene.physics_quality == 'HIGH':
-            layout.label(text="Twice the steps for playback and output", icon='INFO')
-        split = layout.split(factor=0.4)
-        split.label(text="Frame Range")
+            layout.label(text="Double steps for playback and output", icon='INFO')
+        split = layout.split(factor=0.38)
+        label = split.row()
+        label.alignment = 'RIGHT'
+        label.label(text="Frame Range")
         frames = split.row(align=True)
         frames.use_property_split = False
         frames.prop(scene, "physics_frame_start", text="Start")
@@ -452,6 +488,7 @@ def physics_group_members(scene, group):
 class SCENE_PT_physics_groups(SceneButtonsPanel, Panel):
     bl_label = "Physics Groups"
     bl_parent_id = "SCENE_PT_simulation"
+    bl_options = {'DEFAULT_CLOSED'}
 
     @classmethod
     def register(cls):
@@ -574,6 +611,20 @@ class SCENE_PT_physics_groups(SceneButtonsPanel, Panel):
                     if getattr(evaluated, name):
                         stats.prop(evaluated, name)
 
+
+class SCENE_PT_simulation_cache(SceneButtonsPanel, Panel):
+    bl_label = "Cache"
+    bl_parent_id = "SCENE_PT_simulation"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
+        index = scene.active_physics_group_index
+        if not 0 <= index < len(scene.physics_groups):
+            return
+        group = scene.physics_groups[index]
+        layout.label(text=iface_("Simulation Group: %s") % group.name, translate=False)
         source = group.baked_source
         receivers = [(i, g) for i, g in enumerate(scene.physics_groups) if g.baked_source == group]
         if source or receivers:
@@ -595,8 +646,6 @@ class SCENE_PT_physics_groups(SceneButtonsPanel, Panel):
                     for i, receiver in receivers:
                         link(i, receiver)
 
-        layout.separator()
-        layout.label(text="Bake")
         warning = physics_bake_warning(group)
         if warning:
             layout.label(text=warning, translate=False, icon='ERROR')
@@ -621,6 +670,20 @@ class SCENE_PT_physics_groups(SceneButtonsPanel, Panel):
         can_simulate = scene.physics_enabled and group.enabled
         point_cache_ui(self, cache, can_simulate and not (cache.is_baked or cache.is_baking),
                        'PHYSICS_GROUP', show_frame_range=False)
+
+
+class SCENE_PT_simulation_advanced(SceneButtonsPanel, Panel):
+    bl_label = "Advanced"
+    bl_parent_id = "SCENE_PT_simulation"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        layout = self.layout
+        layout.use_property_split = True
+        scene = context.scene
+        layout.prop(scene, "physics_device")
+        if not scene.physics_manual_quality:
+            layout.prop(scene, "physics_substeps", text="Base Substeps")
 
 
 class SCENE_PT_rigid_body_world(SceneButtonsPanel, Panel):
@@ -769,6 +832,8 @@ classes = (
     SCENE_OT_physics_group_assign,
     SCENE_UL_physics_groups,
     SCENE_PT_physics_groups,
+    SCENE_PT_simulation_cache,
+    SCENE_PT_simulation_advanced,
     SCENE_PT_keying_sets,
     SCENE_PT_keying_set_paths,
     SCENE_PT_keyframing_settings,

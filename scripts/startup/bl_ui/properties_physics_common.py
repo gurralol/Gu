@@ -73,6 +73,11 @@ def physics_group(scene, obj):
 def physics_group_ui(layout, context):
     group = physics_group(context.scene, context.object)
     layout.label(text="Simulation Group: " + group.name)
+    physics_diagnostics_ui(layout, context)
+
+
+def physics_diagnostics_ui(layout, context):
+    group = physics_group(context.scene, context.object)
     header, panel = layout.panel("body_group_diagnostics", default_closed=True)
     header.label(text="Diagnostics")
     if panel:
@@ -502,7 +507,54 @@ class TetrahedralSoftBodyPanel(PhysicButtonsPanel):
         return super().poll(context) and tetrahedral_soft_body_modifier(context.object) is not None
 
 
-class PHYSICS_PT_tetrahedral_soft_body_presets(PresetPanel, Panel):
+class PhysicsMaterialPreset(PresetPanel):
+    # Blender's preset menu title is global. Only show it on the body it came
+    # from, and only while its material still matches the applied values.
+    _applied = {}
+
+    @staticmethod
+    def signature(modifier):
+        from bl_operators.presets import AddPresetCloth, AddPresetTetrahedralSoftBody
+        from operator import attrgetter
+
+        preset = AddPresetCloth if modifier.type == 'CLOTH' else AddPresetTetrahedralSoftBody
+        values = []
+        for path in preset.preset_values:
+            value = attrgetter(path.split(".", 1)[1])(modifier)
+            values.append(tuple(value) if hasattr(value, "__len__") else value)
+        return tuple(values)
+
+    @classmethod
+    def post_cb(cls, context, _filepath):
+        modifier = context.cloth if cls.preset_subdir == "cloth" else tetrahedral_soft_body_modifier(context.object)
+        key = (modifier.id_data.session_uid, modifier.persistent_uid, modifier.type)
+        cls._applied[key] = (cls.bl_label, cls.signature(modifier))
+
+    @classmethod
+    def draw_selector(cls, layout, context, modifier):
+        key = (modifier.id_data.session_uid, modifier.persistent_uid, modifier.type)
+        last = cls._applied.get(key)
+        label = iface_("Choose Preset")
+        if last:
+            label = last[0] if last[1] == cls.signature(modifier) else iface_("Custom")
+        split = layout.split(factor=0.4)
+        split.enabled = not physics_group(context.scene, context.object).point_cache.is_baked
+        label_row = split.row()
+        label_row.alignment = 'RIGHT'
+        label_row.label(text="Preset")
+        split.popover(panel=cls.__name__, text=label, translate=False)
+
+
+class PhysicsGroupFooter:
+    bl_label = "Simulation Group"
+    bl_options = {'HIDE_HEADER'}
+
+    def draw(self, context):
+        group = physics_group(context.scene, context.object)
+        self.layout.label(text=iface_("Simulation Group: %s") % group.name, translate=False)
+
+
+class PHYSICS_PT_tetrahedral_soft_body_presets(PhysicsMaterialPreset, Panel):
     bl_label = "Tetrahedral Soft Body Presets"
     preset_subdir = "tetrahedral_soft_body"
     preset_operator = "script.execute_preset"
@@ -512,17 +564,10 @@ class PHYSICS_PT_tetrahedral_soft_body_presets(PresetPanel, Panel):
 class PHYSICS_PT_tetrahedral_soft_body(TetrahedralSoftBodyPanel, Panel):
     bl_label = "Tetrahedral Soft Body"
 
-    def draw_header_preset(self, _context):
-        PHYSICS_PT_tetrahedral_soft_body_presets.draw_panel_header(self.layout)
-
     def draw(self, context):
-        modifier = tetrahedral_soft_body_modifier(context.object)
-        layout = self.layout
-        layout.use_property_split = True
-        layout.use_property_decorate = False
-        layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
-        physics_group_ui(layout, context)
-        layout.prop(modifier, "iterations")
+        PHYSICS_PT_tetrahedral_soft_body_presets.draw_selector(
+            self.layout, context, tetrahedral_soft_body_modifier(context.object),
+        )
 
 
 def elasticity_conflict(modifier):
@@ -568,8 +613,21 @@ class PHYSICS_PT_tetrahedral_soft_body_physical_properties(TetrahedralSoftBodyPa
             layout.label(text="Advanced Elasticity overrides Stiffness and Poisson's Ratio", icon='ERROR')
         layout.prop(modifier, "density", text="Density (kg/m³)")
         layout.prop(modifier, "young_modulus", text="Stiffness (Pa)")
-        layout.prop(modifier, "poisson_ratio")
         layout.prop(modifier, "damping")
+
+
+class PHYSICS_PT_tetrahedral_soft_body_advanced(TetrahedralSoftBodyPanel, Panel):
+    bl_label = "Advanced"
+    bl_parent_id = "PHYSICS_PT_tetrahedral_soft_body"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        modifier = tetrahedral_soft_body_modifier(context.object)
+        layout = self.layout
+        layout.use_property_split = True
+        layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
+        layout.prop(modifier, "iterations")
+        layout.prop(modifier, "poisson_ratio")
         header, advanced = layout.panel("tetrahedral_compliance", default_closed=True)
         header.label(text="Advanced Elasticity")
         if advanced:
@@ -590,10 +648,15 @@ class PHYSICS_PT_tetrahedral_soft_body_physical_properties(TetrahedralSoftBodyPa
             plastic.prop(modifier, "plastic_rate")
             plastic.prop(modifier, "yield_strain")
             plastic.prop(modifier, "recovery_rate")
+        physics_diagnostics_ui(layout, context)
+
+
+class PHYSICS_PT_tetrahedral_soft_body_group(PhysicsGroupFooter, TetrahedralSoftBodyPanel, Panel):
+    bl_parent_id = "PHYSICS_PT_tetrahedral_soft_body"
 
 
 class PHYSICS_PT_tetrahedral_soft_body_skin(TetrahedralSoftBodyPanel, Panel):
-    bl_label = "Use Skin"
+    bl_label = "Skin"
     bl_parent_id = "PHYSICS_PT_tetrahedral_soft_body"
     bl_options = {'DEFAULT_CLOSED'}
 
@@ -939,14 +1002,16 @@ classes = (
     PHYSICS_PT_tetrahedral_soft_body_presets,
     PHYSICS_PT_tetrahedral_soft_body,
     PHYSICS_PT_tetrahedral_soft_body_physical_properties,
-    PHYSICS_PT_tetrahedral_soft_body_skin,
-    PHYSICS_PT_tetrahedral_soft_body_property_weights,
     PHYSICS_PT_tetrahedral_soft_body_shape,
+    PHYSICS_PT_tetrahedral_soft_body_skin,
     PHYSICS_PT_tetrahedral_soft_body_attachments,
     PHYSICS_PT_tetrahedral_soft_body_collisions,
     PHYSICS_PT_tetrahedral_soft_body_object_collision,
     PHYSICS_PT_tetrahedral_soft_body_self_collision,
     PHYSICS_PT_tetrahedral_soft_body_floor,
+    PHYSICS_PT_tetrahedral_soft_body_property_weights,
+    PHYSICS_PT_tetrahedral_soft_body_advanced,
+    PHYSICS_PT_tetrahedral_soft_body_group,
     PHYSICS_PT_strand_presets,
     PHYSICS_PT_strand,
     PHYSICS_PT_strand_physical_properties,
