@@ -36,6 +36,7 @@
 
 #include "SIM_xpbd_contact.hh"
 #include "SIM_xpbd_fabric.hh"
+#include "SIM_xpbd_liquid.hh"
 #include "SIM_xpbd_rigid_world.hh"
 
 /* Made through Blender's rigid body API, see `RBI_api.h`. */
@@ -1007,6 +1008,7 @@ struct World {
 
   /** Rigid bodies that share the world, or null. */
   std::unique_ptr<RigidContents> rigid;
+  std::unique_ptr<liquid::Tank> liquid;
   /** Points held rigidly to triangles, from the attachments at full strength. */
   Vector<Embedding> embeddings;
   /** One persistent sticking face per particle, in world face order plus one.
@@ -1097,6 +1099,7 @@ struct World {
   /** A checkpoint contains history-dependent values only. Topology, immutable rest
    * data, device handles and animated input samples stay with their owning world. */
   struct Checkpoint {
+    std::optional<liquid::State> liquid;
     Array<double3> positions, velocities;
     Array<int> sticking;
     Vector<double> damage;
@@ -1133,6 +1136,9 @@ struct World {
       device_solver->invalidate_materials();
     }
     particles.positions.as_mutable_span().copy_from(particles.rest);
+    if (liquid) {
+      liquid->state = liquid->initial;
+    }
     particles.velocities.fill(double3(0));
     sticking_faces = {};
     contact_samples.clear();

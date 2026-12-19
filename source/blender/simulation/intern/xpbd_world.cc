@@ -1665,6 +1665,9 @@ static void advance_substep(World &world,
       attachment.lambda = 0.0;
     }
   }
+  if (world.liquid) {
+    world.liquid->step(world.settings.gravity, dt);
+  }
   /* A group with only rigid anchors uses the rigid world's solver iterations. */
   int passes = rigid ? std::max(1, rigid->attachment_iterations) : 0;
   for (SlideState &state : world.slide_states) {
@@ -2646,6 +2649,9 @@ static void update_static_body_inputs(World &world,
 World::Checkpoint World::snapshot()
 {
   Checkpoint state;
+  if (liquid) {
+    state.liquid = liquid->state;
+  }
   state.positions = particles.positions;
   state.velocities = particles.velocities;
   state.sticking = sticking_faces;
@@ -2673,6 +2679,9 @@ void World::restore(Checkpoint state)
 {
   if (device_solver) {
     device_solver->invalidate_materials();
+  }
+  if (liquid && state.liquid) {
+    liquid->state = std::move(*state.liquid);
   }
   particles.positions = std::move(state.positions);
   particles.velocities = std::move(state.velocities);

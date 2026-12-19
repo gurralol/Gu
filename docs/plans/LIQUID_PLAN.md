@@ -69,7 +69,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
   reference dry-body trajectories and the cost of an empty liquid path.
   Define the occupied-volume estimator independently of particle mass and
   render meshing. Compare a matched Mantaflow tank where practical.
-- [ ] **1.2 Solve a closed tank.** Prototype [Position Based Fluids](https://mmacklin.com/pbf_sig_preprint.pdf)
+- [x] **1.2 Solve a closed tank.** Prototype [Position Based Fluids](https://mmacklin.com/pbf_sig_preprint.pdf)
   inside the shared substep. Sample equal-mass particles, build a deterministic
   spatial neighbour index, predict motion, project density with boundary
   contributions and update velocities. Handle isolated particles and zero
@@ -191,3 +191,9 @@ x-fastest order at 75 and 50 mm. Compare the union of circumspheres on a
 quarter-spacing grid to its initial value. This measures changes in the
 occupied envelope, including gaps and surface roughness, independently of mass.
 Mantaflow has no matching two-way rigid fixture. Keep its cache regression.
+
+**1.2** Release CPU, five pressure iterations, two seconds per case. All twelve
+closed-tank runs retained every particle. Largest absolute envelope change at
+rest was 2.08%, after release 1.99%, moving wall 2.58%. Peak sampled interior
+compression in the 50 mm dam fell from 5.80% at 120 Hz to 1.71% at 240 Hz.
+These are short tests. The ten-second decision uses separate results below.

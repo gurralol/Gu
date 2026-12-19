@@ -26,6 +26,7 @@ set(SRC
   intern/xpbd_rigid_world.cc
   intern/xpbd_strand.cc
   intern/xpbd_tetrahedral.cc
+  intern/xpbd_liquid.cc
   intern/xpbd_world.cc
 
   intern/ConstrainedConjugateGradient.h
@@ -39,6 +40,7 @@ set(SRC
   SIM_xpbd_contact.hh
   SIM_xpbd_rigid.hh
   SIM_xpbd_rigid_world.hh
+  SIM_xpbd_liquid.hh
   SIM_xpbd_world.hh
   SIM_xpbd_fabric.hh
 )

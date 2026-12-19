@@ -11,6 +11,7 @@
 
 #include "BLI_math_vector.hh"
 #include "SIM_xpbd_rigid.hh"
+#include "SIM_xpbd_liquid.hh"
 
 namespace blender::xpbd::test {
 
@@ -78,6 +79,67 @@ static double occupied(const std::vector<double3> &points, int n)
   return std::count(grid.begin(), grid.end(), true) * h * h * h;
 }
 
+static liquid::Tank tank(int n, bool dam = false)
+{
+  liquid::Tank t;
+  t.lower = double3(0);
+  t.upper = double3(side);
+  t.spacing = side / n;
+  t.initial.positions = fill(n, dam);
+  t.initial.velocities.resize(t.initial.positions.size(), double3(0));
+  t.state = t.initial;
+  return t;
+}
+
+static void contained(const liquid::Tank &t)
+{
+  for (const auto &p : t.state.positions) {
+    for (int axis = 0; axis < 3; axis++) {
+      check(p[axis] >= t.lower[axis] && p[axis] <= t.upper[axis], "finite and contained");
+    }
+  }
+}
+
+static void closed_tanks()
+{
+  auto drop = tank(8);
+  drop.state = {{double3(0.3)}, {double3(0)}};
+  drop.step(gravity, 0.01);
+  check(std::abs(drop.state.velocities[0].z + 0.0981) < 1e-12, "isolated drop");
+  drop.state = {};
+  drop.step(gravity, 0.01);
+
+  for (int n : {8, 12}) {
+    for (int hz : {120, 240}) {
+      for (int test = 0; test < 3; test++) {
+        auto t = tank(n, test == 1);
+        const double start = occupied(t.state.positions, n);
+        double peak = 0;
+        for (int i = 1; i <= 2 * hz; i++) {
+          if (test == 2) {
+            t.lower.x = wall_x(double(i) / hz);
+          }
+          t.step(gravity, 1.0 / hz);
+          contained(t);
+          if (i % (hz / 10) == 0) {
+            peak = std::max(peak, t.compression(0.3));
+          }
+        }
+        const double drift = occupied(t.state.positions, n) / start - 1;
+        printf("n=%d hz=%d %s peak=%.4f drift=%.4f\n", n, hz,
+               test == 0 ? "rest" : test == 1 ? "dam" : "wall", peak, drift);
+        if (test == 1) {
+          check(std::any_of(t.state.positions.begin(), t.state.positions.end(),
+                            [](const double3 &p) { return p.x > 0.5; }), "dam released");
+        }
+        if (test == 0) {
+          check(std::abs(drift) < 0.05, "resting tank volume");
+        }
+      }
+    }
+  }
+}
+
 static void baseline()
 {
   for (int n : {8, 12}) {
@@ -108,4 +170,5 @@ static void baseline()
 int main()
 {
   blender::xpbd::test::baseline();
+  blender::xpbd::test::closed_tanks();
 }
