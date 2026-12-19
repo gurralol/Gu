@@ -85,15 +85,23 @@ struct Pair {
 /* Projected Jacobi. Build pairs in particle order, visiting each cell in fixed
  * order. Each pair contributes opposite corrections even at a free surface. */
 struct Projection {
-  int3 size;
+  /* Hash occupied cells so an isolated falling drop cannot grow a dense grid.
+   * Check exact coordinates on bucket collisions. */
+  std::vector<int3> cells;
+
+  int bucket(const int3 &c) const
+  {
+    return (uint32_t(c.x) * 73856093u ^ uint32_t(c.y) * 19349663u ^
+            uint32_t(c.z) * 83492791u) % head.size();
+  }
   std::vector<int> head, next;
   std::vector<Constraint> constraints;
   std::vector<Pair> pairs;
 
   explicit Projection(const Tank &tank)
   {
-    size = int3((tank.upper - tank.lower) / (radius * tank.spacing)) + 3;
-    head.resize(size.x * size.y * size.z);
+    cells.resize(tank.state.positions.size());
+    head.resize(2 * cells.size() + 1);
     next.resize(tank.state.positions.size());
     constraints.resize(next.size());
   }
@@ -107,13 +115,17 @@ struct Projection {
     pairs.clear();
     for (int i = 0; i < int(p.size()); i++) {
       Constraint &a = constraints[i];
-      const int3 c = int3((p[i] - tank.lower) / (radius * d)) + 1;
-      const int cell = (c.z * size.y + c.y) * size.x + c.x;
+      const int3 c(math::floor((p[i] - tank.lower) / (radius * d)));
+      cells[i] = c;
+      const int cell = bucket(c);
       for (int z = -1; z <= 1; z++) {
         for (int y = -1; y <= 1; y++) {
-          const int row = cell + (z * size.y + y) * size.x;
           for (int x = -1; x <= 1; x++) {
-            for (int j = head[row + x]; j >= 0; j = next[j]) {
+            const int3 other = c + int3(x, y, z);
+            for (int j = head[bucket(other)]; j >= 0; j = next[j]) {
+              if (cells[j] != other) {
+                continue;
+              }
               const double3 r = (p[i] - p[j]) / d;
               const double q = h2 - math::length_squared(r);
               if (q <= 0) {
@@ -136,6 +148,9 @@ struct Projection {
       }
       next[i] = head[cell];
       head[cell] = i;
+      if (!tank.bounded) {
+        continue;
+      }
       /* Integrate the nine nearest samples half a spacing behind each plane. */
       for (int axis = 0; axis < 3; axis++) {
         for (int sign : {-1, 1}) {
@@ -159,6 +174,9 @@ void Tank::step(const double3 &gravity, const double dt, rigid::Body *box)
   }
   const auto previous = p;
   const auto bound = [&](double3 point) {
+    if (!bounded) {
+      return point;
+    }
     return math::clamp(point, lower + 0.5 * spacing, upper - 0.5 * spacing);
   };
   Projection solver(*this);

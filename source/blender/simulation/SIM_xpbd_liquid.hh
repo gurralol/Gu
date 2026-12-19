@@ -21,6 +21,7 @@ struct Tank {
   double3 lower, upper;
   double spacing;
   int iterations = 5;
+  bool bounded = true;
   double density = 1000;
   int box_member = -1;
   double3 half_extent = double3(0.15);

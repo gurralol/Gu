@@ -1,0 +1,31 @@
+/* SPDX-FileCopyrightText: 2026 Blender Authors
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+
+#pragma once
+
+#include "BLI_array.hh"
+#include "SIM_xpbd_liquid.hh"
+
+namespace blender {
+struct LiquidModifierData;
+struct Mesh;
+struct ModifierEvalContext;
+struct Object;
+
+namespace physics_world {
+
+struct LiquidSource {
+  unsigned int object;
+  double spacing, density;
+  int iterations;
+  Array<double3> vertices;
+  Array<int3> triangles;
+  std::vector<double3> fill;
+};
+
+const char *sample_liquid(LiquidSource &source, const Mesh &mesh);
+Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh);
+
+}  // namespace physics_world
+}  // namespace blender

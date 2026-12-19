@@ -973,7 +973,7 @@ void DepsgraphNodeBuilder::build_object_modifiers(Object *object)
   }
 
   for (const auto [modifier_index, modifier] : object->modifiers.enumerate()) {
-    if (ELEM(modifier.type, eModifierType_TetrahedralSoftbody, eModifierType_Strand,
+    if (ELEM(modifier.type, eModifierType_TetrahedralSoftbody, eModifierType_Liquid, eModifierType_Strand,
              eModifierType_Cloth)) {
       if (const PhysicsGroup *group = BKE_scene_physics_group_for_object(*scene_, *object)) {
         Scene *scene_eval = get_cow_datablock(scene_);

@@ -151,7 +151,7 @@ bool RNANodeQuery::contains(const char *prop_identifier, const char *rna_path_co
 static bool in_physics_stack(const ModifierData &modifier)
 {
   const auto is_body = [](const ModifierData &md) {
-    return ELEM(md.type, eModifierType_TetrahedralSoftbody, eModifierType_Cloth, eModifierType_Strand);
+    return ELEM(md.type, eModifierType_TetrahedralSoftbody, eModifierType_Cloth, eModifierType_Liquid, eModifierType_Strand);
   };
   for (const ModifierData *md = modifier.prev; md; md = md->prev) {
     if (is_body(*md)) {
@@ -323,7 +323,7 @@ RNANodeIdentifier RNANodeQuery::construct_node_identifier(const PointerRNA *ptr,
            * active physics cut so that the group still waits for the animated value
            * without flushing the static mesh checkpoint via GEOMETRY_EVAL_INIT. */
           if (ELEM(md->type, eModifierType_TetrahedralSoftbody, eModifierType_Cloth,
-                   eModifierType_Strand) &&
+                   eModifierType_Liquid, eModifierType_Strand) &&
               !STR_ELEM(prop_identifier, "show_viewport", "show_render", "show_in_editmode") &&
               depsgraph_->mode == DAG_EVAL_VIEWPORT &&
               BKE_modifier_physics_cut(
@@ -335,7 +335,7 @@ RNANodeIdentifier RNANodeQuery::construct_node_identifier(const PointerRNA *ptr,
           }
           if (!ELEM(md->type,
                     eModifierType_Cloth,
-                    eModifierType_Strand,
+                    eModifierType_Liquid, eModifierType_Strand,
                     eModifierType_TetrahedralSoftbody) &&
               in_physics_stack(*md))
           {

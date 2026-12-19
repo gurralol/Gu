@@ -1007,7 +1007,7 @@ void DepsgraphRelationBuilder::build_object_modifiers(Object *object)
       const BuilderStack::ScopedEntry stack_entry = stack_.trace(modifier);
 
       OperationKey update_key = modifier_key;
-      if (ELEM(modifier.type, eModifierType_TetrahedralSoftbody, eModifierType_Strand,
+      if (ELEM(modifier.type, eModifierType_TetrahedralSoftbody, eModifierType_Liquid, eModifierType_Strand,
                eModifierType_Cloth)) {
         const PhysicsGroup *group = BKE_scene_physics_group_for_object(*scene_, *object);
         const int mode = graph_->mode == DAG_EVAL_RENDER ? eModifierMode_Render :

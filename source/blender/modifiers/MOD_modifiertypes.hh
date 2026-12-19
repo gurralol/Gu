@@ -67,6 +67,7 @@ extern ModifierTypeInfo modifierType_VertexGroups;
 extern ModifierTypeInfo modifierType_DeformPoints;
 extern ModifierTypeInfo modifierType_TetrahedralSoftbody;
 extern ModifierTypeInfo modifierType_Strand;
+extern ModifierTypeInfo modifierType_Liquid;
 extern ModifierTypeInfo modifierType_UVWarp;
 extern ModifierTypeInfo modifierType_MeshCache;
 extern ModifierTypeInfo modifierType_LaplacianDeform;

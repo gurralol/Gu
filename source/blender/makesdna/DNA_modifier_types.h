@@ -132,6 +132,7 @@ enum ModifierType : int {
   eModifierType_VertexGroups = 91,
   eModifierType_Polyfill = 92,
   eModifierType_QuadRemesh = 93,
+  eModifierType_Liquid = 94,
   NUM_MODIFIER_TYPES,
 };
 
@@ -2164,6 +2165,23 @@ struct StrandModifierData {
   char _pad_friction[2] = {};
   int collision_layers = 1;
   int collision_exclusion_group = 0;
+  struct Object *collision_pair_object = nullptr;
+};
+
+/** Initial fill for the scene's native liquid solver. */
+struct LiquidModifierData {
+  ModifierData modifier;
+  float density = 1000.0f;
+  float spacing = 0.1f;
+  int iterations = 5;
+  int collision_layers = 1;
+  int collision_exclusion_group = 0;
+  float floor_height = 0.0f;
+  float floor_friction = 0.3f;
+  char use_collision = 1;
+  char use_floor = 0;
+  char collision_pair_enabled = 0;
+  char _pad[1] = {};
   struct Object *collision_pair_object = nullptr;
 };
 

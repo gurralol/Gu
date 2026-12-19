@@ -93,7 +93,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
 
 ## 2. Make Liquid a normal simulation group member
 
-- [ ] **2.1 Evaluate a liquid source.** Add internal modifier data, defaults,
+- [x] **2.1 Evaluate a liquid source.** Add internal modifier data, defaults,
   copy/free, serialization and scene membership. Handle liquid-only and
   liquid-plus-rigid groups, keeping rigid-only worlds unchanged. Sample the
   incoming mesh once in world space. Check open meshes, empty fills, excessive

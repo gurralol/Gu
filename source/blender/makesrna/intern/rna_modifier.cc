@@ -214,6 +214,11 @@ const EnumPropertyItem rna_enum_object_modifier_type_items[] = {
      ICON_MOD_SUBSURF,
      "Subdivision Surface",
      "Split the faces into smaller parts, giving it a smoother appearance"},
+    {eModifierType_Liquid,
+     "LIQUID",
+     ICON_MOD_FLUIDSIM,
+     "Liquid",
+     "Fill a closed mesh with liquid in the scene simulation group"},
     {eModifierType_Strand,
      "STRAND",
      ICON_STRANDS,
@@ -1024,7 +1029,7 @@ static std::optional<std::string> rna_Modifier_path(const PointerRNA *ptr)
 static bool rna_is_physics_body(const Object &object)
 {
   for (const ModifierData &md : object.modifiers) {
-    if (ELEM(md.type, eModifierType_TetrahedralSoftbody, eModifierType_Cloth, eModifierType_Strand))
+    if (ELEM(md.type, eModifierType_TetrahedralSoftbody, eModifierType_Cloth, eModifierType_Liquid, eModifierType_Strand))
     {
       return true;
     }
@@ -1068,7 +1073,7 @@ static void rna_Modifier_show_viewport_update(Main *bmain, Scene *scene, Pointer
    * which body hosts a world, and which bodies wait for it. */
   const ModifierData *md = static_cast<const ModifierData *>(ptr->data);
   if (bmain &&
-      ELEM(md->type, eModifierType_TetrahedralSoftbody, eModifierType_Cloth, eModifierType_Strand))
+      ELEM(md->type, eModifierType_TetrahedralSoftbody, eModifierType_Cloth, eModifierType_Liquid, eModifierType_Strand))
   {
     DEG_relations_tag_update(bmain);
   }
@@ -4323,7 +4328,7 @@ static void rna_def_modifier_collision_layers(StructRNA *srna)
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 }
 
-static void rna_def_modifier_body_contacts(StructRNA *srna)
+static void rna_def_modifier_body_contacts(StructRNA *srna, bool friction = true)
 {
   rna_def_modifier_collision_layers(srna);
 
@@ -4344,6 +4349,9 @@ static void rna_def_modifier_body_contacts(StructRNA *srna)
   RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
+  if (!friction) {
+    return;
+  }
   prop = RNA_def_property(srna, "use_custom_static_friction", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_ui_text(prop,
                            "Custom Static Friction",
@@ -8317,6 +8325,40 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
       "Vertex Group",
       "Exclude surface triangles with all three vertices in this group from self collisions");
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
+}
+
+static void rna_def_modifier_liquid(BlenderRNA *brna)
+{
+  StructRNA *srna = RNA_def_struct(brna, "LiquidModifier", "Modifier");
+  RNA_def_struct_ui_text(srna, "Liquid Modifier", "Simulate an initial volume of liquid");
+  RNA_def_struct_sdna(srna, "LiquidModifierData");
+  RNA_def_struct_ui_icon(srna, ICON_MOD_FLUIDSIM);
+  rna_def_modifier_body_contacts(srna, false);
+  rna_def_modifier_floor(srna);
+  rna_def_physics_active_device(srna);
+
+  PropertyRNA *prop = RNA_def_property(srna, "density", PROP_FLOAT, PROP_NONE);
+  RNA_def_property_range(prop, 0.01f, 100000.0f);
+  RNA_def_property_ui_text(prop, "Density", "Mass per volume in kg/m³");
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "spacing", PROP_FLOAT, PROP_DISTANCE);
+  RNA_def_property_range(prop, 0.00001f, FLT_MAX);
+  RNA_def_property_ui_range(prop, 0.001f, 1.0f, 0.01f, 4);
+  RNA_def_property_ui_text(prop, "Particle Spacing", "Distance between initial liquid particles");
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "iterations", PROP_INT, PROP_NONE);
+  RNA_def_property_range(prop, 1, 64);
+  RNA_def_property_ui_text(prop, "Iterations", "Density projections per simulation substep");
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "use_collision", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_ui_text(prop, "Object Collisions", "Interact with collision objects and bodies");
+  RNA_def_property_update(prop, 0, "rna_Modifier_dependency_update");
 }
 
 static void rna_def_modifier_strand(BlenderRNA *brna)
@@ -13520,6 +13562,7 @@ void RNA_def_modifier(BlenderRNA *brna)
   rna_def_modifier_vertex_groups(brna);
   rna_def_tetrahedral_softbody_pin_groups(brna);
   rna_def_tetrahedral_softbody_attachments(brna);
+  rna_def_modifier_liquid(brna);
   rna_def_modifier_strand(brna);
   rna_def_modifier_tetrahedral_softbody(brna);
   rna_def_modifier_meshcache(brna);

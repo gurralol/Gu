@@ -203,7 +203,7 @@ ModifierData *BKE_modifier_physics_cut(const Scene &scene, Object &object, const
   }
   ModifierData *collision = nullptr;
   for (ModifierData &md : object.modifiers) {
-    if (ELEM(md.type, eModifierType_TetrahedralSoftbody, eModifierType_Strand,
+    if (ELEM(md.type, eModifierType_TetrahedralSoftbody, eModifierType_Liquid, eModifierType_Strand,
              eModifierType_Cloth, eModifierType_Collision) &&
         BKE_modifier_is_enabled(&scene, &md, mode))
     {

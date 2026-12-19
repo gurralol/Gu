@@ -257,6 +257,7 @@ void modifier_type_init(ModifierTypeInfo *types[])
   INIT_TYPE(VertexGroups);
   INIT_TYPE(TetrahedralSoftbody);
   INIT_TYPE(Strand);
+  INIT_TYPE(Liquid);
   INIT_TYPE(UVWarp);
   INIT_TYPE(MeshCache);
   INIT_TYPE(LaplacianDeform);

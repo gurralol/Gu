@@ -558,7 +558,7 @@ bool modifier_move_to_index(ReportList *reports,
     if (ELEM(other.type,
              eModifierType_TetrahedralSoftbody,
              eModifierType_Cloth,
-             eModifierType_Strand))
+             eModifierType_Liquid, eModifierType_Strand))
     {
       /* The host of a physics world runs a member's modifiers above its body modifier and reads
        * what they read, so for physics bodies the order decides the relations. */

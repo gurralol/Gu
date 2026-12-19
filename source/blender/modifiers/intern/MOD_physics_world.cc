@@ -43,6 +43,7 @@
 #include "BKE_lib_id.hh"
 #include "BKE_mesh_types.hh"
 #include "BKE_mesh.hh"
+#include "BKE_mesh.h"
 #include "BKE_mesh_runtime.hh"
 #include "BKE_physics_attachment_preview.hh"
 #include "BKE_modifier.hh"
@@ -72,6 +73,7 @@
 #include "GEO_mesh_tetrahedra.hh"
 #include "MEM_guardedalloc.h"
 #include "MOD_physics_world.hh"
+#include "MOD_liquid.hh"
 #include "MOD_tetrahedral_collision.hh"
 #include "SIM_xpbd_world.hh"
 
@@ -446,6 +448,9 @@ struct TetSoftbodyCache : xpbd::World {
   const PointCache *slot;
   int baked_input_identifier = 0;
   const char *invalidation_reason = "";
+  std::shared_ptr<LiquidSource> liquid_source;
+  unsigned int liquid_owner = 0;
+  Array<float3> liquid_output;
   Vector<BodyKey> keys;
   Map<std::pair<unsigned int, int>, AttachmentPreview> preview_anchors;
   /** Published segments in world-space scene units. */
@@ -677,7 +682,7 @@ GroupStatistics group_statistics(const Scene &scene, const int group_id)
   result.restored_frame = cache->last_checkpoint;
   result.invalidation_reason = cache->invalidation_reason;
   result.solve_ms = cache->solve_ms;
-  result.particles = int(cache->particles.positions.size());
+  result.particles = int(cache->particles.positions.size() + cache->liquid_output.size() / 2);
   result.rigid_bodies = cache->rigid ? int(cache->rigid->members.size()) : 0;
   result.embedded_points = int(cache->embeddings.size());
   for (const xpbd::Body &body : cache->bodies) {
@@ -872,6 +877,11 @@ static ModifierSettings modifier_settings(const ModifierData &md)
     result.pin_groups = &data.pin_groups;
     result.attachments = &data.attachments;
     result.point_cache = data.point_cache;
+  }
+  else if (md.type == eModifierType_Liquid) {
+    const auto &data = reinterpret_cast<const LiquidModifierData &>(md);
+    result.collision.use_collision = data.use_collision;
+    result.filter = body_filter(data);
   }
   else if (md.type == eModifierType_Strand) {
     const auto &data = reinterpret_cast<const StrandModifierData &>(md);
@@ -1644,7 +1654,7 @@ static const char *read_body(const Depsgraph &depsgraph,
 
 bool is_body_modifier(const ModifierData &md)
 {
-  return ELEM(md.type, eModifierType_TetrahedralSoftbody, eModifierType_Cloth, eModifierType_Strand);
+  return ELEM(md.type, eModifierType_TetrahedralSoftbody, eModifierType_Cloth, eModifierType_Strand, eModifierType_Liquid);
 }
 
 const ModifierData *find_body_modifier(const Object &object)
@@ -1919,6 +1929,31 @@ static BodyGeometry physics_input(Depsgraph &graph, const Object &object)
   return {stage->geometry->get_mesh(), nullptr};
 }
 
+Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh)
+{
+  const auto *world = group_runtime(*DEG_get_evaluated_scene(ctx.depsgraph), *ctx.object);
+  if (!world || !world->output_time || world->liquid_owner != original_uid(*ctx.object)) {
+    return nullptr;
+  }
+  const int count = world->liquid_output.size() / 2;
+  Mesh *result = BKE_mesh_new_nomain(count, 0, 0, 0);
+  BKE_mesh_copy_parameters_for_eval(result, &mesh);
+  auto attributes = result->attributes_for_write();
+  auto ids = attributes.lookup_or_add_for_write_only_span<int>("id", bke::AttrDomain::Point);
+  auto velocities = attributes.lookup_or_add_for_write_only_span<float3>("velocity",
+                                                                         bke::AttrDomain::Point);
+  MutableSpan<float3> positions = result->vert_positions_for_write();
+  const float4x4 local = ctx.object->world_to_object();
+  for (const int i : positions.index_range()) {
+    positions[i] = math::transform_point(local, world->liquid_output[2 * i]);
+    velocities.span[i] = math::transform_direction(local, world->liquid_output[2 * i + 1]);
+    ids.span[i] = i;
+  }
+  ids.finish();
+  velocities.finish();
+  return result;
+}
+
 /* Publish the group's result at this modifier's position in the stack. */
 static void deform_member(ModifierData *md,
                           const ModifierEvalContext *ctx,
@@ -1962,7 +1997,9 @@ static Vector<Object *> attachment_colliders(const Span<Object *> members)
   };
   for (Object *member : members) {
     if (const ModifierData *body = find_body_modifier(*member)) {
-      collect(*modifier_settings(*body).attachments);
+      if (const auto *attachments = modifier_settings(*body).attachments) {
+        collect(*attachments);
+      }
     }
     else if (member->rigidbody_object) {
       collect(member->rigidbody_object->attachments);
@@ -2183,9 +2220,31 @@ static void simulate(const ModifierEvalContext *ctx,
   }
   /* Deformable members share the points, rigid members join as rigid bodies, and the jiggle
    * bones of rigs as capsules. */
+  Object *liquid_object = nullptr;
+  const LiquidModifierData *liquid_data = nullptr;
   Vector<Object *> deformable_members, rigid_members, rigs;
   for (Object *body : world) {
-    if (find_body_modifier(*body)) {
+    if (auto *liquid = BKE_modifiers_findby_type(body, eModifierType_Liquid);
+        liquid && BKE_modifier_is_enabled(&scene, liquid, modifier_mode(ctx->depsgraph)))
+    {
+      if (liquid_object) {
+        report(false, "Only one Liquid volume is supported per simulation group");
+        return;
+      }
+      for (const ModifierData &other : body->modifiers) {
+        if (&other != liquid && (is_body_modifier(other) || other.type == eModifierType_Fluid)) {
+          report(false, "%s: Use a separate object for Liquid", body->id.name + 2);
+          return;
+        }
+      }
+      if (body->rigidbody_object) {
+        report(false, "%s: A Liquid source cannot also be a rigid body", body->id.name + 2);
+        return;
+      }
+      liquid_object = body;
+      liquid_data = reinterpret_cast<const LiquidModifierData *>(liquid);
+    }
+    else if (find_body_modifier(*body)) {
       deformable_members.append(body);
     }
     else if (body->type == OB_ARMATURE) {
@@ -2261,7 +2320,53 @@ static void simulate(const ModifierEvalContext *ctx,
       }
     }
   }
-  const int64_t frame_size = route_start + 2 * route_members.size();
+  const double meters_per_unit = BKE_unit_value_scale(scene.unit, B_UNIT_LENGTH, 1.0);
+  const float scene_time = DEG_get_ctime(ctx->depsgraph);
+  const int64_t liquid_start = route_start + 2 * route_members.size();
+  std::shared_ptr<LiquidSource> fill;
+  if (liquid_object) {
+    const auto id = original_uid(*liquid_object);
+    const double spacing = liquid_data->spacing * meters_per_unit;
+    if (cache && cache->slot == &point_cache && cache->liquid_source &&
+        cache->liquid_source->object == id && cache->liquid_source->spacing == spacing &&
+        cache->liquid_source->density == liquid_data->density &&
+        cache->liquid_source->iterations == liquid_data->iterations)
+    {
+      fill = cache->liquid_source;
+    }
+    if (!fill || scene_time <= cache->settings.start_frame) {
+      const Mesh *mesh = physics_input(*ctx->depsgraph, *liquid_object).mesh;
+      if (!mesh || math::determinant(liquid_object->object_to_world()) == 0) {
+        report(false, "%s: Invalid Liquid input", liquid_object->id.name + 2);
+        return;
+      }
+      Array<double3> vertices(mesh->verts_num);
+      const double4x4 transform(liquid_object->object_to_world());
+      for (const int i : vertices.index_range()) {
+        vertices[i] = math::transform_point(transform, double3(mesh->vert_positions()[i])) *
+                      meters_per_unit;
+      }
+      Array<int3> triangles = mesh_triangles(*mesh);
+      if (!fill || fill->vertices.as_span() != vertices.as_span() ||
+          fill->triangles.as_span() != triangles.as_span())
+      {
+        fill = std::make_shared<LiquidSource>();
+        fill->object = id;
+        fill->spacing = spacing;
+        fill->density = liquid_data->density;
+        fill->iterations = liquid_data->iterations;
+        fill->vertices = std::move(vertices);
+        fill->triangles = std::move(triangles);
+        if (const char *error = sample_liquid(*fill, *mesh)) {
+          report(false, "%s: %s", liquid_object->id.name + 2, error);
+          runtime.reset();
+          return;
+        }
+      }
+    }
+  }
+  const int64_t liquid_size = fill ? 2 * fill->fill.size() : 0;
+  const int64_t frame_size = liquid_start + liquid_size;
   Vector<PhysicsCacheMember> frame_members;
   const auto add_frame_member = [&](Object &object, int point_count, const char *bone = "") {
     PhysicsCacheMember member;
@@ -2293,6 +2398,9 @@ static void simulate(const ModifierEvalContext *ctx,
                                      "@eyelet_path_" + std::to_string(route_members[r].y);
     add_frame_member(*members[m], 2, name.c_str());
   }
+  if (liquid_object) {
+    add_frame_member(*liquid_object, liquid_size, "@liquid_v1");
+  }
   /* Each optional pair range belongs to a deformable object (which has no bone entries).
    * Old caches have no such ranges. The regular point cache interpolates their endpoints. */
   const auto preview_member_name = [](int index) { return "@links_" + std::to_string(index); };
@@ -2316,6 +2424,8 @@ static void simulate(const ModifierEvalContext *ctx,
             .append({frame_positions[k], frame_positions[k + 1]});
       }
     }
+    cache->liquid_owner = liquid_object ? original_uid(*liquid_object) : 0;
+    cache->liquid_output = frame_positions.slice(liquid_start, liquid_size);
     cache->output_objects = layout_objects;
     cache->output_transforms.clear();
     for (const int index : layout_objects.index_range()) {
@@ -2345,7 +2455,6 @@ static void simulate(const ModifierEvalContext *ctx,
     cache->output_time = frame_time;
   };
 
-  const float scene_time = DEG_get_ctime(ctx->depsgraph);
   /* A shared world caches every body's points, this object's first. */
   Array<float3> world_frame(frame_size);
   PhysicsBodyCacheFrame frame{MutableSpan<float3>(world_frame)};
@@ -2470,13 +2579,12 @@ static void simulate(const ModifierEvalContext *ctx,
     reject_volume("Strict volume solve failed earlier. Revisit the rejected frame or restart");
     return;
   }
-  const double meters_per_unit = BKE_unit_value_scale(scene.unit, B_UNIT_LENGTH, 1.0);
   const double3 gravity = (scene.physics_settings.flag & PHYS_GLOBAL_GRAVITY) ?
                               double3(scene.physics_settings.gravity) :
                               double3(0);
   const xpbd::WorldSettings world_settings{
       1.0 / steps_per_second, gravity * meters_per_unit, start,
-      static_cast<xpbd::Device>(scene.physics_settings.device), preview};
+      fill ? xpbd::Device::CPU : static_cast<xpbd::Device>(scene.physics_settings.device), preview};
 
   Vector<BodySource> sources(members.size());
   for (const int i : members.index_range()) {
@@ -2891,6 +2999,9 @@ static void simulate(const ModifierEvalContext *ctx,
     if (!has_history) {
       return "";
     }
+    if (cache->liquid_source != fill) {
+      return "Liquid source changed";
+    }
     if (cache->baked_input_identifier != input_identifier) {
       return "Baked input changed";
     }
@@ -3005,6 +3116,17 @@ static void simulate(const ModifierEvalContext *ctx,
     cache->slot = &point_cache;
     cache->invalidation_reason = reason;
     cache->settings = world_settings;
+    cache->liquid_source = fill;
+    if (fill) {
+      auto &tank = *(cache->liquid = std::make_unique<xpbd::liquid::Tank>());
+      tank.bounded = false;
+      tank.lower = double3(0);
+      tank.spacing = fill->spacing;
+      tank.density = fill->density;
+      tank.iterations = fill->iterations;
+      tank.initial.positions = fill->fill;
+      tank.initial.velocities.resize(fill->fill.size(), double3(0));
+    }
     cache->baked_input_identifier = input_identifier;
     cache->invalid_collider_targets = std::move(invalid_colliders);
     /* Rigid-only groups have no particle buffers to upload. */
@@ -3631,6 +3753,13 @@ static void simulate(const ModifierEvalContext *ctx,
   Array<double3> sampled_positions;
   Vector<float4x4> rigid_output;
   const auto sample_links = [&]() {
+    if (cache->liquid) {
+      const auto &state = cache->liquid->state;
+      for (int64_t i = 0; i < liquid_size / 2; i++) {
+        world_frame[liquid_start + 2 * i] = float3(state.positions[i] / meters_per_unit);
+        world_frame[liquid_start + 2 * i + 1] = float3(state.velocities[i] / meters_per_unit);
+      }
+    }
     sample_diagnostics(*cache, meters_per_unit);
     for (const int r : route_members.index_range()) {
       const int m = route_members[r].x;

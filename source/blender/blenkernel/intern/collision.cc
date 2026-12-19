@@ -1223,6 +1223,9 @@ static void add_collision_object(ListBaseT<CollisionRelation> *relations,
     if (!cmd) {
       cmd = BKE_modifiers_findby_type(ob, eModifierType_Strand);
     }
+    if (!cmd) {
+      cmd = BKE_modifiers_findby_type(ob, eModifierType_Liquid);
+    }
   }
 
   /* Rigid bodies can share those worlds too, except the children of a compound shape. */
