@@ -6,7 +6,12 @@ from types import SimpleNamespace
 
 import bpy
 from bl_ui.properties_paint_common import (
-    brush_shared_settings, draw_paint_deposition, draw_texture_dynamics, uses_paint_deposition,
+    ShapePanel, StrokePanel, UnifiedPaintPanel, brush_shared_settings, draw_paint_behavior,
+    draw_paint_deposition, draw_texture_dynamics, uses_paint_deposition,
+)
+from bl_ui.space_view3d_toolbar import (
+    VIEW3D_PT_tools_brush_dynamics as Dynamics,
+    VIEW3D_PT_tools_brush_tip as Tip,
 )
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -40,6 +45,8 @@ class Layout:
     def row(self, **kwargs):
         return self
 
+    column = row
+
     def prop(self, owner, key, **kwargs):
         assert key in owner.bl_rna.properties, key
         self.controls.add(key)
@@ -52,6 +59,32 @@ def check_basics(mode, brush, controls):
     layout = Layout()
     brush_shared_settings(layout, context, brush)
     assert [key for key in layout.order if key in controls] == controls, layout.order
+
+
+class BrushPanel(UnifiedPaintPanel):
+    is_popover = False
+
+    def controls(self, draw, context):
+        self.layout = Layout()
+        draw(self, context)
+        return self.layout.controls
+
+
+def check_details(context):
+    panel = BrushPanel()
+    stroke = panel.controls(StrokePanel.draw, context)
+    assert 'spacing' in stroke and 'jitter' not in stroke
+    assert 'curve_distance_falloff_preset' in panel.controls(ShapePanel.draw, context)
+    assert Tip.poll(context) and Dynamics.poll(context)
+    dynamics = panel.controls(Dynamics.draw, context)
+    assert 'jitter' in dynamics
+    tip = panel.controls(Tip.draw, context)
+    if context.mode == 'PAINT_TEXTURE':
+        assert 'tip_flattening' in tip and 'tip_flattening' not in dynamics
+        assert 'size_jitter' in dynamics and 'flow_jitter' in dynamics
+        assert 'extra_stamps' in stroke and 'end_taper' in stroke
+    else:
+        assert 'hardness' in tip or 'tip_roundness' in tip
 
 
 if __name__ == '__main__':
@@ -78,5 +111,29 @@ if __name__ == '__main__':
         assert {'use_build_up', 'use_spacing_compensation', 'paint.texture_brush_preview'} <= layout.controls
         assert {'opacity', 'flow', 'grain_mapping', 'extra_stamps', 'direction_smoothing',
                 'mask_overlay_alpha', 'use_secondary_overlay', 'minimum_flow', 'tilt_influence', 'speed_size', 'end_taper'} <= layout.controls
+    with bpy.context.temp_override(**ctx):
+        check_details(bpy.context)
     brush.color_type = 'GRADIENT'
     assert not uses_paint_deposition(brush)
+
+    smear = activate(ctx, 'Textured Smudge')
+    smear.texture_paint_settings.use_deposition = True
+    smear.flow = 0
+    with bpy.context.temp_override(**ctx):
+        assert not Tip.poll(bpy.context)
+        behavior = Layout()
+        draw_paint_behavior(behavior, bpy.context, smear, 'PAINT_TEXTURE',
+                            bpy.context.tool_settings.image_paint, grouped=True)
+        assert {'wet_mix', 'wet_persistence'} <= behavior.controls
+        assert 'flow_jitter' not in behavior.controls
+
+    with bpy.context.temp_override(**ctx):
+        bpy.ops.object.mode_set(mode='SCULPT')
+        for name in ('Draw', 'Grab'):
+            identifier = 'brushes/essentials_brushes-mesh_sculpt.blend/Brush/' + name
+            assert bpy.ops.brush.asset_activate(asset_library_type='ESSENTIALS',
+                                                relative_asset_identifier=identifier) == {'FINISHED'}
+            if name == 'Draw':
+                check_details(bpy.context)
+            elif Dynamics.poll(bpy.context):
+                assert 'jitter' not in BrushPanel().controls(Dynamics.draw, bpy.context)

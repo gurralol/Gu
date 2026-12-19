@@ -30,6 +30,13 @@ from bl_ui.properties_paint_common import (
     brush_settings,
     brush_settings_advanced,
     draw_color_settings,
+    draw_brush_jitter,
+    draw_sculpt_dynamics,
+    draw_texture_dynamics,
+    has_sculpt_profile,
+    has_paint_tip,
+    has_profile_tip,
+    uses_paint_deposition,
     supports_shape_panel,
     show_experimental_texture_paint,
 )
@@ -796,6 +803,67 @@ class VIEW3D_PT_tools_mask_texture(Panel, View3DPaintPanel, TextureMaskPanel):
     def poll(cls, context):
         settings = cls.paint_settings_from_active_tool(context)
         return (settings and settings.brush and context.image_paint_object)
+
+
+class VIEW3D_PT_tools_brush_tip(Panel, View3DPaintPanel):
+    bl_context = ".paint_common"
+    bl_parent_id = "VIEW3D_PT_tools_brush_settings"
+    bl_label = "Tip & Shape"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, context):
+        mode = cls.get_brush_mode(context)
+        if mode not in {'SCULPT', 'PAINT_TEXTURE'}:
+            return False
+        brush = cls.paint_settings_from_active_tool(context).brush
+        if not brush:
+            return False
+        if mode == 'SCULPT':
+            caps = brush.sculpt_capabilities
+            return caps.has_hardness or caps.has_tip_roundness or (
+                has_sculpt_profile(brush) and has_profile_tip(brush.sculpt_settings)
+            )
+        return show_experimental_texture_paint(brush) or (uses_paint_deposition(brush) and has_paint_tip(brush))
+
+    def draw(self, context):
+        ShapePanel.draw_tip(self, context)
+
+
+class VIEW3D_PT_tools_brush_dynamics(Panel, View3DPaintPanel):
+    bl_context = ".paint_common"
+    bl_parent_id = "VIEW3D_PT_tools_brush_settings"
+    bl_label = "Dynamics"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, context):
+        mode = cls.get_brush_mode(context)
+        if mode not in {'SCULPT', 'PAINT_TEXTURE'}:
+            return False
+        brush = cls.paint_settings_from_active_tool(context).brush
+        if not brush:
+            return False
+        if mode == 'SCULPT':
+            caps = brush.sculpt_capabilities
+            return caps.has_jitter or caps.has_tilt or has_sculpt_profile(brush)
+        return brush.image_brush_type != 'FILL'
+
+    def draw(self, context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        mode = self.get_brush_mode(context)
+        settings = self.paint_settings_from_active_tool(context)
+        brush = settings.brush
+        if mode == 'SCULPT':
+            if brush.sculpt_capabilities.has_tilt:
+                layout.prop(brush, "tilt_strength_factor", slider=True)
+            if has_sculpt_profile(brush):
+                draw_sculpt_dynamics(layout, brush)
+        elif uses_paint_deposition(brush):
+            draw_texture_dynamics(layout, brush, mode, sections={'variation'})
+        draw_brush_jitter(layout, brush, settings, mode, self.is_popover)
 
 
 class VIEW3D_PT_tools_brush_stroke(Panel, View3DPaintPanel, StrokePanel):
@@ -2517,8 +2585,10 @@ classes = (
     VIEW3D_MT_tools_projectpaint_uvlayer,
     VIEW3D_PT_tools_brush_texture,
     VIEW3D_PT_tools_mask_texture,
+    VIEW3D_PT_tools_brush_tip,
     VIEW3D_PT_tools_brush_stroke,
     VIEW3D_PT_tools_brush_stroke_smooth_stroke,
+    VIEW3D_PT_tools_brush_dynamics,
     VIEW3D_PT_tools_brush_shape,
     VIEW3D_PT_tools_brush_falloff,
     VIEW3D_PT_tools_brush_falloff_normal,

@@ -227,10 +227,19 @@ def draw_paint_deposition(layout, brush):
         row.prop(settings, "use_" + name + "_pressure", text="", icon='STYLUS_PRESSURE')
 
 
-def draw_texture_dynamics(layout, brush, mode):
+def has_paint_tip(brush):
+    return brush.mask_texture is not None and brush.mask_texture_slot.mask_map_mode == 'VIEW_PLANE'
+
+
+def draw_texture_dynamics(layout, brush, mode, *, sections=None):
     settings = brush.texture_paint_settings
 
     def section(identifier, name):
+        if sections is not None:
+            if identifier not in sections:
+                return None
+            if len(sections) == 1:
+                return layout
         header, panel = layout.panel("texture_dynamics_" + identifier, default_closed=True)
         header.label(text=name)
         return panel
@@ -244,7 +253,7 @@ def draw_texture_dynamics(layout, brush, mode):
         row.operator_context = 'INVOKE_REGION_WIN'
         row.operator("paint.texture_brush_preview", text="Preview Stroke", icon='PREVIEW_RANGE')
 
-    if brush.mask_texture and brush.mask_texture_slot.mask_map_mode == 'VIEW_PLANE':
+    if has_paint_tip(brush):
         panel = section("tip", "Brush Tip")
         if panel:
             slot = brush.mask_texture_slot
@@ -627,6 +636,65 @@ class TextureMaskPanel(BrushPanel):
         brush_mask_texture_settings(col, brush)
 
 
+def draw_brush_jitter(col, brush, settings, mode, popover):
+    if (mode == 'SCULPT' and brush.sculpt_capabilities.has_jitter) or mode != 'SCULPT':
+        col.separator()
+        row = col.row(align=True)
+        if brush.jitter_unit == 'BRUSH':
+            row.prop(brush, "jitter", slider=True)
+        else:
+            row.prop(brush, "jitter_absolute")
+        row.prop(brush, "use_pressure_jitter", toggle=True, text="")
+        if not popover:
+            row.prop(
+                settings,
+                "show_jitter_curve",
+                icon='DOWNARROW_HLT' if settings.show_jitter_curve else 'RIGHTARROW',
+                text="",
+                emboss=False,
+            )
+        # Pen pressure mapping curve for Jitter.
+        if settings.show_jitter_curve and not popover:
+            subcol = col.column()
+            subcol.active = brush.use_pressure_jitter
+            subcol.template_curve_mapping(brush, "curve_jitter", brush=True, show_presets=True)
+        col.row().prop(brush, "jitter_unit", expand=True)
+
+
+def is_physics_profile(settings):
+    return settings.profile in {
+        'TISSUE', 'FLESH_GRAB', 'COMPRESS', 'GATHER', 'FOLD', 'STRETCH', 'SETTLE', 'CONTACT',
+    }
+
+
+def has_profile_tip(settings):
+    return not is_physics_profile(settings) and settings.profile not in {'PLANAR_POLISH', 'SKIN_TENSION'}
+
+
+def draw_profile_tip(layout, settings):
+    layout.prop(settings, "tip_pattern")
+    if settings.tip_pattern != 'PLAIN':
+        layout.prop(settings, "tip_grain")
+
+
+def draw_sculpt_dynamics(layout, brush):
+    settings = brush.sculpt_settings
+    if has_profile_tip(settings):
+        layout.prop(settings, "width_pressure")
+        layout.prop(settings, "tilt_aspect")
+    layout.prop(settings, "depth_pressure")
+    layout.prop(settings, "position_smoothing")
+    layout.prop(settings, "speed_attenuation")
+    layout.prop(settings, "guide")
+    layout.prop(settings, "pressure_smoothing")
+    layout.prop(settings, "heading_smoothing")
+    layout.prop(settings, "tilt")
+
+
+def has_sculpt_profile(brush):
+    return brush.sculpt_brush_type in {'CLAY', 'CLAY_STRIPS'} and brush.sculpt_settings.profile != 'STANDARD'
+
+
 class StrokePanel(BrushPanel):
     bl_label = "Stroke"
     bl_options = {'DEFAULT_CLOSED'}
@@ -692,28 +760,14 @@ class StrokePanel(BrushPanel):
             col.prop(brush, "dash_ratio", text="Dash Ratio")
             col.prop(brush, "dash_samples", text="Dash Length")
 
-        if (mode == 'SCULPT' and brush.sculpt_capabilities.has_jitter) or mode != 'SCULPT':
-            col.separator()
-            row = col.row(align=True)
-            if brush.jitter_unit == 'BRUSH':
-                row.prop(brush, "jitter", slider=True)
-            else:
-                row.prop(brush, "jitter_absolute")
-            row.prop(brush, "use_pressure_jitter", toggle=True, text="")
-            if self.is_popover is False:
-                row.prop(
-                    settings,
-                    "show_jitter_curve",
-                    icon='DOWNARROW_HLT' if settings.show_jitter_curve else 'RIGHTARROW',
-                    text="",
-                    emboss=False,
-                )
-            # Pen pressure mapping curve for Jitter.
-            if settings.show_jitter_curve and self.is_popover is False:
-                subcol = col.column()
-                subcol.active = brush.use_pressure_jitter
-                subcol.template_curve_mapping(brush, "curve_jitter", brush=True, show_presets=True)
-            col.row().prop(brush, "jitter_unit", expand=True)
+        if self.is_popover or mode not in {'SCULPT', 'PAINT_TEXTURE'} or (
+                mode == 'PAINT_TEXTURE' and brush.image_brush_type == 'FILL'):
+            draw_brush_jitter(col, brush, settings, mode, self.is_popover)
+        elif mode == 'PAINT_TEXTURE' and uses_paint_deposition(brush):
+            draw_texture_dynamics(layout, brush, mode, sections={'scatter', 'taper'})
+        elif mode == 'SCULPT' and has_sculpt_profile(brush):
+            col.prop(brush.sculpt_settings, "entry_taper", text="Start Taper")
+            col.prop(brush.sculpt_settings, "exit_taper", text="End Taper")
 
         col.separator()
         UnifiedPaintPanel.prop_unified(
@@ -823,19 +877,18 @@ class ShapePanel(BrushPanel):
             return False
         return True
 
-    def draw(self, context):
+    def draw_header_preset(self, context):
+        if not self.is_popover and self.get_brush_mode(context) in {'SCULPT', 'PAINT_TEXTURE'}:
+            self.bl_label = n_("Falloff")
+        else:
+            self.bl_label = n_("Shape")
+
+    def draw_tip(self, context):
         layout = self.layout
-        settings = self.paint_settings_from_active_tool(context)
         mode = self.get_brush_mode(context)
-        brush = settings.brush
-        experimental_texture_paint_enabled = show_experimental_texture_paint(brush)
-
-        if brush is None:
-            return
-
+        brush = self.paint_settings_from_active_tool(context).brush
         layout.use_property_split = True
         layout.use_property_decorate = False
-
         if mode == 'SCULPT':
             if brush.sculpt_capabilities.has_hardness:
                 row = layout.row(align=True)
@@ -852,14 +905,14 @@ class ShapePanel(BrushPanel):
                             curve_visibility_name="show_hardness_curve",
                             custom_curve_name="curve_hardness",
                         )
-                layout.separator()
 
             if brush.sculpt_capabilities.has_tip_roundness:
                 layout.row(align=True)
                 layout.prop(brush, "tip_roundness")
                 layout.prop(brush, "tip_scale_x")
-                layout.separator()
-        elif mode == 'PAINT_TEXTURE' and experimental_texture_paint_enabled:
+            if not self.is_popover and has_sculpt_profile(brush) and has_profile_tip(brush.sculpt_settings):
+                draw_profile_tip(layout, brush.sculpt_settings)
+        elif mode == 'PAINT_TEXTURE' and show_experimental_texture_paint(brush):
             # TODO: Update this once the "capabilities" block has been updated
             row = layout.row(align=True)
             row.prop(brush, "hardness", slider=True)
@@ -874,7 +927,25 @@ class ShapePanel(BrushPanel):
                     curve_visibility_name="show_hardness_curve",
                     custom_curve_name="curve_hardness",
                 )
-            layout.separator()
+
+        elif mode == 'PAINT_TEXTURE' and uses_paint_deposition(brush):
+            draw_texture_dynamics(layout, brush, mode, sections={'tip'})
+
+    def draw(self, context):
+        layout = self.layout
+        settings = self.paint_settings_from_active_tool(context)
+        mode = self.get_brush_mode(context)
+        brush = settings.brush
+        experimental_texture_paint_enabled = show_experimental_texture_paint(brush)
+
+        if brush is None:
+            return
+
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+
+        if self.is_popover or mode not in {'SCULPT', 'PAINT_TEXTURE'}:
+            self.draw_tip(context)
 
         layout.use_property_split = False
         col = layout.column(align=True)
@@ -1005,11 +1076,17 @@ def brush_settings(layout, context, brush, popover=False):
         capabilities = brush.sculpt_capabilities
         sculpt_brush_type = brush.sculpt_brush_type
 
+        if not popover and sculpt_brush_type not in {'MASK', 'PAINT', 'SMEAR', 'DRAW_FACE_SETS', 'TOPOLOGY'}:
+            header, layout = layout.panel("sculpt_brush_behavior", default_closed=True)
+            header.label(text="Brush Behavior")
+            if layout is None:
+                return
+
         # normal_radius_factor
         if capabilities.has_normal_radius:
             layout.prop(brush, "normal_radius_factor", slider=True)
 
-        if capabilities.has_tilt:
+        if popover and capabilities.has_tilt:
             layout.prop(brush, "tilt_strength_factor", slider=True)
 
         # auto_smooth_factor and use_smooth_pressure
@@ -1122,11 +1199,8 @@ def brush_settings(layout, context, brush, popover=False):
             if settings.profile == 'STANDARD':
                 layout.prop(brush, "clay_pressure_smoothing")
             else:
-                physics = settings.profile in {
-                    'TISSUE', 'FLESH_GRAB', 'COMPRESS', 'GATHER', 'FOLD', 'STRETCH', 'SETTLE', 'CONTACT',
-                }
                 layout.prop(settings, "depth")
-                if physics:
+                if is_physics_profile(settings):
                     layout.prop(settings, "material")
                     layout.prop(settings, "anisotropy")
                     layout.prop(settings, "self_contact")
@@ -1145,21 +1219,12 @@ def brush_settings(layout, context, brush, popover=False):
                     layout.prop(brush, "crease_pinch_factor")
                 if settings.profile == 'WRINKLE':
                     layout.prop(settings, "branching")
-                if not physics and settings.profile not in {'PLANAR_POLISH', 'SKIN_TENSION'}:
-                    layout.prop(settings, "tip_pattern")
-                    if settings.tip_pattern != 'PLAIN':
-                        layout.prop(settings, "tip_grain")
-                    layout.prop(settings, "width_pressure")
-                    layout.prop(settings, "tilt_aspect")
-                layout.prop(settings, "depth_pressure")
-                layout.prop(settings, "position_smoothing")
-                layout.prop(settings, "entry_taper")
-                layout.prop(settings, "exit_taper")
-                layout.prop(settings, "speed_attenuation")
-                layout.prop(settings, "guide")
-                layout.prop(settings, "pressure_smoothing")
-                layout.prop(settings, "heading_smoothing")
-                layout.prop(settings, "tilt")
+                if popover:
+                    if has_profile_tip(settings):
+                        draw_profile_tip(layout, settings)
+                    draw_sculpt_dynamics(layout, brush)
+                    layout.prop(settings, "entry_taper")
+                    layout.prop(settings, "exit_taper")
 
         elif sculpt_brush_type == 'ELASTIC_DEFORM':
             layout.separator()
@@ -1306,7 +1371,12 @@ def brush_settings(layout, context, brush, popover=False):
 
     # 3D and 2D Texture Paint Mode.
     elif mode in {'PAINT_TEXTURE', 'PAINT_2D'}:
-        capabilities = brush.image_paint_capabilities
+        if not popover and mode == 'PAINT_TEXTURE' and has_paint_behavior(brush):
+            header, layout = layout.panel("paint_brush_behavior", default_closed=True)
+            header.label(text="Brush Behavior")
+            if layout is None:
+                return
+            draw_paint_behavior(layout, context, brush, mode, context.tool_settings.image_paint, grouped=True)
 
         if brush.image_brush_type == 'FILL':
             # For some reason fill threshold only appears to be implemented in 2D paint.
@@ -1574,6 +1644,60 @@ def draw_color_jitter_panel(layout, context, brush):
         row.prop(prop_owner, "use_random_press_val", text="", icon='STYLUS_PRESSURE')
 
 
+def has_paint_behavior(brush):
+    return brush.image_brush_type in {'DRAW', 'SOFTEN', 'SMEAR', 'MASK'}
+
+
+def draw_paint_behavior(container, context, brush, mode, settings, *, grouped=False):
+    capabilities = brush.image_paint_capabilities
+    if brush.image_brush_type == 'DRAW':
+        deposition = brush.texture_paint_settings
+        if grouped:
+            container.use_property_split = False
+        container.prop(deposition, "use_deposition")
+        if deposition.use_deposition and not supports_paint_deposition(brush):
+            container.label(text="Use solid color with a texture mask for deposition", icon='INFO')
+    if uses_paint_deposition(brush):
+        if grouped:
+            container.use_property_split = True
+        draw_texture_dynamics(container, brush, mode, sections={'coverage', 'grain'} if grouped else None)
+    elif capabilities.has_accumulate:
+        container.prop(brush, "use_accumulate")
+
+    # Tool specific settings
+    if brush.image_brush_type == 'SOFTEN':
+        container.row().prop(brush, "direction", expand=True)
+        container.prop(brush, "sharp_threshold")
+        if mode == 'PAINT_2D':
+            container.prop(brush, "blur_kernel_radius")
+        container.prop(brush, "blur_mode")
+
+    elif brush.image_brush_type == 'SMEAR':
+        mixing = brush.texture_paint_settings
+        container.prop(mixing, "use_deposition", text="Mix Pigment")
+        if mixing.use_deposition:
+            container.prop(brush, "flow", text="Dry Paint")
+            if brush.flow:
+                UnifiedPaintPanel.prop_unified_color(container, context, brush, "color", text="Paint Color")
+            container.prop(brush, "wet_mix", text="Pickup")
+            container.prop(brush, "wet_persistence", text="Persistence")
+            container.prop(brush, "wet_paint_radius_factor", text="Sample Radius")
+        container.prop(mixing, "grain_strength", text="Smudge Grain")
+        if mixing.grain_strength:
+            container.prop(mixing, "grain_scale")
+            container.prop(mixing, "grain_mapping")
+            if mode == 'PAINT_2D' and mixing.grain_mapping == 'OBJECT':
+                container.label(text="Object grain uses canvas coordinates in 2D")
+
+    elif brush.image_brush_type == 'MASK':
+        container.prop(brush, "weight", text="Mask Value", slider=True)
+
+    elif brush.image_brush_type == 'CLONE':
+        if mode == 'PAINT_2D':
+            container.prop(settings, "clone_image", text="Image")
+            container.prop(settings, "clone_alpha", text="Alpha")
+
+
 def brush_settings_advanced(layout, context, settings, brush, popover=False):
     """Draw advanced brush settings for Sculpt, Texture/Vertex/Weight Paint modes."""
 
@@ -1620,55 +1744,13 @@ def brush_settings_advanced(layout, context, settings, brush, popover=False):
     elif mode in {'PAINT_TEXTURE', 'PAINT_2D'}:
         container.prop(brush, "image_brush_type")
 
-        capabilities = brush.image_paint_capabilities
-
         if mode == 'PAINT_2D':
             container.prop(brush, "use_paint_antialiasing")
         else:
             container.prop(brush, "use_alpha")
 
-        if brush.image_brush_type == 'DRAW':
-            deposition = brush.texture_paint_settings
-            container.prop(deposition, "use_deposition")
-            if deposition.use_deposition and not supports_paint_deposition(brush):
-                container.label(text="Use solid color with a texture mask for deposition", icon='INFO')
-        if uses_paint_deposition(brush):
-            draw_texture_dynamics(container, brush, mode)
-        elif capabilities.has_accumulate:
-            container.prop(brush, "use_accumulate")
-
-        # Tool specific settings
-        if brush.image_brush_type == 'SOFTEN':
-            container.row().prop(brush, "direction", expand=True)
-            container.prop(brush, "sharp_threshold")
-            if mode == 'PAINT_2D':
-                container.prop(brush, "blur_kernel_radius")
-            container.prop(brush, "blur_mode")
-
-        elif brush.image_brush_type == 'SMEAR':
-            mixing = brush.texture_paint_settings
-            container.prop(mixing, "use_deposition", text="Mix Pigment")
-            if mixing.use_deposition:
-                container.prop(brush, "flow", text="Dry Paint")
-                if brush.flow:
-                    UnifiedPaintPanel.prop_unified_color(container, context, brush, "color", text="Paint Color")
-                container.prop(brush, "wet_mix", text="Pickup")
-                container.prop(brush, "wet_persistence", text="Persistence")
-                container.prop(brush, "wet_paint_radius_factor", text="Sample Radius")
-            container.prop(mixing, "grain_strength", text="Smudge Grain")
-            if mixing.grain_strength:
-                container.prop(mixing, "grain_scale")
-                container.prop(mixing, "grain_mapping")
-                if mode == 'PAINT_2D' and mixing.grain_mapping == 'OBJECT':
-                    container.label(text="Object grain uses canvas coordinates in 2D")
-
-        elif brush.image_brush_type == 'MASK':
-            container.prop(brush, "weight", text="Mask Value", slider=True)
-
-        elif brush.image_brush_type == 'CLONE':
-            if mode == 'PAINT_2D':
-                container.prop(settings, "clone_image", text="Image")
-                container.prop(settings, "clone_alpha", text="Alpha")
+        if popover or mode == 'PAINT_2D' or not has_paint_behavior(brush):
+            draw_paint_behavior(container, context, brush, mode, settings)
 
         if popover:
             draw_color_jitter_panel(container, context, brush)

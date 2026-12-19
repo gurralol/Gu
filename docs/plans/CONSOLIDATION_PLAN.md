@@ -23,7 +23,7 @@ Share controls where the actions match. Keep meaningful differences visible.
   **Review** — Switch modes, adjust both values and draw a stroke. Can you do
   it in the same place without scrolling or losing access to paint color?
 
-- [ ] **2. Brush details** — Give related tip, stroke, falloff and dynamics
+- [x] **2. Brush details** — Give related tip, stroke, falloff and dynamics
   settings the same labels and section order wherever both modes support them.
   Keep mixing in Paint and deformation in Sculpt.
   **Review** — Find spacing and falloff on both Draw brushes, then try Grab
