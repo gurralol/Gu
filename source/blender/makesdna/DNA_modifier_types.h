@@ -2181,7 +2181,8 @@ struct LiquidModifierData {
   char use_collision = 1;
   char use_floor = 0;
   char collision_pair_enabled = 0;
-  char _pad[1] = {};
+  /** Zero keeps particle output. Otherwise, grid samples per particle spacing. */
+  char surface_detail = 0;
   struct Object *collision_pair_object = nullptr;
 };
 

@@ -916,13 +916,13 @@ class PHYSICS_PT_native_liquid_shape(LiquidPanel, Panel):
             layout.prop(modifier, "spacing")
         obj = context.object
         graph = context.evaluated_depsgraph_get()
-        mesh = obj.evaluated_get(graph).data
+        liquid = liquid_modifier(obj.evaluated_get(graph))
         group = physics_group(context.scene, obj)
         evaluated = graph.scene_eval.physics_groups.get(group.name)
         if evaluated and evaluated.active_device != 'NONE':
             layout.prop(evaluated, "active_device", text="Device")
-        if modifier.show_viewport and mesh and "id" in mesh.attributes and "velocity" in mesh.attributes:
-            count = len(mesh.vertices)
+        if modifier.show_viewport and liquid and liquid.particle_count:
+            count = liquid.particle_count
             layout.label(text=iface_("%d particles") % count, translate=False)
         else:
             from math import prod
@@ -930,6 +930,14 @@ class PHYSICS_PT_native_liquid_shape(LiquidPanel, Panel):
             layout.label(text=iface_("Estimated particles: %d") % count, translate=False)
         # Five double3 arrays in the solver and two float3 arrays for display.
         layout.label(text=iface_("State: %.2f MiB") % (count * 144 / 1048576), translate=False)
+
+
+class PHYSICS_PT_native_liquid_output(LiquidPanel, Panel):
+    bl_label = "Output"
+    bl_parent_id = "PHYSICS_PT_native_liquid"
+
+    def draw(self, context):
+        self.layout.prop(liquid_modifier(context.object), "surface_detail", text="")
 
 
 class PHYSICS_PT_native_liquid_collisions(LiquidPanel, Panel):
@@ -1157,6 +1165,7 @@ classes = (
     PHYSICS_PT_native_liquid,
     PHYSICS_PT_native_liquid_material,
     PHYSICS_PT_native_liquid_shape,
+    PHYSICS_PT_native_liquid_output,
     PHYSICS_PT_native_liquid_collisions,
     PHYSICS_PT_native_liquid_object_collision,
     PHYSICS_PT_native_liquid_floor,

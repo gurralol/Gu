@@ -25,7 +25,11 @@ struct LiquidSource {
 };
 
 const char *sample_liquid(LiquidSource &source, const Mesh &mesh);
-Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh);
+Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh, LiquidModifierData &data);
+Mesh *liquid_surface(const ModifierEvalContext &ctx,
+                     const Mesh &mesh,
+                     LiquidModifierData &data,
+                     Span<float3> particles);
 
 }  // namespace physics_world
 }  // namespace blender

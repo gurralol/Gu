@@ -105,6 +105,7 @@ set(SRC
   intern/MOD_physics_world.cc
   intern/MOD_physics_world.hh
   intern/MOD_liquid.cc
+  intern/MOD_liquid_surface.cc
   intern/MOD_strand.cc
   intern/MOD_tetrahedral_softbody.cc
   intern/MOD_tetrahedral_collision.cc

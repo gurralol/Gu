@@ -1935,11 +1935,35 @@ static BodyGeometry physics_input(Depsgraph &graph, const Object &object)
   return {stage->geometry->get_mesh(), nullptr};
 }
 
-Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh)
+int liquid_particle_count(const Object &object)
 {
-  const auto *world = group_runtime(*DEG_get_evaluated_scene(ctx.depsgraph), *ctx.object);
+  const Depsgraph *graph = DEG_get_depsgraph_by_id(object.id);
+  if (!graph) {
+    return 0;
+  }
+  const auto *world = group_runtime(*DEG_get_evaluated_scene(graph), object);
+  return world && world->output_time && world->liquid_owner == original_uid(object) ?
+             int(world->liquid_output.size() / 2) :
+             0;
+}
+
+Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh, LiquidModifierData &data)
+{
+  const Scene &scene = *DEG_get_evaluated_scene(ctx.depsgraph);
+  const auto *world = group_runtime(scene, *ctx.object);
   if (!world || !world->output_time || world->liquid_owner != original_uid(*ctx.object)) {
+    const PhysicsGroup *group = BKE_scene_physics_group_for_object(scene, *ctx.object);
+    if (data.surface_detail && group && BKE_scene_physics_group_is_enabled(scene, *group)) {
+      Mesh *empty = BKE_mesh_new_nomain(0, 0, 0, 0);
+      BKE_mesh_copy_parameters_for_eval(empty, &mesh);
+      return empty;
+    }
     return nullptr;
+  }
+  if (data.surface_detail >= 2 && data.surface_detail <= 4) {
+    if (Mesh *surface = liquid_surface(ctx, mesh, data, world->liquid_output)) {
+      return surface;
+    }
   }
   const int count = world->liquid_output.size() / 2;
   Mesh *result = BKE_mesh_new_nomain(count, 0, 0, 0);

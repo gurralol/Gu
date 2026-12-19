@@ -102,9 +102,10 @@ static void init_data(ModifierData *md)
   INIT_DEFAULT_STRUCT_AFTER(data, modifier);
 }
 
-static Mesh *modify_mesh(ModifierData * /*md*/, const ModifierEvalContext *ctx, Mesh *mesh)
+static Mesh *modify_mesh(ModifierData *md, const ModifierEvalContext *ctx, Mesh *mesh)
 {
-  Mesh *result = physics_world::liquid_mesh(*ctx, *mesh);
+  auto &data = *reinterpret_cast<LiquidModifierData *>(md);
+  Mesh *result = physics_world::liquid_mesh(*ctx, *mesh, data);
   return result ? result : mesh;
 }
 

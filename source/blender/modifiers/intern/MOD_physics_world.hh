@@ -34,6 +34,7 @@ bool is_body_modifier(const ModifierData &md);
 
 /** Device used by a live evaluated group, or automatic when there is no live solver. */
 int active_device(const Object &object);
+int liquid_particle_count(const Object &object);
 int active_device(const Scene &scene, int group_id);
 
 /** Live counts and wall time. Cache playback has no solver time. */

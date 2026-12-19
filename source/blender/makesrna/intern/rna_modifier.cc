@@ -2448,6 +2448,11 @@ static void rna_Modifier_show_expanded_set(PointerRNA *ptr, bool value)
  * maintaining compatibility with older versions where there was only one expansion
  * value.
  */
+static int rna_LiquidModifier_particle_count_get(PointerRNA *ptr)
+{
+  return physics_world::liquid_particle_count(*id_cast<Object *>(ptr->owner_id));
+}
+
 static int rna_PhysicsModifier_active_device_get(PointerRNA *ptr)
 {
   return physics_world::active_device(*id_cast<Object *>(ptr->owner_id));
@@ -8337,7 +8342,25 @@ static void rna_def_modifier_liquid(BlenderRNA *brna)
   rna_def_modifier_floor(srna);
   rna_def_physics_active_device(srna);
 
-  PropertyRNA *prop = RNA_def_property(srna, "density", PROP_FLOAT, PROP_NONE);
+  static const EnumPropertyItem output_items[] = {
+      {0, "PARTICLES", 0, "Particles", "Output a vertex per particle with ID and velocity"},
+      {2, "SURFACE", 0, "Surface", "Reconstruct water at two samples per particle spacing"},
+      {3, "FINE", 0, "Fine Surface", "Reconstruct water at three samples per particle spacing"},
+      {4, "HIGH", 0, "High Detail Surface", "Reconstruct water at four samples per particle spacing"},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  PropertyRNA *prop = RNA_def_property(srna, "particle_count", PROP_INT, PROP_NONE);
+  RNA_def_property_int_funcs(prop, "rna_LiquidModifier_particle_count_get", nullptr, nullptr);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE | PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Particles", "Particle count on the evaluated liquid modifier");
+
+  prop = RNA_def_property(srna, "surface_detail", PROP_ENUM, PROP_NONE);
+  RNA_def_property_enum_items(prop, output_items);
+  RNA_def_property_ui_text(prop, "Output", "Display and render geometry without changing the simulation");
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "density", PROP_FLOAT, PROP_NONE);
   RNA_def_property_range(prop, 0.01f, 100000.0f);
   RNA_def_property_ui_text(prop, "Density", "Mass per volume in kg/m³");
   RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);

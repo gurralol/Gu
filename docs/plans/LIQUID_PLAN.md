@@ -120,7 +120,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
 
 ## 3. Deliver renderable water and character contact
 
-- [ ] **3.1 Reconstruct the surface.** Generate a mesh from cached particles
+- [x] **3.1 Reconstruct the surface.** Generate a mesh from cached particles
   with consistent normals, material assignment and interpolated velocity.
   Offer a particle preview and independent surface detail. Changing display
   or meshing must preserve the physics bake. Check still-water flicker, thin
@@ -274,3 +274,15 @@ The Release build with Mantaflow enabled passed all 90 tests in the suite
 above across batches, including all five Liquid tests. The CUDA jiggle
 stability test passed in isolation after the combined run was interrupted.
 A separate build without Mantaflow has not been tested.
+
+## Phase 3 results
+
+- **3.1** Particle output remains the default. Surface, Fine and High sample
+  a compact world-space density field at two, three and four samples per
+  spacing. Shared tetrahedron edges give a closed mesh using the first
+  material slot and interpolated point velocity. The surface test covers
+  stationary sheets, two separate drops, empty frames, switching detail
+  on a bake, replay and matching render and viewport positions. The Phase 2
+  tank at frame 12 rendered with 23,524 triangles from 256 cached particles
+  at Fine. Surface topology can change between frames. Grids exceeding four
+  million occupied samples fall back to particles with a modifier error.
