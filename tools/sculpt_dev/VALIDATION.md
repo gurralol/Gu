@@ -429,3 +429,10 @@ latencies of 5.48, 6.92 and 4.99 ms. At 5M the results were 20.53, 18.37
 and 18.28 ms. These are within the 16.7 and 33.3 ms interaction budgets.
 The shadow map uses a 1024 square depth texture while moving and 2048 at
 rest. Only the first temporal sample redraws it.
+
+22.4. Factory defaults, separate viewport settings, the unchanged scene
+light and save/reopen passed in bl_sculpt_matcap_settings. Older files
+initially loaded a zero vector. Shared scene and viewport loading now
+restores the default direction. Run tools/sculpt_dev/matcap_live.py in a
+factory foreground session with --enable-event-simulate to check shadows
+without using the image-render path.

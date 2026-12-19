@@ -6891,6 +6891,14 @@ class VIEW3D_PT_shading_lighting(Panel):
                 col.operator("screen.userpref_show", emboss=False, text="", icon='PREFERENCES').section = 'LIGHTS'
                 col.operator("view3d.toggle_matcap_flip", emboss=False, text="", icon='ARROW_LEFTRIGHT')
 
+                settings = layout.column()
+                settings.active = not (shading.show_xray and shading.xray_alpha != 1)
+                settings.prop(shading, "use_enhanced_matcap")
+                if shading.use_enhanced_matcap:
+                    settings.prop(shading, "matcap_world_space")
+                    settings.prop(shading, "matcap_light_direction")
+                    settings.prop(shading, "shadow_intensity", text="Shadow", slider=True)
+
         elif shading.type == 'MATERIAL':
             col.prop(shading, "use_scene_lights")
             col.prop(shading, "use_scene_world")
@@ -7033,17 +7041,18 @@ class VIEW3D_PT_shading_options(Panel):
             # X-ray mode is off when alpha is 1.0
             xray_active = shading.show_xray and shading.xray_alpha != 1
 
-            row = col.row(align=True)
-            row.prop(shading, "show_shadows", text="")
-            row.active = not xray_active
-            sub = row.row(align=True)
-            sub.active = shading.show_shadows
-            sub.prop(shading, "shadow_intensity", text="Shadow")
-            sub.popover(
-                panel="VIEW3D_PT_shading_options_shadow",
-                icon='PREFERENCES',
-                text="",
-            )
+            if not (shading.light == 'MATCAP' and shading.use_enhanced_matcap):
+                row = col.row(align=True)
+                row.prop(shading, "show_shadows", text="")
+                row.active = not xray_active
+                sub = row.row(align=True)
+                sub.active = shading.show_shadows
+                sub.prop(shading, "shadow_intensity", text="Shadow")
+                sub.popover(
+                    panel="VIEW3D_PT_shading_options_shadow",
+                    icon='PREFERENCES',
+                    text="",
+                )
 
             row = col.row()
             row.active = not xray_active

@@ -1351,6 +1351,10 @@ void BKE_screen_view3d_shading_blend_write(BlendWriter *writer, View3DShading *s
 
 void BKE_screen_view3d_shading_blend_read_data(BlendDataReader *reader, View3DShading *shading)
 {
+  /* Older files, including startup files, have no MatCap light direction. */
+  if (is_zero_v3(shading->matcap_light_direction)) {
+    copy_v3_v3(shading->matcap_light_direction, View3DShading{}.matcap_light_direction);
+  }
   if (shading->prop) {
     BLO_read_struct(reader, IDProperty, &shading->prop);
     IDP_BlendDataRead(reader, &shading->prop);
