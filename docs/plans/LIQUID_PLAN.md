@@ -1,6 +1,6 @@
 # Native liquid physics for BlendPhys
 
-**Proposed, implementation has not started.** Add a Liquid modifier to the
+**Phase 1 complete. The CPU prototype is internal.** Add a Liquid modifier to the
 [shared character solver](PHYSICS_PLAN.md). Keep Fluid (Mantaflow) available for
 existing liquid scenes, smoke and fire. Preserve its Python API, files and caches.
 Native Liquid must work in builds without Mantaflow.
@@ -81,7 +81,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
   off-centre impact. Compare with a prescribed moving wall. Avoid adding a
   separate buoyancy force on top of pressure. Check momentum in a gravity-free
   isolated pair and ensure retries restore both sides.
-- [ ] **1.4 Decide whether to proceed with PBF.** Publish results for the same
+- [x] **1.4 Decide whether to proceed with PBF.** Publish results for the same
   fixtures, including particle counts, memory and median and slow-frame times.
   Proposed targets over 10 seconds at the documented reference settings are
   zero escaped particles in a sealed static tank, under 5% settled volume
@@ -209,3 +209,37 @@ term is added. In the 120 Hz, ten-second test the 500 kg/m³ cube settled
 The estimate uses the mean perimeter waterline and 32³ samples of the rotated
 cube. Off-centre impact, prescribed boundary, shared world advance and
 checkpoint retry passed. Coupling currently covers one oriented box only.
+
+**1.4 Decision. Continue with PBF for Phase 2.** All reference thresholds
+passed on the small CPU tanks. Retain the five-iteration Wendland solver as
+the comparison point for future work. Revisit the pressure method if larger
+fills, thin moving colliders or deformable contacts fail these checks.
+
+Release on Ryzen 9 3900X. Each run covers ten seconds at 120 Hz, five
+substeps per 24 fps frame. Times are median / 95th percentile milliseconds
+per simulated frame, excluding diagnostics, meshing and Blender evaluation.
+The table reports final envelope change for the open water tests and the
+submerged volume fraction for the cube tests.
+
+| Fixture | 256 particles, 75 mm | ms/frame | 864 particles, 50 mm | ms/frame |
+| --- | ---: | ---: | ---: | ---: |
+| Still tank | −2.14% | 2.66 / 3.17 | −2.24% | 12.67 / 13.31 |
+| Dam break | −2.38% | 3.05 / 3.58 | −2.52% | 16.68 / 17.47 |
+| Moving wall | −2.35% | 2.57 / 2.82 | −2.39% | 16.75 / 17.32 |
+| Light cube | 44.84% | 3.19 / 3.36 | 48.57% | 15.55 / 15.85 |
+| Dense cube | 98.60% | 2.94 / 3.27 | 100% | 16.86 / 17.84 |
+
+Particle count stayed constant with no escapes. The largest sampled interior
+compression was 4.73% in the fine dam break. At 240 Hz the two-second
+comparison gave 1.28% in that case. The test process peaked at 9,884 KiB
+RSS including the executable and fixtures, measured with `/usr/bin/time -v`.
+The original dry integration loop took 118 ns/step. Interleaving 20 runs of
+the rigid world with no liquid and an empty tank gave identical motion and
+median times of 47.52 and 47.66 µs per 120 ticks. Timings are indicative
+because other physics tests were running.
+
+The closed tank clamps particles to its walls. Its containment result says
+nothing about thin triangle meshes or high-speed tunnelling. The envelope
+estimate includes surface roughness. The coarser cube floats too high by about
+five percentage points. Keep the finer run for comparison when integrating
+scene collisions. No modifier, baked liquid format or GPU path is exposed yet.

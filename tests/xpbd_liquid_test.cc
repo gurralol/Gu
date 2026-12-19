@@ -95,12 +95,38 @@ static liquid::Tank tank(int n, bool dam = false)
 
 static void contained(const liquid::Tank &t)
 {
-  for (const auto &p : t.state.positions) {
+  check(t.state.positions.size() == t.initial.positions.size(), "constant particle count");
+  for (size_t i = 0; i < t.state.positions.size(); i++) {
+    const double3 p = t.state.positions[i];
+    check(std::isfinite(math::length_squared(t.state.velocities[i])), "finite velocity");
     for (int axis = 0; axis < 3; axis++) {
       check(p[axis] >= t.lower[axis] && p[axis] <= t.upper[axis], "finite and contained");
     }
   }
 }
+
+/* One measurement per 24 fps output frame. Exclude fixture validation and
+ * the independent volume estimator from the solver timings. */
+struct Timings {
+  std::vector<double> frames;
+  double elapsed = 0;
+
+  void record(Clock::time_point start, int step, int hz)
+  {
+    elapsed += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+    if (step % (hz / 24) == 0) {
+      frames.push_back(elapsed);
+      elapsed = 0;
+    }
+  }
+
+  void report()
+  {
+    std::sort(frames.begin(), frames.end());
+    printf("median_ms=%.3f p95_ms=%.3f ", frames[frames.size() / 2],
+           frames[frames.size() * 95 / 100]);
+  }
+};
 
 static void closed_tanks()
 {
@@ -117,16 +143,21 @@ static void closed_tanks()
         auto t = tank(n, test == 1);
         const double start = occupied(t.state.positions, n);
         double peak = 0;
-        for (int i = 1; i <= 2 * hz; i++) {
+        Timings timings;
+        const int seconds = hz == 120 ? 10 : 2;
+        for (int i = 1; i <= seconds * hz; i++) {
           if (test == 2) {
             t.lower.x = wall_x(double(i) / hz);
           }
+          const auto before = Clock::now();
           t.step(gravity, 1.0 / hz);
+          timings.record(before, i, hz);
           contained(t);
           if (i % (hz / 10) == 0) {
             peak = std::max(peak, t.compression(0.3));
           }
         }
+        timings.report();
         const double drift = occupied(t.state.positions, n) / start - 1;
         printf("n=%d hz=%d %s peak=%.4f drift=%.4f\n", n, hz,
                test == 0 ? "rest" : test == 1 ? "dam" : "wall", peak, drift);
@@ -134,9 +165,8 @@ static void closed_tanks()
           check(std::any_of(t.state.positions.begin(), t.state.positions.end(),
                             [](const double3 &p) { return p.x > 0.5; }), "dam released");
         }
-        if (test == 0) {
-          check(std::abs(drift) < 0.05, "resting tank volume");
-        }
+        check(std::abs(drift) < 0.05, "settled tank volume");
+        check(peak < 0.1, "interior compression");
       }
     }
   }
@@ -162,8 +192,8 @@ static void impact()
   const double3 received = mass * (v - t.state.velocities.front());
   check(b.velocity.z > 0 && b.angular_velocity.y < 0, "off-centre reaction");
   check(math::length(received - b.velocity / b.inverse_mass) < 1e-10, "linear momentum");
-  check(math::length(math::cross(arm, received) - b.angular_velocity / b.inverse_inertia) <
-            1e-8, "angular momentum");
+  const double3 spin = b.angular_velocity / b.inverse_inertia;
+  check(math::length(math::cross(arm, received) - spin) < 1e-8, "angular momentum");
 
   auto fixed = rigid::Body{};
   fixed.position = double3(0.3, 0.3, 0.45);
@@ -171,6 +201,26 @@ static void impact()
   coupled_step(t, fixed, 1.0 / 120, double3(0));
   check(fixed.position.z == 0.45 && t.state.velocities.front().z < b.velocity.z,
         "prescribed boundary takes no reaction");
+
+  /* Compress a symmetric patch against the box, clear of the tank walls.
+   * Check the pressure reaction separately from a single hard impact. */
+  b = cube(500);
+  t.state = {};
+  for (int x = -1; x <= 1; x++) {
+    for (int y = -1; y <= 1; y++) {
+      for (int z = 0; z < 2; z++) {
+        t.state.positions.push_back(double3(0.3) + double3(x, y, -z - 0.6) * (0.8 * t.spacing));
+        t.state.velocities.push_back(double3(0));
+      }
+    }
+  }
+  t.iterations = 1;
+  coupled_step(t, b, 1.0 / 120, double3(0));
+  double3 total = b.velocity / b.inverse_mass;
+  for (const auto &velocity : t.state.velocities) {
+    total += mass * velocity;
+  }
+  check(b.velocity.z > 0 && math::length(total) < 1e-10, "pressure reaction");
 }
 
 /* Estimate the undisturbed level from the top of each outer column. Sample
@@ -217,10 +267,14 @@ static void displacement()
     for (double density : {500.0, 1500.0}) {
       auto t = tank(n);
       auto b = cube(density);
+      Timings timings;
       for (int i = 1; i <= 1200; i++) {
+        const auto before = Clock::now();
         coupled_step(t, b, dt, gravity);
+        timings.record(before, i, 120);
         contained(t);
       }
+      timings.report();
       const double fraction = submerged(t, b, n);
       printf("n=%d density=%.0f z=%.5f fraction=%.4f\n", n, density, b.position.z, fraction);
       if (density < 1000) {
@@ -250,8 +304,40 @@ static void replay()
   member.body = RB_body_new(member.shape, loc, rot);
   w.rigid->members.append(member);
   auto &body = w.rigid->body(0);
+  w.rigid->members[0].rest_position = body.state.position;
   body.set_mass(13.5);
   w.rigid->world.add_body(body);
+  /* Compare the exact same dry world with no liquid and an empty tank.
+   * Interleave runs to reduce clock and temperature bias. */
+  auto water = std::move(w.liquid);
+  auto empty = std::make_unique<liquid::Tank>();
+  const auto dry = w.snapshot();
+  std::vector<double> times[2];
+  double3 reference(0);
+  for (int run = 0; run < 42; run++) {
+    w.restore(dry);
+    const int mode = run % 2;
+    if (mode) {
+      w.liquid = std::move(empty);
+    }
+    const auto start = Clock::now();
+    advance(w, 24, w.history[0]);
+    const double us = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
+    if (run >= 2) {
+      times[mode].push_back(us);
+    }
+    if (mode) {
+      empty = std::move(w.liquid);
+      check(body.state.position == reference, "empty tank preserves dry motion");
+    }
+    reference = body.state.position;
+  }
+  for (auto &samples : times) {
+    std::sort(samples.begin(), samples.end());
+  }
+  printf("dry world 120 ticks us=%.2f empty_us=%.2f\n", times[0][10], times[1][10]);
+  w.restore(dry);
+  w.liquid = std::move(water);
   const auto saved = w.snapshot();
   advance(w, 1, w.history[0]);
   const auto a = w.liquid->state;
@@ -262,7 +348,14 @@ static void replay()
   advance(w, 1, w.history[0]);
   check(a.positions == w.liquid->state.positions && a.velocities == w.liquid->state.velocities &&
         b.position == body.state.position && b.velocity == body.state.velocity &&
-        b.angular_velocity == body.state.angular_velocity, "coupled retry");
+        b.angular_velocity == body.state.angular_velocity &&
+        b.rotation.w == body.state.rotation.w && b.rotation.x == body.state.rotation.x &&
+        b.rotation.y == body.state.rotation.y && b.rotation.z == body.state.rotation.z,
+        "coupled retry");
+  w.reset();
+  check(w.liquid->state.positions == w.liquid->initial.positions &&
+        w.liquid->state.velocities == w.liquid->initial.velocities &&
+        body.state.position == w.rigid->members[0].rest_position, "coupled reset");
 }
 
 static void baseline()
@@ -272,7 +365,8 @@ static void baseline()
     check(tank.size() == fill(n, true).size(), "equal tank and dam mass");
     check(occupied(tank, n) > occupied(fill(n / 2, false), n), "occupied volume responds to gaps");
   }
-  check(wall_x(0.5) == 0.06 && wall_x(1) == 0, "wall excursion");
+  check(std::abs(wall_x(0.5) - 0.06) < 1e-12 && std::abs(wall_x(1)) < 1e-12,
+        "wall excursion");
   constexpr double dt = 1.0 / 120;
   const auto start = Clock::now();
   double sum = 0;
