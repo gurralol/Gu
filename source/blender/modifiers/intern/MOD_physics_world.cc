@@ -3208,6 +3208,7 @@ static void simulate(const ModifierEvalContext *ctx,
       auto &tank = *(cache->liquid = std::make_unique<xpbd::liquid::Tank>());
       tank.bounded = false;
       tank.boundaries = boundaries;
+      tank.live_bodies = members.size();
       for (int i = members.size(); i < sources.size(); i++) {
         if (!sources[i].kinematic_surface && !sources[i].key.surface.object_faces.is_empty()) {
           tank.recorded_surfaces.push_back(i);

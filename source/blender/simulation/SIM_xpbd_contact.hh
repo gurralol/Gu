@@ -221,6 +221,10 @@ struct ContactScratch {
 struct MovingSurface {
   Span<int3> faces;
   Span<double3> from, to;
+  /** Live surfaces also expose their predicted points for equal and opposite reactions. */
+  MutableSpan<double3> predicted = {};
+  Span<double> inverse_masses = {};
+  double particle_mass = 0;
   void project(const double3 &previous, double gap, double3 &position) const;
 };
 

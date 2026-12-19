@@ -37,6 +37,7 @@ struct Tank {
   int iterations = 5;
   bool bounded = true;
   Boundaries boundaries;
+  int live_bodies = 0;
   std::vector<int> recorded_surfaces;
   double density = 1000;
   int box_member = -1;
@@ -48,7 +49,7 @@ struct Tank {
             rigid::Body *box = nullptr,
             const contact::Frame *colliders = nullptr,
             Span<rigid::RigidBody *> bodies = {},
-            Span<contact::MovingSurface> recorded = {});
+            Span<contact::MovingSurface> surfaces = {});
   /** Largest excess kernel density away from walls and the free surface. */
   double compression(double surface_height) const;
 };

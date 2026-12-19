@@ -549,20 +549,61 @@ void MovingSurface::project(const double3 &previous, const double gap, double3 &
     double4 w;
     double3 normal;
     if (!crossing(old, now, false, w, normal)) {
-      if (!face_weights(now, w)) {
-        continue;
+      if (face_weights(now, w)) {
+        normal = math::normalize(math::cross(now[2] - now[1], now[3] - now[1]));
+        if (math::dot(separation(old, w), normal) < 0) {
+          normal = -normal;
+        }
+        if (math::dot(separation(now, w), normal) < -gap) {
+          continue;
+        }
       }
-      normal = math::normalize(math::cross(now[2] - now[1], now[3] - now[1]));
-      if (math::dot(separation(old, w), normal) < 0) {
-        normal = -normal;
-      }
-      if (math::dot(separation(now, w), normal) < -gap) {
-        continue;
+      else {
+        /* A sleeve entering edge first can touch a particle before its projection
+         * lies on any face. Keep the two endpoint weights for the same reaction. */
+        if (predicted.is_empty() || face.y == face.z) {
+          continue;
+        }
+        double best = gap * gap;
+        for (int k = 0; k < 3; k++) {
+          const int a = 1 + k, b = 1 + (k + 1) % 3;
+          const double3 edge = now[b] - now[a];
+          const double t = std::clamp(math::dot(position - now[a], edge) /
+                                          std::max(math::length_squared(edge), 1e-30),
+                                      0.0, 1.0);
+          const double3 d = position - (now[a] + t * edge);
+          if (math::length_squared(d) < best) {
+            best = math::length_squared(d);
+            w = double4(1, 0, 0, 0);
+            w[a] = t - 1;
+            w[b] = -t;
+            normal = math::normalize(d);
+          }
+        }
+        if (best >= gap * gap || best == 0) {
+          continue;
+        }
       }
     }
     const double depth = gap - math::dot(separation(now, w), normal);
-    if (depth > 0) {
+    if (depth <= 0) {
+      continue;
+    }
+    if (predicted.is_empty()) {
       position += depth * normal;
+      continue;
+    }
+    /* The signed contact gradient is (1, -a, -b, -c). Zero inverse mass keeps pins
+     * fixed. A free face receives the opposite momentum at the point of impact. */
+    double denominator = 1;
+    for (int k = 0; k < 3; k++) {
+      denominator += particle_mass * inverse_masses[face[k]] * w[k + 1] * w[k + 1];
+    }
+    const double3 delta = normal * (depth / denominator);
+    position += delta;
+    for (int k = 0; k < 3; k++) {
+      const int v = face[k];
+      predicted[v] += delta * (particle_mass * inverse_masses[v] * w[k + 1]);
     }
   }
 }

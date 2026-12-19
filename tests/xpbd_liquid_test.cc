@@ -30,6 +30,33 @@ static void check(bool passed, const char *message)
   }
 }
 
+static void deformable_impact()
+{
+  const int3 face[] = {{0, 1, 2}};
+  const double3 initial[] = {{-1, -1, 0}, {1, -1, 0}, {0, 1, 0}};
+  for (const double side : {-1.0, 1.0}) {
+    for (const bool pinned : {false, true}) {
+      double3 points[] = {initial[0], initial[1], initial[2]};
+      const double weights[] = {pinned ? 0.0 : 1.0, 0.5, 0.25};
+      const double mass = 0.7;
+      contact::MovingSurface sheet{{face, 1}, {initial, 3}, {points, 3}, {points, 3}, {weights, 3}, mass};
+      const double3 start(0, 0, side);
+      double3 p = -start;
+      sheet.project(start, 0.025, p);
+      double3 balance = mass * (p + start);
+      for (int k = 0; k < 3; k++) {
+        if (weights[k]) {
+          balance += (points[k] - initial[k]) / weights[k];
+        }
+      }
+      check(pinned ? points[0] == initial[0] : math::length(balance) < 1e-12,
+            "triangle pin and equal reaction");
+      const double3 center = 0.25 * (points[0] + points[1]) + 0.5 * points[2];
+      check(std::abs(side * (p.z - center.z) - 0.025) < 1e-12, "two-sided swept contact");
+    }
+  }
+}
+
 static rigid::Body cube(double density)
 {
   rigid::Body b;
@@ -388,6 +415,7 @@ static void baseline()
 
 int main()
 {
+  blender::xpbd::test::deformable_impact();
   blender::xpbd::test::baseline();
   blender::xpbd::test::impact();
   blender::xpbd::test::replay();

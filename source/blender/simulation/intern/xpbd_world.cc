@@ -1684,13 +1684,33 @@ static void advance_substep(World &world,
         }
       }
     }
-    Vector<contact::MovingSurface> recorded;
-    for (int i : world.liquid->recorded_surfaces) {
-      if (boundary.collide && contact::accepts(boundary.filter, inputs.bodies[i].collision.filter)) {
-        recorded.append({world.bodies[i].surface.object_faces, sim.previous, sim.positions});
+    Vector<contact::MovingSurface> surfaces;
+    const auto &tank = *world.liquid;
+    const double mass = tank.density * tank.spacing * tank.spacing * tank.spacing;
+    for (const int i : world.bodies.index_range()) {
+      const Body &body = world.bodies[i];
+      if (!boundary.collide || body.surface.object_faces.is_empty() ||
+          !contact::accepts(boundary.filter, inputs.bodies[i].collision.filter))
+      {
+        continue;
       }
+      contact::MovingSurface surface{body.surface.object_faces, sim.previous, sim.positions};
+      if (i < tank.live_bodies) {
+        surface.predicted = sim.positions;
+        surface.inverse_masses = sim.inverse_masses;
+        surface.particle_mass = mass;
+      }
+      else if (std::find(tank.recorded_surfaces.begin(), tank.recorded_surfaces.end(), i) ==
+               tank.recorded_surfaces.end())
+      {
+        continue;
+      }
+      surfaces.append(surface);
     }
-    world.liquid->step(world.settings.gravity, dt, box, &colliders, solids, recorded);
+    world.liquid->step(world.settings.gravity, dt, box, &colliders, solids, surfaces);
+    if (!surfaces.is_empty() && !world.embeddings.is_empty()) {
+      carry_embedded(world);
+    }
   }
   /* A group with only rigid anchors uses the rigid world's solver iterations. */
   int passes = rigid ? std::max(1, rigid->attachment_iterations) : 0;

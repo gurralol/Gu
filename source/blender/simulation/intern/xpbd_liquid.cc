@@ -173,7 +173,7 @@ void Tank::step(const double3 &gravity,
                 rigid::Body *box,
                 const contact::Frame *colliders,
                 Span<rigid::RigidBody *> bodies,
-                Span<contact::MovingSurface> recorded)
+                Span<contact::MovingSurface> surfaces)
 {
   auto &p = state.positions;
   if (p.empty()) {
@@ -269,7 +269,7 @@ void Tank::step(const double3 &gravity,
       if (colliders && boundaries.collide) {
         colliders->project_liquid(boundaries.filter, previous[i], 0.25 * spacing, p[i]);
       }
-      for (const auto &surface : recorded) {
+      for (const auto &surface : surfaces) {
         surface.project(previous[i], 0.25 * spacing, p[i]);
       }
       if (boundaries.floor) {

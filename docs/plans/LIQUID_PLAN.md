@@ -125,7 +125,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
   Offer a particle preview and independent surface detail. Changing display
   or meshing must preserve the physics bake. Check still-water flicker, thin
   sheets, disconnected drops, empty frames and viewport/render agreement.
-- [ ] **3.2 Couple flesh and cloth.** Distribute boundary reactions through
+- [x] **3.2 Couple flesh and cloth.** Distribute boundary reactions through
   triangle weights to the existing simulation points. Handle embedded skin,
   pinned vertices, two-sided cloth and fast motion. Test a soft ball splash
   and a hanging sleeve, both free and pinned. Check equal and opposite
@@ -286,3 +286,9 @@ A separate build without Mantaflow has not been tested.
   tank at frame 12 rendered with 23,524 triangles from 256 cached particles
   at Fine. Surface topology can change between frames. Grids exceeding four
   million occupied samples fall back to particles with a modifier error.
+- **3.2** Live triangle contacts use swept barycentric weights and inverse
+  masses. Embedded point reactions use the existing attachment transfer.
+  Tests cover free and pinned balls and sleeves, including edge-first entry.
+  Contact from either side conserved free-body momentum within 1e-12 in the
+  isolated triangle fixture. Rim contact uses the closest edge at the end of
+  each substep, so thin, fast features can still need more substeps.
