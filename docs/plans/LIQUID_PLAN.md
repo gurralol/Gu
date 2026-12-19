@@ -75,7 +75,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
   contributions and update velocities. Handle isolated particles and zero
   neighbours. Test rest, release and settling at two spacings and two group
   qualities. Measure interior compression separately from free-surface error.
-- [ ] **1.3 Prove two-way displacement.** Couple sampled rigid boundaries to
+- [x] **1.3 Prove two-way displacement.** Couple sampled rigid boundaries to
   the density and contact solve. Apply reaction impulses and torque at the
   contact points. Test a half-density cube, a sinking dense cube and an
   off-centre impact. Compare with a prescribed moving wall. Avoid adding a
@@ -197,3 +197,15 @@ closed-tank runs retained every particle. Largest absolute envelope change at
 rest was 2.08%, after release 1.99%, moving wall 2.58%. Peak sampled interior
 compression in the 50 mm dam fell from 5.80% at 120 Hz to 1.71% at 240 Hz.
 These are short tests. The ten-second decision uses separate results below.
+
+**1.3** The original Poly6 prototype could support the dense cube too high
+(81% submerged at 75 mm). Increasing its radius to 1.7 and 2 spacings gave
+10% and 21% short resting volume loss. The reference now uses a Wendland C2
+kernel with two-spacing support and a quarter-spacing hard contact limit.
+The pressure layer accounts for the rest of the displacement. No buoyancy
+term is added. In the 120 Hz, ten-second test the 500 kg/m³ cube settled
+44.84% and 48.57% submerged at 75 and 50 mm. The 1500 kg/m³ cube reached
+98.60% and 100%. A layer of particles still separates it from the bottom.
+The estimate uses the mean perimeter waterline and 32³ samples of the rotated
+cube. Off-centre impact, prescribed boundary, shared world advance and
+checkpoint retry passed. Coupling currently covers one oriented box only.

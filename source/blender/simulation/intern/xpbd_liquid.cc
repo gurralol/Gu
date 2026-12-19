@@ -8,22 +8,74 @@
 
 namespace blender::xpbd::liquid {
 
-/* Poly6 in units of particle spacing. At rest the support contains the centre,
- * six axial and twelve diagonal neighbours of a simple cubic lattice. */
-constexpr double radius = 1.5;
+/* Compact C2 Wendland kernel, measured in units of particle spacing. */
+constexpr double radius = 2.0;
 constexpr double h2 = radius * radius;
 constexpr double cube(double x)
 {
   return x * x * x;
 }
-constexpr double rest = cube(h2) + 6 * cube(h2 - 1) + 12 * cube(h2 - 2);
+
+static double kernel(double r)
+{
+  const double a = std::max(0.0, 1 - r / radius);
+  return cube(a) * a * (1 + 4 * r / radius);
+}
+
+static double slope(double r)
+{
+  return -20 / h2 * cube(std::max(0.0, 1 - r / radius));
+}
+
+static const double rest = 1 + 6 * kernel(1) + 12 * kernel(std::sqrt(2.0)) +
+                           8 * kernel(std::sqrt(3.0));
+
+static double wall_kernel(double r, double &density)
+{
+  const double edge = std::sqrt(r * r + 1);
+  const double corner = std::sqrt(r * r + 2);
+  density += kernel(r) + 4 * (kernel(edge) + kernel(corner));
+  return r * (slope(r) + 4 * (slope(edge) + slope(corner)));
+}
 
 struct Constraint {
-  double density = cube(h2);
+  double density = 1;
   double3 gradient = double3(0);
   double weights = 0;
   double lambda = 0;
 };
+
+/* A particle samples the closest point of the oriented solid. Pressure and
+ * the non-penetration constraint share its normal and moment arm. */
+struct Contact {
+  int index;
+  double3 normal, arm;
+  double gradient, distance, weight;
+};
+
+static Contact sample(const rigid::Body &box,
+                      const double3 &extent,
+                      const double3 &point,
+                      const double mass,
+                      const int index)
+{
+  const double3 local = rigid::rotate(rigid::conjugate(box.rotation), point - box.position);
+  double3 n = local - math::clamp(local, -extent, extent);
+  double distance = math::length(n);
+  if (distance > 0) {
+    n /= distance;
+  }
+  else {
+    const double3 delta = math::abs(local) - extent;
+    /* Pick the closest face even when the point lies inside the box. */
+    const int closest = delta.x >= delta.y && delta.x >= delta.z ? 0 : delta.y >= delta.z ? 1 : 2;
+    n[closest] = std::copysign(1.0, local[closest]);
+    distance = delta[closest];
+  }
+  const double3 normal = rigid::rotate(box.rotation, n);
+  const double3 arm = point - box.position - normal * distance;
+  return {index, normal, arm, 0, distance, mass * box.positional_weight(arm, normal)};
+}
 
 struct Pair {
   int a, b;
@@ -68,9 +120,11 @@ struct Projection {
                 continue;
               }
               Constraint &b = constraints[j];
-              const double3 g = -6 * q * q * r;
-              a.density += cube(q);
-              b.density += cube(q);
+              const double distance = math::length(r);
+              const double3 g = slope(distance) * r;
+              const double value = kernel(distance);
+              a.density += value;
+              b.density += value;
               a.gradient += g;
               b.gradient -= g;
               a.weights += math::length_squared(g);
@@ -82,17 +136,14 @@ struct Projection {
       }
       next[i] = head[cell];
       head[cell] = i;
-      /* Virtual solid layer half a spacing behind each plane. Include its
-       * four lateral neighbours in the integrated wall kernel. */
+      /* Integrate the nine nearest samples half a spacing behind each plane. */
       for (int axis = 0; axis < 3; axis++) {
         for (int sign : {-1, 1}) {
           const double wall = sign > 0 ? tank.lower[axis] : tank.upper[axis];
           const double r = sign * (p[i][axis] - wall) / d + 0.5;
           const double q = h2 - r * r;
           if (q > 0) {
-            const double lateral = std::max(0.0, q - 1);
-            a.density += cube(q) + 4 * cube(lateral);
-            a.gradient[axis] -= sign * 6 * r * (q * q + 4 * lateral * lateral);
+            a.gradient[axis] += sign * wall_kernel(r, a.density);
           }
         }
       }
@@ -100,7 +151,7 @@ struct Projection {
   }
 };
 
-void Tank::step(const double3 &gravity, const double dt)
+void Tank::step(const double3 &gravity, const double dt, rigid::Body *box)
 {
   auto &p = state.positions;
   if (p.empty()) {
@@ -114,8 +165,26 @@ void Tank::step(const double3 &gravity, const double dt)
   for (int i = 0; i < int(p.size()); i++) {
     p[i] = bound(p[i] + dt * (state.velocities[i] + gravity * dt));
   }
+  const double mass = density * cube(spacing);
+  std::vector<Contact> contacts;
   for (int pass = 0; pass < iterations; pass++) {
     solver.gather(*this);
+    contacts.clear();
+    if (box) {
+      for (int i = 0; i < int(p.size()); i++) {
+        Contact hit = sample(*box, half_extent, p[i], mass, i);
+        const double r = std::max(0.5, 0.5 + hit.distance / spacing);
+        const double q = h2 - r * r;
+        if (q <= 0) {
+          continue;
+        }
+        Constraint &c = solver.constraints[i];
+        hit.gradient = wall_kernel(r, c.density);
+        c.gradient += hit.gradient * hit.normal;
+        c.weights += hit.weight * hit.gradient * hit.gradient;
+        contacts.push_back(hit);
+      }
+    }
     for (Constraint &c : solver.constraints) {
       /* Unilateral pressure avoids pulling isolated drops into the bulk. */
       c.lambda = -0.5 * spacing * std::max(0.0, c.density - rest) /
@@ -128,6 +197,25 @@ void Tank::step(const double3 &gravity, const double dt)
     for (const Pair &pair : solver.pairs) {
       p[pair.a] += solver.constraints[pair.b].lambda * pair.gradient;
       p[pair.b] -= solver.constraints[pair.a].lambda * pair.gradient;
+    }
+    if (box) {
+      double3 reaction(0), torque(0);
+      for (const Contact &hit : contacts) {
+        const double pressure = solver.constraints[hit.index].lambda * hit.gradient;
+        /* Pressure already excludes the solid layer. Reserve a quarter cell
+         * as a hard stop to avoid double-counting displaced volume. */
+        const double remaining = 0.25 * spacing -
+                                 math::dot(p[hit.index] - box->position - hit.arm, hit.normal);
+        const double contact = std::max(0.0, remaining) / (1 + hit.weight);
+        p[hit.index] += contact * hit.normal;
+        const double3 correction = -mass * (pressure + contact) * hit.normal;
+        reaction += correction;
+        torque += math::cross(hit.arm, correction);
+      }
+      if (box->is_dynamic()) {
+        box->position += reaction * box->inverse_mass;
+        box->rotation = rigid::turn_exactly(box->rotation, box->apply_inverse_inertia(torque));
+      }
     }
     for (double3 &point : p) {
       point = bound(point);

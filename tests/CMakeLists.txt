@@ -157,7 +157,10 @@ endif()
 option(WITH_XPBD_LIQUID_TESTS "Build XPBD liquid reference tests" OFF)
 if(WITH_XPBD_LIQUID_TESTS)
   add_executable(xpbd_liquid_test xpbd_liquid_test.cc)
-  target_include_directories(xpbd_liquid_test PRIVATE ${CMAKE_SOURCE_DIR}/source/blender/simulation)
+  target_include_directories(xpbd_liquid_test PRIVATE
+    ${CMAKE_SOURCE_DIR}/source/blender/simulation
+    ${CMAKE_SOURCE_DIR}/intern/rigidbody
+  )
   target_link_libraries(xpbd_liquid_test PRIVATE bf_simulation bf::blenlib bf::intern::guardedalloc)
   add_test(NAME modifier_physics_liquid_cpu COMMAND xpbd_liquid_test)
 endif()

@@ -1666,7 +1666,12 @@ static void advance_substep(World &world,
     }
   }
   if (world.liquid) {
-    world.liquid->step(world.settings.gravity, dt);
+    const int m = world.liquid->box_member;
+    rigid::Body *box = nullptr;
+    if (rigid && m >= 0 && m < rigid->members.size() && rigid->members[m].use_collision) {
+      box = &rigid->body(m).state;
+    }
+    world.liquid->step(world.settings.gravity, dt, box);
   }
   /* A group with only rigid anchors uses the rigid world's solver iterations. */
   int passes = rigid ? std::max(1, rigid->attachment_iterations) : 0;
