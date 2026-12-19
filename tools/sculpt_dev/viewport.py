@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Foreground input dispatch through POST_PIXEL. Run only on an isolated factory session."""
+import os
 import sys
 import traceback
 import time
@@ -35,6 +36,16 @@ def profile():
     def send(key, value, dx):
         window.event_simulate(type=key,value=value,x=target.x+target.width//2+dx,y=target.y+target.height//2)
 
+    matcap = os.getenv("BP_TEST_MATCAP")
+    if matcap:
+        shading = area.spaces.active.shading
+        shading.light = 'MATCAP'
+        shading.studio_light = matcap
+        shading.color_type = 'SINGLE'
+        shading.single_color = (1, 1, 1)
+        if os.getenv("BP_TEST_ENHANCED"):
+            shading.use_enhanced_matcap = True
+
     for size in map(int,sys.argv[sys.argv.index('--')+1:]):
         with bpy.context.temp_override(**override):
             if bpy.context.object and bpy.context.object.mode != 'OBJECT':
@@ -52,7 +63,7 @@ def profile():
         yield 1.
         send('ESC','PRESS',0)
         yield .3
-        for name in ('Clay','Soft Clay','Ribbon','Soft Tissue'):
+        for name in (['Clay'] * 3 if matcap else ['Clay','Soft Clay','Ribbon','Soft Tissue']):
             with bpy.context.temp_override(**override):
                 if name == 'Clay':
                     bpy.ops.brush.asset_activate(asset_library_type='ESSENTIALS',

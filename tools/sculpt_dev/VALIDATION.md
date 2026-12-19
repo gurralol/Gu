@@ -396,3 +396,20 @@ The separate Sculpt Dev build and daily build ran `legacy.py` with four threads.
 - **21.1** Replaced the compact shelf with the native mesh sculpt shelf. The installed BlendPhys file exposes ten public brushes under one catalog, each with a different 256 × 256 shaded relief illustration. The original modes remain loadable by name. The stock Essentials file was unchanged.
 - Clicked the BlendPhys tab in the daily build, selected Soft Tissue from its thumbnail and inspected the Variants menu. Verified All shows the ten tiles alongside stock brushes. The old file opened on Palm Crease and switched to Ribbon and Clay. The local-copy and reload tests passed. The preferences migration at file subversion 503.32 removes the retired BlendPhys subcategory tabs and enables the combined tab.
 - The 50 stroke and mask results matched the pre-consolidation fixture within the original tolerances. The library digest changed with the new catalog and previews, so this cross-build check compared the point arrays. The regular regression suite passed 33/33. Foreground M toggle, cancellation, deferred switching, replay, coordinated paint undo, layer visibility and Multires checks passed.
+
+## 22. Enhanced MatCap
+
+22.1. RTX 4070, Linux, factory session, 1200 × 900 window. Run with
+`BP_TEST_MATCAP=clay_studio.exr blender --factory-startup --enable-event-simulate -p 0 0 1200 900 -P tools/sculpt_dev/viewport.py -- 1000 2236`.
+The original installed daily build (b3e9d338931e, modified) measured these three
+Clay stroke runs in ms from simulated input to POST_PIXEL, including redraw.
+These are latency measurements, not displayed FPS.
+
+| Grid points | Median | 95th percentile |
+| --- | --- | --- |
+| 1,000,000 | 5.40, 5.76, 5.34 | 6.46, 6.55, 5.99 |
+| 4,999,696 | 19.44, 18.13, 18.21 | 22.21, 20.62, 21.05 |
+
+Capture a sphere and subdivided Suzanne using
+`blender --factory-startup -p 0 0 1000 800 -P tools/sculpt_dev/matcap_view.py -- /tmp/stock clay_studio.exr metal_bronze.exr`.
+OpenGL stills test appearance. They do not measure interactive sculpt shadows.
