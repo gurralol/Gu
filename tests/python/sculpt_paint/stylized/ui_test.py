@@ -137,9 +137,10 @@ def check_layers():
         assert [i for i in icons if i in {'ADD', 'REMOVE', 'DUPLICATE', 'TRIA_UP', 'TRIA_DOWN'}] == [
             'ADD', 'REMOVE', 'DUPLICATE', 'TRIA_UP', 'TRIA_DOWN']
         if mode == 'SCULPT':
-            assert 'Influence' in layout.labels and layout.order[:3] == [2, 1, 2]
+            assert 'Influence' not in layout.labels
+            assert [key for key in layout.order if isinstance(key, int)] == [2, 1]
         else:
-            assert 'Opacity' in layout.labels and layout.order.count('opacity') == 3
+            assert 'Opacity' not in layout.labels and layout.order.count('opacity') == 2
             select = next(op for _, kw, op in layout.buttons if kw.get('text') == 'Lower')
             bpy.ops.wm.context_set_int(data_path=select.data_path, value=select.value)
             assert mat.paint_stack.active.name == 'Lower'

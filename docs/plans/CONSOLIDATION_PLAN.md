@@ -33,7 +33,7 @@ Share controls where the actions match. Keep meaningful differences visible.
   location. Reuse the material stack controls from `properties_material.py`
   and the sculpt panel in `space_view3d_toolbar.py`. Align visibility, active
   row, add, duplicate, move and remove. Retain Material Properties access.
-  Label mesh Influence and material Opacity distinctly.
+  Keep Influence and Opacity beside each layer name, with no duplicate controls below.
   **Review** — Create two layers in each mode, reorder, hide, undo and reopen.
   Can you predict which layer the next stroke will change?
 

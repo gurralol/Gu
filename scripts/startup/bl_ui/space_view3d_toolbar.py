@@ -1066,16 +1066,6 @@ def draw_layer_stack(layout, stack, *, sculpt):
             op = button.operator("material.paint_layer_edit", text="", icon=icon)
             op.action = 'COPY' if action == 'DUPLICATE' else action
 
-    split = layout.split(factor=0.4)
-    label = split.row()
-    label.alignment = 'RIGHT'
-    if sculpt:
-        label.label(text="Influence")
-        split.row().template_sculpt_layer_influence(active)
-    else:
-        label.label(text="Opacity")
-        split.prop(stack.active, "opacity", text="", slider=True)
-
 
 def draw_sculpt_transfer(layout, obj):
     material = obj.active_material
