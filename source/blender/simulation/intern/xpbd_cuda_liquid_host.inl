@@ -4,6 +4,7 @@
 
   CUdeviceptr water_storage = 0;
   size_t water_bytes = 0;
+  WaterParams water_state{};
   std::unordered_map<std::string, CUfunction> water_functions;
 
   bool liquid_step(World &world,
@@ -55,6 +56,12 @@
     const double3 g = world.settings.gravity;
     w.gravity = {g.x, g.y, g.z};
     w.dt = dt;
+    const double scale = dt / (tank.density * tank.spacing * tank.spacing);
+    w.diffusion = -0.5 * std::expm1(-12 * tank.viscosity * scale);
+    w.pull = std::min(tank.surface_tension * scale, 0.1 * tank.spacing / dt);
+    w.floor_height = tank.boundaries.height;
+    w.friction = tank.boundaries.friction;
+    w.use_floor = tank.boundaries.floor;
     auto launch = [&](const char *name, int threads = 0) {
       CUfunction &fn = water_functions[name];
       if (!fn && !check(cuModuleGetFunction(&fn, module, name), error)) {
@@ -68,10 +75,25 @@
       return check(cuMemsetD32Async(CUdeviceptr(w.head), 0xffffffff, buckets, stream), error) &&
              launch("water_insert") && launch("water_order", buckets) && launch("water_density");
     };
-    if (!check(cuMemcpyHtoD(water_storage, state.positions.data(), bytes), error) ||
-        !check(cuMemcpyHtoD(water_storage + bytes, state.velocities.data(), bytes), error) ||
-        !launch("water_predict"))
-    {
+    if (world.upload_liquid) {
+      if (!check(cuMemcpyHtoD(water_storage, state.positions.data(), bytes), error) ||
+          !check(cuMemcpyHtoD(water_storage + bytes, state.velocities.data(), bytes), error))
+      {
+        return false;
+      }
+    }
+    else {
+      w.p = water_state.p;
+      w.v = water_state.v;
+      w.scratch = water_state.scratch;
+    }
+    if (w.diffusion > 0 || w.pull > 0) {
+      if (!gather() || !launch("water_material")) {
+        return false;
+      }
+      std::swap(w.v, w.scratch);
+    }
+    if (!launch("water_predict")) {
       return false;
     }
     for (int pass = 0; pass < tank.iterations; pass++) {
@@ -79,8 +101,18 @@
         return false;
       }
       std::swap(w.p, w.scratch);
+      if (w.use_floor && !launch("water_floor")) {
+        return false;
+      }
     }
-    return launch("water_finish") && check(cuStreamSynchronize(stream), error) &&
+    if (!launch("water_finish")) {
+      return false;
+    }
+    water_state = w;
+    if (!world.download_liquid) {
+      return true;
+    }
+    return check(cuStreamSynchronize(stream), error) &&
            check(cuMemcpyDtoH(state.positions.data(), CUdeviceptr(w.p), bytes), error) &&
            check(cuMemcpyDtoH(state.velocities.data(), CUdeviceptr(w.v), bytes), error);
   }

@@ -189,7 +189,7 @@ substeps where possible and synchronize before host operations and checkpoints.
   world, integrate a free drop, check CPU motion and report the active device.
 - [x] **6.2 Parallel neighbour search.** Hash occupied cells on device, check
   exact coordinates and preserve deterministic traversal across collisions.
-- [ ] **6.3 Density and materials.** Implement prediction, density projection,
+- [x] **6.3 Density and materials.** Implement prediction, density projection,
   viscosity and surface tension. Compare closed and free water against CPU.
 - [ ] **6.4 Boundaries and rigid bodies.** Handle swept collision meshes, floors
   and two-way pressure and impulse exchange with moving rigid bodies.
@@ -493,3 +493,11 @@ within 1e-6. The first dispatch is restricted to an isolated particle.
 Parallel cell insertion and ordered hash chains feed density and Jacobi
 projection without storing all pairs. The 216-particle fall crossed grid
 planes, matched CPU within 1e-6 and repeated exactly on CUDA.
+
+### 6.3 — Solve density, viscosity and surface tension on CUDA
+
+The RTX 4070 matched a 64-particle floor test with viscosity 6 Pa·s and
+surface tension 0.072 N/m within 1e-5 over ten frames. Prediction, pressure,
+projection, floor friction and velocity updates execute on device. Pointer
+swaps retain state between ticks of each advance, with host checkpoints for
+seeks and retries.

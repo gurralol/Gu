@@ -3497,10 +3497,8 @@ static void simulate(const ModifierEvalContext *ctx,
     /* Rigid-only groups have no particle buffers to upload. */
     const bool automatic = world_settings.device == xpbd::Device::Auto &&
                            rigid_targets.is_empty() && prefer_cuda(sources);
-    if (fill && world_settings.device == xpbd::Device::CUDA && (fill->fill.size() == 1 ||
-        (fill->viscosity == 0 && fill->surface_tension == 0)) &&
-        !variable && sources.is_empty() && rigid_targets.is_empty() && !boundaries.floor &&
-        !boundaries.collide)
+    if (fill && world_settings.device == xpbd::Device::CUDA && !variable &&
+        sources.is_empty() && rigid_targets.is_empty() && !boundaries.collide)
     {
       cache->liquid_device = xpbd::create_cuda_solver(cache->device_error);
       if (!cache->liquid_device) {

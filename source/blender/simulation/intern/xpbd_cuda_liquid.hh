@@ -24,6 +24,9 @@ struct WaterParams {
   int *head, *next;
   int mask;
   double spacing, rest;
+  double diffusion, pull;
+  double floor_height, friction;
+  int use_floor;
   WaterVec *p, *v, *previous;
   WaterVec gravity;
   double dt;

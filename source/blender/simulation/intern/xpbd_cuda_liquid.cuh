@@ -150,6 +150,41 @@ extern "C" __global__ void water_project(WaterParams w)
   w.scratch[i] = p;
 }
 
+extern "C" __global__ void water_material(WaterParams w)
+{
+  const int i = index();
+  if (i >= w.count) {
+    return;
+  }
+  V change{};
+  neighbors(w, i, [&](int j, V r, double d) {
+    const double norm = fmax(1.0, fmax(w.constraints[i].density, w.constraints[j].density) - 1);
+    V impulse = (w.v[j] - w.v[i]) * (w.diffusion * kernel(d) / norm);
+    if (d > 1) {
+      impulse = impulse - r * (w.pull * (d - 1) * kernel(d) / (d * norm));
+    }
+    change = change + impulse;
+  });
+  w.scratch[i] = w.v[i] + change;
+}
+
+extern "C" __global__ void water_floor(WaterParams w)
+{
+  const int i = index();
+  if (i < w.count) {
+    V &p = w.p[i];
+    const double depth = w.floor_height + 0.5 * w.spacing - p.z;
+    if (depth > 0) {
+      const V slide = {p.x - w.previous[i].x, p.y - w.previous[i].y, 0};
+      const double length = sqrt(squared(slide));
+      if (length > 0) {
+        p = p - slide * fmin(1.0, w.friction * depth / length);
+      }
+      p.z += depth;
+    }
+  }
+}
+
 extern "C" __global__ void water_predict(WaterParams w)
 {
   const int i = index();

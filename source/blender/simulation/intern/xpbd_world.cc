@@ -2583,6 +2583,9 @@ void advance(World &world,
   const auto advance_ticks = [&](OrientationAttempt *attempt = nullptr) {
     Array<double3> previous_sweep;
     contact::ContactScratch scratch;
+    /* Each advance (including a retry or a fractional sample) begins with a host
+     * checkpoint. Only publish the final tick of this advance. */
+    world.upload_liquid = true;
     double step = first_step;
     while (step < stop && world.device_error.empty()) {
       const double next = std::min(step + 1.0, stop);
@@ -2605,6 +2608,7 @@ void advance(World &world,
             attempt->part = i + 1;
             attempt->parts = parts;
           }
+          world.download_liquid = next == stop && i + 1 == parts;
           advance_substep(world,
                           previous_sweep,
                           crossing ? crossing_scratch : scratch,
@@ -2617,6 +2621,7 @@ void advance(World &world,
                           fields.get(),
                           tick,
                           attempt);
+          world.upload_liquid = false;
           if (!world.device_error.empty() || (attempt && attempt->rejected())) {
             return false;
           }

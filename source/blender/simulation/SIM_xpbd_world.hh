@@ -1017,6 +1017,7 @@ struct World {
   std::unique_ptr<liquid::Tank> liquid;
   /** A liquid-only group has no deformable particle buffers. */
   std::unique_ptr<DeviceSolver> liquid_device;
+  bool upload_liquid = true, download_liquid = true;
   /** Points held rigidly to triangles, from the attachments at full strength. */
   Vector<Embedding> embeddings;
   /** One persistent sticking face per particle, in world face order plus one.

@@ -8,7 +8,7 @@ import bpy
 import numpy as np
 
 
-def shot(device, size=0.1):
+def shot(device, size=0.1, pool=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.physics_device = device
@@ -18,7 +18,13 @@ def shot(device, size=0.1):
     obj = bpy.context.object
     md = obj.modifiers.new("Liquid", 'LIQUID')
     md.use_collision = False
-    md.viscosity = md.surface_tension = 0
+    if pool:
+        md.viscosity = 6
+        md.surface_tension = 0.072
+        md.use_floor = True
+        obj.location.z = size / 2
+    else:
+        md.viscosity = md.surface_tension = 0
     result = []
     for frame in range(1, 11):
         scene.frame_set(frame)
@@ -39,3 +45,7 @@ np.testing.assert_allclose(shot('CUDA'), cpu, atol=1e-6)
 cloud = shot('CUDA', 0.6)
 np.testing.assert_allclose(cloud, shot('CPU', 0.6), atol=1e-6)
 np.testing.assert_array_equal(cloud, shot('CUDA', 0.6))
+
+pool = shot('CUDA', 0.4, True)
+np.testing.assert_allclose(pool, shot('CPU', 0.4, True), atol=1e-5)
+assert np.min(pool[:, :, 2]) >= -0.15001
