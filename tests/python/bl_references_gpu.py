@@ -157,6 +157,32 @@ def check():
         with bpy.context.temp_override(area=area, region=region):
             bpy.ops.references.curves(clear=True)
         assert sample(region) == pixels
+        board.false_color = True
+        diagnostic = sample(region)
+        assert diagnostic[0][2] > diagnostic[0][0] and diagnostic[3][0] > diagnostic[3][2]
+        assert diagnostic[8] == pixels[8]
+        board.grayscale = True
+        assert sample(region) == gray
+        board.grayscale = False
+        assert sample(region) == diagnostic
+        board.false_color = False
+        item.adjustments.false_color = True
+        assert sample(region) == diagnostic
+        item.adjustments.false_color = False
+        assert sample(region) == pixels
+        # Sample just below and above every false-color boundary.
+        palette = [(48, 41, 148), (18, 140, 219), (38, 191, 140),
+                   (240, 222, 71), (255, 133, 33), (232, 38, 51)]
+        board.false_color = True
+        for offset in (-0.01, 0.01):
+            values = [((i / 6 + offset + 0.055) / 1.055) ** 2.4 for i in range(1, 6)]
+            ramp = [(v, v, v, 1) for v in values] + [(0, 0, 0, 1)] * 4
+            source.pixels[:] = [c for rgba in ramp for c in rgba * 40] * 80
+            source.update()
+            result = sample(region)
+            expected = palette[:5] if offset < 0 else palette[1:]
+            for rgb, target in zip(result, expected):
+                assert all(abs(a - b) <= 1 for a, b in zip(rgb, target)), (offset, result)
     print("PASS", flush=True)
     bpy.context.preferences.view.use_save_prompt = False
     bpy.app.timers.register(lambda: (bpy.ops.wm.quit_blender(), None)[1])

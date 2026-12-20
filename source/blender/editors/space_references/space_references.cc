@@ -12,10 +12,10 @@
 #include "BLI_array.hh"
 #include "BLI_colorspace.hh"
 #include "BLI_hash_mm2a.hh"
-#include "BLI_vector.hh"
-#include "BLI_math_vector_types.hh"
 #include "BLI_listbase.hh"
+#include "BLI_math_vector_types.hh"
 #include "BLI_string.hh"
+#include "BLI_vector.hh"
 
 #include "BKE_colortools.hh"
 #include "BKE_context.hh"
@@ -228,17 +228,30 @@ static void draw_label(const char *text, const float x, const float y)
 
 static bool active(const ReferenceAdjustments &a)
 {
-  return a.enabled && (a.curves || a.shadows != 0 || a.highlights != 0 || a.temperature != 0 ||
-                       a.blur > 0 || a.invert || a.mode != 0 || a.black_point != 0 || a.white_point != 1 || a.midtones != 1 ||
+  return a.enabled && (a.false_color || a.curves || a.shadows != 0 || a.highlights != 0 ||
+                       a.temperature != 0 || a.blur > 0 || a.invert || a.mode != 0 ||
+                       a.black_point != 0 || a.white_point != 1 || a.midtones != 1 ||
                        a.grayscale || a.exposure != 0 || a.brightness != 0 ||
                        a.contrast != 0 || a.gamma != 1 || a.saturation != 1 || a.hue != 0);
 }
 
 static void bind_adjustments(const ReferenceAdjustments &a, const bool board)
 {
-  immUniform4f(board ? "board_levels" : "local_levels", a.black_point, a.white_point, 1.0f / a.midtones, 0);
-  immUniform4f(board ? "board_study" : "local_study", float(a.mode), float(a.steps - 1), a.threshold, float(a.invert));
-  immUniform4f(board ? "board_tone" : "local_tone", a.shadows, a.highlights, a.temperature, float(a.curves != nullptr));
+  immUniform4f(board ? "board_levels" : "local_levels",
+               a.black_point,
+               a.white_point,
+               1.0f / a.midtones,
+               0);
+  immUniform4f(board ? "board_study" : "local_study",
+               float(a.mode),
+               float(a.steps - 1),
+               a.threshold,
+               float(a.invert));
+  immUniform4f(board ? "board_tone" : "local_tone",
+               a.shadows,
+               a.highlights,
+               a.temperature,
+               float(a.curves != nullptr));
   immUniform4f(board ? "board_light" : "local_light",
                active(a) ? std::exp2(a.exposure) : 0.0f,
                a.brightness,
@@ -251,6 +264,12 @@ static void bind_adjustments(const ReferenceAdjustments &a, const bool board)
                0);
 }
 
+static bool use_false_color(const ReferenceAdjustments &board, const ReferenceAdjustments &local)
+{
+  return !(board.enabled && board.grayscale) &&
+         ((board.enabled && board.false_color) || (local.enabled && local.false_color));
+}
+
 static void draw_image(DrawData &data,
                        const SpaceReferences &space,
                        const ReferenceBoardItem &item,
@@ -261,6 +280,8 @@ static void draw_image(DrawData &data,
   const ReferenceAdjustments &board = space.board->adjustments;
   const ReferenceAdjustments &local = item.adjustments;
   const bool adjusted = histogram || (!space.show_original && (active(board) || active(local)));
+  /* filter_params.z selects normal output (0), placement histogram (1)
+   * or board histogram (2). The last component enables the diagnostic palette. */
   const float sample_scope = histogram ? (space.edit_selection ? 1.0f : 2.0f) : 0.0f;
   ImageUser user{};
   BKE_imageuser_default(&user);
@@ -277,16 +298,17 @@ static void draw_image(DrawData &data,
     immBindShader(data.shader.get());
     /* Use full columns for uniform buffers with std140 alignment. */
     immUniformMatrix4fv("to_rec709", float4x4(colorspace::scene_linear_to_rec709).ptr());
+    const float palette = use_false_color(board, local) ? 1.0f : 0.0f;
     /* Reuse the image's mip pyramid. Never change sampling on a shared texture. */
     if (radius > 0) {
       void *lock = nullptr;
       ImBuf *buf = BKE_image_acquire_ibuf(item.image, &user, &lock);
       const bool premul = BKE_image_has_gpu_texture_premultiplied_alpha(item.image, buf);
       BKE_image_release_ibuf(item.image, buf, lock);
-      immUniform4f("filter_params", radius, float(premul), sample_scope, 0);
+      immUniform4f("filter_params", radius, float(premul), sample_scope, palette);
     }
     else {
-      immUniform4f("filter_params", 0, 0, sample_scope, 0);
+      immUniform4f("filter_params", 0, 0, sample_scope, palette);
     }
     immBindTexture("local_curve", data.lookup(local.curves, tex));
     immBindTexture("board_curve", data.lookup(board.curves, tex));
@@ -415,6 +437,35 @@ static void draw_handles(const float w, const float h)
   immUnbindProgram();
 }
 
+static void draw_legend(const ARegion &region)
+{
+  /* Match the six display-value intervals of gpu_shader_reference. */
+  static const float colors[][3] = {{0.19f, 0.16f, 0.58f},
+                                    {0.07f, 0.55f, 0.86f},
+                                    {0.15f, 0.75f, 0.55f},
+                                    {0.94f, 0.87f, 0.28f},
+                                    {1.0f, 0.52f, 0.13f},
+                                    {0.91f, 0.15f, 0.20f}};
+  const float unit = UI_SCALE_FAC;
+  const float x = 14 * unit;
+  const float width = std::min(region.winx - 2 * x, 240 * unit);
+  if (width < 90 * unit) {
+    return;
+  }
+  const uint pos = GPU_vertformat_attr_add(immVertexFormat(), "pos", gpu::VertAttrType::SFLOAT_32_32);
+  immBindBuiltinProgram(GPU_SHADER_3D_UNIFORM_COLOR);
+  immUniformThemeColor(TH_BACK);
+  immRectf(pos, x - 6 * unit, 6 * unit, x + width + 6 * unit, 46 * unit);
+  for (int i = 0; i < 6; i++) {
+    immUniformColor3fv(colors[i]);
+    immRectf(pos, x + width * i / 6, 30 * unit, x + width * (i + 1) / 6, 40 * unit);
+  }
+  immUnbindProgram();
+  draw_label("0%", x + 8 * unit, 12 * unit);
+  draw_label("50%", x + width * 0.5f, 12 * unit);
+  draw_label("100%", x + width - 15 * unit, 12 * unit);
+}
+
 static void draw(const bContext *C, ARegion *region)
 {
   const auto &space = *CTX_wm_area(C)->spacedata.first_as<SpaceReferences>();
@@ -432,6 +483,7 @@ static void draw(const bContext *C, ARegion *region)
     draw_label(IFACE_("Drop images or paste with Ctrl V"), cx, cy);
     return;
   }
+  bool legend = false;
   GPU_blend(GPU_BLEND_ALPHA);
   for (const ReferenceBoardItem &item : space.board->items) {
     const float x = cx + (item.position[0] - space.center[0]) * space.zoom;
@@ -446,6 +498,7 @@ static void draw(const bContext *C, ARegion *region)
     GPU_matrix_translate_2f(x, y);
     GPU_matrix_rotate_2d(item.rotation * (180.0f / float(M_PI)));
     if (item.image) {
+      legend |= !space.show_original && use_false_color(space.board->adjustments, item.adjustments);
       draw_image(draw_data(*region), space, item, w, h);
     }
     if (item.selected) {
@@ -455,6 +508,9 @@ static void draw(const bContext *C, ARegion *region)
     if (!item.image) {
       draw_label(IFACE_("Missing image"), x, y);
     }
+  }
+  if (legend) {
+    draw_legend(*region);
   }
   if (region->regiondata) {
     draw_data(*region).release_unused();

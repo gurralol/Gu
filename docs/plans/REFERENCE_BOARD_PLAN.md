@@ -137,7 +137,7 @@ previous recipe. Tune preset strengths on light, dark and low-contrast reference
   `source/blender/blenkernel/intern/reference_board.cc` before adding pointer data.
   Its current item list copy and free paths assume shallow storage. Cover deep copy,
   serialization, undo, reset, deletion and GPU resource cleanup.
-- [ ] **3.4 False Color.** Add a diagnostic palette with a labeled dark-to-light legend.
+- [x] **3.4 False Color.** Add a diagnostic palette with a labeled dark-to-light legend.
   Map final luminance to fixed bands and keep the underlying adjustments intact.
   Temporarily suppress the palette when board Black & White is enabled so the shortcut
   always gives a monochrome view. Verify band boundaries and restoration.

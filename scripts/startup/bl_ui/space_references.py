@@ -102,6 +102,9 @@ class REFERENCES_PT_adjustments(Panel):
             field(study, "blur")
             field(study, "invert")
             field(study, "flip")
+            field(study, "false_color")
+            if board.adjustments.enabled and board.adjustments.grayscale and settings.false_color:
+                tools.label(text="Board grayscale hides false color", icon='INFO')
 
         header, curves = controls.panel("references_curves", default_closed=True)
         header.label(text="Curves")
