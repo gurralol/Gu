@@ -165,7 +165,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
 - [x] **5.1 Profile full shots.** Separate neighbour search, density, boundary
   coupling, meshing, transfers and cache I/O. Compare tank and character scenes
   at three resolutions. Record hardware, time per frame and peak memory.
-- [ ] **5.2 Accelerate measured bottlenecks.** Follow the existing CPU, Auto
+- [x] **5.2 Accelerate measured bottlenecks.** Follow the existing CPU, Auto
   and CUDA paths. Keep coupled bodies synchronized through each substep.
   Compare conservation, motion tolerances, device reporting, replay and
   low-memory behaviour against CPU. Evaluate sparse tiles for surface
@@ -403,3 +403,22 @@ wall time. Search includes the fused density kernel. Pressure measures density
 projection. Copy covers packing and publishing liquid records. Read and write
 measure group point-cache calls. All 12 Liquid tests passed. Prioritize swept
 surface rejection and neighbour lookup. Meshing did not dominate these shots.
+
+### 5.2 — Reduce CPU contact and neighbour costs
+
+Check swept intervals against the current triangle and particle endpoints
+before finding cubic roots. Use a power-of-two hash table while checking exact
+cells and retaining pair order. No new per-face workspace or device buffers.
+All six full-shot hashes of particle positions matched 5.1 bit for bit.
+At .100, .075 and .050 the character averaged 39.07, 48.10 and 120.02 ms
+per bake frame. Tank times were 7.28, 21.76 and 73.48 ms. These are single
+runs with tests running concurrently. At .050, character contact time fell
+from 454.51 to 78.28 ms/frame. Search still costs 45.96 ms/frame on the
+fine tank, so a separate lookup speedup has not been demonstrated.
+
+All 12 Liquid tests passed. CPU, Auto and CUDA requests keep coupled groups on
+the CPU throughout each tick and report CPU. A five-particle budget under
+continuous inflow produced identical IDs, velocities and positions across
+devices and replay, also with CUDA devices hidden. This exercises the allocation
+limit and device fallback. Actual host exhaustion was not forced. No GPU solver
+kernels or sparse mesh changes were introduced.

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include <atomic>
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 
@@ -121,7 +122,7 @@ struct Projection {
   int bucket(const int3 &c) const
   {
     return (uint32_t(c.x) * 73856093u ^ uint32_t(c.y) * 19349663u ^
-            uint32_t(c.z) * 83492791u) % head.size();
+            uint32_t(c.z) * 83492791u) & (head.size() - 1);
   }
   std::vector<int> head, next;
   std::vector<Constraint> constraints;
@@ -130,7 +131,9 @@ struct Projection {
   explicit Projection(const Tank &tank)
   {
     cells.resize(tank.state.positions.size());
-    head.resize(2 * cells.size() + 1);
+    /* Avoid integer division in all 27 probes. Exact cell checks preserve pair
+     * order even when different cells share the same bucket. */
+    head.resize(std::bit_ceil(cells.size() + 1));
     next.resize(tank.state.positions.size());
     constraints.resize(next.size());
   }

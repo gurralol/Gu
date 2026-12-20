@@ -133,3 +133,41 @@ def check_moving_container():
 
 
 check_moving_container()
+
+
+def limited_shot(device):
+    scene = reset()
+    scene.physics_device = device
+    obj = water()
+    md = obj.modifiers[0]
+    md.use_inflow = True
+    md.particle_limit = 5
+    md.inflow_rate = 240
+    md.use_floor = True
+    bpy.ops.mesh.primitive_plane_add(size=1, location=(0, 0, 0.1))
+    bpy.context.object.modifiers.new("Wall", 'COLLISION')
+    group = scene.physics_groups[0]
+
+    def snapshot(frame):
+        scene.frame_set(frame)
+        graph = bpy.context.evaluated_depsgraph_get()
+        ev = obj.evaluated_get(graph)
+        liquid = ev.modifiers[0]
+        assert liquid.particle_count == liquid.emitted_count == len(ev.data.vertices) == 5
+        if not group.point_cache.is_baked:
+            assert graph.scene_eval.physics_groups[0].active_device == 'CPU'
+        return np.array([(*v.co, *vel.vector, ident.value) for v, vel, ident in
+                         zip(ev.data.vertices, ev.data.attributes["velocity"].data, ev.data.attributes["id"].data)])
+
+    scene.frame_set(1)
+    live = [snapshot(f) for f in range(2, 13)]
+    with bpy.context.temp_override(point_cache=group.point_cache):
+        assert bpy.ops.ptcache.bake(bake=True) == {'FINISHED'}
+    for f in (12, 3, 10):
+        np.testing.assert_array_equal(snapshot(f), live[f - 2])
+    return live
+
+
+reference = limited_shot('CPU')
+for device in ('AUTO', 'CUDA'):
+    np.testing.assert_array_equal(limited_shot(device), reference)

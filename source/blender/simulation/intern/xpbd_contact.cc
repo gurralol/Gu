@@ -595,6 +595,21 @@ void MovingSurface::project(const double3 &previous,
       predicted[b] -= (particle_mass * wb) * delta;
       continue;
     }
+    /* Reject disjoint swept intervals before solving the coplanarity cubic.
+     * Live vertices and the particle can both move during this pass. Read their
+     * current endpoints for each face. Include the wetness and barycentric slop. */
+    const auto separated = [&](const int axis) {
+      const double a = from[face.x][axis], b = from[face.y][axis], c = from[face.z][axis];
+      const double d = to[face.x][axis], e = to[face.y][axis], f = to[face.z][axis];
+      const double lo = std::min({a, b, c, d, e, f});
+      const double hi = std::max({a, b, c, d, e, f});
+      const double margin = gap * 1.00002 + (hi - lo) * 3e-9;
+      return std::max(previous[axis], position[axis]) < lo - margin ||
+             std::min(previous[axis], position[axis]) > hi + margin;
+    };
+    if (separated(0) || separated(1) || separated(2)) {
+      continue;
+    }
     const Points old{previous, from[face.x], from[face.y], from[face.z]};
     const Points now{position, to[face.x], to[face.y], to[face.z]};
     double4 w;
