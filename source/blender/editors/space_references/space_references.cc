@@ -29,6 +29,7 @@
 #include "GPU_immediate.hh"
 #include "GPU_immediate_util.hh"
 #include "GPU_matrix.hh"
+#include "GPU_shader.hh"
 #include "GPU_state.hh"
 #include "GPU_texture.hh"
 
@@ -83,18 +84,35 @@ static void draw_label(const char *text, const float x, const float y)
   BLF_draw(font, text, strlen(text));
 }
 
-static void draw_image(Image *image, const float w, const float h)
+struct DrawData {
+  gpu::StaticShader shader{"gpu_shader_reference"};
+};
+
+static void draw_image(DrawData &data,
+                       const SpaceReferences &space,
+                       const ReferenceBoardItem &item,
+                       const float w,
+                       const float h)
 {
+  const ReferenceAdjustments &board = space.board->adjustments;
+  const ReferenceAdjustments &local = item.adjustments;
+  const bool adjusted = !space.show_original &&
+                        ((board.enabled && board.grayscale) || (local.enabled && local.grayscale));
   ImageUser user{};
   BKE_imageuser_default(&user);
-  gpu::Texture *tex = BKE_image_acquire_gpu_texture(image, &user);
+  gpu::Texture *tex = BKE_image_acquire_gpu_texture(item.image, &user);
   if (!tex) {
     return;
   }
   GPUVertFormat *format = immVertexFormat();
   const uint pos = GPU_vertformat_attr_add(format, "pos", gpu::VertAttrType::SFLOAT_32_32_32);
   const uint uv = GPU_vertformat_attr_add(format, "texCoord", gpu::VertAttrType::SFLOAT_32_32);
-  immBindBuiltinProgram(GPU_SHADER_3D_IMAGE_SCENE_LINEAR_TO_REC709_SRGB);
+  if (adjusted && data.shader.get()) {
+    immBindShader(data.shader.get());
+  }
+  else {
+    immBindBuiltinProgram(GPU_SHADER_3D_IMAGE_SCENE_LINEAR_TO_REC709_SRGB);
+  }
   immBindTexture("image", tex);
   immBegin(GPU_PRIM_TRI_STRIP, 4);
   for (int i = 0; i < 4; i++) {
@@ -152,7 +170,10 @@ static void draw(const bContext *C, ARegion *region)
     GPU_matrix_translate_2f(x, y);
     GPU_matrix_rotate_2d(item.rotation * (180.0f / float(M_PI)));
     if (item.image) {
-      draw_image(item.image, w, h);
+      if (!region->regiondata) {
+        region->regiondata = MEM_new<DrawData>(__func__);
+      }
+      draw_image(*static_cast<DrawData *>(region->regiondata), space, item, w, h);
     }
     if (item.selected) {
       draw_handles(w, h);
@@ -207,6 +228,11 @@ void ED_spacetype_references()
   window->regionid = RGN_TYPE_WINDOW;
   window->init = refs::region_init;
   window->draw = refs::draw;
+  window->duplicate = [](void *) -> void * { return nullptr; };
+  window->free = [](ARegion *region) {
+    MEM_delete(static_cast<refs::DrawData *>(region->regiondata));
+    region->regiondata = nullptr;
+  };
   window->listener = refs::listen;
   window->keymapflag = ED_KEYMAP_UI;
   BLI_addhead(&st->regiontypes, window);

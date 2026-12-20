@@ -64,7 +64,7 @@ View   Add   Image       [ Board ▾ ]       [ ◐ ] [ Adjustments ▾ ] [ Pack 
   `source/blender/makesrna/intern/rna_space.cc`. Keep scope and comparison state local to
   `SpaceReferences`. Initialize neutral values on create and version old files, including
   nonzero defaults. Verify save, reopen, independent board copies and undo.
-- [ ] **1.3 Add GPU grayscale.** In `source/blender/editors/space_references/space_references.cc`,
+- [x] **1.3 Add GPU grayscale.** In `source/blender/editors/space_references/space_references.cc`,
   keep the current built-in shader for neutral and original views. Add a dedicated shader
   for adjusted draws using the same acquired image texture. Compute luminance in linear
   Rec.709 RGB with weights 0.2126, 0.7152 and 0.0722. Preserve alpha, match the existing

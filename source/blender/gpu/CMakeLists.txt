@@ -565,6 +565,7 @@ set(GLSL_SRC
 
   shaders/gpu_shader_colorspace.bsl.hh
   shaders/gpu_shader_image.bsl.hh
+  shaders/gpu_shader_reference.bsl.hh
   shaders/gpu_shader_simple.bsl.hh
 
   shaders/common/gpu_shader_attribute_load_lib.glsl

@@ -47,6 +47,20 @@ def check():
         assert pixels[0] == (0, 0, 0) and pixels[3] == (255, 255, 255)
         assert pixels[1:3] == [(118, 118, 118), (188, 188, 188)]
         assert pixels[4:8] == [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 0, 0)]
+        board = space.board.adjustments
+        board.grayscale = True
+        gray = sample(region)
+        assert gray[:4] == pixels[:4] and gray[8] == pixels[8], gray
+        for rgb, expected in zip(gray[4:8], (127, 220, 76, 174)):
+            assert max(rgb) == min(rgb) and abs(rgb[0] - expected) <= 1, gray
+        board.grayscale = False
+        item.adjustments.grayscale = True
+        assert sample(region) == gray
+        space.show_original = True
+        assert sample(region) == pixels
+        space.show_original = False
+        item.adjustments.enabled = False
+        assert sample(region) == pixels
     print("PASS", flush=True)
     bpy.context.preferences.view.use_save_prompt = False
     bpy.app.timers.register(lambda: (bpy.ops.wm.quit_blender(), None)[1])
