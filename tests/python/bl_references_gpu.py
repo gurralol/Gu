@@ -90,6 +90,20 @@ def check():
         board.midtones = 2
         assert abs(sample(region)[1][0] - 173) <= 1
         board.midtones = 1
+        board.mode = 'POSTERIZE'
+        board.grayscale = True
+        result = sample(region)
+        bands = sorted({c[0] for c in result[:8]})
+        assert len(bands) == 5 and all(abs(v - i * 255 / 4) <= 1 for i, v in enumerate(bands)), result
+        board.mode = 'THRESHOLD'
+        assert sample(region)[:4] == [(0, 0, 0)] * 2 + [(255, 255, 255)] * 2
+        board.threshold = 0
+        assert sample(region)[0] == (255, 255, 255)
+        board.mode = 'OFF'
+        board.grayscale = False
+        board.invert = True
+        assert sample(region)[4] == (0, 255, 255)
+        board.invert = False
     print("PASS", flush=True)
     bpy.context.preferences.view.use_save_prompt = False
     bpy.app.timers.register(lambda: (bpy.ops.wm.quit_blender(), None)[1])

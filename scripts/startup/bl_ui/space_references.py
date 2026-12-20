@@ -81,6 +81,15 @@ class REFERENCES_PT_adjustments(Panel):
         for name in ("black_point", "midtones", "white_point"):
             field(levels, name)
 
+        controls.label(text="Study Tools")
+        study = controls.column(align=True)
+        field(study, "mode")
+        if settings.mode == 'POSTERIZE':
+            field(study, "steps")
+        elif settings.mode == 'THRESHOLD':
+            field(study, "threshold")
+        field(study, "invert")
+
         row = col.row(align=True)
         row.operator("references.reset_adjustments",
                      text="Reset Selected" if space.edit_selection else "Reset Board").all = False

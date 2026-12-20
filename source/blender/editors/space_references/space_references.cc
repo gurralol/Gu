@@ -91,7 +91,7 @@ struct DrawData {
 
 static bool active(const ReferenceAdjustments &a)
 {
-  return a.enabled && (a.black_point != 0 || a.white_point != 1 || a.midtones != 1 ||
+  return a.enabled && (a.invert || a.mode != 0 || a.black_point != 0 || a.white_point != 1 || a.midtones != 1 ||
                        a.grayscale || a.exposure != 0 || a.brightness != 0 ||
                        a.contrast != 0 || a.gamma != 1 || a.saturation != 1 || a.hue != 0);
 }
@@ -99,6 +99,7 @@ static bool active(const ReferenceAdjustments &a)
 static void bind_adjustments(const ReferenceAdjustments &a, const bool board)
 {
   immUniform4f(board ? "board_levels" : "local_levels", a.black_point, a.white_point, 1.0f / a.midtones, 0);
+  immUniform4f(board ? "board_study" : "local_study", float(a.mode), float(a.steps - 1), a.threshold, float(a.invert));
   immUniform4f(board ? "board_light" : "local_light",
                active(a) ? std::exp2(a.exposure) : 0.0f,
                a.brightness,

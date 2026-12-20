@@ -92,7 +92,7 @@ compare both views. Reopen the file and verify the corrections and original sour
   0, 1 and 1. Provide draggable handles and numeric fields. Keep endpoints ordered with
   a minimum gap and prevent division by zero. Reserve space for the stage 3 histogram.
   Verify endpoints and midtones on a known ramp.
-- [ ] **2.2 Value studies.** Add mutually exclusive Off, Posterize and Threshold modes.
+- [x] **2.2 Value studies.** Add mutually exclusive Off, Posterize and Threshold modes.
   Expose the posterize count (2–32, default 5) and threshold (0–1, default 0.5).
   Quantize perceived brightness for posterize and output pure black or white for
   threshold. Add an independent Invert switch. Check five distinct grays on a ramp

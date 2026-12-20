@@ -66,7 +66,7 @@ float3 to_linear(float3 rgb)
 
 /* Preserve over-range highlights until display. Exposure is a linear multiplier,
  * contrast pivots around display middle gray and hue rotates around the gray axis. */
-float3 adjust(float3 linear, float4 levels, float4 light, float4 color)
+float3 adjust(float3 linear, float4 study, float4 levels, float4 light, float4 color)
 {
   if (light.x == 0.0f) {
     return linear;
@@ -84,7 +84,20 @@ float3 adjust(float3 linear, float4 levels, float4 light, float4 color)
           axis * dot(axis, rgb) * (1.0f - cos(color.y));
   }
   linear = to_linear(rgb);
-  return mix(float3(luminance(linear)), linear, color.x);
+  linear = mix(float3(luminance(linear)), linear, color.x);
+  if (study.w > 0.0f) {
+    linear = to_linear(float3(1.0f) - to_display(linear));
+  }
+  if (study.x > 0.0f) {
+    float value = to_display(float3(luminance(linear))).x;
+    if (study.x == 2.0f) {
+      return float3(step(study.z, value));
+    }
+    float band = floor(clamp(value, 0.0f, 1.0f) * study.y + 0.5f) / study.y;
+    float target = to_linear(float3(band)).x;
+    linear = luminance(linear) > 0.0f ? linear * (target / luminance(linear)) : float3(0.0f);
+  }
+  return linear;
 }
 
 [[fragment]] void reference_frag([[resource_table]] const Resources &srt,
@@ -94,8 +107,8 @@ float3 adjust(float3 linear, float4 levels, float4 light, float4 color)
 {
   float4 col = texture(srt.image, v_out.uv);
   float3 linear = (srt.to_rec709 * col).rgb;
-  linear = adjust(linear, srt.local_levels, srt.local_light, srt.local_color);
-  linear = adjust(linear, srt.board_levels, srt.board_light, srt.board_color);
+  linear = adjust(linear, srt.local_study, srt.local_levels, srt.local_light, srt.local_color);
+  linear = adjust(linear, srt.board_study, srt.board_levels, srt.board_light, srt.board_color);
   col.rgb = to_display(linear);
   frag_out.color = colorspace.rec709_srgb_to_output_space(col);
 }
