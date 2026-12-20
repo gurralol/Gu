@@ -8,6 +8,7 @@ from bpy.types import (
 
 from bl_ui.properties_physics_common import (
     BuiltInFloorPanel,
+    LiquidInteractionPanel,
     attachments_ui,
     body_collision_filter_ui,
     body_friction_ui,
@@ -50,6 +51,14 @@ class PHYSICS_PT_cloth(PhysicButtonsPanel, Panel):
 
     def draw(self, context):
         CLOTH_PT_presets.draw_selector(self.layout, context, context.cloth)
+
+
+class PHYSICS_PT_cloth_liquid(LiquidInteractionPanel, PhysicButtonsPanel, Panel):
+    bl_parent_id = "PHYSICS_PT_cloth"
+    COMPAT_ENGINES = PHYSICS_PT_cloth.COMPAT_ENGINES
+
+    def receiver(self, context):
+        return context.cloth
 
 
 class PHYSICS_PT_cloth_group(PhysicsGroupFooter, PhysicButtonsPanel, Panel):
@@ -318,6 +327,7 @@ classes = (
     PHYSICS_PT_cloth_self_collision,
     PHYSICS_PT_cloth_floor,
     PHYSICS_PT_cloth_advanced,
+    PHYSICS_PT_cloth_liquid,
     PHYSICS_PT_cloth_group,
 )
 

@@ -5600,6 +5600,22 @@ static void rna_def_physics_active_device(StructRNA *srna)
   RNA_def_property_ui_text(prop, "Active Physics Device", "Backend on the evaluated world host");
 }
 
+static void rna_def_liquid_interaction(StructRNA *srna)
+{
+  PropertyRNA *prop = RNA_def_property(srna, "use_liquid_wetness", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_ui_text(prop, "Wetness",
+                           "Write liquid_wetness on evaluated points without replacing existing attributes");
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "liquid_drying_time", PROP_FLOAT, PROP_NONE);
+  RNA_def_property_range(prop, 0.01f, 86400.0f);
+  RNA_def_property_ui_range(prop, 0.1f, 60.0f, 1, 2);
+  RNA_def_property_ui_text(prop, "Drying Time", "Seconds for a fully wet point to dry without contact");
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+}
+
 static void rna_def_modifier_cloth(BlenderRNA *brna)
 {
   StructRNA *srna;
@@ -5610,6 +5626,7 @@ static void rna_def_modifier_cloth(BlenderRNA *brna)
   RNA_def_struct_sdna(srna, "ClothModifierData");
   rna_def_modifier_body_contacts(srna);
   rna_def_modifier_floor(srna);
+  rna_def_liquid_interaction(srna);
   rna_def_physics_active_device(srna);
   RNA_def_struct_ui_icon(srna, ICON_MOD_CLOTH);
 
@@ -8034,6 +8051,7 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
   StructRNA *srna = RNA_def_struct(brna, "TetrahedralSoftbodyModifier", "Modifier");
   RNA_def_struct_ui_text(srna, "Tetrahedral Soft Body Modifier", "Simulate tetrahedral meshes");
   RNA_def_struct_sdna(srna, "TetrahedralSoftbodyModifierData");
+  rna_def_liquid_interaction(srna);
   rna_def_physics_active_device(srna);
   RNA_def_struct_ui_icon(srna, ICON_MOD_SOFT);
 
@@ -8410,6 +8428,7 @@ static void rna_def_modifier_strand(BlenderRNA *brna)
   RNA_def_struct_sdna(srna, "StrandModifierData");
   rna_def_modifier_body_contacts(srna);
   rna_def_modifier_floor(srna);
+  rna_def_liquid_interaction(srna);
   rna_def_physics_active_device(srna);
   RNA_def_struct_ui_icon(srna, ICON_STRANDS);
 

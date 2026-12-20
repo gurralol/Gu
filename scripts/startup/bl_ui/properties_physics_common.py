@@ -674,6 +674,29 @@ class PHYSICS_PT_tetrahedral_soft_body_advanced(TetrahedralSoftBodyPanel, Panel)
         physics_diagnostics_ui(layout, context)
 
 
+class LiquidInteractionPanel:
+    bl_label = "Liquid Interaction"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
+        md = self.receiver(context)
+        layout.prop(md, "use_liquid_wetness")
+        if md.use_liquid_wetness:
+            layout.prop(md, "liquid_drying_time", text="Drying Time (s)")
+            layout.label(text="liquid_wetness", translate=False, icon='SPREADSHEET')
+
+
+class PHYSICS_PT_tetrahedral_soft_body_liquid(LiquidInteractionPanel, TetrahedralSoftBodyPanel, Panel):
+    bl_parent_id = "PHYSICS_PT_tetrahedral_soft_body"
+
+    def receiver(self, context):
+        return tetrahedral_soft_body_modifier(context.object)
+
+
 class PHYSICS_PT_tetrahedral_soft_body_group(PhysicsGroupFooter, TetrahedralSoftBodyPanel, Panel):
     bl_parent_id = "PHYSICS_PT_tetrahedral_soft_body"
 
@@ -1022,6 +1045,13 @@ class PHYSICS_PT_strand(StrandPanel, Panel):
         PHYSICS_PT_strand_presets.draw_selector(self.layout, context, strand_modifier(context.object))
 
 
+class PHYSICS_PT_strand_liquid(LiquidInteractionPanel, StrandPanel, Panel):
+    bl_parent_id = "PHYSICS_PT_strand"
+
+    def receiver(self, context):
+        return strand_modifier(context.object)
+
+
 class PHYSICS_PT_strand_group(PhysicsGroupFooter, StrandPanel, Panel):
     bl_parent_id = "PHYSICS_PT_strand"
 
@@ -1176,6 +1206,7 @@ classes = (
     PHYSICS_PT_tetrahedral_soft_body_floor,
     PHYSICS_PT_tetrahedral_soft_body_property_weights,
     PHYSICS_PT_tetrahedral_soft_body_advanced,
+    PHYSICS_PT_tetrahedral_soft_body_liquid,
     PHYSICS_PT_tetrahedral_soft_body_group,
     PHYSICS_PT_native_liquid_presets,
     PHYSICS_PT_native_liquid,
@@ -1197,6 +1228,7 @@ classes = (
     PHYSICS_PT_strand_self_collision,
     PHYSICS_PT_strand_floor,
     PHYSICS_PT_strand_advanced,
+    PHYSICS_PT_strand_liquid,
     PHYSICS_PT_strand_group,
 )
 

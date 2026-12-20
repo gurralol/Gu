@@ -226,6 +226,8 @@ struct MovingSurface {
   Span<double> inverse_masses = {};
   double particle_mass = 0;
   Span<double> strand_radii = {};
+  /** Maximum contact weight in the current tick, independent of pass count. */
+  MutableSpan<float> exposure = {};
   void project(const double3 &previous, double gap, double3 &position, bool drag = false) const;
 };
 

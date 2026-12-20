@@ -141,7 +141,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
 
 ## 4. Wet surfaces and moving sources
 
-- [ ] **4.1 Track surface wetness.** Accumulate contact and drying over
+- [x] **4.1 Track surface wetness.** Accumulate contact and drying over
   simulation time on receiving meshes and curves. Publish an optional 0–1
   point attribute for shaders with an explicit name-conflict policy. Preserve
   existing Dynamic Paint outputs. Cache wetness, test scrubbing and show a
@@ -314,3 +314,12 @@ Focused tests ran at each step. The final Release build passed 93 distinct
 tests across batches, including eight Liquid tests and Mantaflow cache replay.
 CUDA regressions that ran out of device memory passed on individual retries.
 Liquid itself still runs on the CPU.
+
+### 4.1 — Track wetness on receiving surfaces
+
+Cloth, Strand and Tetrahedral Soft Body opt in independently. Contact accumulates
+once per tick and dries linearly. Existing attributes win on a name conflict.
+No mass changes. Wetness, the eight preceding liquid tests and group compatibility
+passed after fixing evaluated Cloth copies and sampling the short contact at frame 5.
+The guided sleeve bake rendered with Cycles CUDA on an RTX 4070. Peak wetness
+was 0, 1, 0.705 and 0 at frames 1, 17, 30 and 62 respectively.

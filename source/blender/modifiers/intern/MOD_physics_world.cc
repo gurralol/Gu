@@ -451,6 +451,7 @@ struct TetSoftbodyCache : xpbd::World {
   std::shared_ptr<LiquidSource> liquid_source;
   unsigned int liquid_owner = 0;
   Array<float3> liquid_output;
+  Array<float3> wet_output;
   Vector<BodyKey> keys;
   Map<std::pair<unsigned int, int>, AttachmentPreview> preview_anchors;
   /** Published segments in world-space scene units. */
@@ -1984,10 +1985,28 @@ Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh, LiquidModifi
   return result;
 }
 
+static double drying_time(const ModifierData &md)
+{
+  const auto duration = [](const auto &data) {
+    return data.use_liquid_wetness ? std::max(0.01f, data.liquid_drying_time) : 0.0f;
+  };
+  switch (md.type) {
+    case eModifierType_Cloth:
+      return duration(reinterpret_cast<const ClothModifierData &>(md));
+    case eModifierType_Strand:
+      return duration(reinterpret_cast<const StrandModifierData &>(md));
+    case eModifierType_TetrahedralSoftbody:
+      return duration(reinterpret_cast<const TetrahedralSoftbodyModifierData &>(md));
+    default:
+      return 0;
+  }
+}
+
 /* Publish the group's result at this modifier's position in the stack. */
 static void deform_member(ModifierData *md,
                           const ModifierEvalContext *ctx,
-                          MutableSpan<float3> positions)
+                          MutableSpan<float3> positions,
+                          bke::MutableAttributeAccessor attributes)
 {
   const auto *world = group_runtime(*DEG_get_evaluated_scene(ctx->depsgraph), *ctx->object);
   if (!world || !world->output_time) {
@@ -2008,6 +2027,20 @@ static void deform_member(ModifierData *md,
     BKE_modifier_set_warning(ctx->object, md, "%s", world->keys[body].fit_warning);
   }
   positions.copy_from(world->output.as_span().slice(points));
+  if (drying_time(*md) && !world->wet_output.is_empty()) {
+    constexpr const char *name = "liquid_wetness";
+    if (attributes.contains(name)) {
+      BKE_modifier_set_warning(ctx->object, md, "%s", "Existing liquid_wetness attribute preserved");
+      return;
+    }
+    auto wet = attributes.lookup_or_add_for_write_only_span<float>(name, bke::AttrDomain::Point);
+    if (wet) {
+      for (int i : positions.index_range()) {
+        wet.span[i] = std::clamp(world->wet_output[points[i]].x, 0.0f, 1.0f);
+      }
+      wet.finish();
+    }
+  }
 }
 
 /** Collect passive attachment targets separately from the contact collection. */
@@ -2435,7 +2468,17 @@ static void simulate(const ModifierEvalContext *ctx,
   if (fill) {
     liquid_size = 2 * fill->fill.size();
   }
-  const int64_t frame_size = liquid_start + liquid_size;
+  std::vector<double> drying;
+  bool wet = false;
+  if (liquid_object) {
+    for (const Object *member : members) {
+      drying.push_back(drying_time(*find_body_modifier(*member)));
+      wet |= drying.back() > 0;
+    }
+  }
+  const int64_t wet_start = liquid_start + liquid_size;
+  const int64_t wet_size = wet ? rigid_start : 0;
+  const int64_t frame_size = wet_start + wet_size;
   Vector<PhysicsCacheMember> frame_members;
   const auto add_frame_member = [&](Object &object, int point_count, const char *bone = "") {
     PhysicsCacheMember member;
@@ -2469,6 +2512,11 @@ static void simulate(const ModifierEvalContext *ctx,
   }
   if (liquid_object) {
     add_frame_member(*liquid_object, liquid_size, liquid_key);
+    if (wet) {
+      for (int m : members.index_range()) {
+        add_frame_member(*members[m], layout_ranges[m].size(), "@wet_v1");
+      }
+    }
   }
   /* Each optional pair range belongs to a deformable object (which has no bone entries).
    * Old caches have no such ranges. The regular point cache interpolates their endpoints. */
@@ -2495,6 +2543,7 @@ static void simulate(const ModifierEvalContext *ctx,
     }
     cache->liquid_owner = liquid_object ? original_uid(*liquid_object) : 0;
     cache->liquid_output = frame_positions.slice(liquid_start, liquid_size);
+    cache->wet_output = frame_positions.slice(wet_start, wet_size);
     cache->output_objects = layout_objects;
     cache->output_transforms.clear();
     for (const int index : layout_objects.index_range()) {
@@ -3090,6 +3139,9 @@ static void simulate(const ModifierEvalContext *ctx,
     if (cache->liquid && cache->liquid->boundaries != boundaries) {
       return "Liquid boundaries changed";
     }
+    if (cache->liquid && cache->liquid->drying_time != drying) {
+      return "Liquid interaction changed";
+    }
     if (cache->liquid_source != fill) {
       return "Liquid source changed";
     }
@@ -3213,6 +3265,8 @@ static void simulate(const ModifierEvalContext *ctx,
       tank.bounded = false;
       tank.boundaries = boundaries;
       tank.live_bodies = members.size();
+      tank.drying_time = drying;
+      tank.initial.wetness.resize(wet_size);
       for (int i = members.size(); i < sources.size(); i++) {
         if (!sources[i].kinematic_surface && !sources[i].key.surface.object_faces.is_empty()) {
           tank.recorded_surfaces.push_back(i);
@@ -3855,6 +3909,9 @@ static void simulate(const ModifierEvalContext *ctx,
   const auto sample_links = [&]() {
     if (cache->liquid) {
       const auto &state = cache->liquid->state;
+      for (int64_t i = 0; i < wet_size; i++) {
+        world_frame[wet_start + i] = float3(state.wetness[i], 0, 0);
+      }
       for (int64_t i = 0; i < liquid_size / 2; i++) {
         world_frame[liquid_start + 2 * i] = float3(state.positions[i] / meters_per_unit);
         world_frame[liquid_start + 2 * i + 1] = float3(state.velocities[i] / meters_per_unit);
@@ -4165,7 +4222,7 @@ void deform(ModifierData *md,
     BKE_modifier_set_error(ctx->object, md, "Expected a mesh");
     return;
   }
-  deform_member(md, ctx, positions);
+  deform_member(md, ctx, positions, mesh->attributes_for_write());
 }
 
 /* Keep authored vertex indices, including all pins, stable. Only the evaluated
@@ -4249,7 +4306,7 @@ Mesh *eyelet_mesh(const ModifierEvalContext &ctx, Mesh &mesh)
 
 void deform_curves(ModifierData *md, const ModifierEvalContext *ctx, bke::CurvesGeometry &curves)
 {
-  deform_member(md, ctx, curves.positions_for_write());
+  deform_member(md, ctx, curves.positions_for_write(), curves.attributes_for_write());
   curves.tag_positions_changed();
 }
 

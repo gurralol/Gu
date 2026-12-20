@@ -1686,7 +1686,8 @@ static void advance_substep(World &world,
     }
     Vector<contact::MovingSurface> surfaces;
     Array<double> radii;
-    const auto &tank = *world.liquid;
+    auto &tank = *world.liquid;
+    Array<float> exposure(tank.state.wetness.size(), 0.0f);
     const double mass = tank.density * tank.spacing * tank.spacing * tank.spacing;
     for (const int i : world.bodies.index_range()) {
       const Body &body = world.bodies[i];
@@ -1700,6 +1701,9 @@ static void advance_substep(World &world,
         surface.predicted = sim.positions;
         surface.inverse_masses = sim.inverse_masses;
         surface.particle_mass = mass;
+        if (!exposure.is_empty() && tank.drying_time[i] > 0) {
+          surface.exposure = exposure;
+        }
         if (!body.strand_edges.is_empty()) {
           if (radii.is_empty()) {
             radii.reinitialize(sim.positions.size());
@@ -1731,6 +1735,19 @@ static void advance_substep(World &world,
       surfaces.append(surface);
     }
     world.liquid->step(world.settings.gravity, dt, box, &colliders, solids, surfaces);
+    if (!exposure.is_empty()) {
+      for (int i = 0; i < tank.live_bodies; i++) {
+        if (tank.drying_time[i] <= 0) {
+          continue;
+        }
+        for (const int v : world.bodies[i].points) {
+          float &wet = tank.state.wetness[v];
+          /* Full contact soaks a point in a tenth of a second. Only dry off contact. */
+          const double rate = exposure[v] > 0 ? 10.0 * exposure[v] : -1.0 / tank.drying_time[i];
+          wet = float(std::clamp(wet + dt * rate, 0.0, 1.0));
+        }
+      }
+    }
     if (!surfaces.is_empty() && !world.embeddings.is_empty()) {
       carry_embedded(world);
     }

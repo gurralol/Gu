@@ -1026,6 +1026,9 @@ struct ClothModifierData {
   int collision_layers = 1;
   int collision_exclusion_group = 0;
   struct Object *collision_pair_object = nullptr;
+  float liquid_drying_time = 5.0f;
+  char use_liquid_wetness = 0;
+  char _pad_liquid[3] = {};
 };
 
 struct CollisionModifierData {
@@ -2111,6 +2114,9 @@ struct TetrahedralSoftbodyModifierData {
   int collision_layers = 1;
   int collision_exclusion_group = 0;
   struct Object *collision_pair_object = nullptr;
+  float liquid_drying_time = 5.0f;
+  char use_liquid_wetness = 0;
+  char _pad_liquid[3] = {};
 };
 
 /**
@@ -2166,6 +2172,9 @@ struct StrandModifierData {
   int collision_layers = 1;
   int collision_exclusion_group = 0;
   struct Object *collision_pair_object = nullptr;
+  float liquid_drying_time = 5.0f;
+  char use_liquid_wetness = 0;
+  char _pad_liquid[3] = {};
 };
 
 /** Initial fill for the scene's native liquid solver. */

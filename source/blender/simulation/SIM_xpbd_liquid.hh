@@ -19,6 +19,8 @@ namespace blender::xpbd::liquid {
 /** Separate indices keep liquid particles out of the deformable constraint topology. */
 struct State {
   std::vector<double3> positions, velocities;
+  /** Indexed by the receiving world's points, independent of the liquid particle count. */
+  std::vector<float> wetness;
 };
 
 struct Boundaries {
@@ -38,6 +40,7 @@ struct Tank {
   bool bounded = true;
   Boundaries boundaries;
   int live_bodies = 0;
+  std::vector<double> drying_time;
   std::vector<int> recorded_surfaces;
   double density = 1000;
   /** Dynamic viscosity in Pa s and pairwise surface tension in N/m. */

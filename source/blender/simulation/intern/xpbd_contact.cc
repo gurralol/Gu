@@ -566,6 +566,10 @@ void MovingSurface::project(const double3 &previous,
         continue;
       }
       const double distance = math::length(offset);
+      if (!exposure.is_empty() && distance <= radius + 2 * gap) {
+        exposure[a] = std::max(exposure[a], float(1 - t));
+        exposure[b] = std::max(exposure[b], float(t));
+      }
       const double3 relative = offset - (previous - math::interpolate(from[a], from[b], t));
       const double3 normal = distance > 1e-12 ? offset / distance : -math::normalize(relative);
       /* Sub-grid fibers entrain liquid over one particle spacing. Exchange a bounded
@@ -629,6 +633,11 @@ void MovingSurface::project(const double3 &previous,
       }
     }
     const double depth = gap - math::dot(separation(now, w), normal);
+    if (!exposure.is_empty() && depth >= -gap * 1e-5) {
+      for (int k = 0; k < 3; k++) {
+        exposure[face[k]] = std::max(exposure[face[k]], float(-w[k + 1]));
+      }
+    }
     if (depth <= 0) {
       continue;
     }
