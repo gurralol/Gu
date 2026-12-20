@@ -30,7 +30,8 @@ Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh, LiquidModifi
 Mesh *liquid_surface(const ModifierEvalContext &ctx,
                      const Mesh &mesh,
                      LiquidModifierData &data,
-                     Span<float3> particles);
+                     Span<float3> particles,
+                     const xpbd::liquid::Output *output);
 
 }  // namespace physics_world
 }  // namespace blender

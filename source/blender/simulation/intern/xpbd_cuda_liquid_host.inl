@@ -222,16 +222,7 @@
       }
     }
     auto launch = [&](const char *name, int threads = 0) {
-      if (!threads && !count) {
-        return true;
-      }
-      CUfunction &fn = water_functions[name];
-      if (!fn && !check(cuModuleGetFunction(&fn, module, name), error)) {
-        return false;
-      }
-      void *args[] = {&w};
-      return check(cuLaunchKernel(fn, ((threads ? threads : count) + 127) / 128, 1, 1, 128, 1, 1, 0, stream, args, nullptr),
-                   error);
+      return water_launch(name, w, threads ? threads : count, error);
     };
     const auto gather = [&]() {
       return check(cuMemsetD32Async(CUdeviceptr(w.head), 0xffffffff, buckets, stream), error) &&
@@ -341,4 +332,126 @@
            (!result_bytes ||
             (check(cuMemcpyDtoH(state.positions.data(), CUdeviceptr(w.p), result_bytes), error) &&
              check(cuMemcpyDtoH(state.velocities.data(), CUdeviceptr(w.v), result_bytes), error)));
+  }
+
+  bool water_launch(const char *name, WaterParams &w, const int threads, std::string &error)
+  {
+    if (!threads) {
+      return true;
+    }
+    CUfunction &fn = water_functions[name];
+    if (!fn && !check(cuModuleGetFunction(&fn, module, name), error)) {
+      return false;
+    }
+    void *args[] = {&w};
+    return check(cuLaunchKernel(fn, (threads + 127) / 128, 1, 1, 128, 1, 1, 0, stream, args, nullptr),
+                 error);
+  }
+
+  bool liquid_output(Span<float3> particles,
+                     const double spacing,
+                     const int detail,
+                     const double unit,
+                     liquid::Output &output,
+                     std::string &error) override
+  {
+    ContextScope current(context);
+    if (!current.active) {
+      return check(CUDA_ERROR_INVALID_CONTEXT, error);
+    }
+    const int count = int(particles.size() / 2);
+    if (!count) {
+      return true;
+    }
+    WaterParams w{};
+    w.count = count;
+    w.spacing = spacing;
+    w.detail = detail;
+    w.unit = unit;
+    const bool secondary = detail == 5;
+    Array<double3> input(2 * count);
+    double3 lo(particles[0]), hi(lo);
+    for (int i = 0; i < count; i++) {
+      input[i] = double3(particles[2 * i]);
+      input[i + count] = double3(particles[2 * i + 1]);
+      lo = math::min(lo, input[i]);
+      hi = math::max(hi, input[i]);
+    }
+    if (!secondary) {
+      const double cell = spacing / detail;
+      const double3 origin = math::floor(lo / cell) - std::ceil(1.6 * detail);
+      const double3 size = math::floor(hi / cell) + std::ceil(1.6 * detail) + 2.0 - origin;
+      if (!(size.x * size.y * size.z <= 4000000 &&
+            math::reduce_max(math::abs(origin)) < 2e9))
+      {
+        error = "Large grid, using sparse CPU extraction";
+        return false;
+      }
+      output.origin = int3(origin);
+      output.size = int3(size);
+      w.width = int(size.x);
+      w.height_cells = int(size.y);
+      w.nodes = int(size.x * size.y * size.z);
+      w.origin = {origin.x, origin.y, origin.z};
+    }
+    const size_t sample_count = secondary ? count : w.nodes;
+    const int buckets = int(std::bit_ceil(unsigned(count + 1)));
+    const size_t bytes = input.size() * sizeof(double3);
+    const size_t field_bytes = sample_count * sizeof(WaterSample);
+    const size_t patch_bytes = w.nodes * sizeof(WaterPatch);
+    const size_t required = bytes + field_bytes + patch_bytes +
+                            count * sizeof(WaterCell) + (count + buckets) * sizeof(int);
+    /* Replay may execute before a solver exists. Do not disturb live particle buffers. */
+    struct Scratch {
+      CUdeviceptr ptr = 0;
+      ~Scratch()
+      {
+        if (ptr) {
+          cuMemFree(ptr);
+        }
+      }
+    } buffer;
+    if (!check(cuMemAlloc(&buffer.ptr, required), error) ||
+        !check(cuMemcpyHtoD(buffer.ptr, input.data(), bytes), error))
+    {
+      return false;
+    }
+    w.p = reinterpret_cast<WaterVec *>(buffer.ptr);
+    w.v = w.p + count;
+    w.samples = reinterpret_cast<WaterSample *>(buffer.ptr + bytes);
+    w.cells = reinterpret_cast<WaterCell *>(buffer.ptr + bytes + field_bytes);
+    w.next = reinterpret_cast<int *>(w.cells + count);
+    w.head = w.next + count;
+    w.patches = reinterpret_cast<WaterPatch *>(w.head + buckets);
+    w.mask = buckets - 1;
+    if (!check(cuMemsetD32Async(CUdeviceptr(w.head), 0xffffffff, buckets, stream), error) ||
+        !water_launch("water_insert", w, count, error) ||
+        !water_launch("water_order", w, buckets, error) ||
+        !water_launch(secondary ? "water_whitewater" : "water_field", w, int(sample_count), error) ||
+        (!secondary && !water_launch("water_march", w, w.nodes, error)) ||
+        !check(cuStreamSynchronize(stream), error))
+    {
+      return false;
+    }
+    static_assert(sizeof(WaterSample) == sizeof(liquid::GridSample));
+    static_assert(sizeof(WaterPatch) == sizeof(liquid::Patch));
+    output.samples.resize(sample_count);
+    output.patches.resize(w.nodes);
+    if (!check(cuMemcpyDtoH(output.samples.data(), CUdeviceptr(w.samples), field_bytes), error) ||
+        (patch_bytes &&
+         !check(cuMemcpyDtoH(output.patches.data(), CUdeviceptr(w.patches), patch_bytes), error)))
+    {
+      return false;
+    }
+    if (secondary) {
+      for (int i = 0; i < count; i++) {
+        const auto &s = output.samples[i];
+        if (s.weight > 0) {
+          const double factor = s.weight == 1 ? 0.13 : s.weight == 2 ? 0.22 : 0.10;
+          output.points.push_back({i, liquid::WhitewaterType(int(s.weight)),
+                                   float3(s.velocity), float(factor * spacing)});
+        }
+      }
+    }
+    return true;
   }

@@ -15,10 +15,7 @@
 namespace blender::physics_world {
 namespace {
 
-struct Sample {
-  double weight = 0;
-  double3 velocity = double3(0);
-};
+using Sample = xpbd::liquid::GridSample;
 
 /* A compact density field keeps disconnected drops independent of the distance between them.
  * Keep the grid fixed in world space, including across replay and render evaluations. */
@@ -61,11 +58,17 @@ struct Surface {
 
   /* Edges are always directed from inside to outside. Adjacent tetrahedra therefore reuse
    * the exact same crossing, including across cube boundaries. */
-  int vertex(const int3 &a, const int3 &b)
+  int vertex(const int3 &a, const int3 &b, const xpbd::liquid::Output *output = nullptr)
   {
     return crossings.lookup_or_add_cb({a, b}, [&]() {
-      const Sample &s = grid.lookup(a);
-      const Sample t = grid.lookup_default(b, {});
+      const auto sample = [&](const int3 &key) {
+        if (!output) {
+          return grid.lookup_default(key, {});
+        }
+        const int3 k = key - output->origin;
+        return output->samples[k.x + output->size.x * (k.y + output->size.y * k.z)];
+      };
+      const Sample s = sample(a), t = sample(b);
       const double f = std::clamp((s.weight - iso) / (s.weight - t.weight), 1e-4, 1.0 - 1e-4);
       positions.append(double3(a) + f * double3(b - a));
       velocities.append(((1 - f) * s.velocity + f * t.velocity) /
@@ -81,6 +84,30 @@ struct Surface {
       std::swap(b, c);
     }
     faces.append(int3(a, b, c));
+  }
+
+  void weld(const xpbd::liquid::Output &output)
+  {
+    const int3 size = output.size;
+    for (int i = 0; i < int(output.patches.size()); i++) {
+      const auto &patch = output.patches[i];
+      if (!patch.size) {
+        continue;
+      }
+      const int3 origin = output.origin + int3(i % size.x, i / size.x % size.y, i / size.x / size.y);
+      const auto corner = [&](int k) {
+        return origin + int3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+      };
+      for (int j = 0; j < patch.size; j += 3) {
+        int v[3];
+        for (int k = 0; k < 3; k++) {
+          const int edge = patch.edges[j + k];
+          v[k] = vertex(corner(edge >> 3), corner(edge), &output);
+        }
+        const int edge = patch.edges[j];
+        triangle(v[0], v[1], v[2], double3(corner(edge) - corner(edge >> 3)));
+      }
+    }
   }
 
   void extract()
@@ -136,15 +163,21 @@ struct Surface {
 Mesh *liquid_surface(const ModifierEvalContext &ctx,
                      const Mesh &mesh,
                      LiquidModifierData &data,
-                     Span<float3> particles)
+                     Span<float3> particles,
+                     const xpbd::liquid::Output *output)
 {
   const double cell = double(data.spacing) / data.surface_detail;
   Surface surface;
-  if (!surface.accumulate(particles, cell, data.surface_detail)) {
+  if (output) {
+    surface.weld(*output);
+  }
+  else if (!surface.accumulate(particles, cell, data.surface_detail)) {
     BKE_modifier_set_error(ctx.object, &data.modifier, "Liquid grid too large. Reduce surface detail");
     return nullptr;
   }
-  surface.extract();
+  else {
+    surface.extract();
+  }
   Mesh *result = BKE_mesh_new_nomain(
       surface.positions.size(), 0, surface.faces.size(), surface.faces.size() * 3);
   BKE_mesh_copy_parameters_for_eval(result, &mesh);

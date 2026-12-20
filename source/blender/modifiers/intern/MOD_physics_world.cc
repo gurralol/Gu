@@ -451,6 +451,8 @@ struct TetSoftbodyCache : xpbd::World {
   std::shared_ptr<LiquidSource> liquid_source;
   unsigned int liquid_owner = 0;
   Array<float3> liquid_output;
+  /** A baked take may be opened without a live world. */
+  mutable std::unique_ptr<xpbd::DeviceSolver> replay_device;
   Array<int> liquid_ids;
   LiquidStats stats;
   Array<float3> wet_output;
@@ -1963,17 +1965,36 @@ Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh, LiquidModifi
     }
     return nullptr;
   }
-  if (data.surface_detail >= 2 && data.surface_detail <= 4) {
-    xpbd::liquid::Profile profile(xpbd::liquid::Profile::Mesh);
-    if (Mesh *surface = liquid_surface(ctx, mesh, data, world->liquid_output)) {
-      return surface;
+  const bool secondary = data.surface_detail == 5;
+  const double unit = BKE_unit_value_scale(scene.unit, B_UNIT_LENGTH, 1.0);
+  xpbd::liquid::Output output;
+  bool gpu = false;
+  std::optional<xpbd::liquid::Profile> profile;
+  if (data.surface_detail >= 2 && data.surface_detail <= 5) {
+    profile.emplace(xpbd::liquid::Profile::Mesh);
+    if (!world->liquid_output.is_empty() &&
+        (world->liquid_device || scene.physics_settings.device == PHYS_DEVICE_CUDA))
+    {
+      std::string error;
+      if (!world->liquid_device && !world->replay_device) {
+        world->replay_device = xpbd::create_cuda_solver(error);
+      }
+      auto *device = world->liquid_device ? world->liquid_device.get() : world->replay_device.get();
+      gpu = device && device->liquid_output(
+                          world->liquid_output, data.spacing, data.surface_detail, unit, output, error);
+      if (!gpu) {
+        BKE_modifier_set_warning(ctx.object, &data.modifier, "CPU liquid output: %s", error.c_str());
+      }
+    }
+    if (!secondary) {
+      if (Mesh *surface = liquid_surface(ctx, mesh, data, world->liquid_output, gpu ? &output : nullptr)) {
+        return surface;
+      }
     }
   }
-  const bool secondary = data.surface_detail == 5;
-  std::vector<xpbd::liquid::WhitewaterPoint> points;
-  if (secondary) {
-    points = xpbd::liquid::whitewater(
-        world->liquid_output, data.spacing, BKE_unit_value_scale(scene.unit, B_UNIT_LENGTH, 1.0));
+  auto &points = output.points;
+  if (secondary && !gpu) {
+    points = xpbd::liquid::whitewater(world->liquid_output, data.spacing, unit);
   }
   const int count = secondary ? points.size() : world->liquid_output.size() / 2;
   Mesh *result = BKE_mesh_new_nomain(count, 0, 0, 0);

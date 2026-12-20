@@ -63,6 +63,22 @@ struct WhitewaterPoint {
   float radius;
 };
 
+struct GridSample {
+  double weight = 0;
+  double3 velocity = double3(0);
+};
+
+struct Patch {
+  unsigned char size, edges[36];
+};
+
+struct Output {
+  int3 origin, size;
+  std::vector<GridSample> samples;
+  std::vector<Patch> patches;
+  std::vector<WhitewaterPoint> points;
+};
+
 /** Stateless display samples from interleaved world positions and velocities in scene units. */
 std::vector<WhitewaterPoint> whitewater(Span<float3> particles,
                                         double spacing,

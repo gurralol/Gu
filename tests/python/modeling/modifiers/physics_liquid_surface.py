@@ -4,6 +4,8 @@
 
 """A water surface is a view of the group's particle cache."""
 
+import sys
+
 import bpy
 import bmesh
 import numpy as np
@@ -32,6 +34,8 @@ def check_surface(frame, islands=1):
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
+if sys.argv[-1] == "CUDA":
+    scene.physics_device = "CUDA"
 scene.physics_frame_end = 5
 bpy.ops.mesh.primitive_cube_add(size=0.4, location=(0, 0, 1))
 water = bpy.context.object

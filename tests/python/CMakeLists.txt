@@ -975,7 +975,7 @@ if(WITH_XPBD_CUDA)
     add_blender_test(modifier_physics_device_auto_cuda
       --python ${_physics_dir}/physics_device_auto.py -- CUDA)
     add_blender_test(modifier_physics_liquid_cuda --python ${_physics_dir}/physics_liquid_cuda.py)
-    foreach(_liquid_case deformable strands wetness flow towel adhesion collision cache)
+    foreach(_liquid_case deformable strands wetness flow towel adhesion collision cache surface whitewater)
       add_blender_test(modifier_physics_liquid_${_liquid_case}_cuda
         --python ${_physics_dir}/physics_liquid_${_liquid_case}.py -- CUDA)
     endforeach()

@@ -942,6 +942,12 @@ struct PinTick {
 class DeviceSolver : public rigid::Device {
  public:
   virtual ~DeviceSolver() = default;
+  virtual bool liquid_output(Span<float3> particles,
+                             double spacing,
+                             int detail,
+                             double unit,
+                             liquid::Output &output,
+                             std::string &error) = 0;
   virtual bool liquid_step(World &world,
                            const liquid::Flow &from,
                            const liquid::Flow &to,

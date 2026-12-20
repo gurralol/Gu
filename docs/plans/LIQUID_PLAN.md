@@ -197,7 +197,7 @@ substeps where possible and synchronize before host operations and checkpoints.
   wetness, absorption, release and evaporation during each shared substep.
 - [x] **6.6 Changing counts.** Support moving emitters, inherited velocity,
   drains, stable IDs, bounded allocation, checkpoints and replay.
-- [ ] **6.7 GPU surface and whitewater output.** Accelerate reconstruction
+- [x] **6.7 GPU surface and whitewater output.** Accelerate reconstruction
   and secondary classification from recorded positions and velocities.
 - [ ] **6.8 Tune and validate.** Compare CPU, Auto and CUDA, memory pressure,
   subframes, restarts and the full shots. Measure 1k, 10k, 50k, 100k and
@@ -529,3 +529,12 @@ synchronize counts and material state each tick, and replay using the same
 host records as CPU. Tests include empty frames, a saturated five-particle
 budget, disk and memory playback, subframes, save/reopen and partial rebakes.
 The general CPU tests no longer request CUDA implicitly.
+
+### 6.7 — Reconstruct liquid surfaces and classify whitewater on CUDA
+
+All 11 CUDA Liquid cases passed on the RTX 4070, including surface and
+whitewater playback. Reopened CUDA bakes can reconstruct from cached position
+and velocity pairs without advancing the simulation. CUDA evaluates the field
+and emits triangle edges. The host welds shared vertices and builds the Blender
+mesh. Above four million grid samples or on allocation failure, a modifier
+warning explains the switch to sparse CPU reconstruction.

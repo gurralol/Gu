@@ -608,4 +608,126 @@ extern "C" __global__ void water_exchange(WaterParams w)
   }
   s.count = kept;
 }
+extern "C" __global__ void water_whitewater(WaterParams w)
+{
+  const int i = index();
+  if (i >= w.count) {
+    return;
+  }
+  int number = 0;
+  double shear = 0;
+  V outward{};
+  neighbors(w, i, [&](int j, V, double) {
+    number++;
+    outward = outward + (w.p[i] - w.p[j]);
+    shear += squared(w.v[i] - w.v[j]);
+  });
+  const double threshold = 9.81 * w.spacing / w.unit;
+  WaterSample result{};
+  if (number <= 3 && squared(w.v[i]) > threshold) {
+    result.weight = 1;
+    result.velocity = w.v[i] * (0.25 * w.spacing / sqrt(squared(w.v[i])));
+  }
+  else if (number && shear > number * threshold) {
+    const double length = sqrt(squared(outward));
+    if (number < 18 || length > 0.25 * number * w.spacing) {
+      result.weight = 2;
+      if (length > 0) {
+        result.velocity = outward * (0.55 * w.spacing / length);
+      }
+    }
+    else {
+      result.weight = 3;
+    }
+  }
+  w.samples[i] = result;
+}
+
+extern "C" __global__ void water_field(WaterParams w)
+{
+  const int i = index();
+  if (i >= w.nodes) {
+    return;
+  }
+  const int row = i / w.width;
+  const V node = {w.origin.x + i % w.width, w.origin.y + row % w.height_cells,
+                  w.origin.z + row / w.height_cells};
+  const V center = node * (0.5 / w.detail);
+  const WaterCell c{coordinate(center.x), coordinate(center.y), coordinate(center.z)};
+  const double support = 1.6 * w.detail;
+  WaterSample sample{};
+  for (int z = -1; z <= 1; z++) {
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        const WaterCell key{c.x + x, c.y + y, c.z + z};
+        for (int j = w.head[bucket(key, w.mask)]; j >= 0; j = w.next[j]) {
+          const WaterCell other = w.cells[j];
+          if (other.x != key.x || other.y != key.y || other.z != key.z) {
+            continue;
+          }
+          const V delta = node - w.p[j] * (w.detail / w.spacing);
+          const double q = 1 - squared(delta) / (support * support);
+          if (q > 0) {
+            sample.weight += q * q * q;
+            sample.velocity = sample.velocity + w.v[j] * (q * q * q);
+          }
+        }
+      }
+    }
+  }
+  w.samples[i] = sample;
+}
+
+/* Pack each directed crossing as two 3-bit corner indices. The host welds
+ * shared edges into the indexed Blender mesh in deterministic grid order. */
+extern "C" __global__ void water_march(WaterParams w)
+{
+  const int i = index();
+  if (i >= w.nodes) {
+    return;
+  }
+  WaterPatch &patch = w.patches[i];
+  patch.size = 0;
+  const int layer = w.width * w.height_cells;
+  if (i % w.width == w.width - 1 || (i / w.width) % w.height_cells == w.height_cells - 1 ||
+      i >= w.nodes - layer)
+  {
+    return;
+  }
+  int mask = 0;
+  for (int k = 0; k < 8; k++) {
+    const int v = i + (k & 1) + ((k >> 1) & 1) * w.width + (k >> 2) * layer;
+    mask |= (w.samples[v].weight >= 0.68) << k;
+  }
+  if (mask == 0 || mask == 255) {
+    return;
+  }
+  const int ring[] = {1, 3, 2, 6, 4, 5, 1};
+  for (int j = 0; j < 6; j++) {
+    const int corners[] = {0, ring[j], ring[j + 1], 7};
+    int in[4], out[4], ni = 0, no = 0;
+    for (int k : corners) {
+      if (mask & (1 << k)) {
+        in[ni++] = k;
+      }
+      else {
+        out[no++] = k;
+      }
+    }
+    if (!ni || !no) {
+      continue;
+    }
+    const int a = 8 * in[0] + out[0];
+    const int b = ni == 1 ? 8 * in[0] + out[1] : 8 * in[1] + out[0];
+    const int c = no == 1 ? 8 * in[2] + out[0] : 8 * in[0] + out[no - 1];
+    patch.edges[patch.size++] = a;
+    patch.edges[patch.size++] = b;
+    patch.edges[patch.size++] = c;
+    if (ni == 2) {
+      patch.edges[patch.size++] = b;
+      patch.edges[patch.size++] = 8 * in[1] + out[1];
+      patch.edges[patch.size++] = c;
+    }
+  }
+}
 }  // namespace water

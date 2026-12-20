@@ -48,7 +48,21 @@ struct WaterCounts {
   int count, next_id, stored, drained, released, evaporated, limited;
 };
 
+struct WaterSample {
+  double weight;
+  WaterVec velocity;
+};
+
+struct WaterPatch {
+  unsigned char size, edges[36];
+};
+
 struct WaterParams {
+  WaterVec origin;
+  WaterSample *samples;
+  WaterPatch *patches;
+  double unit;
+  int width, height_cells, nodes, detail;
   WaterCounts *totals;
   int *ids;
   WaterVec *emitter;
