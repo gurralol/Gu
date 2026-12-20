@@ -48,6 +48,7 @@ static bool editable(bContext *C)
 static ReferenceBoard *new_board(bContext *C, const char *name)
 {
   SpaceReferences &space = *space_get(C);
+  space.show_original = false;
   space.board = BKE_id_new<ReferenceBoard>(CTX_data_main(C), name);
   /* As in the Image Editor, multiple views collectively ensure one real user. */
   id_us_min(&space.board->id);
@@ -339,8 +340,72 @@ static void REFERENCES_OT_delete(wmOperatorType *ot)
   ot->flag = OPTYPE_UNDO;
 }
 
+static bool board_editable(bContext *C)
+{
+  return editable(C) && space_get(C)->board;
+}
+
+static void REFERENCES_OT_grayscale(wmOperatorType *ot)
+{
+  ot->name = "Black & White";
+  ot->idname = "REFERENCES_OT_grayscale";
+  ot->description = "Toggle grayscale for the whole reference board";
+  ot->poll = board_editable;
+  ot->exec = [](bContext *C, wmOperator *) {
+    SpaceReferences &space = *space_get(C);
+    space.show_original = false;
+    ReferenceAdjustments &settings = space.board->adjustments;
+    settings.grayscale = !(settings.enabled && settings.grayscale);
+    settings.enabled = true;
+    WM_event_add_notifier(C, NC_SPACE | NA_EDITED, space.board);
+    return OPERATOR_FINISHED;
+  };
+  ot->flag = OPTYPE_UNDO;
+}
+
+static wmOperatorStatus reset_exec(bContext *C, wmOperator *op)
+{
+  SpaceReferences &space = *space_get(C);
+  const bool all = RNA_boolean_get(op->ptr, "all");
+  if (space.edit_selection && !all && !has_selection(C)) {
+    return OPERATOR_CANCELLED;
+  }
+  space.show_original = false;
+  if (all || !space.edit_selection) {
+    space.board->adjustments = {};
+  }
+  if (all || space.edit_selection) {
+    for (ReferenceBoardItem &item : space.board->items) {
+      if (all || item.selected) {
+        item.adjustments = {};
+      }
+    }
+  }
+  WM_event_add_notifier(C, NC_SPACE | NA_EDITED, space.board);
+  return OPERATOR_FINISHED;
+}
+
+static void REFERENCES_OT_reset_adjustments(wmOperatorType *ot)
+{
+  ot->name = "Reset Adjustments";
+  ot->idname = "REFERENCES_OT_reset_adjustments";
+  ot->description = "Restore neutral display settings";
+  ot->poll = board_editable;
+  ot->invoke = [](bContext *C, wmOperator *op, const wmEvent * /*event*/) {
+    if (RNA_boolean_get(op->ptr, "all")) {
+      return WM_operator_confirm_message(C, op, "Reset the entire board and all image adjustments?");
+    }
+    return reset_exec(C, op);
+  };
+  ot->exec = reset_exec;
+  ot->flag = OPTYPE_UNDO;
+  RNA_def_boolean(ot->srna, "all", false, "All", "Reset the board and every placement");
+}
+
 void register_operators()
 {
+  WM_operatortype_append(REFERENCES_OT_grayscale);
+  WM_operatortype_append(REFERENCES_OT_reset_adjustments);
   WM_operatortype_append(REFERENCES_OT_new);
   WM_operatortype_append(REFERENCES_OT_add);
   WM_operatortype_append(REFERENCES_OT_pack);

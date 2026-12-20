@@ -2194,6 +2194,7 @@ def km_pattern_editor(_params):
 
 def km_references(_params):
     items = [
+        ("references.grayscale", {"type": 'B', "value": 'PRESS'}, None),
         ("references.add", {"type": 'V', "value": 'PRESS', "ctrl": True}, {"properties": [("clipboard", True)]}),
         ("references.add", {"type": 'O', "value": 'PRESS', "alt": True}, None),
         op_menu("REFERENCES_MT_add", {"type": 'A', "value": 'PRESS', "shift": True}),

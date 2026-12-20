@@ -21,6 +21,7 @@
 #include "DNA_curveprofile_types.h"
 #include "DNA_scene_types.h"
 #include "DNA_screen_types.h"
+#include "DNA_space_types.h"
 
 #include "BLI_array.hh"
 #include "BLI_array_utils_c.hh"
@@ -1950,6 +1951,44 @@ static bool but_is_drag_toggle(const Button *but)
 
 #ifdef USE_ALLSELECT
 
+/* The References popover explicitly opts into multi-editing. Use the existing
+ * selection transaction so Escape restores each placement's individual value. */
+static bool reference_adjustments_begin(bContext *C,
+                                        Button *but,
+                                        uiSelectContextStore &store)
+{
+  SpaceLink *sl = CTX_wm_space_data(C);
+  if (!sl || sl->spacetype != SPACE_REFERENCES) {
+    return false;
+  }
+  auto &space = *reinterpret_cast<SpaceReferences *>(sl);
+  if (!space.board || but->rnapoin.owner_id != &space.board->id) {
+    return false;
+  }
+  space.show_original = false;
+  if (!space.edit_selection || but->rnapoin.data == &space.board->adjustments) {
+    return false;
+  }
+  for (ReferenceBoardItem &item : space.board->items) {
+    if (!item.selected || &item.adjustments == but->rnapoin.data) {
+      continue;
+    }
+    uiSelectContextElem other{};
+    other.ptr = RNA_pointer_create_discrete(
+        &space.board->id, RNA_ReferenceAdjustments, &item.adjustments);
+    if (RNA_property_type(but->rnaprop) == PROP_FLOAT) {
+      other.val_f = RNA_property_float_get(&other.ptr, but->rnaprop);
+    }
+    else if (RNA_property_type(but->rnaprop) == PROP_INT) {
+      other.val_i = RNA_property_int_get(&other.ptr, but->rnaprop);
+    }
+    store.elems.append(other);
+  }
+  store.do_free = true;
+  store.is_copy = true;
+  return !store.elems.is_empty();
+}
+
 static bool selectcontext_begin(bContext *C, Button *but, uiSelectContextStore *selctx_data)
 {
   PointerRNA lptr;
@@ -1961,6 +2000,10 @@ static bool selectcontext_begin(bContext *C, Button *but, uiSelectContextStore *
   PointerRNA ptr = but->rnapoin;
   PropertyRNA *prop = but->rnaprop;
   const int index = but->rnaindex;
+
+  if (ptr.type == RNA_ReferenceAdjustments && prop) {
+    return reference_adjustments_begin(C, but, *selctx_data);
+  }
 
   /* for now don't support whole colors */
   if (index == -1) {
@@ -2402,7 +2445,9 @@ static void apply_but(
       wmWindow *win = CTX_wm_window(C);
       const wmEvent *event = win->runtime->eventstate;
       /* May have been enabled before activating, don't do for array pasting. */
-      if (data->select_others.is_enabled || IS_ALLSELECT_EVENT(event)) {
+      if (data->select_others.is_enabled || IS_ALLSELECT_EVENT(event) ||
+          but->rnapoin.type == RNA_ReferenceAdjustments)
+      {
         /* See comment for #IS_ALLSELECT_EVENT why this needs to be filtered here. */
         const bool is_array_paste = (event->val == KM_PRESS) &&
                                     (event->modifier & (KM_CTRL | KM_OSKEY)) &&
@@ -2558,6 +2603,9 @@ static void apply_but(
 #endif
 
 #ifdef USE_ALLSELECT
+  if (data->cancel && but->rnapoin.type == RNA_ReferenceAdjustments) {
+    data->select_others.is_copy = false;
+  }
   selectcontext_apply(C, but, &data->select_others, data->value, data->origvalue);
 #endif
 

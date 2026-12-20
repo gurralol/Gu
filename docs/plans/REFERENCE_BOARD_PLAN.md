@@ -70,7 +70,7 @@ View   Add   Image       [ Board ▾ ]       [ ◐ ] [ Adjustments ▾ ] [ Pack 
   Rec.709 RGB with weights 0.2126, 0.7152 and 0.0722. Preserve alpha, match the existing
   scene-linear to sRGB conversion exactly once and keep labels, handles and background
   untouched. Check equal RGB output and unchanged neutral grays.
-- [ ] **1.4 Wire up interaction.** Add undoable actions in `references_ops.cc` beside the
+- [x] **1.4 Wire up interaction.** Add undoable actions in `references_ops.cc` beside the
   drawing code. Implement both scopes, mixed selection edits, reset, bypass and comparison.
   Add header controls and popover in `scripts/startup/bl_ui/space_references.py`. Check
   conflicts before binding B in `km_references` in

@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-from bpy.types import Header, Menu
+from bpy.types import Header, Menu, Panel
 
 
 class REFERENCES_HT_header(Header):
@@ -15,7 +15,64 @@ class REFERENCES_HT_header(Header):
         layout.separator_spacer()
         layout.template_ID(context.space_data, "board", new="references.new")
         layout.separator_spacer()
+        space = context.space_data
+        if space.board:
+            settings = space.board.adjustments
+            row = layout.row(align=True)
+            row.operator("references.grayscale", text="", icon='IMAGE_ALPHA',
+                         depress=settings.enabled and settings.grayscale and not space.show_original)
+            row.popover(panel="REFERENCES_PT_adjustments", text="", icon='PREFERENCES')
+            if space.show_original:
+                row.prop(space, "show_original", text="Original", toggle=True)
         layout.operator("references.pack", text="", icon='PACKAGE')
+
+
+class REFERENCES_PT_adjustments(Panel):
+    bl_space_type = 'REFERENCES'
+    bl_region_type = 'HEADER'
+    bl_label = "Adjustments"
+    bl_ui_units_x = 17
+
+    @classmethod
+    def poll(cls, context):
+        return context.space_data.board is not None
+
+    def draw(self, context):
+        layout = self.layout
+        space = context.space_data
+        board = space.board
+        selected = [item.adjustments for item in board.images if item.selected]
+        row = layout.row()
+        row.label(text="Adjustments")
+        row.prop(space, "show_original", toggle=True)
+        row = layout.row(align=True)
+        row.prop(space, "edit_selection", text="Entire Board", toggle=True, invert_checkbox=True)
+        sub = row.row(align=True)
+        sub.enabled = bool(selected)
+        sub.prop(space, "edit_selection", text="Selected Images (%d)" % len(selected), toggle=True)
+        if space.edit_selection and not selected:
+            layout.label(text="Select images or choose Entire Board", icon='INFO')
+            return
+        targets = selected if space.edit_selection else [board.adjustments]
+        settings = targets[0]
+
+        def field(parent, name):
+            row = parent.row(align=True)
+            if any(getattr(a, name) != getattr(settings, name) for a in targets[1:]):
+                row.label(text="", icon='REMOVE')
+            row.prop(settings, name, slider=True)
+
+        col = layout.column()
+        col.enabled = board.is_editable
+        field(col, "enabled")
+        controls = col.column()
+        controls.active = any(a.enabled for a in targets)
+        field(controls, "grayscale")
+
+        row = col.row(align=True)
+        row.operator("references.reset_adjustments",
+                     text="Reset Selected" if space.edit_selection else "Reset Board").all = False
+        row.operator("references.reset_adjustments", text="Reset All…").all = True
 
 
 class REFERENCES_MT_editor_menus(Menu):
@@ -34,6 +91,10 @@ class REFERENCES_MT_view(Menu):
     def draw(self, context):
         layout = self.layout
         layout.operator_context = 'INVOKE_REGION_WIN'
+        if context.space_data.board:
+            layout.operator("references.grayscale")
+            layout.popover(panel="REFERENCES_PT_adjustments")
+            layout.separator()
         layout.operator("references.view", text="Frame All").action = 'ALL'
         layout.operator("references.view", text="Frame Selected").action = 'SELECTED'
         layout.separator()
@@ -74,6 +135,7 @@ class REFERENCES_MT_image(Menu):
 
 classes = (
     REFERENCES_HT_header,
+    REFERENCES_PT_adjustments,
     REFERENCES_MT_editor_menus,
     REFERENCES_MT_view,
     REFERENCES_MT_add,

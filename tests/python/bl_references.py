@@ -95,6 +95,35 @@ class TestReferences(unittest.TestCase):
         self.assertNotEqual(packed.image, source)
         self.assertEqual(other.spaces.active.board, board)
 
+    def test_scoped_adjustments(self):
+        ops = bpy.ops.references
+        with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
+            src = bpy.data.images.new("Shared", 8, 8)
+            for _ in range(2):
+                ops.add(session_uid=src.session_uid, link=True)
+            board = self.space.board
+            first, second = board.images
+            first.adjustments.exposure = -1
+            second.adjustments.brightness = 0.5
+            self.space.edit_selection = True
+            self.space.show_original = True
+            self.assertEqual(ops.grayscale(), {'FINISHED'})
+            self.assertTrue(board.adjustments.grayscale)
+            self.assertFalse(self.space.show_original)
+            self.assertFalse(first.adjustments.grayscale)
+            ops.reset_adjustments(all=False)
+            self.assertEqual(first.adjustments.exposure, -1)
+            self.assertEqual(second.adjustments.brightness, 0)
+            self.assertTrue(board.adjustments.grayscale)
+            second.selected = False
+            self.assertEqual(ops.reset_adjustments(all=False), {'CANCELLED'})
+            self.space.edit_selection = False
+            ops.reset_adjustments(all=False)
+            self.assertFalse(board.adjustments.grayscale)
+            self.assertEqual(first.adjustments.exposure, -1)
+            ops.reset_adjustments(all=True)
+            self.assertEqual(first.adjustments.exposure, 0)
+
     def test_adjustment_storage(self):
         with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
             src = bpy.data.images.new("Shared", 8, 8)
