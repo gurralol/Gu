@@ -2,6 +2,8 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
+  CUdeviceptr water_aux = 0;
+  size_t water_aux_bytes = 0;
   CUdeviceptr water_storage = 0;
   size_t water_bytes = 0;
   WaterParams water_state{};
@@ -62,6 +64,82 @@
     w.floor_height = tank.boundaries.height;
     w.friction = tank.boundaries.friction;
     w.use_floor = tank.boundaries.floor;
+    Vector<WaterWall> walls;
+    Vector<WaterSolid> shapes;
+    Vector<xpbd_gpu::Plane> planes;
+    const auto xyz = [](const double3 &v) { return WaterVec{v.x, v.y, v.z}; };
+    if (tank.boundaries.collide) {
+      for (const auto &motion : colliders.motions()) {
+        const auto &collider = *motion.to;
+        if (!contact::accepts(tank.boundaries.filter, collider.filter)) {
+          continue;
+        }
+        const auto &a = motion.from ? motion.previous : collider.positions;
+        const auto &b = motion.from ? motion.current : collider.positions;
+        for (const int3 &face : *collider.faces) {
+          walls.append({xyz(a[face.x]), xyz(a[face.y]), xyz(a[face.z]),
+                        xyz(b[face.x]), xyz(b[face.y]), xyz(b[face.z]),
+                        0.25 * w.spacing + collider.thickness});
+        }
+      }
+    }
+    for (const rigid::RigidBody *body : solids) {
+      rigid::ContactShape shape;
+      if (!rigid::contact_shape(*body, shape)) {
+        error = "Unsupported CUDA liquid rigid shape";
+        return false;
+      }
+      WaterSolid solid{};
+      solid.body = pack(*body);
+      auto &c = solid.shape;
+      c.shape = static_cast<xpbd_gpu::Shape>(shape.type);
+      c.half_extents = pack(shape.half_extents);
+      c.shape_radius = shape.radius;
+      c.half_height = shape.half_height;
+      c.tolerance = shape.face_tolerance;
+      c.skin = shape.skin;
+      c.first_plane = int(planes.size());
+      c.plane_count = int(shape.planes.size());
+      c.thin_axis = shape.thin_axis;
+      c.thin_center = shape.thin_center;
+      c.thin_half = shape.thin_half;
+      for (const double4 &plane : shape.planes) {
+        planes.append({{plane.x, plane.y, plane.z}, plane.w});
+      }
+      shapes.append(solid);
+    }
+    const size_t wall_bytes = walls.size() * sizeof(WaterWall);
+    const size_t solid_bytes = shapes.size() * sizeof(WaterSolid);
+    const size_t plane_bytes = planes.size() * sizeof(xpbd_gpu::Plane);
+    const size_t aux_bytes = wall_bytes + solid_bytes + plane_bytes;
+    if (aux_bytes) {
+      if (!check(cuStreamSynchronize(stream), error)) {
+        return false;
+      }
+      if (aux_bytes > water_aux_bytes) {
+        if (water_aux) {
+          cuMemFree(water_aux);
+          water_aux = 0;
+          water_aux_bytes = 0;
+        }
+        if (!check(cuMemAlloc(&water_aux, aux_bytes), error)) {
+          return false;
+        }
+        water_aux_bytes = aux_bytes;
+      }
+      w.walls = reinterpret_cast<WaterWall *>(water_aux);
+      w.solids = reinterpret_cast<WaterSolid *>(water_aux + wall_bytes);
+      w.planes = reinterpret_cast<xpbd_gpu::Plane *>(water_aux + wall_bytes + solid_bytes);
+      w.walls_num = int(walls.size());
+      w.solids_num = int(shapes.size());
+      w.mass = tank.particle_mass();
+      if ((wall_bytes && !check(cuMemcpyHtoD(water_aux, walls.data(), wall_bytes), error)) ||
+          (solid_bytes && !check(cuMemcpyHtoD(CUdeviceptr(w.solids), shapes.data(), solid_bytes), error)) ||
+          (plane_bytes && !check(cuMemcpyHtoD(CUdeviceptr(w.planes), planes.data(), plane_bytes), error)))
+      {
+        return false;
+      }
+    }
     auto launch = [&](const char *name, int threads = 0) {
       CUfunction &fn = water_functions[name];
       if (!fn && !check(cuModuleGetFunction(&fn, module, name), error)) {
@@ -97,16 +175,33 @@
       return false;
     }
     for (int pass = 0; pass < tank.iterations; pass++) {
-      if (!gather() || !launch("water_pressure") || !launch("water_project")) {
+      if (!gather() || (w.solids_num && !launch("water_solid_density")) ||
+          !launch("water_pressure") || !launch("water_project"))
+      {
         return false;
       }
       std::swap(w.p, w.scratch);
-      if (w.use_floor && !launch("water_floor")) {
+      if ((w.solids_num && !launch("water_react", 1)) ||
+          (w.walls_num && !launch("water_walls")) || (w.use_floor && !launch("water_floor")))
+      {
         return false;
       }
     }
     if (!launch("water_finish")) {
       return false;
+    }
+    if (solid_bytes) {
+      if (!check(cuStreamSynchronize(stream), error) ||
+          !check(cuMemcpyDtoH(shapes.data(), CUdeviceptr(w.solids), solid_bytes), error))
+      {
+        return false;
+      }
+      for (int j : solids.index_range()) {
+        publish(solids[j]->state, shapes[j].body.state);
+        if (shapes[j].wake) {
+          solids[j]->sleeping = false;
+        }
+      }
     }
     water_state = w;
     if (!world.download_liquid) {

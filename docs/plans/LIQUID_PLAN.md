@@ -191,7 +191,7 @@ substeps where possible and synchronize before host operations and checkpoints.
   exact coordinates and preserve deterministic traversal across collisions.
 - [x] **6.3 Density and materials.** Implement prediction, density projection,
   viscosity and surface tension. Compare closed and free water against CPU.
-- [ ] **6.4 Boundaries and rigid bodies.** Handle swept collision meshes, floors
+- [x] **6.4 Boundaries and rigid bodies.** Handle swept collision meshes, floors
   and two-way pressure and impulse exchange with moving rigid bodies.
 - [ ] **6.5 Character coupling.** Synchronize cloth, soft bodies, strands,
   wetness, absorption, release and evaporation during each shared substep.
@@ -501,3 +501,11 @@ surface tension 0.072 N/m within 1e-5 over ten frames. Prediction, pressure,
 projection, floor friction and velocity updates execute on device. Pointer
 swaps retain state between ticks of each advance, with host checkpoints for
 seeks and retries.
+
+### 6.4 — Project swept walls and couple rigid bodies on CUDA
+
+The RTX 4070 passed a plane sweeping through the fill in one frame and
+a dynamic 13.5 kg box over 256 particles. Box height and minimum particle
+height agreed with CPU within 1e-5. The GPU uses analytic rigid contact
+geometry with a fixed-order force and torque reduction. Recursive compounds
+and host-only rigid BVHs are outside this geometry path.

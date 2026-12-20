@@ -49,3 +49,44 @@ np.testing.assert_array_equal(cloud, shot('CUDA', 0.6))
 pool = shot('CUDA', 0.4, True)
 np.testing.assert_allclose(pool, shot('CPU', 0.4, True), atol=1e-5)
 assert np.min(pool[:, :, 2]) >= -0.15001
+
+
+def boundary_shot(device, rigid):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.physics_device = device
+    scene.physics_substeps = 2
+    bpy.ops.mesh.primitive_cube_add(size=0.6, location=(0, 0, 0.15))
+    water = bpy.context.object
+    water.scale.z = 0.5
+    md = water.modifiers.new("Water", 'LIQUID')
+    md.use_floor = True
+    md.spacing = 0.075
+    if rigid:
+        bpy.ops.mesh.primitive_cube_add(size=0.3, location=(0, 0, 0.45))
+        body = bpy.context.object
+        bpy.ops.rigidbody.object_add()
+        body.rigid_body.collision_shape = 'BOX'
+        body.rigid_body.mass = 13.5
+    else:
+        scene.gravity.z = 0
+        bpy.ops.mesh.primitive_plane_add(size=4, location=(0, 0, -0.1))
+        body = bpy.context.object
+        body.modifiers.new("Wall", 'COLLISION')
+        body.keyframe_insert("location", frame=1)
+        body.location.z = 0.6
+        body.keyframe_insert("location", frame=2)
+    for f in range(1, 4 if rigid else 3):
+        scene.frame_set(f)
+    graph = bpy.context.evaluated_depsgraph_get()
+    assert graph.scene_eval.physics_groups[0].active_device == device
+    ev = water.evaluated_get(graph)
+    return [body.evaluated_get(graph).matrix_world.translation.z,
+            min((ev.matrix_world @ v.co).z for v in ev.data.vertices)]
+
+
+for rigid in (False, True):
+    result = boundary_shot('CUDA', rigid)
+    np.testing.assert_allclose(result, boundary_shot('CPU', rigid), atol=1e-5)
+    if not rigid:
+        assert result[1] > 0.61

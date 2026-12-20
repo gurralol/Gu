@@ -531,6 +531,9 @@ class CudaSolver final : public DeviceSolver {
         if (stream) {
           cuStreamSynchronize(stream);
         }
+        if (water_aux) {
+          cuMemFree(water_aux);
+        }
         if (water_storage) {
           cuMemFree(water_storage);
         }

@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "xpbd_cuda_rigid.hh"
+
 struct WaterVec {
   double x, y, z;
 };
@@ -17,7 +19,23 @@ struct WaterConstraint {
   double density, weight, lambda;
 };
 
+struct WaterWall {
+  WaterVec a, b, c, d, e, f;
+  double gap;
+};
+
+struct WaterSolid {
+  xpbd_gpu::Body body;
+  xpbd_gpu::Contact shape;
+  int wake;
+};
+
 struct WaterParams {
+  WaterWall *walls;
+  WaterSolid *solids;
+  xpbd_gpu::Plane *planes;
+  int walls_num, solids_num;
+  double mass;
   WaterConstraint *constraints;
   WaterVec *scratch;
   WaterCell *cells;

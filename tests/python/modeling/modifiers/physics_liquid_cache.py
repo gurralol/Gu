@@ -28,7 +28,7 @@ def run(directory, disk):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.physics_frame_end = 8
-    scene.physics_device = 'CUDA'
+    scene.physics_device = 'CPU'
     group = scene.physics_groups[0]
     bpy.ops.mesh.primitive_cube_add(size=0.4, location=(0, 0, 1))
     obj = bpy.context.object
