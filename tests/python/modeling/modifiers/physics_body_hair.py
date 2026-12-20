@@ -3,9 +3,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 """Hair: a Curves object with the Strand modifier. Its guides swing with a moving head, settle,
-and rest on the shoulders and on cloth."""
+and rest on the shoulders and on cloth. Pass -- CUDA to compare the groom on both devices."""
 
 import math
+import sys
+from time import perf_counter
 
 import bpy
 import numpy as np
@@ -20,8 +22,9 @@ def curve_points(obj, frame):
     return out @ matrix[:3, :3].T + matrix[:3, 3]
 
 
-def mesh_points(obj, frame):
-    bpy.context.scene.frame_set(frame)
+def mesh_points(obj, frame=None):
+    if frame is not None:
+        bpy.context.scene.frame_set(frame)
     mesh = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
     out = np.empty((len(mesh.vertices), 3))
     mesh.vertices.foreach_get("co", out.ravel())
@@ -49,9 +52,8 @@ def hair(name, roots, length=0.15, count=16, direction=(1.0, 0.0, 0.0)):
     return obj, count
 
 
-def head_scene():
-    """A head (a Collision sphere) above shoulders (a Collision plane), with two guides growing
-    sideways from its top."""
+def head_and_shoulders():
+    """A head (a Collision sphere) above shoulders (a Collision plane)."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.mesh.primitive_uv_sphere_add(radius=0.1, location=(0, 0, 0.5))
     head = bpy.context.object
@@ -61,6 +63,12 @@ def head_scene():
     bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0, 0, 0.3))
     shoulders = bpy.context.object
     shoulders.modifiers.new("Collision", 'COLLISION')
+    return head, shoulders
+
+
+def head_scene():
+    """Unbound guides growing sideways from the top of the head."""
+    head, shoulders = head_and_shoulders()
     guides, count = hair("Hair", [(0.0, -0.02, 0.6), (0.0, 0.02, 0.6)])
     strand = guides.modifiers.new("Strand", 'STRAND')
     # Hair bends far more easily than a cord, and air stops it quickly.
@@ -195,6 +203,121 @@ def check_rod_guides():
     assert (soft > 0.02).all(), soft
 
 
+def bind_to_scalp(guides, head, uvs):
+    """Use the native surface deformation node before Strand, without an asset library."""
+    head.add_rest_position_attribute = True
+    guides.parent = head
+    curves = guides.data
+    curves.surface = head
+    curves.surface_uv_map = head.data.uv_layers.active.name
+    attr = curves.attributes.new("surface_uv_coordinate", 'FLOAT2', 'CURVE')
+    attr.data.foreach_set("vector", np.array(uvs).ravel())
+
+    tree = bpy.data.node_groups.new("Deform Curves on Surface", 'GeometryNodeTree')
+    for direction in ('INPUT', 'OUTPUT'):
+        tree.interface.new_socket(name="Curves", in_out=direction, socket_type='NodeSocketGeometry')
+    deform = tree.nodes.new("GeometryNodeDeformCurvesOnSurface")
+    tree.links.new(tree.nodes.new("NodeGroupInput").outputs[0], deform.inputs[0])
+    tree.links.new(deform.outputs[0], tree.nodes.new("NodeGroupOutput").inputs[0])
+    guides.modifiers.new(tree.name, 'NODES').node_group = tree
+
+
+def groom_scene():
+    """A curved lock above an ear. One guide is excluded from sculpt strokes."""
+    head, _ = head_and_shoulders()
+    head.scale.y = 0.85
+    # Move the scalp independently of the parent transform to exercise UV binding.
+    head.shape_key_add(name="Basis")
+    lift = head.shape_key_add(name="Lift")
+    for point in lift.data:
+        point.co.z += 0.005
+    lift.value = 0
+    lift.keyframe_insert("value", frame=1)
+    lift.value = 1
+    lift.keyframe_insert("value", frame=12)
+
+    # Sample actual triangle interiors on opposite sides of the XZ plane.
+    mesh = head.data
+    uv = mesh.uv_layers.active.uv
+    roots, uvs, triangles = [], [], []
+    for y in (-0.008, 0.008):
+        target = np.array([0.071, y, 0.071])
+        tri = min(mesh.loop_triangles, key=lambda t: np.linalg.norm(target - t.center))
+        triangles.append(tuple(tri.vertices))
+        roots.append(tuple(tri.center))
+        uvs.append(np.mean([uv[i].vector for i in tri.loops], axis=0))
+
+    guides, count = hair("Lock", roots)
+    angle = np.linspace(0, math.pi / 2, count)
+    offsets = np.column_stack((0.055 * np.sin(angle), np.zeros(count), 0.045 * (np.cos(angle) - 1)))
+    positions = np.array(roots)[:, None, :] + offsets
+    guides.data.points.foreach_set("position", positions.ravel())
+    selection = guides.data.attributes.new(".selection", 'BOOLEAN', 'CURVE')
+    selection.data.foreach_set("value", [True, False])
+    bind_to_scalp(guides, head, uvs)
+    strand = guides.modifiers.new("Strand", 'STRAND')
+    strand.use_rods = True
+    strand.bending_compliance = 100000
+    strand.damping = 5
+
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.02, location=(0.119, 0, 0.498))
+    ear = bpy.context.object
+    ear.name = "Ear"
+    ear.modifiers.new("Collision", 'COLLISION')
+    ear.collision.thickness_outer = 0.001
+    for obj in (head, ear):
+        obj.keyframe_insert("location", frame=1)
+        obj.location.x += 0.03
+        obj.keyframe_insert("location", frame=12)
+    return guides, count, ear, triangles
+
+
+def check_groom_scene(device):
+    guides, count, ear, triangles = groom_scene()
+    bpy.context.scene.physics_device = device
+    states, roots, centers, timings = [], [], [], []
+    for frame in range(1, 25):
+        start = perf_counter()
+        states.append(curve_points(guides, frame).reshape(-1, count, 3))
+        timings.append((perf_counter() - start) * 1000)
+        # Measure against the evaluated scalp, independently of the guide transform.
+        roots.append(mesh_points(guides.parent)[triangles].mean(axis=1))
+        centers.append(tuple(ear.location))
+
+    group = bpy.context.evaluated_depsgraph_get().scene_eval.physics_groups[0]
+    assert group.active_device == device, group.active_device
+    points = np.array(states)
+    drift = np.linalg.norm(points[:, :, 0] - roots, axis=-1).max()
+    segments = np.diff(points, axis=2)
+    lengths = np.linalg.norm(segments, axis=-1).sum(axis=2)
+    # Closest point on every segment to the spherical ear, including between samples.
+    starts = points[:, :, :-1] - np.array(centers)[:, None, None, :]
+    t = -(starts * segments).sum(axis=-1) / (segments * segments).sum(axis=-1)
+    closest = starts + np.clip(t, 0, 1)[..., None] * segments
+    clearance = np.linalg.norm(closest, axis=-1).min(axis=(0, 2)) - 0.02
+
+    frames = [1, 6, 12, 24]
+    replay = [curve_points(guides, frame).reshape(-1, count, 3) for frame in frames]
+    error = np.linalg.norm(points[np.array(frames) - 1] - replay, axis=-1).max()
+    median, p95 = np.percentile(timings[1:], [50, 95])
+    print(f"Groom {device} ({median:.2f} ms median, {p95:.2f} ms p95): "
+          f"lengths {lengths.min():.8f}..{lengths.max():.8f} m, "
+          f"root drift {drift:.3g}, ear clearance {clearance}, replay error {error:.3g}")
+    np.testing.assert_allclose(roots[-1][0] - roots[0][0], [0.03, 0, 0.005], atol=1e-6)
+    assert drift < 1e-6, drift
+    np.testing.assert_allclose(lengths, 0.0787, atol=0.0005)
+    assert ((clearance >= 0) & (clearance < 0.006)).all(), clearance
+    assert error < 1e-6, error
+    assert [v.value for v in guides.data.attributes[".selection"].data] == [True, False]
+    return points
+
+
+cpu_points = check_groom_scene('CPU')
+if "--" in sys.argv and "CUDA" in sys.argv[sys.argv.index("--") + 1:]:
+    cuda_points = check_groom_scene('CUDA')
+    distance = np.linalg.norm(cpu_points - cuda_points, axis=-1).max()
+    print("Groom CPU/CUDA maximum distance (m):", distance)
+    assert distance < 1e-4, distance
 check_rod_guides()
 check_supported()
 for point_mask in (None, 'BOOLEAN', 'FLOAT'):
