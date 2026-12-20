@@ -7,6 +7,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import sys
+
 import bpy
 import numpy as np
 
@@ -39,6 +41,8 @@ class Capture(bpy.types.RenderEngine):
 def run(directory, disk):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
+    if sys.argv[-1] == "CUDA":
+        scene.physics_device = 'CUDA'
     scene.render.fps = 24
     scene.physics_frame_end = 10
     scene.physics_substeps = 2

@@ -943,6 +943,8 @@ class DeviceSolver : public rigid::Device {
  public:
   virtual ~DeviceSolver() = default;
   virtual bool liquid_step(World &world,
+                           const liquid::Flow &from,
+                           const liquid::Flow &to,
                            double dt,
                            const contact::Frame &colliders,
                            Span<rigid::RigidBody *> solids,

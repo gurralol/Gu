@@ -1829,14 +1829,19 @@ static void advance_substep(World &world,
       surfaces.append(surface);
     }
     if (world.liquid_device) {
-      if (!world.liquid_device->liquid_step(world, dt, colliders, solids, surfaces)) {
+      if (!world.liquid_device->liquid_step(
+              world,
+              liquid::interpolate(from.flow, inputs.flow, start_fraction),
+              liquid::interpolate(from.flow, inputs.flow, target_fraction),
+              dt, colliders, solids, surfaces))
+      {
         return;
       }
     }
     else {
       tank.step(world.settings.gravity, dt, box, &colliders, solids, surfaces);
     }
-    if (!tank.state.retained.empty()) {
+    if (!world.liquid_device && !tank.state.retained.empty()) {
       tank.exchange(sim.positions,
                     sim.previous,
                     sim.inverse_masses,
@@ -1844,7 +1849,7 @@ static void advance_substep(World &world,
                     exposure,
                     dt);
     }
-    if (tank.capacity) {
+    if (!world.liquid_device && tank.capacity) {
       tank.update_flow(liquid::interpolate(from.flow, inputs.flow, start_fraction),
                        liquid::interpolate(from.flow, inputs.flow, target_fraction),
                        dt);

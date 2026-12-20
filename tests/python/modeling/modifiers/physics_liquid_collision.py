@@ -4,6 +4,8 @@
 
 """Group, rigid and swept triangle contact for native liquid."""
 
+import sys
+
 import bpy
 import numpy as np
 
@@ -155,7 +157,7 @@ def limited_shot(device):
         liquid = ev.modifiers[0]
         assert liquid.particle_count == liquid.emitted_count == len(ev.data.vertices) == 5
         if not group.point_cache.is_baked:
-            assert graph.scene_eval.physics_groups[0].active_device == 'CPU'
+            assert graph.scene_eval.physics_groups[0].active_device == ('CUDA' if device == 'CUDA' else 'CPU')
         return np.array([(*v.co, *vel.vector, ident.value) for v, vel, ident in
                          zip(ev.data.vertices, ev.data.attributes["velocity"].data, ev.data.attributes["id"].data)])
 
@@ -169,5 +171,5 @@ def limited_shot(device):
 
 
 reference = limited_shot('CPU')
-for device in ('AUTO', 'CUDA'):
+for device in (('AUTO', 'CUDA') if sys.argv[-1] == 'CUDA' else ('AUTO',)):
     np.testing.assert_array_equal(limited_shot(device), reference)

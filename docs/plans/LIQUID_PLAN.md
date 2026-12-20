@@ -195,7 +195,7 @@ substeps where possible and synchronize before host operations and checkpoints.
   and two-way pressure and impulse exchange with moving rigid bodies.
 - [x] **6.5 Character coupling.** Synchronize cloth, soft bodies, strands,
   wetness, absorption, release and evaporation during each shared substep.
-- [ ] **6.6 Changing counts.** Support moving emitters, inherited velocity,
+- [x] **6.6 Changing counts.** Support moving emitters, inherited velocity,
   drains, stable IDs, bounded allocation, checkpoints and replay.
 - [ ] **6.7 GPU surface and whitewater output.** Accelerate reconstruction
   and secondary classification from recorded positions and velocities.
@@ -519,3 +519,13 @@ material constraints. CUDA deformable, strand, wetness and comparison tests
 passed, including a one-particle towel with matching retention, release and
 evaporation counts. The ordered contact pass favors reproducibility over
 throughput.
+
+### 6.6 — Compact, retain and emit CUDA water in stable ID order
+
+All nine CUDA cases passed. The ordered exchange kernel captures momentum,
+updates effective inverse masses and accounts for release, evaporation,
+drainage and transformed source samples. Variable groups reserve capacity,
+synchronize counts and material state each tick, and replay using the same
+host records as CPU. Tests include empty frames, a saturated five-particle
+budget, disk and memory playback, subframes, save/reopen and partial rebakes.
+The general CPU tests no longer request CUDA implicitly.

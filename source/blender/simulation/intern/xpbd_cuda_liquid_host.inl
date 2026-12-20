@@ -10,6 +10,8 @@
   std::unordered_map<std::string, CUfunction> water_functions;
 
   bool liquid_step(World &world,
+                   const liquid::Flow &from,
+                   const liquid::Flow &to,
                    const double dt,
                    const contact::Frame &colliders,
                    Span<rigid::RigidBody *> solids,
@@ -18,7 +20,8 @@
     auto &tank = *world.liquid;
     auto &state = tank.state;
     const int count = int(state.positions.size());
-    if (!count) {
+    const int capacity = tank.capacity ? tank.capacity : count;
+    if (!capacity) {
       return true;
     }
     ContextScope current(context);
@@ -29,8 +32,10 @@
     static_assert(sizeof(WaterVec) == sizeof(double3));
     const size_t bytes = count * sizeof(WaterVec);
     const int buckets = int(std::bit_ceil(unsigned(count + 1)));
-    const size_t required = 4 * bytes + count * (sizeof(WaterConstraint) + sizeof(WaterCell) +
-                                                 sizeof(int)) + buckets * sizeof(int);
+    const size_t stride = capacity * sizeof(WaterVec);
+    const size_t required = 4 * stride + capacity * (sizeof(WaterConstraint) + sizeof(WaterCell) +
+                                                     2 * sizeof(int)) +
+                            std::bit_ceil(unsigned(capacity + 1)) * sizeof(int);
     if (water_bytes < required) {
       if (water_storage) {
         cuMemFree(water_storage);
@@ -45,13 +50,14 @@
     WaterParams w{};
     w.count = count;
     w.p = reinterpret_cast<WaterVec *>(water_storage);
-    w.v = w.p + count;
-    w.previous = w.v + count;
-    w.scratch = w.previous + count;
-    w.constraints = reinterpret_cast<WaterConstraint *>(w.scratch + count);
-    w.cells = reinterpret_cast<WaterCell *>(w.constraints + count);
-    w.next = reinterpret_cast<int *>(w.cells + count);
-    w.head = w.next + count;
+    w.v = w.p + capacity;
+    w.previous = w.v + capacity;
+    w.scratch = w.previous + capacity;
+    w.constraints = reinterpret_cast<WaterConstraint *>(w.scratch + capacity);
+    w.cells = reinterpret_cast<WaterCell *>(w.constraints + capacity);
+    w.next = reinterpret_cast<int *>(w.cells + capacity);
+    w.head = w.next + capacity;
+    w.ids = w.head + buckets;
     w.mask = buckets - 1;
     w.spacing = tank.spacing;
     w.rest = liquid::rest_density();
@@ -112,10 +118,18 @@
     Vector<WaterVertex> vertices;
     MutableSpan<float> exposure;
     auto &sim = world.particles;
-    if (!surfaces.is_empty()) {
+    if (!surfaces.is_empty() || !state.retained.empty()) {
       vertices.resize(sim.positions.size());
       for (int v : sim.positions.index_range()) {
-        vertices[v] = {xyz(sim.previous[v]), xyz(sim.positions[v]), sim.inverse_masses[v], 0, 0};
+        vertices[v] = {xyz(sim.previous[v]), xyz(sim.positions[v]), sim.inverse_masses[v], 0, 0, 0, 0, 0, 0, 0};
+        if (v < int(state.retained.size())) {
+          const auto &material = tank.receivers[tank.owners[v]];
+          vertices[v].capacity = material.capacity;
+          vertices[v].stored = state.retained[v].count;
+          vertices[v].elapsed = state.retained[v].elapsed;
+          vertices[v].evaporation = material.evaporation;
+          vertices[v].dry = sim.unpinned_inverse_masses[v];
+        }
       }
       for (const auto &surface : surfaces) {
         const int flags = int(!surface.predicted.is_empty()) |
@@ -142,7 +156,11 @@
     const size_t wall_bytes = walls.size() * sizeof(WaterWall);
     const size_t solid_bytes = shapes.size() * sizeof(WaterSolid);
     const size_t plane_bytes = planes.size() * sizeof(xpbd_gpu::Plane);
-    const size_t geometry_bytes = wall_bytes + solid_bytes + plane_bytes;
+    WaterCounts totals{state.remainder, count, state.next_id, state.stored, state.drained,
+                       state.released, state.evaporated, int(state.limited)};
+    const size_t counter_bytes = tank.capacity ? sizeof(totals) : 0;
+    const size_t emitter_bytes = tank.emitter.size() * sizeof(WaterVec);
+    const size_t geometry_bytes = wall_bytes + solid_bytes + plane_bytes + counter_bytes + emitter_bytes;
     const size_t aux_bytes = geometry_bytes + vertex_bytes + face_bytes + recipient_bytes;
     if (aux_bytes) {
       if (!check(cuStreamSynchronize(stream), error)) {
@@ -164,6 +182,27 @@
       w.planes = reinterpret_cast<xpbd_gpu::Plane *>(water_aux + wall_bytes + solid_bytes);
       w.walls_num = int(walls.size());
       w.solids_num = int(shapes.size());
+      if (tank.capacity) {
+        w.totals = reinterpret_cast<WaterCounts *>(water_aux + wall_bytes + solid_bytes + plane_bytes);
+        w.emitter = reinterpret_cast<WaterVec *>(w.totals + 1);
+        w.capacity = tank.capacity;
+        w.retention_num = int(state.retained.size());
+        w.emitter_num = int(tank.emitter.size());
+        w.drain = tank.drain;
+        w.height = to.height;
+        w.inherit = to.inherit;
+        w.births = 0.5 * (from.rate + to.rate) * dt;
+        for (int j = 0; j < 4; j++) {
+          w.from[j] = xyz(from.transform[j].xyz());
+          w.to[j] = xyz(to.transform[j].xyz());
+        }
+        if (!check(cuMemcpyHtoD(CUdeviceptr(w.totals), &totals, counter_bytes), error) ||
+            (count && !check(cuMemcpyHtoD(CUdeviceptr(w.ids), state.ids.data(), count * sizeof(int)), error)) ||
+            (emitter_bytes && !check(cuMemcpyHtoD(CUdeviceptr(w.emitter), tank.emitter.data(), emitter_bytes), error)))
+        {
+          return false;
+        }
+      }
       w.mass = tank.particle_mass();
       w.faces_num = int(faces.size());
       w.vertices = reinterpret_cast<WaterVertex *>(water_aux + geometry_bytes);
@@ -171,7 +210,7 @@
       w.recipient = reinterpret_cast<int *>(water_aux + geometry_bytes + vertex_bytes + face_bytes);
       if ((vertex_bytes && !check(cuMemcpyHtoD(CUdeviceptr(w.vertices), vertices.data(), vertex_bytes), error)) ||
           (face_bytes && !check(cuMemcpyHtoD(CUdeviceptr(w.faces), faces.data(), face_bytes), error)) ||
-          (retaining && !check(cuMemsetD32Async(CUdeviceptr(w.recipient), 0xffffffff, count, stream), error)))
+          (recipient_bytes && !check(cuMemsetD32Async(CUdeviceptr(w.recipient), 0xffffffff, count, stream), error)))
       {
         return false;
       }
@@ -183,6 +222,9 @@
       }
     }
     auto launch = [&](const char *name, int threads = 0) {
+      if (!threads && !count) {
+        return true;
+      }
       CUfunction &fn = water_functions[name];
       if (!fn && !check(cuModuleGetFunction(&fn, module, name), error)) {
         return false;
@@ -195,9 +237,9 @@
       return check(cuMemsetD32Async(CUdeviceptr(w.head), 0xffffffff, buckets, stream), error) &&
              launch("water_insert") && launch("water_order", buckets) && launch("water_density");
     };
-    if (world.upload_liquid || retaining) {
-      if (!check(cuMemcpyHtoD(water_storage, state.positions.data(), bytes), error) ||
-          !check(cuMemcpyHtoD(water_storage + bytes, state.velocities.data(), bytes), error))
+    if (world.upload_liquid || tank.capacity) {
+      if (count && (!check(cuMemcpyHtoD(water_storage, state.positions.data(), bytes), error) ||
+                    !check(cuMemcpyHtoD(water_storage + stride, state.velocities.data(), bytes), error)))
       {
         return false;
       }
@@ -234,6 +276,28 @@
     if (!launch("water_finish")) {
       return false;
     }
+    if (tank.capacity) {
+      if (!launch("water_exchange", 1) || !check(cuStreamSynchronize(stream), error) ||
+          !check(cuMemcpyDtoH(&totals, CUdeviceptr(w.totals), sizeof(totals)), error))
+      {
+        return false;
+      }
+      state.remainder = totals.remainder;
+      state.next_id = totals.next_id;
+      state.stored = totals.stored;
+      state.drained = totals.drained;
+      state.released = totals.released;
+      state.evaporated = totals.evaporated;
+      state.limited = totals.limited != 0;
+      state.positions.resize(totals.count);
+      state.velocities.resize(totals.count);
+      state.ids.resize(totals.count);
+      if (totals.count && !check(cuMemcpyDtoH(state.ids.data(), CUdeviceptr(w.ids),
+                                             totals.count * sizeof(int)), error))
+      {
+        return false;
+      }
+    }
     if (solid_bytes) {
       if (!check(cuStreamSynchronize(stream), error) ||
           !check(cuMemcpyDtoH(shapes.data(), CUdeviceptr(w.solids), solid_bytes), error))
@@ -259,22 +323,22 @@
       for (const int v : vertices.index_range()) {
         const auto &p = vertices[v].p;
         sim.positions[v] = double3(p.x, p.y, p.z);
+        if (v < int(state.retained.size())) {
+          state.retained[v] = {vertices[v].stored, vertices[v].elapsed};
+          sim.inverse_masses[v] = vertices[v].inverse;
+        }
         if (v < exposure.size()) {
           exposure[v] = vertices[v].exposure;
         }
       }
-      if (retaining) {
-        tank.recipients.resize(count);
-        if (!check(cuMemcpyDtoH(tank.recipients.data(), CUdeviceptr(w.recipient), recipient_bytes), error)) {
-          return false;
-        }
-      }
     }
     water_state = w;
-    if (!world.download_liquid && !retaining) {
+    if (!world.download_liquid && !tank.capacity) {
       return true;
     }
+    const size_t result_bytes = state.positions.size() * sizeof(WaterVec);
     return check(cuStreamSynchronize(stream), error) &&
-           check(cuMemcpyDtoH(state.positions.data(), CUdeviceptr(w.p), bytes), error) &&
-           check(cuMemcpyDtoH(state.velocities.data(), CUdeviceptr(w.v), bytes), error);
+           (!result_bytes ||
+            (check(cuMemcpyDtoH(state.positions.data(), CUdeviceptr(w.p), result_bytes), error) &&
+             check(cuMemcpyDtoH(state.velocities.data(), CUdeviceptr(w.v), result_bytes), error)));
   }

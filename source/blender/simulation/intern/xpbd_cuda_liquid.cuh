@@ -505,4 +505,107 @@ extern "C" __global__ void water_surfaces(WaterParams w)
     }
   }
 }
+__device__ V transform(const V *matrix, V p)
+{
+  return matrix[0] * p.x + matrix[1] * p.y + matrix[2] * p.z + matrix[3];
+}
+
+/* Claims on a receiving point and birth IDs must be resolved in particle order.
+ * Compact in place. Released drops use slots vacated by previously captured water. */
+extern "C" __global__ void water_exchange(WaterParams w)
+{
+  if (index() != 0) {
+    return;
+  }
+  WaterCounts &s = *w.totals;
+  int kept = 0;
+  for (int i = 0; i < w.count; i++) {
+    const int v = w.retention_num ? w.recipient[i] : -1;
+    if (v >= 0 && w.vertices[v].stored < w.vertices[v].capacity) {
+      WaterVertex &point = w.vertices[v];
+      const double ratio = w.mass * point.inverse;
+      point.p = point.p + (w.v[i] * w.dt - (point.p - point.old)) * (ratio / (1 + ratio));
+      point.inverse /= 1 + ratio;
+      if (++point.stored == point.capacity) {
+        point.elapsed = 0;
+      }
+      s.stored++;
+    }
+    else if (w.drain && w.p[i].z < w.height) {
+      s.drained++;
+    }
+    else {
+      if (kept != i) {
+        w.p[kept] = w.p[i];
+        w.v[kept] = w.v[i];
+        w.ids[kept] = w.ids[i];
+      }
+      kept++;
+    }
+  }
+  for (int i = 0; i < w.retention_num; i++) {
+    WaterVertex &point = w.vertices[i];
+    if (!point.stored || point.exposure > 0) {
+      continue;
+    }
+    int lost = 0;
+    if (point.stored == point.capacity && s.next_id < 16777216) {
+      point.elapsed += w.dt;
+      if (point.elapsed < 0.1) {
+        continue;
+      }
+      point.elapsed = 0;
+      const V p = point.p - V{0, 0, 0.5 * w.spacing};
+      if (w.drain && p.z < w.height) {
+        s.drained++;
+      }
+      else {
+        w.ids[kept] = s.next_id;
+        w.p[kept] = p;
+        w.v[kept++] = (point.p - point.old) * (1 / w.dt);
+      }
+      s.next_id++;
+      s.released++;
+      lost = 1;
+    }
+    else if (point.evaporation > 0) {
+      point.elapsed += w.dt;
+      lost = int(fmin(double(point.stored), point.elapsed / point.evaporation));
+      point.elapsed -= lost * point.evaporation;
+      s.evaporated += lost;
+    }
+    if (lost) {
+      point.stored -= lost;
+      s.stored -= lost;
+      if (!point.stored) {
+        point.elapsed = 0;
+      }
+      if (point.inverse > 0) {
+        point.inverse = point.dry / (1 + point.stored * w.mass * point.dry);
+      }
+    }
+  }
+  if (w.emitter_num) {
+    s.remainder += w.births;
+    const int count = int(floor(s.remainder + 1e-10));
+    s.remainder = fmax(0.0, s.remainder - count);
+    for (int i = 0; i < count; i++) {
+      if (kept + s.stored >= w.capacity || s.next_id >= 16777216) {
+        s.limited = 1;
+        break;
+      }
+      const V source = w.emitter[(s.next_id - s.released) % w.emitter_num];
+      const V end = transform(w.to, source);
+      const int id = s.next_id++;
+      if (w.drain && end.z < w.height) {
+        s.drained++;
+        continue;
+      }
+      w.ids[kept] = id;
+      w.p[kept] = end;
+      w.v[kept++] = (end - transform(w.from, source)) * (w.inherit / w.dt);
+    }
+  }
+  s.count = kept;
+}
 }  // namespace water

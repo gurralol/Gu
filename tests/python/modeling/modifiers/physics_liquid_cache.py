@@ -7,6 +7,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import sys
+
 import bpy
 import numpy as np
 
@@ -28,14 +30,14 @@ def run(directory, disk):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.physics_frame_end = 8
-    scene.physics_device = 'CPU'
+    scene.physics_device = 'CUDA' if sys.argv[-1] == 'CUDA' else 'CPU'
     group = scene.physics_groups[0]
     bpy.ops.mesh.primitive_cube_add(size=0.4, location=(0, 0, 1))
     obj = bpy.context.object
     # Removing gravity must leave the unbaked slot stationary, including the free surface.
     obj.modifiers.new("Liquid", 'LIQUID').surface_tension = 0
     samples = {f: sample(obj, f) for f in range(1, 9)}
-    assert bpy.context.evaluated_depsgraph_get().scene_eval.physics_groups[0].active_device == 'CPU'
+    assert bpy.context.evaluated_depsgraph_get().scene_eval.physics_groups[0].active_device == scene.physics_device
     assert samples[8][:, 2].mean() < -0.3
     for f in (3, 5, 1, 8):
         np.testing.assert_array_equal(samples[f], sample(obj, f))

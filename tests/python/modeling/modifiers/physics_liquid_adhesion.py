@@ -4,6 +4,8 @@
 
 """A pair of disconnected wet guides or cloth patches can approach one another."""
 
+import sys
+
 import bpy
 import numpy as np
 
@@ -11,6 +13,8 @@ import numpy as np
 def trial(hair, strength, collide=True, connected=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
+    if sys.argv[-1] == "CUDA":
+        scene.physics_device = 'CUDA'
     scene.gravity.z = 0
     scene.physics_substeps = 3
     bpy.ops.mesh.primitive_cube_add(size=0.1)

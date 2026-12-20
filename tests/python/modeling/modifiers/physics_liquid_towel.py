@@ -7,6 +7,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import sys
+
 import bpy
 import numpy as np
 
@@ -33,6 +35,8 @@ def sample(f, sub=0):
 def trial(capacity, path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
+    if sys.argv[-1] == "CUDA":
+        scene.physics_device = 'CUDA'
     scene.physics_frame_end = 24
     scene.physics_substeps = 3
     scene.render.fps = 24

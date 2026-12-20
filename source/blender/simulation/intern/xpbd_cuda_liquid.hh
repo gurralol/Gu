@@ -34,6 +34,8 @@ struct WaterVertex {
   WaterVec old, p;
   double inverse, radius;
   float exposure;
+  int stored, capacity;
+  double elapsed, evaporation, dry;
 };
 
 struct WaterFace {
@@ -41,7 +43,18 @@ struct WaterFace {
   int flags; /* live, wet, absorbing */
 };
 
+struct WaterCounts {
+  double remainder;
+  int count, next_id, stored, drained, released, evaporated, limited;
+};
+
 struct WaterParams {
+  WaterCounts *totals;
+  int *ids;
+  WaterVec *emitter;
+  int retention_num, capacity, emitter_num, drain;
+  WaterVec from[4], to[4];
+  double height, inherit, births;
   WaterVertex *vertices;
   WaterFace *faces;
   int *recipient;
