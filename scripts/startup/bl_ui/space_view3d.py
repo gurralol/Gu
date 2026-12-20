@@ -758,6 +758,37 @@ def draw_topbar_grease_pencil_layer_panel(context, layout):
     )
 
 
+def draw_physical_groom(layout, context):
+    obj = context.active_object
+    active = context.tool_settings.curves_sculpt.physical_groom_object_uid == obj.session_uid
+    row = layout.row(align=True)
+    has_strand = any(md.type == 'STRAND' for md in obj.modifiers)
+    toggle = row.row(align=True)
+    toggle.enabled = active or has_strand
+    toggle.operator("sculpt_curves.physical_groom_toggle", text="Physical Groom", icon='STRANDS', depress=active)
+    if not active and not has_strand:
+        # The viewport invoke path would also modify other selected objects.
+        row.operator_context = 'EXEC_DEFAULT'
+        row.operator("object.modifier_add", text="Add Strand", icon='ADD').type = 'STRAND'
+
+
+class VIEW3D_PT_physical_groom(Panel):
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "Tool"
+    bl_label = "Groom"
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode == 'SCULPT_CURVES'
+
+    def draw(self, context):
+        layout = self.layout
+        draw_physical_groom(layout, context)
+        if context.tool_settings.curves_sculpt.physical_groom_object_uid == context.active_object.session_uid:
+            layout.label(text="Setup only. Exit to sculpt.", icon='INFO')
+
+
 class VIEW3D_HT_header(Header):
     bl_space_type = 'VIEW_3D'
 
@@ -935,6 +966,8 @@ class VIEW3D_HT_header(Header):
                     icon='CURVE_PATH',
                     depress=(domain == 'CURVE'),
                 ).domain = 'CURVE'
+                if object_mode == 'SCULPT_CURVES':
+                    draw_physical_groom(layout, context)
 
         # Grease Pencil
         if obj and obj.type == 'GREASEPENCIL':
@@ -9458,6 +9491,7 @@ class VIEW3D_AST_brush_gpencil_weight(AssetShelfHiddenByDefault, View3DAssetShel
 
 classes = (
     VIEW3D_HT_header,
+    VIEW3D_PT_physical_groom,
     VIEW3D_HT_tool_header,
     VIEW3D_MT_editor_menus,
     VIEW3D_MT_transform,

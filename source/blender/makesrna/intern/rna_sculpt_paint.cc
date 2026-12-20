@@ -354,6 +354,12 @@ static std::optional<std::string> rna_CurvesSculpt_path(const PointerRNA * /*ptr
   return "tool_settings.curves_sculpt";
 }
 
+static int rna_CurvesSculpt_physical_groom_object_uid_get(PointerRNA *ptr)
+{
+  const Paint &paint = static_cast<CurvesSculpt *>(ptr->data)->paint;
+  return paint.runtime ? paint.runtime->physical_groom_object_uid : 0;
+}
+
 static std::optional<std::string> rna_GpPaint_path(const PointerRNA * /*ptr*/)
 {
   return "tool_settings.gpencil_paint";
@@ -2029,6 +2035,13 @@ static void rna_def_curves_sculpt(BlenderRNA *brna)
   RNA_def_struct_path_func(srna, "rna_CurvesSculpt_path");
   RNA_def_struct_ui_text(srna, "Curves Sculpt Paint", "");
   RNA_def_struct_clear_flag(srna, STRUCT_UNDO);
+
+  PropertyRNA *prop = RNA_def_property(srna, "physical_groom_object_uid", PROP_INT, PROP_NONE);
+  RNA_def_property_int_funcs(
+      prop, "rna_CurvesSculpt_physical_groom_object_uid_get", nullptr, nullptr);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  RNA_def_property_ui_text(
+      prop, "Physical Groom Object", "Session UID of the object in Physical Groom, or zero");
 }
 
 void RNA_def_sculpt_paint(BlenderRNA *brna)

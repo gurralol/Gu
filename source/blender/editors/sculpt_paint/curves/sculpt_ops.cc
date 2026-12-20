@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include <algorithm>
+#include <cmath>
 
 #include "BLI_kdtree_new.hh"
 #include "BLI_listbase.hh"
@@ -19,10 +20,16 @@
 #include "BKE_colortools.hh"
 #include "BKE_context.hh"
 #include "BKE_curves.hh"
+#include "BKE_geometry_set.hh"
+#include "BKE_lib_id.hh"
+#include "BKE_mesh.hh"
 #include "BKE_modifier.hh"
+#include "BKE_node_legacy_types.hh"
+#include "BKE_node_runtime.hh"
 #include "BKE_object.hh"
 #include "BKE_paint.hh"
 #include "BKE_paint_types.hh"
+#include "BKE_report.hh"
 
 #include "BLT_translation.hh"
 
@@ -40,10 +47,14 @@
 
 #include "DEG_depsgraph.hh"
 #include "DEG_depsgraph_query.hh"
+#include "DEG_physics_mesh.hh"
+
+#include "GEO_reverse_uv_sampler.hh"
 
 #include "DNA_brush_types.h"
 #include "DNA_curves_types.h"
 #include "DNA_mesh_types.h"
+#include "DNA_modifier_types.h"
 #include "DNA_screen_types.h"
 
 #include "RNA_access.hh"
@@ -246,6 +257,13 @@ static wmOperatorStatus sculpt_curves_stroke_invoke(bContext *C,
 {
   Scene *scene = CTX_data_scene(C);
   Paint *paint = BKE_paint_get_active_from_paintmode(scene, PaintMode::SculptCurves);
+  const Object *ob = CTX_data_active_object(C);
+  if (paint && paint->runtime && ob &&
+      paint->runtime->physical_groom_object_uid == ob->id.session_uid)
+  {
+    BKE_report(op->reports, RPT_WARNING, "Exit Physical Groom setup to use ordinary sculpt brushes");
+    return OPERATOR_CANCELLED;
+  }
   const Brush *brush = paint ? BKE_paint_brush_for_read(paint) : nullptr;
   if (brush == nullptr) {
     return OPERATOR_CANCELLED;
@@ -309,6 +327,201 @@ static void SCULPT_CURVES_OT_brush_stroke(wmOperatorType *ot)
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Physical Groom
+ * \{ */
+
+/* Equal point counts alone do not rule out reordered guides. Follow the active geometry
+ * connection, accepting only operations known to preserve point and curve indices. */
+static bool groom_nodes_preserve_guides(const bNodeTree &tree, bool &r_deforms_surface)
+{
+  tree.ensure_topology_cache();
+  const bNode *node = tree.group_output_node();
+  if (!node || tree.has_available_link_cycle()) {
+    return false;
+  }
+  while (!node->input_sockets().is_empty()) {
+    const bNodeSocket &input = node->input_socket(0);
+    if (input.type != SOCK_GEOMETRY || input.logically_linked_sockets().size() != 1) {
+      return false;
+    }
+    node = &input.logically_linked_sockets().first()->owner_node();
+    if (node->is_group_input()) {
+      return true;
+    }
+    switch (node->type_legacy) {
+      case GEO_NODE_DEFORM_CURVES_ON_SURFACE:
+        r_deforms_surface = true;
+        break;
+      case GEO_NODE_SET_POSITION:
+      case GEO_NODE_TRANSFORM_GEOMETRY:
+      case GEO_NODE_SET_CURVE_RADIUS:
+      case GEO_NODE_SET_CURVE_TILT:
+      case GEO_NODE_SET_MATERIAL:
+        break;
+      default:
+        return false;
+    }
+  }
+  return false;
+}
+
+static bool groom_surface_valid(const Curves &guides, Depsgraph &graph, ReportList *reports)
+{
+  const Object *surface = guides.surface;
+  const auto roots = guides.geometry.wrap().surface_uv_coords();
+  if (!surface || surface->type != OB_MESH || !guides.surface_uv_map || !roots) {
+    BKE_report(reports, RPT_ERROR, "Bind the guides to a mesh with a surface UV map");
+    return false;
+  }
+  const Object *evaluated = DEG_get_evaluated(&graph, surface);
+  const Mesh *original = id_cast<const Mesh *>(surface->data);
+  const Mesh *deformed = evaluated ? BKE_object_get_evaluated_mesh(evaluated) : nullptr;
+  if (!deformed || !deformed->attributes().contains("rest_position")) {
+    BKE_report(reports, RPT_ERROR, "Enable the rest position attribute on the guide surface");
+    return false;
+  }
+  for (const Mesh *mesh : {original, deformed}) {
+    const auto uv_map = mesh->attributes().lookup<float2>(guides.surface_uv_map,
+                                                          bke::AttrDomain::Corner);
+    if (!uv_map || mesh->faces_num == 0) {
+      BKE_reportf(reports, RPT_ERROR, "Missing surface UV map '%s'", guides.surface_uv_map);
+      return false;
+    }
+    const VArraySpan<float2> uvs(*uv_map);
+    const geometry::ReverseUVSampler sampler(uvs, mesh->corner_tris());
+    for (const int i : roots->index_range()) {
+      const float2 uv = (*roots)[i];
+      if (!std::isfinite(uv.x) || !std::isfinite(uv.y) ||
+          sampler.sample(uv).type != geometry::ReverseUVSampler::ResultType::Ok)
+      {
+        BKE_reportf(reports, RPT_ERROR, "Guide %d has an invalid or ambiguous surface UV", i + 1);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+static bool groom_validate(bContext *C, Object &ob, ReportList *reports)
+{
+  Main &bmain = *CTX_data_main(C);
+  if (!BKE_id_is_editable(&bmain, &ob.id) || !curves::object_has_editable_curves(bmain, ob)) {
+    BKE_report(reports, RPT_ERROR, "Physical Groom requires editable hair guides");
+    return false;
+  }
+  const Curves &guides = *id_cast<const Curves *>(ob.data);
+  const CurvesGeometry &curves = guides.geometry.wrap();
+  if (curves.curves_num() == 0) {
+    BKE_report(reports, RPT_ERROR, "Add hair guides before starting Physical Groom");
+    return false;
+  }
+  const OffsetIndices points = curves.points_by_curve();
+  const VArray<bool> cyclic = curves.cyclic();
+  for (const int i : curves.curves_range()) {
+    /* Strand holds the first two points at the root. */
+    if (cyclic[i] || points[i].size() < 3) {
+      BKE_reportf(reports, RPT_ERROR, "Guide %d must be open with at least three points", i + 1);
+      return false;
+    }
+  }
+
+  ModifierData *strand = BKE_modifiers_findby_type(&ob, eModifierType_Strand);
+  if (!strand) {
+    BKE_report(reports, RPT_ERROR, "Add Strand before starting Physical Groom");
+    return false;
+  }
+  const Scene *scene = CTX_data_scene(C);
+  if (!BKE_modifier_is_enabled(scene, strand, eModifierMode_Realtime)) {
+    BKE_reportf(reports, RPT_ERROR, "Enable '%s' in the viewport", strand->name);
+    return false;
+  }
+
+  bool before_strand = true;
+  bool needs_surface = false;
+  for (ModifierData &md : ob.modifiers) {
+    if (&md == strand) {
+      before_strand = false;
+      continue;
+    }
+    if (!BKE_modifier_is_enabled(scene, &md, eModifierMode_Realtime)) {
+      continue;
+    }
+    bool preserves_guides = BKE_modifier_is_same_topology(&md);
+    bool deforms_surface = false;
+    if (md.type == eModifierType_Nodes) {
+      const auto &nodes = reinterpret_cast<const NodesModifierData &>(md);
+      preserves_guides = nodes.node_group &&
+                         groom_nodes_preserve_guides(*nodes.node_group, deforms_surface);
+    }
+    if (before_strand && !preserves_guides) {
+      BKE_reportf(reports,
+                  RPT_ERROR,
+                  "Cannot verify guide order through '%s'. Move it after '%s' or disable it",
+                  md.name,
+                  strand->name);
+      return false;
+    }
+    if (!before_strand && deforms_surface) {
+      BKE_reportf(reports,
+                  RPT_ERROR,
+                  "Move surface deformation '%s' before '%s'",
+                  md.name,
+                  strand->name);
+      return false;
+    }
+    needs_surface |= deforms_surface;
+  }
+
+  Depsgraph &graph = *CTX_data_ensure_evaluated_depsgraph(C);
+  if (needs_surface && !groom_surface_valid(guides, graph, reports)) {
+    return false;
+  }
+  /* Use the actual input to Strand. The final object can contain generated children. */
+  const Object *evaluated = DEG_get_evaluated(&graph, &ob);
+  const PhysicsGeometryInput *stage = evaluated ? DEG_physics_input(graph, *evaluated) : nullptr;
+  const Curves *input = stage && stage->geometry ? stage->geometry->get_curves() : nullptr;
+  if (!input || stage->cut_uid != strand->persistent_uid ||
+      input->geometry.wrap().offsets() != curves.offsets())
+  {
+    BKE_reportf(reports,
+                RPT_ERROR,
+                "Cannot match the guides entering '%s' to editable curves",
+                strand->name);
+    return false;
+  }
+  return true;
+}
+
+static wmOperatorStatus physical_groom_toggle_exec(bContext *C, wmOperator *op)
+{
+  Object &ob = *CTX_data_active_object(C);
+  Paint &paint = CTX_data_scene(C)->toolsettings->curves_sculpt->paint;
+  unsigned int &owner = paint.runtime->physical_groom_object_uid;
+  if (owner == ob.id.session_uid) {
+    owner = 0;
+  }
+  else {
+    if (!groom_validate(C, ob, op->reports)) {
+      return OPERATOR_CANCELLED;
+    }
+    owner = ob.id.session_uid;
+  }
+  WM_event_add_notifier(C, NC_SCENE | ND_TOOLSETTINGS, nullptr);
+  return OPERATOR_FINISHED;
+}
+
+static void SCULPT_CURVES_OT_physical_groom_toggle(wmOperatorType *ot)
+{
+  ot->name = "Physical Groom";
+  ot->idname = "SCULPT_CURVES_OT_physical_groom_toggle";
+  ot->description = "Check guide binding and modifier order and toggle Physical Groom setup";
+  ot->poll = curves_sculpt_poll;
+  ot->exec = physical_groom_toggle_exec;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name Toggle Sculpt Mode
  * \{ */
 
@@ -321,6 +534,7 @@ static void curves_sculptmode_enter(bContext *C)
   BKE_paint_ensure(scene->toolsettings,
                    reinterpret_cast<Paint **>(&scene->toolsettings->curves_sculpt));
   CurvesSculpt *curves_sculpt = scene->toolsettings->curves_sculpt;
+  curves_sculpt->paint.runtime->physical_groom_object_uid = 0;
 
   ob->mode = OB_MODE_SCULPT_CURVES;
 
@@ -340,6 +554,7 @@ static void curves_sculptmode_enter(bContext *C)
 static void curves_sculptmode_exit(bContext *C)
 {
   Object *ob = CTX_data_active_object(C);
+  CTX_data_scene(C)->toolsettings->curves_sculpt->paint.runtime->physical_groom_object_uid = 0;
   ob->mode = OB_MODE_OBJECT;
 }
 
@@ -1181,6 +1396,7 @@ void ED_operatortypes_sculpt_curves()
 {
   using namespace blender::ed::sculpt_paint;
   WM_operatortype_append(SCULPT_CURVES_OT_brush_stroke);
+  WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_toggle);
   WM_operatortype_append(CURVES_OT_sculptmode_toggle);
   WM_operatortype_append(SCULPT_CURVES_OT_select_random);
   WM_operatortype_append(SCULPT_CURVES_OT_select_grow);

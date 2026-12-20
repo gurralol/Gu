@@ -6,7 +6,9 @@
 and rest on the shoulders and on cloth. Pass -- CUDA to compare the groom on both devices."""
 
 import math
+import os
 import sys
+import tempfile
 from time import perf_counter
 
 import bpy
@@ -312,6 +314,149 @@ def check_groom_scene(device):
     return points
 
 
+def enter_curves_sculpt(obj):
+    bpy.ops.object.select_all(action='DESELECT')
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    assert bpy.ops.object.mode_set(mode='SCULPT_CURVES') == {'FINISHED'}
+    assert bpy.context.mode == 'SCULPT_CURVES'
+    assert bpy.context.tool_settings.curves_sculpt.physical_groom_object_uid == 0
+
+
+def check_groom_toggle(obj, *, error=None):
+    """Neither entry nor rejection may edit the source or reorder the stack."""
+    def snapshot():
+        return ([tuple(p.position) for p in obj.data.points],
+                [(m.name, m.show_viewport) for m in obj.modifiers])
+
+    settings = bpy.context.tool_settings.curves_sculpt
+    before = snapshot()
+    active = settings.physical_groom_object_uid == obj.session_uid
+    try:
+        result = bpy.ops.sculpt_curves.physical_groom_toggle()
+    except RuntimeError as exc:
+        assert error and error in str(exc), exc
+        assert settings.physical_groom_object_uid == 0
+    else:
+        assert error is None and result == {'FINISHED'}, (error, result)
+        assert settings.physical_groom_object_uid == (0 if active else obj.session_uid)
+    assert snapshot() == before
+
+
+def check_groom_entry():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.physics_device = 'CPU'
+    obj, _ = hair("Unbound", [(0, 0, 0)])
+    other, _ = hair("Other", [(0, 1, 0)])
+    assert not bpy.ops.sculpt_curves.physical_groom_toggle.poll()
+    enter_curves_sculpt(obj)
+    check_groom_toggle(obj, error="Add Strand")
+    other.select_set(True)
+    assert bpy.ops.object.modifier_add('EXEC_DEFAULT', type='STRAND') == {'FINISHED'}
+    assert not other.modifiers
+    strand = obj.modifiers[0]
+    strand.name = "Guide Dynamics"
+    strand.show_viewport = False
+    check_groom_toggle(obj, error=strand.name)
+    strand.show_viewport = True
+    check_groom_toggle(obj)
+    # A broken stack must never prevent exit.
+    obj.modifiers.remove(strand)
+    check_groom_toggle(obj)
+    obj.modifiers.new("Strand", 'STRAND')
+    check_groom_toggle(obj)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    enter_curves_sculpt(obj)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    obj.data.remove_curves()
+    enter_curves_sculpt(obj)
+    check_groom_toggle(obj, error="Add hair guides")
+    bpy.ops.object.mode_set(mode='OBJECT')
+    short, _ = hair("Short", [(0, 0, 0)], count=2)
+    short.modifiers.new("Strand", 'STRAND')
+    enter_curves_sculpt(short)
+    check_groom_toggle(short, error="three points")
+
+
+def check_groom_stack():
+    guides, count, _, _ = groom_scene()
+    bpy.context.scene.physics_device = 'CPU'
+    deform, strand = guides.modifiers
+    enter_curves_sculpt(guides)
+    check_groom_toggle(guides)
+    check_groom_toggle(guides)
+    # The modifier's name must never be used to infer what its node tree does.
+    deform.name = "Scalp Driver"
+    guides.modifiers.move(0, 1)
+    check_groom_toggle(guides, error=deform.name)
+    guides.modifiers.move(1, 0)
+    uv_name = guides.data.surface_uv_map
+    guides.data.surface_uv_map = "Missing"
+    check_groom_toggle(guides, error="Missing")
+    guides.data.surface_uv_map = uv_name
+    root = guides.data.attributes["surface_uv_coordinate"].data[0]
+    original = root.vector[:]
+    root.vector = (2, 2)
+    check_groom_toggle(guides, error="Guide 1")
+    root.vector = original
+
+    children = guides.modifiers.new("Generated Children", 'NODES')
+    children.node_group = tree = bpy.data.node_groups.new("Children", 'GeometryNodeTree')
+    for direction in ('INPUT', 'OUTPUT'):
+        tree.interface.new_socket(name="Curves", in_out=direction, socket_type='NodeSocketGeometry')
+    source = tree.nodes.new("NodeGroupInput").outputs[0]
+    output = tree.nodes.new("NodeGroupOutput").inputs[0]
+    duplicate = tree.nodes.new("GeometryNodeDuplicateElements")
+    duplicate.domain = 'SPLINE'
+    duplicate.inputs["Amount"].default_value = 3
+    tree.links.new(source, duplicate.inputs["Geometry"])
+    tree.links.new(duplicate.outputs["Geometry"], output)
+    assert len(curve_points(guides, 1)) == 6 * count
+    check_groom_toggle(guides)
+    check_groom_toggle(guides)
+
+    guides.modifiers.move(2, 1)
+    check_groom_toggle(guides, error=children.name)
+    children.show_viewport = False
+    check_groom_toggle(guides)
+    check_groom_toggle(guides)
+    children.show_viewport = True
+    # Reversing guides changes root identity even though the offsets are unchanged.
+    reverse = tree.nodes.new("GeometryNodeReverseCurve")
+    tree.links.new(source, reverse.inputs[0])
+    tree.links.new(reverse.outputs[0], output)
+    assert len(curve_points(guides, 1)) == 2 * count
+    check_groom_toggle(guides, error=children.name)
+
+
+def check_groom_session():
+    """Setup belongs to a single live object and never travels with its guide data."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.physics_device = 'CPU'
+    obj, _ = hair("Session", [(0, 0, 0)])
+    obj.modifiers.new("Strand", 'STRAND')
+    enter_curves_sculpt(obj)
+    check_groom_toggle(obj)
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, "groom.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        assert bpy.context.tool_settings.curves_sculpt.physical_groom_object_uid == 0
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.context.scene.physics_device = 'CPU'
+        with bpy.data.libraries.load(path, link=True) as (_, data):
+            data.hair_curves = ["Session"]
+        linked = bpy.data.objects.new("Read Only", data.hair_curves[0])
+        bpy.context.collection.objects.link(linked)
+        linked.modifiers.new("Strand", 'STRAND')
+        enter_curves_sculpt(linked)
+        check_groom_toggle(linked, error="editable")
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+check_groom_session()
+check_groom_entry()
+check_groom_stack()
 cpu_points = check_groom_scene('CPU')
 if "--" in sys.argv and "CUDA" in sys.argv[sys.argv.index("--") + 1:]:
     cuda_points = check_groom_scene('CUDA')

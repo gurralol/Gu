@@ -99,6 +99,8 @@ struct CursorSnapshot {
 };  // namespace paint
 
 struct PaintRuntime : NonCopyable, NonMovable {
+  /** Object owning the current Curves Sculpt grooming session, zero outside grooming. */
+  unsigned int physical_groom_object_uid = 0;
   bool initialized = false;
   uint16_t ob_mode = 0;
   paint::AssetCategory asset_category = paint::AssetCategory::Invalid;
