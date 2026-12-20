@@ -348,4 +348,161 @@ extern "C" __global__ void water_react(WaterParams w)
     __syncthreads();
   }
 }
+__device__ double vdot(V a, V b)
+{
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+__device__ void touch(WaterParams w, int particle, int v, double weight, int flags)
+{
+  if (flags & 2) {
+    w.vertices[v].exposure = fmaxf(w.vertices[v].exposure, float(weight));
+    if ((flags & 4) && w.recipient[particle] < 0 && weight >= 1.0 / 3) {
+      w.recipient[particle] = v;
+    }
+  }
+}
+
+__device__ void strand(WaterParams w, int i, WaterFace f)
+{
+  auto &a = w.vertices[f.a];
+  auto &b = w.vertices[f.b];
+  const V edge = b.p - a.p;
+  const double len = squared(edge);
+  if (!len) {
+    return;
+  }
+  const double t = saturate(vdot(w.p[i] - a.p, edge) / len);
+  const double radius = (1 - t) * a.radius + t * b.radius;
+  const double gap = w.spacing * 0.25;
+  const double range = radius + 4 * gap;
+  const V offset = w.p[i] - (a.p + edge * t);
+  const double distance = sqrt(squared(offset));
+  if (radius <= 0 || distance >= range) {
+    return;
+  }
+  if (distance <= radius + 2 * gap) {
+    touch(w, i, f.a, 1 - t, f.flags & 2);
+    touch(w, i, f.b, t, f.flags & 2);
+    if ((f.flags & 4) && w.recipient[i] < 0) {
+      w.recipient[i] = t < 0.5 ? f.a : f.b;
+    }
+  }
+  const V relative = offset - (w.previous[i] - (a.old * (1 - t) + b.old * t));
+  const V n = distance > 1e-12 ? offset * (1 / distance) : water_vec(unit(vec(relative))) * -1;
+  const double falloff = 1 - distance / range;
+  const double drag = w.pass == 0 ? fmin(1.0, sqrt(len) / range) * falloff * falloff *
+                                       fmin(1.0, radius / gap) : 0;
+  V delta = relative * -drag;
+  const double depth = radius + fmin(radius, gap) - distance;
+  delta = delta + n * fmax(0.0, depth - vdot(delta, n));
+  const double wa = a.inverse * (1 - t), wb = b.inverse * t;
+  delta = delta * (1 / (1 + w.mass * ((1 - t) * wa + t * wb)));
+  w.p[i] = w.p[i] + delta;
+  a.p = a.p - delta * (w.mass * wa);
+  b.p = b.p - delta * (w.mass * wb);
+}
+
+__device__ bool disjoint(double x, double y, double a, double b, double c,
+                         double d, double e, double f, double gap)
+{
+  const double lo = fmin(fmin(a, b), fmin(fmin(c, d), fmin(e, f)));
+  const double hi = fmax(fmax(a, b), fmax(fmax(c, d), fmax(e, f)));
+  const double margin = gap * 1.00002 + (hi - lo) * 3e-9;
+  return fmax(x, y) < lo - margin || fmin(x, y) > hi + margin;
+}
+
+__device__ bool candidate(WaterParams w, int i, WaterFace f)
+{
+  const auto &a = w.vertices[f.a], &b = w.vertices[f.b], &c = w.vertices[f.c];
+  const V p = w.previous[i], q = w.p[i];
+  const double gap = f.b == f.c ? w.spacing + fmax(a.radius, b.radius) : 0.25 * w.spacing;
+  return !disjoint(p.x, q.x, a.old.x, b.old.x, c.old.x, a.p.x, b.p.x, c.p.x, gap) &&
+         !disjoint(p.y, q.y, a.old.y, b.old.y, c.old.y, a.p.y, b.p.y, c.p.y, gap) &&
+         !disjoint(p.z, q.z, a.old.z, b.old.z, c.old.z, a.p.z, b.p.z, c.p.z, gap);
+}
+
+__device__ void surface_contact(WaterParams w, int i, WaterFace f)
+{
+  if (f.b == f.c) {
+    strand(w, i, f);
+    return;
+  }
+  const int v[] = {f.a, f.b, f.c};
+  const auto &a = w.vertices[f.a], &b = w.vertices[f.b], &c = w.vertices[f.c];
+  const Vec old[] = {vec(w.previous[i]), vec(a.old), vec(b.old), vec(c.old)};
+  const Vec now[] = {vec(w.p[i]), vec(a.p), vec(b.p), vec(c.p)};
+  Vec n;
+  double weights[4], depth;
+  const double gap = w.spacing * 0.25;
+  if (!triangle(old, now, gap, weights, n, depth)) {
+    if (!(f.flags & 1) || face_weights(now, weights)) {
+      return;
+    }
+    double best = gap * gap;
+    for (int k = 0; k < 3; k++) {
+      const int u = k + 1, t = 1 + (k + 1) % 3;
+      const Vec edge = now[t] - now[u];
+      const double s = saturate(dot(now[0] - now[u], edge) / fmax(dot(edge, edge), 1e-30));
+      const Vec delta = now[0] - (now[u] + edge * s);
+      if (dot(delta, delta) < best) {
+        best = dot(delta, delta);
+        weights[1] = weights[2] = weights[3] = 0;
+        weights[u] = s - 1;
+        weights[t] = -s;
+        n = unit(delta);
+      }
+    }
+    if (!best || best >= gap * gap) {
+      return;
+    }
+    depth = gap - dot(sep(now, weights), n);
+  }
+  double denom = 1;
+  for (int k = 0; k < 3; k++) {
+    const double t = weights[k + 1];
+    if (depth >= -gap * 1e-5) {
+      touch(w, i, v[k], -t, f.flags);
+    }
+    if (f.flags & 1) {
+      denom += w.mass * w.vertices[v[k]].inverse * t * t;
+    }
+  }
+  if (depth > 0) {
+    const V delta = water_vec(n) * (depth / denom);
+    w.p[i] = w.p[i] + delta;
+    if (f.flags & 1) {
+      for (int k = 0; k < 3; k++) {
+        auto &point = w.vertices[v[k]];
+        point.p = point.p + delta * (w.mass * point.inverse * weights[k + 1]);
+      }
+    }
+  }
+}
+
+/* A reaction moves both endpoints, so later candidates must see updated positions.
+ * Cooperatively reject a warp of faces, apply the first hit in CPU order and rescan. */
+extern "C" __global__ void water_surfaces(WaterParams w)
+{
+  if (threadIdx.x >= 32) {
+    return;
+  }
+  for (int i = 0; i < w.count; i++) {
+    int first = 0;
+    while (first < w.faces_num) {
+      const int j = first + threadIdx.x;
+      const unsigned mask = __ballot_sync(0xffffffff, j < w.faces_num && candidate(w, i, w.faces[j]));
+      if (mask) {
+        first += __ffs(mask);
+        if (threadIdx.x == 0) {
+          surface_contact(w, i, w.faces[first - 1]);
+        }
+        __syncwarp();
+      }
+      else {
+        first += 32;
+      }
+    }
+  }
+}
 }  // namespace water

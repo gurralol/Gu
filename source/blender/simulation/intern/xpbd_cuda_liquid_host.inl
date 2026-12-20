@@ -108,10 +108,42 @@
       }
       shapes.append(solid);
     }
+    Vector<WaterFace> faces;
+    Vector<WaterVertex> vertices;
+    MutableSpan<float> exposure;
+    auto &sim = world.particles;
+    if (!surfaces.is_empty()) {
+      vertices.resize(sim.positions.size());
+      for (int v : sim.positions.index_range()) {
+        vertices[v] = {xyz(sim.previous[v]), xyz(sim.positions[v]), sim.inverse_masses[v], 0, 0};
+      }
+      for (const auto &surface : surfaces) {
+        const int flags = int(!surface.predicted.is_empty()) |
+                          (int(!surface.exposure.is_empty()) << 1) | (int(surface.absorb) << 2);
+        if (!surface.exposure.is_empty()) {
+          exposure = surface.exposure;
+        }
+        for (const int3 &face : surface.faces) {
+          if (face.y == face.z) {
+            if (surface.strand_radii.is_empty()) {
+              continue;
+            }
+            vertices[face.x].radius = surface.strand_radii[face.x];
+            vertices[face.y].radius = surface.strand_radii[face.y];
+          }
+          faces.append({face.x, face.y, face.z, flags});
+        }
+      }
+    }
+    const bool retaining = !state.retained.empty();
+    const size_t vertex_bytes = vertices.size() * sizeof(WaterVertex);
+    const size_t face_bytes = faces.size() * sizeof(WaterFace);
+    const size_t recipient_bytes = retaining ? count * sizeof(int) : 0;
     const size_t wall_bytes = walls.size() * sizeof(WaterWall);
     const size_t solid_bytes = shapes.size() * sizeof(WaterSolid);
     const size_t plane_bytes = planes.size() * sizeof(xpbd_gpu::Plane);
-    const size_t aux_bytes = wall_bytes + solid_bytes + plane_bytes;
+    const size_t geometry_bytes = wall_bytes + solid_bytes + plane_bytes;
+    const size_t aux_bytes = geometry_bytes + vertex_bytes + face_bytes + recipient_bytes;
     if (aux_bytes) {
       if (!check(cuStreamSynchronize(stream), error)) {
         return false;
@@ -133,6 +165,16 @@
       w.walls_num = int(walls.size());
       w.solids_num = int(shapes.size());
       w.mass = tank.particle_mass();
+      w.faces_num = int(faces.size());
+      w.vertices = reinterpret_cast<WaterVertex *>(water_aux + geometry_bytes);
+      w.faces = reinterpret_cast<WaterFace *>(water_aux + geometry_bytes + vertex_bytes);
+      w.recipient = reinterpret_cast<int *>(water_aux + geometry_bytes + vertex_bytes + face_bytes);
+      if ((vertex_bytes && !check(cuMemcpyHtoD(CUdeviceptr(w.vertices), vertices.data(), vertex_bytes), error)) ||
+          (face_bytes && !check(cuMemcpyHtoD(CUdeviceptr(w.faces), faces.data(), face_bytes), error)) ||
+          (retaining && !check(cuMemsetD32Async(CUdeviceptr(w.recipient), 0xffffffff, count, stream), error)))
+      {
+        return false;
+      }
       if ((wall_bytes && !check(cuMemcpyHtoD(water_aux, walls.data(), wall_bytes), error)) ||
           (solid_bytes && !check(cuMemcpyHtoD(CUdeviceptr(w.solids), shapes.data(), solid_bytes), error)) ||
           (plane_bytes && !check(cuMemcpyHtoD(CUdeviceptr(w.planes), planes.data(), plane_bytes), error)))
@@ -153,7 +195,7 @@
       return check(cuMemsetD32Async(CUdeviceptr(w.head), 0xffffffff, buckets, stream), error) &&
              launch("water_insert") && launch("water_order", buckets) && launch("water_density");
     };
-    if (world.upload_liquid) {
+    if (world.upload_liquid || retaining) {
       if (!check(cuMemcpyHtoD(water_storage, state.positions.data(), bytes), error) ||
           !check(cuMemcpyHtoD(water_storage + bytes, state.velocities.data(), bytes), error))
       {
@@ -181,8 +223,10 @@
         return false;
       }
       std::swap(w.p, w.scratch);
+      w.pass = pass;
       if ((w.solids_num && !launch("water_react", 1)) ||
-          (w.walls_num && !launch("water_walls")) || (w.use_floor && !launch("water_floor")))
+          (w.walls_num && !launch("water_walls")) ||
+          (w.faces_num && !launch("water_surfaces", 1)) || (w.use_floor && !launch("water_floor")))
       {
         return false;
       }
@@ -203,8 +247,31 @@
         }
       }
     }
+    if (vertex_bytes || retaining) {
+      if (!check(cuStreamSynchronize(stream), error)) {
+        return false;
+      }
+      if (vertex_bytes &&
+          !check(cuMemcpyDtoH(vertices.data(), CUdeviceptr(w.vertices), vertex_bytes), error))
+      {
+        return false;
+      }
+      for (const int v : vertices.index_range()) {
+        const auto &p = vertices[v].p;
+        sim.positions[v] = double3(p.x, p.y, p.z);
+        if (v < exposure.size()) {
+          exposure[v] = vertices[v].exposure;
+        }
+      }
+      if (retaining) {
+        tank.recipients.resize(count);
+        if (!check(cuMemcpyDtoH(tank.recipients.data(), CUdeviceptr(w.recipient), recipient_bytes), error)) {
+          return false;
+        }
+      }
+    }
     water_state = w;
-    if (!world.download_liquid) {
+    if (!world.download_liquid && !retaining) {
       return true;
     }
     return check(cuStreamSynchronize(stream), error) &&

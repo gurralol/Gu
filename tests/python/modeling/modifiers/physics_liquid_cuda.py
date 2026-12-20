@@ -90,3 +90,36 @@ for rigid in (False, True):
     np.testing.assert_allclose(result, boundary_shot('CPU', rigid), atol=1e-5)
     if not rigid:
         assert result[1] > 0.61
+
+
+def absorb(device, capacity):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.physics_device = device
+    scene.physics_substeps = 3
+    bpy.ops.mesh.primitive_cube_add(size=0.1, location=(0.01, 0.01, 0.02))
+    drop = bpy.context.object
+    drop.modifiers.new("Liquid", 'LIQUID')
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=3, y_subdivisions=3, size=0.6)
+    cloth = bpy.context.object
+    pins = cloth.vertex_groups.new(name="Pins")
+    pins.add(range(len(cloth.data.vertices)), 1, 'REPLACE')
+    body = cloth.modifiers.new("Towel", 'CLOTH')
+    body.settings.vertex_group_mass = pins.name
+    body.use_liquid_wetness = True
+    body.liquid_capacity = capacity
+    body.liquid_evaporation_time = 0.15
+    results = []
+    for frame in range(1, 10):
+        scene.frame_set(frame)
+        graph = bpy.context.evaluated_depsgraph_get()
+        assert graph.scene_eval.physics_groups[0].active_device == device
+        md = drop.evaluated_get(graph).modifiers[0]
+        assert md.particle_count + md.retained_count + md.evaporated_count == 1
+        results.append((md.retained_count, md.evaporated_count, md.released_count))
+    assert max(r[0] for r in results) and sum(results[-1][1:]) == 1
+    return results
+
+
+for capacity in (1, 2):
+    assert absorb('CUDA', capacity) == absorb('CPU', capacity)

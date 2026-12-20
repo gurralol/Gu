@@ -4,6 +4,8 @@
 
 """Live cloth and tetrahedral surfaces push and receive impulses from liquid."""
 
+import sys
+
 import bpy
 import numpy as np
 
@@ -16,6 +18,8 @@ def points(obj):
 def trial(ball, pinned, collide, vertical=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
+    if sys.argv[-1] == "CUDA":
+        scene.physics_device = 'CUDA'
     scene.physics_substeps = 2
     scene.physics_frame_end = 10
     bpy.ops.mesh.primitive_cube_add(size=0.4, location=(0, 0, 0.1))

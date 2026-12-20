@@ -6,6 +6,8 @@
 
 import math
 
+import sys
+
 import bpy
 import numpy as np
 
@@ -20,6 +22,8 @@ def coords(obj):
 def trial(curves, wet):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
+    if sys.argv[-1] == "CUDA":
+        scene.physics_device = 'CUDA'
     scene.physics_substeps = 2
     bpy.ops.mesh.primitive_cube_add(size=0.4, location=(0, 0, 0.1))
     water = bpy.context.object

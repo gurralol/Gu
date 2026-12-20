@@ -30,7 +30,22 @@ struct WaterSolid {
   int wake;
 };
 
+struct WaterVertex {
+  WaterVec old, p;
+  double inverse, radius;
+  float exposure;
+};
+
+struct WaterFace {
+  int a, b, c;
+  int flags; /* live, wet, absorbing */
+};
+
 struct WaterParams {
+  WaterVertex *vertices;
+  WaterFace *faces;
+  int *recipient;
+  int faces_num, pass;
   WaterWall *walls;
   WaterSolid *solids;
   xpbd_gpu::Plane *planes;

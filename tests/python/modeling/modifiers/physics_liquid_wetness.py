@@ -7,6 +7,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import sys
+
 import bpy
 import numpy as np
 
@@ -24,6 +26,8 @@ def wet(obj, frame, sub=0):
 def setup():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
+    if sys.argv[-1] == "CUDA":
+        scene.physics_device = 'CUDA'
     scene.physics_frame_end = 24
     scene.physics_substeps = 2
     bpy.ops.mesh.primitive_cube_add(size=0.4, location=(0, 0, 0.1))

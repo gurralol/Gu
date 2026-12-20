@@ -975,6 +975,10 @@ if(WITH_XPBD_CUDA)
     add_blender_test(modifier_physics_device_auto_cuda
       --python ${_physics_dir}/physics_device_auto.py -- CUDA)
     add_blender_test(modifier_physics_liquid_cuda --python ${_physics_dir}/physics_liquid_cuda.py)
+    foreach(_liquid_case deformable strands wetness)
+      add_blender_test(modifier_physics_liquid_${_liquid_case}_cuda
+        --python ${_physics_dir}/physics_liquid_${_liquid_case}.py -- CUDA)
+    endforeach()
     add_blender_test(physics_cuda_drop --python ${_physics_dir}/physics_device_cuda.py)
     add_blender_test(modifier_physics_body_attachment_pairs_cuda
       --python ${_physics_dir}/physics_body_attachment_pairs.py -- CUDA)

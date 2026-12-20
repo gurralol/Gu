@@ -193,7 +193,7 @@ substeps where possible and synchronize before host operations and checkpoints.
   viscosity and surface tension. Compare closed and free water against CPU.
 - [x] **6.4 Boundaries and rigid bodies.** Handle swept collision meshes, floors
   and two-way pressure and impulse exchange with moving rigid bodies.
-- [ ] **6.5 Character coupling.** Synchronize cloth, soft bodies, strands,
+- [x] **6.5 Character coupling.** Synchronize cloth, soft bodies, strands,
   wetness, absorption, release and evaporation during each shared substep.
 - [ ] **6.6 Changing counts.** Support moving emitters, inherited velocity,
   drains, stable IDs, bounded allocation, checkpoints and replay.
@@ -509,3 +509,13 @@ a dynamic 13.5 kg box over 256 particles. Box height and minimum particle
 height agreed with CPU within 1e-5. The GPU uses analytic rigid contact
 geometry with a fixed-order force and torque reduction. Recursive compounds
 and host-only rigid BVHs are outside this geometry path.
+
+### 6.5 — Exchange CUDA liquid impulses with character surfaces
+
+The CUDA contact pass evaluates moving faces, edge contacts and tapered
+segments. One warp rejects disjoint faces and serializes conflicting updates
+in particle order. The shared world receives positions and exposure before
+material constraints. CUDA deformable, strand, wetness and comparison tests
+passed, including a one-particle towel with matching retention, release and
+evaporation counts. The ordered contact pass favors reproducibility over
+throughput.
