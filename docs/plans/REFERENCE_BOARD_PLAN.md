@@ -132,7 +132,7 @@ previous recipe. Tune preset strengths on light, dark and low-contrast reference
   current scope. Sample each included placement equally, ignoring transparent pixels,
   missing images, pan and zoom. Label the scope and show an empty state. Cache bounded
   samples and refresh on relevant changes without blocking each redraw. Check known bins.
-- [ ] **3.3 RGB curves.** Reuse Blender's curve widget for master and individual RGB
+- [x] **3.3 RGB curves.** Reuse Blender's curve widget for master and individual RGB
   channels. Upload a cached lookup table per edited curve set. Review ownership in
   `source/blender/blenkernel/intern/reference_board.cc` before adding pointer data.
   Its current item list copy and free paths assume shallow storage. Cover deep copy,

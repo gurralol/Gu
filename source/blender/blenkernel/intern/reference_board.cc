@@ -6,6 +6,7 @@
 
 #include "BLI_listbase.hh"
 
+#include "BKE_colortools.hh"
 #include "BKE_idtype.hh"
 #include "BKE_lib_id.hh"
 #include "BKE_lib_query.hh"
@@ -24,13 +25,22 @@ static void board_init(ID *id)
 
 static void board_copy(Main *, std::optional<Library *>, ID *dst, const ID *src, int)
 {
-  BLI_duplicatelist(&id_cast<ReferenceBoard *>(dst)->items,
-                    &id_cast<const ReferenceBoard *>(src)->items);
+  ReferenceBoard &board = *id_cast<ReferenceBoard *>(dst);
+  BLI_duplicatelist(&board.items, &id_cast<const ReferenceBoard *>(src)->items);
+  board.adjustments.curves = BKE_curvemapping_copy(board.adjustments.curves);
+  for (ReferenceBoardItem &item : board.items) {
+    item.adjustments.curves = BKE_curvemapping_copy(item.adjustments.curves);
+  }
 }
 
 static void board_free(ID *id)
 {
-  id_cast<ReferenceBoard *>(id)->items.free_no_destruct();
+  ReferenceBoard &board = *id_cast<ReferenceBoard *>(id);
+  BKE_curvemapping_free(board.adjustments.curves);
+  for (ReferenceBoardItem &item : board.items) {
+    BKE_curvemapping_free(item.adjustments.curves);
+  }
+  board.items.free_no_destruct();
 }
 
 static void board_foreach_id(ID *id, LibraryForeachIDData *data)
@@ -46,12 +56,30 @@ static void board_write(BlendWriter *writer, ID *id, const void *address)
   writer->write_id_struct(address, board);
   BKE_id_blend_write(writer, id);
   writer->write_struct_list(&board->items);
+  if (board->adjustments.curves) {
+    BKE_curvemapping_blend_write(writer, board->adjustments.curves);
+  }
+  for (const ReferenceBoardItem &item : board->items) {
+    if (item.adjustments.curves) {
+      BKE_curvemapping_blend_write(writer, item.adjustments.curves);
+    }
+  }
 }
 
 static void board_read(BlendDataReader *reader, ID *id)
 {
   ReferenceBoard &board = *id_cast<ReferenceBoard *>(id);
   BLO_read_struct_list(reader, ReferenceBoardItem, &board.items);
+  const auto read_curves = [&](ReferenceAdjustments &settings) {
+    BLO_read_struct(reader, CurveMapping, &settings.curves);
+    if (settings.curves) {
+      BKE_curvemapping_blend_read(reader, settings.curves);
+    }
+  };
+  read_curves(board.adjustments);
+  for (ReferenceBoardItem &item : board.items) {
+    read_curves(item.adjustments);
+  }
   /* Files predating adjustments have zero-filled fields. Gamma is strictly positive. */
   if (board.adjustments.gamma == 0) {
     board.adjustments = {};

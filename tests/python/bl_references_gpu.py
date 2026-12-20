@@ -148,6 +148,15 @@ def check():
         item.selected = False
         space.edit_selection = False
         board.brightness = 0
+        with bpy.context.temp_override(area=area, region=region):
+            bpy.ops.references.curves()
+        assert sample(region) == pixels
+        board.curves.curves[0].points[1].location = (1, 0.5)
+        board.curves.update()
+        assert abs(sample(region)[4][0] - 128) <= 1
+        with bpy.context.temp_override(area=area, region=region):
+            bpy.ops.references.curves(clear=True)
+        assert sample(region) == pixels
     print("PASS", flush=True)
     bpy.context.preferences.view.use_save_prompt = False
     bpy.app.timers.register(lambda: (bpy.ops.wm.quit_blender(), None)[1])

@@ -95,6 +95,43 @@ class TestReferences(unittest.TestCase):
         self.assertNotEqual(packed.image, source)
         self.assertEqual(other.spaces.active.board, board)
 
+    def test_curves(self):
+        ops = bpy.ops.references
+        with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
+            src = bpy.data.images.new("Shared", 8, 8)
+            for _ in range(2):
+                ops.add(session_uid=src.session_uid, link=True)
+            board = self.space.board
+            ops.curves()
+            board.adjustments.curves.curves[3].points.new(0.5, 0.25)
+            self.space.edit_selection = True
+            board.images[0].selected = True
+            ops.curves()
+            board.images[0].adjustments.curves.curves[0].points.new(0.5, 0.75)
+            ops.curves(copy_to_selected=True)
+            duplicate = board.copy()
+            duplicate.adjustments.curves.curves[3].points[1].location = (0.5, 0.5)
+            self.assertEqual(board.adjustments.curves.curves[3].points[1].location.y, 0.25)
+            self.assertEqual(len(duplicate.images[0].adjustments.curves.curves[0].points), 3)
+            ops.curves(clear=True)
+            self.assertIsNone(board.images[0].adjustments.curves)
+            self.space.board = duplicate
+            duplicate.use_fake_user = True
+        with TemporaryDirectory() as directory:
+            path = str(Path(directory) / "curves.blend")
+            bpy.ops.wm.save_as_mainfile(filepath=path)
+            bpy.ops.wm.open_mainfile(filepath=path, load_ui=True)
+            area = next(a for a in bpy.context.screen.areas if a.type == 'REFERENCES')
+            with bpy.context.temp_override(area=area, region=window_region(area)):
+                board = area.spaces.active.board
+                self.assertEqual(len(board.adjustments.curves.curves[3].points), 3)
+                for item in board.images:
+                    self.assertEqual(len(item.adjustments.curves.curves[0].points), 3)
+                ops.delete()
+                self.assertEqual(len(board.images), 0)
+                ops.reset_adjustments(all=True)
+                self.assertIsNone(board.adjustments.curves)
+
     def test_presets(self):
         with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
             src = bpy.data.images.new("Shared", 8, 8)

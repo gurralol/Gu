@@ -17,6 +17,7 @@
 #include "BLI_listbase.hh"
 #include "BLI_string.hh"
 
+#include "BKE_colortools.hh"
 #include "BKE_context.hh"
 #include "BKE_image.hh"
 #include "BKE_image_gpu.hh"
@@ -70,12 +71,83 @@ static void region_init(wmWindowManager *wm, ARegion *region)
   WM_event_add_keymap_handler(&region->runtime->handlers, map);
 }
 
+struct CurveTexture {
+  uint32_t key;
+  gpu::Texture *texture;
+  bool used;
+};
+
+static uint32_t curve_key(const CurveMapping &curves)
+{
+  BLI_HashMurmur2A hash;
+  BLI_hash_mm2a_init(&hash, uint32_t(curves.flag));
+  for (const CurveMap &channel : curves.cm) {
+    BLI_hash_mm2a_add_int(&hash, channel.totpoint);
+    BLI_hash_mm2a_add(&hash,
+                      reinterpret_cast<const uchar *>(channel.curve),
+                      sizeof(CurveMapPoint) * channel.totpoint);
+  }
+  return BLI_hash_mm2a_end(&hash);
+}
+
 struct DrawData {
   gpu::StaticShader shader{"gpu_shader_reference"};
   Histogram histogram{};
   bool requested = false;
   bool valid = false;
   uint32_t key = 0;
+  Vector<CurveTexture> tables;
+
+  ~DrawData()
+  {
+    for (CurveTexture &table : tables) {
+      GPU_texture_free(table.texture);
+    }
+  }
+
+  void release_unused()
+  {
+    tables.remove_if([](CurveTexture &table) {
+      if (!table.used) {
+        GPU_texture_free(table.texture);
+        return true;
+      }
+      table.used = false;
+      return false;
+    });
+  }
+
+  gpu::Texture *lookup(CurveMapping *curves, gpu::Texture *fallback)
+  {
+    if (!curves) {
+      return fallback;
+    }
+    const uint32_t hash = curve_key(*curves);
+    for (CurveTexture &table : tables) {
+      if (table.key == hash) {
+        table.used = true;
+        return table.texture;
+      }
+    }
+    BKE_curvemapping_init(curves);
+    float4 values[257];
+    for (int i = 0; i <= 256; i++) {
+      const float3 input(i / 256.0f);
+      BKE_curvemapping_evaluateRGBF(curves, values[i], input);
+      values[i].w = 1;
+    }
+    gpu::Texture *texture = GPU_texture_create_2d("Reference Curves",
+                                                  257, 1, 1,
+                                                  gpu::TextureFormat::SFLOAT_16_16_16_16,
+                                                  GPU_TEXTURE_USAGE_SHADER_READ,
+                                                  values[0]);
+    if (!texture) {
+      return fallback;
+    }
+    GPU_texture_filter_mode(texture, true);
+    tables.append({hash, texture, true});
+    return texture;
+  }
 };
 
 static DrawData &draw_data(ARegion &region)
@@ -94,7 +166,7 @@ static uint32_t histogram_key(const SpaceReferences &space)
   auto add = [&](const ReferenceAdjustments &a) {
     BLI_hash_mm2a_add(&hash, reinterpret_cast<const uchar *>(&a), sizeof(a));
     if (a.curves) {
-      BLI_hash_mm2a_add_int(&hash, a.curves->changed_timestamp);
+      BLI_hash_mm2a_add_int(&hash, int(curve_key(*a.curves)));
     }
   };
   if (space.board) {
@@ -156,7 +228,7 @@ static void draw_label(const char *text, const float x, const float y)
 
 static bool active(const ReferenceAdjustments &a)
 {
-  return a.enabled && (a.shadows != 0 || a.highlights != 0 || a.temperature != 0 ||
+  return a.enabled && (a.curves || a.shadows != 0 || a.highlights != 0 || a.temperature != 0 ||
                        a.blur > 0 || a.invert || a.mode != 0 || a.black_point != 0 || a.white_point != 1 || a.midtones != 1 ||
                        a.grayscale || a.exposure != 0 || a.brightness != 0 ||
                        a.contrast != 0 || a.gamma != 1 || a.saturation != 1 || a.hue != 0);
@@ -166,7 +238,7 @@ static void bind_adjustments(const ReferenceAdjustments &a, const bool board)
 {
   immUniform4f(board ? "board_levels" : "local_levels", a.black_point, a.white_point, 1.0f / a.midtones, 0);
   immUniform4f(board ? "board_study" : "local_study", float(a.mode), float(a.steps - 1), a.threshold, float(a.invert));
-  immUniform4f(board ? "board_tone" : "local_tone", a.shadows, a.highlights, a.temperature, 0);
+  immUniform4f(board ? "board_tone" : "local_tone", a.shadows, a.highlights, a.temperature, float(a.curves != nullptr));
   immUniform4f(board ? "board_light" : "local_light",
                active(a) ? std::exp2(a.exposure) : 0.0f,
                a.brightness,
@@ -216,6 +288,8 @@ static void draw_image(DrawData &data,
     else {
       immUniform4f("filter_params", 0, 0, sample_scope, 0);
     }
+    immBindTexture("local_curve", data.lookup(local.curves, tex));
+    immBindTexture("board_curve", data.lookup(board.curves, tex));
     bind_adjustments(local, false);
     bind_adjustments(board, true);
   }
@@ -352,6 +426,9 @@ static void draw(const bContext *C, ARegion *region)
   GPU_clear_color(bg[0], bg[1], bg[2], 1);
   const float cx = region->winx * 0.5f, cy = region->winy * 0.5f;
   if (!space.board || space.board->items.is_empty()) {
+    if (region->regiondata) {
+      draw_data(*region).release_unused();
+    }
     draw_label(IFACE_("Drop images or paste with Ctrl V"), cx, cy);
     return;
   }
@@ -378,6 +455,9 @@ static void draw(const bContext *C, ARegion *region)
     if (!item.image) {
       draw_label(IFACE_("Missing image"), x, y);
     }
+  }
+  if (region->regiondata) {
+    draw_data(*region).release_unused();
   }
   GPU_blend(GPU_BLEND_NONE);
 }

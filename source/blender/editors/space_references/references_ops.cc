@@ -12,6 +12,7 @@
 #include "BLI_math_vector.hh"
 #include "BLI_vector.hh"
 
+#include "BKE_colortools.hh"
 #include "BKE_context.hh"
 #include "BKE_image.hh"
 #include "BKE_lib_id.hh"
@@ -331,6 +332,7 @@ static void REFERENCES_OT_delete(wmOperatorType *ot)
           id_us_min(&item.image->id);
         }
         BLI_remlink(&board.items, &item);
+        BKE_curvemapping_free(item.adjustments.curves);
         MEM_delete(&item);
       }
     }
@@ -373,11 +375,13 @@ static wmOperatorStatus apply_settings(bContext *C,
   }
   space.show_original = false;
   if (all || !space.edit_selection) {
+    BKE_curvemapping_free(space.board->adjustments.curves);
     space.board->adjustments = settings;
   }
   if (all || space.edit_selection) {
     for (ReferenceBoardItem &item : space.board->items) {
       if (all || item.selected) {
+        BKE_curvemapping_free(item.adjustments.curves);
         item.adjustments = settings;
       }
     }
@@ -472,9 +476,58 @@ static void REFERENCES_OT_reset_adjustments(wmOperatorType *ot)
   RNA_def_boolean(ot->srna, "all", false, "All", "Reset the board and every placement");
 }
 
+static void REFERENCES_OT_curves(wmOperatorType *ot)
+{
+  ot->name = "RGB Curves";
+  ot->idname = "REFERENCES_OT_curves";
+  ot->description = "Enable, copy or clear curves in the chosen scope";
+  ot->poll = board_editable;
+  ot->exec = [](bContext *C, wmOperator *op) {
+    SpaceReferences &space = *space_get(C);
+    Vector<ReferenceAdjustments *> targets;
+    if (space.edit_selection) {
+      for (ReferenceBoardItem &item : space.board->items) {
+        if (item.selected) {
+          targets.append(&item.adjustments);
+        }
+      }
+    }
+    else {
+      targets.append(&space.board->adjustments);
+    }
+    if (targets.is_empty()) {
+      return OPERATOR_CANCELLED;
+    }
+    const bool clear = RNA_boolean_get(op->ptr, "clear");
+    const bool copy = RNA_boolean_get(op->ptr, "copy_to_selected");
+    for (ReferenceAdjustments *target : targets) {
+      if (clear) {
+        BKE_curvemapping_free(target->curves);
+        target->curves = nullptr;
+      }
+      else if (copy && target != targets.first()) {
+        BKE_curvemapping_free(target->curves);
+        target->curves = BKE_curvemapping_copy(targets.first()->curves);
+      }
+      else if (!target->curves) {
+        target->curves = BKE_curvemapping_add(4, 0, 0, 1, 1);
+      }
+    }
+    space.show_original = false;
+    WM_event_add_notifier(C, NC_SPACE | NA_EDITED, space.board);
+    return OPERATOR_FINISHED;
+  };
+  ot->flag = OPTYPE_UNDO;
+  PropertyRNA *prop = RNA_def_boolean(ot->srna, "clear", false, "Clear", "Remove RGB curves");
+  RNA_def_property_flag(prop, PROP_SKIP_SAVE);
+  prop = RNA_def_boolean(ot->srna, "copy_to_selected", false, "Copy", "Copy the first selected curve to all selected images");
+  RNA_def_property_flag(prop, PROP_SKIP_SAVE);
+}
+
 void register_operators()
 {
   WM_operatortype_append(REFERENCES_OT_preset);
+  WM_operatortype_append(REFERENCES_OT_curves);
   WM_operatortype_append(REFERENCES_OT_grayscale);
   WM_operatortype_append(REFERENCES_OT_reset_adjustments);
   WM_operatortype_append(REFERENCES_OT_new);

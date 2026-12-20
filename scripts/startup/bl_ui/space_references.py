@@ -103,6 +103,19 @@ class REFERENCES_PT_adjustments(Panel):
             field(study, "invert")
             field(study, "flip")
 
+        header, curves = controls.panel("references_curves", default_closed=True)
+        header.label(text="Curves")
+        if curves:
+            if settings.curves:
+                row = curves.row()
+                row.label(text="RGB Curves")
+                row.operator("references.curves", text="", icon='X').clear = True
+                curves.template_curve_mapping(settings, "curves", type='COLOR')
+                if len(targets) > 1:
+                    curves.operator("references.curves", text="Copy First Curve to Selected").copy_to_selected = True
+            else:
+                curves.operator("references.curves", text="Add RGB Curves", icon='ADD')
+
         row = col.row(align=True)
         row.operator("references.reset_adjustments",
                      text="Reset Selected" if space.edit_selection else "Reset Board").all = False
