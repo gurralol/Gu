@@ -796,7 +796,27 @@ class VIEW3D_PT_physical_groom(Panel):
             row = layout.row(align=True)
             row.operator("sculpt_curves.physical_groom_settle", icon='PLAY')
             row.operator("sculpt_curves.physical_groom_reset", icon='FILE_REFRESH')
-            layout.operator("sculpt_curves.physical_groom_cancel", icon='X')
+            from .properties_physics_common import physics_group
+            group = physics_group(context.scene, context.active_object)
+            cache = group.point_cache
+            start = cache.frame_start if group.override_frame_range else context.scene.physics_frame_start
+            protected = cache.is_baked or cache.is_baking or cache.use_external
+            at_rest = context.scene.frame_current_final == start
+            if protected:
+                layout.label(text="Choose an unbaked local cache.", icon='LOCKED')
+            elif not at_rest:
+                layout.label(text=iface_("Apply at frame %d") % start, translate=False, icon='INFO')
+            else:
+                layout.label(text="Apply keeps the last combed shape.")
+            row = layout.row(align=True)
+            apply = row.row(align=True)
+            apply.enabled = at_rest and not protected and state != 'SETTLING'
+            apply.operator("sculpt_curves.physical_groom_apply", icon='CHECKMARK')
+            row.operator("sculpt_curves.physical_groom_cancel", icon='X')
+            if ".groom_base_position" in context.active_object.data.attributes:
+                row = layout.row()
+                row.enabled = at_rest and not protected
+                row.operator("sculpt_curves.physical_groom_restore", icon='LOOP_BACK')
             layout.label(text="Esc discards the preview.")
 
 

@@ -42,6 +42,11 @@ struct GroomPreview {
   virtual void release_comb() = 0;
   virtual void settle() = 0;
   virtual void reset_preview() = 0;
+  /** Stage a rest pose without modifying the source. Return an error on an unsafe inverse. */
+  virtual const char *style_positions(Depsgraph &graph,
+                                      const Object &object,
+                                      bool surface_deform,
+                                      MutableSpan<float3> result) const = 0;
   /** Consume elapsed wall time and return the number of fixed intervals solved. */
   virtual int advance(double seconds) = 0;
 };

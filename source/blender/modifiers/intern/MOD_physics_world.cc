@@ -4427,6 +4427,148 @@ static Vector<Object *> world_of_member(Depsgraph *depsgraph, Object &original)
  * covers every tick. In particular we never call advance_to_frame or write a point cache. */
 struct StrandPreview final : bke::GroomPreview {
   xpbd::World world{};
+  /* A second trajectory starts at the first brush hit, with identical frozen contacts,
+   * gravity and velocities but no brush. Only the difference belongs to the style. */
+  xpbd::World passive{};
+  Set<int> pending_curves;
+  Array<bool> touched;
+  Array<double3> style_delta;
+  bool tracking = false;
+
+  void start_tracking()
+  {
+    passive.reset();
+    passive.restore(world.snapshot());
+    passive.frame = world.frame;
+    if (const auto *rods = world.bodies.first().rod_set) {
+      auto *other = passive.bodies.first().rod_set;
+      for (const int i : rods->rods.index_range()) {
+        other->rods[i].tangent = rods->rods[i].tangent;
+        other->rods[i].normal = rods->rods[i].normal;
+      }
+    }
+    tracking = true;
+  }
+
+  /* Retain the last brush-driven shape per lock. Elastic recoil while the user moves
+   * to the panel, or waiting for Settle, must not erase the intended rest change. */
+  void capture_style()
+  {
+    const OffsetIndices ranges(offsets.as_span());
+    for (const int curve : pending_curves) {
+      touched[curve] = true;
+      for (const int i : ranges[curve]) {
+        style_delta[i] = world.particles.positions[i] - passive.particles.positions[i];
+      }
+    }
+    pending_curves.clear();
+  }
+
+  const char *style_positions(Depsgraph &graph,
+                              const Object &original,
+                              const bool surface_deform,
+                              MutableSpan<float3> result) const override
+  {
+    if (!pending_curves.is_empty()) {
+      return "Wait for the brush movement to finish before applying";
+    }
+    if (!tracking) {
+      return "Comb a guide before applying a style";
+    }
+    const Object *object = DEG_get_evaluated(&graph, &original);
+    if (!object) {
+      return "Cannot evaluate the guide object";
+    }
+    const BodyGeometry input = physics_input(graph, *object);
+    if (!input.curves || input.curves->offsets() != offsets.as_span()) {
+      return "Strand input changed. Restart Physical Groom";
+    }
+
+    /* Deform Curves on Surface records rotations in surface space, not in the
+     * potentially scaled basis of the hair object. Undo that change of basis. */
+    Span<float3x3> rotations;
+    bke::CurvesSurfaceTransforms transforms;
+    if (surface_deform) {
+      const auto &guides = *id_cast<const Curves *>(original.data);
+      const Object *surface = DEG_get_evaluated(&graph, guides.surface);
+      if (!surface) {
+        return "Cannot verify the guide surface";
+      }
+      transforms = bke::CurvesSurfaceTransforms(*object, surface);
+      /* Use edit hints at the Strand boundary. Downstream generated hair may have
+       * different indices, positions or transforms. */
+      const auto *stage = DEG_physics_input(graph, *object);
+      const auto *hints = stage->geometry->get_curve_edit_hints();
+      if (hints && hints->deform_mats && &hints->curves_id_orig == &guides &&
+          hints->deform_mats->size() == source.size())
+      {
+        rotations = *hints->deform_mats;
+      }
+      if (rotations.is_empty()) {
+        /* No rotation hint: even a straight lock cannot prove the roll about its own axis. */
+        const Mesh *mesh = BKE_object_get_evaluated_mesh(surface);
+        if (!mesh || mesh->vert_positions() !=
+                         id_cast<const Mesh *>(guides.surface->data)->vert_positions())
+        {
+          return "Cannot verify the scalp rotation. Use an undeformed rest frame";
+        }
+      }
+    }
+
+    result.copy_from(source);
+    const OffsetIndices ranges(offsets.as_span());
+    bool changed = false;
+    for (const int curve : ranges.index_range()) {
+      const IndexRange points = ranges[curve];
+      if (!touched[curve]) {
+        continue;
+      }
+      const int root = points.first();
+      double3x3 forward = double3x3(float3x3(object->object_to_world()));
+      if (!rotations.is_empty()) {
+        forward = double3x3(float3x3(transforms.surface_to_world)) * double3x3(rotations[root]) *
+                  double3x3(float3x3(transforms.curves_to_surface));
+      }
+      bool valid;
+      const double3x3 inverse = math::invert(forward, valid);
+      if (!valid) {
+        return "Cannot apply a style with a singular object or scalp transform";
+      }
+      const double3 origin = world.particles.rest[root] / meters_per_unit;
+      for (const int i : points) {
+        const double3 rest = world.particles.rest[i] / meters_per_unit;
+        const double3 current = math::transform_point(double4x4(object->object_to_world()),
+                                                      double3(input.positions()[i]));
+        const double3 mapped = origin + forward * (double3(source[i]) - double3(source[root]));
+        if (!std::isfinite(math::length_squared(mapped)) ||
+            !std::isfinite(math::length_squared(current)) || math::distance(mapped, rest) > 1e-5 ||
+            math::distance(current, rest) > 1e-5)
+        {
+          return "Cannot verify the inverse deformation at Strand input. Restart at the rest pose";
+        }
+        /* Preserve the bound root and tangent. Remove passive bending per segment,
+         * then restore length in solver space before mapping into the original lock. */
+        if (i < root + 2) {
+          continue;
+        }
+        const double3 edge = world.particles.rest[i] - world.particles.rest[i - 1];
+        const double3 direction = edge + (style_delta[i] - style_delta[i - 1]);
+        if (math::length_squared(direction) < 1e-24 ||
+            !std::isfinite(math::length_squared(direction)))
+        {
+          return "Cannot recover a stable guide direction from this pose";
+        }
+        const double3 styled = math::normalize(direction) * math::length(edge);
+        result[i] = result[i - 1] + float3(inverse * (styled / meters_per_unit));
+        if (!std::isfinite(math::length_squared(result[i]))) {
+          return "Invalid guide position after inverse deformation";
+        }
+        changed |= math::distance(result[i], source[i]) > 1e-7f;
+      }
+    }
+    return changed ? nullptr : "No style change remains. Comb the guides before applying";
+  }
+
   double meters_per_unit;
   double remainder = 0.0;
 
@@ -4461,6 +4603,9 @@ struct StrandPreview final : bke::GroomPreview {
 
   void reset_preview() override
   {
+    tracking = false;
+    pending_curves.clear();
+    touched.fill(false);
     targets.clear();
     world.bodies.first().pins.resize(roots.pins.size());
     world.history.begin()->second.bodies.first() = roots;
@@ -4505,10 +4650,12 @@ struct StrandPreview final : bke::GroomPreview {
   {
     state = State::Held;
     remainder = 0;
-    world.particles.velocities.fill(double3(0));
-    if (auto *rods = world.bodies.first().rod_set) {
-      for (double2 &spin : rods->spin) {
-        spin.y = 0;
+    for (xpbd::World *trajectory : {&world, &passive}) {
+      trajectory->particles.velocities.fill(double3(0));
+      if (auto *rods = trajectory->bodies.first().rod_set) {
+        for (double2 &spin : rods->spin) {
+          spin.y = 0;
+        }
       }
     }
   }
@@ -4518,6 +4665,11 @@ struct StrandPreview final : bke::GroomPreview {
                   const float weight,
                   const float radius) override
   {
+    if (!tracking) {
+      start_tracking();
+    }
+    const int curve = std::upper_bound(offsets.begin(), offsets.end(), point) - offsets.begin() - 1;
+    pending_curves.add(curve);
     state = State::Live;
     const double3 position = world.particles.positions[point];
     CombTarget &target = targets.lookup_or_add(point, CombTarget{position, position});
@@ -4611,6 +4763,10 @@ struct StrandPreview final : bke::GroomPreview {
     const int intervals = int(remainder);
     remainder -= intervals;
     for (int i = 0; i < intervals; i++) {
+      if (tracking) {
+        xpbd::advance(passive, passive.frame + 1, passive.history.begin()->second);
+        passive.frame++;
+      }
       update_comb_pins(intervals - i);
       xpbd::advance(world, world.frame + 1, world.history.begin()->second);
       world.frame++;
@@ -4621,6 +4777,7 @@ struct StrandPreview final : bke::GroomPreview {
       }
     }
     if (intervals) {
+      capture_style();
       publish();
     }
     return intervals;
@@ -4752,8 +4909,27 @@ std::unique_ptr<bke::GroomPreview> create_groom_preview(Depsgraph &graph,
                               double3(scene.physics_settings.gravity) * scale : double3(0);
   world.settings = {1.0 / (60.0 * substeps), gravity, 0, xpbd::Device::CPU, true};
   world.steps_per_frame = substeps;
-  if (!xpbd::add_deformable_body(world, body.settings, body.input, {}, {}, body.key.strands,
-                                 body.key.pins, std::move(body.key.surface)))
+  preview->touched = Array<bool>(source.curves_num(), false);
+  preview->style_delta.reinitialize(source.points_num());
+  xpbd::World &passive = preview->passive;
+  passive.settings = world.settings;
+  passive.steps_per_frame = substeps;
+  if (!xpbd::add_deformable_body(passive,
+                                 body.settings,
+                                 body.input,
+                                 {},
+                                 {},
+                                 body.key.strands,
+                                 body.key.pins,
+                                 body.key.surface) ||
+      !xpbd::add_deformable_body(world,
+                                 body.settings,
+                                 body.input,
+                                 {},
+                                 {},
+                                 body.key.strands,
+                                 body.key.pins,
+                                 std::move(body.key.surface)))
   {
     r_error = "Cannot build Strand constraints from these guides";
     return nullptr;
@@ -4813,6 +4989,9 @@ std::unique_ptr<bke::GroomPreview> create_groom_preview(Depsgraph &graph,
       }
     }
   }
+  passive.history_end = 0;
+  passive.history[0].bodies.append(preview->roots);
+  passive.history[0].colliders = inputs.colliders;
   preview->save_initial_pose();
   preview->publish();
   return preview;

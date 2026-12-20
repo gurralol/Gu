@@ -64,6 +64,7 @@
 #include "DNA_curves_types.h"
 #include "DNA_mesh_types.h"
 #include "DNA_modifier_types.h"
+#include "DNA_pointcache_types.h"
 #include "DNA_screen_types.h"
 #include "DNA_windowmanager_types.h"
 
@@ -375,7 +376,9 @@ static void SCULPT_CURVES_OT_brush_stroke(wmOperatorType *ot)
 
 /* Equal point counts alone do not rule out reordered guides. Follow the active geometry
  * connection, accepting only operations known to preserve point and curve indices. */
-static bool groom_nodes_preserve_guides(const bNodeTree &tree, bool &r_deforms_surface)
+static bool groom_nodes_preserve_guides(const bNodeTree &tree,
+                                        bool &r_deforms_surface,
+                                        const bool require_inverse = false)
 {
   tree.ensure_topology_cache();
   const bNode *node = tree.group_output_node();
@@ -393,10 +396,17 @@ static bool groom_nodes_preserve_guides(const bNodeTree &tree, bool &r_deforms_s
     }
     switch (node->type_legacy) {
       case GEO_NODE_DEFORM_CURVES_ON_SURFACE:
+        if (require_inverse && r_deforms_surface) {
+          return false;
+        }
         r_deforms_surface = true;
         break;
       case GEO_NODE_SET_POSITION:
       case GEO_NODE_TRANSFORM_GEOMETRY:
+        if (require_inverse) {
+          return false;
+        }
+        break;
       case GEO_NODE_SET_CURVE_RADIUS:
       case GEO_NODE_SET_CURVE_TILT:
       case GEO_NODE_SET_MATERIAL:
@@ -759,6 +769,165 @@ static void SCULPT_CURVES_OT_physical_groom_reset(wmOperatorType *ot)
     WM_event_add_notifier(C, NC_SCENE | ND_TOOLSETTINGS, nullptr);
     return OPERATOR_FINISHED;
   };
+}
+
+/* Store the first authored positions on the source Curves ID. The attribute follows
+ * ordinary file saves, undo and data duplication without serializing a preview world. */
+static constexpr char groom_base[] = ".groom_base_position";
+
+static wmOperatorStatus groom_commit(bContext *C, wmOperator *op, const bool restore)
+{
+  bke::GroomPreview *preview = groom_checked_preview(C);
+  if (!preview) {
+    return OPERATOR_CANCELLED;
+  }
+  Object &ob = *CTX_data_active_object(C);
+  Scene &scene = *CTX_data_scene(C);
+  Curves &guides = *id_cast<Curves *>(ob.data);
+  CurvesGeometry &curves = guides.geometry.wrap();
+  PhysicsGroup *group = BKE_scene_physics_group_for_object(scene, ob);
+  if (!group || !group->cache || !group->cache->active ||
+      !BKE_scene_physics_group_is_enabled(scene, *group))
+  {
+    BKE_report(op->reports, RPT_ERROR, "Enable the Strand simulation group first");
+    return OPERATOR_CANCELLED;
+  }
+  const PointCache &cache = *group->cache->active;
+  if ((cache.flag & (PTCACHE_BAKED | PTCACHE_BAKING | PTCACHE_EXTERNAL)) ||
+      cache.physics_rebake != PHYS_REBAKE_NONE)
+  {
+    BKE_report(
+        op->reports,
+        RPT_ERROR,
+        "Protected cache. Choose an unbaked local cache or free the bake in Physics Properties");
+    return OPERATOR_CANCELLED;
+  }
+  const int start = group->overrides & PHYS_GROUP_RANGE ? cache.startframe :
+                                                          scene.physics_settings.frame_start;
+  if (preview->scene_frame != start) {
+    BKE_reportf(
+        op->reports, RPT_ERROR, "Start Physical Groom at the simulation rest frame (%d)", start);
+    return OPERATOR_CANCELLED;
+  }
+  if (ID_REAL_USERS(&guides.id) > 1) {
+    BKE_report(
+        op->reports, RPT_ERROR, "Make the hair data single-user before changing its rest shape");
+    return OPERATOR_CANCELLED;
+  }
+  if (!groom_validate(C, ob, op->reports)) {
+    return OPERATOR_CANCELLED;
+  }
+
+  /* Only the rigid per-root transform from Deform Curves on Surface is supported.
+   * Equal positions alone cannot establish the inverse of an arbitrary node graph. */
+  bool surface = false;
+  for (const ModifierData &md : ob.modifiers) {
+    if (md.type == eModifierType_Strand) {
+      break;
+    }
+    if (!(md.mode & eModifierMode_Realtime)) {
+      continue;
+    }
+    if (md.type != eModifierType_Nodes ||
+        !reinterpret_cast<const NodesModifierData &>(md).node_group ||
+        !groom_nodes_preserve_guides(
+            *reinterpret_cast<const NodesModifierData &>(md).node_group, surface, true))
+    {
+      BKE_reportf(
+          op->reports, RPT_ERROR, "Cannot verify the inverse of '%s' before Strand", md.name);
+      return OPERATOR_CANCELLED;
+    }
+  }
+
+  auto attributes = curves.attributes_for_write();
+  const auto meta = attributes.lookup_meta_data(groom_base);
+  if (meta && (meta->data_type != bke::AttrType::Float3 || meta->domain != bke::AttrDomain::Point))
+  {
+    BKE_report(op->reports, RPT_ERROR, "Incompatible groom base attribute");
+    return OPERATOR_CANCELLED;
+  }
+  Array<float3> staged(curves.points_num());
+  if (restore) {
+    const auto base = attributes.lookup<float3>(groom_base);
+    if (!base) {
+      BKE_report(op->reports, RPT_ERROR, "No original groom has been saved");
+      return OPERATOR_CANCELLED;
+    }
+    base.varray.materialize(staged);
+    for (const float3 &position : staged) {
+      if (!std::isfinite(math::length_squared(position))) {
+        BKE_report(op->reports, RPT_ERROR, "Invalid position in the saved groom base");
+        return OPERATOR_CANCELLED;
+      }
+    }
+    /* Topology changes need a real correspondence map, not an index guess. */
+    const OffsetIndices ranges = curves.points_by_curve();
+    for (const int curve : curves.curves_range()) {
+      const int i = ranges[curve].first();
+      if (staged[i] != preview->source[i] || staged[i + 1] != preview->source[i + 1]) {
+        BKE_report(op->reports, RPT_ERROR, "Guide roots no longer match the saved base");
+        return OPERATOR_CANCELLED;
+      }
+    }
+  }
+  else {
+    if (preview->state == bke::GroomPreview::State::Settling) {
+      BKE_report(op->reports, RPT_ERROR, "Wait for the guides to settle before applying");
+      return OPERATOR_CANCELLED;
+    }
+    if (const char *error = preview->style_positions(
+            *CTX_data_depsgraph_pointer(C), ob, surface, staged))
+    {
+      BKE_report(op->reports, RPT_ERROR, error);
+      return OPERATOR_CANCELLED;
+    }
+    if (!meta && !attributes.add<float3>(
+                     groom_base,
+                     bke::AttrDomain::Point,
+                     bke::AttributeInitVArray(VArray<float3>::from_span(preview->source))))
+    {
+      BKE_report(op->reports, RPT_ERROR, "Cannot save the original groom");
+      return OPERATOR_CANCELLED;
+    }
+  }
+
+  curves.positions_for_write().copy_from(staged);
+  curves.tag_positions_changed();
+  groom_end(scene.toolsettings->curves_sculpt->paint);
+  /* The solver rebuilds from changed rest positions at the start frame. Let that
+   * path clear the active cache once. Never clear a stored bake from an editor. */
+  for (PointCache &slot : group->cache->slots) {
+    if (!(slot.flag & (PTCACHE_BAKED | PTCACHE_BAKING | PTCACHE_EXTERNAL))) {
+      slot.flag |= PTCACHE_OUTDATED;
+    }
+  }
+  BKE_scene_physics_source_changed(scene, *group);
+  DEG_id_tag_update(&guides.id, ID_RECALC_GEOMETRY);
+  WM_event_add_notifier(C, NC_GEOM | ND_DATA, &guides);
+  WM_event_add_notifier(C, NC_SCENE | ND_TOOLSETTINGS, nullptr);
+  return OPERATOR_FINISHED;
+}
+
+static void SCULPT_CURVES_OT_physical_groom_apply(wmOperatorType *ot)
+{
+  ot->name = "Apply Style";
+  ot->idname = "SCULPT_CURVES_OT_physical_groom_apply";
+  ot->description =
+      "Save the last combed shape per guide without passive motion and keep the original base";
+  ot->poll = groom_active;
+  ot->exec = [](bContext *C, wmOperator *op) { return groom_commit(C, op, false); };
+  ot->flag = OPTYPE_UNDO;
+}
+
+static void SCULPT_CURVES_OT_physical_groom_restore(wmOperatorType *ot)
+{
+  ot->name = "Restore Base";
+  ot->idname = "SCULPT_CURVES_OT_physical_groom_restore";
+  ot->description =
+      "Replace the styled guides with the original groom saved before the first Apply Style";
+  ot->poll = groom_active;
+  ot->exec = [](bContext *C, wmOperator *op) { return groom_commit(C, op, true); };
+  ot->flag = OPTYPE_UNDO;
 }
 
 static void SCULPT_CURVES_OT_physical_groom_cancel(wmOperatorType *ot)
@@ -1757,6 +1926,8 @@ void ED_operatortypes_sculpt_curves()
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_toggle);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_settle);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_reset);
+  WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_apply);
+  WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_restore);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_cancel);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_step);
   WM_operatortype_append(CURVES_OT_sculptmode_toggle);

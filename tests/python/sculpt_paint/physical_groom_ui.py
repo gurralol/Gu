@@ -101,6 +101,39 @@ def test():
     yield 0.4
     state('OFF')
     assert curves.points[15].position[:] == start
+
+    # Commit a real stroke as one undoable rest edit. The preview is never serialized.
+    bpy.ops.ed.undo_push(message="Before Apply Style")
+    enter()
+    event('MOUSEMOVE', 'NOTHING')
+    yield 0.1
+    event('LEFTMOUSE', 'PRESS')
+    yield 0.1
+    for i in range(1, 9):
+        event('MOUSEMOVE', 'NOTHING', -4 * i)
+        yield 0.08
+    event('LEFTMOUSE', 'RELEASE', -32)
+    yield 0.2
+    with ctx.temp_override(area=area, region=region):
+        assert ops.physical_groom_apply('EXEC_DEFAULT', True) == {'FINISHED'}
+    yield 0.3
+    state('OFF')
+    styled = ctx.active_object.data.points[15].position[:]
+    print('LIVE GROOM styled', styled, flush=True)
+    assert styled[1] < -0.001
+    for action, expected in ((bpy.ops.ed.undo, start), (bpy.ops.ed.redo, styled)):
+        with ctx.temp_override(area=area, region=region):
+            assert action() == {'FINISHED'}
+        yield 0.3
+        state('OFF')
+        assert ctx.active_object.data.points[15].position[:] == expected
+        assert (".groom_base_position" in ctx.active_object.data.attributes) == (expected == styled)
+    enter()
+    assert ops.physical_groom_restore() == {'FINISHED'}
+    assert ctx.active_object.data.points[15].position[:] == start
+    curves = ctx.active_object.data
+    obj = ctx.active_object
+    scene = ctx.scene
     enter()
     scene.frame_set(2)
     yield 0.4

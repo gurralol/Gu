@@ -570,6 +570,7 @@ def check_preview_bake():
     check_groom_toggle(guides)
     initial = preview_points(guides)
     np.testing.assert_allclose(initial, baked[-1], atol=1e-6)
+    reject_apply(guides, "Protected cache")
     for _ in range(12):
         preview_step()
     after = preview_points(guides)
@@ -622,6 +623,162 @@ def check_preview_frozen_cloth():
     scene.frame_set(2)
     assert bpy.ops.sculpt_curves.physical_groom_step() == {'CANCELLED'}
     assert bpy.context.tool_settings.curves_sculpt.physical_groom_object_uid == 0
+
+
+def guide_positions(obj):
+    return np.array([p.position[:] for p in obj.data.points])
+
+
+def comb_lock(obj, count):
+    tip = preview_points(obj)[count - 1]
+    delta = np.array((0, -0.002, 0))
+    for i in range(8):
+        assert bpy.ops.sculpt_curves.physical_groom_step(
+            comb_start=tip + i * delta, comb_end=tip + (i + 1) * delta,
+            radius=0.035, release=i == 7) == {'FINISHED'}
+    return preview_points(obj)
+
+
+def reject_apply(obj, reason):
+    before = guide_positions(obj)
+    preview = preview_points(obj)
+    try:
+        bpy.ops.sculpt_curves.physical_groom_apply()
+    except RuntimeError as exc:
+        assert reason in str(exc), exc
+    else:
+        raise AssertionError("Expected Apply Style to reject " + reason)
+    np.testing.assert_array_equal(guide_positions(obj), before)
+    np.testing.assert_array_equal(preview_points(obj), preview)
+    assert ".groom_base_position" not in obj.data.attributes
+
+
+def check_apply_style():
+    """Commit through a scaled scalp, replay and restore the first groom after two applications."""
+    guides, count, _, _ = groom_scene()
+    scene = bpy.context.scene
+    scene.physics_device = 'CPU'
+    scene.use_gravity = False
+    ops = bpy.ops.sculpt_curves
+    original = guide_positions(guides)
+    # Fill live cache frames before replacing the rest geometry.
+    play(6)
+    old = curve_points(guides, 6)
+    enter_curves_sculpt(guides)
+    check_groom_toggle(guides)
+    reject_apply(guides, "rest frame")
+    check_groom_toggle(guides)
+    initial = curve_points(guides, 1)
+    check_groom_toggle(guides)
+    reject_apply(guides, "Comb a guide")
+    moved = comb_lock(guides, count)
+    assert ops.physical_groom_settle() == {'FINISHED'}
+    reject_apply(guides, "settle")
+    for _ in range(180):
+        preview_step()
+    assert ops.physical_groom_apply() == {'FINISHED'}
+    assert bpy.context.tool_settings.curves_sculpt.groom_state == 'OFF'
+    styled = guide_positions(guides)
+    np.testing.assert_array_equal(styled[:2], original[:2])
+    np.testing.assert_array_equal(styled[count:], original[count:])
+    assert styled[count - 1, 1] < original[count - 1, 1] - 0.005
+    after = curve_points(guides, 1)
+    np.testing.assert_allclose(after[:count], moved[:count], atol=5e-6)
+    np.testing.assert_allclose(np.linalg.norm(np.diff(after[:count], axis=0), axis=1),
+                               np.linalg.norm(np.diff(initial[:count], axis=0), axis=1), atol=1e-6)
+    play(6)
+    new = curve_points(guides, 6)
+    np.testing.assert_allclose(new[:2], old[:2], atol=1e-6)
+    assert np.abs(old - new).max() > 0.001
+    scene.frame_set(1)
+    check_groom_toggle(guides)
+    comb_lock(guides, count)
+    assert ops.physical_groom_apply() == {'FINISHED'}
+    reapplied = guide_positions(guides)
+    assert np.abs(reapplied - styled).max() > 0.001
+    bpy.ops.object.mode_set(mode='OBJECT')
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, "style.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        guides = bpy.data.objects["Lock"]
+        np.testing.assert_array_equal(guide_positions(guides), reapplied)
+        base = guides.data.attributes[".groom_base_position"]
+        np.testing.assert_array_equal([p.vector[:] for p in base.data], original)
+        enter_curves_sculpt(guides)
+        check_groom_toggle(guides)
+        assert ops.physical_groom_restore() == {'FINISHED'}
+        np.testing.assert_array_equal(guide_positions(guides), original)
+
+
+def check_apply_mapping():
+    """Use actual scalp rotations, and reject a non-invertible graph even at equal point count."""
+    from mathutils import Matrix
+
+    guides, count, _, _ = groom_scene()
+    scene = bpy.context.scene
+    scene.physics_device = 'CPU'
+    scene.use_gravity = False
+    keys = guides.parent.data.shape_keys
+    keys.animation_data_clear()
+    lift = keys.key_blocks["Lift"]
+    for point in lift.data:
+        point.co = Matrix.Rotation(0.25, 3, 'Z') @ point.co
+    lift.value = 1
+    scene.frame_set(1)
+    enter_curves_sculpt(guides)
+    check_groom_toggle(guides)
+    moved = comb_lock(guides, count)
+    assert bpy.ops.sculpt_curves.physical_groom_apply() == {'FINISHED'}
+    np.testing.assert_allclose(curve_points(guides, 1)[:count], moved[:count], atol=5e-6)
+
+    guides, count, _, _ = groom_scene()
+    bpy.context.scene.physics_device = 'CPU'
+    deform = guides.modifiers[0]
+    tree = deform.node_group
+    output = next(n for n in tree.nodes if n.type == 'GROUP_OUTPUT').inputs[0]
+    edit = tree.nodes.new("GeometryNodeSetPosition")
+    tree.links.new(output.links[0].from_socket, edit.inputs["Geometry"])
+    tree.links.new(edit.outputs["Geometry"], output)
+    enter_curves_sculpt(guides)
+    check_groom_toggle(guides)
+    comb_lock(guides, count)
+    reject_apply(guides, deform.name)
+    check_groom_toggle(guides)
+
+
+def check_apply_gravity():
+    """A falling, unbound guide keeps the lateral edit without storing the passive drop."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.physics_device = 'CPU'
+    guides, count = hair("Free", [(0, 0, 0)], count=12)
+    strand = guides.modifiers.new("Strand", 'STRAND')
+    strand.use_rods = True
+    strand.damping = 5
+    strand.bending_compliance = 100000
+    # The simulation group can have a different rest frame than the scene.
+    group = scene.physics_groups[0]
+    group.override_frame_range = True
+    group.point_cache.frame_start = 4
+    scene.frame_set(4)
+    enter_curves_sculpt(guides)
+    check_groom_toggle(guides)
+    for _ in range(10):
+        preview_step()
+    moved = comb_lock(guides, count)
+    shared = guides.copy()
+    bpy.context.collection.objects.link(shared)
+    reject_apply(guides, "single-user")
+    bpy.data.objects.remove(shared, do_unlink=True)
+    assert moved[-1, 2] < -0.08
+    assert bpy.ops.sculpt_curves.physical_groom_apply() == {'FINISHED'}
+    styled = guide_positions(guides)
+    assert styled[-1, 1] < -0.001 and abs(styled[-1, 2]) < 0.01
+    np.testing.assert_allclose(curve_points(guides, 4), styled, atol=1e-6)
+    check_groom_toggle(guides)
+    np.testing.assert_allclose(preview_points(guides), styled, atol=1e-6)
+    check_groom_toggle(guides)
 
 
 def check_preview_controls():
@@ -752,6 +909,9 @@ def check_physical_comb():
     assert source == [p.position[:] for p in guides.data.points]
 
 
+check_apply_mapping()
+check_apply_style()
+check_apply_gravity()
 check_preview_controls()
 check_physical_comb()
 check_preview_clock()
