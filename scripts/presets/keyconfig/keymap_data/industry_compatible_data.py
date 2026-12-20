@@ -3463,6 +3463,7 @@ def km_sculpt_curves(params):
     )
 
     items.extend([
+        ("sculpt_curves.physical_groom_cancel", {"type": 'ESC', "value": 'PRESS'}, None),
         # Brush strokes
         ("sculpt_curves.brush_stroke", {"type": 'LEFTMOUSE', "value": 'PRESS'},
          {"properties": [("mode", 'NORMAL')]}),

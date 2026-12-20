@@ -786,8 +786,18 @@ class VIEW3D_PT_physical_groom(Panel):
         layout = self.layout
         draw_physical_groom(layout, context)
         if context.tool_settings.curves_sculpt.physical_groom_object_uid == context.active_object.session_uid:
-            layout.label(text="Use Comb on the live guides.", icon='INFO')
-            layout.label(text="Exit to discard the preview.")
+            state = context.tool_settings.curves_sculpt.groom_state
+            if state == 'SETTLING':
+                layout.label(text="Settling guides…", icon='TIME')
+            elif state == 'HELD':
+                layout.label(text="Preview held. Comb to resume.", icon='PAUSE')
+            else:
+                layout.label(text="Use Comb on the live guides.", icon='INFO')
+            row = layout.row(align=True)
+            row.operator("sculpt_curves.physical_groom_settle", icon='PLAY')
+            row.operator("sculpt_curves.physical_groom_reset", icon='FILE_REFRESH')
+            layout.operator("sculpt_curves.physical_groom_cancel", icon='X')
+            layout.label(text="Esc discards the preview.")
 
 
 class VIEW3D_HT_header(Header):

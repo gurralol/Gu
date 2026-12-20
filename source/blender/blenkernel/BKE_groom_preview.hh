@@ -5,8 +5,10 @@
 #pragma once
 
 #include <memory>
+#include <string>
 
 #include "BLI_array.hh"
+#include "BLI_math_matrix_types.hh"
 #include "BLI_math_vector_types.hh"
 
 namespace blender {
@@ -17,18 +19,29 @@ namespace bke {
 
 /** A private snapshot. No pointers into the dependency graph survive entry. */
 struct GroomPreview {
+  enum class State { Live, Settling, Held };
+  State state = State::Live;
   unsigned int object_uid;
+  unsigned int data_uid;
+  float4x4 object_to_world;
   float scene_frame;
   /** Editable rest guides in object space and their stable point correspondence. */
   Array<float3> source;
   Array<int> offsets;
   /** Current simulated guide positions in world space, in scene units. */
   Array<float3> positions;
+  unsigned int surface_uid;
+  std::string surface_uv_map;
+  Array<float2> root_uvs;
+  /** Enabled modifiers up to and including Strand, in evaluation order. */
+  Array<int> modifier_uids;
 
   virtual ~GroomPreview() = default;
   /** Accumulate a weighted world-space brush displacement for a free guide point. */
   virtual void comb_point(int point, const float3 &delta, float weight, float radius) = 0;
   virtual void release_comb() = 0;
+  virtual void settle() = 0;
+  virtual void reset_preview() = 0;
   /** Consume elapsed wall time and return the number of fixed intervals solved. */
   virtual int advance(double seconds) = 0;
 };

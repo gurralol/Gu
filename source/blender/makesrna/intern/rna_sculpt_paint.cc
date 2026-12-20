@@ -365,6 +365,14 @@ static int rna_CurvesSculpt_physical_groom_object_uid_get(PointerRNA *ptr)
              0;
 }
 
+static int rna_CurvesSculpt_groom_state_get(PointerRNA *ptr)
+{
+  const Paint &paint = static_cast<CurvesSculpt *>(ptr->data)->paint;
+  return paint.runtime && paint.runtime->physical_groom ?
+             int(paint.runtime->physical_groom->state) + 1 :
+             0;
+}
+
 static void rna_CurvesSculpt_groom_point(CurvesSculpt *settings,
                                          ReportList *reports,
                                          int index,
@@ -2062,6 +2070,19 @@ static void rna_def_curves_sculpt(BlenderRNA *brna)
   RNA_def_property_clear_flag(prop, PROP_EDITABLE);
   RNA_def_property_ui_text(
       prop, "Physical Groom Object", "Session UID of the object in Physical Groom, or zero");
+
+  static const EnumPropertyItem groom_states[] = {
+      {0, "OFF", 0, "Off", ""},
+      {1, "LIVE", 0, "Live", ""},
+      {2, "SETTLING", 0, "Settling", ""},
+      {3, "HELD", 0, "Held", ""},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  prop = RNA_def_property(srna, "groom_state", PROP_ENUM, PROP_NONE);
+  RNA_def_property_enum_items(prop, groom_states);
+  RNA_def_property_enum_funcs(prop, "rna_CurvesSculpt_groom_state_get", nullptr, nullptr);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  RNA_def_property_ui_text(prop, "Groom State", "State of the private physical grooming preview");
 
   FunctionRNA *func = RNA_def_function(srna, "groom_point", "rna_CurvesSculpt_groom_point");
   RNA_def_function_ui_description(func, "Read a world-space point from the private grooming preview");

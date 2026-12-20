@@ -4441,12 +4441,84 @@ struct StrandPreview final : bke::GroomPreview {
   };
   Map<int, CombTarget> targets;
   xpbd::BodyInputs roots;
+  xpbd::World::Checkpoint initial;
+  struct RodFrame {
+    double3 tangent, normal;
+  };
+  Vector<RodFrame> initial_frames;
+  int settle_ticks = 0;
+  int quiet_ticks = 0;
+
+  void save_initial_pose()
+  {
+    initial = world.snapshot();
+    if (const auto *rods = world.bodies.first().rod_set) {
+      for (const auto &rod : rods->rods) {
+        initial_frames.append({rod.tangent, rod.normal});
+      }
+    }
+  }
+
+  void reset_preview() override
+  {
+    targets.clear();
+    world.bodies.first().pins.resize(roots.pins.size());
+    world.history.begin()->second.bodies.first() = roots;
+    world.reset();
+    world.restore(initial);
+    /* Checkpoints include spin, but the transported rod frames also depend on the path. */
+    if (auto *rods = world.bodies.first().rod_set) {
+      for (const int i : rods->rods.index_range()) {
+        rods->rods[i].tangent = initial_frames[i].tangent;
+        rods->rods[i].normal = initial_frames[i].normal;
+      }
+    }
+    remainder = 0;
+    state = State::Held;
+    publish();
+  }
+
+  void settle() override
+  {
+    release_comb();
+    state = State::Settling;
+    settle_ticks = quiet_ticks = 0;
+    remainder = 0;
+  }
+
+  bool finished_settling()
+  {
+    /* Require sustained low speed to avoid stopping at a turning point. Solver units
+     * are meters and seconds. Bound undamped or continuously sliding guides to 3 s. */
+    constexpr double speed = 0.001;
+    const bool quiet = targets.is_empty() &&
+                       std::all_of(world.particles.velocities.begin(),
+                                   world.particles.velocities.end(),
+                                   [](const double3 &v) {
+                                     return math::length_squared(v) < speed * speed;
+                                   });
+    quiet_ticks = quiet ? quiet_ticks + 1 : 0;
+    return ++settle_ticks >= 180 || quiet_ticks >= 6;
+  }
+
+  void hold()
+  {
+    state = State::Held;
+    remainder = 0;
+    world.particles.velocities.fill(double3(0));
+    if (auto *rods = world.bodies.first().rod_set) {
+      for (double2 &spin : rods->spin) {
+        spin.y = 0;
+      }
+    }
+  }
 
   void comb_point(const int point,
                   const float3 &delta,
                   const float weight,
                   const float radius) override
   {
+    state = State::Live;
     const double3 position = world.particles.positions[point];
     CombTarget &target = targets.lookup_or_add(point, CombTarget{position, position});
     target.release_frame = -1;
@@ -4530,7 +4602,7 @@ struct StrandPreview final : bke::GroomPreview {
 
   int advance(const double seconds) override
   {
-    if (!std::isfinite(seconds) || seconds <= 0.0) {
+    if (state == State::Held || !std::isfinite(seconds) || seconds <= 0.0) {
       return 0;
     }
     /* Drop excess elapsed time after a stall. Retain only the fractional interval. */
@@ -4542,6 +4614,11 @@ struct StrandPreview final : bke::GroomPreview {
       update_comb_pins(intervals - i);
       xpbd::advance(world, world.frame + 1, world.history.begin()->second);
       world.frame++;
+      if (state == State::Settling && finished_settling()) {
+        hold();
+        publish();
+        return i + 1;
+      }
     }
     if (intervals) {
       publish();
@@ -4658,6 +4735,8 @@ std::unique_ptr<bke::GroomPreview> create_groom_preview(Depsgraph &graph,
 
   auto preview = std::make_unique<StrandPreview>();
   preview->object_uid = original.id.session_uid;
+  preview->data_uid = original.data->session_uid;
+  preview->object_to_world = original.object_to_world();
   preview->scene_frame = BKE_scene_frame_get(DEG_get_input_scene(&graph));
   preview->meters_per_unit = scale;
   preview->source = source.positions();
@@ -4734,6 +4813,7 @@ std::unique_ptr<bke::GroomPreview> create_groom_preview(Depsgraph &graph,
       }
     }
   }
+  preview->save_initial_pose();
   preview->publish();
   return preview;
 }

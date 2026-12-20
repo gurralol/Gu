@@ -1,0 +1,158 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Foreground grooming regression. Run with --factory-startup --enable-event-simulate."""
+import sys
+import traceback
+
+import bpy
+from bpy_extras.view3d_utils import location_3d_to_region_2d
+from mathutils import Quaternion, Vector
+
+
+def test():
+    ctx = bpy.context
+    scene = ctx.scene
+    # Close the startup splash before sending viewport events.
+    for value in ('PRESS', 'RELEASE'):
+        ctx.window.event_simulate(type='ESC', value=value, x=350, y=300)
+    yield 0.4
+    scene.physics_device = 'CPU'
+    scene.use_gravity = False
+    bpy.ops.object.select_all(action='SELECT')
+    bpy.ops.object.delete()
+    curves = bpy.data.hair_curves.new("Live")
+    curves.add_curves([16] * 6)
+    for i, point in enumerate(curves.points):
+        point.position = (i % 16 * 0.012, i // 16 * 0.02, 0.05)
+    obj = bpy.data.objects.new("Live", curves)
+    scene.collection.objects.link(obj)
+    ctx.view_layer.objects.active = obj
+    obj.select_set(True)
+    strand = obj.modifiers.new("Strand", 'STRAND')
+    strand.use_rods = True
+    strand.damping = 6
+    strand.bending_compliance = 100000
+    area = next(a for a in ctx.screen.areas if a.type == 'VIEW_3D')
+    region = next(r for r in area.regions if r.type == 'WINDOW')
+    with ctx.temp_override(area=area, region=region):
+        bpy.ops.object.mode_set(mode='SCULPT_CURVES')
+    view = area.spaces.active.region_3d
+    view.view_rotation = Quaternion((1, 0, 0, 0))
+    view.view_perspective = 'PERSP'
+    view.view_location = (0.09, 0.05, 0.05)
+    view.view_distance = 0.55
+    yield 1.0
+
+    ops = bpy.ops.sculpt_curves
+
+    def state(expected):
+        actual = ctx.tool_settings.curves_sculpt.groom_state
+        assert actual == expected, (actual, expected)
+
+    def enter():
+        assert ops.physical_groom_toggle() == {'FINISHED'}
+        state('LIVE')
+
+    enter()
+    settings = ctx.tool_settings.curves_sculpt
+    start = settings.groom_point(15)[:]
+    xy = location_3d_to_region_2d(region, view, Vector(start))
+    x, y = int(region.x + xy.x), int(region.y + xy.y)
+
+    def event(key, value, dy=0):
+        ctx.window.event_simulate(type=key, value=value, x=x, y=y + dy)
+
+    def escape():
+        event('ESC', 'PRESS')
+        event('ESC', 'RELEASE')
+
+    event('MOUSEMOVE', 'NOTHING')
+    yield 0.1
+    event('LEFTMOUSE', 'PRESS')
+    yield 0.1
+    for i in range(1, 11):
+        event('MOUSEMOVE', 'NOTHING', -4 * i)
+        yield 0.08
+    event('LEFTMOUSE', 'RELEASE', -40)
+    yield 0.1
+    assert settings.groom_point(15)[1] < -0.001
+    assert ops.physical_groom_reset() == {'FINISHED'}
+    yield 0.4
+    state('HELD')
+    assert settings.groom_point(15)[:] == start
+    assert ops.physical_groom_settle() == {'FINISHED'}
+    state('SETTLING')
+    for _ in range(40):
+        if settings.groom_state == 'HELD':
+            break
+        yield 0.1
+    state('HELD')
+    escape()
+    yield 0.4
+    state('OFF')
+
+    # The paint modal keymap handles Esc while the pen is down.
+    enter()
+    event('LEFTMOUSE', 'PRESS')
+    yield 0.2
+    event('MOUSEMOVE', 'NOTHING', -25)
+    yield 0.2
+    escape()
+    event('LEFTMOUSE', 'RELEASE')
+    yield 0.4
+    state('OFF')
+    assert curves.points[15].position[:] == start
+    enter()
+    scene.frame_set(2)
+    yield 0.4
+    state('OFF')
+    enter()
+    curves.points[15].position.y = 0.035
+    yield 0.4
+    state('OFF')
+    assert abs(curves.points[15].position.y - 0.035) < 1e-6
+    enter()
+    bpy.ops.object.mode_set(mode='OBJECT')
+    state('OFF')
+    bpy.ops.object.mode_set(mode='SCULPT_CURVES')
+    yield 0.3
+
+    # Undo can preserve the active object's session UID while replacing its data.
+    bpy.ops.ed.undo_push(message="Before rename")
+    obj.name = "Undo Test"
+    bpy.ops.ed.undo_push(message="After rename")
+    enter()
+    yield 0.2
+    with ctx.temp_override(area=area, region=region):
+        assert bpy.ops.ed.undo() == {'FINISHED'}
+    yield 0.4
+    state('OFF')
+    enter()
+    with ctx.temp_override(area=area, region=region):
+        assert bpy.ops.ed.redo() == {'FINISHED'}
+    yield 0.4
+    state('OFF')
+    obj = ctx.active_object
+    if obj.mode != 'SCULPT_CURVES':
+        bpy.ops.object.mode_set(mode='SCULPT_CURVES')
+    enter()
+    bpy.data.objects.remove(obj, do_unlink=True)
+    yield 0.5
+    state('OFF')
+    print("LIVE GROOM PASS", flush=True)
+
+
+steps = test()
+
+
+def advance():
+    try:
+        return next(steps)
+    except StopIteration:
+        pass
+    except Exception:
+        traceback.print_exc()
+        sys.exit(1)
+    bpy.ops.wm.quit_blender()
+
+
+bpy.app.timers.register(advance, first_interval=0.4)

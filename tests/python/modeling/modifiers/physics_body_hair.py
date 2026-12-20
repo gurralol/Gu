@@ -399,6 +399,11 @@ def check_groom_stack():
     root.vector = (2, 2)
     check_groom_toggle(guides, error="Guide 1")
     root.vector = original
+    check_groom_toggle(guides)
+    root.vector = (2, 2)
+    assert bpy.ops.sculpt_curves.physical_groom_step() == {'CANCELLED'}
+    assert bpy.context.tool_settings.curves_sculpt.groom_state == 'OFF'
+    root.vector = original
 
     children = guides.modifiers.new("Generated Children", 'NODES')
     children.node_group = tree = bpy.data.node_groups.new("Children", 'GeometryNodeTree')
@@ -415,9 +420,9 @@ def check_groom_stack():
     check_groom_toggle(guides)
     preview_step()
     assert np.isfinite(preview_points(guides)).all()
-    check_groom_toggle(guides)
-
     guides.modifiers.move(2, 1)
+    assert bpy.ops.sculpt_curves.physical_groom_settle() == {'CANCELLED'}
+    assert bpy.context.tool_settings.curves_sculpt.groom_state == 'OFF'
     check_groom_toggle(guides, error=children.name)
     children.show_viewport = False
     check_groom_toggle(guides)
@@ -573,7 +578,13 @@ def check_preview_bake():
     assert scene.frame_current_final == 6 and cache.is_baked
     # The evaluated modifier still publishes the original baked frame during preview.
     np.testing.assert_array_equal(curve_points(guides, 6), baked[-1])
-    check_groom_toggle(guides)
+    assert bpy.ops.sculpt_curves.physical_groom_reset() == {'FINISHED'}
+    np.testing.assert_array_equal(preview_points(guides), initial)
+    assert bpy.ops.sculpt_curves.physical_groom_settle() == {'FINISHED'}
+    for _ in range(12):
+        preview_step()
+    np.testing.assert_array_equal(preview_points(guides), after)
+    assert bpy.ops.sculpt_curves.physical_groom_cancel() == {'FINISHED'}
     bpy.ops.object.mode_set(mode='OBJECT')
     assert cache.is_baked
     for frame, expected in zip(frames, baked):
@@ -611,6 +622,75 @@ def check_preview_frozen_cloth():
     scene.frame_set(2)
     assert bpy.ops.sculpt_curves.physical_groom_step() == {'CANCELLED'}
     assert bpy.context.tool_settings.curves_sculpt.physical_groom_object_uid == 0
+
+
+def check_preview_controls():
+    """Settle runs on the private clock. Reset and Cancel never write a pose to the source."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.physics_device = 'CPU'
+    scene.use_gravity = False
+    guides, count = hair("Controls", [(0, 0, 0)], count=12)
+    strand = guides.modifiers.new("Strand", 'STRAND')
+    strand.use_rods = True
+    strand.use_collision = False
+    strand.bending_compliance = 100000
+    strand.damping = 0
+    enter_curves_sculpt(guides)
+    settings = bpy.context.tool_settings.curves_sculpt
+    ops = bpy.ops.sculpt_curves
+    controls = (ops.physical_groom_settle, ops.physical_groom_reset, ops.physical_groom_cancel)
+    assert settings.groom_state == 'OFF' and not any(op.poll() for op in controls)
+    source = [p.position[:] for p in guides.data.points]
+    check_groom_toggle(guides)
+    assert settings.groom_state == 'LIVE' and all(op.poll() for op in controls)
+    initial = preview_points(guides)
+    assert ops.physical_groom_settle() == {'FINISHED'}
+    for _ in range(5):
+        preview_step()
+        assert settings.groom_state == 'SETTLING'
+    preview_step()
+    assert settings.groom_state == 'HELD'
+
+    def drag():
+        assert ops.physical_groom_step(
+            seconds=1 / 15, comb_start=(0.15, 0, 0), comb_end=(0.15, 0.04, 0),
+            radius=0.07) == {'FINISHED'}
+        assert settings.groom_state == 'LIVE'
+        assert preview_points(guides)[count - 1, 1] > 0.001
+        return preview_points(guides)
+
+    moved = drag()
+    assert ops.physical_groom_settle() == {'FINISHED'}
+    preview_step()
+    assert ops.physical_groom_reset() == {'FINISHED'}
+    assert settings.groom_state == 'HELD'
+    preview_step(5)
+    np.testing.assert_array_equal(preview_points(guides), initial)
+    np.testing.assert_array_equal(drag(), moved)
+    assert ops.physical_groom_settle() == {'FINISHED'}
+    # With no damping, this lock reaches the three-second time cap.
+    for _ in range(179):
+        preview_step()
+    assert settings.groom_state == 'SETTLING'
+    preview_step()
+    assert settings.groom_state == 'HELD'
+    held = preview_points(guides)
+    preview_step(1)
+    np.testing.assert_array_equal(preview_points(guides), held)
+    assert ops.physical_groom_cancel() == {'FINISHED'}
+    assert settings.groom_state == 'OFF' and not any(op.poll() for op in controls)
+    assert scene.frame_current == 1 and [p.position[:] for p in guides.data.points] == source
+
+    # Discard stale snapshots without overwriting an outside edit, even at unchanged point count.
+    check_groom_toggle(guides)
+    guides.data.points[-1].position.y = 0.125
+    assert ops.physical_groom_reset() == {'CANCELLED'}
+    assert settings.groom_state == 'OFF' and guides.data.points[-1].position.y == 0.125
+    check_groom_toggle(guides)
+    scene.frame_set(2)
+    assert ops.physical_groom_step() == {'CANCELLED'}
+    assert settings.groom_state == 'OFF'
 
 
 def check_physical_comb():
@@ -672,6 +752,7 @@ def check_physical_comb():
     assert source == [p.position[:] for p in guides.data.points]
 
 
+check_preview_controls()
 check_physical_comb()
 check_preview_clock()
 check_preview_material()

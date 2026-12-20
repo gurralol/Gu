@@ -19,6 +19,7 @@
 #include "BKE_brush.hh"
 #include "BKE_bvh.hh"
 #include "BKE_bvhutils.hh"
+#include "BKE_callbacks.hh"
 #include "BKE_colortools.hh"
 #include "BKE_context.hh"
 #include "BKE_curves.hh"
@@ -198,6 +199,8 @@ static std::unique_ptr<CurvesSculptStrokeOperation> start_brush_operation(
   return {};
 }
 
+static void groom_end(Paint &paint);
+
 struct SculptCurvesBrushStroke final : public PaintStroke {
   SculptCurvesBrushStroke(bContext *C, wmOperator *op, const wmEvent *event, const bool physical)
       : PaintStroke(C, op, event, PaintMode::SculptCurves), physical(physical)
@@ -315,6 +318,19 @@ static wmOperatorStatus sculpt_curves_stroke_modal(bContext *C,
                                                    const wmEvent *event)
 {
   SculptCurvesBrushStroke *op_data = static_cast<SculptCurvesBrushStroke *>(op->customdata);
+  /* The paint modal keymap translates Esc while the pen is down. Finish the
+   * stroke before freeing its preview, without invoking ordinary sculpt undo. */
+  if (op_data->physical &&
+      (event->type == EVT_ESCKEY ||
+       (event->type == EVT_MODAL_MAP && event->val == PAINT_STROKE_MODAL_CANCEL)))
+  {
+    op_data->cancel(C);
+    groom_end(*op_data->paint);
+    MEM_delete(op_data);
+    op->customdata = nullptr;
+    WM_event_add_notifier(C, NC_SCENE | ND_TOOLSETTINGS, nullptr);
+    return OPERATOR_CANCELLED;
+  }
   wmOperatorStatus retval = op_data->modal(C, op, event);
   if (ELEM(retval, OPERATOR_FINISHED, OPERATOR_CANCELLED)) {
     /* A preview stroke must not register an undo step for unchanged source data. */
@@ -577,6 +593,39 @@ static void groom_timer_free(uintptr_t /*id*/, void *data)
 
 static constexpr double groom_interval = 1.0 / 60.0;
 
+static Vector<int, 8> groom_input_modifiers(const Object &ob)
+{
+  Vector<int, 8> uids;
+  for (const ModifierData &md : ob.modifiers) {
+    if (md.mode & eModifierMode_Realtime) {
+      uids.append(md.persistent_uid);
+    }
+    if (md.type == eModifierType_Strand) {
+      break;
+    }
+  }
+  return uids;
+}
+
+/* Selection remains editable. The stored point correspondence and world-space
+ * binding become stale if the source geometry, transform or Strand is replaced. */
+static bool groom_source_matches(const bke::GroomPreview &preview, const Object &ob)
+{
+  if (ob.id.session_uid != preview.object_uid || ob.type != OB_CURVES || !ob.data ||
+      ob.data->session_uid != preview.data_uid || ob.object_to_world() != preview.object_to_world)
+  {
+    return false;
+  }
+  const Curves &guides = *id_cast<const Curves *>(ob.data);
+  const CurvesGeometry &curves = guides.geometry.wrap();
+  return (guides.surface ? guides.surface->id.session_uid : 0) == preview.surface_uid &&
+         (guides.surface_uv_map ? guides.surface_uv_map : "") == preview.surface_uv_map &&
+         curves.surface_uv_coords().value_or(Span<float2>()) == preview.root_uvs.as_span() &&
+         groom_input_modifiers(ob).as_span() == preview.modifier_uids.as_span() &&
+         curves.offsets() == preview.offsets.as_span() &&
+         curves.positions() == preview.source.as_span();
+}
+
 static double groom_tick(const uintptr_t id, void *data)
 {
   auto &timer = *static_cast<GroomTimer *>(data);
@@ -603,9 +652,16 @@ static double groom_tick(const uintptr_t id, void *data)
         BKE_view_layer_synced_ensure(*G_MAIN, &scene, layer);
         const Object *ob = BKE_view_layer_active_object_get(layer);
         if (ob && ob->id.session_uid == preview->object_uid && ob->mode == OB_MODE_SCULPT_CURVES) {
+          if (!groom_source_matches(*preview, *ob)) {
+            break;
+          }
+          const auto state = preview->state;
           const double now = BLI_time_now_seconds();
           if (preview->advance(now - timer.last_update)) {
             WM_main_add_notifier(NC_SPACE | ND_SPACE_VIEW3D, nullptr);
+          }
+          if (state != preview->state) {
+            WM_main_add_notifier(NC_SCENE | ND_TOOLSETTINGS, nullptr);
           }
           timer.last_update = now;
           return groom_interval;
@@ -626,6 +682,96 @@ static void groom_end(Paint &paint)
     BLI_timer_unregister(uintptr_t(preview.get()));
     preview.reset();
   }
+}
+
+/* Undo can reuse both the old scene and object IDs. Drop transient state before
+ * the undo system swaps datablocks, even when the preview is already held. */
+static void groom_before_undo(Main *bmain, PointerRNA **, int, void *)
+{
+  for (Scene &scene : bmain->scenes) {
+    CurvesSculpt *settings = scene.toolsettings->curves_sculpt;
+    if (settings && settings->paint.runtime) {
+      groom_end(settings->paint);
+    }
+  }
+}
+
+static bool groom_active(bContext *C)
+{
+  if (!curves_sculpt_poll(C)) {
+    return false;
+  }
+  const auto *settings = CTX_data_scene(C)->toolsettings->curves_sculpt;
+  return settings && settings->paint.runtime && settings->paint.runtime->physical_groom &&
+         settings->paint.runtime->physical_groom->object_uid ==
+             CTX_data_active_object(C)->id.session_uid;
+}
+
+static bke::GroomPreview *groom_checked_preview(bContext *C)
+{
+  Scene &scene = *CTX_data_scene(C);
+  Paint &paint = scene.toolsettings->curves_sculpt->paint;
+  auto &preview = paint.runtime->physical_groom;
+  if (!preview || preview->scene_frame != BKE_scene_frame_get(&scene) ||
+      !groom_source_matches(*preview, *CTX_data_active_object(C)))
+  {
+    groom_end(paint);
+    WM_event_add_notifier(C, NC_SCENE | ND_TOOLSETTINGS, nullptr);
+    return nullptr;
+  }
+  return preview.get();
+}
+
+static void SCULPT_CURVES_OT_physical_groom_settle(wmOperatorType *ot)
+{
+  ot->name = "Settle";
+  ot->idname = "SCULPT_CURVES_OT_physical_groom_settle";
+  ot->description =
+      "Release the brush and simulate until the guides slow down or three simulated seconds pass";
+  ot->poll = [](bContext *C) {
+    return groom_active(C) &&
+           CTX_data_scene(C)->toolsettings->curves_sculpt->paint.runtime->physical_groom->state !=
+               bke::GroomPreview::State::Settling;
+  };
+  ot->exec = [](bContext *C, wmOperator *) {
+    auto *preview = groom_checked_preview(C);
+    if (!preview) {
+      return OPERATOR_CANCELLED;
+    }
+    preview->settle();
+    WM_event_add_notifier(C, NC_SCENE | ND_TOOLSETTINGS, nullptr);
+    return OPERATOR_FINISHED;
+  };
+}
+
+static void SCULPT_CURVES_OT_physical_groom_reset(wmOperatorType *ot)
+{
+  ot->name = "Reset Preview";
+  ot->idname = "SCULPT_CURVES_OT_physical_groom_reset";
+  ot->description = "Restore the guides to their pose when Physical Groom started";
+  ot->poll = groom_active;
+  ot->exec = [](bContext *C, wmOperator *) {
+    auto *preview = groom_checked_preview(C);
+    if (!preview) {
+      return OPERATOR_CANCELLED;
+    }
+    preview->reset_preview();
+    WM_event_add_notifier(C, NC_SCENE | ND_TOOLSETTINGS, nullptr);
+    return OPERATOR_FINISHED;
+  };
+}
+
+static void SCULPT_CURVES_OT_physical_groom_cancel(wmOperatorType *ot)
+{
+  ot->name = "Cancel";
+  ot->idname = "SCULPT_CURVES_OT_physical_groom_cancel";
+  ot->description = "Discard the preview and exit Physical Groom";
+  ot->poll = groom_active;
+  ot->exec = [](bContext *C, wmOperator *) {
+    groom_end(CTX_data_scene(C)->toolsettings->curves_sculpt->paint);
+    WM_event_add_notifier(C, NC_SCENE | ND_TOOLSETTINGS, nullptr);
+    return OPERATOR_FINISHED;
+  };
 }
 
 static wmOperatorStatus physical_groom_toggle_exec(bContext *C, wmOperator *op)
@@ -652,6 +798,11 @@ static wmOperatorStatus physical_groom_toggle_exec(bContext *C, wmOperator *op)
       return OPERATOR_CANCELLED;
     }
     groom_end(paint);
+    const Curves &guides = *id_cast<const Curves *>(ob.data);
+    session->surface_uid = guides.surface ? guides.surface->id.session_uid : 0;
+    session->surface_uv_map = guides.surface_uv_map ? guides.surface_uv_map : "";
+    session->root_uvs = guides.geometry.wrap().surface_uv_coords().value_or(Span<float2>());
+    session->modifier_uids = groom_input_modifiers(ob).as_span();
     preview = std::move(session);
     if (!G.background) {
       auto *timer = MEM_new<GroomTimer>(__func__);
@@ -670,13 +821,8 @@ static wmOperatorStatus physical_groom_toggle_exec(bContext *C, wmOperator *op)
 /** Headless tools have no viewport timer. Drive the same bounded clock explicitly. */
 static wmOperatorStatus physical_groom_step_exec(bContext *C, wmOperator *op)
 {
-  Scene &scene = *CTX_data_scene(C);
-  Paint &paint = scene.toolsettings->curves_sculpt->paint;
-  auto &preview = paint.runtime->physical_groom;
-  if (!preview || preview->object_uid != CTX_data_active_object(C)->id.session_uid ||
-      preview->scene_frame != BKE_scene_frame_get(&scene))
-  {
-    groom_end(paint);
+  auto *preview = groom_checked_preview(C);
+  if (!preview) {
     return OPERATOR_CANCELLED;
   }
   if (RNA_struct_property_is_set(op->ptr, "comb_start")) {
@@ -1604,7 +1750,14 @@ void ED_operatortypes_sculpt_curves()
 {
   using namespace blender::ed::sculpt_paint;
   WM_operatortype_append(SCULPT_CURVES_OT_brush_stroke);
+  static bCallbackFuncStore undo = {nullptr, nullptr, groom_before_undo, nullptr, false};
+  static bCallbackFuncStore redo = {nullptr, nullptr, groom_before_undo, nullptr, false};
+  BKE_callback_add(&undo, BKE_CB_EVT_UNDO_PRE);
+  BKE_callback_add(&redo, BKE_CB_EVT_REDO_PRE);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_toggle);
+  WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_settle);
+  WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_reset);
+  WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_cancel);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_step);
   WM_operatortype_append(CURVES_OT_sculptmode_toggle);
   WM_operatortype_append(SCULPT_CURVES_OT_select_random);

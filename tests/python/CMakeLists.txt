@@ -2251,6 +2251,12 @@ endif()
 # ------------------------------------------------------------------------------
 
 if(WITH_UI_TESTS)
+  add_blender_test_ui(
+    physical_groom
+    --enable-event-simulate
+    --python "${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/physical_groom_ui.py"
+  )
+
   # This could be generated with:
   # `"${TEST_PYTHON_EXE}" "${CMAKE_CURRENT_LIST_DIR}/ui_simulate/run.py" --list-tests`
   # list explicitly so changes bisecting/updated are sure to re-run CMake.
