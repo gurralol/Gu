@@ -55,7 +55,7 @@ View   Add   Image       [ Board ▾ ]       [ ◐ ] [ Adjustments ▾ ] [ Pack 
 
 ## 1. Essential adjustments
 
-- [ ] **1.1 Establish the baseline.** Extend `tests/python/bl_references.py` with a board
+- [x] **1.1 Establish the baseline.** Extend `tests/python/bl_references.py` with a board
   containing repeated uses of a shared material image, a packed image and two editor views.
   Capture unadjusted GPU output for a gray ramp, saturated patches, transparency and
   floating-point highlights. Keep an older file for compatibility checks.

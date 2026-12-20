@@ -77,6 +77,24 @@ class TestReferences(unittest.TestCase):
             board = bpy.data.reference_boards["Board"]
             self.assertEqual(tuple(board.images[0].image.size), (16, 16))
 
+    def test_shared_placements(self):
+        other = next(a for a in bpy.context.screen.areas if a.type == 'PROPERTIES')
+        other.type = 'REFERENCES'
+        source = bpy.data.images.new("Shared", 8, 8)
+        material = bpy.data.materials.new("Reference")
+        material.node_tree.nodes.new("ShaderNodeTexImage").image = source
+        with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
+            for link in (True, True, False):
+                bpy.ops.references.add(session_uid=source.session_uid, link=link)
+        board = self.space.board
+        other.spaces.active.board = board
+        first, second, packed = board.images
+        self.assertEqual(first.image, second.image)
+        self.assertEqual(second.image, source)
+        self.assertTrue(packed.image.packed_file)
+        self.assertNotEqual(packed.image, source)
+        self.assertEqual(other.spaces.active.board, board)
+
     def test_save_active_editor(self):
         with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
             bpy.ops.references.new(name="Anatomy")

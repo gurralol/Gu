@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 Blender Authors
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Run in a window with --factory-startup --python-exit-code 1 --python bl_references_gpu.py."""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import bpy
+
+
+def sample(region):
+    bpy.ops.wm.redraw_timer(type='DRAW_WIN_SWAP', iterations=2)
+    with TemporaryDirectory() as directory:
+        path = str(Path(directory) / "board.png")
+        bpy.ops.screen.screenshot(filepath=path)
+        shot = bpy.data.images.load(path)
+        try:
+            x = region.x + region.width // 2
+            y = region.y + region.height // 2
+            start = (y * shot.size[0] + x - 160) * 4
+            return [tuple(round(c * 255) for c in shot.pixels[i:i+3])
+                    for i in range(start, start + 9 * 160, 160)]
+        finally:
+            bpy.data.images.remove(shot)
+
+
+def check():
+    area = max(bpy.context.screen.areas, key=lambda a: a.width * a.height)
+    area.type = 'REFERENCES'
+    region = next(r for r in area.regions if r.type == 'WINDOW')
+    space = area.spaces.active
+    source = bpy.data.images.new("Patches", 360, 80, alpha=True, float_buffer=True)
+    colors = [(v, v, v, 1) for v in (0, 0.18, 0.5, 1)]
+    colors += [(1, 0, 0, 1), (0, 1, 0, 1), (0, 0, 1, 1), (2, 0, 0, 1), (0, 0, 0, 0)]
+    source.pixels[:] = [c for rgba in colors for c in rgba * 40] * 80
+    source.update()
+    with bpy.context.temp_override(area=area, region=region):
+        bpy.ops.references.add(session_uid=source.session_uid, link=True)
+        item = space.board.images[0]
+        item.position = (0, 0)
+        item.size = (360, 80)
+        item.selected = False
+        pixels = sample(region)
+        print("PIXELS", pixels, flush=True)
+        assert pixels[0] == (0, 0, 0) and pixels[3] == (255, 255, 255)
+        assert pixels[1:3] == [(118, 118, 118), (188, 188, 188)]
+        assert pixels[4:8] == [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 0, 0)]
+    print("PASS", flush=True)
+    bpy.context.preferences.view.use_save_prompt = False
+    bpy.app.timers.register(lambda: (bpy.ops.wm.quit_blender(), None)[1])
+
+
+check()
