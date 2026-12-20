@@ -79,6 +79,17 @@ def check():
         board.grayscale = False
         assert sample(region) == shifted
         board.hue = 0
+        board.black_point = 0.5
+        board.white_point = 0.7
+        result = sample(region)
+        assert result[1] == (0, 0, 0) and result[2] == (255, 255, 255), result
+        board.white_point = 0.1
+        assert board.white_point > board.black_point
+        board.white_point = 1
+        board.black_point = 0
+        board.midtones = 2
+        assert abs(sample(region)[1][0] - 173) <= 1
+        board.midtones = 1
     print("PASS", flush=True)
     bpy.context.preferences.view.use_save_prompt = False
     bpy.app.timers.register(lambda: (bpy.ops.wm.quit_blender(), None)[1])

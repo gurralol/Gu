@@ -76,6 +76,11 @@ class REFERENCES_PT_adjustments(Panel):
             for name in fields:
                 field(group, name)
 
+        controls.label(text="Levels")
+        levels = controls.column(align=True)
+        for name in ("black_point", "midtones", "white_point"):
+            field(levels, name)
+
         row = col.row(align=True)
         row.operator("references.reset_adjustments",
                      text="Reset Selected" if space.edit_selection else "Reset Board").all = False

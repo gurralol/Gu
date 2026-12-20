@@ -88,7 +88,7 @@ compare both views. Reopen the file and verify the corrections and original sour
 
 ## 2. Levels and study tools
 
-- [ ] **2.1 Levels.** Add black point, midtone gamma and white point with neutral values
+- [x] **2.1 Levels.** Add black point, midtone gamma and white point with neutral values
   0, 1 and 1. Provide draggable handles and numeric fields. Keep endpoints ordered with
   a minimum gap and prevent division by zero. Reserve space for the stage 3 histogram.
   Verify endpoints and midtones on a known ramp.
