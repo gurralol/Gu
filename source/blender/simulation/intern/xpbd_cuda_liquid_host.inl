@@ -9,6 +9,40 @@
   WaterParams water_state{};
   std::unordered_map<std::string, CUfunction> water_functions;
 
+  /* Reserve the entire particle budget before the first tick. Auto can still choose CPU
+   * here without having to unwind any constraints, counters or recorded frames. */
+  bool reserve_liquid(const int capacity, std::string &error) override
+  {
+    ContextScope current(context);
+    if (!current.active) {
+      return check(CUDA_ERROR_INVALID_CONTEXT, error);
+    }
+    const size_t required = capacity * (4 * sizeof(WaterVec) + sizeof(WaterConstraint) +
+                                        sizeof(WaterCell) + 2 * sizeof(int)) +
+                            std::bit_ceil(unsigned(capacity + 1)) * sizeof(int);
+    if (required <= water_bytes) {
+      return true;
+    }
+    if (const char *limit = std::getenv("BLENDPHYS_CUDA_LIQUID_LIMIT_MB")) {
+      char *end = nullptr;
+      const unsigned long long mb = std::strtoull(limit, &end, 10);
+      if (end != limit && !*end && mb < (required + 1048575) / 1048576) {
+        error = "Liquid particle buffers exceed BLENDPHYS_CUDA_LIQUID_LIMIT_MB";
+        return false;
+      }
+    }
+    CUdeviceptr allocation = 0;
+    if (!check(cuMemAlloc(&allocation, required), error)) {
+      return false;
+    }
+    if (water_storage) {
+      cuMemFree(water_storage);
+    }
+    water_storage = allocation;
+    water_bytes = required;
+    return true;
+  }
+
   bool liquid_step(World &world,
                    const liquid::Flow &from,
                    const liquid::Flow &to,
@@ -30,23 +64,10 @@
       return check(CUDA_ERROR_INVALID_CONTEXT, error);
     }
     static_assert(sizeof(WaterVec) == sizeof(double3));
+    BLI_assert(water_bytes && capacity >= count);
     const size_t bytes = count * sizeof(WaterVec);
     const int buckets = int(std::bit_ceil(unsigned(count + 1)));
     const size_t stride = capacity * sizeof(WaterVec);
-    const size_t required = 4 * stride + capacity * (sizeof(WaterConstraint) + sizeof(WaterCell) +
-                                                     2 * sizeof(int)) +
-                            std::bit_ceil(unsigned(capacity + 1)) * sizeof(int);
-    if (water_bytes < required) {
-      if (water_storage) {
-        cuMemFree(water_storage);
-        water_storage = 0;
-        water_bytes = 0;
-      }
-      if (!check(cuMemAlloc(&water_storage, required), error)) {
-        return false;
-      }
-      water_bytes = required;
-    }
     WaterParams w{};
     w.count = count;
     w.p = reinterpret_cast<WaterVec *>(water_storage);

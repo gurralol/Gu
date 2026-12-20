@@ -3518,10 +3518,24 @@ static void simulate(const ModifierEvalContext *ctx,
     /* Rigid-only groups have no particle buffers to upload. */
     const bool automatic = world_settings.device == xpbd::Device::Auto &&
                            rigid_targets.is_empty() && prefer_cuda(sources);
-    if (fill && world_settings.device == xpbd::Device::CUDA)
-    {
+    /* Coupled and variable-count groups synchronize with host bodies each tick. Keep
+     * those opt-in until they also beat CPU on full shots. */
+    const bool auto_liquid = fill && world_settings.device == xpbd::Device::Auto &&
+                             !variable && fill->fill.size() >= 4096 && sources.is_empty() &&
+                             rigid_targets.is_empty() && inputs.colliders.empty();
+    if (fill && (world_settings.device == xpbd::Device::CUDA || auto_liquid)) {
+      const auto &tank = *cache->liquid;
+      const int capacity = tank.capacity ? tank.capacity : int(tank.initial.positions.size());
       cache->liquid_device = xpbd::create_cuda_solver(cache->device_error);
-      if (!cache->liquid_device) {
+      if (cache->liquid_device &&
+          !cache->liquid_device->reserve_liquid(capacity, cache->device_error))
+      {
+        cache->liquid_device.reset();
+      }
+      if (!cache->liquid_device && auto_liquid) {
+        cache->device_error.clear();
+      }
+      else if (!cache->liquid_device) {
         report(false, "CUDA liquid: %s", cache->device_error.c_str());
         runtime.reset();
         return;

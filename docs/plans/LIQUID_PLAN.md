@@ -1,6 +1,6 @@
 # Native liquid physics for BlendPhys
 
-**Phase 6 in progress.** The Liquid modifier runs on the CPU in the
+**Phase 6 complete.** The Liquid modifier runs on CPU or CUDA in the
 [shared character solver](PHYSICS_PLAN.md). Fluid (Mantaflow) remains available for
 existing liquid scenes, smoke and fire. Preserve its Python API, files and caches.
 Native Liquid must work in builds without Mantaflow.
@@ -199,7 +199,7 @@ substeps where possible and synchronize before host operations and checkpoints.
   drains, stable IDs, bounded allocation, checkpoints and replay.
 - [x] **6.7 GPU surface and whitewater output.** Accelerate reconstruction
   and secondary classification from recorded positions and velocities.
-- [ ] **6.8 Tune and validate.** Compare CPU, Auto and CUDA, memory pressure,
+- [x] **6.8 Tune and validate.** Compare CPU, Auto and CUDA, memory pressure,
   subframes, restarts and the full shots. Measure 1k, 10k, 50k, 100k and
   500k particles on the RTX 4070. Document limitations and fallback.
 
@@ -538,3 +538,64 @@ and velocity pairs without advancing the simulation. CUDA evaluates the field
 and emits triangle edges. The host welds shared vertices and builds the Blender
 mesh. Above four million grid samples or on allocation failure, a modifier
 warning explains the switch to sparse CPU reconstruction.
+
+### 6.8 — Select CUDA for large fills and validate full shots
+
+Choose **Scene → Simulation → Device**. CPU keeps the reference solver.
+Automatic tries CUDA for fixed fills of at least 4,096 particles without
+other bodies or sampled colliders. The built-in floor is supported. Small,
+coupled and variable-count groups stay on CPU in Automatic. Explicit CUDA
+also runs these groups and reports unsupported rigid shapes or device
+failures. The group device indicates the active solver during live evaluation.
+Bakes still use the shared cache and can be replayed without a GPU.
+
+The threshold is a conservative choice between the two smallest measurements.
+Timings below are Linux Release on a Ryzen 9 3900X and RTX 4070, six Blender
+threads. The scale case is a falling block, 0.03125 m spacing, one scene
+substep and particle output. Values are median evaluated frame time in ms for
+frames 3–5, excluding startup. They include host and dependency graph work.
+
+```sh
+../build_blendphys/bin/blender -b -t 6 --factory-startup --python-exit-code 1 \
+  --python tests/performance/liquid_scale.py -- CUDA AUTO CPU
+```
+
+| Particles | CPU | CUDA | Auto | CPU time / CUDA time |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 10.67 | 9.88 | 10.69 | 1.08× |
+| 10,000 | 149.79 | 23.22 | 23.50 | 6.45× |
+| 50,000 | 743.12 | 79.00 | 78.69 | 9.41× |
+| 100,000 | 1,607.95 | 142.20 | 141.25 | 11.31× |
+| 500,000 | 8,171.93 | 638.81 | 638.86 | 12.79× |
+
+Full shots used the Phase 5.1 driver, with the live device checked before
+baking. The entries give bake / surface replay in ms per frame.
+
+| Shot | Initial | Spacing | CPU | CUDA | Auto (CPU) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tank, 48 frames | 256 | .075 | 15.94 / 10.56 | 50.32 / 8.13 | 15.99 / 10.69 |
+| Character, 36 frames | 243 | .06666667 | 49.48 / 4.37 | 118.80 / 8.06 | 49.13 / 4.54 |
+
+All frames balanced the water counts and produced finite positions. Both
+CUDA shots repeated with identical position hashes across fresh processes.
+Auto matched CPU exactly. CUDA and CPU differed over the full trajectories.
+Short comparisons use tolerances. The ordered contact and exchange passes
+and host synchronization cost time on coupled scenes. The host still solves
+the other bodies' constraints, integrates wetness and assembles meshes.
+
+Auto also selected CPU with CUDA hidden and when the startup particle
+allocation was denied. To reproduce the latter, set
+`BLENDPHYS_CUDA_LIQUID_LIMIT_MB=0`. The limit applies only to initial particle
+buffers. At 500k particles those buffers require about 80 MiB, excluding
+the CUDA context, collision data, reconstruction and host cache. Physical
+VRAM exhaustion was not forced. Later solver failures report an error.
+Sparse reconstruction was checked with widely separated drops.
+
+The Phase 6 example uses the Phase 4 character scene with 576 particles,
+0.05 m spacing and High surface detail. A 36-frame CUDA bake reopened with
+identical surface coordinates at frames 1, 36 and 10. Frame 10 rendered
+with 82,996 liquid faces. With CUDA hidden the reopened bake also
+produced 82,996 faces at frame 10.
+
+All 109 tests in the implementation rules passed in 788.36 s, including
+24 Liquid tests, CUDA jiggle stability and Mantaflow cache replay.

@@ -29,6 +29,8 @@ def benchmark(path, spacing, device="CPU"):
         liquid.surface_detail = 'PARTICLES'
         frames = range(scene.physics_frame_start, scene.physics_frame_end + 1)
         scene.frame_set(frames.start)
+        active = bpy.context.evaluated_depsgraph_get().scene_eval.physics_groups[0].active_device
+        assert device == "AUTO" or active == device, (device, active)
         start = time.perf_counter()
         bpy.ops.ptcache.bake(bake=True)
         bake = time.perf_counter() - start
@@ -56,7 +58,7 @@ def benchmark(path, spacing, device="CPU"):
         assert not ev.modifiers[liquid.name].particle_count or ev.data.polygons
     replay = time.perf_counter() - start
     print("liquid_shot", json.dumps(dict(
-        frames=len(frames), initial=initial, spacing=spacing, requested=device,
+        frames=len(frames), initial=initial, spacing=spacing, requested=device, active=active,
         bake_ms=round(1000 * bake / len(frames), 3),
         surface_replay_ms=round(1000 * replay / len(frames), 3),
         peak_mib=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),

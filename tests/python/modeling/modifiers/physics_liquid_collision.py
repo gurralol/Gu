@@ -13,6 +13,8 @@ import numpy as np
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
+    if sys.argv[-1] == "CUDA":
+        scene.physics_device = "CUDA"
     scene.physics_frame_end = 12
     scene.physics_substeps = 2
     return scene

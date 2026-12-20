@@ -4,6 +4,8 @@
 
 """Exercise actual CUDA execution and compare it with the CPU reference."""
 
+import os
+
 import bpy
 import numpy as np
 
@@ -123,3 +125,55 @@ def absorb(device, capacity):
 
 for capacity in (1, 2):
     assert absorb('CUDA', capacity) == absorb('CPU', capacity)
+
+
+def automatic(side, expected):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.physics_device = 'AUTO'
+    bpy.ops.mesh.primitive_cube_add(size=side / 8)
+    water = bpy.context.object
+    md = water.modifiers.new("Liquid", 'LIQUID')
+    md.spacing = 0.125
+    md.use_collision = False
+    scene.frame_set(1)
+    scene.frame_set(2)
+    graph = bpy.context.evaluated_depsgraph_get()
+    assert graph.scene_eval.physics_groups[0].active_device == expected
+    ev = water.evaluated_get(graph)
+    assert ev.modifiers[0].particle_count == side**3
+    return np.array([v.co[:] for v in ev.data.vertices])
+
+
+automatic(10, 'CPU')
+large = automatic(16, 'CUDA')
+# A fresh group should fall back before advancing any particles.
+os.environ["BLENDPHYS_CUDA_LIQUID_LIMIT_MB"] = "0"
+try:
+    np.testing.assert_allclose(automatic(16, 'CPU'), large, atol=1e-6)
+finally:
+    del os.environ["BLENDPHYS_CUDA_LIQUID_LIMIT_MB"]
+
+
+def surface(device, separation):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.physics_device = device
+    bpy.ops.mesh.primitive_cube_add(size=0.125)
+    water = bpy.context.object
+    copies = water.modifiers.new("Drops", 'ARRAY')
+    copies.relative_offset_displace.x = separation
+    md = water.modifiers.new("Liquid", 'LIQUID')
+    md.spacing = 0.125
+    md.surface_detail = 'HIGH'
+    scene.frame_set(1)
+    graph = bpy.context.evaluated_depsgraph_get()
+    mesh = water.evaluated_get(graph).data
+    assert mesh.polygons and graph.scene_eval.physics_groups[0].active_device == device
+    return np.array(sorted(tuple(round(x, 5) for x in v.co) for v in mesh.vertices))
+
+
+# The second bounding box exceeds the dense CUDA grid budget. Both drops
+# should still be surfaced using the sparse fallback.
+for separation in (6, 20000):
+    np.testing.assert_allclose(surface('CUDA', separation), surface('CPU', separation), atol=1e-5)
