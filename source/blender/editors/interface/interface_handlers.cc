@@ -1965,8 +1965,9 @@ static bool reference_adjustments_begin(bContext *C,
   if (!space.board || but->rnapoin.owner_id != &space.board->id) {
     return false;
   }
-  space.show_original = false;
-  if (!space.edit_selection || but->rnapoin.data == &space.board->adjustments) {
+  if (!space.edit_selection || but->rnapoin.data == &space.board->adjustments ||
+      RNA_property_type(but->rnaprop) == PROP_POINTER)
+  {
     return false;
   }
   for (ReferenceBoardItem &item : space.board->items) {

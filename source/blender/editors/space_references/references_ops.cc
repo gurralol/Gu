@@ -520,7 +520,11 @@ static void REFERENCES_OT_curves(wmOperatorType *ot)
   ot->flag = OPTYPE_UNDO;
   PropertyRNA *prop = RNA_def_boolean(ot->srna, "clear", false, "Clear", "Remove RGB curves");
   RNA_def_property_flag(prop, PROP_SKIP_SAVE);
-  prop = RNA_def_boolean(ot->srna, "copy_to_selected", false, "Copy", "Copy the first selected curve to all selected images");
+  prop = RNA_def_boolean(ot->srna,
+                         "copy_to_selected",
+                         false,
+                         "Copy",
+                         "Copy the first selected curve to all selected images");
   RNA_def_property_flag(prop, PROP_SKIP_SAVE);
 }
 

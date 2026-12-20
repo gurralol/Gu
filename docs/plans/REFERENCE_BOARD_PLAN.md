@@ -1,8 +1,7 @@
 # Reference Board image adjustments
 
 Make it easy to study form while sculpting. Correct individual photographs once, switch the
-whole board to black and white with one key, then return to the corrected colors. Keep all
-three stages in scope. This document proposes defaults for review before implementation.
+whole board to black and white with one key, then return to the corrected colors. The usage guide and measured results follow the checklist.
 
 Work on `gu`. For implementation, make one tested commit per numbered step and tick
 its checkbox in that commit. Include regression coverage as each feature lands. Keep image
@@ -116,7 +115,7 @@ compare both views. Reopen the file and verify the corrections and original sour
 | Plane Study | Black & White and five posterized values |
 | Silhouette | Threshold at 0.5 |
 | Primary Forms | Black & White and soft blur |
-| Shadow Detail | Lift midtones with Levels, then use Shadows when stage 3 lands |
+| Shadow Detail | Raise Shadows by 0.6 |
 
 **Stage check** — Compare Plane Study, Silhouette and Primary Forms on the same portrait.
 Check that moving, rotating, packing and zooming still work, and that undo restores each
@@ -141,7 +140,7 @@ previous recipe. Tune preset strengths on light, dark and low-contrast reference
   Map final luminance to fixed bands and keep the underlying adjustments intact.
   Temporarily suppress the palette when board Black & White is enabled so the shortcut
   always gives a monochrome view. Verify band boundaries and restoration.
-- [ ] **3.5 Validate the complete workflow.** Run the checks below, document controls,
+- [x] **3.5 Validate the complete workflow.** Run the checks below, document controls,
   preset values and interaction rules, and record performance and remaining limitations.
 
 ## Drawing and verification
@@ -173,3 +172,90 @@ operator tests alone cannot establish what the editor displays.
   and a board of 20 visible 2K references. Target 30 FPS or better for interactive
   adjustments where the baseline supports it. Measure blur and histogram separately.
   Check memory stabilizes after repeated edits, board switches and editor closure.
+
+## Using the finished controls
+
+In References, click the half-filled square beside the gear or press **B** over the images.
+Use the gear for **Adjustments**. Both actions are also in **View**. The header shortcut
+always targets the board. It enables the board corrections if they were bypassed.
+
+For an anatomy study, start with **Entire Board → Presets → Plane Study**. Open **Study
+Tools** and drag Steps to simplify the forms. To correct one underexposed photograph,
+select its placement, choose **Selected Images** and raise Exposure or Shadows. The board
+effect stays on top of that adjustment. Click **Show Original** to compare in just this
+editor. A dash beside a control indicates different values in the selection. Dragging
+sets the field across the selection, and Escape restores each starting value.
+
+| Control | Behavior |
+| --- | --- |
+| Light | Exposure covers ±8 stops. Contrast pivots at 50% display gray. Gamma above 1 brightens midtones. Shadows and Highlights adjust dark and light tones by up to two stops. |
+| Color | Saturation 1 is neutral. Hue rotates around the gray axis in degrees. Positive Temperature warms the image. |
+| Levels | Read the histogram before the current scope's Levels. Drag the three sliders or type values. Endpoints keep a gap of at least 0.001. |
+| Study Tools | Posterize uses 2–32 value steps. Threshold uses black below the cutoff and white at or above it. Flip works in local image coordinates. |
+| Curves | Add RGB Curves, then edit the composite or individual channels. For a group, edit the first selected curve and copy it to the selection. The X removes the curves. |
+| False Color | Six equal display-brightness intervals run from dark blue at 0% to red at 100%. Board grayscale temporarily hides the diagnostic colors. |
+
+The presets start from neutral. High Contrast uses +0.4 contrast and Sculpt Study uses
++0.2 with grayscale. Plane Study uses five grays. Silhouette uses a 0.5 cutoff. Primary
+Forms uses grayscale and a 12-pixel blur. Shadow Detail uses +0.6 Shadows. Grayscale
+enables only Black & White. Original resets just the chosen scope.
+
+### Implementation notes
+
+- The histogram estimates luminance from 32 × 32 GPU samples per placement. Each nonempty
+  placement has equal weight. Fully transparent samples have zero weight. Cached bins
+  ignore position, rotation, pan and zoom. Very small details can be missed.
+- Blur uses a nine-tap filter over the image's existing mipmaps. For bounded work the two
+  blur radii combine in quadrature before color correction. This approximates two separate
+  passes and may differ when a nonlinear placement correction is active.
+- Shadows and Highlights redistribute available detail. They cannot reconstruct clipped pixels.
+- The diagnostic legend uses percentages of display brightness.
+
+### Verification
+
+Run `tests/python/bl_references.py` with the background command above. Run the separate
+pixel regression in a disposable window from the checkout. Repeat with `opengl` in
+place of `vulkan`.
+
+```sh
+~/Projects/build_gu/bin/blender --factory-startup --gpu-backend vulkan -p 60 60 1000 750 --python-exit-code 1 --python tests/python/bl_references_gpu.py
+```
+
+On Linux with an RTX 4070, all 11 background tests and both GPU runs passed. The
+`gpu_cpp_shaders_bsl` lint target also compiled. Reopening a pre-adjustments file kept
+the board and placement neutral. Checks covered linked read-only boards, missing images,
+shared material images, copies, packing, independent views, presets, curve ownership
+and save/reload. Pixel tests included transparency, saturated primaries, floating-point
+highlights and both sides of each diagnostic boundary.
+
+Simulated input in a factory-startup window verified B, selection edits, Escape and one
+undo/redo cycle. With two placements starting at 0 and 0.25 brightness, a drag set both
+to 0.156. Escape and undo restored the two distinct values. Redo restored 0.156 on both.
+The expanded Levels panel showed equal histogram peaks for the two placements.
+A narrow second view showed the same image in original color alongside a false-color view.
+
+### Redraw measurements
+
+Vulkan, 1000 × 750 window. Each workload used three warm-up frames followed by 16 timed
+`DRAW_WIN_SWAP` iterations. Times below are median milliseconds for a forced window redraw.
+The drag workload changed Brightness by 0.005 each frame while board grayscale was active.
+The histogram workload also requested the bins. These short synthetic runs include UI work
+and driver scheduling, and do not establish a speedup over the baseline.
+
+| Workload | One 4096² image | Twenty 2048² images |
+| --- | ---: | ---: |
+| Baseline idle / pan / zoom | 3.20 / 2.86 / 3.03 | 2.81 / 3.01 / 3.00 |
+| Neutral idle / pan / zoom | 1.70 / 1.65 / 1.60 | 1.58 / 1.59 / 1.59 |
+| Adjusted drag / pan / zoom | 1.68 / 1.60 / 1.55 | 1.60 / 1.59 / 1.60 |
+| Histogram refresh / cached | 1.84 / 1.54 | 1.88 / 1.63 |
+| Blur / blur with curves | 1.59 / 1.59 | 1.71 / 1.59 |
+
+Device-wide memory sampled at 100 ms intervals started at 581 MiB and peaked at
+1508 MiB while switching back to the 3D View. It ended at 583 MiB after exit. With both
+boards loaded, usage stayed at 1478 MiB across three batches of 48 timed board switches.
+A separate test of 48 curve edits and editor changes stayed at 692 MiB in all four
+batches. These readings include other applications. The original run recorded 523 and
+1223 MiB after loading the two workloads, without a pre-launch measurement.
+
+The 30 FPS target was met on this setup. Measurements use generated images. Other GPU models, Metal, and subjective preset tuning on portraits remain
+untested.

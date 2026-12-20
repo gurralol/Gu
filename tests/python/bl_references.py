@@ -155,6 +155,76 @@ class TestReferences(unittest.TestCase):
                 self.assertEqual(second.adjustments.contrast, 0)
                 self.assertEqual(board.adjustments.exposure, -1)
 
+    def test_read_only_board(self):
+        with TemporaryDirectory() as directory:
+            path = str(Path(directory) / "library.blend")
+            with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
+                bpy.ops.references.new(name="Study")
+                board = self.space.board
+                bpy.data.libraries.write(path, {board}, fake_user=True)
+                with bpy.data.libraries.load(path, link=True) as (_, data):
+                    data.reference_boards = ["Study"]
+                self.space.board = data.reference_boards[0]
+                self.assertFalse(self.space.board.is_editable)
+                for operator in ("grayscale", "reset_adjustments", "curves", "preset"):
+                    self.assertFalse(getattr(bpy.ops.references, operator).poll())
+                self.space.show_original = True
+                self.assertTrue(self.space.show_original)
+
+    def test_display_isolation(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "source.png"
+            make_png(path, 16, 16)
+            content = path.read_bytes()
+            image = bpy.data.images.load(str(path))
+            material = bpy.data.materials.new("Material")
+            texture = material.node_tree.nodes.new("ShaderNodeTexImage")
+            texture.image = image
+            pixels = image.pixels[:]
+            count = len(bpy.data.images)
+            ops = bpy.ops.references
+            with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
+                for _ in range(2):
+                    ops.add(session_uid=image.session_uid, link=True)
+                first, second = self.space.board.images
+                first.adjustments.exposure = -1
+                ops.preset(preset='PLANE_STUDY')
+                self.space.edit_selection = True
+                ops.preset(preset='PRIMARY_FORMS')
+                ops.curves()
+                second.adjustments.false_color = True
+                self.assertEqual(first.adjustments.exposure, -1)
+                self.assertEqual(second.adjustments.blur, 12)
+                self.assertTrue(self.space.board.adjustments.grayscale)
+                self.assertEqual(len(bpy.data.images), count)
+                self.assertEqual(texture.image, image)
+                self.assertEqual(image.pixels[:], pixels)
+                self.assertFalse(image.is_dirty)
+                self.assertIsNone(image.packed_file)
+                self.assertEqual(content, path.read_bytes())
+
+    def test_shared_board_comparison(self):
+        other = next(a for a in bpy.context.screen.areas if a.type == 'PROPERTIES')
+        other.type = 'REFERENCES'
+        second = other.spaces.active
+        with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
+            src = bpy.data.images.new("Shared", 8, 8)
+            bpy.ops.references.add(session_uid=src.session_uid, link=True)
+            second.board = self.space.board
+            second.show_original = True
+            self.space.show_original = True
+            self.space.board.adjustments.exposure = 0.5
+            self.assertFalse(self.space.show_original)
+            self.assertTrue(second.show_original)
+            bpy.ops.references.grayscale()
+            self.assertTrue(second.board.adjustments.grayscale)
+            self.assertTrue(second.show_original)
+            self.assertFalse(self.space.show_original)
+            bpy.data.images.remove(src, do_unlink=True)
+            self.assertIsNone(self.space.board.images[0].image)
+            bpy.ops.references.reset_adjustments(all=True)
+            self.assertFalse(second.board.adjustments.grayscale)
+
     def test_scoped_adjustments(self):
         ops = bpy.ops.references
         with bpy.context.temp_override(area=self.area, region=window_region(self.area)):

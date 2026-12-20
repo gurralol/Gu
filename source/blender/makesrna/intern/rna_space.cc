@@ -2140,6 +2140,19 @@ static bool rna_SpaceImageEditor_show_maskedit_get(PointerRNA *ptr)
   return ED_space_image_check_show_maskedit(sima, obedit);
 }
 
+/* Editing a correction ends comparison in this view only, including updates from
+ * widgets such as CurveMapping that bypass the numeric button handlers. */
+static void rna_ReferenceAdjustments_update(bContext *C, PointerRNA *ptr)
+{
+  SpaceLink *sl = CTX_wm_space_data(C);
+  if (sl && sl->spacetype == SPACE_REFERENCES) {
+    auto &space = *reinterpret_cast<SpaceReferences *>(sl);
+    if (space.board && ptr->owner_id == &space.board->id) {
+      space.show_original = false;
+    }
+  }
+}
+
 static void rna_ReferenceAdjustments_black_set(PointerRNA *ptr, float value)
 {
   auto &settings = *static_cast<ReferenceAdjustments *>(ptr->data);
@@ -9878,7 +9891,8 @@ static void rna_def_space_references(BlenderRNA *brna)
   StructRNA *srna = RNA_def_struct(brna, "ReferenceAdjustments", nullptr);
   RNA_def_struct_ui_text(srna, "Reference Adjustments", "Display corrections for a board or placement");
   const auto update = [](PropertyRNA *prop) {
-    RNA_def_property_update(prop, NC_SPACE, nullptr);
+    RNA_def_property_flag(prop, PROP_CONTEXT_UPDATE);
+    RNA_def_property_update(prop, NC_SPACE, "rna_ReferenceAdjustments_update");
   };
   const auto slider = [&](const char *id, const char *name, float min, float max,
                           const char *tip = "") {
@@ -9957,8 +9971,12 @@ static void rna_def_space_references(BlenderRNA *brna)
   RNA_def_property_float_funcs(bins, "rna_SpaceReferences_bins_get", nullptr, nullptr);
   RNA_def_property_clear_flag(bins, PROP_EDITABLE);
   RNA_def_property_ui_text(bins, "Histogram Bins", "Normalized sample counts from the last redraw");
-  update(RNA_def_boolean(srna, "edit_selection", false, "Selected Images", "Edit selected placements"));
-  update(RNA_def_boolean(srna, "show_original", false, "Show Original", "Bypass all corrections in this view"));
+  PropertyRNA *selection = RNA_def_boolean(
+      srna, "edit_selection", false, "Selected Images", "Edit selected placements");
+  RNA_def_property_update(selection, NC_SPACE, nullptr);
+  PropertyRNA *original = RNA_def_boolean(
+      srna, "show_original", false, "Show Original", "Bypass all corrections in this view");
+  RNA_def_property_update(original, NC_SPACE, nullptr);
   PropertyRNA *prop = RNA_def_pointer(
       srna, "board", "ReferenceBoard", "Board", "Displayed reference board");
   RNA_def_property_flag(prop, PROP_EDITABLE);
