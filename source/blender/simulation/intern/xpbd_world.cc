@@ -1828,7 +1828,14 @@ static void advance_substep(World &world,
       }
       surfaces.append(surface);
     }
-    world.liquid->step(world.settings.gravity, dt, box, &colliders, solids, surfaces);
+    if (world.liquid_device) {
+      if (!world.liquid_device->liquid_step(world, dt, colliders, solids, surfaces)) {
+        return;
+      }
+    }
+    else {
+      tank.step(world.settings.gravity, dt, box, &colliders, solids, surfaces);
+    }
     if (!tank.state.retained.empty()) {
       tank.exchange(sim.positions,
                     sim.previous,

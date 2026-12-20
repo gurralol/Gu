@@ -942,6 +942,11 @@ struct PinTick {
 class DeviceSolver : public rigid::Device {
  public:
   virtual ~DeviceSolver() = default;
+  virtual bool liquid_step(World &world,
+                           double dt,
+                           const contact::Frame &colliders,
+                           Span<rigid::RigidBody *> solids,
+                           Span<contact::MovingSurface> surfaces) = 0;
   virtual bool predict(World &world, Span<PinTick> pins, double dt) = 0;
   virtual bool solve_materials(Particles &particles, Body &body, double inverse_dt_squared,
                                bool first_pass, bool uninterrupted, std::string &error) = 0;
@@ -1010,6 +1015,8 @@ struct World {
   /** Rigid bodies that share the world, or null. */
   std::unique_ptr<RigidContents> rigid;
   std::unique_ptr<liquid::Tank> liquid;
+  /** A liquid-only group has no deformable particle buffers. */
+  std::unique_ptr<DeviceSolver> liquid_device;
   /** Points held rigidly to triangles, from the attachments at full strength. */
   Vector<Embedding> embeddings;
   /** One persistent sticking face per particle, in world face order plus one.

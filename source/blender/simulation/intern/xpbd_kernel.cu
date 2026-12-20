@@ -695,3 +695,4 @@ extern "C" __global__ void xpbd_strand_groups(Vec *p,
 }
 
 #include "xpbd_cuda_rigid.cuh"
+#include "xpbd_cuda_liquid.cuh"

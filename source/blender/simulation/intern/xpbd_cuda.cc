@@ -20,6 +20,7 @@
 #include "xpbd_cuda_contact_host.hh"
 #include "xpbd_cuda_driver.hh"
 #include "xpbd_cuda_material.hh"
+#include "xpbd_cuda_liquid.hh"
 #include "xpbd_cuda_rigid.hh"
 
 extern "C" const char datatoc_xpbd_kernel[];
@@ -517,6 +518,8 @@ class CudaSolver final : public DeviceSolver {
     return true;
   }
 
+  #include "xpbd_cuda_liquid_host.inl"
+
   ~CudaSolver() override
   {
     if (!context) {
@@ -527,6 +530,9 @@ class CudaSolver final : public DeviceSolver {
       if (current.active) {
         if (stream) {
           cuStreamSynchronize(stream);
+        }
+        if (water_storage) {
+          cuMemFree(water_storage);
         }
         clear_graphs();
         contact_solver.reset();

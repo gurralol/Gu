@@ -1,6 +1,6 @@
 # Native liquid physics for BlendPhys
 
-**Phase 5 complete.** The Liquid modifier runs on the CPU in the
+**Phase 6 in progress.** The Liquid modifier runs on the CPU in the
 [shared character solver](PHYSICS_PLAN.md). Fluid (Mantaflow) remains available for
 existing liquid scenes, smoke and fire. Preserve its Python API, files and caches.
 Native Liquid must work in builds without Mantaflow.
@@ -177,6 +177,31 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
 Separate future proposals include multiple interacting liquids, Mantaflow
 field sampling and gas solver changes. The first release can ship after
 phase 3 with a single initial volume, two-way contact and a renderable surface.
+
+## 6. Native CUDA Liquid
+
+Reuse Scene → Simulation → Device, the existing CUDA driver and the group
+cache. Keep the CPU reference available. Expose a CUDA result only when the
+backend can execute the requested shot. Keep particle state on device between
+substeps where possible and synchronize before host operations and checkpoints.
+
+- [x] **6.1 GPU storage and device selection.** Allocate particle buffers per
+  world, integrate a free drop, check CPU motion and report the active device.
+- [ ] **6.2 Parallel neighbour search.** Hash occupied cells on device, check
+  exact coordinates and preserve deterministic traversal across collisions.
+- [ ] **6.3 Density and materials.** Implement prediction, density projection,
+  viscosity and surface tension. Compare closed and free water against CPU.
+- [ ] **6.4 Boundaries and rigid bodies.** Handle swept collision meshes, floors
+  and two-way pressure and impulse exchange with moving rigid bodies.
+- [ ] **6.5 Character coupling.** Synchronize cloth, soft bodies, strands,
+  wetness, absorption, release and evaporation during each shared substep.
+- [ ] **6.6 Changing counts.** Support moving emitters, inherited velocity,
+  drains, stable IDs, bounded allocation, checkpoints and replay.
+- [ ] **6.7 GPU surface and whitewater output.** Accelerate reconstruction
+  and secondary classification from recorded positions and velocities.
+- [ ] **6.8 Tune and validate.** Compare CPU, Auto and CUDA, memory pressure,
+  subframes, restarts and the full shots. Measure 1k, 10k, 50k, 100k and
+  500k particles on the RTX 4070. Document limitations and fallback.
 
 ## Phase 1 measurements
 
@@ -454,3 +479,11 @@ CUDA with the final evaluator.
 
 The full suite passed 98/98, including CUDA and Mantaflow cache replay.
 All 13 Liquid tests also passed separately after tuning the foam threshold.
+
+## Phase 6 results
+
+### 6.1 — Allocate CUDA liquid state and integrate a free drop
+
+The RTX 4070 passed the ten-frame single-drop CUDA test with three substeps,
+including evaluated device reporting and CPU position and velocity agreement
+within 1e-6. The first dispatch is restricted to an isolated particle.

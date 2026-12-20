@@ -556,7 +556,7 @@ int active_device(const Scene &scene, const int group_id)
   if (!cache || !cache->output_time || cache->history.empty()) {
     return PHYS_DEVICE_AUTO;
   }
-  if (cache->device_solver) {
+  if (cache->device_solver || cache->liquid_device) {
     return PHYS_DEVICE_CUDA;
   }
   return cache->rigid_device && cache->rigid_device->executed && !cache->rigid_device->failed ?
@@ -2885,7 +2885,7 @@ static void simulate(const ModifierEvalContext *ctx,
                               double3(0);
   const xpbd::WorldSettings world_settings{
       1.0 / steps_per_second, gravity * meters_per_unit, start,
-      fill ? xpbd::Device::CPU : static_cast<xpbd::Device>(scene.physics_settings.device), preview};
+      static_cast<xpbd::Device>(scene.physics_settings.device), preview};
 
   Vector<BodySource> sources(members.size());
   for (const int i : members.index_range()) {
@@ -3497,7 +3497,18 @@ static void simulate(const ModifierEvalContext *ctx,
     /* Rigid-only groups have no particle buffers to upload. */
     const bool automatic = world_settings.device == xpbd::Device::Auto &&
                            rigid_targets.is_empty() && prefer_cuda(sources);
-    if ((world_settings.device == xpbd::Device::CUDA || automatic) && !sources.is_empty()) {
+    if (fill && world_settings.device == xpbd::Device::CUDA && fill->fill.size() == 1 &&
+        !variable && sources.is_empty() && rigid_targets.is_empty() && !boundaries.floor &&
+        !boundaries.collide)
+    {
+      cache->liquid_device = xpbd::create_cuda_solver(cache->device_error);
+      if (!cache->liquid_device) {
+        report(false, "CUDA liquid: %s", cache->device_error.c_str());
+        runtime.reset();
+        return;
+      }
+    }
+    if (!fill && (world_settings.device == xpbd::Device::CUDA || automatic) && !sources.is_empty()) {
       cache->device_solver = xpbd::create_cuda_solver(cache->device_error);
       if (!cache->device_solver && automatic) {
         cache->device_error.clear();
@@ -3653,7 +3664,7 @@ static void simulate(const ModifierEvalContext *ctx,
     if (!rigid_targets.is_empty()) {
       cache->rigid = std::make_unique<xpbd::RigidContents>();
       xpbd::RigidContents &rigid = *cache->rigid;
-      if (world_settings.device == xpbd::Device::CUDA && !cache->device_solver) {
+      if (!fill && world_settings.device == xpbd::Device::CUDA && !cache->device_solver) {
         cache->rigid_device = xpbd::create_cuda_solver(cache->device_error);
         if (!cache->rigid_device) {
           report(false, "CUDA physics: %s", cache->device_error.c_str());
