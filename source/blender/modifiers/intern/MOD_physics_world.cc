@@ -1964,6 +1964,7 @@ Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh, LiquidModifi
     return nullptr;
   }
   if (data.surface_detail >= 2 && data.surface_detail <= 4) {
+    xpbd::liquid::Profile profile(xpbd::liquid::Profile::Mesh);
     if (Mesh *surface = liquid_surface(ctx, mesh, data, world->liquid_output)) {
       return surface;
     }
@@ -2597,6 +2598,10 @@ static void simulate(const ModifierEvalContext *ctx,
       }
     }
     cache->liquid_owner = liquid_object ? original_uid(*liquid_object) : 0;
+    std::optional<xpbd::liquid::Profile> transfer;
+    if (liquid_object) {
+      transfer.emplace(xpbd::liquid::Profile::Transfer);
+    }
     const Span<float3> records = frame_positions.slice(liquid_start, liquid_size);
     if (variable) {
       if (!valid_flow(records)) {
@@ -2631,6 +2636,7 @@ static void simulate(const ModifierEvalContext *ctx,
       cache->liquid_output = records;
     }
     cache->wet_output = frame_positions.slice(wet_start, wet_size);
+    transfer.reset();
     cache->output_objects = layout_objects;
     cache->output_transforms.clear();
     for (const int index : layout_objects.index_range()) {
@@ -2700,6 +2706,13 @@ static void simulate(const ModifierEvalContext *ctx,
     report(false, "%s", "Unsupported physics cache version. Rebuild the bake");
     return;
   }
+  const auto cache_read = [&](const float sample_time) {
+    std::optional<xpbd::liquid::Profile> profile;
+    if (liquid_object) {
+      profile.emplace(xpbd::liquid::Profile::Read);
+    }
+    return BKE_ptcache_read(&pid, sample_time, false);
+  };
   if (baked) {
     /* Replay the final evaluated local positions, including animated pins. No solver state,
      * rest mesh or collider sampling is needed, even on the first evaluation after loading. */
@@ -2747,7 +2760,7 @@ static void simulate(const ModifierEvalContext *ctx,
     }
     Array<float3> cached(ranges.is_empty() ? frame.positions.size() : stored_size);
     frame.positions = cached;
-    const int status = BKE_ptcache_read(&pid, time, false);
+    const int status = cache_read(time);
     if (locked_liquid &&
         (status != (time == whole_frame ? PTCACHE_READ_EXACT : PTCACHE_READ_INTERPOLATED) ||
          frame.error || !frame.has_positions))
@@ -2762,7 +2775,7 @@ static void simulate(const ModifierEvalContext *ctx,
       frame.positions = endpoint;
       const auto read_endpoint = [&](int f) {
         frame.has_positions = false;
-        return BKE_ptcache_read(&pid, f, false) == PTCACHE_READ_EXACT &&
+        return cache_read(f) == PTCACHE_READ_EXACT &&
                frame.has_positions && !frame.error && valid_flow(endpoint.as_span().slice(flow_range));
       };
       if (!read_endpoint(whole_frame)) {
@@ -4034,7 +4047,7 @@ static void simulate(const ModifierEvalContext *ctx,
     if (saved == inputs) {
       if (!preview && !baked && !(point_cache.flag & PTCACHE_REDO_NEEDED) &&
           BKE_ptcache_id_exist(&pid, whole_frame) &&
-          BKE_ptcache_read(&pid, time, false) == PTCACHE_READ_EXACT && frame.has_positions &&
+          cache_read(time) == PTCACHE_READ_EXACT && frame.has_positions &&
           !frame.error)
       {
         publish_links(world_frame);
@@ -4087,6 +4100,7 @@ static void simulate(const ModifierEvalContext *ctx,
   Vector<float4x4> rigid_output;
   const auto sample_links = [&]() {
     if (cache->liquid) {
+      xpbd::liquid::Profile profile(xpbd::liquid::Profile::Transfer);
       const auto &state = cache->liquid->state;
       for (int64_t i = 0; i < wet_size; i++) {
         const xpbd::liquid::Retention water = absorbing ? state.retained[i] :
@@ -4278,7 +4292,7 @@ static void simulate(const ModifierEvalContext *ctx,
       Array<float3> saved(world_frame.size());
       frame.positions = saved;
       frame.has_positions = false;
-      const bool match = BKE_ptcache_read(&pid, time, false) == PTCACHE_READ_EXACT &&
+      const bool match = cache_read(time) == PTCACHE_READ_EXACT &&
                          frame.has_positions && !frame.error &&
                          saved.as_span() == world_frame.as_span();
       point_cache.physics_rebake = match ? PHYS_REBAKE_DONE : PHYS_REBAKE_MISMATCH;
@@ -4303,7 +4317,12 @@ static void simulate(const ModifierEvalContext *ctx,
     }
     point_cache.physics_version = PHYSICS_CACHE_VERSION;
     BKE_ptcache_validate(&point_cache, whole_frame);
+    std::optional<xpbd::liquid::Profile> profile;
+    if (liquid_object) {
+      profile.emplace(xpbd::liquid::Profile::Write);
+    }
     const bool written = BKE_ptcache_write(&pid, whole_frame);
+    profile.reset();
     if (written && partial) {
       point_cache.physics_rebake = PHYS_REBAKE_DONE;
     }

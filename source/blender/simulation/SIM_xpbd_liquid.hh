@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <vector>
 
 #include "BLI_math_matrix_types.hh"
@@ -16,6 +17,42 @@ struct RigidBody;
 }
 
 namespace blender::xpbd::liquid {
+
+/** Opt-in cumulative process timings for full-shot benchmarks. */
+class Profile {
+ public:
+  enum Stage { Search, Density, Boundary, Mesh, Transfer, Read, Write, Count };
+
+ private:
+  using Clock = std::chrono::steady_clock;
+  Clock::time_point start_;
+  Stage stage_;
+  static const bool enabled_;
+
+ public:
+  explicit Profile(Stage stage) : stage_(stage)
+  {
+    if (enabled_) {
+      start_ = Clock::now();
+    }
+  }
+  void switch_to(Stage next)
+  {
+    if (enabled_) {
+      record();
+      stage_ = next;
+    }
+  }
+  ~Profile()
+  {
+    if (enabled_) {
+      record();
+    }
+  }
+
+ private:
+  void record();
+};
 
 /** Separate indices keep liquid particles out of the deformable constraint topology. */
 struct Flow {

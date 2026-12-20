@@ -1,6 +1,6 @@
 # Native liquid physics for BlendPhys
 
-**Phase 4 complete.** The Liquid modifier runs on the CPU in the
+**Phase 5 in progress.** The Liquid modifier runs on the CPU in the
 [shared character solver](PHYSICS_PLAN.md). Fluid (Mantaflow) remains available for
 existing liquid scenes, smoke and fire. Preserve its Python API, files and caches.
 Native Liquid must work in builds without Mantaflow.
@@ -162,7 +162,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
 
 ## 5. Scale up after profiling
 
-- [ ] **5.1 Profile full shots.** Separate neighbour search, density, boundary
+- [x] **5.1 Profile full shots.** Separate neighbour search, density, boundary
   coupling, meshing, transfers and cache I/O. Compare tank and character scenes
   at three resolutions. Record hardware, time per frame and peak memory.
 - [ ] **5.2 Accelerate measured bottlenecks.** Follow the existing CPU, Auto
@@ -369,3 +369,37 @@ The baked 36-frame soft ball, sleeve and nine-guide scene reopened with
 Cycles rendered the splash on the RTX 4070. The final Release build passed
 97 distinct tests across batches, including 12 Liquid tests, CUDA regressions
 and the Mantaflow cache test. The coupled solver still uses the CPU.
+
+## Phase 5 results
+
+### 5.1 — Full shots before optimization
+
+Linux Release, Ryzen 9 3900X, 32 GiB RAM, six Blender threads. RTX 4070
+available, CPU solver, no GPU transfers. One fresh process per run.
+Use a single Liquid in the first simulation group. The driver frees its
+bake in memory, checks particle balance, hashes positions across all frames
+and replays Surface output. It does not save the opened file.
+
+```sh
+BLENDPHYS_LIQUID_PROFILE=1 ../build_blendphys/bin/blender -b -t 6 --factory-startup \
+  --python-exit-code 1 --python tests/performance/liquid_shot.py -- "Liquid - Phase 4.blend" .05 CPU
+```
+
+Tank is the 48-frame Phase 2 scene. Character is the 36-frame Phase 4 scene.
+Times are ms per frame. RSS is peak process memory in MiB on Linux.
+
+| Shot | Spacing | Initial | Bake | Surface replay | RSS | Search | Pressure | Contacts | Mesh | Copy | Read | Write |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tank | .100 | 108 | 8.51 | 5.75 | 381 | 2.54 | .22 | 5.13 | 2.41 | .002 | .004 | .002 |
+| Tank | .075 | 256 | 22.26 | 11.12 | 404 | 9.08 | .62 | 11.82 | 4.84 | .004 | .007 | .004 |
+| Tank | .050 | 864 | 84.82 | 24.26 | 443 | 43.95 | 2.34 | 37.22 | 13.75 | .010 | .019 | .010 |
+| Character | .100 | 72 | 80.87 | 1.99 | 306 | .88 | .04 | 56.81 | 2.23 | .007 | .012 | .006 |
+| Character | .075 | 128 | 129.10 | 2.62 | 308 | 1.72 | .08 | 103.34 | 2.90 | .008 | .013 | .008 |
+| Character | .050 | 576 | 489.86 | 9.61 | 329 | 12.45 | .55 | 454.51 | 9.84 | .018 | .026 | .016 |
+
+Bake and surface replay are wall times. Stage counters cover the whole process,
+including setup, validation and both playback passes, so they need not sum to
+wall time. Search includes the fused density kernel. Pressure measures density
+projection. Copy covers packing and publishing liquid records. Read and write
+measure group point-cache calls. All 12 Liquid tests passed. Prioritize swept
+surface rejection and neighbour lookup. Meshing did not dominate these shots.

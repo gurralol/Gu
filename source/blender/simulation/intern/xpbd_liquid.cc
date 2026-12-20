@@ -2,6 +2,10 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+
 #include "SIM_xpbd_liquid.hh"
 #include "SIM_xpbd_rigid_world.hh"
 
@@ -9,6 +13,28 @@
 #include "BLI_math_vector.hh"
 
 namespace blender::xpbd::liquid {
+
+const bool Profile::enabled_ = std::getenv("BLENDPHYS_LIQUID_PROFILE") != nullptr;
+
+void Profile::record()
+{
+  struct Totals {
+    std::atomic<int64_t> ns[Count]{};
+    ~Totals()
+    {
+      constexpr const char *names[] = {
+          "search", "density", "boundary", "mesh", "transfer", "read", "write"};
+      for (int i = 0; i < Count; i++) {
+        std::fprintf(stderr, "liquid_profile %s %.6f ms\n", names[i], ns[i].load() * 1e-6);
+      }
+    }
+  };
+  static Totals totals;
+  const auto now = Clock::now();
+  totals.ns[stage_].fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(now - start_).count(),
+                             std::memory_order_relaxed);
+  start_ = now;
+}
 
 /* Compact C2 Wendland kernel, measured in units of particle spacing. */
 constexpr double radius = 2.0;
@@ -111,6 +137,7 @@ struct Projection {
 
   void gather(const Tank &tank)
   {
+    Profile profile(Profile::Search);
     const auto &p = tank.state.positions;
     const double d = tank.spacing;
     std::fill(head.begin(), head.end(), -1);
@@ -356,6 +383,7 @@ void Tank::step(const double3 &gravity,
   const auto solid = [&](int j) -> rigid::Body & { return box ? *box : bodies[j]->state; };
   for (int pass = 0; pass < iterations; pass++) {
     solver.gather(*this);
+    Profile profile(Profile::Boundary);
     contacts.clear();
     for (int j = 0; j < count; j++) {
       const rigid::Body &body = solid(j);
@@ -384,6 +412,7 @@ void Tank::step(const double3 &gravity,
         contacts.push_back(hit);
       }
     }
+    profile.switch_to(Profile::Density);
     for (Constraint &c : solver.constraints) {
       /* Unilateral pressure avoids pulling isolated drops into the bulk. */
       c.lambda = -0.5 * spacing * std::max(0.0, c.density - rest) /
@@ -397,6 +426,7 @@ void Tank::step(const double3 &gravity,
       p[pair.a] += solver.constraints[pair.b].lambda * pair.gradient;
       p[pair.b] -= solver.constraints[pair.a].lambda * pair.gradient;
     }
+    profile.switch_to(Profile::Boundary);
     if (count) {
       std::fill(reaction.begin(), reaction.end(), double3(0));
       std::fill(torque.begin(), torque.end(), double3(0));
