@@ -54,6 +54,20 @@ class Profile {
   void record();
 };
 
+enum class WhitewaterType { Spray = 1, Foam = 2, Bubble = 3 };
+
+struct WhitewaterPoint {
+  int parent;
+  WhitewaterType type;
+  float3 offset;
+  float radius;
+};
+
+/** Stateless display samples from interleaved world positions and velocities in scene units. */
+std::vector<WhitewaterPoint> whitewater(Span<float3> particles,
+                                        double spacing,
+                                        double meters_per_unit);
+
 /** Separate indices keep liquid particles out of the deformable constraint topology. */
 struct Flow {
   double4x4 transform = double4x4::identity();

@@ -1969,7 +1969,13 @@ Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh, LiquidModifi
       return surface;
     }
   }
-  const int count = world->liquid_output.size() / 2;
+  const bool secondary = data.surface_detail == 5;
+  std::vector<xpbd::liquid::WhitewaterPoint> points;
+  if (secondary) {
+    points = xpbd::liquid::whitewater(
+        world->liquid_output, data.spacing, BKE_unit_value_scale(scene.unit, B_UNIT_LENGTH, 1.0));
+  }
+  const int count = secondary ? points.size() : world->liquid_output.size() / 2;
   Mesh *result = BKE_mesh_new_nomain(count, 0, 0, 0);
   BKE_mesh_copy_parameters_for_eval(result, &mesh);
   auto attributes = result->attributes_for_write();
@@ -1979,12 +1985,25 @@ Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh, LiquidModifi
   MutableSpan<float3> positions = result->vert_positions_for_write();
   const float4x4 local = ctx.object->world_to_object();
   for (const int i : positions.index_range()) {
-    positions[i] = math::transform_point(local, world->liquid_output[2 * i]);
-    velocities.span[i] = math::transform_direction(local, world->liquid_output[2 * i + 1]);
-    ids.span[i] = world->liquid_ids.is_empty() ? i : world->liquid_ids[i];
+    const int parent = secondary ? points[i].parent : i;
+    const float3 offset = secondary ? points[i].offset : float3(0);
+    positions[i] = math::transform_point(local, world->liquid_output[2 * parent] + offset);
+    velocities.span[i] = math::transform_direction(local, world->liquid_output[2 * parent + 1]);
+    ids.span[i] = world->liquid_ids.is_empty() ? parent : world->liquid_ids[parent];
   }
   ids.finish();
   velocities.finish();
+  if (secondary && count) {
+    auto types = attributes.lookup_or_add_for_write_only_span<int>("whitewater_type",
+                                                                   bke::AttrDomain::Point);
+    auto radii = attributes.lookup_or_add_for_write_only_span<float>("radius", bke::AttrDomain::Point);
+    for (const int i : positions.index_range()) {
+      types.span[i] = int(points[i].type);
+      radii.span[i] = points[i].radius;
+    }
+    types.finish();
+    radii.finish();
+  }
   return result;
 }
 

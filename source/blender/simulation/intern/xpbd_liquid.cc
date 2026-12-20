@@ -112,9 +112,7 @@ struct Pair {
   double3 gradient;
 };
 
-/* Projected Jacobi. Build pairs in particle order, visiting each cell in fixed
- * order. Each pair contributes opposite corrections even at a free surface. */
-struct Projection {
+struct CellGrid {
   /* Hash occupied cells so an isolated falling drop cannot grow a dense grid.
    * Check exact coordinates on bucket collisions. */
   std::vector<int3> cells;
@@ -125,17 +123,83 @@ struct Projection {
             uint32_t(c.z) * 83492791u) & (head.size() - 1);
   }
   std::vector<int> head, next;
+  explicit CellGrid(const size_t count)
+      : cells(count), head(std::bit_ceil(count + 1)), next(count)
+  {
+  }
+};
+
+/* Only sample the current frame. Switching output or seeking backwards must never
+ * advance a second simulation. Use local velocity differences so bulk translation
+ * alone cannot generate foam or submerged bubbles. */
+std::vector<WhitewaterPoint> whitewater(const Span<float3> particles,
+                                        const double spacing,
+                                        const double meters_per_unit)
+{
+  const int count = particles.size() / 2;
+  CellGrid grid(count);
+  std::fill(grid.head.begin(), grid.head.end(), -1);
+  for (int i = 0; i < count; i++) {
+    const double3 cell = math::floor(double3(particles[2 * i]) / (radius * spacing));
+    /* Leave room for adjacent cell coordinates even on extreme trajectories. */
+    grid.cells[i] = int3(math::clamp(cell, double3(-1e9), double3(1e9)));
+    const int bucket = grid.bucket(grid.cells[i]);
+    grid.next[i] = grid.head[bucket];
+    grid.head[bucket] = i;
+  }
+
+  std::vector<WhitewaterPoint> result;
+  /* Classify only agitation faster than the gravity wave scale for one spacing. */
+  const double speed_scale_sq = 9.81 * spacing / meters_per_unit;
+  for (int i = 0; i < count; i++) {
+    const double3 position(particles[2 * i]), velocity(particles[2 * i + 1]);
+    double3 outward(0);
+    double shear = 0;
+    int neighbors = 0;
+    for (int z = -1; z <= 1; z++) {
+      for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+          const int3 cell = grid.cells[i] + int3(x, y, z);
+          for (int j = grid.head[grid.bucket(cell)]; j >= 0; j = grid.next[j]) {
+            if (i == j || grid.cells[j] != cell) {
+              continue;
+            }
+            const double3 delta = position - double3(particles[2 * j]);
+            if (math::length_squared(delta) >= h2 * spacing * spacing) {
+              continue;
+            }
+            neighbors++;
+            outward += delta;
+            shear += math::length_squared(velocity - double3(particles[2 * j + 1]));
+          }
+        }
+      }
+    }
+    if (neighbors <= 3 && math::length_squared(velocity) > speed_scale_sq) {
+      result.push_back({i, WhitewaterType::Spray,
+                        float3(math::normalize(velocity) * (0.25 * spacing)), float(0.13 * spacing)});
+    }
+    else if (neighbors && shear > neighbors * speed_scale_sq) {
+      if (neighbors < 18 || math::length(outward) > 0.25 * neighbors * spacing) {
+        result.push_back({i, WhitewaterType::Foam,
+                          float3(math::normalize(outward) * (0.55 * spacing)), float(0.22 * spacing)});
+      }
+      else {
+        result.push_back({i, WhitewaterType::Bubble, float3(0), float(0.10 * spacing)});
+      }
+    }
+  }
+  return result;
+}
+
+/* Projected Jacobi. Build pairs in particle order, visiting each cell in fixed
+ * order. Each pair contributes opposite corrections even at a free surface. */
+struct Projection : CellGrid {
   std::vector<Constraint> constraints;
   std::vector<Pair> pairs;
 
-  explicit Projection(const Tank &tank)
+  explicit Projection(const Tank &tank) : CellGrid(tank.state.positions.size()), constraints(next.size())
   {
-    cells.resize(tank.state.positions.size());
-    /* Avoid integer division in all 27 probes. Exact cell checks preserve pair
-     * order even when different cells share the same bucket. */
-    head.resize(std::bit_ceil(cells.size() + 1));
-    next.resize(tank.state.positions.size());
-    constraints.resize(next.size());
   }
 
   void gather(const Tank &tank)

@@ -8410,6 +8410,8 @@ static void rna_def_modifier_liquid(BlenderRNA *brna)
       {2, "SURFACE", 0, "Surface", "Reconstruct water at two samples per particle spacing"},
       {3, "FINE", 0, "Fine Surface", "Reconstruct water at three samples per particle spacing"},
       {4, "HIGH", 0, "High Detail Surface", "Reconstruct water at four samples per particle spacing"},
+      {5, "WHITEWATER", 0, "Whitewater Points",
+       "Derive spray (1), foam (2) and bubble (3) points with whitewater_type, radius, ID and velocity"},
       {0, nullptr, 0, nullptr, nullptr},
   };
   PropertyRNA *prop = RNA_def_property(srna, "particle_count", PROP_INT, PROP_NONE);

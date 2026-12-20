@@ -1,6 +1,6 @@
 # Native liquid physics for BlendPhys
 
-**Phase 5 in progress.** The Liquid modifier runs on the CPU in the
+**Phase 5 complete.** The Liquid modifier runs on the CPU in the
 [shared character solver](PHYSICS_PLAN.md). Fluid (Mantaflow) remains available for
 existing liquid scenes, smoke and fire. Preserve its Python API, files and caches.
 Native Liquid must work in builds without Mantaflow.
@@ -170,7 +170,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
   Compare conservation, motion tolerances, device reporting, replay and
   low-memory behaviour against CPU. Evaluate sparse tiles for surface
   extraction only if dense grid allocation dominates.
-- [ ] **5.3 Evaluate secondary effects.** Derive optional spray, foam and
+- [x] **5.3 Evaluate secondary effects.** Derive optional spray, foam and
   bubbles from recorded motion without changing the primary bake. Test stable
   IDs, reproducible playback and bounded memory. Document final shot settings.
 
@@ -422,3 +422,35 @@ continuous inflow produced identical IDs, velocities and positions across
 devices and replay, also with CUDA devices hidden. This exercises the allocation
 limit and device fallback. Actual host exhaustion was not forced. No GPU solver
 kernels or sparse mesh changes were introduced.
+
+### 5.3 — Evaluate secondary effects
+
+Choose **Liquid → Output → Whitewater Points** on a bake. Instance on the
+vertices or use Mesh to Points with the point attribute `radius`. The point
+`id` and `velocity` follow the parent. Filter integer `whitewater_type`
+for spray (1), foam (2) or bubbles (3). Switching back to Surface reuses
+the same bake. The Liquid particle count always describes the primary water.
+
+The evaluator searches within two spacings. Fast isolated particles produce
+spray. High relative motion produces foam near an exposed surface and bubbles
+in the interior. The speed threshold is √(9.81 × spacing in meters). This
+is a visual heuristic using Earth gravity, independent of the scene gravity.
+There is no independent lifetime, buoyant bubble transport or feedback.
+A point can change class or disappear between frames. Memory is linear in
+the current primary count, with at most one secondary point per parent,
+no pair list and no secondary frame history.
+
+The Phase 5 example uses the Phase 4 bake, 243 initial particles at 0.06667 m,
+three group substeps, 24 fps and 36 frames. A Geometry Nodes modifier displays
+points with a material keyed by type. The opening frame was empty. Frame 9
+gave two spray, 17 foam and three bubble samples. Reopening and switching to
+Surface produced 12,420 faces, then switching back restored the point display.
+The separate combined preview overlays a snapshot of the same frame's surface.
+The native test includes a still grid, an agitated interior, exposed points
+and 8,192 widely spaced drops. Animated inflow and drain tests verify surviving
+parent IDs, fractional playback, save/reopen and unchanged primary positions.
+All six shot trajectories also matched the original CPU hashes when requesting
+CUDA with the final evaluator.
+
+The full suite passed 98/98, including CUDA and Mantaflow cache replay.
+All 13 Liquid tests also passed separately after tuning the foam threshold.

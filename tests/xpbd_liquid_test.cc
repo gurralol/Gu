@@ -30,6 +30,35 @@ static void check(bool passed, const char *message)
   }
 }
 
+static void whitewater_checks()
+{
+  using liquid::WhitewaterType;
+  std::vector<float3> particles;
+  for (int z = -1; z <= 1; z++) {
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        particles.emplace_back(x, y, z);
+        particles.emplace_back(0);
+      }
+    }
+  }
+  check(liquid::whitewater(particles, 1, 1).empty(), "still water");
+  particles[2 * 13 + 1].z = 20;
+  particles.emplace_back(100000, 0, 0);
+  particles.emplace_back(0, 0, 5);
+  const auto points = liquid::whitewater(particles, 1, 1);
+  check(points.size() == 28, "one secondary point per parent");
+  check(points[13].type == WhitewaterType::Bubble && points[0].type == WhitewaterType::Foam &&
+            points[27].type == WhitewaterType::Spray,
+        "agitated interior, surface and isolated drop");
+  particles.clear();
+  for (int i = 0; i < 8192; i++) {
+    particles.emplace_back(10 * i, 0, 0);
+    particles.emplace_back(0, 0, 5);
+  }
+  check(liquid::whitewater(particles, 1, 1).size() == 8192, "sparse whitewater");
+}
+
 static void absorption_checks()
 {
   liquid::Tank tank;
@@ -575,6 +604,7 @@ static void baseline()
 int main()
 {
   blender::xpbd::test::absorption_checks();
+  blender::xpbd::test::whitewater_checks();
   blender::xpbd::test::flow_checks();
   blender::xpbd::test::material_checks();
   blender::xpbd::test::strand_drag();
