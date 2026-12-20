@@ -1312,6 +1312,35 @@ struct SpreadsheetRowFilter {
 /** \name Blender Project
  * \{ */
 
+struct CurveMapping;
+
+/** Display-only corrections. Owned by a board or one placement, never by the image. */
+struct ReferenceAdjustments {
+  float brightness = 0;
+  float contrast = 0;
+  float exposure = 0;
+  float gamma = 1;
+  float saturation = 1;
+  float hue = 0;
+  float temperature = 0;
+  float shadows = 0;
+  float highlights = 0;
+  float black_point = 0;
+  float midtones = 1;
+  float white_point = 1;
+  float threshold = 0.5f;
+  float blur = 0;
+  int steps = 5;
+  int mode = 0;
+  char enabled = 1;
+  char grayscale = 0;
+  char invert = 0;
+  char flip = 0;
+  char false_color = 0;
+  char _pad[3] = {};
+  CurveMapping *curves = nullptr;
+};
+
 struct ReferenceBoardItem {
   ReferenceBoardItem *next = nullptr, *prev = nullptr;
   Image *image = nullptr;
@@ -1319,6 +1348,7 @@ struct ReferenceBoardItem {
   float size[2] = {};
   float rotation = 0;
   int selected = 0;
+  ReferenceAdjustments adjustments;
 };
 
 struct ReferenceBoard {
@@ -1327,6 +1357,7 @@ struct ReferenceBoard {
 #endif
   ID id;
   ListBaseT<ReferenceBoardItem> items = {nullptr, nullptr};
+  ReferenceAdjustments adjustments;
 };
 
 struct SpaceReferences {
@@ -1340,7 +1371,9 @@ struct SpaceReferences {
   ReferenceBoard *board = nullptr;
   float center[2] = {};
   float zoom = 1.0f;
-  char _pad1[4] = {};
+  char edit_selection = 0;
+  char show_original = 0;
+  char _pad1[2] = {};
 };
 
 /** Tools are owned by the scene. The editor only stores its regions. */

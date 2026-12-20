@@ -95,6 +95,39 @@ class TestReferences(unittest.TestCase):
         self.assertNotEqual(packed.image, source)
         self.assertEqual(other.spaces.active.board, board)
 
+    def test_adjustment_storage(self):
+        with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
+            src = bpy.data.images.new("Shared", 8, 8)
+            for _ in range(2):
+                bpy.ops.references.add(session_uid=src.session_uid, link=True)
+        board = self.space.board
+        for settings in (board.adjustments, board.images[0].adjustments):
+            self.assertTrue(settings.enabled)
+            self.assertFalse(settings.grayscale)
+            self.assertEqual((settings.gamma, settings.saturation, settings.midtones,
+                              settings.white_point, settings.steps), (1, 1, 1, 1, 5))
+        board.adjustments.grayscale = True
+        board.images[0].adjustments.exposure = -1
+        self.assertEqual(board.images[1].adjustments.exposure, 0)
+        duplicate = board.copy()
+        duplicate.images[0].adjustments.exposure = 2
+        duplicate.adjustments.grayscale = False
+        self.assertEqual(board.images[0].adjustments.exposure, -1)
+        self.assertTrue(board.adjustments.grayscale)
+        self.space.show_original = True
+        self.space.board = duplicate
+        self.assertFalse(self.space.show_original)
+        self.space.board = board
+        self.space.show_original = True
+        with TemporaryDirectory() as directory:
+            path = str(Path(directory) / "adjustments.blend")
+            bpy.ops.wm.save_as_mainfile(filepath=path)
+            bpy.ops.wm.open_mainfile(filepath=path, load_ui=True)
+            space = next(a.spaces.active for a in bpy.context.screen.areas if a.type == 'REFERENCES')
+            self.assertFalse(space.show_original)
+            self.assertTrue(space.board.adjustments.grayscale)
+            self.assertEqual(space.board.images[0].adjustments.exposure, -1)
+
     def test_save_active_editor(self):
         with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
             bpy.ops.references.new(name="Anatomy")

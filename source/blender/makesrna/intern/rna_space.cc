@@ -2139,9 +2139,22 @@ static bool rna_SpaceImageEditor_show_maskedit_get(PointerRNA *ptr)
   return ED_space_image_check_show_maskedit(sima, obedit);
 }
 
+static void rna_ReferenceAdjustments_black_set(PointerRNA *ptr, float value)
+{
+  auto &settings = *static_cast<ReferenceAdjustments *>(ptr->data);
+  settings.black_point = std::clamp(value, 0.0f, settings.white_point - 0.001f);
+}
+
+static void rna_ReferenceAdjustments_white_set(PointerRNA *ptr, float value)
+{
+  auto &settings = *static_cast<ReferenceAdjustments *>(ptr->data);
+  settings.white_point = std::clamp(value, settings.black_point + 0.001f, 1.0f);
+}
+
 static void rna_SpaceReferences_board_set(PointerRNA *ptr, PointerRNA value, ReportList *)
 {
   auto *space = static_cast<SpaceReferences *>(ptr->data);
+  space->show_original = false;
   space->board = static_cast<ReferenceBoard *>(value.data);
   if (space->board) {
     id_us_ensure_real(&space->board->id);
@@ -9827,7 +9840,56 @@ static void rna_def_space_spreadsheet(BlenderRNA *brna)
 
 static void rna_def_space_references(BlenderRNA *brna)
 {
-  StructRNA *srna = RNA_def_struct(brna, "ReferenceBoardItem", nullptr);
+  StructRNA *srna = RNA_def_struct(brna, "ReferenceAdjustments", nullptr);
+  RNA_def_struct_ui_text(srna, "Reference Adjustments", "Display corrections for a board or placement");
+  const auto update = [](PropertyRNA *prop) {
+    RNA_def_property_update(prop, NC_SPACE, nullptr);
+  };
+  const auto slider = [&](const char *id, const char *name, float min, float max,
+                          const char *tip = "") {
+    PropertyRNA *prop = RNA_def_property(srna, id, PROP_FLOAT, PROP_NONE);
+    RNA_def_property_range(prop, min, max);
+    RNA_def_property_ui_range(prop, min, max, 1, 3);
+    RNA_def_property_ui_text(prop, name, tip);
+    update(prop);
+    return prop;
+  };
+  update(RNA_def_boolean(srna, "enabled", true, "Enable Adjustments", "Apply this set of corrections"));
+  update(RNA_def_boolean(srna, "grayscale", false, "Black & White", "Display Rec.709 luminance"));
+  update(RNA_def_boolean(srna, "invert", false, "Invert", "Invert the displayed colors"));
+  update(RNA_def_boolean(srna, "flip", false, "Horizontal Flip", "Mirror within the image bounds"));
+  update(RNA_def_boolean(srna, "false_color", false, "False Color", "Map brightness to color bands"));
+  slider("brightness", "Brightness", -1, 1);
+  slider("contrast", "Contrast", -1, 1);
+  slider("exposure", "Exposure", -8, 8, "Exposure compensation in stops");
+  slider("gamma", "Gamma", 0.1f, 4);
+  slider("saturation", "Saturation", 0, 3);
+  slider("hue", "Hue", -180, 180, "Hue shift in degrees");
+  slider("temperature", "Temperature", -1, 1);
+  slider("shadows", "Shadows", -1, 1, "Adjust dark tones where detail remains");
+  slider("highlights", "Highlights", -1, 1, "Adjust bright tones (clipped detail cannot be recovered)");
+  RNA_def_property_float_funcs(slider("black_point", "Black Point", 0, 0.999f),
+                               nullptr, "rna_ReferenceAdjustments_black_set", nullptr);
+  slider("midtones", "Midtones", 0.1f, 4);
+  RNA_def_property_float_funcs(slider("white_point", "White Point", 0.001f, 1),
+                               nullptr, "rna_ReferenceAdjustments_white_set", nullptr);
+  slider("threshold", "Threshold", 0, 1);
+  slider("blur", "Blur", 0, 64, "Radius in source pixels");
+  PropertyRNA *steps = RNA_def_property(srna, "steps", PROP_INT, PROP_NONE);
+  RNA_def_property_range(steps, 2, 32);
+  RNA_def_property_ui_text(steps, "Steps", "Number of tonal values");
+  update(steps);
+  static const EnumPropertyItem modes[] = {
+      {0, "OFF", 0, "Off", ""},
+      {1, "POSTERIZE", 0, "Posterize", ""},
+      {2, "THRESHOLD", 0, "Threshold", ""},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  update(RNA_def_enum(srna, "mode", modes, 0, "Value Study", ""));
+  update(RNA_def_pointer(srna, "curves", "CurveMapping", "Curves", "Master and RGB curves"));
+
+  srna = RNA_def_struct(brna, "ReferenceBoardItem", nullptr);
+  RNA_def_pointer(srna, "adjustments", "ReferenceAdjustments", "Adjustments", "Placement corrections");
   RNA_def_struct_ui_text(srna, "Board Image", "Image placed on a reference board");
   RNA_def_pointer(srna, "image", "Image", "Image", "Displayed image");
   RNA_def_float_vector(
@@ -9841,6 +9903,7 @@ static void rna_def_space_references(BlenderRNA *brna)
   srna = RNA_def_struct(brna, "ReferenceBoard", "ID");
   RNA_def_struct_ui_text(srna, "Reference Board", "Named arrangement of reference images");
   RNA_def_struct_ui_icon(srna, ICON_IMAGE_REFERENCE);
+  RNA_def_pointer(srna, "adjustments", "ReferenceAdjustments", "Adjustments", "Board corrections");
   PropertyRNA *images = RNA_def_property(srna, "images", PROP_COLLECTION, PROP_NONE);
   RNA_def_property_collection_sdna(images, nullptr, "items", nullptr);
   RNA_def_property_struct_type(images, "ReferenceBoardItem");
@@ -9848,6 +9911,8 @@ static void rna_def_space_references(BlenderRNA *brna)
 
   srna = RNA_def_struct(brna, "SpaceReferences", "Space");
   RNA_def_struct_ui_text(srna, "References", "Independent view of a reference board");
+  update(RNA_def_boolean(srna, "edit_selection", false, "Selected Images", "Edit selected placements"));
+  update(RNA_def_boolean(srna, "show_original", false, "Show Original", "Bypass all corrections in this view"));
   PropertyRNA *prop = RNA_def_pointer(
       srna, "board", "ReferenceBoard", "Board", "Displayed reference board");
   RNA_def_property_flag(prop, PROP_EDITABLE);

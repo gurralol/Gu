@@ -192,6 +192,9 @@ void ED_spacetype_references()
     BKE_LIB_FOREACHID_PROCESS_IDSUPER(
         data, space->board, IDWALK_CB_USER_ONE | IDWALK_CB_DIRECT_WEAK_LINK);
   };
+  st->blend_read_data = [](BlendDataReader *, SpaceLink *sl) {
+    reinterpret_cast<SpaceReferences *>(sl)->show_original = false;
+  };
   st->blend_write = [](BlendWriter *writer, SpaceLink *sl) {
     writer->write_struct_cast<SpaceReferences>(sl);
   };

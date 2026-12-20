@@ -59,7 +59,7 @@ View   Add   Image       [ Board ▾ ]       [ ◐ ] [ Adjustments ▾ ] [ Pack 
   containing repeated uses of a shared material image, a packed image and two editor views.
   Capture unadjusted GPU output for a gray ramp, saturated patches, transparency and
   floating-point highlights. Keep an older file for compatibility checks.
-- [ ] **1.2 Store settings.** Add a reusable settings struct to `ReferenceBoard` and
+- [x] **1.2 Store settings.** Add a reusable settings struct to `ReferenceBoard` and
   `ReferenceBoardItem` in `source/blender/makesdna/DNA_space_types.h`. Expose it in
   `source/blender/makesrna/intern/rna_space.cc`. Keep scope and comparison state local to
   `SpaceReferences`. Initialize neutral values on create and version old files, including

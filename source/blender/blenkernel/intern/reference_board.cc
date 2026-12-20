@@ -19,6 +19,7 @@ static void board_init(ID *id)
 {
   /* Boards belong to the file, even when no editor is open. */
   id_fake_user_set(id);
+  id_cast<ReferenceBoard *>(id)->adjustments = {};
 }
 
 static void board_copy(Main *, std::optional<Library *>, ID *dst, const ID *src, int)
@@ -49,7 +50,15 @@ static void board_write(BlendWriter *writer, ID *id, const void *address)
 
 static void board_read(BlendDataReader *reader, ID *id)
 {
-  BLO_read_struct_list(reader, ReferenceBoardItem, &id_cast<ReferenceBoard *>(id)->items);
+  ReferenceBoard &board = *id_cast<ReferenceBoard *>(id);
+  BLO_read_struct_list(reader, ReferenceBoardItem, &board.items);
+  /* Files predating adjustments have zero-filled fields. Gamma is strictly positive. */
+  if (board.adjustments.gamma == 0) {
+    board.adjustments = {};
+    for (ReferenceBoardItem &item : board.items) {
+      item.adjustments = {};
+    }
+  }
 }
 
 IDTypeInfo IDType_ID_RB = {
