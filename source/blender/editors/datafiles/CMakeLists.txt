@@ -439,6 +439,7 @@ if(WITH_BLENDER)
       group_uvs
       group_vcol
       group_vertex
+      gu_menu
       hand
       handle_aligned
       handle_auto

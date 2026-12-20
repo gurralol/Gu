@@ -1,7 +1,7 @@
 <bpy>
   <Theme>
     <user_interface>
-      <ThemeUserInterface icon_saturation="0" widget_emboss="#ffffff55" link="#0a0a0aff" editor_border="#939393" editor_outline="#93939380" editor_outline_active="#0a0a0abc" widget_text_cursor="#0a0a0a" panel_roundness="0.5" panel_header="#cfcfcfff" panel_title="#040404" panel_text="#1e1e1e" panel_back="#cfcfcfff" panel_sub_back="#ececec66" panel_outline="#93939388" panel_active="#aaaaaaff" icon_scene="#1e1e1eff" icon_collection="#040404ff" icon_object="#181818ff" icon_object_data="#4c4c4cff" icon_modifier="#1e1e1eff" icon_shading="#0a0a0aff" icon_folder="#1e1e1eff">
+      <ThemeUserInterface icon_saturation="0" widget_emboss="#ffffff55" link="#0a0a0aff" editor_border="#939393" editor_outline="#93939380" editor_outline_active="#93939380" widget_text_cursor="#0a0a0a" panel_roundness="0.5" panel_header="#cfcfcfff" panel_title="#040404" panel_text="#1e1e1e" panel_back="#cfcfcfff" panel_sub_back="#ececec66" panel_outline="#93939388" panel_active="#aaaaaaff" icon_scene="#1e1e1eff" icon_collection="#040404ff" icon_object="#181818ff" icon_object_data="#4c4c4cff" icon_modifier="#1e1e1eff" icon_shading="#0a0a0aff" icon_folder="#1e1e1eff">
         <wcol_regular>
           <ThemeWidgetColors outline="#939393ff" outline_sel="#404040ff" inner="#e7e7e7ff" inner_sel="#404040ff" item="#1e1e1eff" text="#1e1e1e" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
         </wcol_regular>
