@@ -91,7 +91,7 @@ struct DrawData {
 
 static bool active(const ReferenceAdjustments &a)
 {
-  return a.enabled && (a.invert || a.mode != 0 || a.black_point != 0 || a.white_point != 1 || a.midtones != 1 ||
+  return a.enabled && (a.blur > 0 || a.invert || a.mode != 0 || a.black_point != 0 || a.white_point != 1 || a.midtones != 1 ||
                        a.grayscale || a.exposure != 0 || a.brightness != 0 ||
                        a.contrast != 0 || a.gamma != 1 || a.saturation != 1 || a.hue != 0);
 }
@@ -130,17 +130,37 @@ static void draw_image(DrawData &data,
   GPUVertFormat *format = immVertexFormat();
   const uint pos = GPU_vertformat_attr_add(format, "pos", gpu::VertAttrType::SFLOAT_32_32_32);
   const uint uv = GPU_vertformat_attr_add(format, "texCoord", gpu::VertAttrType::SFLOAT_32_32);
+  const float radius = std::hypot(local.enabled ? local.blur : 0.0f,
+                                  board.enabled ? board.blur : 0.0f);
   if (adjusted && data.shader.get()) {
     immBindShader(data.shader.get());
     /* Use full columns for uniform buffers with std140 alignment. */
     immUniformMatrix4fv("to_rec709", float4x4(colorspace::scene_linear_to_rec709).ptr());
+    /* Reuse the image's mip pyramid. Never change sampling on a shared texture. */
+    if (radius > 0) {
+      void *lock = nullptr;
+      ImBuf *buf = BKE_image_acquire_ibuf(item.image, &user, &lock);
+      const bool premul = BKE_image_has_gpu_texture_premultiplied_alpha(item.image, buf);
+      BKE_image_release_ibuf(item.image, buf, lock);
+      immUniform4f("filter_params", radius, float(premul), 0, 0);
+    }
+    else {
+      immUniform4f("filter_params", 0, 0, 0, 0);
+    }
     bind_adjustments(local, false);
     bind_adjustments(board, true);
   }
   else {
     immBindBuiltinProgram(GPU_SHADER_3D_IMAGE_SCENE_LINEAR_TO_REC709_SRGB);
   }
-  immBindTexture("image", tex);
+  if (adjusted && radius > 0) {
+    GPUSamplerState state = GPUSamplerState::default_sampler();
+    state.enable_filtering_flag(GPU_SAMPLER_FILTERING_LINEAR | GPU_SAMPLER_FILTERING_MIPMAP);
+    immBindTextureSampler("image", tex, state);
+  }
+  else {
+    immBindTexture("image", tex);
+  }
   const bool flip = !space.show_original &&
                     ((local.enabled && local.flip) != (board.enabled && board.flip));
   immBegin(GPU_PRIM_TRI_STRIP, 4);

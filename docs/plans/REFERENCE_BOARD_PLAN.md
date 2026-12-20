@@ -100,7 +100,7 @@ compare both views. Reopen the file and verify the corrections and original sour
 - [x] **2.3 Horizontal Flip.** Mirror local texture coordinates inside each image.
   Keep position, bounds, packing, hit testing, rotation and handles unchanged. Two
   enabled flips cancel. Check rotated and transparent images.
-- [ ] **2.4 Blur.** Use an adjustable radius in source pixels and an alpha-aware GPU
+- [x] **2.4 Blur.** Use an adjustable radius in source pixels and an alpha-aware GPU
   filter. Avoid bleeding at edges. Bound temporary storage and reuse filtered results
   while panning. Verify zero radius is free of extra passes and compare at several zooms.
 - [ ] **2.5 Presets.** Add the recipes below to both scopes. Apply from neutral settings

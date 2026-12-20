@@ -88,6 +88,7 @@ class REFERENCES_PT_adjustments(Panel):
             field(study, "steps")
         elif settings.mode == 'THRESHOLD':
             field(study, "threshold")
+        field(study, "blur")
         field(study, "invert")
         field(study, "flip")
 

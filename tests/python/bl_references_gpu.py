@@ -114,6 +114,12 @@ def check():
         assert sample(region) == pixels[::-1]
         item.rotation = 0
         item.adjustments.flip = board.flip = False
+        board.blur = 48
+        blurred = sample(region)
+        assert 0 < blurred[4][1] < 255, blurred
+        assert blurred[8][0] > blurred[8][1], blurred
+        board.blur = 0
+        assert sample(region) == pixels
     print("PASS", flush=True)
     bpy.context.preferences.view.use_save_prompt = False
     bpy.app.timers.register(lambda: (bpy.ops.wm.quit_blender(), None)[1])

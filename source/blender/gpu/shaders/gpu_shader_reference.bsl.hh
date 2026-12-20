@@ -105,7 +105,29 @@ float3 adjust(float3 linear, float4 study, float4 levels, float4 light, float4 c
                                  [[in]] const VertOut &v_out,
                                  [[out]] FragOut &frag_out)
 {
-  float4 col = texture(srt.image, v_out.uv);
+  float4 col;
+  if (srt.filter_params.x > 0.0f) {
+    /* A small binomial kernel at a continuous mip level gives a bounded cost even
+     * for wide filters. Work in associated alpha while accumulating samples. */
+    float radius = srt.filter_params.x;
+    float2 spacing = float2(radius * 0.5f) / float2(textureSize(srt.image, 0));
+    float lod = max(0.0f, log2(radius * 0.5f));
+    col = float4(0.0f);
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        float2 uv = v_out.uv + float2(x, y) * spacing;
+        float4 tap = textureLod(srt.image, uv, lod);
+        if (srt.filter_params.y == 0.0f) {
+          tap.rgb *= tap.a;
+        }
+        col += tap * float((2 - abs(x)) * (2 - abs(y))) * 0.0625f;
+      }
+    }
+    col.rgb = col.a > 0.00001f ? col.rgb / col.a : float3(0.0f);
+  }
+  else {
+    col = texture(srt.image, v_out.uv);
+  }
   float3 linear = (srt.to_rec709 * col).rgb;
   linear = adjust(linear, srt.local_study, srt.local_levels, srt.local_light, srt.local_color);
   linear = adjust(linear, srt.board_study, srt.board_levels, srt.board_light, srt.board_color);
