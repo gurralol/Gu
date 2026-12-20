@@ -30,6 +30,34 @@ static void check(bool passed, const char *message)
   }
 }
 
+static void flow_checks()
+{
+  liquid::Tank tank;
+  tank.capacity = 2;
+  tank.emitter.emplace_back(0);
+  tank.drain = true;
+  liquid::Flow from, to;
+  from.rate = to.rate = 1.5;
+  from.inherit = to.inherit = 0.5;
+  to.transform[3].x = 2;
+  tank.update_flow(from, to, 1);
+  auto &s = tank.state;
+  check(s.ids == std::vector<int>{0} && s.remainder == 0.5 && s.velocities[0].x == 1,
+        "moving emitter");
+  const auto saved = s;
+  tank.update_flow(from, to, 1);
+  check(s.ids == std::vector<int>({0, 1}) && s.limited, "particle cap");
+  s = saved;
+  to.height = 1;
+  tank.update_flow(from, to, 1);
+  check(s.ids.empty() && s.drained == 3 && s.next_id == s.drained && !s.limited,
+        "restore remainder and drain");
+  to.height = -1;
+  tank.update_flow(from, to, 1);
+  check(s.ids == std::vector<int>{3} && s.next_id == int(s.ids.size()) + s.drained,
+        "persistent IDs and mass balance");
+}
+
 static void material_checks()
 {
   for (const double spacing : {0.01, 0.02}) {
@@ -251,7 +279,7 @@ struct Timings {
 static void closed_tanks()
 {
   auto drop = tank(8);
-  drop.state = {{double3(0.3)}, {double3(0)}};
+  drop.state = {.positions = {double3(0.3)}, .velocities = {double3(0)}};
   drop.step(gravity, 0.01);
   check(std::abs(drop.state.velocities[0].z + 0.0981) < 1e-12, "isolated drop");
   drop.state = {};
@@ -305,7 +333,7 @@ static void impact()
   auto b = cube(500);
   const double3 point(0.38, 0.3, 0.3 - 0.25 * t.spacing);
   const double3 v(0, 0, 1);
-  t.state = {{point}, {v}};
+  t.state = {.positions = {point}, .velocities = {v}};
   const double mass = t.density * std::pow(t.spacing, 3);
   const double3 arm = point - b.position;
   coupled_step(t, b, 1.0 / 120, double3(0));
@@ -317,7 +345,7 @@ static void impact()
 
   auto fixed = rigid::Body{};
   fixed.position = double3(0.3, 0.3, 0.45);
-  t.state = {{point}, {v}};
+  t.state = {.positions = {point}, .velocities = {v}};
   coupled_step(t, fixed, 1.0 / 120, double3(0));
   check(fixed.position.z == 0.45 && t.state.velocities.front().z < b.velocity.z,
         "prescribed boundary takes no reaction");
@@ -508,6 +536,7 @@ static void baseline()
 
 int main()
 {
+  blender::xpbd::test::flow_checks();
   blender::xpbd::test::material_checks();
   blender::xpbd::test::strand_drag();
   blender::xpbd::test::deformable_impact();

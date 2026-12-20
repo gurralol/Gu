@@ -954,15 +954,37 @@ class PHYSICS_PT_native_liquid_shape(LiquidPanel, Panel):
         evaluated = graph.scene_eval.physics_groups.get(group.name)
         if evaluated and evaluated.active_device != 'NONE':
             layout.prop(evaluated, "active_device", text="Device")
-        if modifier.show_viewport and liquid and liquid.particle_count:
+        if modifier.show_viewport and liquid and (liquid.particle_count or modifier.use_inflow or modifier.use_drain):
             count = liquid.particle_count
             layout.label(text=iface_("%d particles") % count, translate=False)
+            if modifier.use_inflow:
+                layout.label(text=iface_("%d emitted") % liquid.emitted_count, translate=False)
+            if modifier.use_drain:
+                layout.label(text=iface_("%d drained") % liquid.drained_count, translate=False)
         else:
             from math import prod
             count = prod(max(0, int(length / modifier.spacing + 1e-6)) for length in obj.dimensions)
             layout.label(text=iface_("Estimated particles: %d") % count, translate=False)
         # Five double3 arrays in the solver and two float3 arrays for display.
         layout.label(text=iface_("State: %.2f MiB") % (count * 144 / 1048576), translate=False)
+
+
+class PHYSICS_PT_native_liquid_flow(LiquidPanel, Panel):
+    bl_label = "Sources and Drains"
+    bl_parent_id = "PHYSICS_PT_native_liquid_shape"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        md = self.settings(context)
+        layout = self.layout
+        layout.prop(md, "use_inflow")
+        if md.use_inflow:
+            layout.prop(md, "inflow_rate", text="Particles/s")
+            layout.prop(md, "inherited_velocity")
+            layout.prop(md, "particle_limit")
+        layout.prop(md, "use_drain")
+        if md.use_drain:
+            layout.prop(md, "drain_height")
 
 
 class PHYSICS_PT_native_liquid_output(LiquidPanel, Panel):
@@ -1212,6 +1234,7 @@ classes = (
     PHYSICS_PT_native_liquid,
     PHYSICS_PT_native_liquid_material,
     PHYSICS_PT_native_liquid_shape,
+    PHYSICS_PT_native_liquid_flow,
     PHYSICS_PT_native_liquid_output,
     PHYSICS_PT_native_liquid_collisions,
     PHYSICS_PT_native_liquid_object_collision,

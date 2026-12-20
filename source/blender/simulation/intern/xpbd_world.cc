@@ -1735,6 +1735,11 @@ static void advance_substep(World &world,
       surfaces.append(surface);
     }
     world.liquid->step(world.settings.gravity, dt, box, &colliders, solids, surfaces);
+    if (tank.capacity) {
+      tank.update_flow(liquid::interpolate(from.flow, inputs.flow, start_fraction),
+                       liquid::interpolate(from.flow, inputs.flow, target_fraction),
+                       dt);
+    }
     if (!exposure.is_empty()) {
       for (int i = 0; i < tank.live_bodies; i++) {
         if (tank.drying_time[i] <= 0) {
@@ -2885,6 +2890,7 @@ void advance_to_frame(World &world, const double time, const FrameInputs &inputs
                        contact::interpolate(from.colliders, inputs.colliders, factor),
                        inputs.fields,
                        inputs.rigid};
+      next.flow = liquid::interpolate(from.flow, inputs.flow, factor);
       next.joints = inputs.joints;
       for (int i : next.joints.index_range()) {
         if (from.joints[i] && inputs.joints[i]) {

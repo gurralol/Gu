@@ -5,6 +5,7 @@
 #include "SIM_xpbd_liquid.hh"
 #include "SIM_xpbd_rigid_world.hh"
 
+#include "BLI_math_matrix.hh"
 #include "BLI_math_vector.hh"
 
 namespace blender::xpbd::liquid {
@@ -167,6 +168,63 @@ struct Projection {
     }
   }
 };
+
+Flow interpolate(const Flow &a, const Flow &b, const double t)
+{
+  Flow result;
+  for (int i = 0; i < 4; i++) {
+    result.transform[i] = math::interpolate(a.transform[i], b.transform[i], t);
+  }
+  result.rate = std::lerp(a.rate, b.rate, t);
+  result.inherit = std::lerp(a.inherit, b.inherit, t);
+  result.height = std::lerp(a.height, b.height, t);
+  return result;
+}
+
+/* Compact survivors in ID order. A drained slot can be reused, its ID cannot.
+ * Emission integrates the linear rate over this substep, including retry subdivisions. */
+void Tank::update_flow(const Flow &from, const Flow &to, const double dt)
+{
+  auto &s = state;
+  if (drain) {
+    int kept = 0;
+    for (int i = 0; i < int(s.positions.size()); i++) {
+      if (s.positions[i].z < to.height) {
+        s.drained++;
+        continue;
+      }
+      s.positions[kept] = s.positions[i];
+      s.velocities[kept] = s.velocities[i];
+      s.ids[kept++] = s.ids[i];
+    }
+    s.positions.resize(kept);
+    s.velocities.resize(kept);
+    s.ids.resize(kept);
+  }
+  if (emitter.empty()) {
+    return;
+  }
+  s.remainder += 0.5 * (from.rate + to.rate) * dt;
+  const int count = int(std::floor(s.remainder + 1e-10));
+  s.remainder = std::max(0.0, s.remainder - count);
+  for (int i = 0; i < count; i++) {
+    if (int(s.positions.size()) >= capacity || s.next_id >= 16777216) {
+      s.limited = true;
+      break;
+    }
+    const double3 &point = emitter[s.next_id % emitter.size()];
+    const double3 end = math::transform_point(to.transform, point);
+    const double3 start = math::transform_point(from.transform, point);
+    const int id = s.next_id++;
+    if (drain && end.z < to.height) {
+      s.drained++;
+      continue;
+    }
+    s.ids.push_back(id);
+    s.positions.push_back(end);
+    s.velocities.push_back((end - start) * (to.inherit / dt));
+  }
+}
 
 void Tank::step(const double3 &gravity,
                 const double dt,

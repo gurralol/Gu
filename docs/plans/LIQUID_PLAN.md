@@ -146,7 +146,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
   point attribute for shaders with an explicit name-conflict policy. Preserve
   existing Dynamic Paint outputs. Cache wetness, test scrubbing and show a
   sleeve darkening and drying. This first effect transfers no water mass.
-- [ ] **4.2 Support changing particle counts.** Add animated inflow, inherited
+- [x] **4.2 Support changing particle counts.** Add animated inflow, inherited
   velocity and drains. Persist emission remainders and ID allocation. Define
   birth and death during interpolation. Test empty-to-full-to-empty playback,
   render subframes, restart and a mass balance against sources and sinks.
@@ -323,3 +323,13 @@ No mass changes. Wetness, the eight preceding liquid tests and group compatibili
 passed after fixing evaluated Cloth copies and sampling the short contact at frame 5.
 The guided sleeve bake rendered with Cycles CUDA on an RTX 4070. Peak wetness
 was 0, 1, 0.705 and 0 at frames 1, 17, 30 and 62 respectively.
+
+### 4.2 — Support animated inflow and drains
+
+All ten Liquid tests passed. At 24 fps a 36 particles/s tap filled a six-particle
+budget in four frames, drained and restarted with new IDs. Inherited velocity
+was 4.8 m/s for a 9.6 m/s source at 50%. Memory and disk replay, render
+subframes and partial rebakes agreed. Birth and death take effect at the
+later cached sample. Live sources transform their start mesh, with a horizontal
+world drain. Each variable frame reserves the full budget. Excess births are
+discarded with a warning and IDs stop at 2²⁴ for exact float storage.

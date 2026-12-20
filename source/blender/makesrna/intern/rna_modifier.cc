@@ -2448,9 +2448,19 @@ static void rna_Modifier_show_expanded_set(PointerRNA *ptr, bool value)
  * maintaining compatibility with older versions where there was only one expansion
  * value.
  */
+static int rna_LiquidModifier_emitted_count_get(PointerRNA *ptr)
+{
+  return physics_world::liquid_stats(*id_cast<Object *>(ptr->owner_id)).emitted;
+}
+
+static int rna_LiquidModifier_drained_count_get(PointerRNA *ptr)
+{
+  return physics_world::liquid_stats(*id_cast<Object *>(ptr->owner_id)).drained;
+}
+
 static int rna_LiquidModifier_particle_count_get(PointerRNA *ptr)
 {
-  return physics_world::liquid_particle_count(*id_cast<Object *>(ptr->owner_id));
+  return physics_world::liquid_stats(*id_cast<Object *>(ptr->owner_id)).particles;
 }
 
 static int rna_PhysicsModifier_active_device_get(PointerRNA *ptr)
@@ -8371,6 +8381,46 @@ static void rna_def_modifier_liquid(BlenderRNA *brna)
   RNA_def_property_int_funcs(prop, "rna_LiquidModifier_particle_count_get", nullptr, nullptr);
   RNA_def_property_clear_flag(prop, PROP_EDITABLE | PROP_ANIMATABLE);
   RNA_def_property_ui_text(prop, "Particles", "Particle count on the evaluated liquid modifier");
+
+  prop = RNA_def_property(srna, "emitted_count", PROP_INT, PROP_NONE);
+  RNA_def_property_int_funcs(prop, "rna_LiquidModifier_emitted_count_get", nullptr, nullptr);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE | PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Emitted", "Total particles emitted since the start frame");
+
+  prop = RNA_def_property(srna, "drained_count", PROP_INT, PROP_NONE);
+  RNA_def_property_int_funcs(prop, "rna_LiquidModifier_drained_count_get", nullptr, nullptr);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE | PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Drained", "Total particles drained since the start frame");
+
+  prop = RNA_def_property(srna, "use_inflow", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_ui_text(prop, "Inflow", "Start empty and emit from the moving source volume");
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "particle_limit", PROP_INT, PROP_NONE);
+  RNA_def_property_range(prop, 1, 1000000);
+  RNA_def_property_ui_text(prop, "Particle Limit", "Live particle capacity reserved in each cache frame");
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "inflow_rate", PROP_FLOAT, PROP_NONE);
+  RNA_def_property_range(prop, 0.0f, 1000000.0f);
+  RNA_def_property_ui_text(prop, "Rate", "Particles emitted per second, up to the particle limit");
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "inherited_velocity", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_range(prop, 0, 1);
+  RNA_def_property_ui_text(prop, "Inherit Velocity", "Fraction of the emitting point's motion inherited at birth");
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "use_drain", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_ui_text(prop, "Drain", "Remove particles below a horizontal plane");
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "drain_height", PROP_FLOAT, PROP_DISTANCE);
+  RNA_def_property_ui_text(prop, "Drain Height", "World height below which particles leave the simulation");
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   prop = RNA_def_property(srna, "surface_detail", PROP_ENUM, PROP_NONE);
   RNA_def_property_enum_items(prop, output_items);

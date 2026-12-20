@@ -6,6 +6,7 @@
 
 #include <vector>
 
+#include "BLI_math_matrix_types.hh"
 #include "BLI_math_vector_types.hh"
 #include "SIM_xpbd_rigid.hh"
 #include "SIM_xpbd_contact.hh"
@@ -17,7 +18,19 @@ struct RigidBody;
 namespace blender::xpbd::liquid {
 
 /** Separate indices keep liquid particles out of the deformable constraint topology. */
+struct Flow {
+  double4x4 transform = double4x4::identity();
+  double rate = 0, inherit = 0, height = 0;
+  bool operator==(const Flow &) const = default;
+};
+
+Flow interpolate(const Flow &a, const Flow &b, double t);
+
 struct State {
+  std::vector<int> ids;
+  int next_id = 0, drained = 0;
+  double remainder = 0;
+  bool limited = false;
   std::vector<double3> positions, velocities;
   /** Indexed by the receiving world's points, independent of the liquid particle count. */
   std::vector<float> wetness;
@@ -40,6 +53,10 @@ struct Tank {
   bool bounded = true;
   Boundaries boundaries;
   int live_bodies = 0;
+  int capacity = 0;
+  bool drain = false;
+  std::vector<double3> emitter;
+  void update_flow(const Flow &from, const Flow &to, double dt);
   std::vector<double> drying_time;
   std::vector<int> recorded_surfaces;
   double density = 1000;

@@ -451,6 +451,8 @@ struct TetSoftbodyCache : xpbd::World {
   std::shared_ptr<LiquidSource> liquid_source;
   unsigned int liquid_owner = 0;
   Array<float3> liquid_output;
+  Array<int> liquid_ids;
+  LiquidStats stats;
   Array<float3> wet_output;
   Vector<BodyKey> keys;
   Map<std::pair<unsigned int, int>, AttachmentPreview> preview_anchors;
@@ -1936,16 +1938,16 @@ static BodyGeometry physics_input(Depsgraph &graph, const Object &object)
   return {stage->geometry->get_mesh(), nullptr};
 }
 
-int liquid_particle_count(const Object &object)
+LiquidStats liquid_stats(const Object &object)
 {
   const Depsgraph *graph = DEG_get_depsgraph_by_id(object.id);
   if (!graph) {
-    return 0;
+    return {};
   }
   const auto *world = group_runtime(*DEG_get_evaluated_scene(graph), object);
   return world && world->output_time && world->liquid_owner == original_uid(object) ?
-             int(world->liquid_output.size() / 2) :
-             0;
+             world->stats :
+             LiquidStats{};
 }
 
 Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh, LiquidModifierData &data)
@@ -1978,7 +1980,7 @@ Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh, LiquidModifi
   for (const int i : positions.index_range()) {
     positions[i] = math::transform_point(local, world->liquid_output[2 * i]);
     velocities.span[i] = math::transform_direction(local, world->liquid_output[2 * i + 1]);
-    ids.span[i] = i;
+    ids.span[i] = world->liquid_ids.is_empty() ? i : world->liquid_ids[i];
   }
   ids.finish();
   velocities.finish();
@@ -2394,14 +2396,17 @@ static void simulate(const ModifierEvalContext *ctx,
   /* Frozen fills have immutable IDs. Record i is particle i, so local
    * modifier order and object names never participate in the lookup.
    * Each record stores world position and velocity in scene units. */
-  constexpr const char *liquid_key = "@liquid_v1";
+  const bool variable = liquid_data && (liquid_data->use_inflow || liquid_data->use_drain);
+  const char *liquid_key = variable ? "@liquid_v2" : "@liquid_v1";
   int64_t liquid_size = 0;
   const bool locked_liquid = liquid_object && !partial && (point_cache.flag & PTCACHE_BAKED);
   if (locked_liquid) {
     for (const PhysicsCacheMember &member : point_cache.physics_members) {
       if (member.object == DEG_get_original(liquid_object) && STREQ(member.bone, liquid_key)) {
-        if (liquid_size || member.point_count <= 0 || member.point_count % 2 ||
-            member.point_count > 2000000)
+        const int n = member.point_count;
+        const bool valid = variable ? n >= 5 && n <= 3000002 && (n - 2) % 3 == 0 :
+                                      n > 0 && n <= 2000000 && n % 2 == 0;
+        if (liquid_size || !valid)
         {
           report(false, "Invalid liquid cache layout. Rebake the group");
           return;
@@ -2450,6 +2455,7 @@ static void simulate(const ModifierEvalContext *ctx,
       {
         fill = std::make_shared<LiquidSource>();
         fill->object = id;
+        fill->local = math::invert(transform);
         fill->spacing = spacing;
         fill->density = liquid_data->density;
         fill->viscosity = liquid_data->viscosity;
@@ -2466,7 +2472,8 @@ static void simulate(const ModifierEvalContext *ctx,
     }
   }
   if (fill) {
-    liquid_size = 2 * fill->fill.size();
+    const int capacity = liquid_data->use_inflow ? liquid_data->particle_limit : int(fill->fill.size());
+    liquid_size = variable ? 2 + 3 * capacity : 2 * fill->fill.size();
   }
   std::vector<double> drying;
   bool wet = false;
@@ -2532,6 +2539,26 @@ static void simulate(const ModifierEvalContext *ctx,
       }
     }
   };
+  const auto valid_flow = [](const Span<float3> records) {
+    const float count = records[0].x;
+    if (!(count >= 0 && count <= (records.size() - 2) / 3 && count == std::floor(count))) {
+      return false;
+    }
+    for (const float value : {records[0].y, records[0].z}) {
+      if (!(value >= 0 && value <= 16777216 && value == std::floor(value))) {
+        return false;
+      }
+    }
+    float last = -1;
+    for (int i = 0; i < int(count); i++) {
+      const float id = records[2 + 3 * i].x;
+      if (!(id > last && id < 16777216 && id == std::floor(id))) {
+        return false;
+      }
+      last = id;
+    }
+    return true;
+  };
   const auto publish = [&](const Span<float3> frame_positions, const double frame_time) {
     cache->routed_paths.clear();
     for (const int r : route_members.index_range()) {
@@ -2542,7 +2569,30 @@ static void simulate(const ModifierEvalContext *ctx,
       }
     }
     cache->liquid_owner = liquid_object ? original_uid(*liquid_object) : 0;
-    cache->liquid_output = frame_positions.slice(liquid_start, liquid_size);
+    const Span<float3> records = frame_positions.slice(liquid_start, liquid_size);
+    if (variable) {
+      if (!valid_flow(records)) {
+        report(false, "%s", "Invalid liquid particle records. Rebake the group");
+        return;
+      }
+      if (records[1].y != 0) {
+        report(true, "%s", "Inflow limited. Increase Particle Limit or reduce the rate");
+      }
+      const int count = int(records[0].x);
+      cache->stats = {count, liquid_data->use_inflow ? int(records[0].y) : 0, int(records[0].z)};
+      cache->liquid_output.reinitialize(2 * count);
+      cache->liquid_ids.reinitialize(count);
+      for (int i = 0; i < count; i++) {
+        cache->liquid_ids[i] = int(records[2 + 3 * i].x);
+        cache->liquid_output[2 * i] = records[3 + 3 * i];
+        cache->liquid_output[2 * i + 1] = records[4 + 3 * i];
+      }
+    }
+    else {
+      cache->stats = {int(records.size() / 2)};
+      cache->liquid_ids = {};
+      cache->liquid_output = records;
+    }
     cache->wet_output = frame_positions.slice(wet_start, wet_size);
     cache->output_objects = layout_objects;
     cache->output_transforms.clear();
@@ -2617,6 +2667,7 @@ static void simulate(const ModifierEvalContext *ctx,
     /* Replay the final evaluated local positions, including animated pins. No solver state,
      * rest mesh or collider sampling is needed, even on the first evaluation after loading. */
     Vector<IndexRange> ranges;
+    IndexRange flow_range;
     int64_t stored_size = 0;
     if (point_cache.physics_members.first()) {
       Map<std::pair<Object *, std::string>, IndexRange> stored;
@@ -2647,6 +2698,9 @@ static void simulate(const ModifierEvalContext *ctx,
           report(false, "Physics group membership or topology changed; rebake the group");
           return;
         }
+        if (variable && STREQ(member.bone, liquid_key)) {
+          flow_range = *range;
+        }
         ranges.append(*range);
       }
     }
@@ -2659,6 +2713,42 @@ static void simulate(const ModifierEvalContext *ctx,
     {
       report(false, "Incomplete liquid cache at frame %d. Rebake the group", whole_frame);
       return;
+    }
+    if (variable && time != whole_frame) {
+      /* The regular cache interpolates by slot. Compact liquid records instead follow
+       * persistent IDs. Hold deaths until the next sample and show births at that sample. */
+      Array<float3> endpoint(stored_size);
+      frame.positions = endpoint;
+      const auto read_endpoint = [&](int f) {
+        frame.has_positions = false;
+        return BKE_ptcache_read(&pid, f, false) == PTCACHE_READ_EXACT &&
+               frame.has_positions && !frame.error && valid_flow(endpoint.as_span().slice(flow_range));
+      };
+      if (!read_endpoint(whole_frame)) {
+        report(false, "%s", "Invalid earlier inflow sample. Rebake the group");
+        return;
+      }
+      auto left = cached.as_mutable_span().slice(flow_range);
+      left.copy_from(endpoint.as_span().slice(flow_range));
+      if (!read_endpoint(whole_frame + 1)) {
+        report(false, "%s", "Invalid later inflow sample. Rebake the group");
+        return;
+      }
+      const auto right = endpoint.as_span().slice(flow_range);
+      int j = 0;
+      for (int i = 0; i < int(left[0].x); i++) {
+        const int k = 2 + i * 3;
+        while (j < int(right[0].x) && right[2 + 3 * j].x < left[k].x) {
+          j++;
+        }
+        if (j < int(right[0].x) && right[2 + 3 * j].x == left[k].x) {
+          for (int field : {1, 2}) {
+            left[k + field] = math::interpolate(
+                left[k + field], right[2 + 3 * j + field], float(time - whole_frame));
+          }
+        }
+      }
+      frame.positions = cached;
     }
     const bool any_read = status && frame.has_positions;
     const bool read = any_read && !frame.error;
@@ -3029,6 +3119,15 @@ static void simulate(const ModifierEvalContext *ctx,
   for (const BodySource &source : sources) {
     inputs.bodies.append(source.inputs);
   }
+  if (variable) {
+    inputs.flow.transform = double4x4(liquid_object->object_to_world()) * fill->local;
+    for (int j = 0; j < 4; j++) {
+      inputs.flow.transform[j] *= meters_per_unit;
+    }
+    inputs.flow.rate = liquid_data->inflow_rate;
+    inputs.flow.inherit = liquid_data->inherited_velocity;
+    inputs.flow.height = liquid_data->drain_height * meters_per_unit;
+  }
   inputs.rigid = rigid_inputs;
   for (const int j : joint_objects.index_range()) {
     if (!animated_path(*joint_objects[j], "rigid_body_constraint.")) {
@@ -3141,6 +3240,13 @@ static void simulate(const ModifierEvalContext *ctx,
     }
     if (cache->liquid && cache->liquid->drying_time != drying) {
       return "Liquid interaction changed";
+    }
+    if (cache->liquid &&
+        (!liquid_data || cache->liquid->capacity != (variable ? (liquid_size - 2) / 3 : 0) ||
+         cache->liquid->drain != bool(liquid_data->use_drain) ||
+         !cache->liquid->emitter.empty() != bool(liquid_data->use_inflow)))
+    {
+      return "Liquid flow changed";
     }
     if (cache->liquid_source != fill) {
       return "Liquid source changed";
@@ -3278,8 +3384,25 @@ static void simulate(const ModifierEvalContext *ctx,
       tank.viscosity = fill->viscosity;
       tank.surface_tension = fill->surface_tension;
       tank.iterations = fill->iterations;
-      tank.initial.positions = fill->fill;
-      tank.initial.velocities.resize(fill->fill.size(), double3(0));
+      if (variable) {
+        tank.capacity = (liquid_size - 2) / 3;
+        tank.drain = liquid_data->use_drain;
+      }
+      if (liquid_data->use_inflow) {
+        tank.emitter = fill->fill;
+        for (double3 &p : tank.emitter) {
+          p /= meters_per_unit;
+        }
+      }
+      else {
+        tank.initial.positions = fill->fill;
+        tank.initial.velocities.resize(fill->fill.size(), double3(0));
+        if (variable) {
+          tank.initial.ids.resize(fill->fill.size());
+          std::iota(tank.initial.ids.begin(), tank.initial.ids.end(), 0);
+          tank.initial.next_id = int(fill->fill.size());
+        }
+      }
     }
     cache->baked_input_identifier = input_identifier;
     cache->invalid_collider_targets = std::move(invalid_colliders);
@@ -3912,9 +4035,19 @@ static void simulate(const ModifierEvalContext *ctx,
       for (int64_t i = 0; i < wet_size; i++) {
         world_frame[wet_start + i] = float3(state.wetness[i], 0, 0);
       }
-      for (int64_t i = 0; i < liquid_size / 2; i++) {
-        world_frame[liquid_start + 2 * i] = float3(state.positions[i] / meters_per_unit);
-        world_frame[liquid_start + 2 * i + 1] = float3(state.velocities[i] / meters_per_unit);
+      auto records = world_frame.as_mutable_span().slice(liquid_start, liquid_size);
+      if (variable) {
+        records.fill(float3(0));
+        records[0] = float3(state.positions.size(), state.next_id, state.drained);
+        records[1] = float3(state.remainder, state.limited, 0);
+      }
+      for (int i = 0; i < int(state.positions.size()); i++) {
+        const int k = variable ? 3 + 3 * i : 2 * i;
+        if (variable) {
+          records[k - 1].x = float(state.ids[i]);
+        }
+        records[k] = float3(state.positions[i] / meters_per_unit);
+        records[k + 1] = float3(state.velocities[i] / meters_per_unit);
       }
     }
     sample_diagnostics(*cache, meters_per_unit);

@@ -19,6 +19,7 @@ struct LiquidSource {
   unsigned int object;
   double spacing, density, viscosity, surface_tension;
   int iterations;
+  double4x4 local = double4x4::identity();
   Array<double3> vertices;
   Array<int3> triangles;
   std::vector<double3> fill;

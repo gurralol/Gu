@@ -769,6 +769,7 @@ struct FrameInputs {
   Vector<RigidInputs> rigid;
   Vector<LinkControls> links;
   Vector<std::optional<JointControls>> joints;
+  liquid::Flow flow;
   bool operator==(const FrameInputs &) const = default;
 };
 
