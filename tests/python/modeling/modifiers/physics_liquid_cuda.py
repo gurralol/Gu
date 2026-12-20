@@ -18,6 +18,7 @@ def shot(device, size=0.1):
     obj = bpy.context.object
     md = obj.modifiers.new("Liquid", 'LIQUID')
     md.use_collision = False
+    md.viscosity = md.surface_tension = 0
     result = []
     for frame in range(1, 11):
         scene.frame_set(frame)
@@ -33,3 +34,8 @@ def shot(device, size=0.1):
 cpu = shot('CPU')
 assert cpu[-1, 0, 2] < -0.5
 np.testing.assert_allclose(shot('CUDA'), cpu, atol=1e-6)
+
+# Cross hash buckets and grid planes while falling.
+cloud = shot('CUDA', 0.6)
+np.testing.assert_allclose(cloud, shot('CPU', 0.6), atol=1e-6)
+np.testing.assert_array_equal(cloud, shot('CUDA', 0.6))

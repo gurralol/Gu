@@ -8,7 +8,22 @@ struct WaterVec {
   double x, y, z;
 };
 
+struct WaterCell {
+  int x, y, z;
+};
+
+struct WaterConstraint {
+  WaterVec gradient;
+  double density, weight, lambda;
+};
+
 struct WaterParams {
+  WaterConstraint *constraints;
+  WaterVec *scratch;
+  WaterCell *cells;
+  int *head, *next;
+  int mask;
+  double spacing, rest;
   WaterVec *p, *v, *previous;
   WaterVec gravity;
   double dt;

@@ -102,6 +102,8 @@ struct State {
   std::vector<float> wetness;
 };
 
+double rest_density();
+
 struct Boundaries {
   contact::Filter filter;
   bool collide = true;

@@ -187,7 +187,7 @@ substeps where possible and synchronize before host operations and checkpoints.
 
 - [x] **6.1 GPU storage and device selection.** Allocate particle buffers per
   world, integrate a free drop, check CPU motion and report the active device.
-- [ ] **6.2 Parallel neighbour search.** Hash occupied cells on device, check
+- [x] **6.2 Parallel neighbour search.** Hash occupied cells on device, check
   exact coordinates and preserve deterministic traversal across collisions.
 - [ ] **6.3 Density and materials.** Implement prediction, density projection,
   viscosity and surface tension. Compare closed and free water against CPU.
@@ -487,3 +487,9 @@ All 13 Liquid tests also passed separately after tuning the foam threshold.
 The RTX 4070 passed the ten-frame single-drop CUDA test with three substeps,
 including evaluated device reporting and CPU position and velocity agreement
 within 1e-6. The first dispatch is restricted to an isolated particle.
+
+### 6.2 — Build deterministic CUDA liquid neighbourhoods
+
+Parallel cell insertion and ordered hash chains feed density and Jacobi
+projection without storing all pairs. The 216-particle fall crossed grid
+planes, matched CPU within 1e-6 and repeated exactly on CUDA.

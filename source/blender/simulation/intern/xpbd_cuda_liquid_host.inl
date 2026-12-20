@@ -25,7 +25,9 @@
     }
     static_assert(sizeof(WaterVec) == sizeof(double3));
     const size_t bytes = count * sizeof(WaterVec);
-    const size_t required = 3 * bytes;
+    const int buckets = int(std::bit_ceil(unsigned(count + 1)));
+    const size_t required = 4 * bytes + count * (sizeof(WaterConstraint) + sizeof(WaterCell) +
+                                                 sizeof(int)) + buckets * sizeof(int);
     if (water_bytes < required) {
       if (water_storage) {
         cuMemFree(water_storage);
@@ -42,22 +44,43 @@
     w.p = reinterpret_cast<WaterVec *>(water_storage);
     w.v = w.p + count;
     w.previous = w.v + count;
+    w.scratch = w.previous + count;
+    w.constraints = reinterpret_cast<WaterConstraint *>(w.scratch + count);
+    w.cells = reinterpret_cast<WaterCell *>(w.constraints + count);
+    w.next = reinterpret_cast<int *>(w.cells + count);
+    w.head = w.next + count;
+    w.mask = buckets - 1;
+    w.spacing = tank.spacing;
+    w.rest = liquid::rest_density();
     const double3 g = world.settings.gravity;
     w.gravity = {g.x, g.y, g.z};
     w.dt = dt;
-    auto launch = [&](const char *name) {
+    auto launch = [&](const char *name, int threads = 0) {
       CUfunction &fn = water_functions[name];
       if (!fn && !check(cuModuleGetFunction(&fn, module, name), error)) {
         return false;
       }
       void *args[] = {&w};
-      return check(cuLaunchKernel(fn, (count + 127) / 128, 1, 1, 128, 1, 1, 0, stream, args, nullptr),
+      return check(cuLaunchKernel(fn, ((threads ? threads : count) + 127) / 128, 1, 1, 128, 1, 1, 0, stream, args, nullptr),
                    error);
     };
-    return check(cuMemcpyHtoD(water_storage, state.positions.data(), bytes), error) &&
-           check(cuMemcpyHtoD(water_storage + bytes, state.velocities.data(), bytes), error) &&
-           launch("water_predict") && launch("water_finish") &&
-           check(cuStreamSynchronize(stream), error) &&
-           check(cuMemcpyDtoH(state.positions.data(), water_storage, bytes), error) &&
-           check(cuMemcpyDtoH(state.velocities.data(), water_storage + bytes, bytes), error);
+    const auto gather = [&]() {
+      return check(cuMemsetD32Async(CUdeviceptr(w.head), 0xffffffff, buckets, stream), error) &&
+             launch("water_insert") && launch("water_order", buckets) && launch("water_density");
+    };
+    if (!check(cuMemcpyHtoD(water_storage, state.positions.data(), bytes), error) ||
+        !check(cuMemcpyHtoD(water_storage + bytes, state.velocities.data(), bytes), error) ||
+        !launch("water_predict"))
+    {
+      return false;
+    }
+    for (int pass = 0; pass < tank.iterations; pass++) {
+      if (!gather() || !launch("water_pressure") || !launch("water_project")) {
+        return false;
+      }
+      std::swap(w.p, w.scratch);
+    }
+    return launch("water_finish") && check(cuStreamSynchronize(stream), error) &&
+           check(cuMemcpyDtoH(state.positions.data(), CUdeviceptr(w.p), bytes), error) &&
+           check(cuMemcpyDtoH(state.velocities.data(), CUdeviceptr(w.v), bytes), error);
   }

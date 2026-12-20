@@ -59,6 +59,11 @@ static double slope(double r)
 static const double rest = 1 + 6 * kernel(1) + 12 * kernel(std::sqrt(2.0)) +
                            8 * kernel(std::sqrt(3.0));
 
+double rest_density()
+{
+  return rest;
+}
+
 static double wall_kernel(double r, double &density)
 {
   const double edge = std::sqrt(r * r + 1);
