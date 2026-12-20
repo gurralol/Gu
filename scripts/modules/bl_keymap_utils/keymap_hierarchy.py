@@ -172,6 +172,8 @@ _km_hierarchy = [
         ('Node Resize Modal Map', 'EMPTY', 'WINDOW', []),
     ]),
 
+    ('References', 'REFERENCES', 'WINDOW', []),
+    ('Pattern Editor', 'PATTERN', 'WINDOW', []),
     ('Spreadsheet Generic', 'SPREADSHEET', 'WINDOW', []),
 
     ('Video Sequence Editor', 'SEQUENCE_EDITOR', 'WINDOW', [

@@ -99,7 +99,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
   }
 
   /* Launch the application installed alongside this launcher. */
-  if (PathCchCombine(path, MAX_PATH, path, L"BlendPhys.exe") != S_OK) {
+  if (PathCchCombine(path, MAX_PATH, path, L"Gu.exe") != S_OK) {
     return -1;
   }
 

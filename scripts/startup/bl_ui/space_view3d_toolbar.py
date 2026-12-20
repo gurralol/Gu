@@ -1154,6 +1154,7 @@ def draw_layer_mask(layout, context, stack):
         toggle.data_path = "object.active_material.paint_stack.inspection"
         toggle.value = 'MATERIAL' if preview else 'mask'
         row = layout.row(align=True)
+        row.prop(layer, "edit_mask", text="Paint Mask", toggle=True)
         row.prop(layer, "invert_mask", text="Invert", toggle=True)
         row.operator("material.paint_layer_mask_clear", text="Clear")
         if preview:
@@ -1164,7 +1165,6 @@ def draw_layer_mask(layout, context, stack):
         settings = layer_section(layout, "layer_options", "Mask Settings")
         if settings:
             settings.prop(layer, "use_mask")
-            settings.prop(layer, "edit_mask", text="Paint Mask", toggle=True)
             if layer.edit_mask:
                 settings.label(text="Erase Alpha reveals" if layer.invert_mask else "Erase Alpha hides")
     draw_brush_stencil(layout, context)
@@ -1279,58 +1279,7 @@ class VIEW3D_PT_paint_layers(Panel, View3DPaintPanel):
             return
         if len(obj.material_slots) > 1:
             layout.label(text=material.name, translate=False, icon='MATERIAL')
-        if context.scene.paint_stencil.generated:
-            layout.operator("material.paint_map_restrict", text="Restore Previous Stencil")
-        layout.enabled = material.is_editable
-        stack = material.paint_stack
-        if not stack.version:
-            material_ui.draw_paint_setup(layout, stack)
-            draw_brush_stencil(layout, context)
-            return
-        if stack.version != 1 or not stack.active:
-            layout.label(text="Unsupported or empty paint stack", icon='ERROR')
-            return
-
-        layer = stack.active
-        draw_layer_stack(layout, stack, sculpt=False)
-        if context.tool_settings.image_paint.mode != 'MATERIAL':
-            layout.label(text="Switch to Material to paint layers", icon='INFO')
-            layout.prop(context.tool_settings.image_paint, "mode", text="Painting Mode")
-        if stack.inspection not in {'MATERIAL', 'mask'}:
-            layout.prop(stack, "inspection")
-        if not layer.visible or (layer.group in stack.groups and not stack.groups[layer.group].visible):
-            layout.label(text="Active layer hidden", icon='HIDE_ON')
-        brush = context.tool_settings.image_paint.brush
-        if brush and brush.image_brush_type == 'MASK':
-            layout.label(text="Painting the brush stencil", icon='IMAGE_DATA')
-        elif layer.edit_mask:
-            layout.label(text="Painting layer mask alpha", icon='IMAGE_DATA')
-        elif layer.fill:
-            layout.label(text="Fill overrides painted coverage", icon='INFO')
-
-        panel = layer_section(layout, "settings", "Layer Settings")
-        if panel:
-            panel.prop(layer, "name", text="Name")
-            material_ui.draw_paint_canvas(panel, context, stack)
-            material_ui.draw_paint_settings(panel, stack)
-        title = "Mask (Preview)" if stack.inspection == 'mask' else "Mask"
-        panel = layer_section(layout, "mask", title)
-        if panel:
-            draw_layer_mask(panel, context, stack)
-        panel = layer_section(layout, "operations", "Layer Operations")
-        if panel:
-            material_ui.draw_paint_adjustments(panel, layer)
-            material_ui.draw_paint_merge(panel, stack)
-        panel = layer_section(layout, "transfer", "Transfer")
-        if panel:
-            if obj.data.uv_layers.active:
-                panel.label(text="Use Layers > Transfer in Sculpt Mode")
-                panel.operator("object.mode_set", text="Switch to Sculpt Mode", icon='SCULPTMODE_HLT').mode = 'SCULPT'
-            else:
-                panel.label(text="Transfer requires a UV map", icon='INFO')
-        panel = layer_section(layout, "advanced", "Advanced")
-        if panel:
-            material_ui.draw_paint_advanced(panel, context, stack)
+        material_ui.draw_material_layers(layout, context, material, viewport=True)
 
 
 class VIEW3D_PT_sculpt_dyntopo(Panel, View3DPaintPanel):

@@ -38,13 +38,13 @@
 	<key>CFBundleIconFile</key>
 	<string>blendphys.icns</string>
 	<key>CFBundleDisplayName</key>
-	<string>BlendPhys</string>
+	<string>Gu</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.github.gurralol.BlendPhys</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>BlendPhys</string>
+	<string>Gu</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -58,11 +58,11 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>A BlendPhys extension wants to access your microphone.</string>
+	<string>A Gu extension wants to access your microphone.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>A BlendPhys extension wants to access your camera.</string>
+	<string>A Gu extension wants to access your camera.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>A BlendPhys extension wants to capture your system audio.</string>
+	<string>A Gu extension wants to capture your system audio.</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>

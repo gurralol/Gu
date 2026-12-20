@@ -223,6 +223,11 @@ add_system_python_test(
 # ------------------------------------------------------------------------------
 
 add_blender_test(
+  bl_references
+  --python ${CMAKE_CURRENT_LIST_DIR}/bl_references.py
+)
+
+add_blender_test(
   script_load_keymap
   --python ${CMAKE_CURRENT_LIST_DIR}/bl_keymap_completeness.py
 )
@@ -236,6 +241,11 @@ add_blender_test(
 add_blender_test(
   script_load_addons
   --python ${CMAKE_CURRENT_LIST_DIR}/bl_load_addons.py
+)
+
+add_blender_test(
+  bl_tools
+  --python ${CMAKE_CURRENT_LIST_DIR}/bl_tools.py
 )
 
 add_blender_test(

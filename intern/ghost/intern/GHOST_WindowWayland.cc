@@ -715,7 +715,7 @@ static void gwl_window_activate(GWL_Window *win)
       win->xdg.activation_token, xdg_activation_listener_get(), win);
 
   xdg_activation_token_v1_set_app_id(win->xdg.activation_token,
-                                     GHOST_SystemWayland::xdg_app_id_get());
+                                     win->ghost_system->xdg_app_id_get());
 
   /* The serial of the input device requesting activation. */
   {
@@ -1846,7 +1846,7 @@ GHOST_WindowWayland::GHOST_WindowWayland(GHOST_SystemWayland *system,
    * when the `window_->frame.buffer_scale` changed. */
   const int32_t size_min[2] = {320, 240};
 
-  const char *xdg_app_id = GHOST_SystemWayland::xdg_app_id_get();
+  const char *xdg_app_id = system_->xdg_app_id_get();
 
   {
     window_->xdg_decor = new GWL_XDG_Decor_Window;

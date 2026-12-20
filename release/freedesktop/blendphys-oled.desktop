@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Gu
+Exec=blender %f
+Icon=blendphys-oled
+StartupWMClass=blendphys-oled
+NoDisplay=true
+Terminal=false

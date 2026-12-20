@@ -611,6 +611,7 @@ void DepsgraphRelationBuilder::build_id(ID *id)
     case ID_SCR:
     case ID_BR:
     case ID_WM:
+    case ID_RB:
     case ID_PAL:
     case ID_PC:
     case ID_WS:

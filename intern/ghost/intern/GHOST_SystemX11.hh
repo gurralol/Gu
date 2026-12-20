@@ -27,8 +27,8 @@
 #endif
 
 #if defined(WITH_X11_XINPUT) && defined(X_HAVE_UTF8_STRING)
-#  define GHOST_X11_RES_NAME "Blender"  /* res_name */
-#  define GHOST_X11_RES_CLASS "Blender" /* res_class */
+#  define GHOST_X11_RES_NAME "blendphys"  /* res_name */
+#  define GHOST_X11_RES_CLASS "blendphys" /* res_class */
 #endif
 
 /* generic error handlers */
@@ -59,6 +59,8 @@ class GHOST_WindowX11;
  */
 class GHOST_SystemX11 : public GHOST_System {
  public:
+  void setIconGenerator(const GHOST_IconGenerator *icon_generator) override;
+
   /**
    * Constructor
    * this class should only be instantiated by GHOST_ISystem.

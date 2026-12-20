@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>com.github.gurralol.BlendPhys</id>
-  <launchable type="desktop-id">blender.desktop</launchable>
-  <name>BlendPhys</name>
+  <launchable type="desktop-id">blendphys.desktop</launchable>
+  <name>Gu</name>
   <summary>Simulate, sculpt and paint 3D characters</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only AND AGPL-3.0-or-later</project_license>
@@ -10,7 +10,7 @@
     <name>BlendPhys contributors</name>
   </developer>
   <description>
-    <p>BlendPhys is an independent fork of Blender for character physics.
+    <p>Gu is an independent fork of Blender for character physics.
     Simulate muscles, skin, cloth and strands together and edit characters
     with integrated sculpting and painting tools.</p>
   </description>

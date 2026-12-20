@@ -114,7 +114,7 @@ class TOPBAR_MT_editor_menus(Menu):
         if getattr(context.area, "show_menus", False):
             layout.menu("TOPBAR_MT_blender", text="", icon='BLENDER')
         else:
-            layout.menu("TOPBAR_MT_blender", text="BlendPhys")
+            layout.menu("TOPBAR_MT_blender", text="Gu")
 
         layout.menu("TOPBAR_MT_file")
         layout.menu("TOPBAR_MT_edit")
@@ -129,7 +129,7 @@ class TOPBAR_MT_editor_menus(Menu):
 
 
 class TOPBAR_MT_blender(Menu):
-    bl_label = "BlendPhys"
+    bl_label = "Gu"
 
     def draw(self, _context):
         layout = self.layout
@@ -733,7 +733,7 @@ class TOPBAR_MT_help(Menu):
 
         layout.separator()
 
-        layout.operator("wm.url_open_preset", text="Report a BlendPhys Bug", icon='URL').type = 'BUG'
+        layout.operator("wm.url_open_preset", text="Report a Gu Bug", icon='URL').type = 'BUG'
         layout.operator("wm.sysinfo")
 
 

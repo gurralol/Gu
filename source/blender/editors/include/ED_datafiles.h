@@ -20,6 +20,9 @@ extern const char datatoc_preview_blend[];
 extern int datatoc_preview_grease_pencil_blend_size;
 extern const char datatoc_preview_grease_pencil_blend[];
 
+extern int datatoc_gu_icon_png_size;
+extern const char datatoc_gu_icon_png[];
+
 extern int datatoc_splash_png_size;
 extern const char datatoc_splash_png[];
 

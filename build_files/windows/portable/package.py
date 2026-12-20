@@ -16,7 +16,7 @@ def digest(path):
 
 
 def inspect(root, arch):
-    exe = root / "BlendPhys.exe"
+    exe = root / "Gu.exe"
     with exe.open("rb") as f:
         f.seek(60)
         f.seek(int.from_bytes(f.read(4), "little"))
@@ -50,11 +50,11 @@ def package(root, arch, version, archive):
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     (root / "portable").mkdir(exist_ok=True)
     (root / "README.txt").write_text(
-        f"BlendPhys {version} for Windows {arch} (prerelease)\n\n"
-        "Extract the entire folder to a writable location and run BlendPhys.exe.\n"
+        f"Gu {version} for Windows {arch} (prerelease)\n\n"
+        "Extract the entire folder to a writable location and run Gu.exe.\n"
         "Keep the portable folder to store preferences here. No SDK installation is required.\n"
         "GPU acceleration requires compatible hardware and drivers. CPU mode is available.\n"
-        "Use copies of your files. Standard Blender can discard BlendPhys features.\n"
+        "Use copies of your files. Standard Blender can discard Gu features.\n"
         "Unofficial Blender fork. See license/BlendPhys.md for credits and GPL and AGPL terms.\n"
         f"Source and build scripts https://github.com/gurralol/BlendPhys/tree/{sha}\n",
         encoding="utf-8")
@@ -70,7 +70,7 @@ def package(root, arch, version, archive):
 def test(archive, arch):
     if digest(archive) != archive.with_suffix(".zip.sha256").read_text(encoding="ascii"):
         raise RuntimeError("ZIP checksum mismatch")
-    with tempfile.TemporaryDirectory(prefix="BlendPhys test ") as temp:
+    with tempfile.TemporaryDirectory(prefix="Gu test ") as temp:
         with zipfile.ZipFile(archive) as z:
             z.extractall(temp)
         root = Path(temp) / archive.stem
@@ -80,10 +80,10 @@ def test(archive, arch):
             if key.startswith(("CUDA_PATH", "BLENDER_", "PYTHON", "HIP_PATH")):
                 del env[key]
         for script, args, marker in [
-            (Path(__file__).with_name("smoke.py"), [], "BlendPhys portable smoke passed"),
+            (Path(__file__).with_name("smoke.py"), [], "Gu portable smoke passed"),
             (Path("tests/python/modeling/modifiers/physics_device_auto.py"), ["--", "CPU"], "Automatic replay CPU"),
         ]:
-            result = subprocess.run([root / "BlendPhys.exe", "-b", "--factory-startup", "-noaudio",
+            result = subprocess.run([root / "Gu.exe", "-b", "--factory-startup", "-noaudio",
                                      "--python-exit-code", "1", "--python", script.resolve(), *args],
                                     env=env, cwd=temp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, errors="replace", timeout=600)
@@ -102,7 +102,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not re.fullmatch(r"5\.3\.1-beta\.[1-9][0-9]*", args.version):
         parser.error("Expected 5.3.1-beta.N")
-    archive = args.work / "dist" / f"BlendPhys-{args.version}-windows-{args.arch}.zip"
+    archive = args.work / "dist" / f"Gu-{args.version}-windows-{args.arch}.zip"
     if args.mode == "pack":
         package(args.work / "install", args.arch, args.version, archive)
     else:

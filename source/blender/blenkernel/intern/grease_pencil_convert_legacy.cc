@@ -3023,6 +3023,8 @@ static void legacy_gpencil_sanitize_annotations(Main &bmain)
             /* #View3D.gpd is deprecated and can be ignored here. */
           case SPACE_GRAPH:
           case SPACE_OUTLINER:
+          case SPACE_TOOLS:
+          case SPACE_PATTERN:
           case SPACE_PROPERTIES:
           case SPACE_FILE:
           case SPACE_INFO:
@@ -3036,6 +3038,7 @@ static void legacy_gpencil_sanitize_annotations(Main &bmain)
           case SPACE_TOPBAR:
           case SPACE_STATUSBAR:
           case SPACE_SPREADSHEET:
+          case SPACE_REFERENCES:
           case SPACE_PROJECT:
             break;
         }

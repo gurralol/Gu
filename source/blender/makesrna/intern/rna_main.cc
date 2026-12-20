@@ -240,6 +240,7 @@ RNA_MAIN_LISTBASE_FUNCS_DEF(movieclips)
 RNA_MAIN_LISTBASE_FUNCS_DEF(nodetrees)
 RNA_MAIN_LISTBASE_FUNCS_DEF(objects)
 RNA_MAIN_LISTBASE_FUNCS_DEF(paintcurves)
+RNA_MAIN_LISTBASE_FUNCS_DEF(reference_boards)
 RNA_MAIN_LISTBASE_FUNCS_DEF(palettes)
 RNA_MAIN_LISTBASE_FUNCS_DEF(particles)
 RNA_MAIN_LISTBASE_FUNCS_DEF(pointclouds)
@@ -563,6 +564,12 @@ void RNA_def_main(BlenderRNA *brna)
        "Particles",
        "Particle data-blocks",
        RNA_def_main_particles},
+      {"reference_boards",
+       "ReferenceBoard",
+       "rna_Main_reference_boards_begin",
+       "Reference Boards",
+       "Reference boards in this file",
+       nullptr},
       {"palettes",
        "Palette",
        "rna_Main_palettes_begin",

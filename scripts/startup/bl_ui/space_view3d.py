@@ -9392,6 +9392,7 @@ class AssetShelfHiddenByDefault:
 
 
 class VIEW3D_AST_brush_sculpt(View3DAssetShelf, bpy.types.AssetShelf):
+    bl_activate_operator = "SCULPT_OT_activate_shelf_brush"
     mode = 'SCULPT'
     mode_prop = "use_paint_sculpt"
     brush_type_prop = "sculpt_brush_type"

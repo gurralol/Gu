@@ -76,8 +76,7 @@ def physics_group(scene, obj):
 
 def physics_group_ui(layout, context):
     group = physics_group(context.scene, context.object)
-    layout.label(text="Simulation Group: " + group.name)
-    physics_diagnostics_ui(layout, context)
+    layout.label(text=iface_("Simulation Group: %s") % group.name, translate=False)
 
 
 def physics_diagnostics_ui(layout, context):
@@ -124,30 +123,34 @@ def pin_groups_ui(layout, obj, modifier):
     layout.operator("object.physics_pin_add", icon='ADD')
 
 
-def attachments_ui(layout, context, modifier, *, jiggle=False):
-    """Draw attachments for the active body modifier or jiggle constraint."""
+def attachments_ui(layout, context, modifier, *, jiggle=False, rigid_body=False):
+    """Draw attachments for the active modifier, rigid body or jiggle constraint."""
     layout.use_property_split = True
     layout.use_property_decorate = True
     layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
     obj = context.object
+    deformable = not (jiggle or rigid_body)
     if jiggle:
         layout.context_pointer_set("attachment_constraint", modifier)
     for index, attachment in enumerate(modifier.attachments):
         box = layout.box()
         row = box.row()
         row.label(text=attachment.name, icon='CONSTRAINT')
-        row.operator("object.physics_attachment_remove", text="", icon='X').index = index
+        remove = row.operator("object.physics_attachment_remove", text="", icon='X')
+        remove.index = index
+        remove.rigid_body = rigid_body
         if jiggle:
             box.prop(attachment, "bone_position", slider=True)
         elif obj.type == 'CURVES':
             box.prop_search(attachment, "point_attribute", obj.data, "attributes")
         else:
-            group_owner = physics_vertex_group_source(context, modifier)
+            group_owner = obj if rigid_body else physics_vertex_group_source(context, modifier)
             box.prop_search(attachment, "vertex_group", group_owner, "vertex_groups")
         box.prop(attachment, "target")
-        if not jiggle:
+        if deformable:
             box.prop(attachment, "mode")
-        if not jiggle and attachment.mode == 'SURFACE_SLIDE':
+        mode = attachment.mode if deformable else None
+        if mode == 'SURFACE_SLIDE':
             owner, collection = ((obj.data, "attributes") if obj.type == 'CURVES' else
                                  (physics_vertex_group_source(context, modifier), "vertex_groups"))
             box.prop_search(attachment, "slide_group", owner, collection)
@@ -156,20 +159,20 @@ def attachments_ui(layout, context, modifier, *, jiggle=False):
             if attachment.use_smooth_crossings:
                 box.prop(attachment, "surface_smoothing")
             box.prop_search(attachment, "settle_group", owner, collection)
-        elif jiggle or attachment.mode != 'SLIDING_EYELET':
+        elif mode != 'SLIDING_EYELET':
             box.prop(attachment, "strength", slider=True)
-        if jiggle or attachment.mode != 'SLIDING_EYELET':
+        if mode != 'SLIDING_EYELET':
             box.prop(attachment, "patch_stiffness")
             box.prop(attachment, "break_force")
             if attachment.break_force > 0:
                 box.prop(attachment, "release_time")
             if attachment.patch_stiffness > 0 or attachment.break_force > 0:
                 box.prop(attachment, "patch_falloff")
-        if not jiggle and modifier.type == 'TETRAHEDRAL_SOFT_BODY' and attachment.mode == 'PIVOT':
+        if deformable and modifier.type == 'TETRAHEDRAL_SOFT_BODY' and mode == 'PIVOT':
             for prop in ("bend_stiffness", "bend_damping"):
                 box.prop(attachment, prop, slider=True)
                 box.prop_search(attachment, prop + "_group", group_owner, "vertex_groups")
-        if not jiggle and attachment.mode == 'SLIDING_EYELET':
+        if mode == 'SLIDING_EYELET':
             if obj.type == 'MESH':
                 box.prop(attachment, "use_eyelet_bend")
             if obj.type != 'MESH' or not attachment.use_eyelet_bend:
@@ -177,9 +180,9 @@ def attachments_ui(layout, context, modifier, *, jiggle=False):
             box.prop(attachment, "max_distance", text="Max Bind Distance")
         else:
             box.prop(attachment, "max_distance")
-        if not jiggle and modifier.type == 'TETRAHEDRAL_SOFT_BODY':
+        if deformable and modifier.type == 'TETRAHEDRAL_SOFT_BODY':
             box.prop(attachment, "show_links")
-    layout.operator("object.physics_attachment_add", icon='ADD')
+    layout.operator("object.physics_attachment_add", icon='ADD').rigid_body = rigid_body
 
 
 class PHYSICS_PT_add(PhysicButtonsPanel, Panel):
@@ -519,12 +522,13 @@ class PhysicsMaterialPreset(PresetPanel):
 
     @staticmethod
     def signature(modifier):
-        from bl_operators.presets import AddPresetCloth, AddPresetLiquid, AddPresetTetrahedralSoftBody
+        from bl_operators.presets import AddPresetCloth, AddPresetLiquid, AddPresetStrand, AddPresetTetrahedralSoftBody
         from operator import attrgetter
 
         preset = {
             'CLOTH': AddPresetCloth,
             'LIQUID': AddPresetLiquid,
+            'STRAND': AddPresetStrand,
             'TETRAHEDRAL_SOFT_BODY': AddPresetTetrahedralSoftBody,
         }[modifier.type]
         values = []
@@ -539,6 +543,8 @@ class PhysicsMaterialPreset(PresetPanel):
             modifier = context.cloth
         elif cls.preset_subdir == "liquid":
             modifier = liquid_modifier(context.object)
+        elif cls.preset_subdir == "strand":
+            modifier = strand_modifier(context.object)
         else:
             modifier = tetrahedral_soft_body_modifier(context.object)
         key = (modifier.id_data.session_uid, modifier.persistent_uid, modifier.type)
@@ -568,8 +574,7 @@ class PhysicsGroupFooter:
     bl_options = {'HIDE_HEADER'}
 
     def draw(self, context):
-        group = physics_group(context.scene, context.object)
-        self.layout.label(text=iface_("Simulation Group: %s") % group.name, translate=False)
+        physics_group_ui(self.layout, context)
 
 
 class PHYSICS_PT_tetrahedral_soft_body_presets(PhysicsMaterialPreset, Panel):
@@ -1002,7 +1007,7 @@ class StrandPanel(PhysicButtonsPanel):
         return super().poll(context) and strand_modifier(context.object) is not None
 
 
-class PHYSICS_PT_strand_presets(PresetPanel, Panel):
+class PHYSICS_PT_strand_presets(PhysicsMaterialPreset, Panel):
     bl_label = "Strand Presets"
     preset_subdir = "strand"
     preset_operator = "script.execute_preset"
@@ -1013,17 +1018,12 @@ class PHYSICS_PT_strand(StrandPanel, Panel):
     """Strings, necklaces and cords made of edges, and hair made of curves."""
     bl_label = "Strand"
 
-    def draw_header_preset(self, _context):
-        PHYSICS_PT_strand_presets.draw_panel_header(self.layout)
-
     def draw(self, context):
-        modifier = strand_modifier(context.object)
-        layout = self.layout
-        layout.use_property_split = True
-        layout.use_property_decorate = False
-        layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
-        physics_group_ui(layout, context)
-        layout.prop(modifier, "iterations")
+        PHYSICS_PT_strand_presets.draw_selector(self.layout, context, strand_modifier(context.object))
+
+
+class PHYSICS_PT_strand_group(PhysicsGroupFooter, StrandPanel, Panel):
+    bl_parent_id = "PHYSICS_PT_strand"
 
 
 class PHYSICS_PT_strand_physical_properties(StrandPanel, Panel):
@@ -1038,25 +1038,36 @@ class PHYSICS_PT_strand_physical_properties(StrandPanel, Panel):
         layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
         layout.prop(modifier, "density", text="Density (kg/m)")
         layout.prop(modifier, "radius")
+        layout.prop(modifier, "stretch_compliance")
+        layout.prop(modifier, "bending_compliance")
         layout.prop(modifier, "damping")
-        header, advanced = layout.panel("strand_compliance", default_closed=True)
-        header.label(text="Advanced Elasticity")
-        if advanced:
-            advanced.prop(modifier, "stretch_compliance")
-            advanced.prop(modifier, "bending_compliance")
+
+
+class PHYSICS_PT_strand_advanced(StrandPanel, Panel):
+    bl_label = "Advanced"
+    bl_parent_id = "PHYSICS_PT_strand"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        modifier = strand_modifier(context.object)
+        layout = self.layout
+        layout.use_property_split = True
+        layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
+        layout.prop(modifier, "iterations")
+        layout.separator()
         layout.prop(modifier, "use_rods")
         if modifier.use_rods:
             layout.prop(modifier, "tip_radius_ratio")
             layout.prop(modifier, "root_stiffness")
             layout.prop(modifier, "cross_stiffness")
             layout.prop(modifier, "twist_compliance")
-            row = layout.column()
-            row.use_property_decorate = True
-            row.prop(modifier, "root_roll")
-            row.prop(modifier, "rest_twist")
+            layout.prop(modifier, "root_roll")
+            layout.prop(modifier, "rest_twist")
+            layout.separator()
             layout.prop(modifier, "clump_strength")
             if modifier.clump_strength:
                 layout.prop(modifier, "clump_size")
+        physics_diagnostics_ui(layout, context)
 
 
 class PHYSICS_PT_strand_shape(StrandPanel, Panel):
@@ -1185,6 +1196,8 @@ classes = (
     PHYSICS_PT_strand_object_collision,
     PHYSICS_PT_strand_self_collision,
     PHYSICS_PT_strand_floor,
+    PHYSICS_PT_strand_advanced,
+    PHYSICS_PT_strand_group,
 )
 
 

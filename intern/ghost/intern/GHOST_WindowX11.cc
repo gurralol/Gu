@@ -315,18 +315,7 @@ GHOST_WindowX11::GHOST_WindowX11(GHOST_SystemX11 *system,
     motifShowWindowFrame(false);
   }
 
-  /* set the icon */
-  {
-    Atom _NET_WM_ICON = XInternAtom(display_, "_NET_WM_ICON", False);
-    XChangeProperty(display_,
-                    window_,
-                    _NET_WM_ICON,
-                    XA_CARDINAL,
-                    32,
-                    PropModeReplace,
-                    (uchar *)BLENDER_ICONS_WM_X11,
-                    ARRAY_SIZE(BLENDER_ICONS_WM_X11));
-  }
+  updateIcon();
 
   /* set the process ID (_NET_WM_PID) */
   {
@@ -482,6 +471,45 @@ void GHOST_WindowX11::refreshXInputDevices()
 }
 
 #endif /* WITH_X11_XINPUT */
+
+void GHOST_WindowX11::updateIcon()
+{
+  std::vector<unsigned long> icons;
+  if (const GHOST_IconGenerator *generator = system_->icon_generator_) {
+    if (const char *id = generator->desktop_id) {
+      XClassHint hint{const_cast<char *>(id), const_cast<char *>(id)};
+      XSetClassHint(display_, window_, &hint);
+      XChangeProperty(display_,
+                      window_,
+                      XInternAtom(display_, "_KDE_NET_WM_DESKTOP_FILE", False),
+                      XInternAtom(display_, "UTF8_STRING", False),
+                      8,
+                      PropModeReplace,
+                      reinterpret_cast<const unsigned char *>(id),
+                      int(strlen(id)));
+    }
+    for (const int size : {16, 32, 48, 64, 128}) {
+      std::vector<uint8_t> pixels(size * size * 4);
+      generator->generate_fn(generator, this, pixels.data(), size);
+      icons.push_back(size);
+      icons.push_back(size);
+      /* Xlib expects one native long per 32-bit ARGB pixel. */
+      for (int i = 0; i < size * size * 4; i += 4) {
+        icons.push_back((uint32_t(pixels[i + 3]) << 24) | (pixels[i] << 16) |
+                        (pixels[i + 1] << 8) | pixels[i + 2]);
+      }
+    }
+  }
+  const unsigned long *data = icons.empty() ? BLENDER_ICONS_WM_X11 : icons.data();
+  XChangeProperty(display_,
+                  window_,
+                  XInternAtom(display_, "_NET_WM_ICON", False),
+                  XA_CARDINAL,
+                  32,
+                  PropModeReplace,
+                  reinterpret_cast<const unsigned char *>(data),
+                  icons.empty() ? ARRAY_SIZE(BLENDER_ICONS_WM_X11) : int(icons.size()));
+}
 
 Window GHOST_WindowX11::getXWindow()
 {

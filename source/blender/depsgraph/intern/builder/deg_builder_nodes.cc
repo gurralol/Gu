@@ -666,6 +666,7 @@ void DepsgraphNodeBuilder::build_id(ID *id, const bool force_be_visible)
     case ID_SCR:
     case ID_BR:
     case ID_WM:
+    case ID_RB:
     case ID_PAL:
     case ID_PC:
     case ID_WS:

@@ -98,6 +98,8 @@ struct GHOST_IconGenerator {
                       int icon_size);
   /** Implementation specific data. */
   GHOST_TUserDataPtr user_data;
+  /** Optional desktop entry ID for task managers that prefer the launcher icon. */
+  const char *desktop_id = nullptr;
 };
 
 enum GHOST_GPUFlags {

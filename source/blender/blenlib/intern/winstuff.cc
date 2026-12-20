@@ -195,7 +195,7 @@ bool BLI_windows_register_blend_extension(const bool all_users)
 
   const DWORD length = GetModuleFileNameA(nullptr, blender_path, sizeof(blender_path));
   if (!length || length == sizeof(blender_path) ||
-      _stricmp(PathFindFileNameA(blender_path), "BlendPhys.exe") != 0)
+      _stricmp(PathFindFileNameA(blender_path), "Gu.exe") != 0)
   {
     return false;
   }

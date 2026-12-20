@@ -118,6 +118,7 @@ class LayerLayout(Layout):
 
 
 def check_layers():
+    from bl_ui.properties_material import MATERIAL_PT_paint_stack
     from bl_ui.space_view3d_toolbar import VIEW3D_PT_paint_layers, VIEW3D_PT_sculpt_layers
     bpy.ops.wm.read_factory_settings()
     mat = bpy.context.object.active_material
@@ -136,7 +137,8 @@ def check_layers():
         layout = LayerLayout()
         assert panel.poll(bpy.context)
         panel.draw(SimpleNamespace(layout=layout), bpy.context)
-        expected = ['Layer Settings', 'Mask', 'Layer Operations', 'Transfer', 'Advanced']
+        expected = ['Layer Settings', 'Mask', 'Layer Operations', 'Transfer']
+        expected += ['Advanced'] if mode == 'SCULPT' else ['Stylization', 'Mesh Maps', 'Output', 'Maintenance']
         assert [label for label in layout.labels if label in expected] == expected
         rows = [(kw['text'], kw['depress']) for _, kw, _ in layout.buttons if kw.get('text') in {'Lower', 'Upper'}]
         assert rows == [('Upper', True), ('Lower', False)], rows
@@ -150,6 +152,18 @@ def check_layers():
             assert 'Influence' not in layout.labels
             assert [key for key in layout.order if isinstance(key, int)] == [2, 1]
         else:
+            props = LayerLayout()
+            with bpy.context.temp_override(material=mat):
+                MATERIAL_PT_paint_stack.draw(SimpleNamespace(layout=props), bpy.context)
+            for ui in (layout, props):
+                assert {'Canvas', 'Painting', 'Layer Mask', 'Export', 'Merge & Flatten'} <= set(ui.labels)
+                assert ui.order.count('opacity') == ui.order.count('visible') == 2
+                assert ui.order.count('inspection') == 1
+                assert {'color', 'roughness', 'metallic', 'height', 'edit_mask'} <= ui.controls
+                assert {'material.paint_style', 'material.paint_map_bake', 'material.paint_stack_pack',
+                        'material.paint_export', 'material.paint_audit'} <= {name for name, _, _ in ui.buttons}
+            assert [label for label in props.labels if label in expected] == [
+                label for label in expected if label != 'Transfer']
             assert {'Target', 'Layer', 'Effect', 'Reveal', 'Brush Stencil', 'Mask Settings'} <= set(layout.labels)
             assert {'invert_mask', 'use_mask', 'edit_mask', 'stencil_image'} <= layout.controls
             assert any(name == 'material.paint_layer_mask_clear' for name, _, _ in layout.buttons)
@@ -158,7 +172,49 @@ def check_layers():
             bpy.ops.wm.context_set_int(data_path=select.data_path, value=select.value)
             assert mat.paint_stack.active.name == 'Lower'
             assert mat.node_tree.nodes.active.image == mat.paint_stack.active.coverage
+            lower = LayerLayout()
+            panel.draw(SimpleNamespace(layout=lower), bpy.context)
+            assert 'Layer Coverage' in lower.labels
         bpy.ops.object.mode_set(mode='OBJECT')
+
+
+def check_paint_targets():
+    import numpy as np
+    from bl_ui.properties_material import draw_paint_canvas
+    from strokes import paint, pixels, samples, set_view3d_context_override
+
+    bpy.ops.wm.read_factory_settings()
+    mat = bpy.context.object.active_material
+    stack = mat.paint_stack
+    stack.resolution = 128
+    assert bpy.ops.material.paint_stack_setup() == {'FINISHED'}
+    stack.active.fill = True
+    assert bpy.ops.material.paint_style(create=True) == {'FINISHED'}
+    assert bpy.ops.material.paint_style_convert() == {'FINISHED'}
+    assert bpy.ops.material.paint_layer_mask() == {'FINISHED'}
+    ctx = bpy.context.copy()
+    set_view3d_context_override(ctx)
+    with bpy.context.temp_override(**ctx):
+        bpy.ops.view3d.view_axis(type='FRONT')
+        bpy.ops.view3d.view_selected()
+    bpy.ops.paint.texture_paint_toggle()
+    ctx = bpy.context.copy()
+    set_view3d_context_override(ctx)
+    brush = activate(ctx, 'Gouache')
+    brush.use_alpha = True
+    bpy.ops.ed.undo_push(message="Paint targets")
+    region = ctx['region']
+    layer = stack.active
+    for label, image, other in (('Layer Mask', layer.mask, layer.pigment), ('Image Color', layer.pigment, layer.mask)):
+        layer.edit_mask = image == layer.mask
+        brush.blend = 'ERASE_ALPHA' if layer.edit_mask else 'MIX'
+        layout = LayerLayout()
+        draw_paint_canvas(layout, bpy.context, stack)
+        assert label in layout.labels, layout.labels
+        before, untouched = pixels(image), pixels(other)
+        paint(ctx, samples(lambda x, y: (region.width*x, region.height*y), 'line', 96))
+        assert np.any(pixels(image) != before), label
+        np.testing.assert_array_equal(pixels(other), untouched)
 
 
 if __name__ == '__main__':
@@ -213,3 +269,4 @@ if __name__ == '__main__':
                 assert 'jitter' not in BrushPanel().controls(Dynamics.draw, bpy.context)
 
     check_layers()
+    check_paint_targets()

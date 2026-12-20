@@ -2697,6 +2697,8 @@ static BIFIconID tree_element_get_icon_from_id(const ID *id)
       return ICON_CURVE_BEZCURVE;
     case ID_PA:
       return ICON_PARTICLES;
+    case ID_RB:
+      return ICON_IMAGE_REFERENCE;
     case ID_PAL:
       return ICON_COLOR;
     case ID_VF:

@@ -4,7 +4,7 @@
 
 from bpy.types import Panel
 from bpy.app.translations import contexts as i18n_contexts
-from bl_ui.properties_physics_common import attachments_ui, physics_group_ui
+from bl_ui.properties_physics_common import attachments_ui, physics_diagnostics_ui, physics_group_ui
 
 
 class ObjectConstraintPanel:
@@ -498,38 +498,47 @@ class ConstraintButtonsPanel:
 
         if context.mode == 'POSE':
             layout.operator("constraint.jiggle_selected")
-        layout.prop(con, "use_frequency")
-        if con.use_frequency:
-            layout.prop(con, "frequency")
-            layout.prop(con, "damping_ratio")
-        else:
-            layout.prop(con, "stiffness", slider=True)
-            layout.prop(con, "damping")
-        layout.prop(con, "gravity")
-        layout.prop(con, "mass")
+        layout.prop(con, "use_world", text="Shared Simulation")
+        if not con.use_world:
+            layout.prop(con, "substeps")
 
-        layout.separator()
-        layout.prop(con, "joint")
-        layout.prop(con, "max_angle")
-        if con.joint == 'BALL':
-            layout.prop(con, "max_twist")
+        header, motion = layout.panel("jiggle_motion", default_closed=False)
+        header.label(text="Motion")
+        if motion:
+            motion.prop(con, "use_frequency")
+            if con.use_frequency:
+                motion.prop(con, "frequency")
+                motion.prop(con, "damping_ratio")
+            else:
+                motion.prop(con, "stiffness", slider=True)
+                motion.prop(con, "damping")
+            motion.prop(con, "gravity")
+            motion.prop(con, "mass")
 
-        layout.separator()
-        col = layout.column(heading="Collisions")
-        col.prop(con, "use_collision", text="Objects")
-        col.prop(con, "use_bone_collision", text="Bones")
-        sub = layout.column()
-        sub.active = con.use_collision or con.use_bone_collision
-        sub.prop(con, "radius")
-        layout.prop(con, "use_world")
+        header, limits = layout.panel("jiggle_limits", default_closed=True)
+        header.label(text="Limits")
+        if limits:
+            limits.prop(con, "joint")
+            limits.prop(con, "max_angle")
+            if con.joint == 'BALL':
+                limits.prop(con, "max_twist")
+
+        header, collisions = layout.panel("jiggle_collisions", default_closed=True)
+        header.label(text="Collisions")
+        if collisions:
+            collisions.prop(con, "use_collision", text="Objects")
+            collisions.prop(con, "use_bone_collision", text="Bones")
+            radius = collisions.row()
+            radius.active = con.use_collision or con.use_bone_collision
+            radius.prop(con, "radius")
+
         if con.use_world:
-            physics_group_ui(layout, context)
             header, panel = layout.panel("jiggle_attachments", default_closed=True)
             header.label(text="Attachments")
             if panel:
                 attachments_ui(panel, context, con, jiggle=True)
-        else:
-            layout.prop(con, "substeps")
+            physics_diagnostics_ui(layout, context)
+            physics_group_ui(layout, context)
 
         # Influence blends the simulated pose with the animation.
         self.draw_influence(layout, con)

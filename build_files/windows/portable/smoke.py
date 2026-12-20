@@ -11,10 +11,10 @@ assert bpy.app.version == (5, 3, 1)
 assert _cycles.with_dlss
 assert bpy.app.build_options.cycles
 root = Path(bpy.app.binary_path).resolve().parent
-assert bpy.ops.wm.splash_about.get_rna_type().name == "About BlendPhys"
-assert bpy.types.TOPBAR_MT_blender.bl_label == "BlendPhys"
+assert bpy.ops.wm.splash_about.get_rna_type().name == "About Gu"
+assert bpy.types.TOPBAR_MT_blender.bl_label == "Gu"
 assert "[TetGen]" in (root / "license/license.md").read_text(encoding="utf-8")
-assert "BlendPhys" in (root / "readme.html").read_text(encoding="utf-8")
+assert "Gu" in (root / "readme.html").read_text(encoding="utf-8")
 if bpy.app.binary_path.lower().endswith(".exe"):
     assert Path(bpy.utils.user_resource("CONFIG", create=True)).resolve().is_relative_to(root / "portable")
 for name in ("blendphys_sculpt", "blendphys_stylized"):
@@ -39,4 +39,4 @@ with tempfile.TemporaryDirectory() as tmp:
     assert bpy.ops.render.render(write_still=True) == {"FINISHED"}
     pixels = np.array(bpy.data.images.load(scene.render.filepath).pixels).reshape(-1, 4)
     assert np.isfinite(pixels).all() and np.ptp(pixels[:, :3]) > 0
-print("BlendPhys portable smoke passed", flush=True)
+print("Gu portable smoke passed", flush=True)

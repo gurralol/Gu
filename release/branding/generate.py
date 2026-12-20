@@ -1,39 +1,46 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Generate BlendPhys artwork from vector paths. Requires FFmpeg with librsvg and Space Grotesk Bold."""
-import math
+"""Package Gu icons with Pillow. Defaults to the rendered Jelly G."""
+import argparse
+import base64
+from io import BytesIO
 from pathlib import Path
 import struct
-import subprocess
-import tempfile
+
+from PIL import Image
 
 RELEASE = Path(__file__).resolve().parents[1]
-# A folded triangular ribbon. The same three faces form the monochrome cutout.
-FACES = (('#74f9d1', 120), ('#48befb', 240), ('#9685ff', 0))
-RIBBON = "M10 94 18 80H74L85 99H13Q7 99 10 94Z"
 
 
-def svg(body, width=120, height=120):
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-            f'viewBox="0 0 {width} {height}">\n{body}\n</svg>\n')
+def symbolic_mark(icon, color, size):
+    """High contrast silhouettes for theme-tinted controls and symbolic desktop icons."""
+    if icon == "jelly":
+        body = (f'<path fill="none" stroke="{color}" stroke-width="26" '
+                'stroke-linecap="round" stroke-linejoin="round" '
+                'd="M78 26 C54 6 18 24 16 54 C14 79 38 90 62 83 '
+                'C79 79 82 68 84 54 H57"/>')
+    elif icon == "initial":
+        body = f'''<path fill="none" stroke="{color}" stroke-width="21" stroke-linecap="round"
+ d="M66 26 C36 12 7 42 17 74 C27 105 82 96 81 57 H51"/>
+<path fill="{color}" d="M81 2L87 14 100 16 90 26 93 39 81 33 69 39 71 26 62 16 75 14Z"/>'''
+    else:
+        # Cut the eyes and smile out of the silhouette so they survive theme tinting.
+        eyes = ("M30 39H70Q68 58 53 48L50 44 47 48Q32 58 30 39Z" if icon == "wink" else
+                "M37 39H44V49H37Z M56 39H63V49H56Z")
+        body = (f'<path fill="{color}" fill-rule="evenodd" '
+                'd="M31 29C17 -6 83 -6 69 29C103 4 114 64 77 59'
+                'C111 83 54 116 50 76C46 116 -11 83 23 59C-14 64 -3 4 31 29Z '
+                f'{eyes} M32 55Q50 73 68 55L64 51Q50 64 36 51Z"/>')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" '
+            f'viewBox="0 0 100 100">{body}</svg>\n')
 
 
-def mark(color=None):
-    return '\n'.join(f'<path fill="{color or fill}" transform="rotate({angle} 60 68)" d="{RIBBON}"/>'
-                     for fill, angle in FACES)
+def png(image):
+    output = BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
 
 
-def render(source, width, *, x11=False):
-    output = ["-pix_fmt", "bgra", "-f", "rawvideo"] if x11 else ["-f", "image2pipe", "-vcodec", "png"]
-    with tempfile.TemporaryDirectory() as temp:
-        path = Path(temp) / "art.svg"
-        path.write_text(source)
-        return subprocess.check_output([
-            "ffmpeg", "-v", "error", "-width", str(width * 2), "-i", str(path),
-            "-vf", f"scale={width}:-1:flags=lanczos", "-frames:v", "1", *output, "-",
-        ])
-
-
-def x11_header(tile):
+def x11_header(frames):
     lines = [
         "/* SPDX-FileCopyrightText: 2001-2002 NaN Holding BV. All rights reserved.",
         " *",
@@ -46,62 +53,53 @@ def x11_header(tile):
     ]
     for size in (16, 32, 48, 64):
         lines.append(f"    {size}, {size},")
-        pixels = struct.unpack(f"<{size * size}I", render(tile, size, x11=True))
+        pixels = struct.unpack(f"<{size * size}I", frames[size].tobytes("raw", "BGRA"))
         for i in range(0, len(pixels), 8):
             lines.append("    " + ", ".join(f"0x{v:08x}" for v in pixels[i:i+8]) + ",")
     return "\n".join(lines) + "\n};\n"
 
 
-def splash():
-    # Project a rippling triangular mesh, drawing distant rows first.
-    layers = ['''<defs>
-<radialGradient id="sky" cx="73%" cy="74%" r="74%">
-<stop stop-color="#294787"/><stop offset="1" stop-color="#0b1120"/>
-</radialGradient></defs>
-<rect width="1200" height="600" fill="url(#sky)"/>''']
-    previous = []
-    for row in range(36):
-        points = []
-        t = row / 35
-        for col in range(47):
-            x = col * 33 - 115 + (row % 2) * 16.5
-            z = (x - 930 + 350 * t) / 215
-            y = 410 + 360 * t - 312 * math.exp(-z*z) + 60 * math.sin(x/135 + t*7)
-            points.append(f"{x:g},{y:.1f}")
-        color = f"rgb({100 + int(43*t)},{245 - int(129*t)},{226 + int(26*t)})"
-        layers.append(f'<g stroke="{color}" stroke-width="1.3" opacity="{0.32 + t*0.65:.2f}">')
-        layers.append(f'<polyline points="{" ".join(points)}" fill="none"/>')
-        if previous:
-            pairs = zip(previous, points) if row % 2 else zip(points, previous)
-            layers.append('<polyline fill="none" points="' + ' '.join(a+' '+b for a, b in pairs) + '"/>')
-        layers.append('</g>')
-        previous = points
-    layers.append(f'<g transform="translate(55 66) scale(.83)">{mark()}</g>')
-    layers.append('''<text x="169" y="139" font-family="Space Grotesk" font-weight="bold"
-font-size="82" letter-spacing="-4" fill="white">BlendPhys</text>''')
-    return svg('\n'.join(layers), 1200, 600)
-
-
-def main():
-    tile = svg('<rect width="120" height="120" rx="26" fill="#10182d"/>\n'
-               '<g transform="translate(9 9) scale(.85)">' + mark() + '</g>')
-    icons = RELEASE / "freedesktop/icons"
-    (icons / "scalable/apps/blender.svg").write_text(tile)
-    (icons / "symbolic/apps/blender-symbolic.svg").write_text(svg(mark("#222222")))
-    (RELEASE.parent / "intern/ghost/intern/GHOST_IconX11.hh").write_text(x11_header(tile))
-    for name in ("blender", "blender_logo_large"):
-        (RELEASE / f"datafiles/icons_svg/{name}.svg").write_text(svg(mark("#ffffff")))
-    (RELEASE / "branding/splash.png").write_bytes(render(splash(), 1200))
-
-    # PNG entries in a multi-resolution Windows icon and a macOS icon family.
-    sizes = [16, 24, 32, 48, 64, 128, 256]
-    images = {n: render(tile, n) for n in sizes + [512, 1024]}
+def windows_icon(images, sizes):
     directory = struct.pack("<HHH", 0, 1, len(sizes))
     offset = len(directory) + 16 * len(sizes)
     for n in sizes:
         directory += struct.pack("<BBBBHHII", n % 256, n % 256, 0, 0, 1, 32, len(images[n]), offset)
         offset += len(images[n])
-    (RELEASE / "windows/icons/blendphys.ico").write_bytes(directory + b''.join(images[n] for n in sizes))
+    return directory + b''.join(images[n] for n in sizes)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--icon", choices=("jelly", "initial", "flower", "wink"), default="jelly")
+    icon = parser.parse_args().icon
+    sizes = [16, 24, 32, 48, 64, 128, 256]
+    if icon == "jelly":
+        # Each size has its own antialiased Blender render.
+        images = {n: (RELEASE / f"branding/jelly/Gu-Jelly-G-{n}.png").read_bytes()
+                  for n in sizes + [512, 1024]}
+        frames = {n: Image.open(BytesIO(data)).convert("RGBA") for n, data in images.items()}
+    else:
+        with Image.open(RELEASE / f"branding/Icon-{icon.title()}.png") as image:
+            image = image.convert("RGBA")
+            frames = {n: image.resize((n, n), Image.Resampling.LANCZOS)
+                      for n in sizes + [512, 1024]}
+        images = {n: png(frame) for n, frame in frames.items()}
+    (RELEASE / "branding/gu_icon.png").write_bytes(images[256])
+    (RELEASE.parent / "intern/ghost/intern/GHOST_IconX11.hh").write_text(x11_header(frames))
+
+    # Keep the installed Linux launcher self-contained at its existing path.
+    icons = RELEASE / "freedesktop/icons"
+    encoded = base64.b64encode(images[512]).decode("ascii")
+    (icons / "scalable/apps/blender.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+        'width="512" height="512" viewBox="0 0 512 512">'
+        f'<image width="512" height="512" xlink:href="data:image/png;base64,{encoded}"/></svg>\n')
+    (icons / "symbolic/apps/blender-symbolic.svg").write_text(symbolic_mark(icon, "#222222", 120))
+    # Sorbet and Midnight share the plain G silhouette.
+    for name, mark in (("blender", icon), ("blender_logo_large", "jelly")):
+        (RELEASE / f"datafiles/icons_svg/{name}.svg").write_text(symbolic_mark(mark, "#ffffff", 1600))
+
+    (RELEASE / "windows/icons/blendphys.ico").write_bytes(windows_icon(images, sizes))
     chunks = b''.join(struct.pack(">4sI", key, len(images[n]) + 8) + images[n]
                       for key, n in [(b'icp4', 16), (b'icp5', 32), (b'icp6', 64), (b'ic07', 128),
                                      (b'ic08', 256), (b'ic09', 512), (b'ic10', 1024)])

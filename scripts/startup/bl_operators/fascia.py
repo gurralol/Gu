@@ -866,14 +866,17 @@ def validate_anatomy(context, body, parts, preview=False):
     return group, bones
 
 
-def anatomy_parts(context, body):
+def anatomy_parts(context, body, *, inputs=None):
+    """Resolve eligible meshes for a saved rig or independent setup inputs."""
     setup = body.blendphys_setup
-    if not setup.skeleton or not setup.muscles:
+    if inputs is None:
+        inputs = setup
+    if not inputs.skeleton or not inputs.muscles:
         raise ValueError("Assign the Skeleton and Muscles collections")
     if body.name not in context.view_layer.objects:
         raise ValueError("Include the body sculpt in the current view layer")
     parts = set()
-    for collection, role in ((setup.skeleton, 'COLLISION'), (setup.muscles, 'TETRAHEDRAL_SOFT_BODY')):
+    for collection, role in ((inputs.skeleton, 'COLLISION'), (inputs.muscles, 'TETRAHEDRAL_SOFT_BODY')):
         for obj in collection.all_objects:
             if obj.type != 'MESH' or obj in (body, setup.skin, setup.fat, setup.fascia):
                 continue
@@ -968,8 +971,12 @@ def generate_body(context, body, parts, options, report, *, preview=False, confi
                              [(o, geom[o]) for o in bones], voxel, keep)
             publish_rig(body, sheet, fat, group)
             if configured:
-                options.skin, options.fat, options.fascia = skin, fat, sheet
-                options.generated = True
+                # Publish draft inputs only once the skin has bound successfully.
+                setup = body.blendphys_setup
+                if options != setup:
+                    copy_character_inputs(options, setup)
+                setup.skin, setup.fat, setup.fascia = skin, fat, sheet
+                setup.generated = True
                 remember_rest_meshes((skin, fat, sheet))
         if options.auto_prepare:
             bridge = sheet["fascia_bridge_distance"]
@@ -995,8 +1002,21 @@ def generate_body(context, body, parts, options, report, *, preview=False, confi
         return {'CANCELLED'}
 
 
+def copy_character_inputs(source, target):
+    for name in ("skeleton", "muscles", *GenerationSettings.__annotations__):
+        setattr(target, name, getattr(source, name))
+
+
+def character_body(context):
+    # Buttons supply their own card. Preserve the existing Python operator API.
+    tool = getattr(context, "character_tool", None)
+    if tool is not None:
+        return tool.body
+    return context.scene.blendphys_character
+
+
 class OBJECT_OT_blendphys_generate(Operator):
-    """Build fascia, fat and skin for the character selected in the BlendPhys sidebar"""
+    """Build fascia, fat and skin for this character"""
 
     bl_idname = "object.blendphys_generate"
     bl_label = "Generate Body"
@@ -1004,17 +1024,18 @@ class OBJECT_OT_blendphys_generate(Operator):
 
     @classmethod
     def poll(cls, context):
-        body = context.scene.blendphys_character
+        body = character_body(context)
         return context.mode == 'OBJECT' and body is not None and not body.blendphys_setup.generated
 
     def execute(self, context):
-        body = context.scene.blendphys_character
+        body = character_body(context)
+        options = getattr(context, "character_tool", None) or body.blendphys_setup
         try:
-            parts = anatomy_parts(context, body)
+            parts = anatomy_parts(context, body, inputs=options)
         except ValueError as exc:
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
-        return generate_body(context, body, parts, body.blendphys_setup, self.report, configured=True)
+        return generate_body(context, body, parts, options, self.report, configured=True)
 
 
 def rest_signature(obj):
@@ -1054,11 +1075,11 @@ class OBJECT_OT_edit_body_sculpt(Operator):
 
     @classmethod
     def poll(cls, context):
-        body = context.scene.blendphys_character
+        body = character_body(context)
         return context.mode == 'OBJECT' and body is not None and body.blendphys_setup.generated
 
     def execute(self, context):
-        body = context.scene.blendphys_character
+        body = character_body(context)
         try:
             show_body(context, body, not body.blendphys_setup.editing)
         except ValueError as exc:
@@ -1085,6 +1106,12 @@ class OBJECT_OT_regenerate_body(Operator):
 
     @classmethod
     def poll(cls, context):
+        # Blender polls again when accepting a dialog, without the card context.
+        if context.area and context.area.type == 'TOOLS' and not getattr(context, "character_tool", None):
+            return context.mode == 'OBJECT' and any(
+                item.character.body and item.character.body.blendphys_setup.generated
+                for item in context.scene.blendphys_tools
+            )
         return OBJECT_OT_edit_body_sculpt.poll(context)
 
     def invoke(self, context, event):
@@ -1094,12 +1121,23 @@ class OBJECT_OT_regenerate_body(Operator):
         return self.rebuild(context, interactive=False)
 
     def draw(self, context):
+        from textwrap import wrap
+
         self.layout.label(text="These edits may be lost or need touch-ups", icon='ERROR')
         for loss in self.warning[-1]:
-            self.layout.label(text=loss)
+            for i, line in enumerate(wrap(loss, width=58)):
+                self.layout.label(text=line, icon='DOT' if i == 0 else 'BLANK1', translate=False)
 
     def rebuild(self, context, interactive):
-        body = context.scene.blendphys_character
+        body = character_body(context)
+        # A confirmation popup may no longer have its originating layout context.
+        if hasattr(self, "tool_body_uid"):
+            body = next((obj for obj in context.scene.objects if obj.session_uid == self.tool_body_uid), None)
+        elif context.area and context.area.type == 'TOOLS' and not getattr(context, "character_tool", None):
+            body = None
+        if not body or not body.blendphys_setup.generated or context.mode != 'OBJECT':
+            self.report({'ERROR'}, "Choose a generated character and run Regenerate again")
+            return {'CANCELLED'}
         try:
             with replacement_layers(context, body) as replacement:
                 if isinstance(replacement, bpy.types.Object):
@@ -1113,12 +1151,14 @@ class OBJECT_OT_regenerate_body(Operator):
                 if interactive and losses:
                     # Discard the temporary build before showing the dialog. Cancel leaves no IDs.
                     self.warning = key
+                    if getattr(context, "character_tool", None) is not None:
+                        self.tool_body_uid = body.session_uid
                     return context.window_manager.invoke_props_dialog(
-                        self, width=480, title=body.name, confirm_text="Regenerate Anyway")
+                        self, width=480, title=f"Regenerate Body?  ·  {body.name}", confirm_text="Regenerate Anyway")
                 if getattr(self, "warning", key) != key:
                     raise ValueError("Character or warnings changed. Run Regenerate again")
                 if losses and not hasattr(self, "warning"):
-                    raise ValueError("Confirm in the BlendPhys panel: " + ", ".join(losses))
+                    raise ValueError("Confirm in the Tools editor: " + ", ".join(losses))
                 install_layers(context, live, layers, deform)
                 remember_rest_meshes(live)
             body.pop("fascia_fit_failure", None)
@@ -1129,48 +1169,6 @@ class OBJECT_OT_regenerate_body(Operator):
             return {'CANCELLED'}
         self.report({'INFO'}, f"Regenerated {body.name}")
         return {'FINISHED'}
-
-
-class VIEW3D_PT_blendphys_character(bpy.types.Panel):
-    bl_label = "Character Setup"
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = "BlendPhys"
-
-    def draw(self, context):
-        layout = self.layout
-        scene = context.scene
-        layout.prop(scene, "blendphys_character")
-        body = scene.blendphys_character
-        if not body:
-            layout.label(text="Choose the original body sculpt")
-            return
-        setup = body.blendphys_setup
-        layout.prop(setup, "skeleton")
-        layout.prop(setup, "muscles")
-        header, panel = layout.panel("blendphys_generation_settings", default_closed=True)
-        header.label(text="Generation Settings")
-        if panel:
-            for name in GenerationSettings.__annotations__:
-                panel.prop(setup, name)
-        if body.get("fascia_fit_failure"):
-            import textwrap
-            box = layout.box()
-            box.label(text="No new fat volume", icon='ERROR')
-            for line in textwrap.wrap(body["fascia_fit_failure"], max(18, int(context.region.width / 8))):
-                box.label(text=line)
-            box.label(text="Previous rig kept" if setup.generated else "Fascia mesh only")
-        if setup.fascia and setup.fat:
-            layout.label(text=f"Fascia: {len(setup.fascia.data.vertices):,} vertices")
-            layout.label(text=f"Fat: {tet_count(setup.fat.data):,} tetrahedra")
-        if not setup.generated:
-            layout.operator("object.blendphys_generate", icon='MOD_PHYSICS')
-        else:
-            if context.mode != 'OBJECT':
-                layout.label(text="Return to Object Mode to rebuild", icon='INFO')
-            label = "Return to Skin" if setup.editing else "Edit Body Sculpt"
-            layout.operator("object.edit_body_sculpt", text=label)
-            layout.operator("object.regenerate_body", text="Regenerate " + body.name, icon='FILE_REFRESH')
 
 
 def fat_rig(skin):
@@ -1757,7 +1755,6 @@ classes = (
     OBJECT_OT_blendphys_generate,
     OBJECT_OT_edit_body_sculpt,
     OBJECT_OT_regenerate_body,
-    VIEW3D_PT_blendphys_character,
     OBJECT_OT_generate_fascia_fat,
     OBJECT_OT_adjust_fat_tet_size,
     OBJECT_OT_apply_fat_tet_size,

@@ -5,66 +5,76 @@
 /** \file
  * \ingroup wm
  *
- * Window icon generation for Wayland.
- * Rasterizes the full-color application SVG for a window icon.
+ * Theme-specific application artwork.
+ * Plasma can prefer the desktop entry icon over the supplied window pixels.
  */
 
-#include <algorithm>
+#include <cstdlib>
 #include <cstring>
-#include <string>
 
 #include "GHOST_Types.hh"
 
-#include "nanosvgrast.h"
+#include "UI_branding.hh"
+#include "ED_datafiles.h"
+#include "IMB_imbuf.hh"
+#include "IMB_imbuf_types.hh"
 
 #include "wm_window_icon.hh"
 
-extern "C" const char datatoc_blender_app_icon_svg[];
+namespace blender {
 
-static void wm_ghost_icon_generate(const GHOST_IconGenerator * /*icon_generator*/,
+ImBuf *WindowArtwork::load_icon() const
+{
+  return IMB_load_image_from_memory(reinterpret_cast<const uchar *>(icon),
+                                    icon_size,
+                                    ImBufFlags::ByteData,
+                                    "<application icon>");
+}
+
+static void wm_ghost_icon_generate(const GHOST_IconGenerator *generator,
                                    GHOST_IWindow * /*window*/,
                                    uint8_t *pixels,
                                    int icon_size)
 {
   const size_t buffer_size = size_t(icon_size) * icon_size * 4;
-  const int stride = icon_size * 4;
-
-  /* Rasterize the Blender logo SVG into the icon buffer.
-   * `nsvgParse` modifies the source string, so make a copy. */
-  std::string svg_source = datatoc_blender_app_icon_svg;
-  NSVGimage *image = nsvgParse(svg_source.data(), "px", 96.0f);
-  /* The bundled SVG is known to be valid. */
-  if (image == nullptr || image->width == 0 || image->height == 0) [[unlikely]] {
-    if (image) {
-      nsvgDelete(image);
-    }
+  ImBuf *image = static_cast<const WindowArtwork *>(generator->user_data)->load_icon();
+  if (!image) {
     memset(pixels, 0, buffer_size);
     return;
   }
-
-  NSVGrasterizer *rast = nsvgCreateRasterizer();
-  /* Rasterizer allocation should not fail for a small buffer. */
-  if (rast == nullptr) [[unlikely]] {
-    nsvgDelete(image);
-    memset(pixels, 0, buffer_size);
-    return;
-  }
-
-  /* Scale to fit the icon, centering the shorter axis. */
-  const float scale = float(icon_size) / std::max(image->width, image->height);
-  const float offset_x = (icon_size - image->width * scale) * 0.5f;
-  const float offset_y = (icon_size - image->height * scale) * 0.5f;
-
-  /* Clear the buffer first since the SVG may not fill the entire square. */
-  memset(pixels, 0, buffer_size);
-
-  nsvgRasterize(rast, image, offset_x, offset_y, scale, pixels, icon_size, icon_size, stride);
-
-  nsvgDeleteRasterizer(rast);
-  nsvgDelete(image);
+  IMB_scale(image, icon_size, icon_size, IMBScaleFilter::Box, false);
+  IMB_flipy(image);
+  memcpy(pixels, image->byte_data(), buffer_size);
+  IMB_freeImBuf(image);
 }
 
-const GHOST_IconGenerator wm_ghost_icon_generator = {
-    /*generate_fn*/ wm_ghost_icon_generate,
-    /*user_data*/ nullptr,
-};
+/* Keep the callback data independent of preferences. A backend may request another
+ * scale after the theme has changed, or from its event thread. */
+const WindowArtwork &wm_window_artwork()
+{
+  static const bool plasma = std::getenv("KDE_FULL_SESSION") != nullptr;
+  static WindowArtwork jelly{datatoc_splash_png,
+                             datatoc_splash_png_size,
+                             datatoc_gu_icon_png,
+                             datatoc_gu_icon_png_size,
+                             {wm_ghost_icon_generate,
+                              &jelly,
+                              plasma ? "blendphys" : nullptr}};
+  switch (ui::theme_artwork()) {
+#define GU_WINDOW(name, stem, rendered) \
+    case ui::Artwork::name: { \
+      static WindowArtwork art{ui::datatoc_gu_##stem##_splash_png, \
+                               ui::datatoc_gu_##stem##_splash_png_size, \
+                               ui::datatoc_gu_##stem##_icon_png, \
+                               ui::datatoc_gu_##stem##_icon_png_size, \
+                               {wm_ghost_icon_generate, &art, plasma ? "blendphys-" #stem : nullptr}}; \
+      return art; \
+    }
+    GU_THEME_ARTWORK(GU_WINDOW)
+#undef GU_WINDOW
+    default:
+      return jelly;
+  }
+}
+
+}  // namespace blender

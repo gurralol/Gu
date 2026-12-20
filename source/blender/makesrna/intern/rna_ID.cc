@@ -57,6 +57,7 @@ const EnumPropertyItem rna_enum_id_type_items[] = {
     {ID_NT, "NODETREE", ICON_NODETREE, "Node Tree", ""},
     {ID_OB, "OBJECT", ICON_OBJECT_DATA, "Object", ""},
     {ID_PC, "PAINTCURVE", ICON_CURVE_BEZCURVE, "Paint Curve", ""},
+    {ID_RB, "REFERENCE_BOARD", ICON_IMAGE_REFERENCE, "Reference Board", ""},
     {ID_PAL, "PALETTE", ICON_COLOR, "Palette", ""},
     {ID_PA, "PARTICLE", ICON_PARTICLE_DATA, "Particle", ""},
     {ID_PT, "POINTCLOUD", ICON_POINTCLOUD_DATA, "Point Cloud", ""},
@@ -195,6 +196,11 @@ const IDFilterEnumPropertyItem rna_enum_id_type_filter_items[] = {
      ICON_POINTCLOUD_DATA,
      "Point Clouds",
      "Show/hide Point Cloud data-blocks"},
+    {FILTER_ID_RB,
+     "filter_reference_board",
+     ICON_IMAGE_REFERENCE,
+     "Reference Boards",
+     "Show Reference Board data-blocks"},
     {FILTER_ID_SCE, "filter_scene", ICON_SCENE_DATA, "Scenes", "Show Scene data-blocks"},
     {FILTER_ID_SPK, "filter_speaker", ICON_SPEAKER, "Speakers", "Show Speaker data-blocks"},
     {FILTER_ID_SO, "filter_sound", ICON_SOUND, "Sounds", "Show Sound data-blocks"},
@@ -485,6 +491,9 @@ short RNA_type_to_ID_code(const StructRNA *type)
   if (base_type == RNA_ParticleSettings) {
     return ID_PA;
   }
+  if (base_type == RNA_ReferenceBoard) {
+    return ID_RB;
+  }
   if (base_type == RNA_Palette) {
     return ID_PAL;
   }
@@ -587,6 +596,8 @@ StructRNA *ID_code_to_RNA_type(short idcode)
       return RNA_Object;
     case ID_PA:
       return RNA_ParticleSettings;
+    case ID_RB:
+      return RNA_ReferenceBoard;
     case ID_PAL:
       return RNA_Palette;
     case ID_PC:

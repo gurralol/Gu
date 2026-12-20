@@ -384,6 +384,8 @@ bool ANIM_animdata_context_getdata(bAnimContext *ac)
       case SPACE_EMPTY:
       case SPACE_VIEW3D:
       case SPACE_OUTLINER:
+      case SPACE_TOOLS:
+      case SPACE_PATTERN:
       case SPACE_PROPERTIES:
       case SPACE_FILE:
       case SPACE_IMAGE:
@@ -398,6 +400,7 @@ bool ANIM_animdata_context_getdata(bAnimContext *ac)
       case SPACE_TOPBAR:
       case SPACE_STATUSBAR:
       case SPACE_SPREADSHEET:
+      case SPACE_REFERENCES:
       case SPACE_PROJECT:
         break;
     }

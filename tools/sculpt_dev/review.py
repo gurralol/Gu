@@ -23,7 +23,7 @@ h2{font-weight:500;margin:2em 0 .7em;border-bottom:1px solid #485058;padding-bot
 img{width:100%;border-radius:8px}a,small{color:#91dcd0}figure{margin:0}p{color:#bdc6cc}
 input{width:min(360px,90%);padding:12px;border:1px solid #556168;border-radius:8px;background:#22282c;color:white;font:inherit}
 </style><a href="index.html">Character studies</a><h1>Brush library</h1>
-<p>Find these ten thumbnails in the BlendPhys catalog in Sculpt Mode. Open Variants for additional stroke profiles.</p>
+<p>Find these ten thumbnails in the BlendPhys catalog in Sculpt Mode. Open Preset for additional stroke profiles.</p>
 <input type="search" aria-label="Filter brushes" placeholder="Search brushes or groups" oninput="filter(this.value)">
 <script>function filter(term){for(let group of document.querySelectorAll('article')){
 let visible=false;for(let item of group.querySelectorAll('figure')){

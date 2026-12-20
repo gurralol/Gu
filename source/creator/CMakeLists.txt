@@ -349,7 +349,7 @@ else()
     target_link_libraries(blender PRIVATE blender_cpu_check)
   endif()
   if(WIN32)
-    set_target_properties(blender PROPERTIES OUTPUT_NAME BlendPhys)
+    set_target_properties(blender PROPERTIES OUTPUT_NAME Gu)
     add_executable(blender-launcher WIN32
       blender_launcher_win32.c
       ${CMAKE_SOURCE_DIR}/release/windows/icons/winblender.rc
@@ -863,12 +863,29 @@ if(UNIX AND NOT APPLE)
     endif()
 
     install(
-      FILES
-        ${CMAKE_SOURCE_DIR}/release/freedesktop/blender.desktop
-        ${CMAKE_SOURCE_DIR}/release/freedesktop/icons/scalable/apps/blender.svg
-        ${CMAKE_SOURCE_DIR}/release/freedesktop/icons/symbolic/apps/blender-symbolic.svg
+      FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/blender.desktop
       DESTINATION "."
+      RENAME blendphys.desktop
     )
+    install(
+      FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/icons/scalable/apps/blender.svg
+      DESTINATION "."
+      RENAME blendphys.svg
+    )
+    install(
+      FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/icons/symbolic/apps/blender-symbolic.svg
+      DESTINATION "."
+      RENAME blendphys-symbolic.svg
+    )
+    install(FILES ${CMAKE_SOURCE_DIR}/release/branding/gu_icon.png DESTINATION ".")
+    foreach(theme IN LISTS GU_ARTWORK_THEMES)
+      install(
+        FILES
+          ${CMAKE_SOURCE_DIR}/release/branding/gu_${theme}_icon.png
+          ${CMAKE_SOURCE_DIR}/release/freedesktop/blendphys-${theme}.desktop
+        DESTINATION "."
+      )
+    endforeach()
 
     if(WITH_BLENDER_THUMBNAILER)
       install(
@@ -895,9 +912,21 @@ if(UNIX AND NOT APPLE)
       DESTINATION "./bin"
     )
     # Misc files.
+    foreach(theme IN LISTS GU_ARTWORK_THEMES)
+      install(
+        FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/blendphys-${theme}.desktop
+        DESTINATION "./share/applications"
+      )
+      install(
+        FILES ${CMAKE_SOURCE_DIR}/release/branding/gu_${theme}_icon.png
+        DESTINATION "./share/icons/hicolor/256x256/apps"
+        RENAME blendphys-${theme}.png
+      )
+    endforeach()
     install(
       FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/blender.desktop
       DESTINATION "./share/applications"
+      RENAME blendphys.desktop
     )
     install(
       FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/com.github.gurralol.BlendPhys.metainfo.xml
@@ -906,10 +935,12 @@ if(UNIX AND NOT APPLE)
     install(
       FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/icons/scalable/apps/blender.svg
       DESTINATION "./share/icons/hicolor/scalable/apps"
+      RENAME blendphys.svg
     )
     install(
       FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/icons/symbolic/apps/blender-symbolic.svg
       DESTINATION "./share/icons/hicolor/symbolic/apps"
+      RENAME blendphys-symbolic.svg
     )
     if(WITH_BLENDER_THUMBNAILER)
       install(
@@ -1114,7 +1145,7 @@ elseif(WIN32)
     install(
       FILES ${CMAKE_BINARY_DIR}/blender.exe.manifest
       DESTINATION "."
-      RENAME BlendPhys.exe.manifest
+      RENAME Gu.exe.manifest
     )
     install(
       FILES ${CMAKE_BINARY_DIR}/blender.exe.manifest

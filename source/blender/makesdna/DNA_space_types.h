@@ -1312,6 +1312,58 @@ struct SpreadsheetRowFilter {
 /** \name Blender Project
  * \{ */
 
+struct ReferenceBoardItem {
+  ReferenceBoardItem *next = nullptr, *prev = nullptr;
+  Image *image = nullptr;
+  float position[2] = {};
+  float size[2] = {};
+  float rotation = 0;
+  int selected = 0;
+};
+
+struct ReferenceBoard {
+#ifdef __cplusplus
+  static constexpr ID_Type id_type = ID_RB;
+#endif
+  ID id;
+  ListBaseT<ReferenceBoardItem> items = {nullptr, nullptr};
+};
+
+struct SpaceReferences {
+  SpaceLink *next = nullptr, *prev = nullptr;
+  ListBaseT<ARegion> regionbase = {nullptr, nullptr};
+  char spacetype = 0;
+  char link_flag = 0;
+  char _pad0[6] = {};
+  /* End 'SpaceLink' header. */
+
+  ReferenceBoard *board = nullptr;
+  float center[2] = {};
+  float zoom = 1.0f;
+  char _pad1[4] = {};
+};
+
+/** Tools are owned by the scene. The editor only stores its regions. */
+struct SpaceTools {
+  SpaceLink *next = nullptr, *prev = nullptr;
+  ListBaseT<ARegion> regionbase = {nullptr, nullptr};
+  char spacetype = 0;
+  eSpace_Link_Flag link_flag = {};
+  char _pad0[6] = {};
+};
+
+/** Per-area navigation in the flat pattern canvas. */
+struct SpacePattern {
+  SpaceLink *next = nullptr, *prev = nullptr;
+  ListBaseT<ARegion> regionbase = {nullptr, nullptr};
+  char spacetype = 0;
+  eSpace_Link_Flag link_flag = {};
+  char _pad0[6] = {};
+  float zoom = 1.0f;
+  float offset[2] = {};
+  char _pad1[4] = {};
+};
+
 struct SpaceProject {
   SpaceLink *next = nullptr, *prev = nullptr;
   /** Storage of regions for inactive spaces. */

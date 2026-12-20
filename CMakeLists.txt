@@ -2483,6 +2483,8 @@ if(WITH_BLENDER)
 
   # source after intern and extern to gather all
   # internal and external library information first, for test linking
+  # Shared by the embedded artwork and Linux launcher installation.
+  set(GU_ARTWORK_THEMES midnight sorbet oled darker dark gray light_gray bright)
   add_subdirectory(source)
 elseif(WITH_CYCLES_STANDALONE OR WITH_CYCLES_HYDRA_RENDER_DELEGATE)
   add_subdirectory(intern/atomic)

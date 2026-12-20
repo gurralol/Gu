@@ -245,6 +245,7 @@ set(SRC
   intern/ocean_spectrum.cc
   intern/outliner_treehash.cc
   intern/packedFile.cc
+  intern/reference_board.cc
   intern/paint.cc
   intern/paint_canvas.cc
   intern/paint_runtime.cc

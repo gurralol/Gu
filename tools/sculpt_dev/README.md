@@ -6,22 +6,22 @@ Launch **BlendPhys** with `~/Projects/build_blendphys/bin/blender`. The daily bu
 
 Choose the Sculpting workspace and select a dense mesh. A low-poly cube needs subdivision before small forms can appear. Open **BlendPhys** in the regular brush shelf to see the ten primary brushes. They also appear in **All** alongside Blender Essentials and custom brushes. The catalog path is **Brushes → Mesh Sculpt → BlendPhys**.
 
-**Picking a variant.** Select a thumbnail, then open **Variants** beside the brush picker in the tool header. For example, choose **Grab → Flesh Grab** to pull soft material. Clicking Grab selects its default. Use **Recall** in the menu to return to the last variant for that family. The curved arrow selects the family default. **Search Variants** finds all 50 original names. Save edited brushes as local assets to keep them in the file.
+**Picking a preset.** Select a thumbnail, then open **Preset** beside the brush picker or at the top of Brush Settings. For example, choose **Grab → Flesh Grab** to pull soft material. Each thumbnail remembers its last preset in the current workspace. For example, choose **Crease → Carve**, switch to Clay, then click Crease to resume carving. The curved arrow resets that brush and remembers the default. **Search Presets** finds all 52 presets. Saving the file keeps BlendPhys preset adjustments including strength, size, spacing and sculpt profile settings.
 
 | Primary | Starts with | Examples |
 | --- | --- | --- |
 | Clay | Soft Clay | Fat Pad, Muscle, Thumb Smear |
 | Clay Buildup | Clay Buildup | Crisp Strips |
 | Draw | Round Draw | Fine Incision, Skin Pores, Fine Grain |
-| Crease | Sculpt Crease | Wrinkle, Hair Groove, Stylized Fold, simulated Fold |
+| Crease | Sculpt Crease | Carve (cut without pinching), Wrinkle, Hair Groove, Stylized Fold, simulated Fold |
 | Pinch | Pinch Edge | Edge Define |
 | Grab | Form Grab | Elastic Move, Flesh Grab, Stretch |
-| Inflate | Form Inflate | Use Ctrl to deflate |
+| Inflate | Form Inflate | Deflate (or hold Ctrl to invert) |
 | Polish | Planar Polish | Surface Flatten, Plane Scrape, Hollow Fill |
 | Chisel | Chisel Cut | Soft Bevel, Hair Clump, Hair Rake, Ribbon |
 | Soft Tissue | Soft Tissue | Compress, Gather, Settle, Contact |
 
-**Shared tools.** Choose **Variants → Smooth** to start with Edge Aware and use its menu for the other five filters. Set **Shift Smooth** in Brush Settings separately for each brush. Shift retains Blender's standard smoothing unless changed. While masking, Shift smooths mask weights. Choose **Variants → Mask** or press M with a BlendPhys brush in the default keymap to toggle Soft Mask and return to your previous brush. With a stock brush, M uses the usual Essentials Mask. Ctrl inverts brushes that support it.
+**Shared tools.** Choose **Preset → Smooth** to start with Edge Aware and use its menu for the other five filters. Set **Shift Smooth** in Brush Settings separately for each brush. Enable the brush icon beside Shift Smooth to share one choice across the scene. Turn it off to resume each preset’s own choice. While masking, Shift smooths mask weights. Choose **Preset → Mask** or press M with a BlendPhys brush in the default keymap to toggle Soft Mask and return to your previous brush. With a stock brush, M uses the usual Essentials Mask. Ctrl inverts brushes that support it.
 
 - **Soft Clay**, **Crisp Strips** and **Clay Buildup** shape broad forms. The ordinary brush controls for radius, strength, pressure, symmetry, masks, face sets and falloff still apply.
 - **Chisel Cut**, **Ribbon**, **Hair Clump** and **Sculpt Crease** follow the stroke direction. Change width, depth, shoulder where available, heading smoothing and tilt response in Brush Settings. The moving ellipse shows working width and the cross ticks show the transverse axis. The larger falloff can still affect the surrounding surface.

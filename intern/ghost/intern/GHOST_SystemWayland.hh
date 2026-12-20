@@ -198,6 +198,8 @@ struct GHOST_SystemDBusSettings {
 
 class GHOST_SystemWayland : public GHOST_System {
  public:
+  void setIconGenerator(const GHOST_IconGenerator *icon_generator) override;
+
   GHOST_SystemWayland(bool background);
   GHOST_SystemWayland() : GHOST_SystemWayland(true) {}
 
@@ -341,7 +343,7 @@ class GHOST_SystemWayland : public GHOST_System {
   const GHOST_CSD_Layout &preferences_csd_button_layout_get() const;
 #endif
 
-  static const char *xdg_app_id_get();
+  const char *xdg_app_id_get() const;
 
   /* WAYLAND utility functions. */
 

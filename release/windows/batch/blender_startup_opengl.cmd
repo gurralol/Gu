@@ -1,4 +1,4 @@
 @echo off
 echo Starting Blender with the OpenGL backend
 
-"%~dp0BlendPhys.exe" --gpu-backend opengl
+"%~dp0Gu.exe" --gpu-backend opengl

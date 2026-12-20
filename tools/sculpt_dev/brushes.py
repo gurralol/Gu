@@ -36,6 +36,8 @@ BRUSHES = [
     ("Planar Polish", "Smooth and Polish", "Clay", .49, 4, dict(profile='PLANAR_POLISH', depth=.09)),
     ("Fine Incision", "Carve", "Draw Sharp", .39, 4, {}),
     ("Sculpt Crease", "Carve", "Clay", .49, 3, dict(profile='SCULPT_CREASE', width=.36, depth=.2)),
+    ("Carve", "Carve", "Draw Sharp", .39, 4, {}),
+    ("Deflate", "Form", "Inflate/Deflate", .38, 7, {}),
     ("Pinch Edge", "Carve", "Pinch/Magnify", .46, 6, {}),
     ("Form Grab", "Deform", "Grab", .5, 6, {}),
     ("Elastic Move", "Deform", "Elastic Grab", .56, 6, {}),
@@ -93,6 +95,10 @@ def configure(brush, preset):
             brush.sculpt_settings.pressure_smoothing = .18
             brush.sculpt_settings.heading_smoothing = .17
             brush.sculpt_settings.entry_taper = .28
+    if name == "Deflate":
+        brush.direction = 'DEFLATE'
+    if name == "Carve":
+        brush.direction = 'SUBTRACT'
     if name == "Crisp Strips":
         brush.tip_roundness = .055
     if name == "Sculpt Crease":
@@ -176,7 +182,8 @@ def write():
     from bl_ui.sculpt_families import FAMILIES, PRIMARY
     assert sorted(row[0] for row in BRUSHES) == sorted(name for group in FAMILIES.values() for name in group)
     previews = {preset[0]: preview(preset) for preset in BRUSHES if preset[0] not in PRIMARY}
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    # Brush direction enums require an active sculpt context.
+    clay_compare.setup("Draw", "flat", 9)
     with bpy.data.libraries.load(str(ASSETS / 'brushes/essentials_brushes-mesh_sculpt.blend'),
                                  assets_only=True) as (source, target):
         target.brushes = sorted({preset[2] for preset in BRUSHES})
@@ -208,9 +215,13 @@ def write():
         brush.asset_mark()
         brush.asset_data.catalog_id = catalog("BlendPhys")
         brush.asset_data.description = "BlendPhys · " + ", ".join(variants)
+        brush.asset_data["sculpt_presets"] = dict.fromkeys(variants, True)
         brush.asset_data.tags.new("BlendPhys Sculpt")
         set_preview(brush, thumbnail(family))
 
+    from bl_ui.sculpt_preset_settings import stamp_defaults
+    for brush in brushes.values():
+        stamp_defaults(brush)
     bpy.data.libraries.write(str(OUTPUT), set(brushes.values()), fake_user=True, compress=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     with bpy.data.libraries.load(str(OUTPUT), assets_only=True) as (source, target):

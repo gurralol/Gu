@@ -5,7 +5,7 @@
 from bpy.types import (
     Panel,
 )
-from bl_ui.properties_physics_common import physics_group_ui
+from bl_ui.properties_physics_common import PhysicsGroupFooter, attachments_ui, physics_diagnostics_ui
 
 
 def rigid_body_warning(layout, text):
@@ -54,13 +54,11 @@ class PHYSICS_PT_rigid_body(PHYSICS_PT_rigidbody_panel, Panel):
                 rigid_body_warning(layout, "Rigid Body cannot be child of a non compound Rigid Body")
             return
 
-        if parent is None or parent.rigid_body is None:
-            layout.prop(rbo, "type", text="Type")
-            physics_group_ui(layout, context)
+        layout.prop(rbo, "type", text="Type")
 
 
 class PHYSICS_PT_rigid_body_settings(PHYSICS_PT_rigidbody_panel, Panel):
-    bl_label = "Settings"
+    bl_label = "Motion"
     bl_parent_id = "PHYSICS_PT_rigid_body"
     COMPAT_ENGINES = {
         'BLENDER_RENDER',
@@ -97,6 +95,7 @@ class PHYSICS_PT_rigid_body_settings(PHYSICS_PT_rigidbody_panel, Panel):
 
 class PHYSICS_PT_rigid_body_collisions(PHYSICS_PT_rigidbody_panel, Panel):
     bl_label = "Collisions"
+    bl_options = {'DEFAULT_CLOSED'}
     bl_parent_id = "PHYSICS_PT_rigid_body"
     COMPAT_ENGINES = {
         'BLENDER_RENDER',
@@ -252,48 +251,37 @@ class PHYSICS_PT_rigid_body_collisions_collections(PHYSICS_PT_rigidbody_panel, P
         layout.prop(rbo, "collision_collections", text="")
 
 
-class PHYSICS_PT_rigid_body_dynamics(PHYSICS_PT_rigidbody_panel, Panel):
-    bl_label = "Dynamics"
+class PHYSICS_PT_rigid_body_advanced(PHYSICS_PT_rigidbody_panel, Panel):
+    bl_label = "Advanced"
     bl_parent_id = "PHYSICS_PT_rigid_body"
     bl_options = {'DEFAULT_CLOSED'}
-    COMPAT_ENGINES = {
-        'BLENDER_RENDER',
-        'BLENDER_EEVEE',
-        'BLENDER_WORKBENCH',
-    }
+    COMPAT_ENGINES = PHYSICS_PT_rigid_body.COMPAT_ENGINES
 
     @classmethod
     def poll(cls, context):
-        obj = context.object
-        if obj.parent is not None and obj.parent.rigid_body is not None:
-            return False
-        return (
-            obj and obj.rigid_body and obj.rigid_body.type == 'ACTIVE' and
-            (context.engine in cls.COMPAT_ENGINES)
-        )
+        return PHYSICS_PT_rigid_body_settings.poll(context)
 
     def draw(self, context):
         layout = self.layout
         layout.use_property_split = True
-        flow = layout.grid_flow(row_major=True, columns=0, even_columns=True, even_rows=False, align=True)
+        rbo = context.object.rigid_body
+        if rbo.type == 'ACTIVE':
+            layout.prop(rbo, "linear_damping", text="Translation Damping")
+            layout.prop(rbo, "angular_damping", text="Rotation Damping")
+        physics_diagnostics_ui(layout, context)
 
-        ob = context.object
-        rbo = ob.rigid_body
 
-        # col = layout.column(align=True)
-        # col.label(text="Activation:")
-        # XXX: settings such as activate on collision/etc.
+class PHYSICS_PT_rigid_body_group(PhysicsGroupFooter, PHYSICS_PT_rigidbody_panel, Panel):
+    bl_parent_id = "PHYSICS_PT_rigid_body"
 
-        col = flow.column()
-        col.prop(rbo, "linear_damping", text="Damping Translation")
-
-        col = flow.column()
-        col.prop(rbo, "angular_damping", text="Rotation")
+    @classmethod
+    def poll(cls, context):
+        return PHYSICS_PT_rigid_body_settings.poll(context)
 
 
 class PHYSICS_PT_rigid_body_dynamics_deactivation(PHYSICS_PT_rigidbody_panel, Panel):
     bl_label = "Deactivation"
-    bl_parent_id = "PHYSICS_PT_rigid_body_dynamics"
+    bl_parent_id = "PHYSICS_PT_rigid_body_advanced"
     bl_options = {'DEFAULT_CLOSED'}
     COMPAT_ENGINES = {
         'BLENDER_RENDER',
@@ -350,40 +338,20 @@ class PHYSICS_PT_rigid_body_attachments(PHYSICS_PT_rigidbody_panel, Panel):
         return (obj and obj.rigid_body and (context.engine in cls.COMPAT_ENGINES))
 
     def draw(self, context):
-        layout = self.layout
-        layout.use_property_split = True
-        layout.use_property_decorate = True
-        obj = context.object
-        for index, attachment in enumerate(obj.rigid_body.attachments):
-            box = layout.box()
-            row = box.row()
-            row.label(text=attachment.name, icon='CONSTRAINT')
-            props = row.operator("object.physics_attachment_remove", text="", icon='X')
-            props.index = index
-            props.rigid_body = True
-            box.prop_search(attachment, "vertex_group", obj, "vertex_groups")
-            box.prop(attachment, "target")
-            box.prop(attachment, "strength", slider=True)
-            box.prop(attachment, "patch_stiffness")
-            box.prop(attachment, "break_force")
-            if attachment.break_force > 0:
-                box.prop(attachment, "release_time")
-            if attachment.patch_stiffness > 0 or attachment.break_force > 0:
-                box.prop(attachment, "patch_falloff")
-            box.prop(attachment, "max_distance")
-        layout.operator("object.physics_attachment_add", icon='ADD').rigid_body = True
+        attachments_ui(self.layout, context, context.object.rigid_body, rigid_body=True)
 
 
 classes = (
     PHYSICS_PT_rigid_body,
     PHYSICS_PT_rigid_body_settings,
+    PHYSICS_PT_rigid_body_attachments,
     PHYSICS_PT_rigid_body_collisions,
     PHYSICS_PT_rigid_body_collisions_surface,
     PHYSICS_PT_rigid_body_collisions_sensitivity,
     PHYSICS_PT_rigid_body_collisions_collections,
-    PHYSICS_PT_rigid_body_dynamics,
+    PHYSICS_PT_rigid_body_advanced,
     PHYSICS_PT_rigid_body_dynamics_deactivation,
-    PHYSICS_PT_rigid_body_attachments,
+    PHYSICS_PT_rigid_body_group,
 )
 
 

@@ -72,6 +72,7 @@ struct bAction;
 struct bNodeTree;
 struct Brush;
 struct ParticleSettings;
+struct ReferenceBoard;
 struct Palette;
 struct PaintCurve;
 struct wmWindowManager;
@@ -409,6 +410,7 @@ struct Main : NonCopyable, NonMovable {
   ListBaseT<bNodeTree> nodetrees = {};
   ListBaseT<Brush> brushes = {};
   ListBaseT<ParticleSettings> particles = {};
+  ListBaseT<ReferenceBoard> reference_boards = {};
   ListBaseT<Palette> palettes = {};
   ListBaseT<PaintCurve> paintcurves = {};
   /** Singleton (exception). */

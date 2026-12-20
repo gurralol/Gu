@@ -166,6 +166,7 @@ void BKE_main_clear(Main &bmain)
         CASE_ID_INDEX(INDEX_ID_LP);
         CASE_ID_INDEX(INDEX_ID_OB);
         CASE_ID_INDEX(INDEX_ID_GR);
+        CASE_ID_INDEX(INDEX_ID_RB);
         CASE_ID_INDEX(INDEX_ID_PAL);
         CASE_ID_INDEX(INDEX_ID_PC);
         CASE_ID_INDEX(INDEX_ID_BR);
@@ -1137,6 +1138,8 @@ ListBaseT<ID> *which_libbase(Main *bmain, short type)
       return &(bmain->masks.cast<ID>());
     case ID_LS:
       return &(bmain->linestyles.cast<ID>());
+    case ID_RB:
+      return &(bmain->reference_boards.cast<ID>());
     case ID_PAL:
       return &(bmain->palettes.cast<ID>());
     case ID_PC:
@@ -1200,6 +1203,7 @@ MainListsArray BKE_main_lists_get(Main &bmain)
   lb[INDEX_ID_SO] = &(bmain.sounds.cast<ID>());
   lb[INDEX_ID_GR] = &(bmain.collections.cast<ID>());
   lb[INDEX_ID_PAL] = &(bmain.palettes.cast<ID>());
+  lb[INDEX_ID_RB] = &(bmain.reference_boards.cast<ID>());
   lb[INDEX_ID_PC] = &(bmain.paintcurves.cast<ID>());
   lb[INDEX_ID_BR] = &(bmain.brushes.cast<ID>());
   lb[INDEX_ID_PA] = &(bmain.particles.cast<ID>());

@@ -164,6 +164,7 @@ enum ID_Type : uint16_t {
   ID_MC = MAKE_ID2('M', 'C'),        /* MovieClip */
   ID_MSK = MAKE_ID2('M', 'S'),       /* Mask */
   ID_LS = MAKE_ID2('L', 'S'),        /* FreestyleLineStyle */
+  ID_RB = MAKE_ID2('R', 'B'),        /* Reference board */
   ID_PAL = MAKE_ID2('P', 'L'),       /* Palette */
   ID_PC = MAKE_ID2('P', 'C'),        /* PaintCurve */
   ID_CF = MAKE_ID2('C', 'F'),        /* CacheFile */

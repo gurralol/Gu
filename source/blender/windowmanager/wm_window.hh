@@ -100,6 +100,7 @@ void wm_window_ghostwindows_ensure(wmWindowManager *wm);
  */
 void wm_window_ghostwindows_remove_invalid(bContext *C, wmWindowManager *wm);
 void wm_window_events_process(const bContext *C);
+void wm_window_icon_refresh();
 
 void wm_window_clear_drawable(wmWindowManager *wm);
 void wm_window_make_drawable(wmWindowManager *wm, wmWindow *win);

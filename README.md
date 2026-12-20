@@ -4,9 +4,9 @@ linking to external resources instead of including content in-line.
 See 'release/text/readme.html' for the end user read-me.
 -->
 
-# BlendPhys
+# Gu
 
-BlendPhys is a version of Blender focused on simulating realistic muscle, fat and skin tissue.
+Gu (formerly BlendPhys) is a version of Blender for sculpting, painting, clothing and simulating 3D characters.
 It's an unofficial fork of Blender 5.3.1 (upstream commit `6dba84d904e6`), not made by or affiliated with the Blender Foundation.
 
 ## What it adds
@@ -23,13 +23,13 @@ It's an unofficial fork of Blender 5.3.1 (upstream commit `6dba84d904e6`), not m
 - **Panoramic cameras in EEVEE and Workbench:** all seven of Cycles' panoramic types, with depth
   of field, and motion blur in EEVEE.
 
-Files that use BlendPhys features lose them when opened in regular Blender.
+Files that use Gu features lose them when opened in regular Blender.
 
 ## Download and build
 
 - [Windows portable releases](https://github.com/gurralol/BlendPhys/releases) use separate x64
   and ARM64 ZIPs. Select x64 for Intel or AMD PCs and ARM64 for Windows on Arm.
-  Extract the whole ZIP to a writable folder and launch `BlendPhys.exe`. The `portable/`
+  Extract the whole ZIP to a writable folder and launch `Gu.exe`. The `portable/`
   folder keeps preferences separate from regular Blender. Prereleases are for testing.
   See the [Windows build and validation plan](docs/plans/WINDOWS_RELEASE_PLAN.md).
 - To build from source, clone this repository and follow Blender's
@@ -55,7 +55,7 @@ git submodule update --init --checkout lib/linux_x64
 To download the test data later, run `git lfs pull` from the checkout.
 To fetch the full history of the cloned branch, run `git fetch --unshallow`.
 
-Build in a directory next to the checkout, then launch BlendPhys.
+Build in a directory next to the checkout, then launch Gu.
 
 ```bash
 make BUILD_DIR="$PWD/../build_blendphys_5_3_1"
@@ -65,7 +65,7 @@ make BUILD_DIR="$PWD/../build_blendphys_5_3_1"
 For the RTX 4070 configuration, install CUDA Toolkit 13.0 Update 2 and a supported
 host compiler. Fetch the OptiX 9.0 headers and the DLSS SDK headers. The following
 builds the Cycles CUDA kernel for compute capability 8.9, the OptiX kernels and
-the BlendPhys CUDA physics solver. DLSS Ray Reconstruction also requires a
+the Gu CUDA physics solver. DLSS Ray Reconstruction also requires a
 compatible NVIDIA driver at runtime. Select the physics device in Scene settings.
 
 ```bash
@@ -96,7 +96,7 @@ To check the build without opening a window, run this from the checkout. It prin
 
 ## Development
 
-The [development plans](docs/plans/) track implementation and testing for BlendPhys features.
+The [development plans](docs/plans/) track implementation and testing for Gu features.
 
 ## License
 

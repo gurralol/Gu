@@ -1231,7 +1231,7 @@ void GHOST_WindowWin32::registerWindowAppUserModelProperties()
   wchar_t launcher_path[MAX_PATH];
   const DWORD length = GetModuleFileNameW(nullptr, launcher_path, MAX_PATH);
   if (!length || length == MAX_PATH ||
-      _wcsicmp(PathFindFileNameW(launcher_path), L"BlendPhys.exe") != 0)
+      _wcsicmp(PathFindFileNameW(launcher_path), L"Gu.exe") != 0)
   {
     return;
   }

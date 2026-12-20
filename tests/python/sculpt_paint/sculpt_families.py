@@ -3,6 +3,7 @@
 from hashlib import sha256
 from pathlib import Path
 import sys
+import tempfile
 
 import bpy
 import numpy as np
@@ -46,7 +47,7 @@ def baseline(select=activate):
     with bpy.data.libraries.load(str(path), assets_only=True) as (source, _):
         assert set(source.brushes) == set(PRIMARY)
     names = sorted(BY_NAME)
-    assert len(names) == 50
+    assert len(names) == 52
     # Fingerprint the entire asset file, including inherited data, textures and previews.
     data = {'library': sha256(path.read_bytes()).hexdigest()}
     for name in names:
@@ -60,7 +61,7 @@ def compare(reference, actual):
     assert reference['library'] == actual['library']
     for name in actual.keys() - {'library'}:
         np.testing.assert_allclose(actual[name], reference[name], atol=1e-6, rtol=1e-5, err_msg=name)
-    print("PASS 50 sculpt variant stroke results", flush=True)
+    print("PASS 52 sculpt variant stroke results", flush=True)
 
 
 def choose(name):
@@ -73,8 +74,8 @@ def choose(name):
 def test_families():
     from bl_ui import sculpt_families as shelf
     assert len(shelf.PRIMARY) == 10
-    assert sum(map(len, shelf.PRIMARY.values())) == 43
-    assert sum(map(len, shelf.FAMILIES.values())) == len(shelf.BY_NAME) == 50
+    assert sum(map(len, shelf.PRIMARY.values())) == 45
+    assert sum(map(len, shelf.FAMILIES.values())) == len(shelf.BY_NAME) == 52
     clay_compare.setup("Clay", "flat", 33)
     ctx = bpy.context
     for family, variants in shelf.FAMILIES.items():
@@ -95,6 +96,102 @@ def test_families():
     assert original == restored and abs(restored.strength - .37) < 1e-5 and restored.size == 82
     assert not restored.use_unified_size
     print("PASS family defaults, switching and edited brush settings", flush=True)
+
+
+def test_shelf_recall():
+    from bl_ui import sculpt_families as shelf
+    clay_compare.setup("Clay", "flat", 33)
+    assert bpy.types.VIEW3D_AST_brush_sculpt.bl_activate_operator == "SCULPT_OT_activate_shelf_brush"
+
+    def click(family, expected):
+        assert bpy.ops.sculpt.activate_shelf_brush(
+            asset_library_type='ESSENTIALS',
+            relative_asset_identifier=shelf.PREFIX + family) == {'FINISHED'}
+        assert shelf.active(bpy.context) == expected
+        return bpy.context.tool_settings.sculpt.brush
+
+    click("Pinch", "Pinch Edge")
+    click("Crease", "Sculpt Crease")
+    carve = choose("Carve")
+    click("Clay", "Soft Clay")
+    choose("Thumb Smear")
+    assert click("Crease", "Carve") == carve
+    choose("Sculpt Crease")
+    click("Clay", "Thumb Smear")
+    click("Crease", "Sculpt Crease")
+    assert bpy.ops.sculpt.activate_shelf_brush(
+        asset_library_type='ESSENTIALS',
+        relative_asset_identifier="brushes/essentials_brushes-mesh_sculpt.blend/Brush/Draw") == {'FINISHED'}
+    assert bpy.context.tool_settings.sculpt.brush.name == "Draw"
+
+
+def test_preset_strokes():
+    from bl_ui import sculpt_families as shelf
+    for name in ("Carve", "Deflate"):
+        mesh, basis, _, ctx = clay_compare.setup("Clay", "flat", 97)
+        default = shelf.PRIMARY[shelf.BY_NAME[name]][0]
+        parent = choose(default)
+        assert name in parent.asset_data["sculpt_presets"]
+        brush = choose(name)
+        assert shelf.display_brush(bpy.context, brush) == parent
+        line(brush, ctx, scale=.69)
+        delta = positions(mesh) - basis.reshape(-1, 3)
+        assert delta[:, 2].min() < -.01 and delta[:, 2].max() < 1e-6
+        if name == "Carve":
+            assert abs(delta[:, :2]).max() < 1e-6
+        assert choose(default) == parent
+
+
+def test_unified_shift():
+    def smooth(name, mode, shared=None):
+        mesh, basis, _, ctx = clay_compare.setup("Clay", "relief", 97)
+        brush = choose(name)
+        brush.sculpt_settings.shift_mode = mode
+        scene = bpy.context.scene
+        if shared:
+            scene.use_unified_shift_smooth = True
+            assert scene.unified_shift_smooth == mode
+            scene.unified_shift_smooth = shared
+        line(brush, ctx, scale=.69, smooth=True)
+        scene.use_unified_shift_smooth = False
+        assert brush.sculpt_settings.shift_mode == mode
+        return positions(mesh) - basis.reshape(-1, 3)
+
+    for name in ("Carve", "Soft Clay"):
+        local = smooth(name, 'VOLUME')
+        expected = smooth(name, 'MICRO')
+        assert not np.allclose(local, expected)
+        np.testing.assert_allclose(smooth(name, 'VOLUME', 'MICRO'), expected, atol=1e-6)
+
+
+def test_file_settings():
+    from bl_ui import sculpt_families as shelf
+    with tempfile.TemporaryDirectory() as directory:
+        for i in (1, 2):
+            clay_compare.setup("Clay", "flat", 33)
+            choose("Thumb Smear").strength = .16 * i
+            brush = choose("Carve")
+            brush.use_unified_size = False
+            brush.size = 62 * i
+            brush.strength = .32 * i
+            brush.spacing = 8 * i
+            brush.sculpt_settings.shift_mode = 'VOLUME'
+            bpy.context.scene.use_unified_shift_smooth = True
+            bpy.context.scene.unified_shift_smooth = 'EDGE'
+            bpy.ops.wm.save_as_mainfile(filepath=str(Path(directory) / f"{i}.blend"))
+
+        for i in (1, 2, 1):
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            bpy.ops.wm.open_mainfile(filepath=str(Path(directory) / f"{i}.blend"))
+            brush = bpy.context.tool_settings.sculpt.brush
+            assert shelf.active(bpy.context) == "Carve"
+            assert shelf.remembered(bpy.context.workspace, "Crease") == "Carve"
+            assert abs(brush.strength - .32 * i) < 1e-5
+            assert brush.size == 62 * i and brush.spacing == 8 * i
+            assert brush.sculpt_settings.shift_mode == 'VOLUME'
+            assert bpy.context.scene.use_unified_shift_smooth
+            assert bpy.context.scene.unified_shift_smooth == 'EDGE'
+            assert abs(choose("Thumb Smear").strength - .16 * i) < 1e-5
 
 
 def test_temporary_tools():
@@ -126,6 +223,10 @@ def test_temporary_tools():
 def main():
     if '--' not in sys.argv or sys.argv[-1] == 'suite':
         test_families()
+        test_shelf_recall()
+        test_preset_strokes()
+        test_unified_shift()
+        test_file_settings()
         test_temporary_tools()
         compare(baseline(), baseline(choose))
         return

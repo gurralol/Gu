@@ -1084,6 +1084,11 @@ if(WITH_BLENDER)
 
     # Images.
     data_to_c_simple(../../../../release/branding/splash.png SRC)
+    data_to_c_simple(../../../../release/branding/gu_icon.png SRC)
+    foreach(theme IN LISTS GU_ARTWORK_THEMES)
+      data_to_c_simple(../../../../release/branding/gu_${theme}_splash.png SRC)
+      data_to_c_simple(../../../../release/branding/gu_${theme}_icon.png SRC)
+    endforeach()
 
     unset(SVG_CONTENTS_H)
     unset(SVG_CONTENTS_C)

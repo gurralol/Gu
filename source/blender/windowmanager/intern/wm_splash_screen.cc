@@ -36,11 +36,11 @@
 #include "IMB_imbuf.hh"
 #include "IMB_imbuf_types.hh"
 
-#include "ED_datafiles.h"
 #include "ED_screen.hh"
 
 #include "RNA_access.hh"
 
+#include "UI_branding.hh"
 #include "UI_interface.hh"
 #include "UI_interface_icons.hh"
 #include "UI_interface_layout.hh"
@@ -50,6 +50,7 @@
 #include "WM_types.hh"
 
 #include "wm.hh"
+#include "wm_window_icon.hh"
 
 namespace blender {
 
@@ -136,11 +137,13 @@ static void wm_block_splash_image_roundcorners_add(ImBuf *ibuf)
   }
 }
 
-/* Composite the BlendPhys logo over a project splash image. */
+/* Composite the Gu logo over a project splash image. */
 static void wm_project_splash_logo_add(ImBuf *ibuf)
 {
   /* Leave space for project artwork and the version label. */
-  ImBuf *logo = ui::svg_icon_bitmap(ICON_BLENDER_LOGO_LARGE, ibuf->x * 0.083f, false);
+  const int icon = ui::theme_artwork() == ui::Artwork::Default ? ICON_BLENDER :
+                                                                ICON_BLENDER_LOGO_LARGE;
+  ImBuf *logo = ui::svg_icon_bitmap(icon, ibuf->x * 0.083f, false);
   if (logo == nullptr) {
     return;
   }
@@ -263,10 +266,11 @@ static ImBuf *wm_block_splash_image(const Main *bmain, int width, int *r_height)
   }
 
   if (ibuf == nullptr) {
-    const uchar *splash_data = reinterpret_cast<const uchar *>(datatoc_splash_png);
-    size_t splash_data_size = datatoc_splash_png_size;
-    ibuf = IMB_load_image_from_memory(
-        splash_data, splash_data_size, ImBufFlags::ByteData, "<splash screen>");
+    const WindowArtwork &art = wm_window_artwork();
+    ibuf = IMB_load_image_from_memory(reinterpret_cast<const uchar *>(art.splash),
+                                      art.splash_size,
+                                      ImBufFlags::ByteData,
+                                      "<splash screen>");
   }
 
   if (ibuf) {
@@ -583,23 +587,19 @@ static ui::Block *wm_block_about_create(bContext *C, ARegion *region, void * /*a
                                         0,
                                         style);
 
-/* BlendPhys logo. */
+/* Gu logo. */
 #ifndef WITH_HEADLESS
-  constexpr bool show_color = false;
-  const float size = 0.09f * dialog_width;
-
-  ImBuf *ibuf = ui::svg_icon_bitmap(ICON_BLENDER_LOGO_LARGE, size, show_color);
-
+  const int size = int(0.09f * dialog_width);
+  ImBuf *ibuf = wm_window_artwork().load_icon();
   if (ibuf) {
-    const bTheme *btheme = ui::theme::theme_get();
-    const uchar *color = btheme->tui.wcol_menu_back.text_sel;
-
+    IMB_premultiply_alpha(ibuf);
+    IMB_scale(ibuf, size, size, IMBScaleFilter::Box, false);
     /* The top margin. */
     layout.row(false).separator(0.2f);
 
     /* The logo image. */
     layout.row(false).alignment_set(ui::LayoutAlign::Left);
-    uiDefButImage(block, ibuf, 0, U.widget_unit, ibuf->x, ibuf->y, show_color ? nullptr : color);
+    uiDefButImage(block, ibuf, 0, U.widget_unit, ibuf->x, ibuf->y, nullptr);
 
     /* Padding below the logo. */
     layout.row(false).separator(2.7f);
@@ -608,7 +608,7 @@ static ui::Block *wm_block_about_create(bContext *C, ARegion *region, void * /*a
 
   ui::Layout &col = layout.column(true);
 
-  uiItemL_ex(&col, "BlendPhys", ICON_NONE, true, false);
+  uiItemL_ex(&col, "Gu", ICON_NONE, true, false);
 
   MenuType *mt = WM_menutype_find("WM_MT_splash_about", true);
   if (mt) {
@@ -631,9 +631,9 @@ static wmOperatorStatus wm_splash_about_invoke(bContext *C,
 
 void WM_OT_splash_about(wmOperatorType *ot)
 {
-  ot->name = "About BlendPhys";
+  ot->name = "About Gu";
   ot->idname = "WM_OT_splash_about";
-  ot->description = "Open a window with information about BlendPhys";
+  ot->description = "Open a window with information about Gu";
 
   ot->invoke = wm_splash_about_invoke;
   ot->poll = WM_operator_winactive;

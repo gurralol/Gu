@@ -116,7 +116,14 @@ static wmOperatorStatus brush_asset_activate_exec(bContext *C, wmOperator *op)
   }
   AssetWeakReference &brush_asset_reference = *reference;
   const bool use_toggle = RNA_boolean_get(op->ptr, "use_toggle");
-  Paint *paint = BKE_paint_get_active_from_context(C);
+  /* File-local sculpt settings are restored before the active tool is initialized. */
+  const bool preload = RNA_boolean_get(op->ptr, "preload_sculpt_preset");
+  if (preload && (use_toggle || brush_asset_reference.asset_library_type != ASSET_LIBRARY_ESSENTIALS ||
+                  !is_sculpt_family_brush(brush_asset_reference.relative_asset_identifier)))
+  {
+    return OPERATOR_CANCELLED;
+  }
+  Paint *paint = preload ? nullptr : BKE_paint_get_active_from_context(C);
   std::optional<AssetWeakReference> asset_to_save;
   if (use_toggle && paint->brush_asset_reference) {
     if (brush_asset_reference == *paint->brush_asset_reference) {
@@ -138,6 +145,10 @@ static wmOperatorStatus brush_asset_activate_exec(bContext *C, wmOperator *op)
                 "Brush asset '%s' not found",
                 brush_asset_reference.relative_asset_identifier);
     return OPERATOR_CANCELLED;
+  }
+
+  if (preload) {
+    return OPERATOR_FINISHED;
   }
 
   /* Activate brush through tool system rather than calling #BKE_paint_brush_set() directly, to let
@@ -174,6 +185,12 @@ void BRUSH_OT_asset_activate(wmOperatorType *ot)
 
   asset::operator_asset_reference_props_register(*ot->srna);
   PropertyRNA *prop;
+  prop = RNA_def_boolean(ot->srna,
+                         "preload_sculpt_preset",
+                         false,
+                         "Preload Sculpt Preset",
+                         "Load a bundled sculpt preset without changing the active tool");
+  RNA_def_property_flag(prop, PropertyFlag(PROP_HIDDEN | PROP_SKIP_SAVE));
   prop = RNA_def_boolean(ot->srna,
                          "use_toggle",
                          false,

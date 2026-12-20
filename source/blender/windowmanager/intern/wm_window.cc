@@ -99,9 +99,7 @@
 
 #include "UI_resources.hh"
 
-#ifdef WITH_GHOST_WAYLAND
-#  include "wm_window_icon.hh"
-#endif
+#include "wm_window_icon.hh"
 
 /* For assert. */
 #ifndef NDEBUG
@@ -597,7 +595,7 @@ static void wm_window_title_text(wmWindowManager *wm,
       }
     }
     else {
-      win_title.append(StringRef("BlendPhys"));
+      win_title.append(StringRef("Gu"));
     }
     return;
   }
@@ -691,7 +689,7 @@ static void wm_window_title_text(wmWindowManager *wm,
   /* If a project is active, display its name. */
   wm_window_title_project_append(win_title);
 
-  win_title.append(StringRef(" — BlendPhys "));
+  win_title.append(StringRef(" — Gu "));
   win_title.append(StringRef(BKE_blender_version_string()));
 }
 
@@ -1040,6 +1038,7 @@ static void wm_window_ghostwindow_add(wmWindowManager *wm,
   /* Clear drawable so we can set the new window. */
   wmWindow *prev_windrawable = wm->runtime->windrawable;
   wm_window_clear_drawable(wm);
+  wm_window_icon_refresh();
   GHOST_IWindow *ghost_window = g_system->createWindow(
       title,
       posx,
@@ -2239,6 +2238,15 @@ static bool wm_window_timers_process(const bContext *C, int *sleep_us_p)
   return has_event;
 }
 
+void wm_window_icon_refresh()
+{
+#ifndef WITH_HEADLESS
+  if (g_system) {
+    g_system->setIconGenerator(&wm_window_artwork().generator);
+  }
+#endif
+}
+
 void wm_window_events_process(const bContext *C)
 {
   PRF_scope(ProfileCategory::Core);
@@ -2356,10 +2364,6 @@ void wm_ghost_init(bContext *C)
   }
 
   g_system->useWindowFocus(wm_init_state.window_focus);
-
-#ifdef WITH_GHOST_WAYLAND
-  g_system->setIconGenerator(&wm_ghost_icon_generator);
-#endif
 
 #ifdef WITH_GHOST_CSD
   if (wm_init_state.window_frame &&

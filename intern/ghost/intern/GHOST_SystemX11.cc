@@ -350,6 +350,17 @@ void GHOST_SystemX11::getAllDisplayDimensions(uint32_t &width, uint32_t &height)
   }
 }
 
+void GHOST_SystemX11::setIconGenerator(const GHOST_IconGenerator *generator)
+{
+  if (icon_generator_ == generator) {
+    return;
+  }
+  GHOST_System::setIconGenerator(generator);
+  for (GHOST_IWindow *window : getWindowManager()->getWindows()) {
+    static_cast<GHOST_WindowX11 *>(window)->updateIcon();
+  }
+}
+
 GHOST_IWindow *GHOST_SystemX11::createWindow(const char *title,
                                              int32_t left,
                                              int32_t top,

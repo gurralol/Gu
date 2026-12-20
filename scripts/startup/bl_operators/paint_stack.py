@@ -867,12 +867,19 @@ def principled(material):
     return None
 
 
+def layer_canvas(layer):
+    """Image selected for the layer, in paint target priority order."""
+    if layer.edit_mask and layer.mask:
+        return layer.mask
+    if layer.edit_color and layer.pigment and not layer.is_filter:
+        return layer.pigment
+    return layer.coverage
+
+
 def select_canvas(material):
     tree = material.node_tree
     layer = material.paint_stack.active
-    target = layer.pigment if layer.edit_color and layer.pigment and not layer.is_filter else layer.coverage
-    if layer.edit_mask and layer.mask:
-        target = layer.mask
+    target = layer_canvas(layer)
     node = next((node for node in tree.nodes if node.get("paint_uid") == layer.uid and
                  node.type == 'TEX_IMAGE' and node.image == target), None)
     if not node:

@@ -649,6 +649,7 @@ NodeType geometry_tag_to_component(const ID *id)
       return NodeType::PARAMETERS;
     case ID_GD_LEGACY:
       return NodeType::GEOMETRY;
+    case ID_RB:
     case ID_PAL: /* Palettes */
       return NodeType::PARAMETERS;
     case ID_MSK:

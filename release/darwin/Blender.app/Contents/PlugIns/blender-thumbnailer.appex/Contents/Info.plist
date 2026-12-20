@@ -7,7 +7,7 @@
 		<key>CFBundleName</key>
 		<string>blender-thumbnailer</string>
 		<key>CFBundleDisplayName</key>
-		<string>BlendPhys Thumbnailer</string>
+		<string>Gu Thumbnailer</string>
 		<key>CFBundleExecutable</key>
 		<string>blender-thumbnailer</string>
 		<key>CFBundleIdentifier</key>

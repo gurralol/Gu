@@ -646,6 +646,9 @@ static MenuSearch_Data *menu_items_from_ui_create(bContext *C,
           SPACE_MENU_NOP(SPACE_STATUSBAR);
           SPACE_MENU_NOP(SPACE_TOPBAR);
           SPACE_MENU_NOP(SPACE_SPREADSHEET);
+          SPACE_MENU_MAP(SPACE_REFERENCES, "REFERENCES_MT_editor_menus");
+          SPACE_MENU_MAP(SPACE_TOOLS, "TOOLS_MT_add");
+          SPACE_MENU_MAP(SPACE_PATTERN, "PATTERN_MT_edit");
           SPACE_MENU_NOP(SPACE_PROJECT);
         }
       }

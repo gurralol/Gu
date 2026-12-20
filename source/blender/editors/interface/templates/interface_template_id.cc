@@ -888,6 +888,8 @@ static StringRef template_id_browse_tip(const StructRNA *type)
         return N_("Browse Movie Clip to be linked");
       case ID_MSK:
         return N_("Browse Mask to be linked");
+      case ID_RB:
+        return N_("Browse Reference Boards");
       case ID_PAL:
         return N_("Browse Palette Data to be linked");
       case ID_PC:

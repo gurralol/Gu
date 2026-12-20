@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Gu
+Exec=blender %f
+Icon=blendphys-midnight
+StartupWMClass=blendphys-midnight
+NoDisplay=true
+Terminal=false

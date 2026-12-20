@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Variant controls for the BlendPhys catalog in the regular mesh sculpt shelf."""
+"""Variant controls for the Gu catalog in the regular mesh sculpt shelf."""
 
 import bpy
 from bpy.props import EnumProperty, StringProperty
@@ -10,10 +10,10 @@ PRIMARY = {
     "Clay": ("Soft Clay", "Thumb Smear", "Fat Pad", "Muscle", "Hand Tendon"),
     "Clay Buildup": ("Clay Buildup", "Crisp Strips"),
     "Draw": ("Round Draw", "Fine Incision", "Skin Pores", "Fine Grain"),
-    "Crease": ("Sculpt Crease", "Wrinkle", "Lid Fold", "Palm Crease", "Hair Groove", "Stylized Fold", "Fold"),
+    "Crease": ("Sculpt Crease", "Carve", "Wrinkle", "Lid Fold", "Palm Crease", "Hair Groove", "Stylized Fold", "Fold"),
     "Pinch": ("Pinch Edge", "Edge Define"),
     "Grab": ("Form Grab", "Elastic Move", "Silhouette Grab", "Surface Move", "Flesh Grab", "Stretch", "Skin Tension"),
-    "Inflate": ("Form Inflate",),
+    "Inflate": ("Form Inflate", "Deflate"),
     "Polish": ("Planar Polish", "Surface Flatten", "Plane Scrape", "Hollow Fill", "Cheek Plane"),
     "Chisel": ("Chisel Cut", "Soft Bevel", "Hair Clump", "Hair Rake", "Ribbon"),
     "Soft Tissue": ("Soft Tissue", "Compress", "Gather", "Settle", "Contact"),
@@ -53,8 +53,32 @@ def remember(workspace, name):
 
 def redraw(context):
     for area in context.screen.areas:
-        if area.type == 'VIEW_3D':
+        if area.type in {'VIEW_3D', 'PROPERTIES'}:
             area.tag_redraw()
+
+
+class SCULPT_OT_activate_shelf_brush(Operator):
+    """Restore the last preset when picking a Gu sculpt brush"""
+    bl_idname = "sculpt.activate_shelf_brush"
+    bl_label = "Activate Sculpt Brush"
+
+    # The asset shelf passes the native brush operator's numeric library type.
+    asset_library_type: EnumProperty(
+        items=[(item.identifier, item.name, item.description, item.value)
+               for item in bpy.ops.brush.asset_activate.get_rna_type().properties["asset_library_type"].enum_items],
+        default='LOCAL', options={'HIDDEN', 'SKIP_SAVE'})
+    asset_library_identifier: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    relative_asset_identifier: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        if self.asset_library_type == 'ESSENTIALS':
+            path = self.relative_asset_identifier.replace("\\", "/")
+            if path.startswith(PREFIX) and path[len(PREFIX):] in PRIMARY:
+                return bpy.ops.sculpt.choose_variant(family=path[len(PREFIX):])
+        return bpy.ops.brush.asset_activate(
+            asset_library_type=self.asset_library_type,
+            asset_library_identifier=self.asset_library_identifier,
+            relative_asset_identifier=self.relative_asset_identifier)
 
 
 class SCULPT_OT_toggle_shelf_mask(Operator):
@@ -80,7 +104,7 @@ def stroke_running(window):
 class SCULPT_OT_choose_variant(Operator):
     """Select a sculpt variant or return to the last variant used in a family"""
     bl_idname = "sculpt.choose_variant"
-    bl_label = "Select Sculpt Brush"
+    bl_label = "Select Sculpt Preset"
     bl_property = "variant"
 
     family: StringProperty(options={'SKIP_SAVE'})
@@ -96,7 +120,7 @@ class SCULPT_OT_choose_variant(Operator):
             return "Select " + remembered(context.workspace, properties.family)
         if properties.is_property_set("variant"):
             return "Use " + properties.variant
-        return "Search all 50 BlendPhys sculpt variants"
+        return "Search all Gu sculpt presets"
 
     def invoke(self, context, event):
         if self.family or self.properties.is_property_set("variant"):
@@ -134,13 +158,15 @@ class SCULPT_OT_choose_variant(Operator):
                                               relative_asset_identifier=PREFIX + DEFAULTS.get(name, name))
         if result != {'FINISHED'} or active(context) != name:
             return {'CANCELLED'}
+        from . import sculpt_preset_settings
+        sculpt_preset_settings.restore_pending(context.tool_settings.sculpt.brush)
         remember(workspace, name)
         redraw(context)
         return {'FINISHED'}
 
 
 class VIEW3D_MT_sculpt_variants(Menu):
-    bl_label = "Sculpt Variants"
+    bl_label = "Sculpt Presets"
 
     def draw(self, context):
         name = active(context)
@@ -151,7 +177,11 @@ class VIEW3D_MT_sculpt_variants(Menu):
                 self.layout.operator("sculpt.choose_variant", text="Recall " + last, icon='RECOVER_LAST').family = family
                 self.layout.separator()
         for variant in FAMILIES.get(family, ()):
-            label = variant + (" (Physics)" if variant in SIMULATION else "")
+            label = variant
+            if variant == FAMILIES[family][0]:
+                label += " (Default)"
+            if variant in SIMULATION:
+                label += " (Physics)"
             self.layout.operator("sculpt.choose_variant", text=label,
                                  icon='CHECKMARK' if name == variant else 'NONE').variant = variant
         if family == "Soft Tissue":
@@ -161,7 +191,15 @@ class VIEW3D_MT_sculpt_variants(Menu):
         self.layout.operator("sculpt.choose_variant", text="Smooth", icon='MOD_SMOOTH').family = "Smooth"
         self.layout.operator("sculpt.toggle_shelf_mask", text="Mask", icon='MOD_MASK')
         self.layout.operator_context = 'INVOKE_DEFAULT'
-        self.layout.operator("sculpt.choose_variant", text="Search Variants", icon='VIEWZOOM')
+        self.layout.operator("sculpt.choose_variant", text="Search Presets", icon='VIEWZOOM')
+
+
+def display_brush(context, brush):
+    """Keep the shelf identity while the active brush supplies the stroke settings."""
+    family = BY_NAME.get(active(context))
+    if family in PRIMARY and brush.name != family:
+        return bpy.data.brushes.get((family, brush.library.filepath if brush.library else None), brush)
+    return brush
 
 
 def draw_selector(layout, context, *, header=True):
@@ -171,8 +209,8 @@ def draw_selector(layout, context, *, header=True):
         if header:
             row = layout.row(align=True)
             menu = row.row(align=True)
-            menu.ui_units_x = 4.5
-            menu.menu("VIEW3D_MT_sculpt_variants", text="Variants", icon='DOWNARROW_HLT')
+            menu.ui_units_x = 10
+            menu.menu("VIEW3D_MT_sculpt_variants", text="Preset: " + name, translate=False, icon='DOWNARROW_HLT')
         else:
             split = layout.split(factor=0.4)
             label = split.row()
@@ -185,6 +223,7 @@ def draw_selector(layout, context, *, header=True):
 
 
 classes = (
+    SCULPT_OT_activate_shelf_brush,
     SCULPT_OT_toggle_shelf_mask,
     SCULPT_OT_choose_variant,
     VIEW3D_MT_sculpt_variants,

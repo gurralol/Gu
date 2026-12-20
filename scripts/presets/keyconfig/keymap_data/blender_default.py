@@ -2180,6 +2180,47 @@ def km_image_generic(params):
     return keymap
 
 
+def km_pattern_editor(_params):
+    items = [
+        ("pattern.edit", {"type": 'LEFTMOUSE', "value": 'PRESS'}, None),
+        op_menu("PATTERN_MT_edit", {"type": 'RIGHTMOUSE', "value": 'PRESS'}),
+    ]
+    for key, action in (('MIDDLEMOUSE', 'PAN'), ('WHEELUPMOUSE', 'IN'),
+                        ('WHEELDOWNMOUSE', 'OUT'), ('HOME', 'FIT')):
+        items.append(("pattern.view", {"type": key, "value": 'PRESS'},
+                      {"properties": [("action", action)]}))
+    return ("Pattern Editor", {"space_type": 'PATTERN', "region_type": 'WINDOW'}, {"items": items})
+
+
+def km_references(_params):
+    items = [
+        ("references.add", {"type": 'V', "value": 'PRESS', "ctrl": True}, {"properties": [("clipboard", True)]}),
+        ("references.add", {"type": 'O', "value": 'PRESS', "alt": True}, None),
+        op_menu("REFERENCES_MT_add", {"type": 'A', "value": 'PRESS', "shift": True}),
+        op_menu("REFERENCES_MT_image", {"type": 'RIGHTMOUSE', "value": 'PRESS'}),
+        ("references.select_all", {"type": 'A', "value": 'PRESS', "ctrl": True}, None),
+        ("references.select_all", {"type": 'A', "value": 'PRESS'}, None),
+        ("references.select_all", {"type": 'A', "value": 'PRESS', "alt": True},
+         {"properties": [("deselect", True)]}),
+        ("references.delete", {"type": 'DEL', "value": 'PRESS'}, None),
+        ("references.delete", {"type": 'X', "value": 'PRESS'}, None),
+        ("references.equalize_size", {"type": 'W', "value": 'PRESS'}, {"properties": [("dimension", 'WIDTH')]}),
+        ("references.equalize_size", {"type": 'W', "value": 'PRESS', "shift": True},
+         {"properties": [("dimension", 'HEIGHT')]}),
+        ("references.pack", {"type": 'P', "value": 'PRESS'}, None),
+        ("references.transform", {"type": 'LEFTMOUSE', "value": 'PRESS'}, None),
+        ("references.transform", {"type": 'LEFTMOUSE', "value": 'PRESS', "shift": True}, None),
+    ]
+    for key, mode in (('G', 'MOVE'), ('S', 'SCALE'), ('R', 'ROTATE')):
+        items.append(("references.transform", {"type": key, "value": 'PRESS'}, {"properties": [("mode", mode)]}))
+    for key, action in (
+            ('MIDDLEMOUSE', 'PAN'), ('WHEELINMOUSE', 'IN'), ('WHEELOUTMOUSE', 'OUT'),
+            ('HOME', 'ALL'), ('NUMPAD_PERIOD', 'SELECTED'), ('LEFTMOUSE', 'IMAGE')):
+        items.append(("references.view", {"type": key, "value": 'DOUBLE_CLICK' if action == 'IMAGE' else 'PRESS'},
+                      {"properties": [("action", action)]}))
+    return ("References", {"space_type": 'REFERENCES', "region_type": 'WINDOW'}, {"items": items})
+
+
 def km_image(params):
     items = []
     keymap = (
@@ -9127,6 +9168,8 @@ def generate_keymaps(params=None):
         km_graph_editor_generic(params),
         km_graph_editor(params),
         km_image_generic(params),
+        km_references(params),
+        km_pattern_editor(params),
         km_image(params),
         km_node_generic(params),
         km_node_editor(params),

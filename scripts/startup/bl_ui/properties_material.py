@@ -4,7 +4,7 @@
 
 import bpy
 from bpy.types import Menu, Panel, UIList
-from bpy.app.translations import contexts as i18n_contexts
+from bpy.app.translations import contexts as i18n_contexts, pgettext_iface as iface_
 from rna_prop_ui import PropertyPanel
 from bpy_extras.node_utils import find_node_input
 
@@ -437,12 +437,6 @@ class MATERIAL_PT_animation(MaterialButtonsPanel, Panel, PropertiesAnimationMixi
             self.draw_action_and_slot_selector(context, col, node_tree)
 
 
-class MATERIAL_UL_paint_layers(UIList):
-    def draw_item(self, _context, layout, _data, item, _icon, _active_data, _active_propname, _index):
-        layout.prop(item, "visible", text="", icon='HIDE_OFF' if item.visible else 'HIDE_ON', emboss=False)
-        layout.prop(item, "name", text="", emboss=False)
-
-
 def draw_paint_setup(layout, stack):
     if not bpy.ops.material.paint_stack_setup.poll():
         layout.label(text="Connect a Principled BSDF to Surface", icon='INFO')
@@ -453,20 +447,62 @@ def draw_paint_setup(layout, stack):
 
 
 def draw_paint_canvas(layout, context, stack):
-    layout.operator("material.paint_stack_select", icon='BRUSH_DATA')
-    if len(context.object.material_slots) > 1:
-        layout.operator("material.paint_all_slots")
-    layout.prop(stack, "inspection")
-    if stack.inspection != 'MATERIAL':
-        layout.label(text="Return to Material to edit the stack", icon='INFO')
-    if stack.active.edit_mask:
-        layout.label(text="Painting mask alpha", icon='IMAGE_DATA')
-    elif stack.active.edit_color and stack.active.pigment:
-        layout.label(text="Painting image color", icon='IMAGE_DATA')
-    elif stack.active.fill:
-        layout.label(text="Fill overrides painted coverage", icon='INFO')
+    from bl_operators.paint_stack import layer_canvas
+
+    layer = stack.active
+    paint = context.tool_settings.image_paint
+    brush = paint.brush
+    target = layer_canvas(layer)
+    material = stack.id_data
+    stencil = context.image_paint_object and brush and brush.image_brush_type == 'MASK'
+    canvas = layer.name
+    if stencil:
+        canvas = paint.stencil_image.name if paint.stencil_image else "No stencil"
+        painting = "Brush Stencil"
+    elif paint.mode != 'MATERIAL':
+        canvas = paint.canvas.name if paint.canvas else "No image"
+        painting = "Single Image"
+    elif not target:
+        painting = "Missing Image"
+    elif target == layer.mask:
+        painting = "Layer Mask"
+    elif target == layer.pigment:
+        painting = "Image Color"
     else:
-        layout.label(text="Paint alpha to reveal the material")
+        painting = "Layer Coverage"
+
+    if context.image_paint_object and paint.mode == 'MATERIAL' and not stencil:
+        images = material.texture_paint_images
+        index = material.paint_active_slot
+        active = images[index] if images and 0 <= index < len(images) else None
+        if active != target:
+            canvas = active.name if active else "No image"
+            painting = "Other Image" if active else "Missing Image"
+
+    split = layout.split(factor=0.4)
+    title = split.row()
+    title.alignment = 'RIGHT'
+    title.label(text="Canvas")
+    row = split.row(align=True)
+    row.label(text=canvas, translate=False)
+    if not stencil and paint.mode == 'MATERIAL':
+        row.operator("material.paint_stack_select", text="", icon='BRUSH_DATA')
+    split = layout.split(factor=0.4)
+    title = split.row()
+    title.alignment = 'RIGHT'
+    title.label(text="Painting")
+    split.label(text=painting)
+    if paint.mode != 'MATERIAL':
+        layout.prop(paint, "mode", text="Painting Mode")
+    elif painting in {"Other Image", "Missing Image"}:
+        layout.label(text="Select the layer canvas", icon='INFO')
+    elif painting == "Layer Coverage" and layer.fill:
+        layout.label(text="Fill overrides painted coverage", icon='INFO')
+    if not layer.visible or (layer.group in stack.groups and not stack.groups[layer.group].visible):
+        layout.label(text="Active layer hidden", icon='HIDE_ON')
+    if stack.inspection != 'MATERIAL':
+        layout.prop(stack, "inspection")
+        layout.label(text="Return to Material to edit the stack", icon='INFO')
 
 
 def draw_paint_settings(layout, stack):
@@ -479,10 +515,32 @@ def draw_paint_settings(layout, stack):
         value.enabled = not locked and not (prop == "color" and layer.pigment)
         value.prop(layer, prop)
         row.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
-    if stack.tile_count == 1:
-        layout.operator("material.paint_style", text="New Style Layer").create = True
-    else:
-        layout.label(text="Styles and mesh maps require one tile", icon='INFO')
+    if layer.pigment and not layer.is_filter:
+        layout.prop(layer, "edit_color", toggle=True)
+    layout.prop(layer, "fill")
+    layout.prop(layer, "clip")
+    layout.prop(layer, "group")
+    if layer.group and layer.group in stack.groups:
+        group = stack.groups[layer.group]
+        layout.prop(group, "opacity", text="Group Opacity")
+
+
+def preview_layers(stack):
+    # A cached preview may remain after refinement. Only report images still in use.
+    previews = {layer.uid: layer.preview for layer in stack.layers if layer.is_filter and layer.preview}
+    if not previews or not stack.id_data.node_tree:
+        return set()
+    return {node.get("paint_uid") for node in stack.id_data.node_tree.nodes
+            if node.type == 'TEX_IMAGE' and node.get("paint_role") == "pigment" and
+            node.image and node.image == previews.get(node.get("paint_uid"))}
+
+
+def draw_paint_style(layout, stack):
+    if stack.tile_count != 1:
+        layout.label(text="Styles require a single tile", icon='INFO')
+        return
+    layer = stack.active
+    layout.operator("material.paint_style", text="New Style Layer").create = True
     if layer.is_filter:
         layout.operator_menu_enum("material.paint_style_preset", "preset", text="Style Presets")
         sections = (
@@ -501,70 +559,50 @@ def draw_paint_settings(layout, stack):
                 if title == "Lighting":
                     panel.label(text="Bake Curvature for edges and cavities")
                     panel.label(text="Bake Lighting for tinted shadows")
-        if layer.preview and any(node.get("paint_uid") == layer.uid and
-                                 node.get("paint_role") == "pigment" and node.image == layer.preview
-                                 for node in stack.id_data.node_tree.nodes):
+        if layer.uid in preview_layers(stack):
             layout.label(text="Preview only. Refine before export", icon='INFO')
         row = layout.row()
         row.operator("material.paint_style", text="Preview 25%").preview = True
         row.operator("material.paint_refine", text="Refine Full Size")
         layout.operator("material.paint_style_convert")
-    elif layer.pigment:
-        layout.prop(layer, "edit_color", toggle=True)
-    layout.prop(layer, "fill")
-    layout.prop(layer, "clip")
-    layout.prop(layer, "group")
-    if layer.group and layer.group in stack.groups:
-        group = stack.groups[layer.group]
-        layout.prop(group, "visible")
-        layout.prop(group, "opacity")
 
 
-def draw_paint_adjustments(layout, layer):
-    header, panel = layout.panel("paint_layer_adjustments", default_closed=True)
-    header.label(text="Layer Adjustments")
-    if panel:
-        for prop in (("roughness_offset",) if layer.pigment else ("exposure", "saturation", "roughness_offset")):
-            panel.prop(layer, prop)
+def draw_mesh_maps(panel, context, stack):
+    if stack.tile_count != 1:
+        panel.label(text="Mesh maps require a single tile", icon='INFO')
+        return
+    panel.prop(stack, "map_type")
+    if stack.map_type == 'LIGHT':
+        panel.label(text="Bake Object Normal and Ambient Occlusion first")
+        panel.prop(stack, "light_direction")
+        panel.prop(stack, "light_fill")
+        panel.prop(stack, "light_wrap")
+    panel.operator("material.paint_map_bake")
+    entry = stack.maps.get(stack.map_type)
+    if entry and entry.image:
+        panel.label(text=entry.image.name, icon='IMAGE_DATA')
+        panel.operator("material.paint_map_check")
+        if stack.map_type in {'POSITION', 'NORMAL'}:
+            panel.prop(stack, "map_axis", expand=True)
+        panel.prop(stack, "map_threshold")
+        panel.prop(stack, "map_width")
+        panel.prop(stack, "map_inverse")
+        panel.operator("material.paint_map_mask")
+        if not context.scene.paint_stencil.generated:
+            panel.operator("material.paint_map_restrict")
+        if entry.stale:
+            panel.label(text="Rebake after mesh changes", icon='ERROR')
 
 
-def draw_paint_mask(layout, layer):
-    if layer.mask:
-        layout.prop(layer, "use_mask")
-        layout.prop(layer, "invert_mask")
-        layout.prop(layer, "edit_mask", toggle=True)
-        if layer.edit_mask:
-            layout.label(text="Erase Alpha hides paint on a white mask")
-    else:
-        layout.operator("material.paint_layer_mask")
-
-
-def draw_paint_advanced(layout, context, stack):
-    header, panel = layout.panel("paint_mesh_maps", default_closed=True)
-    header.label(text="Mesh Maps")
-    if panel:
-        panel.prop(stack, "map_type")
-        if stack.map_type == 'LIGHT':
-            panel.label(text="Bake Object Normal and Ambient Occlusion first")
-            panel.prop(stack, "light_direction")
-            panel.prop(stack, "light_fill")
-            panel.prop(stack, "light_wrap")
-        panel.operator("material.paint_map_bake")
-        entry = stack.maps.get(stack.map_type)
-        if entry and entry.image:
-            panel.label(text=entry.image.name, icon='IMAGE_DATA')
-            panel.operator("material.paint_map_check")
-            if stack.map_type in {'POSITION', 'NORMAL'}:
-                panel.prop(stack, "map_axis", expand=True)
-            panel.prop(stack, "map_threshold")
-            panel.prop(stack, "map_width")
-            panel.prop(stack, "map_inverse")
-            panel.operator("material.paint_map_mask")
-            if not context.scene.paint_stencil.generated:
-                panel.operator("material.paint_map_restrict")
-            if entry.stale:
-                panel.label(text="Rebake after mesh changes", icon='ERROR')
-    layout.operator("material.paint_stack_pack", icon='PACKAGE')
+def draw_paint_output(layout, stack, *, style_open):
+    previews = preview_layers(stack)
+    if style_open:
+        previews.discard(stack.active.uid)
+    if previews:
+        layout.label(text="Refine previews before export", icon='INFO')
+        for layer in stack.layers:
+            if layer.uid in previews:
+                layout.label(text=iface_("Layer: %s") % layer.name, icon='BLANK1', translate=False)
     header, panel = layout.panel("paint_stack_export", default_closed=True)
     header.label(text="Export")
     if panel:
@@ -575,17 +613,8 @@ def draw_paint_advanced(layout, context, stack):
             panel.prop(stack, "normal_strength")
         panel.operator("material.paint_export", icon='EXPORT')
         panel.operator("material.paint_write_asset")
-    header, panel = layout.panel("paint_stack_maintenance", default_closed=True)
-    header.label(text="Maintenance")
-    if panel:
-        panel.prop(stack, "cache_mib")
-        panel.operator("material.paint_audit")
-        panel.operator("material.paint_refresh")
-
-
-def draw_paint_merge(layout, stack):
     header, panel = layout.panel("paint_stack_results", default_closed=True)
-    header.label(text="Merge to Packed Images")
+    header.label(text="Merge & Flatten")
     if panel:
         row = panel.row()
         row.enabled = stack.active_index > 0
@@ -593,6 +622,69 @@ def draw_paint_merge(layout, stack):
         panel.operator("material.paint_stack_merge", text="Flatten All Paint").pair = False
         if stack.results:
             panel.label(text=stack.results[-1].name, icon='IMAGE_DATA')
+    layout.operator("material.paint_stack_pack", icon='PACKAGE')
+
+
+def draw_material_layers(layout, context, material, *, viewport=False):
+    from .space_view3d_toolbar import draw_brush_stencil, draw_layer_mask, draw_layer_stack, layer_section
+
+    obj = context.object
+    stack = material.paint_stack
+    if context.scene.paint_stencil.generated:
+        layout.operator("material.paint_map_restrict", text="Restore Previous Stencil")
+    layout.enabled = material.is_editable
+    if not stack.version:
+        draw_paint_setup(layout, stack)
+        if viewport:
+            draw_brush_stencil(layout, context)
+        return
+    if stack.version != 1 or not stack.active:
+        layout.label(text="Unsupported or empty paint stack", icon='ERROR')
+        return
+
+    layer = stack.active
+    draw_layer_stack(layout, stack, sculpt=False)
+    draw_paint_canvas(layout, context, stack)
+
+    panel = layer_section(layout, "settings", "Layer Settings")
+    if panel:
+        panel.prop(layer, "name", text="Name")
+        if stack.inspection == 'MATERIAL':
+            panel.prop(stack, "inspection")
+        draw_paint_settings(panel, stack)
+    title = "Mask (Preview)" if stack.inspection == 'mask' else "Mask"
+    panel = layer_section(layout, "mask", title)
+    if panel:
+        draw_layer_mask(panel, context, stack)
+    panel = layer_section(layout, "operations", "Layer Operations")
+    if panel:
+        if len(obj.material_slots) > 1:
+            panel.operator("material.paint_all_slots")
+        for prop in (("roughness_offset",) if layer.pigment else ("exposure", "saturation", "roughness_offset")):
+            panel.prop(layer, prop)
+    if viewport:
+        panel = layer_section(layout, "transfer", "Transfer")
+        if panel:
+            if obj.data.uv_layers.active:
+                panel.label(text="Use Layers > Transfer in Sculpt Mode")
+                panel.operator("object.mode_set", text="Switch to Sculpt Mode", icon='SCULPTMODE_HLT').mode = 'SCULPT'
+            else:
+                panel.label(text="Transfer requires a UV map", icon='INFO')
+
+    style = layer_section(layout, "stylization", "Stylization")
+    if style:
+        draw_paint_style(style, stack)
+    panel = layer_section(layout, "mesh_maps", "Mesh Maps")
+    if panel:
+        draw_mesh_maps(panel, context, stack)
+    panel = layer_section(layout, "output", "Output")
+    if panel:
+        draw_paint_output(panel, stack, style_open=bool(style))
+    panel = layer_section(layout, "maintenance", "Maintenance")
+    if panel:
+        panel.prop(stack, "cache_mib")
+        panel.operator("material.paint_audit")
+        panel.operator("material.paint_refresh")
 
 
 class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
@@ -605,43 +697,10 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
         return obj and obj.type == 'MESH' and context.material and context.material == obj.active_material
 
     def draw(self, context):
-        layout = self.layout
-        stack = context.material.paint_stack
-        if context.scene.paint_stencil.generated:
-            layout.operator("material.paint_map_restrict", text="Restore Previous Stencil")
-        layout.enabled = context.material.is_editable
-        if not stack.version:
-            draw_paint_setup(layout, stack)
-        elif stack.version == 1 and stack.active:
-            row = layout.row()
-            row.template_list("MATERIAL_UL_paint_layers", "", stack, "layers", stack, "active_index",
-                              rows=4, sort_reverse=True)
-            col = row.column(align=True)
-            col.operator("material.paint_layer_add", text="", icon='ADD')
-            for action, icon in (('REMOVE', 'REMOVE'), ('COPY', 'DUPLICATE'), ('UP', 'TRIA_UP'), ('DOWN', 'TRIA_DOWN')):
-                button = col.row(align=True)
-                if action == 'REMOVE':
-                    button.enabled = len(stack.layers) > 1
-                elif action == 'UP':
-                    button.enabled = stack.active_index + 1 < len(stack.layers)
-                elif action == 'DOWN':
-                    button.enabled = stack.active_index > 0
-                button.operator("material.paint_layer_edit", text="", icon=icon).action = action
-            draw_paint_canvas(layout, context, stack)
-            draw_paint_settings(layout, stack)
-            layer = stack.active
-            layout.prop(layer, "opacity")
-            layout.prop(layer, "visible")
-            draw_paint_adjustments(layout, layer)
-            draw_paint_mask(layout, layer)
-            draw_paint_advanced(layout, context, stack)
-            draw_paint_merge(layout, stack)
-        else:
-            layout.label(text="Unsupported or empty paint stack", icon='ERROR')
+        draw_material_layers(self.layout, context, context.material)
 
 
 classes = (
-    MATERIAL_UL_paint_layers,
     MATERIAL_PT_paint_stack,
     MATERIAL_MT_context_menu,
     MATERIAL_UL_matslots,

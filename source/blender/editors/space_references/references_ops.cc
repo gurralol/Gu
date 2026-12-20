@@ -1,0 +1,350 @@
+/* SPDX-FileCopyrightText: 2026 Blender Authors
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+
+#include <cmath>
+
+#include "DNA_space_types.h"
+
+#include "MEM_guardedalloc.h"
+#include "BLI_boxpack_2d.hh"
+#include "BLI_listbase.hh"
+#include "BLI_math_vector.hh"
+#include "BLI_vector.hh"
+
+#include "BKE_context.hh"
+#include "BKE_image.hh"
+#include "BKE_lib_id.hh"
+#include "BKE_main.hh"
+#include "BKE_report.hh"
+#include "BKE_screen.hh"
+
+#include "IMB_imbuf.hh"
+#include "IMB_imbuf_types.hh"
+#include "RNA_access.hh"
+#include "RNA_define.hh"
+#include "WM_api.hh"
+#include "WM_types.hh"
+
+#include "io_utils.hh"
+#include "references_intern.hh"
+
+namespace blender::ed::references {
+
+static SpaceReferences *space_get(bContext *C)
+{
+  ScrArea *area = CTX_wm_area(C);
+  return area && area->spacetype == SPACE_REFERENCES ?
+             area->spacedata.first_as<SpaceReferences>() :
+             nullptr;
+}
+
+static bool editable(bContext *C)
+{
+  const auto *space = space_get(C);
+  return space && (!space->board || BKE_id_is_editable(CTX_data_main(C), &space->board->id));
+}
+
+static ReferenceBoard *new_board(bContext *C, const char *name)
+{
+  SpaceReferences &space = *space_get(C);
+  space.board = BKE_id_new<ReferenceBoard>(CTX_data_main(C), name);
+  /* As in the Image Editor, multiple views collectively ensure one real user. */
+  id_us_min(&space.board->id);
+  id_us_ensure_real(&space.board->id);
+  space.center[0] = space.center[1] = 0;
+  space.zoom = 1;
+  WM_event_add_notifier(C, NC_SPACE | NA_ADDED, space.board);
+  return space.board;
+}
+
+static void REFERENCES_OT_new(wmOperatorType *ot)
+{
+  ot->name = "New Board";
+  ot->idname = "REFERENCES_OT_new";
+  ot->description = "Create a reference board in this file";
+  ot->poll = [](bContext *C) { return space_get(C) != nullptr; };
+  ot->exec = [](bContext *C, wmOperator *op) {
+    new_board(C, RNA_string_get(op->ptr, "name").c_str());
+    return OPERATOR_FINISHED;
+  };
+  ot->flag = OPTYPE_UNDO;
+  RNA_def_string(ot->srna, "name", "Board", MAX_ID_NAME - 2, "Name", "Board name");
+}
+
+struct ImportedImage {
+  Image *image;
+  float aspect;
+};
+
+/* Transfer one user to the board. New images already have that user. */
+static bool add_image(Main *bmain, Vector<ImportedImage> &batch, Image *image, bool live)
+{
+  if (!image) {
+    return false;
+  }
+  void *lock = nullptr;
+  ImBuf *buf = BKE_image_acquire_ibuf(image, nullptr, &lock);
+  const bool valid = buf && buf->x > 0 && buf->y > 0;
+  if (valid) {
+    if (live) {
+      id_us_plus(&image->id);
+    }
+    batch.append({image, float(buf->x) / buf->y});
+  }
+  BKE_image_release_ibuf(image, buf, lock);
+  if (!valid && !live) {
+    BKE_id_free(bmain, image);
+  }
+  return valid;
+}
+
+/* Packing changes the buffer's format and dirty flag. Never pack the source buffer. */
+static Image *snapshot(Main *bmain, ImBuf *owned, const char *name)
+{
+  if (!owned) {
+    return nullptr;
+  }
+  Image *image = BKE_image_add_from_imbuf(bmain, owned, name);
+  IMB_freeImBuf(owned);
+  if (image && !BKE_image_memorypack(image)) {
+    BKE_id_free(bmain, image);
+    return nullptr;
+  }
+  return image;
+}
+
+static void place_batch(bContext *C, Span<ImportedImage> batch, const float2 anchor)
+{
+  SpaceReferences &space = *space_get(C);
+  ReferenceBoard &board = space.board ? *space.board : *new_board(C, "Board");
+  for (ReferenceBoardItem &item : board.items) {
+    item.selected = false;
+  }
+
+  /* Keep the apparent size useful even when dropping onto a zoomed-out board. */
+  ARegion *region = BKE_area_find_region_type(CTX_wm_area(C), RGN_TYPE_WINDOW);
+  const float width = std::max(160, int(region->winx)) / space.zoom;
+  const float height = std::max(160, int(region->winy)) / space.zoom;
+  float sum = 0, widest = 0;
+  for (const ImportedImage &entry : batch) {
+    sum += entry.aspect;
+    widest = std::max(widest, entry.aspect);
+  }
+  const float wrap = std::max(widest, std::sqrt(sum * width / height));
+  Vector<float2> centers;
+  float x = 0, y = 0, used = 0;
+  for (const ImportedImage &entry : batch) {
+    if (x > 0 && x + entry.aspect > wrap * 1.05f) {
+      x = 0;
+      y += 1.04f;
+    }
+    centers.append(float2(x + entry.aspect * 0.5f, -y - 0.5f));
+    x += entry.aspect;
+    used = std::max(used, x);
+    x += 0.04f;
+  }
+  const float scale = std::min({320 / space.zoom, 0.8f * width / used, 0.8f * height / (y + 1)});
+  for (const int64_t i : batch.index_range()) {
+    auto *item = MEM_new<ReferenceBoardItem>(__func__);
+    item->image = batch[i].image;
+    item->selected = 1;
+    item->size[0] = scale * batch[i].aspect;
+    item->size[1] = scale;
+    const float2 p = anchor + (centers[i] - float2(used, -y - 1) * 0.5f) * scale;
+    item->position[0] = p.x;
+    item->position[1] = p.y;
+    BLI_addtail(&board.items, item);
+  }
+  WM_event_add_notifier(C, NC_SPACE | NA_EDITED, &board);
+}
+
+static wmOperatorStatus import_exec(bContext *C, wmOperator *op)
+{
+  Main *bmain = CTX_data_main(C);
+  const bool link = RNA_boolean_get(op->ptr, "link");
+  Vector<ImportedImage> batch;
+  if (RNA_boolean_get(op->ptr, "clipboard")) {
+    add_image(bmain, batch, snapshot(bmain, WM_clipboard_image_get(), "Clipboard"), false);
+  }
+  else if (WM_operator_properties_id_lookup_is_set(op->ptr)) {
+    Image *source = id_cast<Image *>(
+        WM_operator_properties_id_lookup_from_name_or_session_uid(bmain, op->ptr, ID_IM));
+    if (source && ELEM(source->source, IMA_SRC_FILE, IMA_SRC_GENERATED) &&
+        !BKE_image_is_multiview(source))
+    {
+      if (link) {
+        add_image(bmain, batch, source, true);
+      }
+      else {
+        void *lock = nullptr;
+        ImBuf *buf = BKE_image_acquire_ibuf(source, nullptr, &lock);
+        ImBuf *copy = buf ? IMB_dupImBuf(buf) : nullptr;
+        BKE_image_release_ibuf(source, buf, lock);
+        add_image(bmain, batch, snapshot(bmain, copy, "Snapshot"), false);
+      }
+    }
+  }
+  else {
+    for (const std::string &path : ed::io::paths_from_operator_properties(op->ptr)) {
+      Image *image = BKE_image_load(bmain, path.c_str());
+      if (image && !link) {
+        BKE_image_packfiles(op->reports, image, BKE_main_blendfile_path(bmain));
+        if (!BKE_image_has_packedfile(image)) {
+          BKE_id_free(bmain, image);
+          image = nullptr;
+        }
+      }
+      if (!add_image(bmain, batch, image, false)) {
+        BKE_reportf(op->reports, RPT_WARNING, "Could not import '%s'", path.c_str());
+      }
+    }
+  }
+  if (batch.is_empty()) {
+    BKE_report(op->reports, RPT_WARNING, "No readable still image to add");
+    return OPERATOR_CANCELLED;
+  }
+  float2 anchor(space_get(C)->center);
+  if (RNA_struct_property_is_set(op->ptr, "location")) {
+    RNA_float_get_array(op->ptr, "location", anchor);
+  }
+  place_batch(C, batch, anchor);
+  return OPERATOR_FINISHED;
+}
+
+static wmOperatorStatus import_invoke(bContext *C, wmOperator *op, const wmEvent *event)
+{
+  if (!RNA_boolean_get(op->ptr, "clipboard") &&
+      !WM_operator_properties_id_lookup_is_set(op->ptr) &&
+      !RNA_struct_property_is_set(op->ptr, "filepath") &&
+      !RNA_struct_property_is_set(op->ptr, "files"))
+  {
+    return WM_operator_filesel(C, op, event);
+  }
+  const ARegion *region = CTX_wm_region(C);
+  if (region && region->regiontype == RGN_TYPE_WINDOW) {
+    const SpaceReferences &space = *space_get(C);
+    const float2 anchor = float2(space.center) +
+                          (float2(event->mval) - float2(region->winx, region->winy) * 0.5f) /
+                              space.zoom;
+    RNA_float_set_array(op->ptr, "location", anchor);
+  }
+  return import_exec(C, op);
+}
+
+static void REFERENCES_OT_add(wmOperatorType *ot)
+{
+  ot->name = "Add Reference Images";
+  ot->idname = "REFERENCES_OT_add";
+  ot->description = "Place images on the board, embedding independent copies by default";
+  ot->poll = editable;
+  ot->invoke = import_invoke;
+  ot->exec = import_exec;
+  ot->flag = OPTYPE_UNDO;
+  WM_operator_properties_filesel(ot,
+                                 FILE_TYPE_FOLDER | FILE_TYPE_IMAGE,
+                                 FILE_SPECIAL,
+                                 FILE_OPENFILE,
+                                 WM_FILESEL_FILEPATH | WM_FILESEL_DIRECTORY | WM_FILESEL_FILES,
+                                 FILE_DEFAULTDISPLAY,
+                                 FILE_SORT_DEFAULT);
+  WM_operator_properties_id_lookup(ot, true);
+  PropertyRNA *prop = RNA_def_boolean(
+      ot->srna, "link", false, "Link", "Use an external file or live Blender image");
+  RNA_def_property_flag(prop, PROP_SKIP_SAVE);
+  prop = RNA_def_boolean(ot->srna, "clipboard", false, "Paste", "Use clipboard pixels");
+  RNA_def_property_flag(prop, PROP_HIDDEN | PROP_SKIP_SAVE);
+  prop = RNA_def_float_vector(
+      ot->srna, "location", 2, nullptr, -FLT_MAX, FLT_MAX, "Location", "Board coordinates", -1000, 1000);
+  RNA_def_property_flag(prop, PROP_HIDDEN | PROP_SKIP_SAVE);
+}
+
+static bool has_selection(bContext *C)
+{
+  if (editable(C) && space_get(C)->board) {
+    for (const ReferenceBoardItem &item : space_get(C)->board->items) {
+      if (item.selected) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+static wmOperatorStatus pack_exec(bContext *C, wmOperator *)
+{
+  auto &space = *space_get(C);
+  Vector<ReferenceBoardItem *> items;
+  Vector<BoxPack> boxes;
+  float2 lo(FLT_MAX), hi(-FLT_MAX);
+  const float gap = 8 / space.zoom;
+  for (ReferenceBoardItem &item : space.board->items) {
+    if (!item.selected) {
+      continue;
+    }
+    const float c = std::abs(std::cos(item.rotation)), s = std::abs(std::sin(item.rotation));
+    const float2 size(item.size);
+    const float2 bounds = size * c + float2(size.y, size.x) * s;
+    lo = math::min(lo, float2(item.position) - bounds * 0.5f);
+    hi = math::max(hi, float2(item.position) + bounds * 0.5f);
+    BoxPack box{};
+    box.w = bounds.x + gap;
+    box.h = bounds.y + gap;
+    box.index = items.size();
+    items.append(&item);
+    boxes.append(box);
+  }
+  float2 total;
+  BLI_box_pack_2d(boxes.data(), boxes.size(), true, &total.x, &total.y);
+  const float2 origin = (lo + hi - total) * 0.5f;
+  for (const BoxPack &box : boxes) {
+    ReferenceBoardItem &item = *items[box.index];
+    item.position[0] = origin.x + box.x + box.w * 0.5f;
+    item.position[1] = origin.y + box.y + box.h * 0.5f;
+  }
+  WM_event_add_notifier(C, NC_SPACE | NA_EDITED, space.board);
+  return OPERATOR_FINISHED;
+}
+
+static void REFERENCES_OT_pack(wmOperatorType *ot)
+{
+  ot->name = "Pack Selected";
+  ot->idname = "REFERENCES_OT_pack";
+  ot->description = "Arrange selected references tightly without resizing or rotating them";
+  ot->poll = has_selection;
+  ot->exec = pack_exec;
+  ot->flag = OPTYPE_UNDO;
+}
+
+static void REFERENCES_OT_delete(wmOperatorType *ot)
+{
+  ot->name = "Remove Selected";
+  ot->idname = "REFERENCES_OT_delete";
+  ot->description = "Remove selected images from this board";
+  ot->poll = has_selection;
+  ot->exec = [](bContext *C, wmOperator *) {
+    auto &board = *space_get(C)->board;
+    for (ReferenceBoardItem &item : board.items.items_mutable()) {
+      if (item.selected) {
+        if (item.image) {
+          id_us_min(&item.image->id);
+        }
+        BLI_remlink(&board.items, &item);
+        MEM_delete(&item);
+      }
+    }
+    WM_event_add_notifier(C, NC_SPACE | NA_EDITED, &board);
+    return OPERATOR_FINISHED;
+  };
+  ot->flag = OPTYPE_UNDO;
+}
+
+void register_operators()
+{
+  WM_operatortype_append(REFERENCES_OT_new);
+  WM_operatortype_append(REFERENCES_OT_add);
+  WM_operatortype_append(REFERENCES_OT_pack);
+  WM_operatortype_append(REFERENCES_OT_delete);
+}
+
+}  // namespace blender::ed::references

@@ -104,6 +104,13 @@ const EnumPropertyItem rna_enum_space_type_items[] = {
      ICON_IMAGE,
      "UV/Image Editor",
      "View and edit images and UV Maps"},
+    {SPACE_PATTERN, "PATTERN", ICON_UV, "Pattern Editor", "Design and measure garment panels"},
+    {SPACE_TOOLS, "TOOLS", ICON_TOOL_SETTINGS, "Tools", "Manage tools for the current scene"},
+    {SPACE_REFERENCES,
+     "REFERENCES",
+     ICON_IMAGE_REFERENCE,
+     "References",
+     "Arrange reference images on a board"},
     {SPACE_NODE,
      "NODE_EDITOR",
      ICON_NODETREE,
@@ -823,6 +830,12 @@ static StructRNA *rna_Space_refine(PointerRNA *ptr)
       return RNA_SpaceClipEditor;
     case SPACE_SPREADSHEET:
       return RNA_SpaceSpreadsheet;
+    case SPACE_REFERENCES:
+      return RNA_SpaceReferences;
+    case SPACE_PATTERN:
+      return RNA_SpacePattern;
+    case SPACE_TOOLS:
+      return RNA_SpaceTools;
     case SPACE_PROJECT:
       return RNA_SpaceProject;
 
@@ -2124,6 +2137,15 @@ static bool rna_SpaceImageEditor_show_maskedit_get(PointerRNA *ptr)
     obedit = BKE_view_layer_edit_object_get(view_layer);
   }
   return ED_space_image_check_show_maskedit(sima, obedit);
+}
+
+static void rna_SpaceReferences_board_set(PointerRNA *ptr, PointerRNA value, ReportList *)
+{
+  auto *space = static_cast<SpaceReferences *>(ptr->data);
+  space->board = static_cast<ReferenceBoard *>(value.data);
+  if (space->board) {
+    id_us_ensure_real(&space->board->id);
+  }
 }
 
 static void rna_SpaceImageEditor_image_set(PointerRNA *ptr,
@@ -4185,6 +4207,7 @@ static IDFilterEnumPropertyItem rna_enum_space_file_id_filter_categories[] = {
      "Environment",
      "Show worlds, lights, cameras and speakers"},
     {FILTER_ID_BR | FILTER_ID_GD_LEGACY | FILTER_ID_PA | FILTER_ID_PAL | FILTER_ID_PC |
+         FILTER_ID_RB |
          FILTER_ID_TXT | FILTER_ID_VF | FILTER_ID_CF | FILTER_ID_WS,
      "category_misc",
      ICON_GREASEPENCIL,
@@ -9802,6 +9825,42 @@ static void rna_def_space_spreadsheet(BlenderRNA *brna)
   RNA_def_property_update(prop, NC_SPACE | ND_SPACE_SPREADSHEET, nullptr);
 }
 
+static void rna_def_space_references(BlenderRNA *brna)
+{
+  StructRNA *srna = RNA_def_struct(brna, "ReferenceBoardItem", nullptr);
+  RNA_def_struct_ui_text(srna, "Board Image", "Image placed on a reference board");
+  RNA_def_pointer(srna, "image", "Image", "Image", "Displayed image");
+  RNA_def_float_vector(
+      srna, "position", 2, nullptr, -FLT_MAX, FLT_MAX, "Position", "Center on the board", -10000, 10000);
+  RNA_def_float_vector(
+      srna, "size", 2, nullptr, 0.001f, FLT_MAX, "Size", "Display dimensions", 1, 10000);
+  RNA_def_float(
+      srna, "rotation", 0, -FLT_MAX, FLT_MAX, "Rotation", "Rotation in radians", -6.29f, 6.29f);
+  RNA_def_boolean(srna, "selected", false, "Selected", "Include in selection");
+
+  srna = RNA_def_struct(brna, "ReferenceBoard", "ID");
+  RNA_def_struct_ui_text(srna, "Reference Board", "Named arrangement of reference images");
+  RNA_def_struct_ui_icon(srna, ICON_IMAGE_REFERENCE);
+  PropertyRNA *images = RNA_def_property(srna, "images", PROP_COLLECTION, PROP_NONE);
+  RNA_def_property_collection_sdna(images, nullptr, "items", nullptr);
+  RNA_def_property_struct_type(images, "ReferenceBoardItem");
+  RNA_def_property_ui_text(images, "Images", "Images on the board");
+
+  srna = RNA_def_struct(brna, "SpaceReferences", "Space");
+  RNA_def_struct_ui_text(srna, "References", "Independent view of a reference board");
+  PropertyRNA *prop = RNA_def_pointer(
+      srna, "board", "ReferenceBoard", "Board", "Displayed reference board");
+  RNA_def_property_flag(prop, PROP_EDITABLE);
+  RNA_def_property_clear_flag(prop, PROP_ID_REFCOUNT);
+  RNA_def_property_pointer_funcs(prop, nullptr, "rna_SpaceReferences_board_set", nullptr, nullptr);
+  RNA_def_property_update(prop, NC_SPACE, nullptr);
+  RNA_def_float_vector(
+      srna, "center", 2, nullptr, -FLT_MAX, FLT_MAX, "Center", "View center", -10000, 10000);
+  prop = RNA_def_property(srna, "zoom", PROP_FLOAT, PROP_NONE);
+  RNA_def_property_range(prop, 0.0001f, 1000);
+  RNA_def_property_ui_text(prop, "Zoom", "View scale");
+}
+
 static void rna_def_space_project(BlenderRNA *brna)
 {
   StructRNA *srna;
@@ -9851,6 +9910,14 @@ void RNA_def_space(BlenderRNA *brna)
   rna_def_space_node(brna);
   rna_def_space_clip(brna);
   rna_def_space_spreadsheet(brna);
+  rna_def_space_references(brna);
+  RNA_def_struct_ui_text(RNA_def_struct(brna, "SpaceTools", "Space"),
+                         "Tools",
+                         "Scene tool stack");
+  StructRNA *pattern = RNA_def_struct(brna, "SpacePattern", "Space");
+  RNA_def_struct_ui_text(pattern, "Pattern Editor", "Flat garment patterns");
+  RNA_def_float(pattern, "zoom", 1.0f, 0.1f, 32.0f, "Zoom", "", 0.1f, 32.0f);
+  RNA_def_float_vector(pattern, "offset", 2, nullptr, -FLT_MAX, FLT_MAX, "Offset", "", -1e6f, 1e6f);
   rna_def_space_project(brna);
 }
 

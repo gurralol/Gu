@@ -182,6 +182,10 @@ class BrushAssetShelf:
         :param show_name: Display the brush name next to the preview.
         :type show_name: bool
         """
+        unsaved = brush and brush.has_unsaved_changes
+        if brush and context.mode == 'SCULPT':
+            from .sculpt_families import display_brush
+            brush = display_brush(context, brush)
         preview_icon_id = brush.preview.icon_id if brush and brush.preview else 0
 
         shelf_name = BrushAssetShelf.get_shelf_name_from_context(context)
@@ -189,7 +193,7 @@ class BrushAssetShelf:
             return
 
         display_name = brush.name if (brush and show_name) else None
-        if display_name and brush.has_unsaved_changes:
+        if display_name and unsaved:
             # Show "*" to the left for consistency with unsaved files in the title bar.
             display_name = "* " + display_name
 
@@ -515,7 +519,14 @@ class BrushSelectPanel(BrushPanel):
         col = row.column(align=True)
         BrushAssetShelf.draw_popup_selector(col, context, brush, show_name=False)
         if brush:
-            col.prop(brush, "name", text="")
+            display = brush
+            if context.mode == 'SCULPT':
+                from .sculpt_families import display_brush
+                display = display_brush(context, brush)
+            if display == brush:
+                col.prop(brush, "name", text="")
+            else:
+                col.label(text=display.name, translate=False)
 
         if brush is None:
             return
@@ -1195,7 +1206,12 @@ def draw_brush_options(layout, context, brush, mode, popover=False):
 
         # Per sculpt tool options.
         if sculpt_brush_type not in {'MASK', 'PAINT', 'SMEAR', 'DRAW_FACE_SETS', 'TOPOLOGY'}:
-            layout.prop(brush.sculpt_settings, "shift_mode")
+            row = layout.row(align=True)
+            if context.scene.use_unified_shift_smooth:
+                row.prop(context.scene, "unified_shift_smooth")
+            else:
+                row.prop(brush.sculpt_settings, "shift_mode")
+            row.prop(context.scene, "use_unified_shift_smooth", text="", icon='BRUSHES_ALL', toggle=True)
 
         if sculpt_brush_type in {'CLAY', 'CLAY_STRIPS'}:
             layout.prop(brush, "area_radius_factor", text="Position Radius")
@@ -2461,10 +2477,14 @@ classes = (
 
 
 def register():
+    from . import sculpt_preset_settings
+    sculpt_preset_settings.register()
     bpy.types.ASSETSHELF_PT_filter.append(brush_asset_shelf_filter_draw)
 
 
 def unregister():
+    from . import sculpt_preset_settings
+    sculpt_preset_settings.unregister()
     bpy.types.ASSETSHELF_PT_filter.remove(brush_asset_shelf_filter_draw)
 
 

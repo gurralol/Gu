@@ -1,4 +1,4 @@
-  BlendPhys is an independent fork of Blender. BlendPhys contributors
+  Gu is an independent fork of Blender. BlendPhys contributors
   modified this version through 15 December 2026. The application is
   distributed under GNU GPL version 3 and links modified TetGen under
   GNU AGPL version 3 or later. See license/BlendPhys.md for details.

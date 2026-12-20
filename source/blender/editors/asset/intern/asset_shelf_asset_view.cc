@@ -11,6 +11,7 @@
 #include "AS_asset_library.hh"
 #include "AS_asset_representation.hh"
 
+#include "BKE_idprop.hh"
 #include "BKE_screen.hh"
 
 #include "BLI_fnmatch.hh"
@@ -366,9 +367,24 @@ std::optional<bool> AssetViewItem::should_be_active() const
     return false;
   }
   AssetWeakReference weak_ref = asset_.make_weak_reference();
-  const bool matches = *asset_view.active_asset_ == weak_ref;
-
-  return matches;
+  const AssetWeakReference &active = *asset_view.active_asset_;
+  if (active == weak_ref) {
+    return true;
+  }
+  /* Private sculpt presets use their own stroke data but share a shelf tile. */
+  constexpr StringRef prefix = "brushes/blendphys_sculpt.blend/Brush/";
+  if (active.asset_library_type == ASSET_LIBRARY_ESSENTIALS &&
+      weak_ref.asset_library_type == ASSET_LIBRARY_ESSENTIALS &&
+      active.relative_asset_identifier && weak_ref.relative_asset_identifier &&
+      StringRef(active.relative_asset_identifier).startswith(prefix) &&
+      StringRef(weak_ref.relative_asset_identifier).startswith(prefix))
+  {
+    const IDProperty *presets = IDP_GetPropertyFromGroup_null(asset_.get_metadata().properties,
+                                                              "sculpt_presets");
+    const StringRef name = StringRef(active.relative_asset_identifier).drop_prefix(prefix.size());
+    return presets && presets->type == IDP_GROUP && IDP_GetPropertyFromGroup(presets, name);
+  }
+  return false;
 }
 
 void AssetViewItem::on_activate(bContext &C)

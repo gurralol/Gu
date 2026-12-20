@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Gu
+Exec=blender %f
+Icon=blendphys-sorbet
+StartupWMClass=blendphys-sorbet
+NoDisplay=true
+Terminal=false

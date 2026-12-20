@@ -48,6 +48,7 @@
 #include "ED_node.hh"
 #include "ED_render.hh"
 
+#include "UI_branding.hh"
 #include "UI_interface_icons.hh"
 
 #include "WM_api.hh"
@@ -1037,8 +1038,50 @@ static void init_internal_icons()
 
 #endif /* WITH_HEADLESS */
 
+#ifndef WITH_HEADLESS
+/* Only retain the active menu mark, at the actual display size. */
+static ImBuf *menu_mark = nullptr;
+static Artwork menu_artwork = Artwork::Default;
+
+static ImBuf *theme_menu_mark(const Artwork artwork, const int size)
+{
+  if (menu_mark && menu_artwork == artwork && menu_mark->x == size) {
+    return menu_mark;
+  }
+  const char *png = nullptr;
+  int length = 0;
+  switch (artwork) {
+#define GU_MENU(name, stem, rendered) \
+    case Artwork::name: \
+      if (!rendered) { \
+        return nullptr; \
+      } \
+      png = datatoc_gu_##stem##_icon_png; \
+      length = datatoc_gu_##stem##_icon_png_size; \
+      break;
+    GU_THEME_ARTWORK(GU_MENU)
+#undef GU_MENU
+    default:
+      return nullptr;
+  }
+  IMB_freeImBuf(menu_mark);
+  menu_artwork = artwork;
+  menu_mark = IMB_load_image_from_memory(
+      reinterpret_cast<const uchar *>(png), length, ImBufFlags::ByteData, __func__);
+  if (menu_mark) {
+    IMB_premultiply_alpha(menu_mark);
+    IMB_scale(menu_mark, size, size, IMBScaleFilter::Box, false);
+  }
+  return menu_mark;
+}
+#endif
+
 void icons_free()
 {
+#ifndef WITH_HEADLESS
+  IMB_freeImBuf(menu_mark);
+  menu_mark = nullptr;
+#endif
   BKE_icons_free();
   BKE_preview_images_free();
 }
@@ -1672,6 +1715,26 @@ static void icon_draw_size(float x,
   const bTheme *btheme = theme::theme_get();
   const float fdraw_size = float(draw_size);
 
+#ifndef WITH_HEADLESS
+  if (icon_id == ICON_BLENDER) {
+    const Artwork artwork = theme_artwork();
+    const int pixels = int(fdraw_size / aspect + 0.5f);
+    if (pixels > 0 && pixels <= 256) {
+      if (const ImBuf *mark = theme_menu_mark(artwork, pixels)) {
+        widgetbase_draw_cache_flush();
+        GPU_blend(GPU_BLEND_ALPHA_PREMULT);
+        icon_draw_rect(x, y, pixels, pixels, pixels, pixels, mark->byte_data(),
+                       alpha * btheme->tui.icon_alpha, desaturate);
+        GPU_blend(GPU_BLEND_ALPHA);
+        return;
+      }
+    }
+    if (artwork != Artwork::Default) {
+      icon_id = ICON_BLENDER_LOGO_LARGE;
+    }
+  }
+#endif
+
   Icon *icon = BKE_icon_get(icon_id);
 
   if (icon == nullptr) {
@@ -2122,6 +2185,8 @@ int icon_from_idcode(const int idcode)
       return ICON_OBJECT_DATA;
     case ID_PA:
       return ICON_PARTICLE_DATA;
+    case ID_RB:
+      return ICON_IMAGE_REFERENCE;
     case ID_PAL:
       return ICON_COLOR; /* TODO: this would need its own icon! */
     case ID_PC:

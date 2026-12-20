@@ -5,19 +5,19 @@ if EXIST "%BLENDER_BIN%" (
 
 REM Check the build folder next, if ninja was used there will be no
 REM debug/release folder
-set BLENDER_BIN=%BUILD_DIR%\bin\BlendPhys.exe
+set BLENDER_BIN=%BUILD_DIR%\bin\Gu.exe
 if EXIST "%BLENDER_BIN%" (
     goto detect_blender_done
 )
 
 REM Check the release folder next
-set BLENDER_BIN=%BUILD_DIR%\bin\release\BlendPhys.exe
+set BLENDER_BIN=%BUILD_DIR%\bin\release\Gu.exe
 if EXIST "%BLENDER_BIN%" (
     goto detect_blender_done
 )
 
 REM Check the debug folder next
-set BLENDER_BIN=%BUILD_DIR%\bin\debug\BlendPhys.exe
+set BLENDER_BIN=%BUILD_DIR%\bin\debug\Gu.exe
 if EXIST "%BLENDER_BIN%" (
     goto detect_blender_done
 )

@@ -10852,23 +10852,22 @@ zwp_pointer_gestures_v1 *GHOST_SystemWayland::wp_pointer_gestures_get()
   return display_->wp.pointer_gestures;
 }
 
-/* This value is expected to match the base name of the `.desktop` file. see #101805.
- *
- * NOTE: the XDG desktop-entry-spec defines that this should follow the "reverse DNS" convention.
- * For example `org.blender.Blender` - however the `.desktop` file distributed with Blender is
- * simply called `blender.desktop`, so the it's important to follow that name.
- * Other distributions such as SNAP & FLATPAK may need to change this value #101779.
- * Currently there isn't a way to configure this, we may want to support that. */
+/* Match Gu's blendphys.desktop so the compositor groups it separately from Blender. */
 static const char *ghost_wl_app_id = (
 #ifdef WITH_GHOST_WAYLAND_APP_ID
     STRINGIFY(WITH_GHOST_WAYLAND_APP_ID)
 #else
-    "blender"
+    "blendphys"
 #endif
 );
 
-const char *GHOST_SystemWayland::xdg_app_id_get()
+const char *GHOST_SystemWayland::xdg_app_id_get() const
 {
+#ifndef WITH_GHOST_WAYLAND_APP_ID
+  if (icon_generator_ && icon_generator_->desktop_id) {
+    return icon_generator_->desktop_id;
+  }
+#endif
   return ghost_wl_app_id;
 }
 
@@ -10897,6 +10896,25 @@ wl_shm *GHOST_SystemWayland::wl_shm_get() const
 GHOST_TimerManager *GHOST_SystemWayland::key_repeat_timer_manager()
 {
   return display_->key_repeat_timer_manager;
+}
+
+void GHOST_SystemWayland::setIconGenerator(const GHOST_IconGenerator *generator)
+{
+  if (icon_generator_ == generator) {
+    return;
+  }
+#ifdef USE_EVENT_BACKGROUND_THREAD
+  std::lock_guard lock_server_guard{*server_mutex};
+#endif
+  GHOST_System::setIconGenerator(generator);
+  for (GHOST_IWindow *iwin : getWindowManager()->getWindows()) {
+    auto *window = static_cast<GHOST_WindowWayland *>(iwin);
+    if (xdg_toplevel *toplevel = window->xdg_toplevel_get()) {
+      xdg_toplevel_set_app_id(toplevel, xdg_app_id_get());
+      gwl_xdg_window_icon_free(window->gwl_xdg_icon_get());
+      xdg_toplevel_icon_update(window, toplevel);
+    }
+  }
 }
 
 void GHOST_SystemWayland::xdg_toplevel_icon_update(GHOST_WindowWayland *window,

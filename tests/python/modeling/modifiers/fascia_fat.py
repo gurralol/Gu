@@ -406,6 +406,51 @@ def check_character_generation():
     assert body.blendphys_setup.skin != bpy.context.object
 
 
+def check_tools_generation():
+    from bl_ui.space_tools import layer_status
+
+    scene, body, bone, _ = character_setup()
+    assert not hasattr(bpy.types, "VIEW3D_PT_blendphys_character")
+    other = ellipsoid("Second sculpt", (.075, .080, .198), (0, 0, 0))
+    for _ in range(2):
+        assert bpy.ops.scene.blendphys_tool_add() == {'FINISHED'}
+    first, second = (tool.character for tool in scene.blendphys_tools)
+    first.body = body
+    config = body.blendphys_setup
+    assert first.skeleton == config.skeleton and first.voxel_size == config.voxel_size
+    second.body = other
+    second.skeleton = config.skeleton
+    second.muscles = config.muscles
+    second.voxel_size = .013
+    second.bridge_distance = .024
+    select(bone, [])
+    with bpy.context.temp_override(character_tool=second):
+        assert bpy.ops.object.blendphys_generate() == {'FINISHED'}
+        skin = other.blendphys_setup.skin
+        assert skin == bpy.context.object and not config.generated
+        assert scene.blendphys_character == body
+        assert bpy.ops.object.edit_body_sculpt() == {'FINISHED'} and bpy.context.object == other
+        assert bpy.ops.object.edit_body_sculpt() == {'FINISHED'} and bpy.context.object == skin
+    with bpy.context.temp_override(character_tool=first):
+        assert bpy.ops.object.blendphys_generate() == {'FINISHED'}
+        assert config.skin == bpy.context.object and config.skin != skin
+        assert other.blendphys_setup.skin == skin
+
+    def broken_layers():
+        return {key for key in ('fascia', 'fat', 'skin') if layer_status(config, key)[1]}
+
+    assert not broken_layers()
+    bpy.ops.object.deform_points_bind(modifier=config.skin.modifiers[0].name)
+    assert broken_layers() == {'skin'}
+    assert not layer_status(other.blendphys_setup, 'skin')[1]
+    config.fat.modifiers[-1].attachments[0].target = other.blendphys_setup.fascia
+    assert broken_layers() == {'skin', 'fat'}
+    config.fascia.modifiers[-1].attachments[0].target = None
+    assert broken_layers() == {'skin', 'fat', 'fascia'}
+    bpy.data.objects.remove(config.skin, do_unlink=True)
+    assert layer_status(config, 'skin')[1]
+
+
 def check_layer_transfer():
     from bl_operators import fascia
 
@@ -501,10 +546,13 @@ def check_regenerate():
     assert bpy.ops.object.blendphys_generate() == {'FINISHED'}
     setup = body.blendphys_setup
     skin = setup.skin
+    layers = (setup.fascia, setup.fat, skin)
+    original = tuple(obj.data for obj in layers)
     assert bpy.ops.object.edit_body_sculpt() == {'FINISHED'}
-    assert bpy.context.object == body and skin.hide_get()
+    assert setup.editing and bpy.context.object == body and skin.hide_get()
     assert bpy.ops.object.edit_body_sculpt() == {'FINISHED'}
-    assert bpy.context.object == skin and body.hide_get()
+    assert not setup.editing and bpy.context.object == skin and body.hide_get()
+    assert tuple(obj.data for obj in layers) == original
     assert bpy.ops.object.edit_body_sculpt() == {'FINISHED'}
     body.data.vertices[0].co.z -= .005
     body.data.update()
@@ -544,12 +592,17 @@ def check_regenerate():
 
     operator = SimpleNamespace(report=Mock())
     rebuild = fascia.OBJECT_OT_regenerate_body.rebuild
+    painted = setup.fat.vertex_groups.new(name="Painted weights")
+    painted.add([0], .375, 'REPLACE')
+    original = tuple(obj.data for obj in layers)
     assert rebuild(operator, DialogContext(), True) == {'RUNNING_MODAL'}
     assert set(scene.objects) == objects and skin.data == mesh
     assert "shape keys" in operator.warning[-1][0]
     setup.fat_tet_size = .035
     assert rebuild(operator, bpy.context, False) == {'CANCELLED'}
-    assert skin.data == mesh
+    assert tuple(obj.data for obj in layers) == original
+    assert setup.fat.vertex_groups["Painted weights"].weight(0) == .375
+    assert skin.data.shape_keys and fascia.fat_rig(skin)
     setup.fat_tet_size = 0
     assert rebuild(operator, DialogContext(), True) == {'RUNNING_MODAL'}
     assert rebuild(operator, bpy.context, False) == {'FINISHED'}
@@ -692,6 +745,7 @@ check_regenerate()
 check_install_layers()
 check_layer_transfer()
 check_character_generation()
+check_tools_generation()
 check_failed_binding()
 check_fat_size()
 check_voxel_repair()

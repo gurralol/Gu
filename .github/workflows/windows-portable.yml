@@ -109,17 +109,17 @@ jobs:
           [[ "$VERSION" =~ ^5\.3\.1-beta\.[1-9][0-9]*$ ]]
           files=()
           for arch in x64 arm64; do
-            file="BlendPhys-$VERSION-windows-$arch.zip"
+            file="Gu-$VERSION-windows-$arch.zip"
             test "$(sha256sum "$file")" = "$(cat "$file.sha256")"
             files+=("$file" "$file.sha256")
           done
           test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
           if gh api "repos/$GH_REPO/git/ref/tags/v$VERSION" >/dev/null 2>&1; then exit 1; fi
           gh release create "v$VERSION" "${files[@]}" --target "$GITHUB_SHA" --prerelease \
-            --title "BlendPhys $VERSION for Windows" --notes-file - <<END
-          Unofficial Blender 5.3.1 fork. **Prerelease for hardware testing.** Use copies of your files. Standard Blender can discard BlendPhys features.
+            --title "Gu $VERSION for Windows" --notes-file - <<END
+          Unofficial Blender 5.3.1 fork. **Prerelease for hardware testing.** Use copies of your files. Standard Blender can discard Gu features.
 
-          Choose x64 for Intel/AMD PCs or ARM64 for Windows on Arm. Extract the entire ZIP into a writable folder and run BlendPhys.exe. Settings stay in the portable folder. No development SDKs are required.
+          Choose x64 for Intel/AMD PCs or ARM64 for Windows on Arm. Extract the entire ZIP into a writable folder and run Gu.exe. Settings stay in the portable folder. No development SDKs are required.
 
           Includes CPU physics, CUDA physics, Cycles CUDA, OptiX rendering and denoising, and DLSS Ray Reconstruction on compatible hardware and drivers. x64 also includes HIP/HIPRT and oneAPI. HIP uses ROCm 7.1.1 (7.1.52802). GPU execution, interactive playblasts and full hardware compatibility still need tester validation.
 

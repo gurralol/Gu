@@ -128,6 +128,8 @@ const uchar *get_color_ptr(const bTheme *btheme, int spacetype, int colorid)
     else {
 
       switch (spacetype) {
+        case SPACE_TOOLS:
+        case SPACE_PATTERN:
         case SPACE_PROPERTIES:
           ts = &btheme->space_properties;
           break;
@@ -149,6 +151,7 @@ const uchar *get_color_ptr(const bTheme *btheme, int spacetype, int colorid)
         case SPACE_SEQ:
           ts = &btheme->space_sequencer;
           break;
+        case SPACE_REFERENCES:
         case SPACE_IMAGE:
           ts = &btheme->space_image;
           break;
@@ -343,7 +346,7 @@ const uchar *get_color_ptr(const bTheme *btheme, int spacetype, int colorid)
           cp = ts->empty;
           break;
         case TH_SELECT:
-          if (g_theme_state.spacetype == SPACE_IMAGE) {
+          if (ELEM(g_theme_state.spacetype, SPACE_IMAGE, SPACE_REFERENCES)) {
             cp = btheme->space_view3d.select;
           }
           else {

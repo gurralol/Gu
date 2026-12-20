@@ -25,14 +25,14 @@ BEGIN
       VALUE "FileVersion", BLEN_VER_RC_STR
       VALUE "ProductVersion", BLEN_VER_RC_STR
       VALUE "CompanyName", "BlendPhys contributors"
-      VALUE "FileDescription", "BlendPhys"
+      VALUE "FileDescription", "Gu"
       VALUE "LegalCopyright", "Blender Foundation, Blender and BlendPhys contributors"
 #ifdef BLENDER_LAUNCHER
       VALUE "OriginalFilename", "blender-launcher.exe"
 #else
-      VALUE "OriginalFilename", "BlendPhys.exe"
+      VALUE "OriginalFilename", "Gu.exe"
 #endif
-      VALUE "ProductName", "BlendPhys"
+      VALUE "ProductName", "Gu"
     END
   END
   BLOCK "VarFileInfo"

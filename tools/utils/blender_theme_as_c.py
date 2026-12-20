@@ -166,6 +166,7 @@ def is_ignore_dna_name(name):
         return True
     elif name in {
             b'active_theme_area',
+            b'filepath',  # A local preset path must never be embedded in the factory theme.
     }:
         return True
     else:

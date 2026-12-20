@@ -1121,9 +1121,9 @@ class WM_OT_url_open_preset(Operator):
     # This list is: (enum_item, url) pairs.
     # Allow dynamically extending.
     preset_items = [
-        (('BUG', iface_("Bug"), tip_("Report a BlendPhys bug")),
+        (('BUG', iface_("Bug"), tip_("Report a Gu bug")),
          _BLENDPHYS_URL + "/issues"),
-        (('RELEASE_NOTES', iface_("Release Notes"), tip_("Browse BlendPhys releases")),
+        (('RELEASE_NOTES', iface_("Release Notes"), tip_("Browse Gu releases")),
          _BLENDPHYS_URL + "/releases"),
         # Dynamic URLs.
         (('MANUAL', iface_("User Manual"),
@@ -3498,7 +3498,7 @@ class WM_MT_splash_quick_setup(Menu):
         sub = col.column(heading="Theme")
         label = bpy.types.USERPREF_MT_interface_theme_presets.bl_label
         if label == "Presets":
-            label = "Blender Dark"
+            label = "Blender Darker"
         sub.menu("USERPREF_MT_interface_theme_presets", text=label)
 
         col.separator()
@@ -3592,7 +3592,7 @@ class WM_MT_splash(Menu):
             col2_title.label(text="Getting Started")
 
             col2.operator("wm.url_open_preset", text="Manual", icon='URL').type = 'MANUAL'
-            col2.operator("wm.url_open", text="BlendPhys Guide", icon='URL').url = (
+            col2.operator("wm.url_open", text="Gu Guide", icon='URL').url = (
                 _BLENDPHYS_URL + "/blob/main/PHYSICS_GUIDE.md"
             )
             col2.operator("wm.url_open", text="User Communities", icon='URL').url = "https://www.blender.org/community/"
@@ -3614,7 +3614,7 @@ class WM_MT_splash(Menu):
 
         col2 = split.column()
 
-        col2.operator("wm.url_open_preset", text="BlendPhys Releases", icon='URL').type = 'RELEASE_NOTES'
+        col2.operator("wm.url_open_preset", text="Gu Releases", icon='URL').type = 'RELEASE_NOTES'
         col2.operator("wm.url_open_preset", text="Donate to Blender", icon='FUND').type = 'FUND'
 
         layout.separator()
@@ -3656,13 +3656,13 @@ class WM_MT_splash_about(Menu):
         del _ghost_backend, ghost_backend
 
         col.separator(factor=2.0)
-        col.label(text="BlendPhys is an unofficial fork of Blender")
+        col.label(text="Gu is an unofficial fork of Blender")
         col.label(text="GNU GPL v3 with AGPL v3+ TetGen")
 
         col = split.column(align=True)
         col.emboss = 'PULLDOWN_MENU'
         notices = _BLENDPHYS_URL + "/blob/main/release/license/"
-        col.operator("wm.url_open", text="BlendPhys", icon='URL').url = _BLENDPHYS_URL
+        col.operator("wm.url_open", text="Gu", icon='URL').url = _BLENDPHYS_URL
         col.operator("wm.url_open_preset", text="Releases", icon='URL').type = 'RELEASE_NOTES'
         col.separator(factor=2.0)
         col.operator("wm.url_open", text="Credits", icon='URL').url = notices + "BlendPhys.md"

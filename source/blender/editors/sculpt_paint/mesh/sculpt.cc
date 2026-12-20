@@ -3925,7 +3925,18 @@ static void sculpt_init_mirror_clipping(const Object &ob, const SculptSession &s
   ss.cache->mirror_modifier_clip.mat_inv = math::invert(ss.cache->mirror_modifier_clip.mat);
 }
 
+static int shift_smooth_mode(Scene &scene, const Brush &brush)
+{
+  PointerRNA ptr = RNA_id_pointer_create(&scene.id);
+  PropertyRNA *unified = RNA_struct_find_property(&ptr, "use_unified_shift_smooth");
+  if (unified && RNA_property_boolean_get(&ptr, unified)) {
+    return RNA_enum_get(&ptr, "unified_shift_smooth");
+  }
+  return brush.sculpt_settings.shift_mode;
+}
+
 static void smooth_brush_toggle_on(Main *bmain,
+                                   Scene &scene,
                                    Paint *paint,
                                    StrokeToggleSettings &toggle_settings)
 {
@@ -3948,7 +3959,7 @@ static void smooth_brush_toggle_on(Main *bmain,
   /* Switch to the smooth brush if possible. */
   const char *target_asset = brush_type_is_paint(cur_brush->sculpt_brush_type) ? "Blur" : "Smooth";
   if (!brush_type_is_paint(cur_brush->sculpt_brush_type)) {
-    switch (cur_brush->sculpt_settings.shift_mode) {
+    switch (shift_smooth_mode(scene, *cur_brush)) {
       case 1: target_asset = "Edge Aware"; break;
       case 2: target_asset = "Volume Smooth"; break;
       case 3: target_asset = "Directional Smooth"; break;
@@ -5001,7 +5012,10 @@ static void brush_init_tex(const Sculpt &sd, SculptSession &ss)
 }
 
 /** Creates stroke-level toggle settings, modifies the current active brush if needed */
-static StrokeToggleSettings create_toggle_settings(const wmOperator &op, Main &bmain, Paint &paint)
+static StrokeToggleSettings create_toggle_settings(const wmOperator &op,
+                                                   Main &bmain,
+                                                   Scene &scene,
+                                                   Paint &paint)
 {
   const BrushStrokeMode stroke_mode = BrushStrokeMode(RNA_enum_get(op.ptr, "mode"));
   const BrushSwitchMode brush_switch_mode = BrushSwitchMode(RNA_enum_get(op.ptr, "brush_toggle"));
@@ -5015,7 +5029,7 @@ static StrokeToggleSettings create_toggle_settings(const wmOperator &op, Main &b
 
   /* Alt-Smooth. */
   if (toggle_settings.alt_smooth) {
-    smooth_brush_toggle_on(&bmain, &paint, toggle_settings);
+    smooth_brush_toggle_on(&bmain, scene, &paint, toggle_settings);
   }
   /* Alt-Mask. */
   if (toggle_settings.alt_mask) {
@@ -5037,7 +5051,8 @@ static void brush_stroke_init(bContext *C, const wmOperator *op)
 
   if (!ss.cache) {
     ss.cache = MEM_new<StrokeCache>(__func__);
-    ss.cache->toggle_settings = create_toggle_settings(*op, *CTX_data_main(C), sd.paint);
+    ss.cache->toggle_settings = create_toggle_settings(
+        *op, *CTX_data_main(C), *CTX_data_scene(C), sd.paint);
   }
 
   Brush *brush = BKE_paint_brush(&sd.paint);

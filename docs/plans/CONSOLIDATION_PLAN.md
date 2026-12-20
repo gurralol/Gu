@@ -1,5 +1,8 @@
 # BlendPhys consolidation
 
+**Complete.** All 14 accepted steps are checked off. Mask transfer was skipped
+and the optional workspace template was removed after review.
+
 The goal is to switch between Sculpt and Texture Paint without relearning common
 actions. Each numbered item is an independent stopping point.
 
@@ -70,3 +73,59 @@ Choose one after reviewing the first pass. Give each its own preview and decisio
   physics tests passed.
 - **8. Workspaces — removed after review.** Keep Blender’s default workspaces
   and the original Layout. The optional BlendPhys template was removed.
+
+## Second pass
+
+For each checkbox, show the current and proposed
+menus before implementation. Then test the change, show the result and stop
+for review. Keep the default workspaces, existing data and solver behavior.
+
+### 9. Character creation
+
+- [x] **9.1 Inputs and generation** — Open Tools → Add Tool → Character Setup.
+  Assign Body Sculpt, Skeleton and Muscles under Anatomy. Missing inputs are
+  highlighted, and Generate Body stays visible while the setup is incomplete.
+  Fascia Settings, Fat Settings and Advanced hold the detailed controls.
+  Select an existing rig’s original sculpt to reopen it. Character Setup has
+  moved out of the 3D Viewport sidebar.
+- [x] **9.2 Generated layers and binding** — Generated Layers shows Fascia,
+  Fat and Skin with attachment and binding status. The arrows reveal each
+  object and open Physics or Modifiers. Statistics holds the mesh counts.
+  Verified a working rig, unbound skin, incorrect fat target, missing bone
+  target and deleted skin.
+- [x] **9.3 Editing and rebuilding** — Editing & Rebuilding shows the active
+  version. Edit Body Sculpt and Return to Skin switch views. Regenerate Body
+  applies sculpt changes and lists edits at risk before replacement. Verified
+  that cancelling preserves the meshes, binding, shape keys and painted weights.
+
+### 10. Material painting
+
+- [x] **10.1 Everyday painting** — Material Painting and viewport Layers share
+  the layer list, inline opacity and visibility, canvas and target readout,
+  Layer Settings, Mask and Layer Operations. Transfer stays in the viewport.
+  **Review** — Verified that strokes change only the indicated mask or color
+  image and that selecting a coverage layer updates both panels.
+- [x] **10.2 Styles and output** — Stylization, Mesh Maps, Output and Maintenance
+  have separate sections. Output groups export, merge, flatten and packing,
+  and warns when a style preview still needs refinement.
+  **Review** — Verified a single-tile style preview, a curvature bake and
+  two-tile UDIM export. All 18 focused paint and sculpt tests passed.
+
+### 11. Physics
+
+- [x] **11.1 Strand** — Use Cloth’s preset selector and simulation group footer.
+  Material holds density, radius, stretch and bending compliance, and damping.
+  Advanced holds iterations, rods, clumping and diagnostics. Verified Cord
+  and Hair presets, per-object labels and Custom after a density edit.
+- [x] **11.2 Jiggle** — The bone constraint groups Motion, Limits and
+  Collisions. Local simulation shows Substeps. Shared Simulation shows
+  Attachments, Diagnostics and the simulation group. Verified both modes.
+- [x] **11.3 Rigid Body** — Motion, Attachments, Collisions and Advanced
+  share the body panel layout with a simulation group footer. Active bodies
+  retain mass, dynamics, damping and deactivation. Verified a moving prop,
+  a passive collider and attachment controls for both Rigid Body and Jiggle.
+
+**Shutdown fix** — Window cleanup skips callbacks for UI handlers already
+marked for removal. With guarded memory enabled, both Jiggle layouts now
+exit cleanly with the pointer over a newly expanded section, including
+after adding and removing attachments.

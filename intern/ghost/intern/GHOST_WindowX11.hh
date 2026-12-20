@@ -101,6 +101,8 @@ class GHOST_WindowX11 : public GHOST_Window {
    */
   ~GHOST_WindowX11() override;
 
+  void updateIcon();
+
   /**
    * \section x11specific X11 system specific calls
    */

@@ -1,0 +1,148 @@
+# SPDX-FileCopyrightText: 2026 Blender Authors
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Run with blender -b --factory-startup --python-exit-code 1 --python bl_references.py."""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+import bpy
+
+
+def window_region(area):
+    return next(region for region in area.regions if region.type == 'WINDOW')
+
+
+def make_png(path, width, height):
+    image = bpy.data.images.new(path.stem, width, height)
+    image.generated_color = (0.25, 0.75, 0.5, 1)
+    image.filepath_raw = str(path)
+    image.file_format = 'PNG'
+    image.save()
+    bpy.data.images.remove(image)
+
+
+class TestReferences(unittest.TestCase):
+    def setUp(self):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        self.area = next(a for a in bpy.context.screen.areas if a.type == 'VIEW_3D')
+        self.area.type = 'REFERENCES'
+        self.space = self.area.spaces.active
+        self.assertIsInstance(self.space, bpy.types.SpaceReferences)
+
+    def test_import_and_pack(self):
+        with TemporaryDirectory() as directory:
+            with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
+                paths = [Path(directory) / (str(i) + ".png") for i in range(4)]
+                for path, (w, h) in zip(paths, [(16, 16), (32, 16), (16, 32), (32, 32)]):
+                    make_png(path, w, h)
+                original = bpy.data.images.load(str(paths[0]))
+                material = bpy.data.materials.new("Material")
+                texture = material.node_tree.nodes.new('ShaderNodeTexImage')
+                texture.image = original
+
+                ops = bpy.ops.references
+                self.assertEqual(ops.add(directory=directory, files=[{"name": p.name} for p in paths]),
+                                 {'FINISHED'})
+                board = self.space.board
+                self.assertEqual(len(board.images), 4)
+                self.assertTrue(all(i.selected and i.image.packed_file for i in board.images))
+                self.assertNotEqual(board.images[0].image, original)
+                self.assertEqual(texture.image, original)
+                self.assertIsNone(original.packed_file)
+                self.assertAlmostEqual(board.images[1].size[0] / board.images[1].size[1], 2)
+                self.assertEqual(len({i.size[1] for i in board.images}), 1)
+                self.assertEqual(len({tuple(i.position) for i in board.images}), 4)
+
+                board.images[1].rotation = 0.5
+                for item in board.images:
+                    item.position = (1, 2)
+                board.images[0].selected = False
+                sizes = [(tuple(i.size), i.rotation) for i in board.images]
+                self.assertEqual(ops.pack(), {'FINISHED'})
+                self.assertEqual(tuple(board.images[0].position), (1, 2))
+                self.assertEqual(len({tuple(i.position) for i in board.images if i.selected}), 3)
+                self.assertEqual([(tuple(i.size), i.rotation) for i in board.images], sizes)
+                self.assertEqual(ops.add(filepath=str(paths[0]), link=True), {'FINISHED'})
+                self.assertIsNone(board.images[-1].image.packed_file)
+                self.assertEqual(sum(i.selected for i in board.images), 1)
+                self.assertEqual(ops.delete(), {'FINISHED'})
+                self.assertEqual(len(board.images), 4)
+            saved = str(Path(directory) / "embedded.blend")
+            bpy.ops.wm.save_as_mainfile(filepath=saved)
+            paths[0].unlink()
+            bpy.ops.wm.open_mainfile(filepath=saved, load_ui=False)
+            board = bpy.data.reference_boards["Board"]
+            self.assertEqual(tuple(board.images[0].image.size), (16, 16))
+
+    def test_save_active_editor(self):
+        with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
+            bpy.ops.references.new(name="Anatomy")
+            self.space.zoom = 1.75
+            self.space.center = (36, 18)
+        with TemporaryDirectory() as directory:
+            path = str(Path(directory) / 'editor.blend')
+            bpy.ops.wm.save_as_mainfile(filepath=path)
+            bpy.ops.wm.open_mainfile(filepath=path, load_ui=True)
+            area = next(a for a in bpy.context.screen.areas if a.type == 'REFERENCES')
+            self.assertEqual(area.spaces.active.board.name, "Anatomy")
+            self.assertEqual(tuple(area.spaces.active.center), (36, 18))
+            self.assertEqual(area.spaces.active.zoom, 1.75)
+
+    def test_boards_and_views(self):
+        ops = bpy.ops.references
+        other = next(a for a in bpy.context.screen.areas if a.type == 'PROPERTIES')
+        other.type = 'REFERENCES'
+        second = other.spaces.active
+        with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
+            self.assertEqual(ops.new(name="Faces"), {'FINISHED'})
+            first = self.space.board
+            self.assertTrue(first.use_fake_user)
+            source = bpy.data.images.new("Painting", 8, 8, alpha=True)
+            source.pixels[:4] = (1, 0, 0, 1)
+            source.update()
+            self.assertEqual(ops.add(session_uid=source.session_uid), {'FINISHED'})
+            frozen = first.images[0].image
+            self.assertNotEqual(frozen, source)
+            self.assertTrue(frozen.packed_file)
+            self.assertTrue(source.is_dirty)
+            self.assertEqual(ops.add(session_uid=source.session_uid, link=True), {'FINISHED'})
+            source.pixels[:4] = (0, 1, 0, 1)
+            source.update()
+            self.assertEqual(first.images[1].image, source)
+            self.assertEqual(tuple(frozen.pixels[:4]), (1, 0, 0, 1))
+            self.assertEqual(tuple(first.images[1].image.pixels[:4]), (0, 1, 0, 1))
+            second.board = first
+            second.zoom = 2.5
+            second.center = (42, -7)
+            first.images[0].position = (19, 28)
+            self.assertEqual(tuple(second.board.images[0].position), (19, 28))
+            self.assertEqual(ops.view(action='ALL'), {'FINISHED'})
+            self.assertEqual(second.zoom, 2.5)
+            self.assertEqual(tuple(second.center), (42, -7))
+            self.assertEqual(ops.new(name="Clothing"), {'FINISHED'})
+            self.assertEqual(second.board, first)
+            self.assertEqual(len(self.space.board.images), 0)
+
+        self.space.board = None
+        second.board = None
+        self.area.type = 'VIEW_3D'
+        other.type = 'PROPERTIES'
+        bpy.data.orphans_purge(do_recursive=True)
+        with TemporaryDirectory() as directory:
+            path = str(Path(directory) / 'boards.blend')
+            bpy.ops.wm.save_as_mainfile(filepath=path)
+            bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+            boards = bpy.data.reference_boards
+            self.assertEqual(set(boards.keys()), {'Faces', 'Clothing'})
+            self.assertEqual(len(boards['Faces'].images), 2)
+            item = boards['Faces'].images[0]
+            self.assertEqual(tuple(item.position), (19, 28))
+            self.assertEqual(tuple(item.image.pixels[:4]), (1, 0, 0, 1))
+            self.assertEqual(boards['Faces'].images[1].image.name, "Painting")
+
+
+if __name__ == "__main__":
+    unittest.main(argv=[__file__])
