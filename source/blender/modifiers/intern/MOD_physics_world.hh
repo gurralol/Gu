@@ -38,6 +38,9 @@ struct LiquidStats {
   int particles = 0;
   int emitted = 0;
   int drained = 0;
+  int retained = 0;
+  int evaporated = 0;
+  int released = 0;
 };
 LiquidStats liquid_stats(const Object &object);
 int active_device(const Scene &scene, int group_id);

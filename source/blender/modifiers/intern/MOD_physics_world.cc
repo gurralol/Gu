@@ -1987,10 +1987,15 @@ Mesh *liquid_mesh(const ModifierEvalContext &ctx, const Mesh &mesh, LiquidModifi
   return result;
 }
 
-static double drying_time(const ModifierData &md)
+static xpbd::liquid::Receiver liquid_receiver(const ModifierData &md)
 {
   const auto duration = [](const auto &data) {
-    return data.use_liquid_wetness ? std::max(0.01f, data.liquid_drying_time) : 0.0f;
+    if (!data.use_liquid_wetness) {
+      return xpbd::liquid::Receiver{};
+    }
+    return xpbd::liquid::Receiver{std::max(0.01f, data.liquid_drying_time),
+                                  data.liquid_capacity,
+                                  data.liquid_evaporation_time};
   };
   switch (md.type) {
     case eModifierType_Cloth:
@@ -2000,7 +2005,7 @@ static double drying_time(const ModifierData &md)
     case eModifierType_TetrahedralSoftbody:
       return duration(reinterpret_cast<const TetrahedralSoftbodyModifierData &>(md));
     default:
-      return 0;
+      return {};
   }
 }
 
@@ -2029,19 +2034,27 @@ static void deform_member(ModifierData *md,
     BKE_modifier_set_warning(ctx->object, md, "%s", world->keys[body].fit_warning);
   }
   positions.copy_from(world->output.as_span().slice(points));
-  if (drying_time(*md) && !world->wet_output.is_empty()) {
-    constexpr const char *name = "liquid_wetness";
+  const auto material = liquid_receiver(*md);
+  if (!material.drying || world->wet_output.is_empty()) {
+    return;
+  }
+  const auto write_attribute = [&](const char *name, const int component) {
     if (attributes.contains(name)) {
-      BKE_modifier_set_warning(ctx->object, md, "%s", "Existing liquid_wetness attribute preserved");
+      BKE_modifier_set_warning(ctx->object, md, "Existing %s attribute preserved", name);
       return;
     }
-    auto wet = attributes.lookup_or_add_for_write_only_span<float>(name, bke::AttrDomain::Point);
-    if (wet) {
+    auto attr = attributes.lookup_or_add_for_write_only_span<float>(name, bke::AttrDomain::Point);
+    if (attr) {
       for (int i : positions.index_range()) {
-        wet.span[i] = std::clamp(world->wet_output[points[i]].x, 0.0f, 1.0f);
+        const float value = world->wet_output[points[i]][component];
+        attr.span[i] = component == 0 ? std::clamp(value, 0.0f, 1.0f) : value;
       }
-      wet.finish();
+      attr.finish();
     }
+  };
+  write_attribute("liquid_wetness", 0);
+  if (material.capacity) {
+    write_attribute("liquid_retained_mass", 1);
   }
 }
 
@@ -2396,15 +2409,26 @@ static void simulate(const ModifierEvalContext *ctx,
   /* Frozen fills have immutable IDs. Record i is particle i, so local
    * modifier order and object names never participate in the lookup.
    * Each record stores world position and velocity in scene units. */
-  const bool variable = liquid_data && (liquid_data->use_inflow || liquid_data->use_drain);
-  const char *liquid_key = variable ? "@liquid_v2" : "@liquid_v1";
+  std::vector<xpbd::liquid::Receiver> receivers;
+  bool wet = false, absorbing = false;
+  if (liquid_object) {
+    for (const Object *member : members) {
+      receivers.push_back(liquid_receiver(*find_body_modifier(*member)));
+      wet |= receivers.back().drying > 0;
+      absorbing |= receivers.back().capacity > 0;
+    }
+  }
+  const bool variable = liquid_data && (liquid_data->use_inflow || liquid_data->use_drain || absorbing);
+  /* Absorbing takes append one extra float3 for retained, evaporated and released counts. */
+  const int overhead = absorbing ? 3 : 2;
+  const char *liquid_key = absorbing ? "@liquid_v3" : variable ? "@liquid_v2" : "@liquid_v1";
   int64_t liquid_size = 0;
   const bool locked_liquid = liquid_object && !partial && (point_cache.flag & PTCACHE_BAKED);
   if (locked_liquid) {
     for (const PhysicsCacheMember &member : point_cache.physics_members) {
       if (member.object == DEG_get_original(liquid_object) && STREQ(member.bone, liquid_key)) {
         const int n = member.point_count;
-        const bool valid = variable ? n >= 5 && n <= 3000002 && (n - 2) % 3 == 0 :
+        const bool valid = variable ? n >= 3 + overhead && n <= 3000000 + overhead && (n - overhead) % 3 == 0 :
                                       n > 0 && n <= 2000000 && n % 2 == 0;
         if (liquid_size || !valid)
         {
@@ -2473,15 +2497,7 @@ static void simulate(const ModifierEvalContext *ctx,
   }
   if (fill) {
     const int capacity = liquid_data->use_inflow ? liquid_data->particle_limit : int(fill->fill.size());
-    liquid_size = variable ? 2 + 3 * capacity : 2 * fill->fill.size();
-  }
-  std::vector<double> drying;
-  bool wet = false;
-  if (liquid_object) {
-    for (const Object *member : members) {
-      drying.push_back(drying_time(*find_body_modifier(*member)));
-      wet |= drying.back() > 0;
-    }
+    liquid_size = variable ? overhead + 3 * capacity : 2 * fill->fill.size();
   }
   const int64_t wet_start = liquid_start + liquid_size;
   const int64_t wet_size = wet ? rigid_start : 0;
@@ -2539,9 +2555,20 @@ static void simulate(const ModifierEvalContext *ctx,
       }
     }
   };
-  const auto valid_flow = [](const Span<float3> records) {
+  const auto valid_flow = [&](const Span<float3> records) {
+    if (absorbing) {
+      const float3 totals = records.last();
+      for (const float value : {totals.x, totals.y, totals.z}) {
+        if (!(value >= 0 && value <= 16777216 && value == std::floor(value))) {
+          return false;
+        }
+      }
+      if (double(records[0].x) + records[0].z + totals.x + totals.y + totals.z != records[0].y) {
+        return false;
+      }
+    }
     const float count = records[0].x;
-    if (!(count >= 0 && count <= (records.size() - 2) / 3 && count == std::floor(count))) {
+    if (!(count >= 0 && count <= (records.size() - overhead) / 3 && count == std::floor(count))) {
       return false;
     }
     for (const float value : {records[0].y, records[0].z}) {
@@ -2580,6 +2607,15 @@ static void simulate(const ModifierEvalContext *ctx,
       }
       const int count = int(records[0].x);
       cache->stats = {count, liquid_data->use_inflow ? int(records[0].y) : 0, int(records[0].z)};
+      if (absorbing) {
+        const float3 totals = records.last();
+        cache->stats.retained = int(totals.x);
+        cache->stats.evaporated = int(totals.y);
+        cache->stats.released = int(totals.z);
+        if (liquid_data->use_inflow) {
+          cache->stats.emitted -= cache->stats.released;
+        }
+      }
       cache->liquid_output.reinitialize(2 * count);
       cache->liquid_ids.reinitialize(count);
       for (int i = 0; i < count; i++) {
@@ -2668,6 +2704,7 @@ static void simulate(const ModifierEvalContext *ctx,
      * rest mesh or collider sampling is needed, even on the first evaluation after loading. */
     Vector<IndexRange> ranges;
     IndexRange flow_range;
+    Vector<IndexRange> retention_ranges;
     int64_t stored_size = 0;
     if (point_cache.physics_members.first()) {
       Map<std::pair<Object *, std::string>, IndexRange> stored;
@@ -2701,6 +2738,9 @@ static void simulate(const ModifierEvalContext *ctx,
         if (variable && STREQ(member.bone, liquid_key)) {
           flow_range = *range;
         }
+        if (absorbing && STREQ(member.bone, "@wet_v1")) {
+          retention_ranges.append(*range);
+        }
         ranges.append(*range);
       }
     }
@@ -2727,6 +2767,12 @@ static void simulate(const ModifierEvalContext *ctx,
       if (!read_endpoint(whole_frame)) {
         report(false, "%s", "Invalid earlier inflow sample. Rebake the group");
         return;
+      }
+      /* Wetness interpolates. Retained water changes on the same frame as the free count. */
+      for (const IndexRange range : retention_ranges) {
+        for (const int v : range) {
+          cached[v].y = endpoint[v].y;
+        }
       }
       auto left = cached.as_mutable_span().slice(flow_range);
       left.copy_from(endpoint.as_span().slice(flow_range));
@@ -3238,11 +3284,11 @@ static void simulate(const ModifierEvalContext *ctx,
     if (cache->liquid && cache->liquid->boundaries != boundaries) {
       return "Liquid boundaries changed";
     }
-    if (cache->liquid && cache->liquid->drying_time != drying) {
+    if (cache->liquid && cache->liquid->receivers != receivers) {
       return "Liquid interaction changed";
     }
     if (cache->liquid &&
-        (!liquid_data || cache->liquid->capacity != (variable ? (liquid_size - 2) / 3 : 0) ||
+        (!liquid_data || cache->liquid->capacity != (variable ? (liquid_size - overhead) / 3 : 0) ||
          cache->liquid->drain != bool(liquid_data->use_drain) ||
          !cache->liquid->emitter.empty() != bool(liquid_data->use_inflow)))
     {
@@ -3371,7 +3417,16 @@ static void simulate(const ModifierEvalContext *ctx,
       tank.bounded = false;
       tank.boundaries = boundaries;
       tank.live_bodies = members.size();
-      tank.drying_time = drying;
+      tank.receivers = receivers;
+      if (absorbing) {
+        tank.initial.retained.resize(wet_size);
+        tank.owners.resize(wet_size);
+        for (int i : members.index_range()) {
+          for (int v : layout_ranges[i]) {
+            tank.owners[v] = i;
+          }
+        }
+      }
       tank.initial.wetness.resize(wet_size);
       for (int i = members.size(); i < sources.size(); i++) {
         if (!sources[i].kinematic_surface && !sources[i].key.surface.object_faces.is_empty()) {
@@ -3385,7 +3440,7 @@ static void simulate(const ModifierEvalContext *ctx,
       tank.surface_tension = fill->surface_tension;
       tank.iterations = fill->iterations;
       if (variable) {
-        tank.capacity = (liquid_size - 2) / 3;
+        tank.capacity = (liquid_size - overhead) / 3;
         tank.drain = liquid_data->use_drain;
       }
       if (liquid_data->use_inflow) {
@@ -4033,13 +4088,20 @@ static void simulate(const ModifierEvalContext *ctx,
     if (cache->liquid) {
       const auto &state = cache->liquid->state;
       for (int64_t i = 0; i < wet_size; i++) {
-        world_frame[wet_start + i] = float3(state.wetness[i], 0, 0);
+        const xpbd::liquid::Retention water = absorbing ? state.retained[i] :
+                                                          xpbd::liquid::Retention{};
+        world_frame[wet_start + i] = float3(state.wetness[i],
+                                             water.count * cache->liquid->particle_mass(),
+                                             water.elapsed);
       }
       auto records = world_frame.as_mutable_span().slice(liquid_start, liquid_size);
       if (variable) {
         records.fill(float3(0));
         records[0] = float3(state.positions.size(), state.next_id, state.drained);
         records[1] = float3(state.remainder, state.limited, 0);
+        if (absorbing) {
+          records.last() = float3(state.stored, state.evaporated, state.released);
+        }
       }
       for (int i = 0; i < int(state.positions.size()); i++) {
         const int k = variable ? 3 + 3 * i : 2 * i;

@@ -1512,6 +1512,15 @@ static void advance_substep(World &world,
       }
     }
   }
+  if (world.liquid && !world.liquid->state.retained.empty()) {
+    const auto &tank = *world.liquid;
+    for (int v = 0; v < int(tank.state.retained.size()); v++) {
+      if (sim.inverse_masses[v] > 0) {
+        const double dry = sim.unpinned_inverse_masses[v];
+        sim.inverse_masses[v] = dry / (1 + dry * tank.particle_mass() * tank.state.retained[v].count);
+      }
+    }
+  }
   update_embedded_masses(world);
   /* Fields push the particles on the CPU. */
   if (fields && world.device_solver && !world.device_solver->host_positions(world)) {
@@ -1701,8 +1710,9 @@ static void advance_substep(World &world,
         surface.predicted = sim.positions;
         surface.inverse_masses = sim.inverse_masses;
         surface.particle_mass = mass;
-        if (!exposure.is_empty() && tank.drying_time[i] > 0) {
+        if (!exposure.is_empty() && tank.receivers[i].drying > 0) {
           surface.exposure = exposure;
+          surface.absorb = tank.receivers[i].capacity > 0;
         }
         if (!body.strand_edges.is_empty()) {
           if (radii.is_empty()) {
@@ -1735,6 +1745,14 @@ static void advance_substep(World &world,
       surfaces.append(surface);
     }
     world.liquid->step(world.settings.gravity, dt, box, &colliders, solids, surfaces);
+    if (!tank.state.retained.empty()) {
+      tank.exchange(sim.positions,
+                    sim.previous,
+                    sim.inverse_masses,
+                    sim.unpinned_inverse_masses,
+                    exposure,
+                    dt);
+    }
     if (tank.capacity) {
       tank.update_flow(liquid::interpolate(from.flow, inputs.flow, start_fraction),
                        liquid::interpolate(from.flow, inputs.flow, target_fraction),
@@ -1742,13 +1760,13 @@ static void advance_substep(World &world,
     }
     if (!exposure.is_empty()) {
       for (int i = 0; i < tank.live_bodies; i++) {
-        if (tank.drying_time[i] <= 0) {
+        if (tank.receivers[i].drying <= 0) {
           continue;
         }
         for (const int v : world.bodies[i].points) {
           float &wet = tank.state.wetness[v];
           /* Full contact soaks a point in a tenth of a second. Only dry off contact. */
-          const double rate = exposure[v] > 0 ? 10.0 * exposure[v] : -1.0 / tank.drying_time[i];
+          const double rate = exposure[v] > 0 ? 10.0 * exposure[v] : -1.0 / tank.receivers[i].drying;
           wet = float(std::clamp(wet + dt * rate, 0.0, 1.0));
         }
       }

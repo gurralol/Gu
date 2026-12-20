@@ -26,7 +26,21 @@ struct Flow {
 
 Flow interpolate(const Flow &a, const Flow &b, double t);
 
+struct Receiver {
+  double drying = 0;
+  int capacity = 0;
+  double evaporation = 0;
+  bool operator==(const Receiver &) const = default;
+};
+
+struct Retention {
+  int count = 0;
+  double elapsed = 0;
+};
+
 struct State {
+  std::vector<Retention> retained;
+  int stored = 0, evaporated = 0, released = 0;
   std::vector<int> ids;
   int next_id = 0, drained = 0;
   double remainder = 0;
@@ -57,7 +71,18 @@ struct Tank {
   bool drain = false;
   std::vector<double3> emitter;
   void update_flow(const Flow &from, const Flow &to, double dt);
-  std::vector<double> drying_time;
+  std::vector<Receiver> receivers;
+  std::vector<int> recipients, owners;
+  double particle_mass() const
+  {
+    return density * spacing * spacing * spacing;
+  }
+  void exchange(MutableSpan<double3> points,
+                Span<double3> previous,
+                MutableSpan<double> inverse_mass,
+                Span<double> dry,
+                Span<float> exposure,
+                double dt);
   std::vector<int> recorded_surfaces;
   double density = 1000;
   /** Dynamic viscosity in Pa s and pairwise surface tension in N/m. */

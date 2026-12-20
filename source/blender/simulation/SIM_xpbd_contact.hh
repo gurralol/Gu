@@ -228,7 +228,12 @@ struct MovingSurface {
   Span<double> strand_radii = {};
   /** Maximum contact weight in the current tick, independent of pass count. */
   MutableSpan<float> exposure = {};
-  void project(const double3 &previous, double gap, double3 &position, bool drag = false) const;
+  bool absorb = false;
+  void project(const double3 &previous,
+               double gap,
+               double3 &position,
+               bool drag = false,
+               int *recipient = nullptr) const;
 };
 
 class Frame {

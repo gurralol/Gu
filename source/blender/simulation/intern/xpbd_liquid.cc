@@ -208,11 +208,11 @@ void Tank::update_flow(const Flow &from, const Flow &to, const double dt)
   const int count = int(std::floor(s.remainder + 1e-10));
   s.remainder = std::max(0.0, s.remainder - count);
   for (int i = 0; i < count; i++) {
-    if (int(s.positions.size()) >= capacity || s.next_id >= 16777216) {
+    if (int(s.positions.size()) + s.stored >= capacity || s.next_id >= 16777216) {
       s.limited = true;
       break;
     }
-    const double3 &point = emitter[s.next_id % emitter.size()];
+    const double3 &point = emitter[(s.next_id - s.released) % emitter.size()];
     const double3 end = math::transform_point(to.transform, point);
     const double3 start = math::transform_point(from.transform, point);
     const int id = s.next_id++;
@@ -226,6 +226,68 @@ void Tank::update_flow(const Flow &from, const Flow &to, const double dt)
   }
 }
 
+/* Capture whole particles after contact. Combine the two momenta through predicted
+ * displacement. Pins supply the external reaction. Drops leave at the point velocity. */
+void Tank::exchange(MutableSpan<double3> points,
+                    Span<double3> previous,
+                    MutableSpan<double> inverse_mass,
+                    Span<double> dry,
+                    Span<float> exposure,
+                    const double dt)
+{
+  State &s = state;
+  const double mass = particle_mass();
+  int kept = 0;
+  for (int i = 0; i < int(s.positions.size()); i++) {
+    const int v = recipients[i];
+    if (v < 0 || s.retained[v].count >= receivers[owners[v]].capacity) {
+      s.positions[kept] = s.positions[i];
+      s.velocities[kept] = s.velocities[i];
+      s.ids[kept++] = s.ids[i];
+      continue;
+    }
+    const double ratio = mass * inverse_mass[v];
+    points[v] += (dt * s.velocities[i] - (points[v] - previous[v])) * (ratio / (1 + ratio));
+    inverse_mass[v] /= 1 + ratio;
+    s.retained[v].count++;
+    s.stored++;
+  }
+  s.positions.resize(kept);
+  s.velocities.resize(kept);
+  s.ids.resize(kept);
+  for (int v = 0; v < int(s.retained.size()); v++) {
+    Retention &water = s.retained[v];
+    if (!water.count || exposure[v] > 0) {
+      continue;
+    }
+    const Receiver &material = receivers[owners[v]];
+    int lost = 0;
+    if (water.count == material.capacity && s.next_id < 16777216) {
+      s.ids.push_back(s.next_id++);
+      s.positions.push_back(points[v] - double3(0, 0, 0.5 * spacing));
+      s.velocities.push_back((points[v] - previous[v]) / dt);
+      s.released++;
+      lost = 1;
+    }
+    else if (material.evaporation > 0) {
+      water.elapsed += dt;
+      lost = int(std::min(double(water.count), water.elapsed / material.evaporation));
+      water.elapsed -= lost * material.evaporation;
+      s.evaporated += lost;
+    }
+    if (lost) {
+      water.count -= lost;
+      s.stored -= lost;
+      if (!water.count) {
+        water.elapsed = 0;
+      }
+      if (inverse_mass[v] > 0) {
+        inverse_mass[v] = dry[v] / (1 + water.count * mass * dry[v]);
+      }
+    }
+  }
+}
+
 void Tank::step(const double3 &gravity,
                 const double dt,
                 rigid::Body *box,
@@ -234,6 +296,9 @@ void Tank::step(const double3 &gravity,
                 Span<contact::MovingSurface> surfaces)
 {
   auto &p = state.positions;
+  if (!state.retained.empty()) {
+    recipients.assign(p.size(), -1);
+  }
   if (p.empty()) {
     return;
   }
@@ -355,7 +420,11 @@ void Tank::step(const double3 &gravity,
         colliders->project_liquid(boundaries.filter, previous[i], 0.25 * spacing, p[i]);
       }
       for (const auto &surface : surfaces) {
-        surface.project(previous[i], 0.25 * spacing, p[i], pass == 0);
+        surface.project(previous[i],
+                        0.25 * spacing,
+                        p[i],
+                        pass == 0,
+                        surface.absorb ? &recipients[i] : nullptr);
       }
       if (boundaries.floor) {
         const double depth = boundaries.height + 0.5 * spacing - p[i].z;

@@ -687,6 +687,10 @@ class LiquidInteractionPanel:
         layout.prop(md, "use_liquid_wetness")
         if md.use_liquid_wetness:
             layout.prop(md, "liquid_drying_time", text="Drying Time (s)")
+            layout.prop(md, "liquid_capacity", text="Particles per Point")
+            if md.liquid_capacity:
+                layout.prop(md, "liquid_evaporation_time", text="Evaporation (s)")
+                layout.label(text="liquid_retained_mass", translate=False, icon='SPREADSHEET')
             layout.label(text="liquid_wetness", translate=False, icon='SPREADSHEET')
 
 

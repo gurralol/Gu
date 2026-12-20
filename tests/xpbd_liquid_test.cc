@@ -30,6 +30,44 @@ static void check(bool passed, const char *message)
   }
 }
 
+static void absorption_checks()
+{
+  liquid::Tank tank;
+  tank.spacing = 0.1;
+  tank.capacity = 3;
+  tank.receivers.push_back({1, 2, 0.5});
+  tank.owners = {0, 0};
+  auto &s = tank.state;
+  s.retained.resize(2);
+  s.positions.resize(3, double3(0));
+  s.velocities.resize(3, double3(2, 0, 0));
+  s.ids = {0, 1, 2};
+  s.next_id = 3;
+  tank.recipients = {0, 0, 1};
+  double3 points[2] = {double3(0), double3(0)};
+  const double3 previous[2] = {double3(0), double3(0)};
+  double inverse[2] = {0.5, 0};
+  const double dry[2] = {0.5, 0.5};
+  float exposure[] = {1, 1};
+  const auto step = [&]() {
+    tank.exchange({points, 2}, {previous, 2}, {inverse, 2}, {dry, 2}, {exposure, 2}, 0.25);
+    check(int(s.ids.size()) + s.stored + s.evaporated + s.drained == 3, "mass balance");
+  };
+  step();
+  check(s.stored == 3 && std::abs(inverse[0] - 0.25) < 1e-12, "wet mass");
+  check(std::abs(4 * points[0].x / 0.25 - 4) < 1e-12, "absorbed momentum");
+  check(inverse[1] == 0 && points[1].x == 0, "wet pin");
+  exposure[0] = exposure[1] = 0;
+  step();
+  check(s.released == 1 && s.ids[0] == 3 && std::abs(s.velocities[0].x - 1) < 1e-12,
+        "release at surface speed");
+  tank.recipients = {-1};
+  step();
+  step();
+  check(s.evaporated == 2 && s.stored == 0 && inverse[0] == dry[0] && inverse[1] == 0,
+        "restored dry mass and pin");
+}
+
 static void flow_checks()
 {
   liquid::Tank tank;
@@ -536,6 +574,7 @@ static void baseline()
 
 int main()
 {
+  blender::xpbd::test::absorption_checks();
   blender::xpbd::test::flow_checks();
   blender::xpbd::test::material_checks();
   blender::xpbd::test::strand_drag();

@@ -150,7 +150,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
   velocity and drains. Persist emission remainders and ID allocation. Define
   birth and death during interpolation. Test empty-to-full-to-empty playback,
   render subframes, restart and a mass balance against sources and sinks.
-- [ ] **4.3 Absorb and release water.** Track retained mass separately from
+- [x] **4.3 Absorb and release water.** Track retained mass separately from
   visual wetness. Transfer momentum, update effective masses without changing
   dry presets or pins, and release drops when saturated. Account for evaporation.
   Test a soaked towel against a waterproof one and balance free, retained,
@@ -333,3 +333,14 @@ subframes and partial rebakes agreed. Birth and death take effect at the
 later cached sample. Live sources transform their start mesh, with a horizontal
 world drain. Each variable frame reserves the full budget. Excess births are
 discarded with a warning and IDs stop at 2²⁴ for exact float storage.
+
+### 4.3 — Transfer water mass and momentum
+
+All 11 Liquid tests passed. A five-particle tap left five free particles
+on the waterproof trial. The absorbent towel held up to four at once and
+evaporated all five. At capacity one, five reached the drain. Released
+drops can touch a surface again. Each point stores whole particles of mass
+density × spacing³ and publishes liquid_retained_mass in kg. A full point
+sheds a particle on losing contact, others evaporate one per configured
+interval. The native test checks momentum, drop speed, dry mass recovery
+and pin invariance. The towel balances all five categories across replay.

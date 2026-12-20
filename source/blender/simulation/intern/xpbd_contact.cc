@@ -544,7 +544,8 @@ void Frame::project_liquid(const Filter &filter,
 void MovingSurface::project(const double3 &previous,
                             const double gap,
                             double3 &position,
-                            const bool drag) const
+                            const bool drag,
+                            int *recipient) const
 {
   for (const int3 &face : faces) {
     if (face.y == face.z) {
@@ -567,6 +568,9 @@ void MovingSurface::project(const double3 &previous,
       }
       const double distance = math::length(offset);
       if (!exposure.is_empty() && distance <= radius + 2 * gap) {
+        if (recipient && *recipient < 0) {
+          *recipient = t < 0.5 ? a : b;
+        }
         exposure[a] = std::max(exposure[a], float(1 - t));
         exposure[b] = std::max(exposure[b], float(t));
       }
@@ -636,6 +640,9 @@ void MovingSurface::project(const double3 &previous,
     if (!exposure.is_empty() && depth >= -gap * 1e-5) {
       for (int k = 0; k < 3; k++) {
         exposure[face[k]] = std::max(exposure[face[k]], float(-w[k + 1]));
+        if (recipient && *recipient < 0 && -w[k + 1] >= 1.0 / 3) {
+          *recipient = face[k];
+        }
       }
     }
     if (depth <= 0) {

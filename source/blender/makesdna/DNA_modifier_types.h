@@ -1027,6 +1027,10 @@ struct ClothModifierData {
   int collision_exclusion_group = 0;
   struct Object *collision_pair_object = nullptr;
   float liquid_drying_time = 5.0f;
+  int liquid_capacity = 0;
+  float liquid_adhesion = 0.0f;
+  char _pad_water[4] = {};
+  float liquid_evaporation_time = 10.0f;
   char use_liquid_wetness = 0;
   char _pad_liquid[3] = {};
 };
@@ -2115,6 +2119,10 @@ struct TetrahedralSoftbodyModifierData {
   int collision_exclusion_group = 0;
   struct Object *collision_pair_object = nullptr;
   float liquid_drying_time = 5.0f;
+  int liquid_capacity = 0;
+  float liquid_adhesion = 0.0f;
+  char _pad_water[4] = {};
+  float liquid_evaporation_time = 10.0f;
   char use_liquid_wetness = 0;
   char _pad_liquid[3] = {};
 };
@@ -2173,6 +2181,10 @@ struct StrandModifierData {
   int collision_exclusion_group = 0;
   struct Object *collision_pair_object = nullptr;
   float liquid_drying_time = 5.0f;
+  int liquid_capacity = 0;
+  float liquid_adhesion = 0.0f;
+  char _pad_water[4] = {};
+  float liquid_evaporation_time = 10.0f;
   char use_liquid_wetness = 0;
   char _pad_liquid[3] = {};
 };

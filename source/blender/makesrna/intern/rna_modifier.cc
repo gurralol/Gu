@@ -2448,6 +2448,21 @@ static void rna_Modifier_show_expanded_set(PointerRNA *ptr, bool value)
  * maintaining compatibility with older versions where there was only one expansion
  * value.
  */
+static int rna_LiquidModifier_retained_count_get(PointerRNA *ptr)
+{
+  return physics_world::liquid_stats(*id_cast<Object *>(ptr->owner_id)).retained;
+}
+
+static int rna_LiquidModifier_evaporated_count_get(PointerRNA *ptr)
+{
+  return physics_world::liquid_stats(*id_cast<Object *>(ptr->owner_id)).evaporated;
+}
+
+static int rna_LiquidModifier_released_count_get(PointerRNA *ptr)
+{
+  return physics_world::liquid_stats(*id_cast<Object *>(ptr->owner_id)).released;
+}
+
 static int rna_LiquidModifier_emitted_count_get(PointerRNA *ptr)
 {
   return physics_world::liquid_stats(*id_cast<Object *>(ptr->owner_id)).emitted;
@@ -5618,6 +5633,20 @@ static void rna_def_liquid_interaction(StructRNA *srna)
   RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
+  prop = RNA_def_property(srna, "liquid_capacity", PROP_INT, PROP_NONE);
+  RNA_def_property_range(prop, 0, 1000);
+  RNA_def_property_ui_range(prop, 0, 10, 1, 0);
+  RNA_def_property_ui_text(prop, "Capacity", "Particles per point, zero for waterproof. Full points shed a drop out of contact");
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "liquid_evaporation_time", PROP_FLOAT, PROP_NONE);
+  RNA_def_property_range(prop, 0, 86400);
+  RNA_def_property_ui_range(prop, 0, 60, 1, 2);
+  RNA_def_property_ui_text(prop, "Evaporation", "Dry seconds to evaporate one particle per point, zero to keep water");
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
   prop = RNA_def_property(srna, "liquid_drying_time", PROP_FLOAT, PROP_NONE);
   RNA_def_property_range(prop, 0.01f, 86400.0f);
   RNA_def_property_ui_range(prop, 0.1f, 60.0f, 1, 2);
@@ -8381,6 +8410,21 @@ static void rna_def_modifier_liquid(BlenderRNA *brna)
   RNA_def_property_int_funcs(prop, "rna_LiquidModifier_particle_count_get", nullptr, nullptr);
   RNA_def_property_clear_flag(prop, PROP_EDITABLE | PROP_ANIMATABLE);
   RNA_def_property_ui_text(prop, "Particles", "Particle count on the evaluated liquid modifier");
+
+  prop = RNA_def_property(srna, "retained_count", PROP_INT, PROP_NONE);
+  RNA_def_property_int_funcs(prop, "rna_LiquidModifier_retained_count_get", nullptr, nullptr);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE | PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Retained", "Number of particles retained by surfaces");
+
+  prop = RNA_def_property(srna, "evaporated_count", PROP_INT, PROP_NONE);
+  RNA_def_property_int_funcs(prop, "rna_LiquidModifier_evaporated_count_get", nullptr, nullptr);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE | PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Evaporated", "Number of particles evaporated by surfaces");
+
+  prop = RNA_def_property(srna, "released_count", PROP_INT, PROP_NONE);
+  RNA_def_property_int_funcs(prop, "rna_LiquidModifier_released_count_get", nullptr, nullptr);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE | PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Released", "Number of particles released by surfaces");
 
   prop = RNA_def_property(srna, "emitted_count", PROP_INT, PROP_NONE);
   RNA_def_property_int_funcs(prop, "rna_LiquidModifier_emitted_count_get", nullptr, nullptr);
