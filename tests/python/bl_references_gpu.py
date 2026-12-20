@@ -120,6 +120,18 @@ def check():
         assert blurred[8][0] > blurred[8][1], blurred
         board.blur = 0
         assert sample(region) == pixels
+        board.shadows = 0.6
+        lifted = sample(region)
+        assert lifted[1][0] > pixels[1][0] and lifted[3] == pixels[3], lifted
+        board.shadows = 0
+        board.highlights = -1
+        compressed = sample(region)
+        assert compressed[1] == pixels[1] and compressed[3][0] < 255, compressed
+        board.highlights = 0
+        board.temperature = 0.5
+        r, g, b = sample(region)[2]
+        assert r > g > b
+        board.temperature = 0
     print("PASS", flush=True)
     bpy.context.preferences.view.use_save_prompt = False
     bpy.app.timers.register(lambda: (bpy.ops.wm.quit_blender(), None)[1])

@@ -446,7 +446,7 @@ static void REFERENCES_OT_preset(wmOperatorType *ot)
         settings.blur = 12;
         break;
       case ShadowDetail:
-        settings.midtones = 1.4f;
+        settings.shadows = 0.6f;
         break;
     }
     return apply_settings(C, settings, false);

@@ -66,12 +66,20 @@ float3 to_linear(float3 rgb)
 
 /* Preserve over-range highlights until display. Exposure is a linear multiplier,
  * contrast pivots around display middle gray and hue rotates around the gray axis. */
-float3 adjust(float3 linear, float4 study, float4 levels, float4 light, float4 color)
+float3 adjust(float3 linear, float4 tone, float4 study, float4 levels, float4 light, float4 color)
 {
   if (light.x == 0.0f) {
     return linear;
   }
-  float3 rgb = to_display(linear * light.x);
+  linear *= light.x;
+  linear *= exp2(float3(0.5f, 0.0f, -0.5f) * tone.z);
+  /* Weight exposure changes by the original luminance. Darkening highlights
+   * gives over-range input a chance to return to the visible range. */
+  float value = max(luminance(linear), 0.0f);
+  float shadows = 1.0f - smoothstep(0.0f, 0.45f, value);
+  float highlights = smoothstep(0.18f, 1.0f, value);
+  linear *= exp2(2.0f * (shadows * tone.x + highlights * tone.y));
+  float3 rgb = to_display(linear);
   rgb = (rgb + light.y - 0.5f) * light.z + 0.5f;
   rgb = pow(max(rgb, float3(0.0f)), float3(light.w));
   if (levels.x != 0.0f || levels.y != 1.0f || levels.z != 1.0f) {
@@ -129,8 +137,8 @@ float3 adjust(float3 linear, float4 study, float4 levels, float4 light, float4 c
     col = texture(srt.image, v_out.uv);
   }
   float3 linear = (srt.to_rec709 * col).rgb;
-  linear = adjust(linear, srt.local_study, srt.local_levels, srt.local_light, srt.local_color);
-  linear = adjust(linear, srt.board_study, srt.board_levels, srt.board_light, srt.board_color);
+  linear = adjust(linear, srt.local_tone, srt.local_study, srt.local_levels, srt.local_light, srt.local_color);
+  linear = adjust(linear, srt.board_tone, srt.board_study, srt.board_levels, srt.board_light, srt.board_color);
   col.rgb = to_display(linear);
   frag_out.color = colorspace.rec709_srgb_to_output_space(col);
 }

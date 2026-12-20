@@ -71,8 +71,8 @@ class REFERENCES_PT_adjustments(Panel):
         controls.active = any(a.enabled for a in targets)
         field(controls, "grayscale")
         for label, fields in (
-                ("Light", ("brightness", "contrast", "exposure", "gamma")),
-                ("Color", ("saturation", "hue"))):
+                ("Light", ("brightness", "contrast", "exposure", "gamma", "shadows", "highlights")),
+                ("Color", ("saturation", "hue", "temperature"))):
             controls.label(text=label)
             group = controls.column(align=True)
             for name in fields:

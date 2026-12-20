@@ -124,7 +124,7 @@ previous recipe. Tune preset strengths on light, dark and low-contrast reference
 
 ## 3. Advanced adjustments
 
-- [ ] **3.1 Shadows, highlights and temperature.** Add neutral-centered controls for
+- [x] **3.1 Shadows, highlights and temperature.** Add neutral-centered controls for
   lifting dark tones, compressing highlights and warming or cooling an image. Preserve
   available highlight detail before display clipping. Explain in tooltips that clipped
   source detail cannot be recovered. Check gray ramps, skin tones and HDR input.

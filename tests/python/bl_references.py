@@ -108,7 +108,7 @@ class TestReferences(unittest.TestCase):
             for preset, prop, expected in (
                     ('HIGH_CONTRAST', 'contrast', 0.4), ('SCULPT_STUDY', 'contrast', 0.2),
                     ('PLANE_STUDY', 'mode', 'POSTERIZE'), ('SILHOUETTE', 'mode', 'THRESHOLD'),
-                    ('PRIMARY_FORMS', 'blur', 12), ('SHADOW_DETAIL', 'midtones', 1.4),
+                    ('PRIMARY_FORMS', 'blur', 12), ('SHADOW_DETAIL', 'shadows', 0.6),
                     ('GRAYSCALE', 'grayscale', True), ('ORIGINAL', 'grayscale', False)):
                 self.assertEqual(bpy.ops.references.preset(preset=preset), {'FINISHED'})
                 for item in (first, third):
