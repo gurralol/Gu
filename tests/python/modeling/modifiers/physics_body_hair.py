@@ -413,6 +413,8 @@ def check_groom_stack():
     tree.links.new(duplicate.outputs["Geometry"], output)
     assert len(curve_points(guides, 1)) == 6 * count
     check_groom_toggle(guides)
+    preview_step()
+    assert np.isfinite(preview_points(guides)).all()
     check_groom_toggle(guides)
 
     guides.modifiers.move(2, 1)
@@ -454,6 +456,159 @@ def check_groom_session():
         bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
+def preview_points(obj):
+    settings = bpy.context.tool_settings.curves_sculpt
+    assert settings.physical_groom_object_uid == obj.session_uid
+    return np.array([settings.groom_point(i) for i in range(len(obj.data.points))])
+
+
+def preview_step(seconds=1 / 60):
+    assert bpy.ops.sculpt_curves.physical_groom_step(seconds=seconds) == {'FINISHED'}
+
+
+def check_preview_clock():
+    """A stalled redraw drops excess time. Smaller callbacks accumulate the same fixed ticks."""
+    guides, count, ear, _ = groom_scene()
+    scene = bpy.context.scene
+    scene.physics_device = 'CPU'
+    enter_curves_sculpt(guides)
+    scene.frame_set(1)
+    source = [p.position[:] for p in guides.data.points]
+    check_groom_toggle(guides)
+    start = preview_points(guides)
+    preview_step(0)
+    preview_step(1 / 120)
+    np.testing.assert_array_equal(preview_points(guides), start)
+    for _ in range(7):
+        preview_step(1 / 120)
+    reference = preview_points(guides)
+    assert np.linalg.norm(reference - start, axis=1).max() > 0.001
+    check_groom_toggle(guides)
+    check_groom_toggle(guides)
+    np.testing.assert_array_equal(preview_points(guides), start)
+    preview_step(5)
+    np.testing.assert_array_equal(preview_points(guides), reference)
+    preview_step(0)
+    np.testing.assert_array_equal(preview_points(guides), reference)
+    for _ in range(26):
+        preview_step()
+    final = preview_points(guides)
+    for i in (0, 1, count, count + 1):
+        np.testing.assert_array_equal(final[i], start[i])
+    distance = np.linalg.norm(final - ear.location, axis=1).min()
+    assert 0.02 < distance < 0.027, distance
+    assert scene.frame_current_final == 1
+    assert [p.position[:] for p in guides.data.points] == source
+    check_groom_toggle(guides)
+    assert bpy.ops.sculpt_curves.physical_groom_step() == {'CANCELLED'}
+
+
+def check_preview_material():
+    """A material edit takes effect on the next snapshot, never mid-step."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.physics_device = 'CPU'
+    guides, _ = hair("Flexible", [(0, 0, 0)], count=9)
+    strand = guides.modifiers.new("Strand", 'STRAND')
+    strand.use_collision = False
+    strand.use_rods = True
+    strand.bending_compliance = 5000
+    enter_curves_sculpt(guides)
+
+    def simulate():
+        for _ in range(24):
+            preview_step()
+        result = preview_points(guides)
+        check_groom_toggle(guides)
+        return result
+
+    check_groom_toggle(guides)
+    stiff = simulate()
+    check_groom_toggle(guides)
+    strand.bending_compliance = 100000
+    bpy.context.view_layer.update()
+    np.testing.assert_array_equal(simulate(), stiff)
+    check_groom_toggle(guides)
+    soft = simulate()
+    assert soft[-1, 2] < stiff[-1, 2] - 0.01, (stiff[-1], soft[-1])
+
+
+def check_preview_bake():
+    """Start from the paused pose, preserving the entire playback bake and root transform."""
+    guides, count, _, _ = groom_scene()
+    scene = bpy.context.scene
+    scene.physics_device = 'CPU'
+    scene.physics_frame_end = 12
+    play(6)
+    live = curve_points(guides, 6)
+    enter_curves_sculpt(guides)
+    check_groom_toggle(guides)
+    np.testing.assert_allclose(preview_points(guides), live, atol=1e-6)
+    preview_step()
+    np.testing.assert_array_equal(curve_points(guides, 6), live)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    scene.frame_set(1)
+    cache = scene.physics_groups[0].point_cache
+    with bpy.context.temp_override(point_cache=cache):
+        assert bpy.ops.ptcache.bake(bake=True) == {'FINISHED'}
+    assert cache.is_baked
+    frames = (1, 4, 12, 6)
+    baked = [curve_points(guides, frame) for frame in frames]
+    enter_curves_sculpt(guides)
+    check_groom_toggle(guides)
+    initial = preview_points(guides)
+    np.testing.assert_allclose(initial, baked[-1], atol=1e-6)
+    for _ in range(12):
+        preview_step()
+    after = preview_points(guides)
+    np.testing.assert_allclose(after[::count], initial[::count], atol=1e-7)
+    assert np.abs(after - initial).max() > 1e-5
+    assert scene.frame_current_final == 6 and cache.is_baked
+    # The evaluated modifier still publishes the original baked frame during preview.
+    np.testing.assert_array_equal(curve_points(guides, 6), baked[-1])
+    check_groom_toggle(guides)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    assert cache.is_baked
+    for frame, expected in zip(frames, baked):
+        np.testing.assert_array_equal(curve_points(guides, frame), expected)
+
+
+def check_preview_frozen_cloth():
+    """The cloth is a frozen contact surface. It cannot fall or follow edits during preview."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.physics_device = 'CPU'
+    guides, _ = hair("Lock", [(0, 0, 0)], length=0.2)
+    strand = guides.modifiers.new("Strand", 'STRAND')
+    strand.bending_compliance = 100000
+    strand.damping = 8
+    bpy.ops.mesh.primitive_plane_add(size=0.8, location=(0, 0, -0.07))
+    sheet = bpy.context.object
+    sheet.modifiers.new("Cloth", 'CLOTH')
+    enter_curves_sculpt(guides)
+    scene.frame_set(1)
+    check_groom_toggle(guides)
+    sheet.location.z = -0.4
+    bpy.context.view_layer.update()
+    frozen = mesh_points(sheet)
+    for _ in range(45):
+        preview_step()
+    low = preview_points(guides)[:, 2].min()
+    assert -0.07 < low < -0.04, low
+    np.testing.assert_array_equal(mesh_points(sheet), frozen)
+    check_groom_toggle(guides)
+    check_groom_toggle(guides)
+    for _ in range(45):
+        preview_step()
+    assert preview_points(guides)[:, 2].min() < -0.1
+    scene.frame_set(2)
+    assert bpy.ops.sculpt_curves.physical_groom_step() == {'CANCELLED'}
+    assert bpy.context.tool_settings.curves_sculpt.physical_groom_object_uid == 0
+
+
+check_preview_clock()
+check_preview_material()
+check_preview_bake()
+check_preview_frozen_cloth()
 check_groom_session()
 check_groom_entry()
 check_groom_stack()

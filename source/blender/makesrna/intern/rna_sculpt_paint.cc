@@ -109,6 +109,7 @@ const EnumPropertyItem rna_enum_symmetrize_direction_items[] = {
 #  include "BKE_collection.hh"
 #  include "BKE_colortools.hh"
 #  include "BKE_context.hh"
+#  include "BKE_groom_preview.hh"
 #  include "BKE_layer.hh"
 #  include "BKE_material.hh"
 #  include "BKE_object.hh"
@@ -116,6 +117,8 @@ const EnumPropertyItem rna_enum_symmetrize_direction_items[] = {
 #  include "BKE_paint_types.hh"
 #  include "BKE_particle.h"
 #  include "BKE_pointcache.h"
+#  include "BKE_report.hh"
+#  include "BLI_math_vector_c.hh"
 
 #  include "DEG_depsgraph.hh"
 
@@ -357,7 +360,24 @@ static std::optional<std::string> rna_CurvesSculpt_path(const PointerRNA * /*ptr
 static int rna_CurvesSculpt_physical_groom_object_uid_get(PointerRNA *ptr)
 {
   const Paint &paint = static_cast<CurvesSculpt *>(ptr->data)->paint;
-  return paint.runtime ? paint.runtime->physical_groom_object_uid : 0;
+  return paint.runtime && paint.runtime->physical_groom ?
+             paint.runtime->physical_groom->object_uid :
+             0;
+}
+
+static void rna_CurvesSculpt_groom_point(CurvesSculpt *settings,
+                                         ReportList *reports,
+                                         int index,
+                                         float position[3])
+{
+  const auto *runtime = settings->paint.runtime;
+  if (!runtime || !runtime->physical_groom ||
+      !runtime->physical_groom->positions.index_range().contains(index))
+  {
+    BKE_report(reports, RPT_ERROR, "No preview point at this index");
+    return;
+  }
+  copy_v3_v3(position, runtime->physical_groom->positions[index]);
 }
 
 static std::optional<std::string> rna_GpPaint_path(const PointerRNA * /*ptr*/)
@@ -2042,6 +2062,15 @@ static void rna_def_curves_sculpt(BlenderRNA *brna)
   RNA_def_property_clear_flag(prop, PROP_EDITABLE);
   RNA_def_property_ui_text(
       prop, "Physical Groom Object", "Session UID of the object in Physical Groom, or zero");
+
+  FunctionRNA *func = RNA_def_function(srna, "groom_point", "rna_CurvesSculpt_groom_point");
+  RNA_def_function_ui_description(func, "Read a world-space point from the private grooming preview");
+  RNA_def_function_flag(func, FUNC_USE_REPORTS);
+  prop = RNA_def_int(func, "index", 0, 0, INT_MAX, "Point", "Guide point index", 0, INT_MAX);
+  RNA_def_parameter_flags(prop, PropertyFlag(0), PARM_REQUIRED);
+  prop = RNA_def_float_vector(
+      func, "position", 3, nullptr, -FLT_MAX, FLT_MAX, "Position", "", -FLT_MAX, FLT_MAX);
+  RNA_def_function_output(func, prop);
 }
 
 void RNA_def_sculpt_paint(BlenderRNA *brna)

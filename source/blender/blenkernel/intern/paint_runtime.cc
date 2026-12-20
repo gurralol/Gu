@@ -10,6 +10,7 @@
 
 #include "DNA_asset_types.h"
 
+#include "BKE_groom_preview.hh"
 #include "BKE_paint_types.hh"
 
 namespace blender::bke {

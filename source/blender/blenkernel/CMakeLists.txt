@@ -426,6 +426,7 @@ set(SRC
   BKE_grease_pencil_legacy_convert.hh
   BKE_grease_pencil_modifiers.h
   BKE_grease_pencil_vertex_groups.hh
+  BKE_groom_preview.hh
   BKE_gtest_base.hh
   BKE_gtest_setup.hh
   BKE_icons.hh

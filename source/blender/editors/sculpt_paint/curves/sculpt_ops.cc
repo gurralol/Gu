@@ -10,6 +10,8 @@
 #include "BLI_math_vector.hh"
 #include "BLI_rand.hh"
 #include "BLI_task.hh"
+#include "BLI_time.hh"
+#include "BLI_timer.hh"
 #include "BLI_utildefines.hh"
 #include "BLI_vector_set.hh"
 
@@ -21,7 +23,11 @@
 #include "BKE_context.hh"
 #include "BKE_curves.hh"
 #include "BKE_geometry_set.hh"
+#include "BKE_global.hh"
+#include "BKE_groom_preview.hh"
+#include "BKE_layer.hh"
 #include "BKE_lib_id.hh"
+#include "BKE_main.hh"
 #include "BKE_mesh.hh"
 #include "BKE_modifier.hh"
 #include "BKE_node_legacy_types.hh"
@@ -30,6 +36,8 @@
 #include "BKE_paint.hh"
 #include "BKE_paint_types.hh"
 #include "BKE_report.hh"
+#include "BKE_scene.hh"
+#include "BKE_screen.hh"
 
 #include "BLT_translation.hh"
 
@@ -56,6 +64,7 @@
 #include "DNA_mesh_types.h"
 #include "DNA_modifier_types.h"
 #include "DNA_screen_types.h"
+#include "DNA_windowmanager_types.h"
 
 #include "RNA_access.hh"
 #include "RNA_define.hh"
@@ -258,10 +267,10 @@ static wmOperatorStatus sculpt_curves_stroke_invoke(bContext *C,
   Scene *scene = CTX_data_scene(C);
   Paint *paint = BKE_paint_get_active_from_paintmode(scene, PaintMode::SculptCurves);
   const Object *ob = CTX_data_active_object(C);
-  if (paint && paint->runtime && ob &&
-      paint->runtime->physical_groom_object_uid == ob->id.session_uid)
+  if (paint && paint->runtime && ob && paint->runtime->physical_groom &&
+      paint->runtime->physical_groom->object_uid == ob->id.session_uid)
   {
-    BKE_report(op->reports, RPT_WARNING, "Exit Physical Groom setup to use ordinary sculpt brushes");
+    BKE_report(op->reports, RPT_WARNING, "Exit Physical Groom to use ordinary sculpt brushes");
     return OPERATOR_CANCELLED;
   }
   const Brush *brush = paint ? BKE_paint_brush_for_read(paint) : nullptr;
@@ -492,29 +501,187 @@ static bool groom_validate(bContext *C, Object &ob, ReportList *reports)
   return true;
 }
 
+/* Redraw from the private snapshot, without tagging geometry or advancing the scene. */
+static void groom_draw(const bContext *C, ARegion * /*region*/, void *data)
+{
+  const Scene &scene = *CTX_data_scene(C);
+  const Object *ob = CTX_data_active_object(C);
+  const CurvesSculpt *settings = scene.toolsettings->curves_sculpt;
+  if (!ob || ob->mode != OB_MODE_SCULPT_CURVES || !settings || !settings->paint.runtime) {
+    return;
+  }
+  const auto *preview = settings->paint.runtime->physical_groom.get();
+  if (!preview || preview != data || preview->object_uid != ob->id.session_uid ||
+      preview->scene_frame != BKE_scene_frame_get(&scene))
+  {
+    return;
+  }
+
+  const OffsetIndices curves(preview->offsets.as_span());
+  const GPUDepthTest depth = GPU_depth_test_get();
+  GPU_depth_test(GPU_DEPTH_LESS_EQUAL);
+  const uint pos = GPU_vertformat_attr_add(
+      immVertexFormat(), "pos", gpu::VertAttrType::SFLOAT_32_32_32);
+  immBindBuiltinProgram(GPU_SHADER_3D_UNIFORM_COLOR);
+  immUniformThemeColor(TH_SELECT);
+  immBegin(GPU_PRIM_LINES, 2 * (preview->positions.size() - curves.size()));
+  for (const int curve : curves.index_range()) {
+    for (const int i : curves[curve].drop_back(1)) {
+      immVertex3fv(pos, preview->positions[i]);
+      immVertex3fv(pos, preview->positions[i + 1]);
+    }
+  }
+  immEnd();
+  immUnbindProgram();
+  GPU_depth_test(depth);
+}
+
+struct GroomTimer {
+  unsigned int scene_uid;
+  double last_update;
+  void *draw_handle;
+};
+
+static ARegionType *groom_region_type()
+{
+  const SpaceType *space = BKE_spacetype_from_id(SPACE_VIEW3D);
+  return space ? BKE_regiontype_from_id(space, RGN_TYPE_WINDOW) : nullptr;
+}
+
+static void groom_timer_free(uintptr_t /*id*/, void *data)
+{
+  auto *timer = static_cast<GroomTimer *>(data);
+  if (ARegionType *type = groom_region_type()) {
+    ED_region_draw_cb_exit(type, timer->draw_handle);
+  }
+  MEM_delete(timer);
+}
+
+static constexpr double groom_interval = 1.0 / 60.0;
+
+static double groom_tick(const uintptr_t id, void *data)
+{
+  auto &timer = *static_cast<GroomTimer *>(data);
+  /* File loads, undo and deletion can replace IDs between callbacks. Never pin those IDs. */
+  for (Scene &scene : G_MAIN->scenes) {
+    if (scene.id.session_uid != timer.scene_uid) {
+      continue;
+    }
+    CurvesSculpt *settings = scene.toolsettings->curves_sculpt;
+    if (!settings || !settings->paint.runtime) {
+      return -1;
+    }
+    auto &preview = settings->paint.runtime->physical_groom;
+    if (!preview || uintptr_t(preview.get()) != id) {
+      return -1;
+    }
+    wmWindowManager *wm = G_MAIN->wm.first();
+    if (wm && !ED_screen_animation_playing(wm) && BKE_scene_frame_get(&scene) == preview->scene_frame) {
+      for (wmWindow &win : wm->windows) {
+        if (WM_window_get_active_scene(&win) != &scene) {
+          continue;
+        }
+        ViewLayer *layer = WM_window_get_active_view_layer(&win);
+        BKE_view_layer_synced_ensure(*G_MAIN, &scene, layer);
+        const Object *ob = BKE_view_layer_active_object_get(layer);
+        if (ob && ob->id.session_uid == preview->object_uid && ob->mode == OB_MODE_SCULPT_CURVES) {
+          const double now = BLI_time_now_seconds();
+          if (preview->advance(now - timer.last_update)) {
+            WM_main_add_notifier(NC_SPACE | ND_SPACE_VIEW3D, nullptr);
+          }
+          timer.last_update = now;
+          return groom_interval;
+        }
+      }
+    }
+    preview.reset();
+    WM_main_add_notifier(NC_SCENE | ND_TOOLSETTINGS, nullptr);
+    break;
+  }
+  return -1;
+}
+
+static void groom_end(Paint &paint)
+{
+  auto &preview = paint.runtime->physical_groom;
+  if (preview) {
+    BLI_timer_unregister(uintptr_t(preview.get()));
+    preview.reset();
+  }
+}
+
 static wmOperatorStatus physical_groom_toggle_exec(bContext *C, wmOperator *op)
 {
   Object &ob = *CTX_data_active_object(C);
-  Paint &paint = CTX_data_scene(C)->toolsettings->curves_sculpt->paint;
-  unsigned int &owner = paint.runtime->physical_groom_object_uid;
-  if (owner == ob.id.session_uid) {
-    owner = 0;
+  Scene &scene = *CTX_data_scene(C);
+  Paint &paint = scene.toolsettings->curves_sculpt->paint;
+  auto &preview = paint.runtime->physical_groom;
+  if (preview && preview->object_uid == ob.id.session_uid) {
+    groom_end(paint);
   }
   else {
+    if (ED_screen_animation_playing(CTX_wm_manager(C))) {
+      BKE_report(op->reports, RPT_ERROR, "Pause playback before starting Physical Groom");
+      return OPERATOR_CANCELLED;
+    }
     if (!groom_validate(C, ob, op->reports)) {
       return OPERATOR_CANCELLED;
     }
-    owner = ob.id.session_uid;
+    const char *error = nullptr;
+    auto session = physics_world::create_groom_preview(*CTX_data_depsgraph_pointer(C), ob, error);
+    if (!session) {
+      BKE_report(op->reports, RPT_ERROR, error);
+      return OPERATOR_CANCELLED;
+    }
+    groom_end(paint);
+    preview = std::move(session);
+    if (!G.background) {
+      auto *timer = MEM_new<GroomTimer>(__func__);
+      timer->scene_uid = scene.id.session_uid;
+      timer->last_update = BLI_time_now_seconds();
+      timer->draw_handle = ED_region_draw_cb_activate(
+          groom_region_type(), groom_draw, preview.get(), REGION_DRAW_POST_VIEW);
+      BLI_timer_register(
+          uintptr_t(preview.get()), groom_tick, timer, groom_timer_free, groom_interval, false);
+    }
   }
   WM_event_add_notifier(C, NC_SCENE | ND_TOOLSETTINGS, nullptr);
   return OPERATOR_FINISHED;
 }
 
+/** Headless tools have no viewport timer. Drive the same bounded clock explicitly. */
+static wmOperatorStatus physical_groom_step_exec(bContext *C, wmOperator *op)
+{
+  Scene &scene = *CTX_data_scene(C);
+  Paint &paint = scene.toolsettings->curves_sculpt->paint;
+  auto &preview = paint.runtime->physical_groom;
+  if (!preview || preview->object_uid != CTX_data_active_object(C)->id.session_uid ||
+      preview->scene_frame != BKE_scene_frame_get(&scene))
+  {
+    groom_end(paint);
+    return OPERATOR_CANCELLED;
+  }
+  preview->advance(RNA_float_get(op->ptr, "seconds"));
+  return OPERATOR_FINISHED;
+}
+
+static void SCULPT_CURVES_OT_physical_groom_step(wmOperatorType *ot)
+{
+  ot->name = "Step Physical Groom";
+  ot->idname = "SCULPT_CURVES_OT_physical_groom_step";
+  ot->description = "Advance the private guide preview without changing the scene frame";
+  ot->poll = [](bContext *C) { return G.background && curves_sculpt_poll(C); };
+  ot->exec = physical_groom_step_exec;
+  ot->flag = OPTYPE_INTERNAL;
+  RNA_def_float(ot->srna, "seconds", groom_interval, 0, 60, "Seconds", "Elapsed time", 0, 1);
+}
+
+
 static void SCULPT_CURVES_OT_physical_groom_toggle(wmOperatorType *ot)
 {
   ot->name = "Physical Groom";
   ot->idname = "SCULPT_CURVES_OT_physical_groom_toggle";
-  ot->description = "Check guide binding and modifier order and toggle Physical Groom setup";
+  ot->description = "Preview guide physics while the timeline is paused";
   ot->poll = curves_sculpt_poll;
   ot->exec = physical_groom_toggle_exec;
 }
@@ -534,7 +701,7 @@ static void curves_sculptmode_enter(bContext *C)
   BKE_paint_ensure(scene->toolsettings,
                    reinterpret_cast<Paint **>(&scene->toolsettings->curves_sculpt));
   CurvesSculpt *curves_sculpt = scene->toolsettings->curves_sculpt;
-  curves_sculpt->paint.runtime->physical_groom_object_uid = 0;
+  groom_end(curves_sculpt->paint);
 
   ob->mode = OB_MODE_SCULPT_CURVES;
 
@@ -554,7 +721,7 @@ static void curves_sculptmode_enter(bContext *C)
 static void curves_sculptmode_exit(bContext *C)
 {
   Object *ob = CTX_data_active_object(C);
-  CTX_data_scene(C)->toolsettings->curves_sculpt->paint.runtime->physical_groom_object_uid = 0;
+  groom_end(CTX_data_scene(C)->toolsettings->curves_sculpt->paint);
   ob->mode = OB_MODE_OBJECT;
 }
 
@@ -1397,6 +1564,7 @@ void ED_operatortypes_sculpt_curves()
   using namespace blender::ed::sculpt_paint;
   WM_operatortype_append(SCULPT_CURVES_OT_brush_stroke);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_toggle);
+  WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_step);
   WM_operatortype_append(CURVES_OT_sculptmode_toggle);
   WM_operatortype_append(SCULPT_CURVES_OT_select_random);
   WM_operatortype_append(SCULPT_CURVES_OT_select_grow);

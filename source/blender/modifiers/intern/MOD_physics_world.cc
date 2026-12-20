@@ -38,6 +38,7 @@
 #include "BKE_curves.h"
 #include "BKE_curves.hh"
 #include "BKE_geometry_set.hh"
+#include "BKE_groom_preview.hh"
 #include "BKE_deform.hh"
 #include "BKE_effect.h"
 #include "BKE_lib_id.hh"
@@ -4420,6 +4421,228 @@ static Vector<Object *> world_of_member(Depsgraph *depsgraph, Object &original)
     return {};
   }
   return world_of(bodies, scene, original, mode);
+}
+
+/* A grooming clock is independent of animation FPS. The single, immutable input sample
+ * covers every tick. In particular we never call advance_to_frame or write a point cache. */
+struct StrandPreview final : bke::GroomPreview {
+  xpbd::World world{};
+  double meters_per_unit;
+  double remainder = 0.0;
+
+  void publish()
+  {
+    for (const int i : positions.index_range()) {
+      positions[i] = float3(world.particles.positions[i] / meters_per_unit);
+    }
+  }
+
+  int advance(const double seconds) override
+  {
+    if (!std::isfinite(seconds) || seconds <= 0.0) {
+      return 0;
+    }
+    /* Drop excess elapsed time after a stall. Retain only the fractional interval. */
+    constexpr int max_intervals = 4;
+    remainder += std::min(seconds * 60.0, double(max_intervals));
+    const int intervals = int(remainder);
+    remainder -= intervals;
+    for (int i = 0; i < intervals; i++) {
+      xpbd::advance(world, world.frame + 1, world.history.begin()->second);
+      world.frame++;
+    }
+    if (intervals) {
+      publish();
+    }
+    return intervals;
+  }
+};
+
+/* Sample the member at the physics boundary. Downstream modifiers may generate or delete
+ * points, so the final evaluated object is not a reliable source of simulated guide indices. */
+static Span<float3> groom_sample(const TetSoftbodyCache *cache,
+                                 const Object &object,
+                                 const BodyGeometry &geometry)
+{
+  if (cache && cache->output_time) {
+    const int i = cache->output_objects.first_index_of_try(original_uid(object));
+    if (i >= 0 && cache->output_ranges[i].size() == geometry.points_num()) {
+      return cache->output.as_span().slice(cache->output_ranges[i]);
+    }
+  }
+  return geometry.positions();
+}
+
+static void groom_freeze_member(Depsgraph &graph,
+                                const Object &object,
+                                const TetSoftbodyCache *cache,
+                                const double scale,
+                                contact::Colliders &colliders)
+{
+  const ModifierData *md = find_body_modifier(object);
+  BodyGeometry geometry;
+  if (md && md->type != eModifierType_Liquid) {
+    geometry = physics_input(graph, object);
+  }
+  else if (object.type == OB_MESH) {
+    geometry.mesh = object.rigidbody_object ? rigid_shape_mesh(object) :
+                                              BKE_object_get_evaluated_mesh(&object);
+  }
+  if ((!geometry.mesh && !geometry.curves) || !collides(object)) {
+    return;
+  }
+
+  auto sample = std::make_shared<contact::Collider>();
+  contact::Surface surface;
+  if (md && md->type != eModifierType_Liquid) {
+    /* The recorded-body path samples transformed geometry without binding attachments. */
+    BodySource frozen{};
+    const float4x4 transform = object.object_to_world();
+    if (read_body(graph, object, geometry, groom_sample(cache, object, geometry), *md, scale,
+                  frozen, &transform))
+    {
+      return;
+    }
+    sample->positions = std::move(frozen.input);
+    surface = std::move(frozen.key.surface);
+    sample->filter = frozen.inputs.collision.filter;
+    sample->thickness = frozen.inputs.collision.distance;
+    if (md->type == eModifierType_Strand) {
+      sample->thickness += frozen.settings.strand.radius;
+    }
+    sample->friction = frozen.inputs.collision.self_friction;
+  }
+  else {
+    collision::CollisionSettings settings;
+    settings.use_collision = true;
+    surface = collision::surface_from_mesh(geometry.mesh, settings, {});
+    sample->positions.reinitialize(geometry.points_num());
+    for (const int i : sample->positions.index_range()) {
+      sample->positions[i] = double3(math::transform_point(object.object_to_world(),
+                                                          geometry.positions()[i])) * scale;
+    }
+    if (md) {
+      sample->filter = modifier_settings(*md).filter;
+    }
+    else if (object.rigidbody_object) {
+      sample->filter.layers = object.rigidbody_object->col_groups;
+    }
+    sample->filter.object = original_uid(object);
+    sample->thickness = 0.0;
+    sample->friction = object.rigidbody_object ? object.rigidbody_object->friction : 0.0;
+  }
+  if (surface.object_faces.is_empty()) {
+    return;
+  }
+  sample->faces = std::make_shared<Array<int3>>(surface.object_faces.as_span());
+  sample->closed = contact::is_closed_surface(*sample->faces);
+  if (sample->closed) {
+    sample->outward = contact::orient_sample(sample->faces, sample->positions);
+  }
+  sample->axes = double3x3(object.object_to_world());
+  sample->finish();
+  colliders.emplace(original_uid(object), std::move(sample));
+}
+
+std::unique_ptr<bke::GroomPreview> create_groom_preview(Depsgraph &graph,
+                                                        Object &original,
+                                                        const char *&r_error)
+{
+  Object *object = DEG_get_evaluated(&graph, &original);
+  const Scene &scene = *DEG_get_evaluated_scene(&graph);
+  const auto &source = id_cast<const Curves *>(original.data)->geometry.wrap();
+  const BodyGeometry geometry = physics_input(graph, *object);
+  const ModifierData *md = BKE_modifiers_findby_type(object, eModifierType_Strand);
+  if (!md || !geometry.curves || geometry.curves->offsets() != source.offsets()) {
+    r_error = "Missing evaluated Strand input";
+    return nullptr;
+  }
+  const double scale = BKE_unit_value_scale(scene.unit, B_UNIT_LENGTH, 1.0);
+  BodySource body{};
+  r_error = read_body(graph, *object, geometry, geometry.positions(), *md, scale, body);
+  if (r_error) {
+    return nullptr;
+  }
+
+  auto preview = std::make_unique<StrandPreview>();
+  preview->object_uid = original.id.session_uid;
+  preview->scene_frame = BKE_scene_frame_get(DEG_get_input_scene(&graph));
+  preview->meters_per_unit = scale;
+  preview->source = source.positions();
+  preview->offsets = source.offsets();
+  preview->positions.reinitialize(source.points_num());
+
+  xpbd::World &world = preview->world;
+  const PhysicsGroup *group = BKE_scene_physics_group_for_object(scene, *object);
+  const int base = group && (group->overrides & PHYS_GROUP_SUBSTEPS) ?
+                       group->substeps : scene.physics_settings.substeps;
+  const int substeps = BKE_scene_physics_substeps(scene, std::clamp(base, 1, 32), true);
+  const double3 gravity = scene.physics_settings.flag & PHYS_GLOBAL_GRAVITY ?
+                              double3(scene.physics_settings.gravity) * scale : double3(0);
+  world.settings = {1.0 / (60.0 * substeps), gravity, 0, xpbd::Device::CPU, true};
+  world.steps_per_frame = substeps;
+  if (!xpbd::add_deformable_body(world, body.settings, body.input, {}, {}, body.key.strands,
+                                 body.key.pins, std::move(body.key.surface)))
+  {
+    r_error = "Cannot build Strand constraints from these guides";
+    return nullptr;
+  }
+  world.reset();
+  world.history_end = 0;
+  xpbd::FrameInputs &inputs = world.history[0];
+  inputs.bodies.append(std::move(body.inputs));
+
+  const TetSoftbodyCache *cache = group_runtime(scene, *object);
+  /* Build rest frames from incoming curves, then start at the visible paused pose.
+   * Keep the two root points pinned to the evaluated surface, even on a cached frame. */
+  const Span<float3> pose = groom_sample(cache, *object, geometry);
+  const double4x4 transform(object->object_to_world());
+  for (const int i : pose.index_range()) {
+    world.particles.positions[i] = math::transform_point(transform, double3(pose[i])) * scale;
+  }
+  for (const int i : body.held) {
+    world.particles.positions[i] = body.input[i];
+  }
+  if (xpbd::StrandSet *rods = world.bodies.first().rod_set; rods && cache && cache->output_time) {
+    const int i = cache->output_objects.first_index_of_try(preview->object_uid);
+    if (i >= 0 && i < cache->bodies.size() && i < cache->keys.size() &&
+        cache->keys[i].strands == body.key.strands)
+    {
+      /* A live world retains its transported reference frames and twist. Point-only
+       * bakes use the newly constructed rest frames. Start with zero angular velocity. */
+      const auto *paused = cache->bodies[i].rod_set;
+      if (paused && paused->spin.size() == rods->spin.size() &&
+          paused->rods.size() == rods->rods.size())
+      {
+        for (const int j : rods->rods.index_range()) {
+          rods->rods[j].tangent = paused->rods[j].tangent;
+          rods->rods[j].normal = paused->rods[j].normal;
+        }
+        for (const int j : rods->spin.index_range()) {
+          rods->spin[j].x = paused->spin[j].x;
+        }
+      }
+    }
+  }
+
+  if (modifier_settings(*md).collision.use_collision) {
+    Vector<Object *> members;
+    for (Object *member : world_of_member(&graph, original)) {
+      if (Object *evaluated = DEG_get_evaluated(&graph, member)) {
+        members.append(evaluated);
+      }
+    }
+    const ModifierEvalContext ctx{&graph, object, MOD_APPLY_USECACHE};
+    inputs.colliders = collision::sample_colliders(
+        ctx, world_collision({&object, 1}, &scene), scale, {}, members);
+    for (const Object *member : members) {
+      if (member != object) {
+        groom_freeze_member(graph, *member, cache, scale, inputs.colliders);
+      }
+    }
+  }
+  preview->publish();
+  return preview;
 }
 
 /** The host's result for a member of its world, if it has simulated one. */
