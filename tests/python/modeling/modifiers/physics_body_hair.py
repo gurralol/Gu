@@ -497,6 +497,14 @@ def check_preview_clock():
         np.testing.assert_array_equal(final[i], start[i])
     distance = np.linalg.norm(final - ear.location, axis=1).min()
     assert 0.02 < distance < 0.027, distance
+    # Comb the bound lock away from the ear in world space under a scaled parent.
+    tip = final[count - 1]
+    assert bpy.ops.sculpt_curves.physical_groom_step(
+        seconds=1 / 15, comb_start=tip, comb_end=tip - (0, 0.015, 0), radius=0.03,
+        release=True) == {'FINISHED'}
+    combed = preview_points(guides)
+    np.testing.assert_array_equal(combed[[0, 1, count, count + 1]], start[[0, 1, count, count + 1]])
+    assert combed[count - 1, 1] < tip[1] - 0.001
     assert scene.frame_current_final == 1
     assert [p.position[:] for p in guides.data.points] == source
     check_groom_toggle(guides)
@@ -605,6 +613,66 @@ def check_preview_frozen_cloth():
     assert bpy.context.tool_settings.curves_sculpt.physical_groom_object_uid == 0
 
 
+def check_physical_comb():
+    """Replay the same world-space stroke at different tablet sampling rates."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.physics_device = 'CPU'
+    scene.use_gravity = False
+    guides, count = hair("Comb", [(0, 0, 0), (0, 0.001, 0)], length=0.2, count=11)
+    guides.data.attributes.new(".selection", 'BOOLEAN', 'CURVE').data.foreach_set("value", [True, False])
+    strand = guides.modifiers.new("Strand", 'STRAND')
+    strand.use_collision = False
+    strand.use_rods = True
+    strand.damping = 6
+    strand.bending_compliance = 100000
+    enter_curves_sculpt(guides)
+    source = [p.position[:] for p in guides.data.points]
+    step = bpy.ops.sculpt_curves.physical_groom_step
+
+    def stroke(rate, pressure=1, strength=1, x=0.18, radius=0.06):
+        check_groom_toggle(guides)
+        start = preview_points(guides)
+        samples = rate // 5
+        for i in range(samples):
+            assert step(seconds=1 / rate, comb_start=(x, 0.03 * i / samples, 0),
+                        comb_end=(x, 0.03 * (i + 1) / samples, 0), radius=radius,
+                        strength=strength, pressure=pressure) == {'FINISHED'}
+        result = preview_points(guides)
+        lengths = np.linalg.norm(np.diff(result[:count], axis=0), axis=1)
+        np.testing.assert_allclose(lengths, 0.02, atol=1e-6)
+        np.testing.assert_array_equal(result[:2], start[:2])
+        np.testing.assert_array_equal(result[count:], start[count:])
+        assert step(seconds=0, release=True) == {'FINISHED'}
+        np.testing.assert_array_equal(preview_points(guides), result)
+        if rate == 60 and strength == pressure == 1 and radius == 0.06:
+            preview_step()
+            tip = result[count - 1, 1]
+            assert abs(preview_points(guides)[count - 1, 1] - tip) < 0.003
+            for _ in range(59):
+                preview_step()
+            assert abs(preview_points(guides)[count - 1, 1]) < tip / 2
+        check_groom_toggle(guides)
+        return result
+
+    full = stroke(60)
+    tip = count - 1
+    assert full[tip, 1] > 0.02
+    for rate in (15, 30, 120, 240):
+        # Slow events span up to four physics ticks with a single contact sample.
+        np.testing.assert_allclose(stroke(rate), full, atol=0.001 if rate < 60 else 0.00005)
+    half = stroke(60, pressure=0.5)
+    np.testing.assert_array_equal(half, stroke(60, strength=0.5))
+    assert 0 < half[tip, 1] < full[tip, 1]
+    assert stroke(60, pressure=0)[tip, 1] == 0
+    # The brush crosses the last segment without touching either vertex.
+    assert stroke(60, x=0.19, radius=0.007)[tip, 1] > 0.0005
+    assert stroke(60, x=0.22, radius=0.007)[tip, 1] == 0
+    assert scene.frame_current == 1
+    assert source == [p.position[:] for p in guides.data.points]
+
+
+check_physical_comb()
 check_preview_clock()
 check_preview_material()
 check_preview_bake()

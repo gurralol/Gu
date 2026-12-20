@@ -28,6 +28,10 @@ struct RegionView3D;
 struct Scene;
 struct View3D;
 
+namespace bke {
+struct GroomPreview;
+}
+
 namespace bke::bvh {
 class Tree;
 }
@@ -67,6 +71,21 @@ class CurvesSculptStrokeOperation {
 };
 
 std::unique_ptr<CurvesSculptStrokeOperation> new_add_operation();
+struct CombSample {
+  float3 center;
+  float radius;
+  float strength;
+};
+
+void physical_comb_sweep(bke::GroomPreview &preview,
+                         const CurvesGeometry &curves,
+                         const CombSample &from,
+                         const CombSample &to,
+                         const Brush *brush,
+                         const float3 &view_axis,
+                         FunctionRef<bool(const float3 &)> visible);
+
+std::unique_ptr<CurvesSculptStrokeOperation> new_physical_comb_operation();
 std::unique_ptr<CurvesSculptStrokeOperation> new_comb_operation();
 std::unique_ptr<CurvesSculptStrokeOperation> new_delete_operation();
 std::unique_ptr<CurvesSculptStrokeOperation> new_snake_hook_operation();

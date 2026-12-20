@@ -199,11 +199,12 @@ static std::unique_ptr<CurvesSculptStrokeOperation> start_brush_operation(
 }
 
 struct SculptCurvesBrushStroke final : public PaintStroke {
-  SculptCurvesBrushStroke(bContext *C, wmOperator *op, const wmEvent *event)
-      : PaintStroke(C, op, event, PaintMode::SculptCurves)
+  SculptCurvesBrushStroke(bContext *C, wmOperator *op, const wmEvent *event, const bool physical)
+      : PaintStroke(C, op, event, PaintMode::SculptCurves), physical(physical)
   {
   }
 
+  const bool physical;
   std::optional<float3> get_location(float2 mouse, bool force_original) override;
   bool test_start(wmOperator *op, float2 mouse) override;
   void redraw(bool final) override;
@@ -235,13 +236,14 @@ void SculptCurvesBrushStroke::update_step(wmOperator *op, const StrokeStep &stro
 
   if (!operation_) {
     stroke_extension.is_first = true;
-    operation_ = start_brush_operation(*op,
-                                       *this->vc.scene,
-                                       *this->vc.depsgraph,
-                                       *this->vc.region,
-                                       *this->vc.v3d,
-                                       *this->object,
-                                       stroke_extension);
+    operation_ = physical ? new_physical_comb_operation() :
+                            start_brush_operation(*op,
+                                                  *this->vc.scene,
+                                                  *this->vc.depsgraph,
+                                                  *this->vc.region,
+                                                  *this->vc.v3d,
+                                                  *this->object,
+                                                  stroke_extension);
   }
   else {
     stroke_extension.is_first = false;
@@ -258,7 +260,12 @@ bool SculptCurvesBrushStroke::test_cancel()
   return false;
 }
 
-void SculptCurvesBrushStroke::done(const bool /*is_cancel*/, bool /*stroke_started*/) {}
+void SculptCurvesBrushStroke::done(const bool /*is_cancel*/, bool /*stroke_started*/)
+{
+  if (physical && paint->runtime->physical_groom) {
+    paint->runtime->physical_groom->release_comb();
+  }
+}
 
 static wmOperatorStatus sculpt_curves_stroke_invoke(bContext *C,
                                                     wmOperator *op,
@@ -267,23 +274,30 @@ static wmOperatorStatus sculpt_curves_stroke_invoke(bContext *C,
   Scene *scene = CTX_data_scene(C);
   Paint *paint = BKE_paint_get_active_from_paintmode(scene, PaintMode::SculptCurves);
   const Object *ob = CTX_data_active_object(C);
-  if (paint && paint->runtime && ob && paint->runtime->physical_groom &&
-      paint->runtime->physical_groom->object_uid == ob->id.session_uid)
-  {
-    BKE_report(op->reports, RPT_WARNING, "Exit Physical Groom to use ordinary sculpt brushes");
-    return OPERATOR_CANCELLED;
-  }
   const Brush *brush = paint ? BKE_paint_brush_for_read(paint) : nullptr;
   if (brush == nullptr) {
     return OPERATOR_CANCELLED;
   }
+  const bool physical = paint->runtime && ob && paint->runtime->physical_groom &&
+                        paint->runtime->physical_groom->object_uid == ob->id.session_uid;
+  if (physical &&
+      (brush->curves_sculpt_brush_type != CURVES_SCULPT_BRUSH_TYPE_COMB ||
+       BrushSwitchMode(RNA_enum_get(op->ptr, "brush_toggle")) == BrushSwitchMode::Smooth))
+  {
+    BKE_report(op->reports, RPT_WARNING, "Use Comb or exit Physical Groom to use other brushes");
+    return OPERATOR_CANCELLED;
+  }
 
-  SculptCurvesBrushStroke *op_data = MEM_new<SculptCurvesBrushStroke>(__func__, C, op, event);
+  SculptCurvesBrushStroke *op_data = MEM_new<SculptCurvesBrushStroke>(
+      __func__, C, op, event, physical);
   op->customdata = op_data;
 
   const wmOperatorStatus retval = op->type->modal(C, op, event);
   OPERATOR_RETVAL_CHECK(retval);
 
+  if (retval == OPERATOR_CANCELLED) {
+    return retval;
+  }
   if (retval == OPERATOR_FINISHED) {
     if (op->customdata != nullptr) {
       op_data->finish(C);
@@ -303,6 +317,10 @@ static wmOperatorStatus sculpt_curves_stroke_modal(bContext *C,
   SculptCurvesBrushStroke *op_data = static_cast<SculptCurvesBrushStroke *>(op->customdata);
   wmOperatorStatus retval = op_data->modal(C, op, event);
   if (ELEM(retval, OPERATOR_FINISHED, OPERATOR_CANCELLED)) {
+    /* A preview stroke must not register an undo step for unchanged source data. */
+    if (op_data->physical) {
+      retval = OPERATOR_CANCELLED;
+    }
     MEM_delete(op_data);
     op->customdata = nullptr;
   }
@@ -661,6 +679,22 @@ static wmOperatorStatus physical_groom_step_exec(bContext *C, wmOperator *op)
     groom_end(paint);
     return OPERATOR_CANCELLED;
   }
+  if (RNA_struct_property_is_set(op->ptr, "comb_start")) {
+    const Curves &guides = *id_cast<const Curves *>(CTX_data_active_object(C)->data);
+    CombSample from, to;
+    RNA_float_get_array(op->ptr, "comb_start", from.center);
+    RNA_float_get_array(op->ptr, "comb_end", to.center);
+    from.radius = to.radius = RNA_float_get(op->ptr, "radius");
+    from.strength = to.strength = RNA_float_get(op->ptr, "strength") *
+                                  RNA_float_get(op->ptr, "pressure");
+    physical_comb_sweep(
+        *preview, guides.geometry.wrap(), from, to, nullptr, float3(0), [](const float3 &) {
+          return true;
+        });
+  }
+  if (RNA_boolean_get(op->ptr, "release")) {
+    preview->release_comb();
+  }
   preview->advance(RNA_float_get(op->ptr, "seconds"));
   return OPERATOR_FINISHED;
 }
@@ -674,8 +708,15 @@ static void SCULPT_CURVES_OT_physical_groom_step(wmOperatorType *ot)
   ot->exec = physical_groom_step_exec;
   ot->flag = OPTYPE_INTERNAL;
   RNA_def_float(ot->srna, "seconds", groom_interval, 0, 60, "Seconds", "Elapsed time", 0, 1);
+  RNA_def_float_vector(
+      ot->srna, "comb_start", 3, nullptr, -FLT_MAX, FLT_MAX, "Start", "World position", -1, 1);
+  RNA_def_float_vector(
+      ot->srna, "comb_end", 3, nullptr, -FLT_MAX, FLT_MAX, "End", "World position", -1, 1);
+  RNA_def_float(ot->srna, "radius", 0.05, 0, FLT_MAX, "Radius", "World radius", 0, 1);
+  RNA_def_float(ot->srna, "strength", 1, 0, 1, "Strength", "", 0, 1);
+  RNA_def_float(ot->srna, "pressure", 1, 0, 1, "Pressure", "", 0, 1);
+  RNA_def_boolean(ot->srna, "release", false, "Release", "Release Comb targets");
 }
-
 
 static void SCULPT_CURVES_OT_physical_groom_toggle(wmOperatorType *ot)
 {

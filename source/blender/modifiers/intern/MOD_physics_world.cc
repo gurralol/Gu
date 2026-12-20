@@ -4430,6 +4430,97 @@ struct StrandPreview final : bke::GroomPreview {
   double meters_per_unit;
   double remainder = 0.0;
 
+  /* Brush pins live only in this world. Keep the evaluated root inputs untouched so
+   * releasing a stroke restores the same pins, even if the source changes meanwhile. */
+  struct CombTarget {
+    double3 goal;
+    double3 destination;
+    double travel = 0;
+    double strength = 0;
+    int release_frame = -1;
+  };
+  Map<int, CombTarget> targets;
+  xpbd::BodyInputs roots;
+
+  void comb_point(const int point,
+                  const float3 &delta,
+                  const float weight,
+                  const float radius) override
+  {
+    const double3 position = world.particles.positions[point];
+    CombTarget &target = targets.lookup_or_add(point, CombTarget{position, position});
+    target.release_frame = -1;
+    /* Integrate travel, not the number of input events. A fast sweep must not pull a
+     * blocked point farther than the brush radius or make it kinematic. */
+    const double3 offset = target.destination - position +
+                           double3(delta) * (meters_per_unit * weight);
+    target.destination = position + offset * std::min(1.0,
+                                                      meters_per_unit * radius /
+                                                          std::max(math::length(offset), 1e-12));
+    /* Average over distance within a tick. The last event alone can be at the
+     * very edge of the footprint even when most of the drag was at full strength. */
+    const double travel = math::length(delta);
+    if (travel == 0) {
+      return;
+    }
+    target.travel += travel;
+    target.strength += (0.45 * weight - target.strength) * travel / target.travel;
+  }
+
+  void release_comb() override
+  {
+    for (CombTarget &target : targets.values()) {
+      if (target.release_frame < 0) {
+        target.release_frame = world.frame;
+      }
+    }
+  }
+
+  void update_comb_pins(const int remaining)
+  {
+    xpbd::Body &body = world.bodies.first();
+    if (targets.is_empty() && body.pins.size() == roots.pins.size()) {
+      return;
+    }
+    /* Leave a short tail behind the moving brush. Pen-up also releases the last
+     * sample, even if the whole stroke arrived before the next simulation tick. */
+    constexpr int fade_ticks = 6;
+    targets.remove_if([&](const auto item) {
+      return item.value.release_frame >= 0 && world.frame - item.value.release_frame >= fade_ticks;
+    });
+    xpbd::BodyInputs &inputs = world.history.begin()->second.bodies.first();
+    const int count = roots.pins.size() + targets.size();
+    if (body.pins.size() != count) {
+      body.pins.resize(count);
+      if (targets.is_empty()) {
+        inputs = roots;
+        return;
+      }
+      inputs.pins.reinitialize(count);
+      inputs.pin_strengths.reinitialize(count);
+      inputs.pin_damping = Array<double>(count, 0.0);
+      inputs.pins.as_mutable_span().take_front(roots.pins.size()).copy_from(roots.pins);
+      inputs.pin_strengths.as_mutable_span()
+          .take_front(roots.pins.size())
+          .copy_from(roots.pin_strengths);
+    }
+    int slot = roots.pins.size();
+    for (const auto item : targets.items()) {
+      CombTarget &target = item.value;
+      /* Spread queued motion over the fixed steps after a delayed redraw. */
+      target.travel = 0;
+      target.goal += (target.destination - target.goal) / double(remaining);
+      const double t = target.release_frame < 0 ?
+                           0.0 :
+                           double(world.frame - target.release_frame) / fade_ticks;
+      body.pins[slot] = item.key;
+      inputs.pins[slot] = target.goal;
+      inputs.pin_strengths[slot] = target.strength * (1.0 - t * t * (3.0 - 2.0 * t));
+      inputs.pin_damping[slot] = 0.7;
+      slot++;
+    }
+  }
+
   void publish()
   {
     for (const int i : positions.index_range()) {
@@ -4448,6 +4539,7 @@ struct StrandPreview final : bke::GroomPreview {
     const int intervals = int(remainder);
     remainder -= intervals;
     for (int i = 0; i < intervals; i++) {
+      update_comb_pins(intervals - i);
       xpbd::advance(world, world.frame + 1, world.history.begin()->second);
       world.frame++;
     }
@@ -4590,6 +4682,7 @@ std::unique_ptr<bke::GroomPreview> create_groom_preview(Depsgraph &graph,
   world.reset();
   world.history_end = 0;
   xpbd::FrameInputs &inputs = world.history[0];
+  preview->roots = body.inputs;
   inputs.bodies.append(std::move(body.inputs));
 
   const TetSoftbodyCache *cache = group_runtime(scene, *object);

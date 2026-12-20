@@ -26,6 +26,9 @@ struct GroomPreview {
   Array<float3> positions;
 
   virtual ~GroomPreview() = default;
+  /** Accumulate a weighted world-space brush displacement for a free guide point. */
+  virtual void comb_point(int point, const float3 &delta, float weight, float radius) = 0;
+  virtual void release_comb() = 0;
   /** Consume elapsed wall time and return the number of fixed intervals solved. */
   virtual int advance(double seconds) = 0;
 };

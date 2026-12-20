@@ -786,7 +786,7 @@ class VIEW3D_PT_physical_groom(Panel):
         layout = self.layout
         draw_physical_groom(layout, context)
         if context.tool_settings.curves_sculpt.physical_groom_object_uid == context.active_object.session_uid:
-            layout.label(text="Live guide preview", icon='INFO')
+            layout.label(text="Use Comb on the live guides.", icon='INFO')
             layout.label(text="Exit to discard the preview.")
 
 

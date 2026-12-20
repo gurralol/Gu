@@ -17,15 +17,18 @@
 #include "BKE_crazyspace.hh"
 #include "BKE_curves.hh"
 #include "BKE_geometry_set.hh"
+#include "BKE_groom_preview.hh"
 #include "BKE_mesh.hh"
 #include "BKE_mesh_runtime.hh"
 #include "BKE_paint.hh"
+#include "BKE_paint_types.hh"
 
 #include "DNA_brush_enums.h"
 #include "DNA_brush_types.h"
 #include "DNA_curves_types.h"
 #include "DNA_object_types.h"
 #include "DNA_screen_types.h"
+#include "DNA_view3d_types.h"
 
 #include "ED_screen.hh"
 #include "ED_view3d.hh"
@@ -45,6 +48,201 @@
 namespace blender::ed::sculpt_paint {
 
 using bke::CurvesGeometry;
+
+/* A zero axis gives a sphere. Projected falloff ignores distance along the view. */
+void physical_comb_sweep(bke::GroomPreview &preview,
+                         const CurvesGeometry &curves,
+                         const CombSample &from,
+                         const CombSample &to,
+                         const Brush *brush,
+                         const float3 &view_axis,
+                         FunctionRef<bool(const float3 &)> visible)
+{
+  const float distance = math::distance(from.center, to.center);
+  const float spacing = std::max(1e-6f, std::min(from.radius, to.radius) * 0.2f);
+  if (!std::isfinite(distance) || distance == 0 || curves.offsets() != preview.offsets.as_span()) {
+    return;
+  }
+  /* Fade targets that leave the footprint. Touched points renew their pins below. */
+  preview.release_comb();
+  /* Midpoint integration keeps the impulse proportional to distance traveled, including
+   * when a single mouse event crosses the entire diameter. Bound work on cursor jumps. */
+  const int steps = int(std::clamp(std::ceil(distance / spacing), 1.0f, 64.0f));
+  const float3 delta = (to.center - from.center) / float(steps);
+  const VArray<float> selection = *curves.attributes().lookup_or_default<float>(
+      ".selection", bke::AttrDomain::Point, 1.0f);
+  CurveMapping *falloff = brush ? brush->curves_sculpt_settings->curve_parameter_falloff : nullptr;
+  if (falloff) {
+    BKE_curvemapping_init(falloff);
+  }
+  const Span<float3> positions = preview.positions;
+  const OffsetIndices points_by_curve = curves.points_by_curve();
+  for (const int curve : curves.curves_range()) {
+    const IndexRange points = points_by_curve[curve];
+    float length = 0;
+    for (const int i : points.drop_front(1)) {
+      length += math::distance(positions[i - 1], positions[i]);
+    }
+    float arc = 0;
+    for (const int i : points.drop_front(1)) {
+      arc += math::distance(positions[i - 1], positions[i]);
+      /* The root and its tangent belong to the surface binding. */
+      if (i < points.start() + 2 || selection[i] <= 0 || length == 0) {
+        continue;
+      }
+      const float mask = selection[i] *
+                         (falloff ? BKE_curvemapping_evaluateF(falloff, 0, arc / length) : 1.0f);
+      for (const int step : IndexRange(steps)) {
+        const float u = (step + 0.5f) / steps;
+        const float3 center = math::interpolate(from.center, to.center, u);
+        const float radius = math::interpolate(from.radius, to.radius, u);
+        const float strength = math::interpolate(from.strength, to.strength, u);
+        float influence = 0;
+        /* Share each segment hit between endpoints. Use the strongest adjacent hit
+         * so a shared vertex never gets twice the displacement. */
+        for (const int j : {i - 1, i + 1}) {
+          if (j >= points.one_after_last()) {
+            continue;
+          }
+          auto project = [&](const float3 &p) {
+            return p - view_axis * math::dot(p - center, view_axis);
+          };
+          float3 closest;
+          const float t = closest_to_line_segment_v3(
+              closest, center, project(positions[i]), project(positions[j]));
+          const float d = math::distance(center, closest);
+          if (d >= radius || t == 1 || !visible(math::interpolate(positions[i], positions[j], t)))
+          {
+            continue;
+          }
+          const float radial = brush ? BKE_brush_curve_strength_clamped(brush, d, radius) :
+                                       1.0f - smoothstep(0.0f, radius, d);
+          influence = std::max(influence, (1 - t) * radial);
+        }
+        const float weight = std::clamp(mask * strength * influence, 0.0f, 1.0f);
+        if (weight > 0) {
+          preview.comb_point(i, delta, weight, radius);
+        }
+      }
+    }
+  }
+}
+
+class PhysicalCombOperation final : public CurvesSculptStrokeOperation {
+  ViewDepths *depths_ = nullptr;
+  std::optional<CombSample> previous_;
+
+ public:
+  ~PhysicalCombOperation() override
+  {
+    if (depths_) {
+      ED_view3d_depths_free(depths_);
+    }
+  }
+
+  void on_stroke_extended(const PaintStroke &stroke, const StrokeExtension &extension) override
+  {
+    auto &preview = stroke.paint->runtime->physical_groom;
+    const CurvesGeometry &curves = id_cast<const Curves *>(stroke.object->data)->geometry.wrap();
+    if (!preview || preview->object_uid != stroke.object->id.session_uid ||
+        curves.offsets() != preview->offsets.as_span())
+    {
+      return;
+    }
+    const ViewContext &vc = stroke.vc;
+    if (!depths_) {
+      view3d_operator_needs_gpu(stroke.evil_C);
+      ED_view3d_depth_override(
+          vc.depsgraph, vc.region, vc.v3d, stroke.object, V3D_DEPTH_ALL, false, &depths_);
+    }
+    auto visible = [&](const float3 &point) {
+      float3 screen;
+      ED_view3d_project_v3(vc.region, point, screen);
+      float depth;
+      if (!(screen.x >= 0 && screen.x < vc.region->winx && screen.y >= 0 &&
+            screen.y < vc.region->winy && screen.z >= 0 && screen.z <= 1))
+      {
+        return false;
+      }
+      if (!depths_ || !ED_view3d_depth_read_cached(depths_, int2(screen.xy()), 0, &depth) ||
+          screen.z <= depth)
+      {
+        return true;
+      }
+      /* Allow the guide's own rasterized width without a depth bias tied to clip range. */
+      const float pixel = ED_view3d_pixel_size(vc.rv3d, point);
+      ED_view3d_project_v3(vc.region, point + float3(vc.rv3d->viewinv[2]) * pixel, screen);
+      return screen.z <= depth;
+    };
+    const float2 mouse = extension.mouse_position;
+    const float radius = brush_radius_get(*stroke.paint, *stroke.brush, extension);
+    float3 anchor;
+    if (!previous_) {
+      /* Choose a depth from a visible, selectable segment of the simulated guides.
+       * Keep that plane for the drag so crossing a different guide cannot jump in depth. */
+      const VArray<float> selection = *curves.attributes().lookup_or_default<float>(
+          ".selection", bke::AttrDomain::Point, 1.0f);
+      const OffsetIndices ranges = curves.points_by_curve();
+      float best = radius;
+      bool found = false;
+      for (const int curve : curves.curves_range()) {
+        const IndexRange points = ranges[curve];
+        for (const int i : points.drop_front(2)) {
+          if (selection[i] <= 0 && (i == points.start() + 2 || selection[i - 1] <= 0)) {
+            continue;
+          }
+          const float3 a = preview->positions[i - 1], b = preview->positions[i];
+          float2 p, q, closest;
+          if (ED_view3d_project_float_global(vc.region, a, p, V3D_PROJ_TEST_CLIP_NEAR) !=
+                  V3D_PROJ_RET_OK ||
+              ED_view3d_project_float_global(vc.region, b, q, V3D_PROJ_TEST_CLIP_NEAR) !=
+                  V3D_PROJ_RET_OK)
+          {
+            continue;
+          }
+          const float t = closest_to_line_segment_v2(closest, mouse, p, q);
+          const float d = math::distance(closest, mouse);
+          if (d >= best) {
+            continue;
+          }
+          /* Convert the projected segment parameter back to world space. */
+          const float wa = ED_view3d_calc_zfac(vc.rv3d, a);
+          const float wb = ED_view3d_calc_zfac(vc.rv3d, b);
+          const float3 hit = math::interpolate(a, b, t * wa / ((1 - t) * wb + t * wa));
+          if (visible(hit)) {
+            best = d;
+            anchor = hit;
+            found = true;
+          }
+        }
+      }
+      if (!found) {
+        return;
+      }
+    }
+    else {
+      anchor = previous_->center;
+    }
+    CombSample sample;
+    float3 edge;
+    ED_view3d_win_to_3d(vc.v3d, vc.region, anchor, mouse, sample.center);
+    ED_view3d_win_to_3d(vc.v3d, vc.region, anchor, mouse + float2(radius, 0), edge);
+    sample.radius = math::distance(edge, sample.center);
+    sample.strength = brush_strength_get(*stroke.paint, *stroke.brush, extension);
+    if (previous_) {
+      const float3 axis = stroke.brush->falloff_shape == PAINT_FALLOFF_SHAPE_TUBE ?
+                              float3(vc.rv3d->viewinv[2]) :
+                              float3(0);
+      physical_comb_sweep(*preview, curves, *previous_, sample, stroke.brush, axis, visible);
+    }
+    previous_ = sample;
+  }
+};
+
+std::unique_ptr<CurvesSculptStrokeOperation> new_physical_comb_operation()
+{
+  return std::make_unique<PhysicalCombOperation>();
+}
 
 /**
  * Moves individual points under the brush and does a length preservation step afterwards.
