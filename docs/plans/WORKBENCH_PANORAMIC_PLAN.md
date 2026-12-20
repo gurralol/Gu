@@ -15,7 +15,7 @@ added later on request (phase 6). Text, gizmos and box select stay perspective.
 
 ## Working rules
 
-- **Branch:** work in this checkout on `blendphys`. Never push to `origin` (upstream Blender).
+- **Branch:** work in this checkout on `gu`. Never push to `origin` (upstream Blender).
 - **One commit per step**, made once the step builds and its check passes. Start the message
   with `Workbench:` and the step number, for example
   `Workbench: 2.1 Render panoramic cameras as cube faces`. Tick the step's checkbox in this

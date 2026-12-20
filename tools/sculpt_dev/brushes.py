@@ -214,9 +214,9 @@ def write():
         assert brush.name == family
         brush.asset_mark()
         brush.asset_data.catalog_id = catalog("BlendPhys")
-        brush.asset_data.description = "BlendPhys · " + ", ".join(variants)
+        brush.asset_data.description = "Gu · " + ", ".join(variants)
         brush.asset_data["sculpt_presets"] = dict.fromkeys(variants, True)
-        brush.asset_data.tags.new("BlendPhys Sculpt")
+        brush.asset_data.tags.new("Gu Sculpt")
         set_preview(brush, thumbnail(family))
 
     from bl_ui.sculpt_preset_settings import stamp_defaults
@@ -230,7 +230,7 @@ def write():
     for brush in target.brushes:
         assert brush.preview.image_size[:] == (256, 256)
         assert brush.asset_data.catalog_id == catalog("BlendPhys")
-    print("Verified ten BlendPhys assets", flush=True)
+    print("Verified ten Gu assets", flush=True)
 
 
 if __name__ == "__main__":

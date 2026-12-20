@@ -1840,6 +1840,16 @@ void blo_do_versions_userdef(UserDef *userdef)
         userdef, shelf, "Brushes/Mesh Sculpt/BlendPhys");
   }
 
+  if (!USER_VERSION_ATLEAST(503, 33)) {
+    const char *shelf = "VIEW3D_AST_brush_sculpt";
+    if (BKE_preferences_asset_shelf_settings_disable_catalog_path(
+            userdef, shelf, "Brushes/Mesh Sculpt/BlendPhys"))
+    {
+      BKE_preferences_asset_shelf_settings_ensure_catalog_path_enabled(
+          userdef, shelf, "Brushes/Mesh Sculpt/Gu");
+    }
+  }
+
   /**
    * Always bump subversion in BKE_blender_version.h when adding versioning
    * code here, and wrap it inside a USER_VERSION_ATLEAST check.

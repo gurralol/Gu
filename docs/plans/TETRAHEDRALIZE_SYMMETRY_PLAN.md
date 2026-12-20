@@ -39,7 +39,7 @@ is an exact float copy (x → −x), so the twins are exact.
 
 ## Working rules
 
-- Branch `blendphys`, never push. One commit per step, prefixed `Tetrahedralize: <step>`, with
+- Branch `gu`, never push. One commit per step, prefixed `Tetrahedralize: <step>`, with
   the step's checkbox ticked in the same commit. Tag `tet-symmetry-pN` at each phase end, then
   stop until the user continues.
 - With Symmetry and Remesh off, the output is identical to today's. All `tetrahedralize_*`
@@ -113,7 +113,7 @@ is an exact float copy (x → −x), so the twins are exact.
 ## Verification
 
 - `ctest -C Release -R "modifier_(remesh_uniform|tetrahedral)"`. Before `cmake .`, run a new
-  test directly with `bin/Release/BlendPhys.exe --background --factory-startup --python <test>`.
+  test directly with `bin/Release/Gu.exe --background --factory-startup --python <test>`.
 - By hand: a closed character with Symmetry X shows mirrored inside edges in Wireframe. Applied,
   Weight Paint with X-Mirror paints both sides. A soft body with .L/.R pin groups holds each side
   to its own bone.

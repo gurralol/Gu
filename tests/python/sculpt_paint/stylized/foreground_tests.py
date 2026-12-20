@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Use system Python with the BlendPhys binary path to run disposable UI checks."""
+"""Use system Python with the Gu binary path to run disposable UI checks."""
 from pathlib import Path
 import subprocess
 import sys

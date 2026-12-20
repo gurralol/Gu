@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Native BlendPhys sculpting. Run with factory startup on the isolated installation."""
+"""Native Gu sculpting. Run with factory startup on the isolated installation."""
 from pathlib import Path
 import sys
 import tempfile

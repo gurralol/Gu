@@ -23,7 +23,7 @@ def inspect(root, arch):
         if f.read(6) != b"PE\0\0" + {"x64": b"\x64\x86", "arm64": b"\x64\xaa"}[arch]:
             raise RuntimeError("Incorrect executable architecture")
     for item in ("blender-launcher.exe", "5.3/python", "5.3/scripts", "blender.shared",
-                 "license/BlendPhys.md", "license/license.md", "license/others/TetGen.txt",
+                 "license/Gu.md", "license/license.md", "license/others/TetGen.txt",
                  "license/spdx/AGPL-3.0-or-later.txt", "license/spdx/GPL-3.0-or-later.txt",
                  "license/spdx/Apache-2.0.txt", "portable", "README.txt"):
         if not (root / item).exists():
@@ -55,8 +55,8 @@ def package(root, arch, version, archive):
         "Keep the portable folder to store preferences here. No SDK installation is required.\n"
         "GPU acceleration requires compatible hardware and drivers. CPU mode is available.\n"
         "Use copies of your files. Standard Blender can discard Gu features.\n"
-        "Unofficial Blender fork. See license/BlendPhys.md for credits and GPL and AGPL terms.\n"
-        f"Source and build scripts https://github.com/gurralol/BlendPhys/tree/{sha}\n",
+        "Unofficial Blender fork. See license/Gu.md for credits and GPL and AGPL terms.\n"
+        f"Source and build scripts https://github.com/gurralol/Gu/tree/{sha}\n",
         encoding="utf-8")
     inspect(root, arch)
     archive.parent.mkdir(parents=True, exist_ok=True)

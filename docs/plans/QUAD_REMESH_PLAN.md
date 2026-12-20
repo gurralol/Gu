@@ -1,10 +1,10 @@
-# BlendPhys quad remeshing
+# Gu quad remeshing
 
 Build a native quad remesher for organic and stylized sculpts. Choose the algorithm by comparing the quality of finished meshes before building the full interface. Make the on-demand modifier the primary workflow and retain Quad Copy for standalone results.
 
 ## Working rules
 
-Work on `blendphys` and use `~/Projects/build_blendphys`. Preserve unrelated work, including any edits already present in CMake files and sculpt code. Use a fresh output directory for each comparison. Never overwrite the original studies.
+Work on `gu` and use `~/Projects/build_gu`. Preserve unrelated work, including any edits already present in CMake files and sculpt code. Use a fresh output directory for each comparison. Never overwrite the original studies.
 
 Follow the existing sculpting convention of one tested commit per numbered step. Use `Quad Remesh: <step>` and tick the checkbox in the same commit once verified. Record failures and checks that could not run. Keep comparison-only dependencies outside the normal build.
 
@@ -16,7 +16,7 @@ Run the solvers locally. Keep geometry, background work and drawing in native co
 - [x] **1.3 Check the measurement tools.** Measure valid quads, connected pieces, open borders, surface distance in both directions and edge alignment along marked folds. Run known good and intentionally broken examples. Catch repeated corners, folds through a face, flipped faces, new bridges and missing openings.
 - [x] **1.4 Capture stock QuadriFlow.** Run each input without artist controls at a coarse and a finer target. Record settings, actual counts, elapsed time, memory, failures and the result before and after two levels of subdivision. Repeat a fixed seed to check variation.
 
-Use `~/Documents/ChatGPT/BlendPhys/Native Studies/Sienna.blend` and `Sunstone.blend` as read-only local references. Verify their geometry first. Use small generated meshes for automated tests so the suite runs without these private files.
+Use `~/Documents/ChatGPT/Gu/Native Studies/Sienna.blend` and `Sunstone.blend` as read-only local references. Verify their geometry first. Use small generated meshes for automated tests so the suite runs without these private files.
 
 ## 2. Compare candidate algorithms
 - [x] **2.1 Define a common test interface.** Give each method the same surface, target, symmetry request and optional controls. Collect output geometry, timings, errors and unsupported settings. Pin versions and check build, dependency and distribution requirements. Verify a round trip on a known mesh.
@@ -32,7 +32,7 @@ Use `~/Documents/ChatGPT/BlendPhys/Native Studies/Sienna.blend` and `Sunstone.bl
 
 **If no method qualifies**, isolate where it fails. Check the input analysis, placement of edges and final construction of faces separately. Try a focused correction and repeat the affected comparisons before selecting a solver. A failed trial is useful evidence. It does not justify shipping a weaker result.
 
-## 3. Integrate the solver in BlendPhys
+## 3. Integrate the solver in Gu
 - [x] **3.1 Separate the solver from Blender state.** Pass an owned surface snapshot, settings, guide data and cancellation signal into the selected method. Return geometry, diagnostics and the actual count. Verify the same case through the comparison tool and native path.
 - [x] **3.2 Capture regular meshes and Sculpt Layers.** Take a snapshot of the current layer mix after a stroke finishes. Check influence, masks, hidden layers and solo mode. Toggle an eyelid layer and verify the input changes. Block active Dyntopo with an explanation and verify it stays enabled.
 - [x] **3.3 Capture Multires at the active sculpt level.** Copy the displayed surface on the main thread. Check a fresh ridge across a grid seam with different viewport, sculpt and render levels. Repeat with a layer hidden. Verify the input matches the visible detail, retains open borders and leaves the source levels and layers intact.
@@ -83,10 +83,10 @@ Use `source/blender/editors/sculpt_paint/mesh/sculpt_layers.cc` for layer state 
 Run from the daily checkout. The new test filter and `quad_remesh_ui.py` apply once added. Require the foreground script’s explicit pass message and check the log for exceptions.
 
 ```bash
-ninja -C ~/Projects/build_blendphys -j 10 install
-ctest --test-dir ~/Projects/build_blendphys --no-tests=error --output-on-failure -R '^(modifier_quad_remesh|bl_sculpt_quad_remesh_)'
-ctest --test-dir ~/Projects/build_blendphys --no-tests=error --output-on-failure -R '^modifier_remesh_(uniform|solidify)$'
+ninja -C ~/Projects/build_gu -j 10 install
+ctest --test-dir ~/Projects/build_gu --no-tests=error --output-on-failure -R '^(modifier_quad_remesh|bl_sculpt_quad_remesh_)'
+ctest --test-dir ~/Projects/build_gu --no-tests=error --output-on-failure -R '^modifier_remesh_(uniform|solidify)$'
 tools/sculpt_dev/test
-~/Projects/build_blendphys/bin/blender --factory-startup --enable-event-simulate -P tests/python/sculpt_paint/quad_remesh_ui.py
-~/Projects/build_blendphys/bin/blender --factory-startup --enable-event-simulate -P tests/python/modeling/modifiers/quad_remesh_ui.py
+~/Projects/build_gu/bin/blender --factory-startup --enable-event-simulate -P tests/python/sculpt_paint/quad_remesh_ui.py
+~/Projects/build_gu/bin/blender --factory-startup --enable-event-simulate -P tests/python/modeling/modifiers/quad_remesh_ui.py
 ```

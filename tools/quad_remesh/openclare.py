@@ -25,7 +25,7 @@ import sys
 
 
 LIBRARY_SHA256 = "63949e29d8cb99a6159f673773c024819a34391e706d292ee413586516499a04"
-DEFAULT_LIBRARY = Path.home() / "Projects/build_blendphys/bin/lib/libopenclare_capi.so"
+DEFAULT_LIBRARY = Path.home() / "Projects/build_gu/bin/lib/libopenclare_capi.so"
 
 
 def load_library():

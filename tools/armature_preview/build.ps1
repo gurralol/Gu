@@ -11,7 +11,7 @@ if ($resources.Count -ne 1) { throw 'Expected one installed Blender version in b
 $cache = Get-Content -LiteralPath (Join-Path $build 'CMakeCache.txt')
 $vs = ($cache -match '^CMAKE_GENERATOR_INSTANCE:INTERNAL=') -replace '^.*?=', ''
 $msbuild = Join-Path $vs[0] 'MSBuild/Current/Bin/MSBuild.exe'
-$exeName = 'BlendPhys-ArmaturePreview'
+$exeName = 'Gu-ArmaturePreview'
 New-Item -ItemType Directory -Force -Path $intermediate, (Join-Path $package 'portable/config') | Out-Null
 
 # Use the existing project's Release headers and libraries. All writable compiler/linker

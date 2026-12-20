@@ -1,6 +1,6 @@
-# BlendPhys native sculpting
+# Gu native sculpting
 
-Continue on `blendphys` in the daily build. One tested commit per numbered step, prefix Sculpting: and the number. Tick only verified steps. Never push or promote automatically. Python is for UI, assets and tests. Geometry work belongs in native Sculpt Mode. Preserve existing Essentials, paint and physics behavior.
+Continue on `gu` in the daily build. One tested commit per numbered step, prefix Sculpting: and the number. Tick only verified steps. Never push or promote automatically. Python is for UI, assets and tests. Geometry work belongs in native Sculpt Mode. Preserve existing Essentials, paint and physics behavior.
 
 Targets are 60 FPS for normal brushes through 1M points and 30 FPS at 5M, 30 FPS for local physics at 1M. Measure end-to-end including picking and redraw. Target <8 ms preview and <100 ms layer visibility and redo, <5% legacy regression, <10% sampling variation and <2% closed-mesh volume drift. Fully protected points and disconnected test surfaces must remain fixed. Check undo, cancellation, reload, symmetry, masks, real and simulated tablets separately.
 
@@ -289,7 +289,7 @@ Use an optional independent sparse sculpt stack in rest space with signed influe
 
 ## 20. Ten primary sculpt brushes
 
-- [x] 20.1 Map all 50 BlendPhys assets to ten primary brushes and two shared tools. Verify exact coverage against `tools/sculpt_dev/brushes.py`.
+- [x] 20.1 Map all 50 Gu assets to ten primary brushes and two shared tools. Verify exact coverage against `tools/sculpt_dev/brushes.py`.
 - [x] 20.2 Capture the current assets and stroke results as a regression baseline.
 - [x] 20.3 Implement the family selector and variant switching behind an opt-in shelf.
 - [x] 20.4 Connect the ten families to all 43 sculpt variants and verify stroke parity.
@@ -366,7 +366,7 @@ activation of all 50 original paths and the unchanged stock library. Keep custom
 selected even when no family matches. Verify that disabling the primary view restores
 full browsing without converting files or losing edits.
 
-**20.7** Build and test in `~/Projects/build_blendphys`. Apply the targets at the top
+**20.7** Build and test in `~/Projects/build_gu`. Apply the targets at the top
 of this plan. Exercise layers, Multires, symmetry, masks, undo, redo, cancellation and
 reload. Run portrait and hand studies, stylized hair, cloth folds and contact strokes.
 Check narrow and HiDPI layouts, tablet input and keyboard-free access. Record results
@@ -378,14 +378,14 @@ access in `tools/sculpt_dev/README.md`.
 
 ## 21. Standard sculpt brush library
 
-- [x] 21.1 Replace the compact shelf and old preset tiles with ten native BlendPhys assets in one catalog. Generate distinct embedded previews, retain internal variants and legacy file references, and verify shelf and stroke behavior.
+- [x] 21.1 Replace the compact shelf and old preset tiles with ten native Gu assets in one catalog. Generate distinct embedded previews, retain internal variants and legacy file references, and verify shelf and stroke behavior.
 
 - [x] 21.2 Label the Form Profile menu and verify its alignment below Stabilize Height in Clay Buildup.
 
 ## 22. Enhanced MatCap
 
 - [x] 22.1 Capture stock MatCaps and establish foreground stroke timings.
-- [x] 22.2 Bundle layered BlendPhys Clay Brown and Clay Grey without changing defaults.
+- [x] 22.2 Bundle layered Gu Clay Brown and Clay Grey without changing defaults.
 - [x] 22.3 Prototype adaptive shadow maps from live sculpt batches and measure interaction.
 - [x] 22.4 Expose opt-in per-view controls and adjustable view or world lighting.
 - [x] 22.5 Check shading stability, cavity and texture uploads. Verify improvements.

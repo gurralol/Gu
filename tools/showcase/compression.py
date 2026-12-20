@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Run in background BlendPhys with -- OUTPUT_DIR simulate, then render, then encode.
+"""Run in background Gu with -- OUTPUT_DIR simulate, then render, then encode.
 
 For fast previews use workbench instead of render. Use an empty output directory.
 To preview specific frames, pass indices after render or workbench.

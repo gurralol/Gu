@@ -8,19 +8,19 @@ select embedded artwork at startup and when switching themes.
 | Gu Jelly and other presets | `splash.png` | `gu_icon.png` (rendered pink G by default) |
 | Gu Midnight | `gu_midnight_splash.png` | `gu_midnight_icon.png` |
 | Gu Sorbet | `gu_sorbet_splash.png` | `gu_sorbet_icon.png` |
-| Gu OLED | `gu_oled_splash.png` | `gu_oled_icon.png` |
-| Gu Darker | `gu_darker_splash.png` | `gu_darker_icon.png` |
-| Gu Dark | `gu_dark_splash.png` | `gu_dark_icon.png` |
-| Gu Gray | `gu_gray_splash.png` | `gu_gray_icon.png` |
-| Gu Light Gray | `gu_light_gray_splash.png` | `gu_light_gray_icon.png` |
-| Gu Bright | `gu_bright_splash.png` | `gu_bright_icon.png` |
+| Gu Monochrome OLED | `gu_oled_splash.png` | `gu_oled_icon.png` |
+| Gu Monochrome Darker | `gu_darker_splash.png` | `gu_darker_icon.png` |
+| Gu Monochrome Dark | `gu_dark_splash.png` | `gu_dark_icon.png` |
+| Gu Monochrome Gray | `gu_gray_splash.png` | `gu_gray_icon.png` |
+| Gu Monochrome Light Gray | `gu_light_gray_splash.png` | `gu_light_gray_icon.png` |
+| Gu Monochrome Bright | `gu_bright_splash.png` | `gu_bright_icon.png` |
 
 Project, application template and custom splash overrides retain priority.
 The six grayscale presets also show their rendered G in the top menu.
 The other presets use a theme-tinted SVG. Linux window icons update on X11 and
 on Wayland compositors with the toplevel icon protocol. On KDE Plasma, the running window selects a matching hidden desktop entry.
 The main launcher keeps the packaged default. Portable installations need the
-`blendphys-*.desktop` entries registered alongside `blendphys.desktop`. The themed icon PNGs are transparent 256 × 256
+`gu-*.desktop` entries registered alongside `gu.desktop`. The themed icon PNGs are transparent 256 × 256
 images, and all splash PNGs have a 2:1 aspect ratio.
 
 For a portable KDE install, set each hidden entry’s `Exec` to the absolute

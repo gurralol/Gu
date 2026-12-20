@@ -27,8 +27,8 @@
 #endif
 
 #if defined(WITH_X11_XINPUT) && defined(X_HAVE_UTF8_STRING)
-#  define GHOST_X11_RES_NAME "blendphys"  /* res_name */
-#  define GHOST_X11_RES_CLASS "blendphys" /* res_class */
+#  define GHOST_X11_RES_NAME "gu"  /* res_name */
+#  define GHOST_X11_RES_CLASS "gu" /* res_class */
 #endif
 
 /* generic error handlers */

@@ -46,7 +46,7 @@ for it to use.
 
 ## Working rules
 
-- Run commands in PowerShell from the workspace root, `C:\Users\Gustav\Projects\BlendPhys`.
+- Run commands in PowerShell from the workspace root, `C:\Users\Gustav\Projects\Gu`.
 - **Keep driver 581.57.** Don't let the CUDA installer replace it with its older bundled
   driver.
 - **Never build ALL_BUILD or INSTALL**, since INSTALL depends on ALL_BUILD. Build
@@ -172,7 +172,7 @@ for it to use.
   The `HIPEW initialization failed` warning is expected on a machine without AMD's HIP.
 
   ```powershell
-  .\build_windows_x64_vc18_Release\bin\Release\BlendPhys.exe --% -b --factory-startup --python-expr "import bpy; p = bpy.context.preferences.addons['cycles'].preferences; p.refresh_devices(); print([(d.type, d.name) for d in p.devices])"
+  .\build_windows_x64_vc18_Release\bin\Release\Gu.exe --% -b --factory-startup --python-expr "import bpy; p = bpy.context.preferences.addons['cycles'].preferences; p.refresh_devices(); print([(d.type, d.name) for d in p.devices])"
   ```
 
   *Done when:* the list includes `('CUDA', 'NVIDIA GeForce GTX 1070')`. In the UI, the same
@@ -183,7 +183,7 @@ for it to use.
   device being added, and `Using precompiled kernel.` for `kernel_sm_61.cubin.zst`.
 
   ```powershell
-  .\build_windows_x64_vc18_Release\bin\Release\BlendPhys.exe -b --factory-startup -E CYCLES -o "$env:TEMP\cuda_test_#" -f 1 -- --cycles-device CUDA
+  .\build_windows_x64_vc18_Release\bin\Release\Gu.exe -b --factory-startup -E CYCLES -o "$env:TEMP\cuda_test_#" -f 1 -- --cycles-device CUDA
   ```
 
   *Done when:* it saves `cuda_test_0001.png` with no CUDA or device override error in the

@@ -27,7 +27,7 @@ a synthetic pressure ramp. Smudge moves existing paint and needs a color boundar
 
 ## Rebuilding the library
 
-Use a factory-startup BlendPhys binary. From the repository root run
+Use a factory-startup Gu binary. From the repository root run
 
 ```sh
 blender -b --factory-startup --python-exit-code 1 -P tools/painting/brushes.py -- /tmp/stylized.blend
@@ -244,7 +244,7 @@ for OpenGL and -Y for DirectX. They exclude the underlying normal input.
 - **Save Material Asset** writes an editable copy into a new folder. Pack all
   referenced images first, use local dependencies and exit inspection mode.
   The asset can be appended from its blend file or placed in a Blender asset
-  library. Use this BlendPhys build for stack editing.
+  library. Use this Gu build for stack editing.
 
 ## Maintenance and performance
 
@@ -262,14 +262,14 @@ the marks. Larger images can take time to prepare before Esc is handled.
 
 ## Reproducing the demos and tests
 
-Run the following from the source checkout using your updated BlendPhys build.
+Run the following from the source checkout using your updated Gu build.
 The example directories must be new. Use only in disposable processes.
 
 ```sh
 tests=tests/python/sculpt_paint/stylized
 blender --factory-startup -p 0 0 960 720 -P "$tests/studies.py" -- /tmp/paint-studies
 blender -b --factory-startup --python-exit-code 1 -P "$tests/showcase.py" -- /tmp/paint-studies /tmp/paint-showcase
-ctest --test-dir ../build_blendphys -R '^bl_(texture_paint|stylized_paint|paint_stack)' --output-on-failure
+ctest --test-dir ../build_gu -R '^bl_(texture_paint|stylized_paint|paint_stack)' --output-on-failure
 ```
 
 For foreground checks, run preview.py, refine.py, panel.py and gpu_test.py

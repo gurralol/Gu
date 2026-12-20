@@ -2,7 +2,7 @@
 Type=Application
 Name=Gu
 Exec=blender %f
-Icon=blendphys-sorbet
-StartupWMClass=blendphys-sorbet
+Icon=gu-dark
+StartupWMClass=gu-dark
 NoDisplay=true
 Terminal=false

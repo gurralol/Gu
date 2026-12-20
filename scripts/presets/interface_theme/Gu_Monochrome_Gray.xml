@@ -18,16 +18,16 @@
           <ThemeWidgetColors outline="#777777ff" outline_sel="#ffffffff" inner="#424242ff" inner_sel="#424242ff" item="#ffffff55" text="#f8f8f8" roundness="0.5"/>
         </wcol_text>
         <wcol_option>
-          <ThemeWidgetColors outline="#777777ff" outline_sel="#ebebebff" inner="#636363ff" inner_sel="#ebebebff" item="#101010ff" text="#f8f8f8" text_sel="#101010" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
+          <ThemeWidgetColors outline="#777777ff" outline_sel="#ebebebff" inner="#636363ff" inner_sel="#ebebebff" item="#101010ff" text="#f8f8f8" text_sel="#f8f8f8" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
         </wcol_option>
         <wcol_toggle>
           <ThemeWidgetColors outline="#777777ff" outline_sel="#ebebebff" inner="#636363ff" inner_sel="#ebebebff" item="#f8f8f8ff" text="#f8f8f8" text_sel="#101010" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
         </wcol_toggle>
         <wcol_num>
-          <ThemeWidgetColors outline="#777777ff" outline_sel="#ffffffff" inner="#636363ff" inner_sel="#424242ff" item="#6b6b6bff" text="#f8f8f8" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
+          <ThemeWidgetColors outline="#777777ff" outline_sel="#ffffffff" inner="#565656ff" inner_sel="#424242ff" item="#6b6b6bff" text="#f8f8f8" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
         </wcol_num>
         <wcol_numslider>
-          <ThemeWidgetColors outline="#777777ff" outline_sel="#ffffffff" inner="#636363ff" inner_sel="#424242ff" item="#6b6b6bff" text="#f8f8f8" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
+          <ThemeWidgetColors outline="#777777ff" outline_sel="#ffffffff" inner="#565656ff" inner_sel="#424242ff" item="#6b6b6bff" text="#f8f8f8" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
         </wcol_numslider>
         <wcol_box>
           <ThemeWidgetColors outline="#777777ff" outline_sel="#ebebebff" inner="#505050c0" inner_sel="#575757ff" item="#f8f8f8ff" text="#f8f8f8" roundness="0.5"/>
@@ -48,7 +48,7 @@
           <ThemeWidgetColors outline="#777777ff" outline_sel="#ebebebff" inner="#505050ff" inner_sel="#ebebebff" item="#bebebeff" text="#f8f8f8" text_sel="#101010" roundness="0.5"/>
         </wcol_tooltip>
         <wcol_menu_item>
-          <ThemeWidgetColors outline="#77777700" outline_sel="#77777700" inner="#57575700" inner_sel="#ebebebff" item="#ffffff55" text="#f8f8f8" text_sel="#101010" roundness="0.5"/>
+          <ThemeWidgetColors outline="#77777700" outline_sel="#77777700" inner="#00000000" inner_sel="#1b1b1bff" item="#ffffff55" text="#f8f8f8" text_sel="#ffffff" roundness="0.5"/>
         </wcol_menu_item>
         <wcol_scroll>
           <ThemeWidgetColors outline="#777777ff" outline_sel="#ebebebff" inner="#50505000" inner_sel="#ebebebff" item="#bebebeff" text="#f8f8f8" text_sel="#101010"/>
@@ -62,6 +62,9 @@
         <wcol_tab>
           <ThemeWidgetColors outline="#444444ff" outline_sel="#bebebeff" inner="#444444ff" inner_sel="#6b6b6bff" item="#f8f8f8ff" text="#f8f8f8" roundness="0.5"/>
         </wcol_tab>
+        <wcol_state>
+          <ThemeWidgetStateColors inner_anim="#39751e" inner_anim_sel="#29640d" inner_key="#84741b" inner_key_sel="#796008" inner_changed="#aa5417" inner_changed_sel="#a34700" inner_overridden="#008484" inner_overridden_sel="#096e6e"/>
+        </wcol_state>
       </ThemeUserInterface>
     </user_interface>
     <regions>
@@ -148,7 +151,7 @@
       </ThemeProperties>
     </properties>
     <text_editor>
-      <ThemeTextEditor line_numbers_background="#444444" selected_text="#656565" cursor="#ffffff">
+      <ThemeTextEditor line_numbers_background="#444444" selected_text="#161616" cursor="#ffffff" line_numbers="#bdbdbd" syntax_comment="#c2c2c2" syntax_builtin="#ff9fba" syntax_symbols="#ffad94" syntax_special="#b3d974" syntax_reserved="#ffc18e" syntax_preprocessor="#cdb4fa">
         <space>
           <ThemeSpaceGeneric back="#424242" header="#444444ff" text="#f8f8f8"/>
         </space>
@@ -162,7 +165,7 @@
       </ThemeNodeEditor>
     </node_editor>
     <outliner>
-      <ThemeOutliner match="#cccccc" selected_highlight="#6b6b6b" active="#6b6b6b" selected_object="#ffffff" active_object="#ffffff" row_alternate="#bebebe0c">
+      <ThemeOutliner match="#cccccc" selected_highlight="#6c6c6c" active="#2b2b2b" selected_object="#ffffff" active_object="#ffffff" row_alternate="#bebebe0c">
         <space>
           <ThemeSpaceGeneric back="#505050" header="#444444ff" text="#f8f8f8"/>
         </space>

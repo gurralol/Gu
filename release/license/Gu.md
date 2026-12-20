@@ -1,6 +1,6 @@
-# BlendPhys notices and credits
+# Gu notices and credits
 
-BlendPhys is an independent fork of [Blender](https://www.blender.org/).
+Gu is an independent fork of [Blender](https://www.blender.org/).
 The Blender Foundation does not publish or endorse this fork. Blender is a
 registered trademark of the Blender Foundation. We thank the Foundation
 and [Blender contributors](https://www.blender.org/about/credits/) for their work.
@@ -13,7 +13,7 @@ sculpting and painting tools, shape key folders, panoramic rendering,
 Cycles viewport playblasts and portable Windows builds. The project history
 records individual changes, dates and authors.
 
-The BlendPhys icon and splash illustration were created for this fork.
+The Gu icon and splash illustration were created for this fork.
 Their source is in `release/branding/generate.py`. The splash uses
 [Space Grotesk Bold](https://github.com/floriankarsten/space-grotesk)
 (© 2020 The Space Grotesk Project Authors). The font file is not bundled.
@@ -27,7 +27,7 @@ Changes to Cycles retain the [Apache License 2.0](spdx/Apache-2.0.txt).
 External GPU SDKs and drivers have separate terms. The application license
 does not grant rights to redistribute those SDKs.
 
-[Source and build instructions](https://github.com/gurralol/BlendPhys)
+[Source and build instructions](https://github.com/gurralol/Gu)
 include the build scripts. For a release, use the exact commit linked in
 its release notes. Fetch Git LFS objects and the platform submodules as
 described in the README. If you redistribute binaries, make the corresponding
@@ -35,7 +35,7 @@ source for your build available in accordance with GPL section 6.
 
 ## TetGen
 
-BlendPhys links [TetGen](https://www.wias-berlin.de/software/tetgen/) 1.6.0,
+Gu links [TetGen](https://www.wias-berlin.de/software/tetgen/) 1.6.0,
 copyright © 2002–2020 Hang Si, under the GNU Affero GPL version 3 or later.
 The source is based on libigl/tetgen commit
 `4f3bfba3997f20aa1f96cfaff604313a8c2c85b6`. BlendPhys contributors changed

@@ -6,7 +6,7 @@ See 'release/text/readme.html' for the end user read-me.
 
 # Gu
 
-Gu (formerly BlendPhys) is a version of Blender for sculpting, painting, clothing and simulating 3D characters.
+Gu is a version of Blender for sculpting, painting, clothing and simulating 3D characters.
 It's an unofficial fork of Blender 5.3.1 (upstream commit `6dba84d904e6`), not made by or affiliated with the Blender Foundation.
 
 ## What it adds
@@ -27,7 +27,7 @@ Files that use Gu features lose them when opened in regular Blender.
 
 ## Download and build
 
-- [Windows portable releases](https://github.com/gurralol/BlendPhys/releases) use separate x64
+- [Windows portable releases](https://github.com/gurralol/Gu/releases) use separate x64
   and ARM64 ZIPs. Select x64 for Intel or AMD PCs and ARM64 for Windows on Arm.
   Extract the whole ZIP to a writable folder and launch `Gu.exe`. The `portable/`
   folder keeps preferences separate from regular Blender. Prereleases are for testing.
@@ -45,8 +45,8 @@ The separate `git lfs pull` step downloads the brushes, startup file, and other 
 sudo apt update
 sudo apt install git git-lfs python3
 git lfs install
-GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/gurralol/BlendPhys.git
-cd BlendPhys
+GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/gurralol/Gu.git
+cd Gu
 git lfs pull --exclude="tests/**"
 python3 build_files/build_environment/install_linux_packages.py
 git submodule update --init --checkout lib/linux_x64
@@ -58,8 +58,8 @@ To fetch the full history of the cloned branch, run `git fetch --unshallow`.
 Build in a directory next to the checkout, then launch Gu.
 
 ```bash
-make BUILD_DIR="$PWD/../build_blendphys_5_3_1"
-../build_blendphys_5_3_1/bin/blender
+make BUILD_DIR="$PWD/../build_gu_5_3_1"
+../build_gu_5_3_1/bin/blender
 ```
 
 For the RTX 4070 configuration, install CUDA Toolkit 13.0 Update 2 and a supported
@@ -72,14 +72,14 @@ compatible NVIDIA driver at runtime. Select the physics device in Scene settings
 git clone --branch v9.0.0 --depth 1 https://github.com/NVIDIA/optix-dev.git ../optix-dev
 GIT_LFS_SKIP_SMUDGE=1 git clone --branch v310.9.16 --depth 1 --filter=blob:none --sparse https://github.com/NVIDIA/DLSS.git ../dlss
 git -C ../dlss sparse-checkout set include
-cmake -S . -B ../build_blendphys_5_3_1 \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/../build_blendphys_5_3_1/bin" \
+cmake -S . -B ../build_gu_5_3_1 \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/../build_gu_5_3_1/bin" \
   -DWITH_CYCLES=ON -DWITH_CYCLES_DEVICE_CUDA=ON -DWITH_CYCLES_DEVICE_OPTIX=ON \
   -DWITH_CYCLES_CUDA_BINARIES=ON -DCYCLES_CUDA_BINARIES_ARCH=sm_89 \
   -DOPTIX_ROOT_DIR="$PWD/../optix-dev" -DWITH_DLSS=ON -DDLSS_SDK_ROOT="$PWD/../dlss" \
   -DWITH_XPBD_CUDA=ON -DCUDAToolkit_ROOT=/usr/local/cuda-13.0 \
   -DCUDA_TOOLKIT_ROOT_DIR=/usr/local/cuda-13.0 -DCUDA_HOST_COMPILER=/usr/bin/g++-14
-cmake --build ../build_blendphys_5_3_1 --target install --parallel
+cmake --build ../build_gu_5_3_1 --target install --parallel
 ```
 
 Adjust the toolkit and compiler paths for your installation. On distributions with
@@ -90,7 +90,7 @@ To check the build without opening a window, run this from the checkout. It prin
 `['POLYFILL', 'VERTEX_GROUPS']` when both modifiers can be created.
 
 ```bash
-../build_blendphys_5_3_1/bin/blender --background --factory-startup --python-exit-code 1 \
+../build_gu_5_3_1/bin/blender --background --factory-startup --python-exit-code 1 \
   --python-expr "import bpy; mods = bpy.context.active_object.modifiers; print([mods.new(t, t).type for t in ('POLYFILL', 'VERTEX_GROUPS')])"
 ```
 
@@ -106,7 +106,7 @@ It links a modified [TetGen 1.6.0](extern/tetgen/README.blender) under the
 [GNU AGPL version 3 or later](extern/tetgen/LICENSE). Section 13 of both licenses
 permits this combination and applies the AGPL network interaction terms to it.
 
-See [COPYING](COPYING), [changes and research credits](release/license/BlendPhys.md)
+See [COPYING](COPYING), [changes and research credits](release/license/Gu.md)
 and [third-party licenses](release/license/license.md).
 
 ## Based on Blender

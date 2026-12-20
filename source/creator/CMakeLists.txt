@@ -865,24 +865,24 @@ if(UNIX AND NOT APPLE)
     install(
       FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/blender.desktop
       DESTINATION "."
-      RENAME blendphys.desktop
+      RENAME gu.desktop
     )
     install(
       FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/icons/scalable/apps/blender.svg
       DESTINATION "."
-      RENAME blendphys.svg
+      RENAME gu.svg
     )
     install(
       FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/icons/symbolic/apps/blender-symbolic.svg
       DESTINATION "."
-      RENAME blendphys-symbolic.svg
+      RENAME gu-symbolic.svg
     )
     install(FILES ${CMAKE_SOURCE_DIR}/release/branding/gu_icon.png DESTINATION ".")
     foreach(theme IN LISTS GU_ARTWORK_THEMES)
       install(
         FILES
           ${CMAKE_SOURCE_DIR}/release/branding/gu_${theme}_icon.png
-          ${CMAKE_SOURCE_DIR}/release/freedesktop/blendphys-${theme}.desktop
+          ${CMAKE_SOURCE_DIR}/release/freedesktop/gu-${theme}.desktop
         DESTINATION "."
       )
     endforeach()
@@ -914,33 +914,33 @@ if(UNIX AND NOT APPLE)
     # Misc files.
     foreach(theme IN LISTS GU_ARTWORK_THEMES)
       install(
-        FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/blendphys-${theme}.desktop
+        FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/gu-${theme}.desktop
         DESTINATION "./share/applications"
       )
       install(
         FILES ${CMAKE_SOURCE_DIR}/release/branding/gu_${theme}_icon.png
         DESTINATION "./share/icons/hicolor/256x256/apps"
-        RENAME blendphys-${theme}.png
+        RENAME gu-${theme}.png
       )
     endforeach()
     install(
       FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/blender.desktop
       DESTINATION "./share/applications"
-      RENAME blendphys.desktop
+      RENAME gu.desktop
     )
     install(
-      FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/com.github.gurralol.BlendPhys.metainfo.xml
+      FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/com.github.gurralol.Gu.metainfo.xml
       DESTINATION "./share/metainfo"
     )
     install(
       FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/icons/scalable/apps/blender.svg
       DESTINATION "./share/icons/hicolor/scalable/apps"
-      RENAME blendphys.svg
+      RENAME gu.svg
     )
     install(
       FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/icons/symbolic/apps/blender-symbolic.svg
       DESTINATION "./share/icons/hicolor/symbolic/apps"
-      RENAME blendphys-symbolic.svg
+      RENAME gu-symbolic.svg
     )
     if(WITH_BLENDER_THUMBNAILER)
       install(

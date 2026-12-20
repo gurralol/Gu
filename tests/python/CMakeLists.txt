@@ -1031,7 +1031,7 @@ if(TEST_SRC_DIR_EXISTS)
     --python ${TEST_PYTHON_DIR}/modeling/modifiers/armature_modifier.py
   )
 
-  # The Cloth modifier runs on the unified physics solver in BlendPhys, so the classic solver's
+  # The Cloth modifier runs on the unified physics solver in Gu, so the classic solver's
   # expected meshes no longer apply. modifier_physics_body_cloth tests it instead.
 
   add_blender_test(

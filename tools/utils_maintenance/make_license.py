@@ -53,12 +53,12 @@ To update it, edit (paths relative to Blender projects root):
 Then run `make license` and commit `license.md`.
 
 -->
-# BlendPhys licenses
+# Gu licenses
 
-BlendPhys is an independent fork of Blender (© 2011-<THIS-YEAR> Blender Foundation).
+Gu is an independent fork of Blender (© 2011-<THIS-YEAR> Blender Foundation).
 The application is distributed under the [GNU GPL version 3](spdx/GPL-3.0-or-later.txt).
 Individual components retain their own licenses. For changes, credits and
-the AGPL terms for TetGen, see [BlendPhys notices](BlendPhys.md).
+the AGPL terms for TetGen, see [Gu notices](Gu.md).
 
 <SPDX:GPL-3.0-or-later>
 

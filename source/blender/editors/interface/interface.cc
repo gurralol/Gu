@@ -25,6 +25,7 @@
 #include "DNA_userdef_types.h"
 
 #include "BLI_listbase.hh"
+#include "BLI_path_utils.hh"
 #include "BLI_rect.hh"
 #include "BLI_set.hh"
 #include "BLI_string.hh"
@@ -6897,6 +6898,22 @@ void init()
 
 void init_userdef()
 {
+  /* Migrate saved preset paths without reapplying the XML over customized theme colors. */
+  for (bTheme &theme : U.themes) {
+    const StringRef preset = BLI_path_basename(theme.filepath);
+    if (ELEM(preset,
+             "Gu_OLED.xml",
+             "Gu_Darker.xml",
+             "Gu_Dark.xml",
+             "Gu_Gray.xml",
+             "Gu_Light_Gray.xml",
+             "Gu_Bright.xml"))
+    {
+      const std::string filename = "Gu_Monochrome_" + preset.drop_prefix(3);
+      BLI_path_filename_ensure(theme.filepath, sizeof(theme.filepath), filename.c_str());
+    }
+  }
+
   /* Initialize UI variables from values set in the preferences. */
   style_init();
 }

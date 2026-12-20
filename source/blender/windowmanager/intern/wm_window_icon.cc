@@ -59,7 +59,7 @@ const WindowArtwork &wm_window_artwork()
                              datatoc_gu_icon_png_size,
                              {wm_ghost_icon_generate,
                               &jelly,
-                              plasma ? "blendphys" : nullptr}};
+                              plasma ? "gu" : nullptr}};
   switch (ui::theme_artwork()) {
 #define GU_WINDOW(name, stem, rendered) \
     case ui::Artwork::name: { \
@@ -67,7 +67,7 @@ const WindowArtwork &wm_window_artwork()
                                ui::datatoc_gu_##stem##_splash_png_size, \
                                ui::datatoc_gu_##stem##_icon_png, \
                                ui::datatoc_gu_##stem##_icon_png_size, \
-                               {wm_ghost_icon_generate, &art, plasma ? "blendphys-" #stem : nullptr}}; \
+                               {wm_ghost_icon_generate, &art, plasma ? "gu-" #stem : nullptr}}; \
       return art; \
     }
     GU_THEME_ARTWORK(GU_WINDOW)

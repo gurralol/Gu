@@ -1,4 +1,4 @@
-# Native liquid physics for BlendPhys
+# Native liquid physics for Gu
 
 **Phase 6 complete.** The Liquid modifier runs on CPU or CUDA in the
 [shared character solver](PHYSICS_PLAN.md). Fluid (Mantaflow) remains available for
@@ -35,7 +35,7 @@ spatial resolution independently of the group's time quality.
 
 ## Implementation rules
 
-Work on `blendphys`. Never push to `origin`. Make one buildable, tested commit
+Work on `gu`. Never push to `origin`. Make one buildable, tested commit
 per numbered step with a title such as `Liquid: 1.1 Add tank fixtures`. Tick its
 box in that commit and record measured results or limitations here. Keep new
 controls hidden until the corresponding behaviour works.
@@ -56,7 +56,7 @@ controls hidden until the corresponding behaviour works.
   cache test when enabled. Confirm the new tests appear in CTest.
 
 ```sh
-ctest --test-dir ~/Projects/build_blendphys -C Release \
+ctest --test-dir ~/Projects/build_gu -C Release \
   -R '^(modifier_(tetrahedral|physics)|physics_cuda_drop|physics_fluid_cache)' \
   -j 4 --output-on-failure
 ```
@@ -406,7 +406,7 @@ bake in memory, checks particle balance, hashes positions across all frames
 and replays Surface output. It does not save the opened file.
 
 ```sh
-BLENDPHYS_LIQUID_PROFILE=1 ../build_blendphys/bin/blender -b -t 6 --factory-startup \
+BLENDPHYS_LIQUID_PROFILE=1 ../build_gu/bin/blender -b -t 6 --factory-startup \
   --python-exit-code 1 --python tests/performance/liquid_shot.py -- "Liquid - Phase 4.blend" .05 CPU
 ```
 
@@ -556,7 +556,7 @@ substep and particle output. Values are median evaluated frame time in ms for
 frames 3–5, excluding startup. They include host and dependency graph work.
 
 ```sh
-../build_blendphys/bin/blender -b -t 6 --factory-startup --python-exit-code 1 \
+../build_gu/bin/blender -b -t 6 --factory-startup --python-exit-code 1 \
   --python tests/performance/liquid_scale.py -- CUDA AUTO CPU
 ```
 

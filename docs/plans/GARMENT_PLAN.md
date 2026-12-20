@@ -1,10 +1,10 @@
-# BlendPhys garment creation
+# Gu garment creation
 
 **Complete** — All four phases and 20 steps accepted.
 
 Build garments from flat patterns, sew them together and drape them on a character.
 Start with the existing Tools editor, mesh editing tools and Cloth solver. Keep
-the default workspaces and the BlendPhys name.
+the default workspaces and the Gu name.
 
 ## Review process
 
@@ -126,7 +126,7 @@ Shirt** for the four-piece example. No workspace changes are required.
   Click a piece in the Pattern Editor to inspect its outline in the 3D
   Viewport with overlays on. Return to Patterns to edit and refit.
 
-**Verification** — Rebuilt BlendPhys and tested panel selection, handle
+**Verification** — Rebuilt Gu and tested panel selection, handle
 dragging, cutting, folding, measurements and fitted sleeve highlighting in
 the editor. All ten seam lengths matched their partners in the example.
 The largest sewing gap was 0.7 mm at frames 25 and 40. Reopened both shirt

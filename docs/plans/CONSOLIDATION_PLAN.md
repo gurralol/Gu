@@ -1,4 +1,4 @@
-# BlendPhys consolidation
+# Gu consolidation
 
 **Complete.** All 14 accepted steps are checked off. Mask transfer was skipped
 and the optional workspace template was removed after review.
@@ -72,7 +72,7 @@ Choose one after reviewing the first pass. Give each its own preview and decisio
   and verified scene quality, group overrides and cache access. Nine focused
   physics tests passed.
 - **8. Workspaces — removed after review.** Keep Blender’s default workspaces
-  and the original Layout. The optional BlendPhys template was removed.
+  and the original Layout. The optional Gu template was removed.
 
 ## Second pass
 

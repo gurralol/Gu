@@ -13,12 +13,12 @@ namespace blender::ui {
 #define GU_THEME_ARTWORK(X) \
   X(Midnight, midnight, false) \
   X(Sorbet, sorbet, false) \
-  X(OLED, oled, true) \
-  X(Darker, darker, true) \
-  X(Dark, dark, true) \
-  X(Gray, gray, true) \
-  X(Light_Gray, light_gray, true) \
-  X(Bright, bright, true)
+  X(Monochrome_OLED, oled, true) \
+  X(Monochrome_Darker, darker, true) \
+  X(Monochrome_Dark, dark, true) \
+  X(Monochrome_Gray, gray, true) \
+  X(Monochrome_Light_Gray, light_gray, true) \
+  X(Monochrome_Bright, bright, true)
 
 extern "C" {
 #define GU_DECLARE(name, stem, rendered) \

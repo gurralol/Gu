@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -euo pipefail
-build="${BLENDPHYS_TEST_BUILD:-$HOME/Projects/build_blendphys}"
+build="${BLENDPHYS_TEST_BUILD:-$HOME/Projects/build_gu}"
 export BLENDER_USER_RESOURCES="$build/test-profile"
 export BLENDER_USER_CONFIG="$BLENDER_USER_RESOURCES/config"
 export BLENDER_USER_DATAFILES="$BLENDER_USER_RESOURCES/datafiles"

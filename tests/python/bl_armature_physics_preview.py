@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Run with the staged BlendPhys-ArmaturePreview.exe --background --python-exit-code 1."""
+"""Run with the staged Gu-ArmaturePreview.exe --background --python-exit-code 1."""
 
 import math
 import runpy

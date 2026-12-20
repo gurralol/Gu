@@ -49,7 +49,7 @@ def main():
     dest, *files = sys.argv[2 if named else 1:]
     if not named:
         random.Random(17).shuffle(files)
-    blender = os.getenv('BLENDER', str(Path.home()/'Projects/build_blendphys/bin/blender'))
+    blender = os.getenv('BLENDER', str(Path.home()/'Projects/build_gu/bin/blender'))
     image = Image.new("RGB", (660*len(files), 1350), "#17222c")
     font = ImageFont.truetype("DejaVuSans.ttf", 28)
     with tempfile.TemporaryDirectory() as tmp:

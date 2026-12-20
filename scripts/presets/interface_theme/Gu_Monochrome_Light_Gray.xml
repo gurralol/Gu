@@ -18,7 +18,7 @@
           <ThemeWidgetColors outline="#939393ff" outline_sel="#0a0a0aff" inner="#ecececff" inner_sel="#ecececff" item="#0a0a0a55" text="#1e1e1e" text_sel="#040404" roundness="0.5"/>
         </wcol_text>
         <wcol_option>
-          <ThemeWidgetColors outline="#939393ff" outline_sel="#404040ff" inner="#e7e7e7ff" inner_sel="#404040ff" text="#1e1e1e" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
+          <ThemeWidgetColors outline="#939393ff" outline_sel="#404040ff" inner="#e7e7e7ff" inner_sel="#404040ff" text="#1e1e1e" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5" text_sel="#1e1e1e"/>
         </wcol_option>
         <wcol_toggle>
           <ThemeWidgetColors outline="#939393ff" outline_sel="#404040ff" inner="#e7e7e7ff" inner_sel="#404040ff" item="#1e1e1eff" text="#1e1e1e" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
@@ -48,7 +48,7 @@
           <ThemeWidgetColors outline="#939393ff" outline_sel="#404040ff" inner="#c3c3c3ff" inner_sel="#404040ff" item="#585858ff" text="#1e1e1e" roundness="0.5"/>
         </wcol_tooltip>
         <wcol_menu_item>
-          <ThemeWidgetColors outline="#93939300" outline_sel="#93939300" inner="#cfcfcf00" inner_sel="#404040ff" item="#0a0a0a55" text="#1e1e1e" roundness="0.5"/>
+          <ThemeWidgetColors outline="#93939300" outline_sel="#93939300" inner="#cfcfcf00" inner_sel="#939393ff" item="#0a0a0a55" text="#1e1e1e" roundness="0.5" text_sel="#101010"/>
         </wcol_menu_item>
         <wcol_scroll>
           <ThemeWidgetColors outline="#939393ff" outline_sel="#404040ff" inner="#c3c3c300" inner_sel="#404040ff" item="#585858ff" text="#1e1e1e"/>
@@ -123,7 +123,7 @@
       </ThemeNLAEditor>
     </nla_editor>
     <dopesheet_editor>
-      <ThemeDopeSheet grid="#939393">
+      <ThemeDopeSheet grid="#939393" summary="#dec4c4ff">
         <space>
           <ThemeSpaceGeneric back="#c3c3c3" header="#b5b5b5ff" text="#1e1e1e" text_hi="#040404"/>
         </space>
@@ -151,7 +151,7 @@
       </ThemeProperties>
     </properties>
     <text_editor>
-      <ThemeTextEditor line_numbers_background="#303030" selected_text="#656565" cursor="#ffffff">
+      <ThemeTextEditor line_numbers_background="#303030" selected_text="#484848" cursor="#ffffff" line_numbers="#bdbdbd" syntax_comment="#c2c2c2" syntax_builtin="#ff9fba" syntax_symbols="#ffad94" syntax_special="#b3d974" syntax_reserved="#ffc18e" syntax_preprocessor="#cdb4fa">
         <space>
           <ThemeSpaceGeneric back="#202020" header="#b5b5b5ff" text="#eeeeee"/>
         </space>
@@ -165,7 +165,7 @@
       </ThemeNodeEditor>
     </node_editor>
     <outliner>
-      <ThemeOutliner match="#4c4c4c" selected_highlight="#aaaaaa" active="#aaaaaa" selected_object="#0a0a0a" active_object="#404040" row_alternate="#5858580c">
+      <ThemeOutliner match="#4c4c4c" selected_highlight="#aaaaaa" active="#f1f1f1" selected_object="#0a0a0a" active_object="#404040" row_alternate="#5858580c">
         <space>
           <ThemeSpaceGeneric back="#c3c3c3" header="#b5b5b5ff" text="#1e1e1e" text_hi="#040404"/>
         </space>

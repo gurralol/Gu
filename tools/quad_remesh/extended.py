@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Run the opt-in QuadriFlow candidate on a triangle OBJ from fixtures.py.
 
-Requires the Linux x64 BlendPhys Release build's two static libraries. Applies
+Requires the Linux x64 Gu Release build's two static libraries. Applies
 extended.patch only to temporary source copies, leaving Blender intact. Controls
 JSON supports per-vertex density, guides [{points: [[x,y,z],...], strength: 1}],
 guide_radius in object units, per-triangle groups and group_strength. Precomputed
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def build():
-    build_dir = Path(os.environ.get("BLENDPHYS_TEST_BUILD", ROOT.parent / "build_blendphys"))
+    build_dir = Path(os.environ.get("BLENDPHYS_TEST_BUILD", ROOT.parent / "build_gu"))
     out = Path("/tmp/bp-extended")
     out.mkdir(exist_ok=True, mode=0o700)
     if out.is_symlink() or out.stat().st_uid != os.getuid() or out.stat().st_mode & 0o002:

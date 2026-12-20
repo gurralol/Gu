@@ -58,7 +58,7 @@ BLENDER_DIR = ""
 # Path Constants
 
 # These files are included along side a portable Blender installation.
-BLENDER_DESKTOP = "blendphys.desktop"
+BLENDER_DESKTOP = "gu.desktop"
 # The target binary.
 BLENDER_FILENAME = "blender"
 # The target binary (thumbnailer).
@@ -172,7 +172,7 @@ def handle_desktop_file(do_register: bool, all_users: bool) -> str | None:
 
 
 def _handle_desktop_entry(do_register: bool, all_users: bool, theme: str) -> str | None:
-    filename = "blendphys-{:s}.desktop".format(theme) if theme else BLENDER_DESKTOP
+    filename = "gu-{:s}.desktop".format(theme) if theme else BLENDER_DESKTOP
 
     if all_users:
         base_dir = os.path.join(SYSTEM_PREFIX, "share")
@@ -208,7 +208,7 @@ def _handle_desktop_entry(do_register: bool, all_users: bool, theme: str) -> str
 
     if theme:
         icon_path = os.path.join(BLENDER_DIR, "gu_{:s}_icon.png".format(theme))
-        data = data.replace("\nIcon=blendphys-{:s}\n".format(theme), "\nIcon={:s}\n".format(icon_path))
+        data = data.replace("\nIcon=gu-{:s}\n".format(theme), "\nIcon={:s}\n".format(icon_path))
 
     with open(filepath_desktop_dst, "w", encoding="utf-8") as fh:
         fh.write(data)
@@ -335,7 +335,7 @@ def handle_mime_association_xml(do_register: bool, all_users: bool) -> str | Non
 
 
 def handle_mime_association_default(do_register: bool, all_users: bool) -> str | None:
-    # `xdg-mime default blendphys.desktop application/x-blender`
+    # `xdg-mime default gu.desktop application/x-blender`
 
     if VERBOSE:
         sys.stdout.write("- {:s} mime type as default\n".format(
@@ -357,7 +357,7 @@ def handle_mime_association_default(do_register: bool, all_users: bool) -> str |
 
 
 def handle_icon(do_register: bool, all_users: bool) -> str | None:
-    filename = "blendphys.svg"
+    filename = "gu.svg"
     if all_users:
         base_dir = os.path.join(SYSTEM_PREFIX, "share")
     else:

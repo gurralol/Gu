@@ -36,7 +36,7 @@
 	<key>CFBundleGetInfoString</key>
 	<string>${MACOSX_BUNDLE_LONG_VERSION_STRING}, BlendPhys contributors</string>
 	<key>CFBundleIconFile</key>
-	<string>blendphys.icns</string>
+	<string>gu.icns</string>
 	<key>CFBundleDisplayName</key>
 	<string>Gu</string>
 	<key>CFBundleIdentifier</key>

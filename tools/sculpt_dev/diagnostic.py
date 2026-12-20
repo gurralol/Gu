@@ -7,7 +7,7 @@ import shlex
 import subprocess
 
 root = Path(__file__).resolve().parents[2]
-build = Path.home() / "Projects/build_blendphys_sculpt"
+build = Path.home() / "Projects/build_gu_sculpt"
 assert (build / 'bin/blender').is_file()
 folder = build / 'diagnostics'
 folder.mkdir(exist_ok=True)

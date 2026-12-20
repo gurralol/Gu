@@ -99,11 +99,11 @@ def main():
     for name, mark in (("blender", icon), ("blender_logo_large", "jelly")):
         (RELEASE / f"datafiles/icons_svg/{name}.svg").write_text(symbolic_mark(mark, "#ffffff", 1600))
 
-    (RELEASE / "windows/icons/blendphys.ico").write_bytes(windows_icon(images, sizes))
+    (RELEASE / "windows/icons/gu.ico").write_bytes(windows_icon(images, sizes))
     chunks = b''.join(struct.pack(">4sI", key, len(images[n]) + 8) + images[n]
                       for key, n in [(b'icp4', 16), (b'icp5', 32), (b'icp6', 64), (b'ic07', 128),
                                      (b'ic08', 256), (b'ic09', 512), (b'ic10', 1024)])
-    (RELEASE / "darwin/Blender.app/Contents/Resources/blendphys.icns").write_bytes(
+    (RELEASE / "darwin/Blender.app/Contents/Resources/gu.icns").write_bytes(
         struct.pack(">4sI", b'icns', len(chunks) + 8) + chunks)
 
 

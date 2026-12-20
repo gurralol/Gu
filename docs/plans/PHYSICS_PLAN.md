@@ -2,7 +2,7 @@
 
 ## Goal
 
-One physics system in BlendPhys that brings characters to life on top of their animation,
+One physics system in Gu that brings characters to life on top of their animation,
 with every part able to affect every other part.
 
 - **Flesh:** tetrahedral soft bodies.
@@ -35,7 +35,7 @@ mechanisms) have to keep working, not only character accessories.
 
 ## Working rules
 
-- **Branch:** work in this checkout on `blendphys`. Never push to `origin` (upstream Blender).
+- **Branch:** work in this checkout on `gu`. Never push to `origin` (upstream Blender).
 - **One commit per step**, made once the step builds and its tests pass. Start the message
   with `Physics:` and the step number, for example `Physics: 1.1 Apply force fields to soft bodies`.
   Tick the step's checkbox in this file in the same commit.
@@ -304,7 +304,7 @@ results move slightly. That's fine: the tests check behavior and replay, not sto
 
 - [x] **5.12i** Remember character inputs and resolve nested anatomy collections. Verify in `fascia_fat.py`.
 
-- [x] **5.12j** Generate characters from the BlendPhys sidebar and F3. Verify in `fascia_fat.py`.
+- [x] **5.12j** Generate characters from the Gu sidebar and F3. Verify in `fascia_fat.py`.
 
 - [x] **5.12k** Transfer painted groups and materials and detect losses. Verify in `fascia_fat.py`.
 
@@ -1029,7 +1029,7 @@ Tagged `physics-p9`.
 ## Phase 11: Physics interpolation for armatures
 
 - [x] **11.1** Build an opt-in torso motion prototype for viewport evaluation.
-  1. Link `BlendPhys-ArmaturePreview.exe` under `build/armature-preview/` with its own
+  1. Link `Gu-ArmaturePreview.exe` under `build/armature-preview/` with its own
      runtime and portable preferences. The regular Release build and shortcut stay available.
   2. Map 15 humanoid roles on the armature: pelvis, chest, head, and left/right upper arm,
      forearm, hand, thigh, shin and foot. Read proportions and orientations from rest bones.

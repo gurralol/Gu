@@ -23,6 +23,7 @@
 #include "BLI_listbase.hh"
 #include "BLI_math_color_c.hh"
 #include "BLI_math_vector_c.hh"
+#include "BLI_path_utils.hh"
 #include "BLI_rect.hh"
 #include "BLI_string.hh"
 #include "BLI_string_utf8.hh"
@@ -68,8 +69,18 @@ namespace blender::ui {
 
 /* icons are 80% of height of button (16 pixels inside 20 height) */
 #define ICON_SIZE_FROM_BUTRECT(rect) (0.8f * BLI_rcti_size_y(rect))
-/* Used e.g. by placeholders and unit hint completion. */
-#define UI_INPUT_HINT_ALPHA 0.33f
+
+static bool use_monochrome_theme()
+{
+  const bTheme *theme = U.themes.first();
+  return theme && STRPREFIX(BLI_path_basename(theme->filepath), "Gu_Monochrome_");
+}
+
+/* Keep secondary labels readable on the intermediate grays as well as black and white. */
+static float widget_hint_alpha(const float default_alpha)
+{
+  return use_monochrome_theme() ? 0.85f : default_alpha;
+}
 
 /* visual types for drawing */
 /* for time being separated from functional types */
@@ -1444,6 +1455,13 @@ static void widget_draw_icon(
     const bool has_theme = !but->col[3] && icon_get_theme_color(int(icon), color);
     const bool outline = force_outline || (btheme->tui.icon_border_intensity > 0.0f && has_theme);
 
+    /* Expanded channels have no selected button fill behind the disclosure arrow. */
+    if (icon == ICON_DOWNARROW_HLT && but->emboss == EmbossType::None && !but->col[3] &&
+        use_monochrome_theme())
+    {
+      theme::get_color_3ubv(TH_TEXT, color);
+    }
+
     /* to indicate draggable */
     if (button_drag_is_draggable(but) && (but->flag & UI_HOVER)) {
       icon_draw_ex(xs, ys, icon, aspect, 1.25f, 0.0f, color, outline, &but->icon_overlay_text);
@@ -2448,7 +2466,7 @@ static void widget_draw_textbox(const uiFontStyle *fstyle,
   if (textbox->wrap_cache->text.empty() && textbox->placeholder) {
     draw_lines = textbox_wrap_placeholder(textbox);
     style.shadow = 0;
-    col[3] *= UI_INPUT_HINT_ALPHA;
+    col[3] *= widget_hint_alpha(0.33f);
   }
   for (const StringRef line : draw_lines.as_span().slice_safe(scroll, visible_lines)) {
     if (rect.xmin > button_rect->xmax - scrollbar_pad - text_padding) {
@@ -2844,7 +2862,7 @@ static void widget_draw_text(const uiFontStyle *fstyle,
         style.shadow = 0;
         uchar col[4];
         copy_v4_v4_uchar(col, wcol->text);
-        col[3] *= UI_INPUT_HINT_ALPHA;
+        col[3] *= widget_hint_alpha(0.33f);
 
         rcti unit_hint_rect;
         unit_hint_rect.xmin = rect->xmin + text_bounds.xmax;
@@ -2874,7 +2892,7 @@ static void widget_draw_text(const uiFontStyle *fstyle,
       style.shadow = 0;
       uchar col[4];
       copy_v4_v4_uchar(col, wcol->text);
-      col[3] *= UI_INPUT_HINT_ALPHA;
+      col[3] *= widget_hint_alpha(0.33f);
       fontstyle_draw_ex(
           &style, rect, placeholder, strlen(placeholder), col, &params, nullptr, nullptr, nullptr);
     }
@@ -2885,7 +2903,7 @@ static void widget_draw_text(const uiFontStyle *fstyle,
     uchar col[4];
     copy_v4_v4_uchar(col, wcol->text);
     if (use_drawstr_right_as_hint) {
-      col[3] *= 0.5f;
+      col[3] *= widget_hint_alpha(0.5f);
     }
 
     rect->xmax -= UI_TEXT_CLIP_MARGIN;
@@ -3589,7 +3607,8 @@ static void widget_state_menu_item(WidgetType *wt,
       copy_v3_v3_uchar(wt->wcol.text, wt->wcol.text_sel);
       wt->wcol.inner[3] = 255;
     }
-    color_blend_v3_v3(wt->wcol.text, wt->wcol.inner, 0.5f);
+    /* Search paths and shortcuts use the inactive menu style. */
+    color_blend_v3_v3(wt->wcol.text, wt->wcol.inner, 1.0f - widget_hint_alpha(0.5f));
   }
   else if (state->but_flag & (BUT_ACTIVE_DEFAULT | UI_SELECT_DRAW)) {
     /* Currently-selected item. */

@@ -13,7 +13,7 @@ CASES = dict(hair=[500, 1000], sleeve=[800, 1600], portrait=[2500, 5000])
 
 def command(solver, src, dst, count):
     if solver == "baseline":
-        binary = os.environ.get("BLENDER", str(Path.home() / "Projects/build_blendphys/bin/blender"))
+        binary = os.environ.get("BLENDER", str(Path.home() / "Projects/build_gu/bin/blender"))
         return [binary, "-b", "--factory-startup", "-noaudio", "--threads", "2",
                 "--python-exit-code", "1", "-P", HERE / "stock.py", "--", src, dst, str(count)]
     if solver == "instant":

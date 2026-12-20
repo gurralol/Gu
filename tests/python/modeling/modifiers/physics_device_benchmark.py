@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Run with BlendPhys -b --factory-startup --python-exit-code 1 --python this.py."""
+"""Run with Gu -b --factory-startup --python-exit-code 1 --python this.py."""
 
 import json
 import runpy

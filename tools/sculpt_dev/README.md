@@ -1,12 +1,12 @@
-# BlendPhys Native Sculpting
+# Gu Native Sculpting
 
-Launch **BlendPhys** with `~/Projects/build_blendphys/bin/blender`. The daily build includes native sculpting. The separate Sculpt Dev installation still uses an isolated profile.
+Launch **Gu** with `~/Projects/build_gu/bin/blender`. The daily build includes native sculpting. The separate Sculpt Dev installation still uses an isolated profile.
 
 ## First stroke
 
-Choose the Sculpting workspace and select a dense mesh. A low-poly cube needs subdivision before small forms can appear. Open **BlendPhys** in the regular brush shelf to see the ten primary brushes. They also appear in **All** alongside Blender Essentials and custom brushes. The catalog path is **Brushes → Mesh Sculpt → BlendPhys**.
+Choose the Sculpting workspace and select a dense mesh. A low-poly cube needs subdivision before small forms can appear. Open **Gu** in the regular brush shelf to see the ten primary brushes. They also appear in **All** alongside Blender Essentials and custom brushes. The catalog path is **Brushes → Mesh Sculpt → Gu**.
 
-**Picking a preset.** Select a thumbnail, then open **Preset** beside the brush picker or at the top of Brush Settings. For example, choose **Grab → Flesh Grab** to pull soft material. Each thumbnail remembers its last preset in the current workspace. For example, choose **Crease → Carve**, switch to Clay, then click Crease to resume carving. The curved arrow resets that brush and remembers the default. **Search Presets** finds all 52 presets. Saving the file keeps BlendPhys preset adjustments including strength, size, spacing and sculpt profile settings.
+**Picking a preset.** Select a thumbnail, then open **Preset** beside the brush picker or at the top of Brush Settings. For example, choose **Grab → Flesh Grab** to pull soft material. Each thumbnail remembers its last preset in the current workspace. For example, choose **Crease → Carve**, switch to Clay, then click Crease to resume carving. The curved arrow resets that brush and remembers the default. **Search Presets** finds all 52 presets. Saving the file keeps Gu preset adjustments including strength, size, spacing and sculpt profile settings.
 
 | Primary | Starts with | Examples |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Choose the Sculpting workspace and select a dense mesh. A low-poly cube needs su
 | Chisel | Chisel Cut | Soft Bevel, Hair Clump, Hair Rake, Ribbon |
 | Soft Tissue | Soft Tissue | Compress, Gather, Settle, Contact |
 
-**Shared tools.** Choose **Preset → Smooth** to start with Edge Aware and use its menu for the other five filters. Set **Shift Smooth** in Brush Settings separately for each brush. Enable the brush icon beside Shift Smooth to share one choice across the scene. Turn it off to resume each preset’s own choice. While masking, Shift smooths mask weights. Choose **Preset → Mask** or press M with a BlendPhys brush in the default keymap to toggle Soft Mask and return to your previous brush. With a stock brush, M uses the usual Essentials Mask. Ctrl inverts brushes that support it.
+**Shared tools.** Choose **Preset → Smooth** to start with Edge Aware and use its menu for the other five filters. Set **Shift Smooth** in Brush Settings separately for each brush. Enable the brush icon beside Shift Smooth to share one choice across the scene. Turn it off to resume each preset’s own choice. While masking, Shift smooths mask weights. Choose **Preset → Mask** or press M with a Gu brush in the default keymap to toggle Soft Mask and return to your previous brush. With a stock brush, M uses the usual Essentials Mask. Ctrl inverts brushes that support it.
 
 - **Soft Clay**, **Crisp Strips** and **Clay Buildup** shape broad forms. The ordinary brush controls for radius, strength, pressure, symmetry, masks, face sets and falloff still apply.
 - **Chisel Cut**, **Ribbon**, **Hair Clump** and **Sculpt Crease** follow the stroke direction. Change width, depth, shoulder where available, heading smoothing and tilt response in Brush Settings. The moving ellipse shows working width and the cross ticks show the transverse axis. The larger falloff can still affect the surrounding surface.
@@ -78,13 +78,13 @@ Bake cavity, wear, signed relief and tangent normals from Paint Transfer. Check 
 
 ## Gallery and verification
 
-Open **Sculpt Gallery/index.html** to compare the character views, or **Brushes.html** to search the installed previews. Use BlendPhys to open the corresponding blend files. Select the face, fringe, cape, brooch or palm and enter Sculpt Mode to edit its layers.
+Open **Sculpt Gallery/index.html** to compare the character views, or **Brushes.html** to search the installed previews. Use Gu to open the corresponding blend files. Select the face, fringe, cape, brooch or palm and enter Sculpt Mode to edit its layers.
 
 
 
-Run `ninja -C ~/Projects/build_blendphys -j 10 install` from the daily checkout. Reserve `tools/sculpt_dev/build` for the separate development worktree. Run `tools/sculpt_dev/test` for the background suite. The foreground test uses `~/Projects/build_blendphys/bin/blender --factory-startup --enable-event-simulate -P tests/python/sculpt_paint/native_sculpt_ui.py`. Check the log for PASS. The dense benchmark uses `~/Projects/build_blendphys/bin/blender -b --factory-startup --python-exit-code 1 -P tools/sculpt_dev/benchmark.py -- 317 1000 2236 3162`. Large runs require substantial RAM.
+Run `ninja -C ~/Projects/build_gu -j 10 install` from the daily checkout. Reserve `tools/sculpt_dev/build` for the separate development worktree. Run `tools/sculpt_dev/test` for the background suite. The foreground test uses `~/Projects/build_gu/bin/blender --factory-startup --enable-event-simulate -P tests/python/sculpt_paint/native_sculpt_ui.py`. Check the log for PASS. The dense benchmark uses `~/Projects/build_gu/bin/blender -b --factory-startup --python-exit-code 1 -P tools/sculpt_dev/benchmark.py -- 317 1000 2236 3162`. Large runs require substantial RAM.
 
-The studies are adaptations of the two existing project files. Use the original **Studies** folder as input and a new folder for output with `~/Projects/build_blendphys/bin/blender -b --factory-startup --python-exit-code 1 -P tools/sculpt_dev/studies.py -- INPUT OUTPUT`. This replaces same-named study outputs in that folder.
+The studies are adaptations of the two existing project files. Use the original **Studies** folder as input and a new folder for output with `~/Projects/build_gu/bin/blender -b --factory-startup --python-exit-code 1 -P tools/sculpt_dev/studies.py -- INPUT OUTPUT`. This replaces same-named study outputs in that folder.
 
 To reproduce the gallery, run gallery.py with the native study directory and a separate output directory. Run hand.py and review.py with the gallery output directory. Pass paths after the Blender double dash. The gallery scripts write same-named outputs. Use a fresh directory for each run.
 

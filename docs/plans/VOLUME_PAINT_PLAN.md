@@ -29,7 +29,7 @@ X-Ray view of the inside edges and points in weight colours.
 
 ## Working rules
 
-- Branch `blendphys`, never push. One commit per step, prefixed `Weight Paint: <step>`, with the
+- Branch `gu`, never push. One commit per step, prefixed `Weight Paint: <step>`, with the
   step's checkbox ticked in the same commit. Tag `volume-paint-pN` at each phase
   end, then stop until the user continues.
 - No DNA edits: `DNA_brush_enums.h` is under `DNA_scene_types.h`, so touching it rebuilds about

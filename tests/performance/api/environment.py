@@ -176,8 +176,8 @@ class TestEnvironment:
 
     def _blender_executable_name(self, directory: pathlib.Path) -> pathlib.Path:
         if platform.system() == "Windows":
-            if (directory / 'BlendPhys.exe').is_file():
-                return pathlib.Path('BlendPhys.exe')
+            if (directory / 'Gu.exe').is_file():
+                return pathlib.Path('Gu.exe')
             return pathlib.Path('blender.exe')
         elif platform.system() == "Darwin":
             return pathlib.Path('Blender.app') / 'Contents' / 'MacOS' / 'Blender'

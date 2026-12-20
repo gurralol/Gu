@@ -1,8 +1,8 @@
 # Native stylized texture painting
 
-Work on blendphys. One buildable tested commit per step, prefix Painting: and step number.
+Work on gu. One buildable tested commit per step, prefix Painting: and step number.
 Tick its checkbox in that commit. Never push automatically. Preserve legacy assets and files.
-Test with `ctest --test-dir ../build_blendphys -R '^bl_(texture_paint|stylized_paint|paint_stack)' --output-on-failure`.
+Test with `ctest --test-dir ../build_gu -R '^bl_(texture_paint|stylized_paint|paint_stack)' --output-on-failure`.
 Check sculpt, vertex, weight and Grease Pencil after shared changes.
 
 Target native Texture Paint and Image Editor, opt-in advanced brushes and editable PBR stacks.
@@ -225,7 +225,7 @@ drivers, tilt calibration and subjective feel remain unverified.
 painting scripts and the brush library to the checkout. All 19 selected CTests passed
 in 40.79 seconds with two jobs. Selection included texture, stylized and stack tests,
 sculpt brushes and curves, Grease Pencil paint, vertex and weight brushes. Run
-`python3 tests/python/sculpt_paint/stylized/foreground_tests.py ../build_blendphys/bin/blender`
+`python3 tests/python/sculpt_paint/stylized/foreground_tests.py ../build_gu/bin/blender`
 with a working display. Four foreground tests passed, including compute comparison
 (maximum absolute error 3.25e-6) and simulated device failure. All three demo
 files reopened with two audited material stacks each. WITH_GTESTS was off.

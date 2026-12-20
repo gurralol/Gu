@@ -1,4 +1,4 @@
-# Character physics in BlendPhys
+# Character physics in Gu
 
 One XPBD solver simulates flesh, cloth, strands, rigid props and jiggle bones together, with
 contact and attachments between all of them, also between characters. This guide shows how to
@@ -354,7 +354,7 @@ by half or more can't flow aside fast enough, so it gives way in a burst.
 The regression example uses two independently animated muscles and adds a controlled
 12 mm skin pull to make the crossing visible. Play from frame 1. Yellow marks the sliding
 fat and green marks a tether. Disable the skin's **Inspection window** modifier to see
-the whole outer surface. To recreate the playable file, run the BlendPhys executable in
+the whole outer surface. To recreate the playable file, run the Gu executable in
 background mode with `--factory-startup --python tests/python/modeling/modifiers/fascia_fat.py
 -- <absolute-output-path.blend>` from the checkout.
 
@@ -650,7 +650,7 @@ points. Cached playback has no live diagnostic samples.
 
 ## Experimental tetrahedral volume safeguards
 
-Start BlendPhys in a fresh process with `BLENDPHYS_STRICT_VOLUME=2` and bake
+Start Gu in a fresh process with `BLENDPHYS_STRICT_VOLUME=2` and bake
 from the start. The switch is process-wide. The file does not store it.
 Free earlier caches before changing modes. Existing locked takes play as saved.
 With the variable unset, the usual solver and cache behavior apply.

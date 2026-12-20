@@ -10852,12 +10852,12 @@ zwp_pointer_gestures_v1 *GHOST_SystemWayland::wp_pointer_gestures_get()
   return display_->wp.pointer_gestures;
 }
 
-/* Match Gu's blendphys.desktop so the compositor groups it separately from Blender. */
+/* Match Gu's gu.desktop so the compositor groups it separately from Blender. */
 static const char *ghost_wl_app_id = (
 #ifdef WITH_GHOST_WAYLAND_APP_ID
     STRINGIFY(WITH_GHOST_WAYLAND_APP_ID)
 #else
-    "blendphys"
+    "gu"
 #endif
 );
 

@@ -1089,7 +1089,7 @@ class WM_OT_url_open(Operator):
         return {'FINISHED'}
 
 
-_BLENDPHYS_URL = "https://github.com/gurralol/BlendPhys"
+_GU_URL = "https://github.com/gurralol/Gu"
 
 
 class WM_OT_url_open_preset(Operator):
@@ -1122,9 +1122,9 @@ class WM_OT_url_open_preset(Operator):
     # Allow dynamically extending.
     preset_items = [
         (('BUG', iface_("Bug"), tip_("Report a Gu bug")),
-         _BLENDPHYS_URL + "/issues"),
+         _GU_URL + "/issues"),
         (('RELEASE_NOTES', iface_("Release Notes"), tip_("Browse Gu releases")),
-         _BLENDPHYS_URL + "/releases"),
+         _GU_URL + "/releases"),
         # Dynamic URLs.
         (('MANUAL', iface_("User Manual"),
           tip_("The reference manual for this version of Blender")),
@@ -3593,7 +3593,7 @@ class WM_MT_splash(Menu):
 
             col2.operator("wm.url_open_preset", text="Manual", icon='URL').type = 'MANUAL'
             col2.operator("wm.url_open", text="Gu Guide", icon='URL').url = (
-                _BLENDPHYS_URL + "/blob/main/PHYSICS_GUIDE.md"
+                _GU_URL + "/blob/main/PHYSICS_GUIDE.md"
             )
             col2.operator("wm.url_open", text="User Communities", icon='URL').url = "https://www.blender.org/community/"
             col2.operator("wm.url_open", text="Get Involved", icon='URL').url = "https://www.blender.org/get-involved/"
@@ -3661,11 +3661,11 @@ class WM_MT_splash_about(Menu):
 
         col = split.column(align=True)
         col.emboss = 'PULLDOWN_MENU'
-        notices = _BLENDPHYS_URL + "/blob/main/release/license/"
-        col.operator("wm.url_open", text="Gu", icon='URL').url = _BLENDPHYS_URL
+        notices = _GU_URL + "/blob/main/release/license/"
+        col.operator("wm.url_open", text="Gu", icon='URL').url = _GU_URL
         col.operator("wm.url_open_preset", text="Releases", icon='URL').type = 'RELEASE_NOTES'
         col.separator(factor=2.0)
-        col.operator("wm.url_open", text="Credits", icon='URL').url = notices + "BlendPhys.md"
+        col.operator("wm.url_open", text="Credits", icon='URL').url = notices + "Gu.md"
         col.operator("wm.url_open", text="Licenses", icon='URL').url = notices + "license.md"
         col.operator("wm.url_open_preset", text="Blender Credits", icon='URL').type = 'CREDITS'
         col.operator("wm.url_open_preset", text="Blender Website", icon='URL').type = 'BLENDER'

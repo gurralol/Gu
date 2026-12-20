@@ -116,7 +116,7 @@ and Quad Copy in a portable Linux x86-64 build, run these commands from the chec
 pinned openclare C library into the build directory. No system install is needed.
 
 ```bash
-build="$HOME/Projects/build_blendphys"
+build="$HOME/Projects/build_gu"
 archive="openclare-capi-0.44.0-linux-x64.tar.gz"
 mkdir -p "$build"
 curl -fL "https://github.com/marcgardent/openclare/releases/download/v0.44.0/$archive" \
@@ -126,5 +126,5 @@ cmake -S . -B "$build" -G Ninja -DWITH_INSTALL_PORTABLE=ON -DOPENCLARE_ROOT="$sd
 ninja -C "$build" -j 10 install
 ```
 
-Launch `~/Projects/build_blendphys/bin/blender`. See [validation notes](VALIDATION.md)
+Launch `~/Projects/build_gu/bin/blender`. See [validation notes](VALIDATION.md)
 for the comparison results and known limitations.
