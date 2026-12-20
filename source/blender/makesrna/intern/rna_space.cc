@@ -765,6 +765,7 @@ static const EnumPropertyItem spreadsheet_table_id_type_items[] = {
 #  include "ED_fileselect.hh"
 #  include "ED_image.hh"
 #  include "ED_node.hh"
+#  include "ED_references.hh"
 #  include "ED_render.hh"
 #  include "ED_screen.hh"
 #  include "ED_sequencer.hh"
@@ -2149,6 +2150,40 @@ static void rna_ReferenceAdjustments_white_set(PointerRNA *ptr, float value)
 {
   auto &settings = *static_cast<ReferenceAdjustments *>(ptr->data);
   settings.white_point = std::clamp(value, settings.black_point + 0.001f, 1.0f);
+}
+
+static Histogram *reference_histogram(PointerRNA *ptr)
+{
+  if (!ptr->owner_id || ptr->owner_id->id_type() != ID_SCR) {
+    return nullptr;
+  }
+  ARegion *region = BKE_screen_find_region_in_space(
+      id_cast<bScreen *>(ptr->owner_id), static_cast<SpaceLink *>(ptr->data), RGN_TYPE_WINDOW);
+  if (!region) {
+    return nullptr;
+  }
+  return ed::references::histogram_get(*region, *static_cast<SpaceReferences *>(ptr->data));
+}
+
+static PointerRNA rna_SpaceReferences_histogram_get(PointerRNA *ptr)
+{
+  return RNA_pointer_create_with_parent(*ptr, RNA_Histogram, reference_histogram(ptr));
+}
+
+static int rna_SpaceReferences_bins_length(const PointerRNA *, int length[RNA_MAX_ARRAY_DIMENSION])
+{
+  length[0] = 256;
+  return length[0];
+}
+
+static void rna_SpaceReferences_bins_get(PointerRNA *ptr, float *values)
+{
+  if (Histogram *histogram = reference_histogram(ptr)) {
+    std::copy_n(histogram->data_luma, 256, values);
+  }
+  else {
+    std::fill_n(values, 256, 0.0f);
+  }
 }
 
 static void rna_SpaceReferences_board_set(PointerRNA *ptr, PointerRNA value, ReportList *)
@@ -9911,6 +9946,17 @@ static void rna_def_space_references(BlenderRNA *brna)
 
   srna = RNA_def_struct(brna, "SpaceReferences", "Space");
   RNA_def_struct_ui_text(srna, "References", "Independent view of a reference board");
+  PropertyRNA *hist = RNA_def_property(srna, "histogram", PROP_POINTER, PROP_NONE);
+  RNA_def_property_struct_type(hist, "Histogram");
+  RNA_def_property_pointer_funcs(hist, "rna_SpaceReferences_histogram_get", nullptr, nullptr, nullptr);
+  RNA_def_property_ui_text(hist, "Histogram", "Luminance entering Levels");
+  PropertyRNA *bins = RNA_def_property(srna, "histogram_bins", PROP_FLOAT, PROP_NONE);
+  RNA_def_property_flag(bins, PROP_DYNAMIC);
+  RNA_def_property_multi_array(bins, 1, nullptr);
+  RNA_def_property_dynamic_array_funcs(bins, "rna_SpaceReferences_bins_length");
+  RNA_def_property_float_funcs(bins, "rna_SpaceReferences_bins_get", nullptr, nullptr);
+  RNA_def_property_clear_flag(bins, PROP_EDITABLE);
+  RNA_def_property_ui_text(bins, "Histogram Bins", "Normalized sample counts from the last redraw");
   update(RNA_def_boolean(srna, "edit_selection", false, "Selected Images", "Edit selected placements"));
   update(RNA_def_boolean(srna, "show_original", false, "Show Original", "Bypass all corrections in this view"));
   PropertyRNA *prop = RNA_def_pointer(

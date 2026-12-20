@@ -78,21 +78,30 @@ class REFERENCES_PT_adjustments(Panel):
             for name in fields:
                 field(group, name)
 
-        controls.label(text="Levels")
-        levels = controls.column(align=True)
-        for name in ("black_point", "midtones", "white_point"):
-            field(levels, name)
+        header, levels = controls.panel("references_levels", default_closed=True)
+        header.label(text="Levels")
+        if levels:
+            levels.label(text="Selected Images" if space.edit_selection else "Entire Board")
+            if any(item.image and (not space.edit_selection or item.selected) for item in board.images):
+                levels.template_histogram(space, "histogram")
+            else:
+                levels.label(text="No images to sample", icon='INFO')
+            sliders = levels.column(align=True)
+            for name in ("black_point", "midtones", "white_point"):
+                field(sliders, name)
 
-        controls.label(text="Study Tools")
-        study = controls.column(align=True)
-        field(study, "mode")
-        if settings.mode == 'POSTERIZE':
-            field(study, "steps")
-        elif settings.mode == 'THRESHOLD':
-            field(study, "threshold")
-        field(study, "blur")
-        field(study, "invert")
-        field(study, "flip")
+        header, tools = controls.panel("references_study", default_closed=True)
+        header.label(text="Study Tools")
+        if tools:
+            study = tools.column(align=True)
+            field(study, "mode")
+            if settings.mode == 'POSTERIZE':
+                field(study, "steps")
+            elif settings.mode == 'THRESHOLD':
+                field(study, "threshold")
+            field(study, "blur")
+            field(study, "invert")
+            field(study, "flip")
 
         row = col.row(align=True)
         row.operator("references.reset_adjustments",

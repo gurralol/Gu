@@ -4,11 +4,16 @@
 
 #include <cmath>
 
+#include "DNA_image_types.h"
 #include "DNA_space_types.h"
 #include "DNA_windowmanager_types.h"
 
 #include "MEM_guardedalloc.h"
+#include "BLI_array.hh"
 #include "BLI_colorspace.hh"
+#include "BLI_hash_mm2a.hh"
+#include "BLI_vector.hh"
+#include "BLI_math_vector_types.hh"
 #include "BLI_listbase.hh"
 #include "BLI_string.hh"
 
@@ -23,6 +28,7 @@
 #include "BLO_read_write.hh"
 #include "BLT_translation.hh"
 
+#include "ED_references.hh"
 #include "ED_screen.hh"
 #include "ED_space_api.hh"
 
@@ -64,9 +70,72 @@ static void region_init(wmWindowManager *wm, ARegion *region)
   WM_event_add_keymap_handler(&region->runtime->handlers, map);
 }
 
+struct DrawData {
+  gpu::StaticShader shader{"gpu_shader_reference"};
+  Histogram histogram{};
+  bool requested = false;
+  bool valid = false;
+  uint32_t key = 0;
+};
+
+static DrawData &draw_data(ARegion &region)
+{
+  if (!region.regiondata) {
+    region.flag |= RGN_FLAG_TEMP_REGIONDATA;
+    region.regiondata = MEM_new<DrawData>(__func__);
+  }
+  return *static_cast<DrawData *>(region.regiondata);
+}
+
+static uint32_t histogram_key(const SpaceReferences &space)
+{
+  BLI_HashMurmur2A hash;
+  BLI_hash_mm2a_init(&hash, space.edit_selection);
+  auto add = [&](const ReferenceAdjustments &a) {
+    BLI_hash_mm2a_add(&hash, reinterpret_cast<const uchar *>(&a), sizeof(a));
+    if (a.curves) {
+      BLI_hash_mm2a_add_int(&hash, a.curves->changed_timestamp);
+    }
+  };
+  if (space.board) {
+    if (!space.edit_selection) {
+      add(space.board->adjustments);
+    }
+    for (const ReferenceBoardItem &item : space.board->items) {
+      if (item.image && (!space.edit_selection || item.selected)) {
+        BLI_hash_mm2a_add_int(&hash, item.image->id.session_uid);
+        add(item.adjustments);
+      }
+    }
+  }
+  return BLI_hash_mm2a_end(&hash);
+}
+
+Histogram *histogram_get(ARegion &region, const SpaceReferences &space)
+{
+  DrawData &data = draw_data(region);
+  if (!data.histogram.height) {
+    data.histogram.height = int(80 * UI_SCALE_FAC);
+    data.histogram.ymax = data.histogram.xmax = 1;
+    data.histogram.x_resolution = 256;
+    data.histogram.channels = 3;
+    data.histogram.mode = HISTO_MODE_LUMA;
+  }
+  if (!data.valid || data.key != histogram_key(space)) {
+    data.requested = true;
+    ED_region_tag_redraw(&region);
+  }
+  return &data.histogram;
+}
+
 static void listen(const wmRegionListenerParams *params)
 {
   const wmNotifier &note = *params->notifier;
+  if (params->region->regiontype == RGN_TYPE_WINDOW && params->region->regiondata &&
+      ELEM(note.category, NC_IMAGE, NC_WM))
+  {
+    static_cast<DrawData *>(params->region->regiondata)->valid = false;
+  }
   if (ELEM(note.category, NC_IMAGE, NC_SPACE, NC_ID, NC_SCREEN) ||
       (note.category == NC_WM && note.data == ND_UNDO))
   {
@@ -84,10 +153,6 @@ static void draw_label(const char *text, const float x, const float y)
   BLF_position(font, x - BLF_width(font, text, strlen(text)) * 0.5f, y, 0);
   BLF_draw(font, text, strlen(text));
 }
-
-struct DrawData {
-  gpu::StaticShader shader{"gpu_shader_reference"};
-};
 
 static bool active(const ReferenceAdjustments &a)
 {
@@ -118,11 +183,13 @@ static void draw_image(DrawData &data,
                        const SpaceReferences &space,
                        const ReferenceBoardItem &item,
                        const float w,
-                       const float h)
+                       const float h,
+                       const bool histogram = false)
 {
   const ReferenceAdjustments &board = space.board->adjustments;
   const ReferenceAdjustments &local = item.adjustments;
-  const bool adjusted = !space.show_original && (active(board) || active(local));
+  const bool adjusted = histogram || (!space.show_original && (active(board) || active(local)));
+  const float sample_scope = histogram ? (space.edit_selection ? 1.0f : 2.0f) : 0.0f;
   ImageUser user{};
   BKE_imageuser_default(&user);
   gpu::Texture *tex = BKE_image_acquire_gpu_texture(item.image, &user);
@@ -133,7 +200,7 @@ static void draw_image(DrawData &data,
   const uint pos = GPU_vertformat_attr_add(format, "pos", gpu::VertAttrType::SFLOAT_32_32_32);
   const uint uv = GPU_vertformat_attr_add(format, "texCoord", gpu::VertAttrType::SFLOAT_32_32);
   const float radius = std::hypot(local.enabled ? local.blur : 0.0f,
-                                  board.enabled ? board.blur : 0.0f);
+                                  board.enabled && sample_scope != 1 ? board.blur : 0.0f);
   if (adjusted && data.shader.get()) {
     immBindShader(data.shader.get());
     /* Use full columns for uniform buffers with std140 alignment. */
@@ -144,10 +211,10 @@ static void draw_image(DrawData &data,
       ImBuf *buf = BKE_image_acquire_ibuf(item.image, &user, &lock);
       const bool premul = BKE_image_has_gpu_texture_premultiplied_alpha(item.image, buf);
       BKE_image_release_ibuf(item.image, buf, lock);
-      immUniform4f("filter_params", radius, float(premul), 0, 0);
+      immUniform4f("filter_params", radius, float(premul), sample_scope, 0);
     }
     else {
-      immUniform4f("filter_params", 0, 0, 0, 0);
+      immUniform4f("filter_params", 0, 0, sample_scope, 0);
     }
     bind_adjustments(local, false);
     bind_adjustments(board, true);
@@ -175,6 +242,84 @@ static void draw_image(DrawData &data,
   GPU_texture_free(tex);
 }
 
+/* Draw a bounded atlas with the regular shader. A tile contributes one unit
+ * regardless of image dimensions or the number of fully transparent samples. */
+static void update_histogram(DrawData &data, const SpaceReferences &space)
+{
+  data.requested = false;
+  Histogram &hist = data.histogram;
+  std::fill_n(hist.data_luma, 256, 0.0f);
+  Vector<const ReferenceBoardItem *> images;
+  if (space.board) {
+    for (const ReferenceBoardItem &item : space.board->items) {
+      if (item.image && (!space.edit_selection || item.selected)) {
+        images.append(&item);
+      }
+    }
+  }
+  if (images.is_empty()) {
+    data.valid = true;
+    data.key = histogram_key(space);
+    return;
+  }
+  constexpr int tile = 32;
+  constexpr int batch = 32;
+  char error[256];
+  GPUOffScreen *buffer = GPU_offscreen_create(tile, tile * batch, false,
+                                              gpu::TextureFormat::UNORM_8_8_8_8,
+                                              GPU_TEXTURE_USAGE_HOST_READ, false, error);
+  if (!buffer) {
+    return;
+  }
+  GPU_offscreen_bind(buffer, true);
+  GPU_matrix_push_projection();
+  GPU_matrix_identity_projection_set();
+  GPU_matrix_push();
+  GPU_matrix_identity_set();
+  const GPUBlend blend = GPU_blend_get();
+  GPU_blend(GPU_BLEND_NONE);
+  Array<uchar4> pixels(tile * tile * batch);
+  for (int64_t start = 0; start < images.size(); start += batch) {
+    const int count = int(std::min<int64_t>(batch, images.size() - start));
+    GPU_clear_color(0, 0, 0, 0);
+    for (int i = 0; i < count; i++) {
+      GPU_matrix_push();
+      GPU_matrix_translate_2f(0, -1.0f + (2 * i + 1) / float(batch));
+      draw_image(data, space, *images[start + i], 1, 1.0f / batch, true);
+      GPU_matrix_pop();
+    }
+    GPU_offscreen_read_color(buffer, GPU_DATA_UBYTE, pixels.data());
+    for (int i = 0; i < count; i++) {
+      int bins[256] = {};
+      int total = 0;
+      for (const uchar4 &pixel : pixels.as_span().slice(i * tile * tile, tile * tile)) {
+        if (pixel.w != 0) {
+          bins[pixel.x]++;
+          total++;
+        }
+      }
+      if (total) {
+        for (int bin = 0; bin < 256; bin++) {
+          hist.data_luma[bin] += float(bins[bin]) / total;
+        }
+      }
+    }
+  }
+  GPU_blend(blend);
+  GPU_matrix_pop();
+  GPU_matrix_pop_projection();
+  GPU_offscreen_unbind(buffer, true);
+  GPU_offscreen_free(buffer);
+  const float peak = *std::max_element(hist.data_luma, hist.data_luma + 256);
+  if (peak > 0) {
+    for (float &value : hist.data_luma) {
+      value /= peak;
+    }
+  }
+  data.valid = true;
+  data.key = histogram_key(space);
+}
+
 static void draw_handles(const float w, const float h)
 {
   const float r = 4 * UI_SCALE_FAC;
@@ -199,6 +344,9 @@ static void draw_handles(const float w, const float h)
 static void draw(const bContext *C, ARegion *region)
 {
   const auto &space = *CTX_wm_area(C)->spacedata.first_as<SpaceReferences>();
+  if (region->regiondata && draw_data(*region).requested) {
+    update_histogram(draw_data(*region), space);
+  }
   float bg[4];
   ui::theme::get_color_4fv(TH_BACK, bg);
   GPU_clear_color(bg[0], bg[1], bg[2], 1);
@@ -221,11 +369,7 @@ static void draw(const bContext *C, ARegion *region)
     GPU_matrix_translate_2f(x, y);
     GPU_matrix_rotate_2d(item.rotation * (180.0f / float(M_PI)));
     if (item.image) {
-      if (!region->regiondata) {
-        region->flag |= RGN_FLAG_TEMP_REGIONDATA;
-        region->regiondata = MEM_new<DrawData>(__func__);
-      }
-      draw_image(*static_cast<DrawData *>(region->regiondata), space, item, w, h);
+      draw_image(draw_data(*region), space, item, w, h);
     }
     if (item.selected) {
       draw_handles(w, h);

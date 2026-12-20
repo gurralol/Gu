@@ -128,7 +128,7 @@ previous recipe. Tune preset strengths on light, dark and low-contrast reference
   lifting dark tones, compressing highlights and warming or cooling an image. Preserve
   available highlight detail before display clipping. Explain in tooltips that clipped
   source detail cannot be recovered. Check gray ramps, skin tones and HDR input.
-- [ ] **3.2 Live histogram.** Show the luminance distribution entering Levels for the
+- [x] **3.2 Live histogram.** Show the luminance distribution entering Levels for the
   current scope. Sample each included placement equally, ignoring transparent pixels,
   missing images, pan and zoom. Label the scope and show an empty state. Cache bounded
   samples and refresh on relevant changes without blocking each redraw. Check known bins.

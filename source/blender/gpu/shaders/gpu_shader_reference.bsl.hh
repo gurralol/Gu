@@ -66,7 +66,7 @@ float3 to_linear(float3 rgb)
 
 /* Preserve over-range highlights until display. Exposure is a linear multiplier,
  * contrast pivots around display middle gray and hue rotates around the gray axis. */
-float3 adjust(float3 linear, float4 tone, float4 study, float4 levels, float4 light, float4 color)
+float3 adjust(float3 linear, bool before_levels, float4 tone, float4 study, float4 levels, float4 light, float4 color)
 {
   if (light.x == 0.0f) {
     return linear;
@@ -82,6 +82,9 @@ float3 adjust(float3 linear, float4 tone, float4 study, float4 levels, float4 li
   float3 rgb = to_display(linear);
   rgb = (rgb + light.y - 0.5f) * light.z + 0.5f;
   rgb = pow(max(rgb, float3(0.0f)), float3(light.w));
+  if (before_levels) {
+    return to_linear(rgb);
+  }
   if (levels.x != 0.0f || levels.y != 1.0f || levels.z != 1.0f) {
     rgb = clamp((rgb - levels.x) / max(levels.y - levels.x, 0.001f), 0.0f, 1.0f);
     rgb = pow(rgb, float3(levels.z));
@@ -137,8 +140,14 @@ float3 adjust(float3 linear, float4 tone, float4 study, float4 levels, float4 li
     col = texture(srt.image, v_out.uv);
   }
   float3 linear = (srt.to_rec709 * col).rgb;
-  linear = adjust(linear, srt.local_tone, srt.local_study, srt.local_levels, srt.local_light, srt.local_color);
-  linear = adjust(linear, srt.board_tone, srt.board_study, srt.board_levels, srt.board_light, srt.board_color);
+  linear = adjust(linear, srt.filter_params.z == 1.0f, srt.local_tone, srt.local_study, srt.local_levels, srt.local_light, srt.local_color);
+  if (srt.filter_params.z != 1.0f) {
+    linear = adjust(linear, srt.filter_params.z == 2.0f, srt.board_tone, srt.board_study, srt.board_levels, srt.board_light, srt.board_color);
+  }
+  if (srt.filter_params.z > 0.0f) {
+    frag_out.color = float4(to_display(float3(luminance(linear))), col.a);
+    return;
+  }
   col.rgb = to_display(linear);
   frag_out.color = colorspace.rec709_srgb_to_output_space(col);
 }

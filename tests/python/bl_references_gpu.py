@@ -132,6 +132,22 @@ def check():
         r, g, b = sample(region)[2]
         assert r > g > b
         board.temperature = 0
+        def bins():
+            _ = space.histogram
+            bpy.ops.wm.redraw_timer(type='DRAW_WIN_SWAP', iterations=2)
+            return list(space.histogram_bins)
+
+        distribution = bins()
+        assert distribution[0] and distribution[255], [(i, v) for i, v in enumerate(distribution) if v]
+        board.brightness = -1
+        assert bins()[0] == 1
+        space.edit_selection = True
+        assert sum(bins()) == 0
+        item.selected = True
+        assert bins()[255] > 0
+        item.selected = False
+        space.edit_selection = False
+        board.brightness = 0
     print("PASS", flush=True)
     bpy.context.preferences.view.use_save_prompt = False
     bpy.app.timers.register(lambda: (bpy.ops.wm.quit_blender(), None)[1])
