@@ -8,6 +8,7 @@
 #include "DNA_windowmanager_types.h"
 
 #include "MEM_guardedalloc.h"
+#include "BLI_colorspace.hh"
 #include "BLI_listbase.hh"
 #include "BLI_string.hh"
 
@@ -88,6 +89,26 @@ struct DrawData {
   gpu::StaticShader shader{"gpu_shader_reference"};
 };
 
+static bool active(const ReferenceAdjustments &a)
+{
+  return a.enabled && (a.grayscale || a.exposure != 0 || a.brightness != 0 ||
+                       a.contrast != 0 || a.gamma != 1 || a.saturation != 1 || a.hue != 0);
+}
+
+static void bind_adjustments(const ReferenceAdjustments &a, const bool board)
+{
+  immUniform4f(board ? "board_light" : "local_light",
+               active(a) ? std::exp2(a.exposure) : 0.0f,
+               a.brightness,
+               1.0f + a.contrast,
+               1.0f / a.gamma);
+  immUniform4f(board ? "board_color" : "local_color",
+               a.grayscale ? 0.0f : a.saturation,
+               a.hue * float(M_PI / 180.0),
+               0,
+               0);
+}
+
 static void draw_image(DrawData &data,
                        const SpaceReferences &space,
                        const ReferenceBoardItem &item,
@@ -96,8 +117,7 @@ static void draw_image(DrawData &data,
 {
   const ReferenceAdjustments &board = space.board->adjustments;
   const ReferenceAdjustments &local = item.adjustments;
-  const bool adjusted = !space.show_original &&
-                        ((board.enabled && board.grayscale) || (local.enabled && local.grayscale));
+  const bool adjusted = !space.show_original && (active(board) || active(local));
   ImageUser user{};
   BKE_imageuser_default(&user);
   gpu::Texture *tex = BKE_image_acquire_gpu_texture(item.image, &user);
@@ -109,6 +129,10 @@ static void draw_image(DrawData &data,
   const uint uv = GPU_vertformat_attr_add(format, "texCoord", gpu::VertAttrType::SFLOAT_32_32);
   if (adjusted && data.shader.get()) {
     immBindShader(data.shader.get());
+    /* Use full columns for uniform buffers with std140 alignment. */
+    immUniformMatrix4fv("to_rec709", float4x4(colorspace::scene_linear_to_rec709).ptr());
+    bind_adjustments(local, false);
+    bind_adjustments(board, true);
   }
   else {
     immBindBuiltinProgram(GPU_SHADER_3D_IMAGE_SCENE_LINEAR_TO_REC709_SRGB);
@@ -171,6 +195,7 @@ static void draw(const bContext *C, ARegion *region)
     GPU_matrix_rotate_2d(item.rotation * (180.0f / float(M_PI)));
     if (item.image) {
       if (!region->regiondata) {
+        region->flag |= RGN_FLAG_TEMP_REGIONDATA;
         region->regiondata = MEM_new<DrawData>(__func__);
       }
       draw_image(*static_cast<DrawData *>(region->regiondata), space, item, w, h);
@@ -228,7 +253,6 @@ void ED_spacetype_references()
   window->regionid = RGN_TYPE_WINDOW;
   window->init = refs::region_init;
   window->draw = refs::draw;
-  window->duplicate = [](void *) -> void * { return nullptr; };
   window->free = [](ARegion *region) {
     MEM_delete(static_cast<refs::DrawData *>(region->regiondata));
     region->regiondata = nullptr;

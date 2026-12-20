@@ -10,7 +10,18 @@ namespace builtin::reference {
 
 struct Resources {
   [[push_constant]] const float4x4 ModelViewProjectionMatrix;
-  [[push_constant]] const float3x3 gpu_scene_linear_to_rec709;
+  [[push_constant]] const float4x4 to_rec709;
+  [[push_constant]] const float4 local_light;
+  [[push_constant]] const float4 local_color;
+  [[push_constant]] const float4 board_light;
+  [[push_constant]] const float4 board_color;
+  [[push_constant]] const float4 local_levels;
+  [[push_constant]] const float4 board_levels;
+  [[push_constant]] const float4 local_study;
+  [[push_constant]] const float4 board_study;
+  [[push_constant]] const float4 local_tone;
+  [[push_constant]] const float4 board_tone;
+  [[push_constant]] const float4 filter_params;
   [[sampler(0)]] sampler2D image;
 };
 
@@ -41,15 +52,47 @@ float luminance(float3 rgb)
   return dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
 }
 
+float3 to_display(float3 linear)
+{
+  float3x3 identity = float3x3(float3(1, 0, 0), float3(0, 1, 0), float3(0, 0, 1));
+  return ColorSpace::scene_linear_to_rec709_srgb(identity, float4(linear, 1.0f)).rgb;
+}
+
+float3 to_linear(float3 rgb)
+{
+  float3 c = max(rgb, float3(0.0f));
+  return mix(c / 12.92f, pow((c + 0.055f) / 1.055f, float3(2.4f)), step(float3(0.04045f), c));
+}
+
+/* Preserve over-range highlights until display. Exposure is a linear multiplier,
+ * contrast pivots around display middle gray and hue rotates around the gray axis. */
+float3 adjust(float3 linear, float4 light, float4 color)
+{
+  if (light.x == 0.0f) {
+    return linear;
+  }
+  float3 rgb = to_display(linear * light.x);
+  rgb = (rgb + light.y - 0.5f) * light.z + 0.5f;
+  rgb = pow(max(rgb, float3(0.0f)), float3(light.w));
+  if (color.y != 0.0f) {
+    float3 axis = float3(0.57735026919f);
+    rgb = rgb * cos(color.y) + cross(axis, rgb) * sin(color.y) +
+          axis * dot(axis, rgb) * (1.0f - cos(color.y));
+  }
+  linear = to_linear(rgb);
+  return mix(float3(luminance(linear)), linear, color.x);
+}
+
 [[fragment]] void reference_frag([[resource_table]] const Resources &srt,
                                  [[resource_table]] const ColorSpace &colorspace,
                                  [[in]] const VertOut &v_out,
                                  [[out]] FragOut &frag_out)
 {
   float4 col = texture(srt.image, v_out.uv);
-  float3 linear = srt.gpu_scene_linear_to_rec709 * col.rgb;
-  col.rgb = float3(luminance(linear));
-  col = ColorSpace::scene_linear_to_rec709_srgb(float3x3(float3(1, 0, 0), float3(0, 1, 0), float3(0, 0, 1)), col);
+  float3 linear = (srt.to_rec709 * col).rgb;
+  linear = adjust(linear, srt.local_light, srt.local_color);
+  linear = adjust(linear, srt.board_light, srt.board_color);
+  col.rgb = to_display(linear);
   frag_out.color = colorspace.rec709_srgb_to_output_space(col);
 }
 

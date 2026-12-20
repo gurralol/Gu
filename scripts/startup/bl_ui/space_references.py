@@ -68,6 +68,13 @@ class REFERENCES_PT_adjustments(Panel):
         controls = col.column()
         controls.active = any(a.enabled for a in targets)
         field(controls, "grayscale")
+        for label, fields in (
+                ("Light", ("brightness", "contrast", "exposure", "gamma")),
+                ("Color", ("saturation", "hue"))):
+            controls.label(text=label)
+            group = controls.column(align=True)
+            for name in fields:
+                field(group, name)
 
         row = col.row(align=True)
         row.operator("references.reset_adjustments",

@@ -76,7 +76,7 @@ View   Add   Image       [ Board ▾ ]       [ ◐ ] [ Adjustments ▾ ] [ Pack 
   conflicts before binding B in `km_references` in
   `scripts/presets/keyconfig/keymap_data/blender_default.py`. Redraw all views of a
   changed board. Verify the shortcut leaves Sculpt Mode bindings alone.
-- [ ] **1.5 Add Light and Color.** Implement exposure in stops, brightness, contrast,
+- [x] **1.5 Add Light and Color.** Implement exposure in stops, brightness, contrast,
   gamma, saturation and hue with live preview, numeric input and neutral defaults as
   shown above. Keep gamma positive and wrap hue. Test each neutral setting, extremes,
   cancellation and an edit to mixed selections. Verify grayscale toggles restore the

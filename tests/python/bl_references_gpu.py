@@ -61,6 +61,24 @@ def check():
         space.show_original = False
         item.adjustments.enabled = False
         assert sample(region) == pixels
+        for name, value, index, expected in (
+                ("exposure", -1, 3, 188), ("brightness", 0.25, 0, 64),
+                ("contrast", -1, 0, 128), ("gamma", 2, 1, 173)):
+            setattr(board, name, value)
+            result = sample(region)
+            assert abs(result[index][0] - expected) <= 1, (name, result)
+            setattr(board, name, board.bl_rna.properties[name].default)
+        board.saturation = 0
+        assert sample(region) == gray
+        board.saturation = 1
+        board.hue = 120
+        shifted = sample(region)
+        assert shifted[4][1] > 253 and shifted[4][0] <= 1, shifted
+        board.grayscale = True
+        assert len(set(sample(region)[4])) == 1
+        board.grayscale = False
+        assert sample(region) == shifted
+        board.hue = 0
     print("PASS", flush=True)
     bpy.context.preferences.view.use_save_prompt = False
     bpy.app.timers.register(lambda: (bpy.ops.wm.quit_blender(), None)[1])

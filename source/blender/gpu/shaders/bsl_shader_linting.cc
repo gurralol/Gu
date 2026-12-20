@@ -18,6 +18,7 @@
 #include "gpu_shader_node_socket.bsl.hh"                     /* IWYU pragma: export */
 #include "gpu_shader_nodelink.bsl.hh"                        /* IWYU pragma: export */
 #include "gpu_shader_polyline.bsl.hh"                        /* IWYU pragma: export */
+#include "gpu_shader_reference.bsl.hh"                       /* IWYU pragma: export */
 #include "gpu_shader_sequencer_scope.bsl.hh"                 /* IWYU pragma: export */
 #include "gpu_shader_sequencer_widget.bsl.hh"                /* IWYU pragma: export */
 #include "gpu_shader_sequencer_zebra.bsl.hh"                 /* IWYU pragma: export */
