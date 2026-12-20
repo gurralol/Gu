@@ -249,7 +249,9 @@ void Tank::exchange(MutableSpan<double3> points,
     const double ratio = mass * inverse_mass[v];
     points[v] += (dt * s.velocities[i] - (points[v] - previous[v])) * (ratio / (1 + ratio));
     inverse_mass[v] /= 1 + ratio;
-    s.retained[v].count++;
+    if (++s.retained[v].count == receivers[owners[v]].capacity) {
+      s.retained[v].elapsed = 0;
+    }
     s.stored++;
   }
   s.positions.resize(kept);
@@ -263,6 +265,13 @@ void Tank::exchange(MutableSpan<double3> points,
     const Receiver &material = receivers[owners[v]];
     int lost = 0;
     if (water.count == material.capacity && s.next_id < 16777216) {
+      /* Give a saturated drop time to form. Otherwise adjacent wet guides can
+       * capture and re-emit the same water on alternating solver ticks. */
+      water.elapsed += dt;
+      if (water.elapsed < 0.1) {
+        continue;
+      }
+      water.elapsed = 0;
       s.ids.push_back(s.next_id++);
       s.positions.push_back(points[v] - double3(0, 0, 0.5 * spacing));
       s.velocities.push_back((points[v] - previous[v]) / dt);

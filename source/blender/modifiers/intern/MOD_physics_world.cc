@@ -1995,7 +1995,8 @@ static xpbd::liquid::Receiver liquid_receiver(const ModifierData &md)
     }
     return xpbd::liquid::Receiver{std::max(0.01f, data.liquid_drying_time),
                                   data.liquid_capacity,
-                                  data.liquid_evaporation_time};
+                                  data.liquid_evaporation_time,
+                                  data.liquid_adhesion};
   };
   switch (md.type) {
     case eModifierType_Cloth:

@@ -1417,6 +1417,90 @@ static FloorControls interpolate_floor(const FloorControls &a, const FloorContro
           t < 1.0 ? a.enabled : b.enabled};
 }
 
+/* Only join disconnected pieces. A point can enter one pair per tick, keeping
+ * the maximum attraction independent of the number of nearby wet neighbors. */
+static void wet_adhesion(World &world, const FrameInputs &inputs, const double dt)
+{
+  Particles &sim = world.particles;
+  const auto &tank = *world.liquid;
+  struct Sample {
+    int body, point;
+    double strength, radius;
+  };
+  Vector<Sample> samples;
+  const double reach = 0.5 * tank.spacing;
+  for (int b = 0; b < tank.live_bodies; b++) {
+    const auto &body = world.bodies[b];
+    const auto &collision = inputs.bodies[b].collision;
+    const auto &material = tank.receivers[b];
+    if (!material.adhesion || body.surface.object_faces.is_empty() ||
+        !contact::accepts(tank.boundaries.filter, collision.filter))
+    {
+      continue;
+    }
+    const double radius = body.strand_edges.is_empty() ? collision.distance :
+                                                          body.settings.strand.radius;
+    for (const int v : body.points) {
+      const double strength = material.adhesion * tank.state.wetness[v];
+      if (strength > 0) {
+        samples.append({b, v, strength, radius});
+      }
+    }
+  }
+  if (samples.size() < 2) {
+    return;
+  }
+  /* Sort by the original prediction so the sweep remains valid after corrections. */
+  Array<double> x(sim.positions.size());
+  for (const Sample &sample : samples) {
+    x[sample.point] = sim.positions[sample.point].x;
+  }
+  std::sort(samples.begin(), samples.end(), [&](const Sample &a, const Sample &b) {
+    return x[a.point] == x[b.point] ? a.point < b.point : x[a.point] < x[b.point];
+  });
+  Array<bool> used(sim.positions.size(), false);
+  for (const int i : samples.index_range()) {
+    const Sample &a = samples[i];
+    const int v = a.point;
+    if (used[v]) {
+      continue;
+    }
+    double best = reach;
+    int partner = -1;
+    for (int j = i + 1; j < samples.size(); j++) {
+      const Sample &b = samples[j];
+      const int w = b.point;
+      if (x[w] - x[v] > best) {
+        break;
+      }
+      if (used[w] || sim.pieces[v] == sim.pieces[w] ||
+          sim.inverse_masses[v] + sim.inverse_masses[w] == 0 ||
+          !contact::accepts(inputs.bodies[a.body].collision.filter,
+                            inputs.bodies[b.body].collision.filter))
+      {
+        continue;
+      }
+      const double distance = math::distance(sim.positions[v], sim.positions[w]);
+      if (distance > a.radius + b.radius && distance < best) {
+        partner = j;
+        best = distance;
+      }
+    }
+    if (partner < 0) {
+      continue;
+    }
+    const Sample &b = samples[partner];
+    const int w = b.point;
+    const double strength = std::min(a.strength, b.strength);
+    const double pull = std::min(0.1 * (best - a.radius - b.radius), 10 * dt * dt) * strength;
+    const double3 change = (sim.positions[w] - sim.positions[v]) *
+                           (pull / (best * (sim.inverse_masses[v] + sim.inverse_masses[w])));
+    sim.positions[v] += change * sim.inverse_masses[v];
+    sim.positions[w] -= change * sim.inverse_masses[w];
+    used[v] = used[w] = true;
+  }
+}
+
 static void advance_substep(World &world,
                             Array<double3> &previous_sweep,
                             contact::ContactScratch &scratch,
@@ -1770,6 +1854,9 @@ static void advance_substep(World &world,
           wet = float(std::clamp(wet + dt * rate, 0.0, 1.0));
         }
       }
+    }
+    if (!exposure.is_empty() && boundary.collide) {
+      wet_adhesion(world, inputs, dt);
     }
     if (!surfaces.is_empty() && !world.embeddings.is_empty()) {
       carry_embedded(world);

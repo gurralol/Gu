@@ -151,6 +151,7 @@ static void copy_data(const ModifierData *md, ModifierData *target, const int fl
   tclmd->use_liquid_wetness = clmd->use_liquid_wetness;
   tclmd->liquid_drying_time = clmd->liquid_drying_time;
   tclmd->liquid_capacity = clmd->liquid_capacity;
+  tclmd->liquid_adhesion = clmd->liquid_adhesion;
   tclmd->liquid_evaporation_time = clmd->liquid_evaporation_time;
   tclmd->static_friction = clmd->static_friction;
   tclmd->collision_layers = clmd->collision_layers;

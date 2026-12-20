@@ -687,6 +687,7 @@ class LiquidInteractionPanel:
         layout.prop(md, "use_liquid_wetness")
         if md.use_liquid_wetness:
             layout.prop(md, "liquid_drying_time", text="Drying Time (s)")
+            layout.prop(md, "liquid_adhesion", text="Wet Clumping" if md.type == 'STRAND' else "Wet Adhesion")
             layout.prop(md, "liquid_capacity", text="Particles per Point")
             if md.liquid_capacity:
                 layout.prop(md, "liquid_evaporation_time", text="Evaporation (s)")

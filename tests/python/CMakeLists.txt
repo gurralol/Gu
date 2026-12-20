@@ -778,6 +778,11 @@ add_blender_test(
 )
 
 add_blender_test(
+  modifier_physics_liquid_adhesion
+  --python ${TEST_PYTHON_DIR}/modeling/modifiers/physics_liquid_adhesion.py
+)
+
+add_blender_test(
   modifier_physics_body_strands
   --python ${TEST_PYTHON_DIR}/modeling/modifiers/physics_body_strands.py
 )

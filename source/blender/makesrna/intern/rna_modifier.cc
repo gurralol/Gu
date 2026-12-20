@@ -5633,6 +5633,12 @@ static void rna_def_liquid_interaction(StructRNA *srna)
   RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
+  prop = RNA_def_property(srna, "liquid_adhesion", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_range(prop, 0, 1);
+  RNA_def_property_ui_text(prop, "Wet Adhesion", "Attraction between nearby wet pieces with adhesion enabled");
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
   prop = RNA_def_property(srna, "liquid_capacity", PROP_INT, PROP_NONE);
   RNA_def_property_range(prop, 0, 1000);
   RNA_def_property_ui_range(prop, 0, 10, 1, 0);

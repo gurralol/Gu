@@ -30,6 +30,7 @@ struct Receiver {
   double drying = 0;
   int capacity = 0;
   double evaporation = 0;
+  double adhesion = 0;
   bool operator==(const Receiver &) const = default;
 };
 

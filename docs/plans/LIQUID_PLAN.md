@@ -1,6 +1,6 @@
 # Native liquid physics for BlendPhys
 
-**Phase 3 complete.** The Liquid modifier runs on the CPU in the
+**Phase 4 complete.** The Liquid modifier runs on the CPU in the
 [shared character solver](PHYSICS_PLAN.md). Fluid (Mantaflow) remains available for
 existing liquid scenes, smoke and fire. Preserve its Python API, files and caches.
 Native Liquid must work in builds without Mantaflow.
@@ -20,7 +20,7 @@ guides gather and drip. Moving either the ball or the cloth moves the water.
 | --- | --- |
 | Physics Properties | Add and remove Liquid on a mesh beside Cloth, Tetrahedral Soft Body and Strand. Reuse the stack's viewport and render toggles. Keep the existing Fluid entry distinct and explain both in tooltips. |
 | Preset and Material | Lead with the shared preset selector. Default to Water. Show Density in kg/m³ and other physical properties as they become functional. Presets affect material only and show Custom after edits. |
-| Shape | Start with the evaluated closed volume entering the modifier at the group's start frame. Show particle spacing in scene units and an estimated particle count. Later add continuous emission and drains here. |
+| Shape | Start with the evaluated closed volume entering the modifier at the group's start frame. Show particle spacing in scene units and an estimated particle count. Configure continuous emission and drains here. |
 | Collisions | Reuse Object Collisions, the built-in floor and existing filtering where applicable. Ordinary Collision objects are one-way boundaries. Enabled bodies in the same group exchange forces. Liquid density constraints remain active when object contacts are off. |
 | Advanced | Keep local solver iterations here. Omit pins, attachments and self-collision controls that have no equivalent for moving liquid particles. |
 | Simulation Group | Reuse the group footer, baked-state locks and assignment UI. Respect scene and group switches, inherited settings and group overrides. |
@@ -155,7 +155,7 @@ ctest --test-dir ~/Projects/build_blendphys -C Release \
   dry presets or pins, and release drops when saturated. Account for evaporation.
   Test a soaked towel against a waterproof one and balance free, retained,
   emitted, drained and evaporated mass across save and replay.
-- [ ] **4.4 Add wet hair cohesion and fabric adhesion.** Bound clumping and
+- [x] **4.4 Add wet hair cohesion and fabric adhesion.** Bound clumping and
   sticking, release as surfaces dry and guard against self-contact instability.
   Run the character scene. Compare [wet hair](https://uwspace.uwaterloo.ca/items/8daab7dd-fcb3-44a8-b9d7-7c195b286448)
   and [wet fabric](https://www.cs.columbia.edu/cg/wetcloth/index.html) examples.
@@ -315,6 +315,8 @@ tests across batches, including eight Liquid tests and Mantaflow cache replay.
 CUDA regressions that ran out of device memory passed on individual retries.
 Liquid itself still runs on the CPU.
 
+## Phase 4 results
+
 ### 4.1 — Track wetness on receiving surfaces
 
 Cloth, Strand and Tetrahedral Soft Body opt in independently. Contact accumulates
@@ -344,3 +346,26 @@ density × spacing³ and publishes liquid_retained_mass in kg. A full point
 sheds a particle on losing contact, others evaporate one per configured
 interval. The native test checks momentum, drop speed, dry mass recovery
 and pin invariance. The towel balances all five categories across replay.
+
+### 4.4 — Add wet guide cohesion and fabric adhesion
+
+Wet Clumping and Wet Adhesion default to zero. Both pieces must opt in.
+Each point can attract one point on a different connected piece within half
+a particle spacing. The correction scales with wetness and closes at most
+10% of the available gap per tick. The test compares enabled and disabled
+guides and patches, checks drying and excludes a single folded guide.
+Saturated drops take 0.1 seconds off contact to form, reducing repeated
+capture between neighboring guides.
+
+The [hair study](https://uwspace.uwaterloo.ca/items/8daab7dd-fcb3-44a8-b9d7-7c195b286448)
+models film transport along strands and liquid bridges. The
+[fabric study](https://www.cs.columbia.edu/cg/wetcloth/index.html) models
+flow through porous fabric. Here wet points approximate gathering and
+dripping. There is no film transport, pore pressure or wicking. Coarse
+particles can stretch light guides. The example uses stiffer, heavier guides.
+
+The baked 36-frame soft ball, sleeve and nine-guide scene reopened with
+133 free + 79 retained + 31 evaporated = 243 initial particles at frame 36.
+Cycles rendered the splash on the RTX 4070. The final Release build passed
+97 distinct tests across batches, including 12 Liquid tests, CUDA regressions
+and the Mantaflow cache test. The coupled solver still uses the CPU.
