@@ -97,7 +97,7 @@ compare both views. Reopen the file and verify the corrections and original sour
   Quantize perceived brightness for posterize and output pure black or white for
   threshold. Add an independent Invert switch. Check five distinct grays on a ramp
   and exact behavior at the threshold.
-- [ ] **2.3 Horizontal Flip.** Mirror local texture coordinates inside each image.
+- [x] **2.3 Horizontal Flip.** Mirror local texture coordinates inside each image.
   Keep position, bounds, packing, hit testing, rotation and handles unchanged. Two
   enabled flips cancel. Check rotated and transparent images.
 - [ ] **2.4 Blur.** Use an adjustable radius in source pixels and an alpha-aware GPU

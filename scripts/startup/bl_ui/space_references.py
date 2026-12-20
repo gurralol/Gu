@@ -89,6 +89,7 @@ class REFERENCES_PT_adjustments(Panel):
         elif settings.mode == 'THRESHOLD':
             field(study, "threshold")
         field(study, "invert")
+        field(study, "flip")
 
         row = col.row(align=True)
         row.operator("references.reset_adjustments",

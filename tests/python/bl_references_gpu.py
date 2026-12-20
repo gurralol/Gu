@@ -104,6 +104,16 @@ def check():
         board.invert = True
         assert sample(region)[4] == (0, 255, 255)
         board.invert = False
+        board.flip = True
+        assert sample(region) == pixels[::-1]
+        item.adjustments.enabled = True
+        item.adjustments.grayscale = False
+        item.adjustments.flip = True
+        assert sample(region) == pixels
+        item.rotation = 3.14159265
+        assert sample(region) == pixels[::-1]
+        item.rotation = 0
+        item.adjustments.flip = board.flip = False
     print("PASS", flush=True)
     bpy.context.preferences.view.use_save_prompt = False
     bpy.app.timers.register(lambda: (bpy.ops.wm.quit_blender(), None)[1])

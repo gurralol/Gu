@@ -141,9 +141,11 @@ static void draw_image(DrawData &data,
     immBindBuiltinProgram(GPU_SHADER_3D_IMAGE_SCENE_LINEAR_TO_REC709_SRGB);
   }
   immBindTexture("image", tex);
+  const bool flip = !space.show_original &&
+                    ((local.enabled && local.flip) != (board.enabled && board.flip));
   immBegin(GPU_PRIM_TRI_STRIP, 4);
   for (int i = 0; i < 4; i++) {
-    immAttr2f(uv, float(i & 1), float(i >> 1));
+    immAttr2f(uv, float((i & 1) ^ int(flip)), float(i >> 1));
     immVertex3f(pos, (i & 1) ? w : -w, (i & 2) ? h : -h, 0);
   }
   immEnd();
