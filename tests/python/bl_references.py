@@ -95,6 +95,29 @@ class TestReferences(unittest.TestCase):
         self.assertNotEqual(packed.image, source)
         self.assertEqual(other.spaces.active.board, board)
 
+    def test_presets(self):
+        with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
+            src = bpy.data.images.new("Shared", 8, 8)
+            for _ in range(3):
+                bpy.ops.references.add(session_uid=src.session_uid, link=True)
+            board = self.space.board
+            first, second, third = board.images
+            self.space.edit_selection = True
+            first.selected = True
+            board.adjustments.exposure = -1
+            for preset, prop, expected in (
+                    ('HIGH_CONTRAST', 'contrast', 0.4), ('SCULPT_STUDY', 'contrast', 0.2),
+                    ('PLANE_STUDY', 'mode', 'POSTERIZE'), ('SILHOUETTE', 'mode', 'THRESHOLD'),
+                    ('PRIMARY_FORMS', 'blur', 12), ('SHADOW_DETAIL', 'midtones', 1.4),
+                    ('GRAYSCALE', 'grayscale', True), ('ORIGINAL', 'grayscale', False)):
+                self.assertEqual(bpy.ops.references.preset(preset=preset), {'FINISHED'})
+                for item in (first, third):
+                    self.assertAlmostEqual(getattr(item.adjustments, prop), expected)
+                    if preset != 'PRIMARY_FORMS':
+                        self.assertEqual(item.adjustments.blur, 0)
+                self.assertEqual(second.adjustments.contrast, 0)
+                self.assertEqual(board.adjustments.exposure, -1)
+
     def test_scoped_adjustments(self):
         ops = bpy.ops.references
         with bpy.context.temp_override(area=self.area, region=window_region(self.area)):

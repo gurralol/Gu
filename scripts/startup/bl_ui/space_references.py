@@ -64,7 +64,9 @@ class REFERENCES_PT_adjustments(Panel):
 
         col = layout.column()
         col.enabled = board.is_editable
-        field(col, "enabled")
+        row = col.row()
+        field(row, "enabled")
+        row.operator_menu_enum("references.preset", "preset", text="Presets")
         controls = col.column()
         controls.active = any(a.enabled for a in targets)
         field(controls, "grayscale")

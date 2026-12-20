@@ -103,7 +103,7 @@ compare both views. Reopen the file and verify the corrections and original sour
 - [x] **2.4 Blur.** Use an adjustable radius in source pixels and an alpha-aware GPU
   filter. Avoid bleeding at edges. Bound temporary storage and reuse filtered results
   while panning. Verify zero radius is free of extra passes and compare at several zooms.
-- [ ] **2.5 Presets.** Add the recipes below to both scopes. Apply from neutral settings
+- [x] **2.5 Presets.** Add the recipes below to both scopes. Apply from neutral settings
   in one undoable action, leaving the other scope intact. Let the artist refine the
   resulting sliders. Test switching presets without accumulating prior effects.
 

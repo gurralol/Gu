@@ -363,26 +363,96 @@ static void REFERENCES_OT_grayscale(wmOperatorType *ot)
   ot->flag = OPTYPE_UNDO;
 }
 
-static wmOperatorStatus reset_exec(bContext *C, wmOperator *op)
+static wmOperatorStatus apply_settings(bContext *C,
+                                       const ReferenceAdjustments &settings,
+                                       const bool all)
 {
   SpaceReferences &space = *space_get(C);
-  const bool all = RNA_boolean_get(op->ptr, "all");
   if (space.edit_selection && !all && !has_selection(C)) {
     return OPERATOR_CANCELLED;
   }
   space.show_original = false;
   if (all || !space.edit_selection) {
-    space.board->adjustments = {};
+    space.board->adjustments = settings;
   }
   if (all || space.edit_selection) {
     for (ReferenceBoardItem &item : space.board->items) {
       if (all || item.selected) {
-        item.adjustments = {};
+        item.adjustments = settings;
       }
     }
   }
   WM_event_add_notifier(C, NC_SPACE | NA_EDITED, space.board);
   return OPERATOR_FINISHED;
+}
+
+static wmOperatorStatus reset_exec(bContext *C, wmOperator *op)
+{
+  return apply_settings(C, {}, RNA_boolean_get(op->ptr, "all"));
+}
+
+enum StudyPreset {
+  Original,
+  Grayscale,
+  HighContrast,
+  SculptStudy,
+  PlaneStudy,
+  Silhouette,
+  PrimaryForms,
+  ShadowDetail,
+};
+
+static void REFERENCES_OT_preset(wmOperatorType *ot)
+{
+  static const EnumPropertyItem presets[] = {
+      {Original, "ORIGINAL", 0, "Original", "Reset the chosen scope"},
+      {Grayscale, "GRAYSCALE", 0, "Grayscale", "Display luminance"},
+      {HighContrast, "HIGH_CONTRAST", 0, "High Contrast", "Separate tones while retaining color"},
+      {SculptStudy, "SCULPT_STUDY", 0, "Sculpt Study", "Emphasize form in grayscale"},
+      {PlaneStudy, "PLANE_STUDY", 0, "Plane Study", "Separate five tonal planes"},
+      {Silhouette, "SILHOUETTE", 0, "Silhouette", "Separate dark and light"},
+      {PrimaryForms, "PRIMARY_FORMS", 0, "Primary Forms", "Soften fine detail in grayscale"},
+      {ShadowDetail, "SHADOW_DETAIL", 0, "Shadow Detail", "Reveal darker midtones"},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  ot->name = "Study Preset";
+  ot->idname = "REFERENCES_OT_preset";
+  ot->description = "Replace adjustments in the chosen scope";
+  ot->poll = board_editable;
+  ot->exec = [](bContext *C, wmOperator *op) {
+    ReferenceAdjustments settings;
+    switch (StudyPreset(RNA_enum_get(op->ptr, "preset"))) {
+      case Original:
+        break;
+      case Grayscale:
+        settings.grayscale = true;
+        break;
+      case HighContrast:
+        settings.contrast = 0.4f;
+        break;
+      case SculptStudy:
+        settings.grayscale = true;
+        settings.contrast = 0.2f;
+        break;
+      case PlaneStudy:
+        settings.grayscale = true;
+        settings.mode = 1;
+        break;
+      case Silhouette:
+        settings.mode = 2;
+        break;
+      case PrimaryForms:
+        settings.grayscale = true;
+        settings.blur = 12;
+        break;
+      case ShadowDetail:
+        settings.midtones = 1.4f;
+        break;
+    }
+    return apply_settings(C, settings, false);
+  };
+  ot->flag = OPTYPE_UNDO;
+  RNA_def_enum(ot->srna, "preset", presets, Original, "Study Preset", "");
 }
 
 static void REFERENCES_OT_reset_adjustments(wmOperatorType *ot)
@@ -404,6 +474,7 @@ static void REFERENCES_OT_reset_adjustments(wmOperatorType *ot)
 
 void register_operators()
 {
+  WM_operatortype_append(REFERENCES_OT_preset);
   WM_operatortype_append(REFERENCES_OT_grayscale);
   WM_operatortype_append(REFERENCES_OT_reset_adjustments);
   WM_operatortype_append(REFERENCES_OT_new);
