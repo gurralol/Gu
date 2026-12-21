@@ -78,13 +78,13 @@ Bake cavity, wear, signed relief and tangent normals from Paint Transfer. Check 
 
 ## Gallery and verification
 
-Open **Sculpt Gallery/index.html** to compare the character views, or **Brushes.html** to search the installed previews. Use Gu to open the corresponding blend files. Select the face, fringe, cape, brooch or palm and enter Sculpt Mode to edit its layers.
+Open **Studies/Sculpt Gallery/index.html** to compare the character views, or **Brushes.html** to search the installed previews. Use Gu to open the corresponding blend files. Select the face, fringe, cape, brooch or palm and enter Sculpt Mode to edit its layers.
 
 
 
 Run `ninja -C ~/Projects/build_gu -j 10 install` from the daily checkout. Reserve `tools/sculpt_dev/build` for the separate development worktree. Run `tools/sculpt_dev/test` for the background suite. The foreground test uses `~/Projects/build_gu/bin/blender --factory-startup --enable-event-simulate -P tests/python/sculpt_paint/native_sculpt_ui.py`. Check the log for PASS. The dense benchmark uses `~/Projects/build_gu/bin/blender -b --factory-startup --python-exit-code 1 -P tools/sculpt_dev/benchmark.py -- 317 1000 2236 3162`. Large runs require substantial RAM.
 
-The studies are adaptations of the two existing project files. Use the original **Studies** folder as input and a new folder for output with `~/Projects/build_gu/bin/blender -b --factory-startup --python-exit-code 1 -P tools/sculpt_dev/studies.py -- INPUT OUTPUT`. This replaces same-named study outputs in that folder.
+The studies are adaptations of the two existing project files. Use the **Studies/Originals** folder as input and a new folder for output with `~/Projects/build_gu/bin/blender -b --factory-startup --python-exit-code 1 -P tools/sculpt_dev/studies.py -- INPUT OUTPUT`. This replaces same-named study outputs in that folder.
 
 To reproduce the gallery, run gallery.py with the native study directory and a separate output directory. Run hand.py and review.py with the gallery output directory. Pass paths after the Blender double dash. The gallery scripts write same-named outputs. Use a fresh directory for each run.
 

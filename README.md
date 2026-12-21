@@ -9,6 +9,12 @@ See 'release/text/readme.html' for the end user read-me.
 Gu is a version of Blender for sculpting, painting, clothing and simulating 3D characters.
 It's an unofficial fork of Blender 5.3.1 (upstream commit `6dba84d904e6`), not made by or affiliated with the Blender Foundation.
 
+[Guides](docs/guides/README.md) · [Development](docs/README.md) · [Artwork](Artwork/README.md) · [Research](docs/research/README.md)
+
+[![Gu Midnight splash](release/branding/gu_midnight_splash.png)](Artwork/README.md)
+
+Open [the dashboard](docs/index.html) or [the artwork gallery](Artwork/index.html) locally after cloning.
+
 ## What it adds
 
 - **Character physics on one solver.** Flesh, cloth, strands, rigid props and jiggle bones
@@ -47,11 +53,12 @@ sudo apt install git git-lfs python3
 git lfs install
 GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/gurralol/Gu.git
 cd Gu
-git lfs pull --exclude="tests/**"
+git lfs pull --exclude="tests/**,Artwork/**"
 python3 build_files/build_environment/install_linux_packages.py
 git submodule update --init --checkout lib/linux_x64
 ```
 
+To fetch the optional artwork archive, run `git lfs pull --include="Artwork/**"`.
 To download the test data later, run `git lfs pull` from the checkout.
 To fetch the full history of the cloned branch, run `git fetch --unshallow`.
 

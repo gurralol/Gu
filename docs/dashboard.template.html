@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gu • Development</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:32px 5vw 80px;max-width:1450px;background:#15131b;color:#faf7ff;font:16px/1.5 system-ui}
+a{color:#e1caff;text-underline-offset:4px}a:hover,summary:hover{color:#ffabd6}
+header{padding:32px;border-radius:20px;background:linear-gradient(90deg,transparent 15%,#231c2e 41%),url(../release/branding/gu_midnight_splash.png) left center/44% auto no-repeat,#231c2e}
+header div{margin-left:42%}h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.04em;margin:0}
+small{font-size:12px;letter-spacing:.13em;text-transform:uppercase;font-weight:700;color:#e4caff}
+nav,section,footer{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+nav{margin-top:16px}section{margin:24px 0 12px}
+input,select{background:#272331;border:1px solid #756b83;border-radius:8px;color:inherit;font:inherit;padding:9px 14px;max-width:100%}
+input::placeholder{color:#c8bfd5}input{flex:1;min-width:170px}output,p,footer{color:#d1cbd9;font-size:14px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px;align-items:start}
+article{background:#24212d;border:1px solid #3c3748;padding:20px;border-radius:14px}
+h2{font-size:20px;margin:6px 0}h2 a{color:inherit;text-decoration:none}
+progress{width:100%;height:9px;accent-color:#bb9ae2}
+[data-state=Open] progress{accent-color:#ff69b7}
+footer{justify-content:space-between;margin-top:8px}
+summary{cursor:pointer;color:#ffca80;font-weight:600;margin-top:10px}
+ul{padding-left:20px;max-height:300px;overflow:auto;font-size:14px}li{margin:10px 0}
+@media(max-width:720px){header{background:#292134;padding:20px}header div{margin:0}}
+</style>
+<header><div><small>Gu · Development</small><h1>Project overview</h1>
+<strong>PLAN_COUNT plans &nbsp; / &nbsp; TODO_COUNT open steps</strong>
+<nav><a href="guides/README.md">Guides</a><a href="research/README.md">Research</a><a href="../Artwork/index.html">Artwork</a><a href="../tests/python/">Tests</a></nav></div></header>
+<section><input type="search" aria-label="Search plans" placeholder="Search features or open steps">
+<select aria-label="Checklist status"><option value="">All plans</option><option value="Open">In progress</option><option value="Checked">Fully checked</option><option value="Planned">Planned</option></select><output aria-live="polite"></output></section>
+<p>Choose a title to read the plan. Expand open steps to see their first lines. Counts reflect checklists at generation time, not live test results.</p>
+<main><!--CARDS--></main>
+<script>
+const input=document.querySelector('input'), statusFilter=document.querySelector('select');
+function filter(){
+  let count=0;
+  for(const card of document.querySelectorAll('article')){
+    card.hidden=(statusFilter.value && card.dataset.state!==statusFilter.value) ||
+      !(card.textContent+' '+card.dataset.topics).toLowerCase().includes(input.value.toLowerCase().trim());
+    if(!card.hidden) count++;
+  }
+  document.querySelector('output').value=count+' shown';
+}
+for(const option of statusFilter.options){
+  if(option.value) option.hidden=!document.querySelector('[data-state="'+option.value+'"]');
+}
+input.oninput=statusFilter.onchange=filter;
+filter();
+</script></html>

@@ -16,7 +16,7 @@ Run the solvers locally. Keep geometry, background work and drawing in native co
 - [x] **1.3 Check the measurement tools.** Measure valid quads, connected pieces, open borders, surface distance in both directions and edge alignment along marked folds. Run known good and intentionally broken examples. Catch repeated corners, folds through a face, flipped faces, new bridges and missing openings.
 - [x] **1.4 Capture stock QuadriFlow.** Run each input without artist controls at a coarse and a finer target. Record settings, actual counts, elapsed time, memory, failures and the result before and after two levels of subdivision. Repeat a fixed seed to check variation.
 
-Use `~/Documents/ChatGPT/Gu/Native Studies/Sienna.blend` and `Sunstone.blend` as read-only local references. Verify their geometry first. Use small generated meshes for automated tests so the suite runs without these private files.
+Use `~/Documents/ChatGPT/Gu/Studies/Native/Sienna.blend` and `Sunstone.blend` as read-only local references. Verify their geometry first. Use small generated meshes for automated tests so the suite runs without these private files.
 
 ## 2. Compare candidate algorithms
 - [x] **2.1 Define a common test interface.** Give each method the same surface, target, symmetry request and optional controls. Collect output geometry, timings, errors and unsupported settings. Pin versions and check build, dependency and distribution requirements. Verify a round trip on a known mesh.

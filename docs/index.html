@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gu • Development</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:32px 5vw 80px;max-width:1450px;background:#15131b;color:#faf7ff;font:16px/1.5 system-ui}
+a{color:#e1caff;text-underline-offset:4px}a:hover,summary:hover{color:#ffabd6}
+header{padding:32px;border-radius:20px;background:linear-gradient(90deg,transparent 15%,#231c2e 41%),url(../release/branding/gu_midnight_splash.png) left center/44% auto no-repeat,#231c2e}
+header div{margin-left:42%}h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.04em;margin:0}
+small{font-size:12px;letter-spacing:.13em;text-transform:uppercase;font-weight:700;color:#e4caff}
+nav,section,footer{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+nav{margin-top:16px}section{margin:24px 0 12px}
+input,select{background:#272331;border:1px solid #756b83;border-radius:8px;color:inherit;font:inherit;padding:9px 14px;max-width:100%}
+input::placeholder{color:#c8bfd5}input{flex:1;min-width:170px}output,p,footer{color:#d1cbd9;font-size:14px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px;align-items:start}
+article{background:#24212d;border:1px solid #3c3748;padding:20px;border-radius:14px}
+h2{font-size:20px;margin:6px 0}h2 a{color:inherit;text-decoration:none}
+progress{width:100%;height:9px;accent-color:#bb9ae2}
+[data-state=Open] progress{accent-color:#ff69b7}
+footer{justify-content:space-between;margin-top:8px}
+summary{cursor:pointer;color:#ffca80;font-weight:600;margin-top:10px}
+ul{padding-left:20px;max-height:300px;overflow:auto;font-size:14px}li{margin:10px 0}
+@media(max-width:720px){header{background:#292134;padding:20px}header div{margin:0}}
+</style>
+<header><div><small>Gu · Development</small><h1>Project overview</h1>
+<strong>19 plans &nbsp; / &nbsp; 42 open steps</strong>
+<nav><a href="guides/README.md">Guides</a><a href="research/README.md">Research</a><a href="../Artwork/index.html">Artwork</a><a href="../tests/python/">Tests</a></nav></div></header>
+<section><input type="search" aria-label="Search plans" placeholder="Search features or open steps">
+<select aria-label="Checklist status"><option value="">All plans</option><option value="Open">In progress</option><option value="Checked">Fully checked</option><option value="Planned">Planned</option></select><output aria-live="polite"></output></section>
+<p>Choose a title to read the plan. Expand open steps to see their first lines. Counts reflect checklists at generation time, not live test results.</p>
+<main><article data-state="Open" data-topics="Working rules UI consistency across all three phases Phase 1 — Physical hair grooming Phase 2 — Animation layers Phase 3 — Muscle activation">
+<small>Character</small><h2><a href="plans/CHARACTER_TOOLS_PLAN.md">Character tools</a></h2>
+<progress aria-label="Character tools" value="6" max="44"></progress>
+<footer><span>6 / 44 checked</span><a href="../tests/python/sculpt_paint/physical_groom_ui.py">Tests ↗</a></footer>
+<details><summary>38 open</summary><ul><li>H7 Prove the first workflow before adding tools. Comb around the ear, settle, cancel, repeat, apply, undo, redo, reopen and play a head turn. Check the style follows the scalp without a first-frame jump. Verify one undo per stroke inside preview and one undo for the committed style. Document a short artist walkthrough.</li><li>H8 Store a base groom and named, ordered style layers with stable guide IDs, root-local changes, masks, strength, mute, solo, duplicate and merge. Migrate H6&#x27;s saved style. Reconstruct valid rod frames and lengths after blending. Test zero weight and repeated evaluation for drift.</li><li>H9 Add Grab, Pin, Release and Relax. Support multiple pinned locks, smooth release and a clear overlay distinguishing roots, pins and affected guides. Test gathering a ponytail without moving neighbouring hair.</li><li>H10 Add Part, Clump, Fluff, Flatten and Smooth using the same falloff and masking. Separate permanent clump membership from temporary brush attraction. Check part boundaries and scalp clearance on straight and tightly curled hair.</li><li>H11 Add Twist, Curl and Straighten. Edit rest bend and twist along arc length. Expose radius, pitch, handedness and retention. Test mirrored styles, short guides and repeated curl/straighten operations.</li><li>H12 Integrate Cut, Grow and density edits. Pause preview during topology changes. Remap masks, layers, pins and attachments by guide ID and normalized arc length. Offer a reversible duplicate before edits that cannot be remapped. Test deleted, split and newly grown guides.</li><li>H13 Organize Strand presets for fine, coarse, straight, wavy, coily and stylized locks. Distinguish rest shape from mechanical properties. Show before/after previews and ensure a material change preserves the authored cut and curl.</li><li>H14 Add a temporary curling cylinder with wrap direction, affected length and retained curvature. Reuse H11 for the final shape. Test release with zero and full retention.</li><li>H15 Promote selected pins to persistent clips attached to an object or bone. Animate grip and release through the shared world. Check moving targets, deletion, replay and release velocity.</li><li>H16 Add a sliding hair tie with radius, grip and friction. Test gathering, sliding, tightening, removal and excessive tension. Bound correction forces and report unsatisfiable constraints.</li><li>H17 Build a three-lock braid from ordered guide groups with pitch, tightness and loose ends. Preview crossings, resolve contact, then save an editable style. Test undo and release of the end tie before extending to more groups.</li><li>H18 Connect painted and animated wetness to existing liquid contact and Wet Clumping. Define how manual and simulated values combine, saturate and dry. Test damping, weight, adhesion and recovery without overwriting the dry style. Extend physics_liquid_strands.py.</li><li>H19 Keep generated children downstream of simulated guides. Reduce displayed children during strokes, restore them on release and preserve render density. Profile 100, 1,000 and 10,000 guides at 16 points each. Target 33 ms or less per preview update at 1,000 guides on the recorded reference machine. Report the largest responsive scene and any preview approximations.</li><li>H20 Verify and document the full workflow. Run hair, strand, cloth contact and liquid regressions on CPU and available CUDA paths. Check mouse, pen, narrow layouts and high DPI. Ship a reproducible example of a styled ponytail following a head turn, releasing a clip and getting wet. Evaluate a Hair workspace preset after testing the existing layout.</li><li>A1 Inventory single-layer assumptions in evaluation, channel iteration, key insertion, RNA, undo, file versioning, NLA and exporters. Build a walk fixture with two slots, a shape key, a modifier channel and an NLA strip. Capture evaluated values at keys and subframes.</li><li>A2 Prototype two native Action layers with one keyframe strip per layer. Compare results with stacking existing Actions through NLA, including shared Actions and tweak mode. Record the chosen storage and compatibility strategy here before exposing UI. Require a single authoritative stack and no duplicated evaluation.</li><li>A3 Implement persistent layer identity, order, names, active edit target, mute, solo, lock and weight. Define shared versus per-editor state. Leave legacy Actions unchanged until edited. Test creation, copy, reorder, deletion of the active layer and save/reopen.</li><li>A4 Evaluate bottom to top. Override interpolates from the accumulated value to the keyed value. Additive uses a delta from an explicit reference pose. Missing channels and zero weights pass through. Specify discrete-channel behaviour and limit Multiply to supported scalar channels. Add numerical unit tests in evaluation_test.cc.</li><li>A5 Handle rotations and scale explicitly. Compose local rotation deltas in documented order, normalize quaternions, use shortest-path interpolation and preserve Euler continuity. Test 180-degree crossings, negative scale, zero reference scale and parented bones.</li><li>A6 Add bone and property masks with graduated weights. Resolve renamed bones and missing targets safely. Support keyed layer influence outside the channels it controls to avoid evaluation cycles. Verify an upper-body gesture leaves the walking legs unchanged.</li><li>A7 Route keying, auto-keying, deletion, paste and keying sets to the active unlocked layer. Solve for the editable contribution where possible. Explain zero influence, blocked channels or a fully overriding upper layer. Test that inserting a key preserves the visible pose.</li><li>A8 Add the layer list to the Dope Sheet Action Editor sidebar and share the active selection with the Graph Editor and Timeline. Show active channels by default, optional read-only context and an underlying-pose ghost. Verify keyboard navigation and multiple editors.</li><li>A9 Add time offset, speed and loop ranges. Define scene-to-layer time conversion for editing, subframes, strip repeats and NLA tweak mode. Test boundary keys and reverse playback. Prevent applying time conversion twice.</li><li>A10 Add group, duplicate, mirror, extract, merge down and bake to a new ordinary Action. Preserve source data by default. Compare sampled poses and custom properties before and after baking, including masked layers and animated influence.</li><li>A11 Define physics boundaries. Evaluate authored motion and animated modifier inputs before simulation. Keep post-simulation corrections out of solver inputs. Invalidate dependent caches on upstream changes. Test the H20 clip release driven by a layer and verify deterministic replay.</li><li>A12 Capture named physics takes. Bake representable bone and property channels to editable keys. Keep dense hair and cloth motion in geometry caches with explicit topology checks. Warn that blending cached positions can introduce intersections. Test switching takes and restoring live playback.</li><li>A13 Run tests/python/bl_animation_action.py, bl_animation_keyframing.py, bl_animation_nla_strip.py, bl_animation_bake.py and driver tests. Benchmark 1, 8 and 32 layers. Document a walk with breathing, a masked wave and a correction, then export a flattened copy and compare playback.</li><li>M1 Reproduce the existing axial shortening and rotated-object tests. Build a small upper arm with two bone attachments, muscle, fat and bound skin. Record rest length, volume, shortening, contact penetration and frame cost at rest and during a bend.</li><li>M2 Add an opt-in Activation panel under Physics Properties → Tetrahedral Soft Body. Keep legacy contraction unchanged when disabled. In activation mode use the existing contraction fraction as maximum shortening. Multiply it by clamped activation and regional weight. Show the effective target and distinguish passive stiffness from active shortening.</li><li>M3 Support named activation regions with vertex group weights. Map rest weights to tetrahedra, define overlap normalization and preserve unpainted areas. Reuse the Volume brush and X-Ray workflow from VOLUME_PAINT_PLAN.md. Test fully painted, half-painted, empty and overlapping regions.</li><li>M4 Visualize fiber axes and effective activation separately. Add local direction painting and smoothing with the modifier direction as fallback. Treat opposite signs as the same fiber axis. Check rotated, mirrored and degenerate regions. Detect stale mappings after remeshing.</li><li>M5 Feed regional targets into the CPU fiber constraints. Preserve passive material behaviour, attachments and volume response. Test contraction, relaxation, opposing muscles and rapid changes. Measure inversion count and volume error against M1 before enabling stronger presets.</li><li>M6 Add manual keys, rig custom properties and pose-angle drivers. Calibrate relaxed and flexed angles with editable response curves. Sample the pre-physics pose and reject dependency cycles. Demonstrate elbow flexion and independent biceps/triceps activation at a fixed joint angle.</li><li>M7 Add optional rise and release times using simulation time. Store activation history in replay state. Test substeps, skipped frames, scrubbing, edits, rebakes and repeated evaluation. Zero delay must reproduce direct control.</li><li>M8 Author a Muscle Activation animation layer using Phase 2 masks and weights. Add a short contraction over an existing bend and fade it out. Verify that mute restores the base response and that editing the layer invalidates only affected simulation data.</li><li>M9 Verify transfer through fascia or fat, skin and clothing using existing attachments, contacts and Deform Points. Add overlays for target versus measured shortening and volume change. Check for double deformation when the armature and simulation both move.</li><li>M10 Implement matching CUDA inputs and kernels where needed. Compare CPU and CUDA on the weighted arm, then profile tetrahedral_anatomy_benchmark.py. Report upload costs and explicit fallback for unsupported configurations. Retest existing Muscle, Relaxed Muscle and Contracted Muscle presets.</li><li>M11 Deliver a reproducible character example with a layered arm gesture, painted activation, soft tissue, sleeve contact and groomed hair. Save, reopen, scrub, bake and render selected frames. Document setup order, troubleshooting, measured limits and remaining issues.</li></ul></details></article>
+<article data-state="Open" data-topics="Goal Working rules Rebuild costs (measured on the old computer) Phase 0: Baseline Phase 1: Force fields in the soft body Phase 2: Extract the shared core Phase 3: Cloth in the core (one object) Phase 4: Shared world (several objects) Phase 5: Attachments Phase 6: Strands Phase 6B: One modifier per material Phase 7: Rigid bodies and joints, through jiggle bones Phase 8: Rigid bodies on the unified solver Phase 9: Characters together, and hardening Phase 10 — CUDA physics Phase 11: Physics interpolation for armatures Later (optional) Physics 2.0 21. Animated tissue under compression Phase 22: Animated physics controls Phase 23: External collider performance Phase 24: Sustained external contact Phase 25: Moving external colliders Phase 26: Live anatomy playback Phase 27 — Cloth collision performance Phase 28 — Cloth material performance Phase 29 — Active cloth contact">
+<small>Simulation</small><h2><a href="plans/PHYSICS_PLAN.md">Character physics</a></h2>
+<progress aria-label="Character physics" value="168" max="169"></progress>
+<footer><span>168 / 169 checked</span><a href="../tests/python/modeling/modifiers/physics_body_character.py">Tests ↗</a></footer>
+<details><summary>1 open</summary><ul><li>21.4 Resolve pre-existing intersections in fitted anatomical inputs and</li></ul></details></article>
+<article data-state="Open" data-topics="0. Isolation 1. Baseline 2. Native engine 3. Dynamics 4. Refinement 5. Core 6. Feedback 7. Dedicated sculpt layers 8. Multires 9. Material sculpting 10. Stylized 11. Anatomy 12. Masks 13. Painting 14. Topology 15. Library 16. Performance 17. Production 18. Release 19. Sculpt layer interaction 20. Ten primary sculpt brushes 21. Standard sculpt brush library 22. Enhanced MatCap">
+<small>Art</small><h2><a href="plans/SCULPTING_PLAN.md">Native sculpting</a></h2>
+<progress aria-label="Native sculpting" value="235" max="236"></progress>
+<footer><span>235 / 236 checked</span><a href="../tests/python/sculpt_paint/native_sculpt.py">Tests ↗</a></footer>
+<details><summary>1 open</summary><ul><li>15.12 HiDPI and pen</li></ul></details></article>
+<article data-state="Open" data-topics="Building and testing">
+<small>Platform</small><h2><a href="plans/WINDOWS_RELEASE_PLAN.md">Windows releases</a></h2>
+<progress aria-label="Windows releases" value="5" max="7"></progress>
+<footer><span>5 / 7 checked</span><a href="../build_files/windows/portable/smoke.py">Tests ↗</a></footer>
+<details><summary>2 open</summary><ul><li>5. Build and verify both Windows packages. Publish v5.3.1-beta.1 from the</li><li>6. Before stable, collect hardware validation for older CUDA, RTX 20/30,</li></ul></details></article>
+<article data-state="Checked" data-topics="Review process Phase 1 — Basic garment construction Phase 2 — Pattern design Phase 3 — Fabric and sewing Phase 4 — Finishing and integration">
+<small>Character</small><h2><a href="plans/GARMENT_PLAN.md">Garment creation</a></h2>
+<progress aria-label="Garment creation" value="20" max="20"></progress>
+<footer><span>20 / 20 checked</span><a href="../tests/python/bl_tools.py">Tests ↗</a></footer>
+</article>
+<article data-state="Checked" data-topics="Follow the other physics modifiers Implementation rules 1. Prove the solver before adding public settings 2. Make Liquid a normal simulation group member 3. Deliver renderable water and character contact 4. Wet surfaces and moving sources 5. Scale up after profiling 6. Native CUDA Liquid Phase 1 measurements Phase 2 results Phase 3 results Phase 4 results Phase 5 results Phase 6 results">
+<small>Simulation</small><h2><a href="plans/LIQUID_PLAN.md">Liquid simulation</a></h2>
+<progress aria-label="Liquid simulation" value="27" max="27"></progress>
+<footer><span>27 / 27 checked</span><a href="../tests/python/modeling/modifiers/physics_liquid_cuda.py">Tests ↗</a></footer>
+</article>
+<article data-state="Checked" data-topics="Artist workflow 1. Essential adjustments 2. Levels and study tools 3. Advanced adjustments Drawing and verification Using the finished controls">
+<small>Art</small><h2><a href="plans/REFERENCE_BOARD_PLAN.md">Reference Board</a></h2>
+<progress aria-label="Reference Board" value="15" max="15"></progress>
+<footer><span>15 / 15 checked</span><a href="../tests/python/bl_references.py">Tests ↗</a></footer>
+</article>
+<article data-state="Checked" data-topics="0. Baseline 1. Brush library 2. Deposition 3. Dynamics 4. Preview 5. Mixing 6. Material painting 7. Layers 8. Mesh maps 9. Stylization 10. Production 11. Polish Findings">
+<small>Art</small><h2><a href="plans/PAINTING_PLAN.md">Texture painting</a></h2>
+<progress aria-label="Texture painting" value="95" max="95"></progress>
+<footer><span>95 / 95 checked</span><a href="../tests/python/sculpt_paint/stylized">Tests ↗</a></footer>
+</article>
+<article data-state="Checked" data-topics="Current brushes Square Clay Buildup before the rename Superseded round Clay Buildup Initial verification before step 7">
+<small>Art</small><h2><a href="plans/SCULPT_CLAY_PLAN.md">Clay brushes</a></h2>
+<progress aria-label="Clay brushes" value="9" max="9"></progress>
+<footer><span>9 / 9 checked</span><a href="../tests/python/sculpt_paint/clay_compare.py">Tests ↗</a></footer>
+</article>
+<article data-state="Checked" data-topics="Goal Why it fails today Working rules Rebuild costs Phase 1: the Volume brush Phase 2: seeing the inside with X-Ray Phase 3: a real ball for the cursor Verification">
+<small>Art</small><h2><a href="plans/VOLUME_PAINT_PLAN.md">Volume weights</a></h2>
+<progress aria-label="Volume weights" value="11" max="11"></progress>
+<footer><span>11 / 11 checked</span><a href="../tests/python/sculpt_paint/weight_paint_volume_test.py">Tests ↗</a></footer>
+</article>
+<article data-state="Checked" data-topics="Working rules 1. Establish a fair baseline 2. Compare candidate algorithms 3. Integrate the solver in Gu 4. Control the layout 5. Preview, retry and accept 6. Verify and optimize 7. Use the result as a modifier Where to work Verification commands">
+<small>Geometry</small><h2><a href="plans/QUAD_REMESH_PLAN.md">Quad remeshing</a></h2>
+<progress aria-label="Quad remeshing" value="35" max="35"></progress>
+<footer><span>35 / 35 checked</span><a href="../tests/python/sculpt_paint/quad_remesh.py">Tests ↗</a></footer>
+</article>
+<article data-state="Checked" data-topics="Goal Why it isn&#x27;t symmetric today How Working rules Rebuild costs Phase 1: Symmetry Phase 2: built-in Remesh Verification Not in scope">
+<small>Geometry</small><h2><a href="plans/TETRAHEDRALIZE_SYMMETRY_PLAN.md">Tetrahedral symmetry</a></h2>
+<progress aria-label="Tetrahedral symmetry" value="9" max="9"></progress>
+<footer><span>9 / 9 checked</span><a href="../tests/python/modeling/modifiers/tetrahedralize_symmetry.py">Tests ↗</a></footer>
+</article>
+<article data-state="Checked" data-topics="Working rules Steps Pre-change measurements Scene-group measurements">
+<small>Simulation</small><h2><a href="plans/WORLD_SETTINGS_PLAN.md">World settings</a></h2>
+<progress aria-label="World settings" value="10" max="10"></progress>
+<footer><span>10 / 10 checked</span><a href="../tests/python/modeling/modifiers/tetrahedral_softbody_world.py">Tests ↗</a></footer>
+</article>
+<article data-state="Checked" data-topics="Working rules What was measured (2026-11-28) Mass along the chain (measured after J.1) Steps">
+<small>Simulation</small><h2><a href="plans/JIGGLE_PLAN.md">Jiggle bones</a></h2>
+<progress aria-label="Jiggle bones" value="7" max="7"></progress>
+<footer><span>7 / 7 checked</span><a href="../tests/python/modeling/modifiers/physics_body_jiggle_stability.py">Tests ↗</a></footer>
+</article>
+<article data-state="Checked" data-topics="Working rules Why Target Phase 1: Design Phase 2: Bodies Phase 3: Rigs Risks E.0 evaluation design">
+<small>Character</small><h2><a href="plans/EVALUATION_SPLIT_PLAN.md">Rig evaluation</a></h2>
+<progress aria-label="Rig evaluation" value="5" max="5"></progress>
+<footer><span>5 / 5 checked</span><a href="../tests/python/modeling/modifiers/tetrahedral_softbody_driver.py">Tests ↗</a></footer>
+</article>
+<article data-state="Checked" data-topics="Review process First pass Optional follow-ups Second pass">
+<small>Character</small><h2><a href="plans/CONSOLIDATION_PLAN.md">Tool consolidation</a></h2>
+<progress aria-label="Tool consolidation" value="14" max="14"></progress>
+<footer><span>14 / 14 checked</span><a href="../tests/python/bl_tools.py">Tests ↗</a></footer>
+</article>
+<article data-state="Checked" data-topics="Exporting a playblast Verification">
+<small>Rendering</small><h2><a href="plans/DLSS_PLAN.md">DLSS and playblasts</a></h2>
+<progress aria-label="DLSS and playblasts" value="3" max="3"></progress>
+<footer><span>3 / 3 checked</span><a href="../tests/python/cycles_render_tests.py">Tests ↗</a></footer>
+</article>
+<article data-state="Checked" data-topics="Goal Working rules Rebuild costs Design Phase 1: Shared panoramic code Phase 2: F12 render Phase 3: Shadows and seams Phase 4: Rendered viewport Phase 5: Depth of field (optional) Phase 6: Overlays and selection (added on request) Expected cost Known limitations (accepted) Open questions">
+<small>Rendering</small><h2><a href="plans/WORKBENCH_PANORAMIC_PLAN.md">Panoramic cameras</a></h2>
+<progress aria-label="Panoramic cameras" value="15" max="15"></progress>
+<footer><span>15 / 15 checked</span><a href="../tests/python/workbench_render_tests.py">Tests ↗</a></footer>
+</article>
+<article data-state="Checked" data-topics="Goal Known constraints Working rules Rebuild costs Phase 1: Toolkit Phase 2: Build the kernel Phase 3: Verify Phase 4: Record">
+<small>Rendering</small><h2><a href="plans/CUDA_PLAN.md">Cycles CUDA</a></h2>
+<progress aria-label="Cycles CUDA" value="10" max="10"></progress>
+<footer><span>10 / 10 checked</span><a href="../tests/python/cycles_render_tests.py">Tests ↗</a></footer>
+</article></main>
+<script>
+const input=document.querySelector('input'), statusFilter=document.querySelector('select');
+function filter(){
+  let count=0;
+  for(const card of document.querySelectorAll('article')){
+    card.hidden=(statusFilter.value && card.dataset.state!==statusFilter.value) ||
+      !(card.textContent+' '+card.dataset.topics).toLowerCase().includes(input.value.toLowerCase().trim());
+    if(!card.hidden) count++;
+  }
+  document.querySelector('output').value=count+' shown';
+}
+for(const option of statusFilter.options){
+  if(option.value) option.hidden=!document.querySelector('[data-state="'+option.value+'"]');
+}
+input.oninput=statusFilter.onchange=filter;
+filter();
+</script></html>

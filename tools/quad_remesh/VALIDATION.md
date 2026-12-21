@@ -16,7 +16,7 @@ maximum absolute difference 2.3841858e-07). Keep this separate from new failures
 ## 1.2 Inputs
 
 Run fixtures.py in the daily build with -- followed by a fresh output directory and
-the Native Studies directory. Frozen object-space triangle inputs (vertices / faces,
+the Studies/Native directory. Frozen object-space triangle inputs (vertices / faces,
 SHA-256 prefix) were Sienna 115200 / 230396 da89c1e91c3d, Sunstone 126978 /
 253952 9b5741d40f0b, hair 4162 / 8320 99267c3e1bd7, sleeve 4160 / 8192
 9faed4f5562b. Sienna includes the Lower lid layer. The synthetic ridges follow
