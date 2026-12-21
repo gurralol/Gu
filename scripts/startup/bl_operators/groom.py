@@ -727,4 +727,103 @@ class SCULPT_CURVES_OT_groom_tie(Operator):
         return {'FINISHED'}
 
 
-classes = (SCULPT_CURVES_OT_groom_tie, SCULPT_CURVES_OT_groom_clip, SCULPT_CURVES_OT_groom_cylinder, SCULPT_CURVES_OT_groom_material, SCULPT_CURVES_OT_groom_topology, SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)
+def braid_points(obj, pitch, tightness, loose):
+    """Weave three ordered root groups in a figure eight, then project lock contact."""
+    data = obj.data
+    mask = selection(data)
+    locks = [r for r in ranges(data) if mask[r].any()]
+    if len(locks) < 3 or len({r.stop-r.start for r in locks}) != 1 or locks[0].stop-locks[0].start < 8:
+        raise ValueError("Select at least three guides with matching resolution (8 or more points)")
+    points = read(data, "position")
+    matrix = np.array(obj.matrix_world.to_3x3())
+    p = np.stack([points[r] for r in locks]) @ matrix.T
+    roots = p[:, 1]
+    axis = unit(np.mean(p[:, -1] - roots, axis=0))
+    spread = roots - roots.mean(axis=0)
+    width = spread[np.argmax(np.linalg.norm(spread, axis=1))]
+    depth = unit(np.cross(axis, width))
+    if np.linalg.norm(depth) < .99:
+        raise ValueError("Spread the roots across the braid before weaving")
+    side = np.cross(depth, axis)
+    order = np.argsort(spread @ side, kind='stable')
+    groups = np.array_split(order, 3)
+    radius = next((mod.radius for mod in obj.modifiers if mod.type == 'STRAND'), .001)
+    lengths = np.linalg.norm(np.diff(p, axis=1), axis=2)
+    s = np.r_[0., np.cumsum(lengths.mean(axis=0)[1:])]
+    if pitch < lengths.mean() * 5:
+        raise ValueError("Increase pitch or add guide points to resolve crossings")
+    end = max(1, np.searchsorted(s, s[-1] * (1-loose)))
+    amplitude = max(3*radius, pitch * (.06 + .05*tightness))
+    angle = 2*np.pi*np.minimum(s, s[end])/pitch
+    q = p.copy()
+    for group, phase in zip(groups, (-2*np.pi/3, 0, 2*np.pi/3)):
+        t = angle + phase
+        path = (roots.mean(axis=0) + s[:, None]*axis +
+                amplitude*(np.sin(t)[:, None]*side + .55*np.sin(2*t)[:, None]*depth))
+        offset = roots[group] - roots[group].mean(axis=0)
+        q[group, 2:] = path[1:] + offset[:, None]*(1-.7*tightness)
+    # Project neighboring samples apart while retaining each guide's segment lengths.
+    from mathutils.kdtree import KDTree
+    for i in range(2, q.shape[1]):
+        prev = q[:, i-1]
+        for _ in range(4):
+            q[:, i] = prev + unit(q[:, i]-prev) * lengths[:, i-1, None]
+            tree = KDTree(len(q))
+            for j, v in enumerate(q[:, i]):
+                tree.insert(v, j)
+            tree.balance()
+            for j, v in enumerate(q[:, i]):
+                for _, k, distance in tree.find_range(v, 2*radius):
+                    if k < j:
+                        delta = v - q[k, i]
+                        shift = .5*(2*radius-distance)*(unit(delta) if distance else side)
+                        v += shift
+                        q[k, i] -= shift
+        q[:, i] = prev + unit(q[:, i]-prev) * lengths[:, i-1, None]
+    for r, guide in zip(locks, q @ np.linalg.inv(matrix).T):
+        points[r] = guide
+    return points
+
+
+class SCULPT_CURVES_OT_groom_braid(Operator):
+    """Order selected guides across the root spread and weave three equal-sized groups"""
+    bl_idname = "sculpt_curves.groom_braid"
+    bl_label = "Three-Lock Braid"
+    bl_options = {'UNDO'}
+
+    pitch: FloatProperty(name="Pitch", min=.0001, default=.09, subtype='DISTANCE')
+    tightness: FloatProperty(name="Tightness", min=0, max=1, default=.7)
+    loose: FloatProperty(name="Loose Ends", min=0, max=.75, default=.15)
+
+    @classmethod
+    def poll(cls, context):
+        return writable(context)
+
+    def geometry(self, context, release):
+        try:
+            return braid_points(context.object, self.pitch, self.tightness, self.loose), []
+        except ValueError:
+            return read(context.object.data, "position"), []
+
+    preview = SCULPT_CURVES_OT_groom_cylinder.preview
+    check = SCULPT_CURVES_OT_groom_cylinder.check
+    cancel = SCULPT_CURVES_OT_groom_cylinder.cancel
+
+    def invoke(self, context, event):
+        self.owner = context.object
+        self.handle = bpy.types.SpaceView3D.draw_handler_add(self.preview, (), 'WINDOW', 'POST_VIEW')
+        context.area.tag_redraw()
+        return context.window_manager.invoke_props_dialog(self, confirm_text="Save Braid")
+
+    def execute(self, context):
+        self.cancel(context)
+        try:
+            points = braid_points(context.object, self.pitch, self.tightness, self.loose)
+        except ValueError as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        style_write(context, points, "Braid")
+        return {'FINISHED'}
+
+
+classes = (SCULPT_CURVES_OT_groom_braid, SCULPT_CURVES_OT_groom_tie, SCULPT_CURVES_OT_groom_clip, SCULPT_CURVES_OT_groom_cylinder, SCULPT_CURVES_OT_groom_material, SCULPT_CURVES_OT_groom_topology, SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)

@@ -1205,6 +1205,31 @@ def check_groom_tie():
 
 check_groom_tie()
 
+def check_braid():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    obj, n = hair("Braid", [(0, y, 0) for y in (-.01, 0, .01)], count=40)
+    bpy.context.view_layer.objects.active = obj
+    mod = obj.modifiers.new("Strand", 'STRAND')
+    mod.radius = .001
+    dry = guide_positions(obj)
+    ops = bpy.ops.sculpt_curves
+    assert ops.groom_braid(pitch=.07) == {'FINISHED'}
+    p = guide_positions(obj).reshape(3, n, 3)
+    np.testing.assert_allclose(p[:, :2], dry.reshape(3, n, 3)[:, :2], atol=1e-7)
+    np.testing.assert_allclose(np.linalg.norm(np.diff(p, axis=1), axis=2), .15/(n-1), atol=1e-6)
+    assert np.ptp(p[1, :, 2]) > .003 and np.max(p[0, :, 1]) > 0
+    assert ops.groom_tie(along=.85) == {'FINISHED'}
+    marker = mod.attachments[0].target
+    marker.keyframe_insert('["Grip"]', frame=2)
+    marker["Grip"] = 0.
+    marker.keyframe_insert('["Grip"]', frame=4)
+    play(6)
+    assert np.isfinite(curve_points(obj, 6)).all()
+    np.testing.assert_array_equal(guide_positions(obj), p.reshape(-1, 3))
+
+
+check_braid()
+
 check_apply_mapping()
 check_apply_style()
 check_apply_gravity()

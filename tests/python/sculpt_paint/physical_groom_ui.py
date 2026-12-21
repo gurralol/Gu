@@ -155,6 +155,18 @@ def test():
     bpy.ops.object.mode_set(mode='SCULPT_CURVES')
     yield 0.3
 
+    bpy.ops.ed.undo_push(message="Before braid")
+    original = obj.data.points[10].position[:]
+    with ctx.temp_override(area=area, region=region):
+        assert ops.groom_braid('EXEC_DEFAULT', True) == {'FINISHED'}
+    yield .3
+    assert obj.data.points[10].position[:] != original
+    with ctx.temp_override(area=area, region=region):
+        assert bpy.ops.ed.undo() == {'FINISHED'}
+    yield .3
+    obj = ctx.active_object
+    assert obj.data.points[10].position[:] == original
+
     # Undo can preserve the active object's session UID while replacing its data.
     bpy.ops.ed.undo_push(message="Before rename")
     obj.name = "Undo Test"
