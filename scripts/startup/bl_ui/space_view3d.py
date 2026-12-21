@@ -822,6 +822,10 @@ class VIEW3D_PT_physical_groom(Panel):
         layout = self.layout
         draw_physical_groom(layout, context)
         if context.tool_settings.curves_sculpt.groom_state == 'OFF':
+            layout.operator("sculpt_curves.groom_wetness", icon='MOD_FLUIDSIM')
+            if "Groom Wetness" in context.object:
+                layout.prop(context.object, '["Groom Wetness"]', text="Wetness", slider=True)
+        if context.tool_settings.curves_sculpt.groom_state == 'OFF':
             layout.operator("sculpt_curves.groom_braid", icon='CURVES')
         if context.tool_settings.curves_sculpt.groom_state == 'OFF':
             layout.operator("sculpt_curves.groom_tie", icon='MESH_CIRCLE')

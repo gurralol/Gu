@@ -85,3 +85,42 @@ for curves in (False, True):
     for a, b in zip(dry, wet):
         if a is not None:
             assert np.max(np.abs(a - b)) > 1e-6, curves
+
+
+def painted(amount, adhesion):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.physics_device = 'CPU'
+    data = bpy.data.hair_curves.new("Dry Style")
+    data.add_curves([16, 16])
+    style = np.array([(i*.01, y, 0.) for y in (0., .009) for i in range(16)])
+    data.points.foreach_set("position", style.ravel())
+    obj = bpy.data.objects.new("Wet Hair", data)
+    scene.collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    body = obj.modifiers.new("Strand", 'STRAND')
+    body.radius = .001
+    body.bending_compliance = 100000
+    body.liquid_adhesion = adhesion
+    assert bpy.ops.sculpt_curves.groom_wetness(value=amount) == {'FINISHED'}
+    obj.keyframe_insert('["Groom Wetness"]', frame=5)
+    obj["Groom Wetness"] = 0.
+    obj.keyframe_insert('["Groom Wetness"]', frame=9)
+    for frame in range(1, 11):
+        scene.frame_set(frame)
+        if frame in (5, 10):
+            geom = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+            values = [x.value for x in geom.attributes["liquid_wetness"].data]
+            np.testing.assert_allclose(values, amount if frame == 5 else 0., atol=1e-6)
+            if frame == 5:
+                wet = coords(obj)
+    np.testing.assert_allclose([tuple(p.position) for p in data.points], style, atol=1e-7)
+    return wet
+
+
+dry = painted(0., 0.)
+damped = painted(1., 0.)
+clumped = painted(1., 1.)
+assert np.max(abs(dry - damped)) > 1e-5
+assert np.mean(abs(clumped[:16, 1] - clumped[16:, 1])) < .009 - 1e-5
+print("Strand wetness passed")

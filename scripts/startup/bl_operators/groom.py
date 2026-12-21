@@ -826,4 +826,33 @@ class SCULPT_CURVES_OT_groom_braid(Operator):
         return {'FINISHED'}
 
 
-classes = (SCULPT_CURVES_OT_groom_braid, SCULPT_CURVES_OT_groom_tie, SCULPT_CURVES_OT_groom_clip, SCULPT_CURVES_OT_groom_cylinder, SCULPT_CURVES_OT_groom_material, SCULPT_CURVES_OT_groom_topology, SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)
+class SCULPT_CURVES_OT_groom_wetness(Operator):
+    """Stamp the painted Curves selection onto the wetness mask"""
+    bl_idname = "sculpt_curves.groom_wetness"
+    bl_label = "Wetness from Selection"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    value: FloatProperty(name="Wetness", default=1, min=0, max=1)
+
+    @classmethod
+    def poll(cls, context):
+        return writable(context) and any(m.type == 'STRAND' for m in context.object.modifiers)
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, context):
+        obj = context.object
+        name = ".groom_wetness"
+        mask = selection(obj.data)
+        old = read(obj.data, name) if name in obj.data.attributes else np.zeros(len(mask))
+        write(obj.data, name, old + mask * (self.value-old))
+        if "Groom Wetness" not in obj:
+            obj["Groom Wetness"] = 1.
+            obj.id_properties_ui("Groom Wetness").update(min=0., max=1.)
+        next(m for m in obj.modifiers if m.type == 'STRAND').use_liquid_wetness = True
+        obj.data.update_tag()
+        return {'FINISHED'}
+
+
+classes = (SCULPT_CURVES_OT_groom_wetness, SCULPT_CURVES_OT_groom_braid, SCULPT_CURVES_OT_groom_tie, SCULPT_CURVES_OT_groom_clip, SCULPT_CURVES_OT_groom_cylinder, SCULPT_CURVES_OT_groom_material, SCULPT_CURVES_OT_groom_topology, SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)

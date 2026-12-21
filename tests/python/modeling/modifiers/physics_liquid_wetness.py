@@ -77,8 +77,10 @@ def check_hair():
     bpy.context.collection.objects.link(obj)
     md = obj.modifiers.new("Hair", 'STRAND')
     md.use_liquid_wetness = True
-    wet(obj, 1)
-    assert wet(obj, 2).max() > 0
+    bpy.context.view_layer.objects.active = obj
+    assert bpy.ops.sculpt_curves.groom_wetness(value=.4) == {'FINISHED'}
+    np.testing.assert_allclose(wet(obj, 1), .4)
+    assert wet(obj, 2).max() > .4
     existing = curves.attributes.new("liquid_wetness", 'FLOAT', 'POINT')
     for v in existing.data:
         v.value = 0.375

@@ -1422,26 +1422,31 @@ static FloorControls interpolate_floor(const FloorControls &a, const FloorContro
 static void wet_adhesion(World &world, const FrameInputs &inputs, const double dt)
 {
   Particles &sim = world.particles;
-  const auto &tank = *world.liquid;
+  const auto *tank = world.liquid.get();
   struct Sample {
     int body, point;
     double strength, radius;
   };
   Vector<Sample> samples;
-  const double reach = 0.5 * tank.spacing;
-  for (int b = 0; b < tank.live_bodies; b++) {
+  const double reach = tank ? 0.5 * tank->spacing : 0.015;
+  const int count = tank ? tank->live_bodies : int(world.bodies.size());
+  for (int b = 0; b < count; b++) {
     const auto &body = world.bodies[b];
     const auto &collision = inputs.bodies[b].collision;
-    const auto &material = tank.receivers[b];
-    if (!material.adhesion || body.surface.object_faces.is_empty() ||
-        !contact::accepts(tank.boundaries.filter, collision.filter))
+    const auto &input = inputs.bodies[b];
+    const double adhesion = tank ? tank->receivers[b].adhesion : input.wet_clumping;
+    if (!adhesion || body.surface.object_faces.is_empty() ||
+        (tank && !contact::accepts(tank->boundaries.filter, collision.filter)))
     {
       continue;
     }
     const double radius = body.strand_edges.is_empty() ? collision.distance :
                                                           body.settings.strand.radius;
     for (const int v : body.points) {
-      const double strength = material.adhesion * tank.state.wetness[v];
+      const double liquid = tank ? tank->state.wetness[v] : 0.0;
+      const double manual = input.painted_wetness.is_empty() ? 0.0 :
+                                input.painted_wetness[v - body.points.start()];
+      const double strength = adhesion * (liquid + (1.0 - liquid) * manual);
       if (strength > 0) {
         samples.append({b, v, strength, radius});
       }
@@ -1603,6 +1608,29 @@ static void advance_substep(World &world,
         const double dry = sim.unpinned_inverse_masses[v];
         sim.inverse_masses[v] = dry / (1 + dry * tank.particle_mass() * tank.state.retained[v].count);
       }
+    }
+  }
+  bool painted = false;
+  for (const int b : world.bodies.index_range()) {
+    const auto &mask = inputs.bodies[b].painted_wetness;
+    if (mask.is_empty()) {
+      continue;
+    }
+    painted = true;
+    const auto points = world.bodies[b].points;
+    for (const int i : mask.index_range()) {
+      const int v = points[i];
+      if (sim.inverse_masses[v] <= 0.0) {
+        continue;
+      }
+      const auto *tank = world.liquid.get();
+      const double water = tank && !tank->state.wetness.empty() ? tank->state.wetness[v] : 0.0;
+      const double saturation = water + (1.0 - water) * mask[i];
+      const double retained = tank && !tank->state.retained.empty() ?
+                                  tank->particle_mass() * tank->state.retained[v].count : 0.0;
+      const double dry = sim.unpinned_inverse_masses[v];
+      sim.inverse_masses[v] = dry / (1.0 + 0.5 * saturation + dry * retained);
+      sim.velocities[v] *= std::exp(-4.0 * dt * saturation);
     }
   }
   update_embedded_masses(world);
@@ -1873,6 +1901,9 @@ static void advance_substep(World &world,
     if (!surfaces.is_empty() && !world.embeddings.is_empty()) {
       carry_embedded(world);
     }
+  }
+  else if (painted) {
+    wet_adhesion(world, inputs, dt);
   }
   /* A group with only rigid anchors uses the rigid world's solver iterations. */
   int passes = rigid ? std::max(1, rigid->attachment_iterations) : 0;

@@ -1288,8 +1288,20 @@ static const char *read_body(const Depsgraph &depsgraph,
   }
   const char *error = nullptr;
   if (md.type == eModifierType_Strand) {
-    error = read_strand(
-        geometry, reinterpret_cast<const StrandModifierData &>(md), meters_per_unit, r_body);
+    const auto &strand = reinterpret_cast<const StrandModifierData &>(md);
+    error = read_strand(geometry, strand, meters_per_unit, r_body);
+    if (geometry.curves && strand.use_liquid_wetness) {
+      const auto paint = geometry.curves->attributes().lookup<float>(".groom_wetness");
+      if (paint && paint.domain == bke::AttrDomain::Point) {
+        const auto *prop = IDP_GetPropertyFromGroup_null(object.id.properties, "Groom Wetness");
+        const float amount = prop ? IDP_coerce_to_float_or_zero(prop) : 1.0f;
+        r_body.inputs.painted_wetness.reinitialize(positions.size());
+        for (const int i : positions.index_range()) {
+          r_body.inputs.painted_wetness[i] = std::clamp(paint.varray[i] * amount, 0.0f, 1.0f);
+        }
+        r_body.inputs.wet_clumping = strand.liquid_adhesion;
+      }
+    }
   }
   else if (!geometry.mesh) {
     error = "Only the Strand modifier simulates curves";
@@ -2112,7 +2124,12 @@ static void deform_member(ModifierData *md,
   }
   positions.copy_from(world->output.as_span().slice(points));
   const auto material = liquid_receiver(*md);
-  if (!material.drying || world->wet_output.is_empty()) {
+  const auto paint = attributes.lookup<float>(".groom_wetness");
+  const bool painted = md->type == eModifierType_Strand && paint &&
+                       paint.domain == bke::AttrDomain::Point;
+  const auto *prop = IDP_GetPropertyFromGroup_null(ctx->object->id.properties, "Groom Wetness");
+  const float amount = prop ? IDP_coerce_to_float_or_zero(prop) : 1.0f;
+  if (!material.drying || (world->wet_output.is_empty() && !painted)) {
     return;
   }
   const auto write_attribute = [&](const char *name, const int component) {
@@ -2123,7 +2140,10 @@ static void deform_member(ModifierData *md,
     auto attr = attributes.lookup_or_add_for_write_only_span<float>(name, bke::AttrDomain::Point);
     if (attr) {
       for (int i : positions.index_range()) {
-        const float value = world->wet_output[points[i]][component];
+        float value = world->wet_output.is_empty() ? 0.0f : world->wet_output[points[i]][component];
+        if (component == 0 && painted) {
+          value += (1.0f - value) * std::clamp(paint.varray[i] * amount, 0.0f, 1.0f);
+        }
         attr.span[i] = component == 0 ? std::clamp(value, 0.0f, 1.0f) : value;
       }
       attr.finish();
@@ -3576,7 +3596,13 @@ static void simulate(const ModifierEvalContext *ctx,
         return;
       }
     }
-    if (!fill && (world_settings.device == xpbd::Device::CUDA || automatic) && !sources.is_empty()) {
+    const bool painted = std::any_of(sources.begin(), sources.end(), [](const BodySource &s) {
+      return !s.inputs.painted_wetness.is_empty();
+    });
+    if (painted && !fill && world_settings.device == xpbd::Device::CUDA) {
+      report(true, "Painted wet guides use the CPU solver");
+    }
+    if (!fill && !painted && (world_settings.device == xpbd::Device::CUDA || automatic) && !sources.is_empty()) {
       cache->device_solver = xpbd::create_cuda_solver(cache->device_error);
       if (!cache->device_solver && automatic) {
         cache->device_error.clear();

@@ -705,6 +705,8 @@ struct BodyInputs {
   Vector<double3> guides;
   /** Radius, grip and axial friction per guide. Negative radius denotes a normal eyelet. */
   Vector<double3> ties;
+  Array<float> painted_wetness;
+  double wet_clumping = 0.0;
   std::optional<FloorControls> floor;
   std::optional<TissueControls> tissue;
   std::optional<FabricControls> fabric;
