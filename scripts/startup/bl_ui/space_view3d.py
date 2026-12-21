@@ -822,6 +822,8 @@ class VIEW3D_PT_physical_groom(Panel):
         layout = self.layout
         draw_physical_groom(layout, context)
         if context.tool_settings.curves_sculpt.groom_state == 'OFF':
+            layout.operator_menu_enum("sculpt_curves.groom_topology", "action", text="Guide Topology")
+        if context.tool_settings.curves_sculpt.groom_state == 'OFF':
             layout.operator_menu_enum("sculpt_curves.groom_shape", "tool", text="Rest Shape")
         if context.tool_settings.curves_sculpt.physical_groom_object_uid == context.active_object.session_uid:
             state = context.tool_settings.curves_sculpt.groom_state

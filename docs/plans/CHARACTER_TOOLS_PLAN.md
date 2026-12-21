@@ -72,7 +72,8 @@ Start at `source/blender/modifiers/intern/MOD_strand.cc`, `MOD_physics_world.cc`
   - All five reuse visible segment sampling, pressure, masks and brush falloff. Part uses the root side of the stroke. Temporary Clump leaves permanent groups alone. CPU tests covered straight and coiled locks over a plane, root positions and part separation.
 - [x] **H11** Add Twist, Curl and Straighten. Edit rest bend and twist along arc length. Expose radius, pitch, handedness and retention. Test mirrored styles, short guides and repeated curl/straighten operations.
   - Tool → Groom → Rest Shape uses selected guides outside preview. Curl and Straighten write layer offsets, Twist writes a separate material angle per point read by XPBD rods. Mirrored helices, retention, finite playback and a three-point guide passed.
-- [ ] **H12** Integrate Cut, Grow and density edits. Pause preview during topology changes. Remap masks, layers, pins and attachments by guide ID and normalized arc length. Offer a reversible duplicate before edits that cannot be remapped. Test deleted, split and newly grown guides.
+- [x] **H12** Integrate Cut, Grow and density edits. Pause preview during topology changes. Remap masks, layers, pins and attachments by guide ID and normalized arc length. Offer a reversible duplicate before edits that cannot be remapped. Test deleted, split and newly grown guides.
+  - Guide Topology requires an inactive preview. Cut and Grow preserve root samples and resample channels by normalized arc length, including discrete pins and attachment masks. Split forks a lock at its bound root with a new ID. The hidden backup is on by default. CPU grow, cut, split and delete tests passed.
 - [ ] **H13** Organize Strand presets for fine, coarse, straight, wavy, coily and stylized locks. Distinguish rest shape from mechanical properties. Show before/after previews and ensure a material change preserves the authored cut and curl.
 
 ### Styling tools, wetness and delivery

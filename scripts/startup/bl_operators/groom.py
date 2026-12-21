@@ -310,4 +310,122 @@ class SCULPT_CURVES_OT_groom_shape(Operator):
 
 
 
-classes = (SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)
+def remap_points(values, old_arc, new_arc, discrete=False):
+    """Sample point data in normalized arc length, preserving each marked attachment."""
+    if discrete:
+        result = np.zeros((len(new_arc), *values.shape[1:]), dtype=values.dtype)
+        for i in np.flatnonzero(values):
+            result[np.argmin(abs(new_arc - old_arc[i]))] = values[i]
+        return result
+    if values.ndim == 2:
+        return np.column_stack([np.interp(new_arc, old_arc, col) for col in values.T])
+    return np.interp(new_arc, old_arc, values)
+
+
+class SCULPT_CURVES_OT_groom_topology(Operator):
+    bl_idname = "sculpt_curves.groom_topology"
+    bl_label = "Edit Guide Topology"
+    bl_options = {'UNDO'}
+
+    action: EnumProperty(items=[(s, s.title(), "") for s in ('CUT', 'GROW', 'SPLIT', 'DELETE')])
+    count: IntProperty(name="Points", min=1, max=512, default=3)
+    backup: bpy.props.BoolProperty(name="Keep Hidden Backup", default=True)
+    spread: FloatProperty(name="Split Width", default=0.005, min=0, subtype='DISTANCE')
+
+    @classmethod
+    def poll(cls, context):
+        return writable(context) and len(context.object.data.curves) > 0
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def draw(self, context):
+        self.layout.prop(self, "action")
+        if self.action in {'CUT', 'GROW'}:
+            self.layout.prop(self, "count")
+        if self.action == 'SPLIT':
+            self.layout.prop(self, "spread")
+        self.layout.prop(self, "backup")
+
+    def execute(self, context):
+        obj = context.object
+        data = obj.data
+        mask = selection(data)
+        slices = ranges(data)
+        chosen = [i for i, r in enumerate(slices) if mask[r].any()]
+        if not chosen or (self.action == 'DELETE' and len(chosen) == len(slices)):
+            self.report({'ERROR'}, "Select guides and leave at least one guide after deletion")
+            return {'CANCELLED'}
+        if self.backup:
+            copy = obj.copy()
+            copy.data = data.copy()
+            copy.name = obj.name + " before " + self.action.title()
+            context.collection.objects.link(copy)
+            copy.hide_render = True
+            copy.hide_viewport = True
+            copy.hide_set(True)
+        matrix = np.array(obj.matrix_world.to_3x3())
+        stack = capture(data, matrix)
+        ids = read(data, IDS)
+        stack["next_id"] = max(stack.get("next_id", 1), int(max(ids)) + 1)
+        if self.action == 'DELETE':
+            data.remove_curves(indices=chosen)
+        elif self.action == 'SPLIT':
+            # Fork at the original binding. Never fabricate a surface UV for a detached tip.
+            attrs = [a.name for a in data.attributes if a.data_type in
+                     {'FLOAT', 'FLOAT_VECTOR', 'BOOLEAN', 'INT', 'FLOAT2', 'INT8'}]
+            data.add_curves([slices[i].stop - slices[i].start for i in chosen])
+            new_ranges = ranges(data)
+            for k, i in enumerate(chosen):
+                j = len(slices) + k
+                src, dst = slices[i], new_ranges[j]
+                for name in attrs:
+                    a = data.attributes[name]
+                    field = "vector" if a.data_type in {'FLOAT_VECTOR', 'FLOAT2'} else "value"
+                    if a.domain == 'CURVE':
+                        setattr(a.data[j], field, getattr(a.data[i], field))
+                    else:
+                        for x, y in zip(range(src.start, src.stop), range(dst.start, dst.stop)):
+                            setattr(a.data[y], field, getattr(a.data[x], field))
+                data.attributes[IDS].data[j].value = stack["next_id"]
+                stack["next_id"] += 1
+            for name in ("position", BASE):
+                p = read(data, name)
+                for dst in new_ranges[len(slices):]:
+                    q = p[dst]
+                    q[2:] += np.linspace(0, self.spread, len(q)-1)[1:, None] * basis(q)[0]
+                write(data, name, p)
+        else:
+            sizes = [r.stop - r.start for r in slices]
+            source = {int(ids[i]): r for i, r in enumerate(slices)}
+            pins = {a.point_attribute for m in obj.modifiers if m.type == 'STRAND' for a in m.attachments}
+            fields = {a.name: read(data, a.name) for a in data.attributes
+                      if a.domain == 'POINT' and a.data_type in {'FLOAT', 'FLOAT_VECTOR', 'BOOLEAN', 'INT'}}
+            for i in chosen:
+                sizes[i] = max(3, sizes[i] + (self.count if self.action == 'GROW' else -self.count))
+            data.resize_curves(sizes)
+            new_ranges = ranges(data)
+            for name in sorted(fields, key=lambda x: x != BASE):
+                old = fields[name]
+                values = read(data, name)
+                for i in chosen:
+                    src, dst = source[int(ids[i])], new_ranges[i]
+                    if name in {"position", BASE}:
+                        for k in range(src.stop - src.start, sizes[i]):
+                            values[dst.start+k] = old[src.stop-1] + (k-(src.stop-src.start)+1) * (
+                                old[src.stop-1] - old[src.stop-2])
+                        continue
+                    a, b = arc(fields[BASE][src]), arc(resized_base[dst])
+                    values[dst] = remap_points(old[src], a / max(a[-1], 1e-12),
+                                               b / max(b[-1], 1e-12),
+                                               name in pins or name.startswith(".groom_pin"))
+                if name == BASE:
+                    resized_base = values
+                data.attributes[name].data.foreach_set("vector" if old.ndim == 2 else "value", values.ravel())
+        write(data, "position", evaluate(data, matrix))
+        data.update_tag()
+        return {'FINISHED'}
+
+
+
+classes = (SCULPT_CURVES_OT_groom_topology, SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)

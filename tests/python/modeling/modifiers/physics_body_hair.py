@@ -1081,6 +1081,29 @@ def check_groom_shape():
 
 check_groom_shape()
 
+def check_groom_topology():
+    from bl_operators.groom import read
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.physics_device = 'CPU'
+    obj, n = hair("Density", [(0, 0, 0), (0, 1, 0)], count=12)
+    bpy.context.view_layer.objects.active = obj
+    obj.modifiers.new("Strand", 'STRAND')
+    obj.data.attributes.new(".selection", 'BOOLEAN', 'CURVE').data.foreach_set("value", [True, False])
+    obj.data.attributes.new(".groom_pin", 'FLOAT', 'POINT').data[n-1].value = 1
+    edit = bpy.ops.sculpt_curves.groom_topology
+    edit(action='GROW', count=4)
+    assert obj.data.curves[0].points_length == 16 and read(obj.data, ".groom_pin")[15] == 1
+    edit(action='CUT', count=5, backup=False)
+    assert obj.data.curves[0].points_length == 11 and read(obj.data, ".groom_pin")[10] == 1
+    edit(action='SPLIT', backup=False)
+    np.testing.assert_array_equal(read(obj.data, ".groom_id"), [1, 2, 3])
+    edit(action='DELETE', backup=False)
+    np.testing.assert_array_equal(read(obj.data, ".groom_id"), [2])
+    assert len(bpy.context.scene.objects) == 2
+
+
+check_groom_topology()
+
 check_apply_mapping()
 check_apply_style()
 check_apply_gravity()
