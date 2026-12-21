@@ -261,5 +261,67 @@ class LayerTest(unittest.TestCase):
         self.assertEqual(self.obj.location.x, 9)
 
 
+    def test_rotations_scale(self):
+        import math
+        from mathutils import Quaternion
+        self.obj.rotation_mode = 'QUATERNION'
+        rotations = [Quaternion((0, 0, 1), math.radians(a)) for a in (170, -170)]
+        for layer, rotation in zip((self.base, self.upper), rotations):
+            bag = layer.strips[0].channelbags[0]
+            for i, v in enumerate(rotation):
+                bag.fcurves.new(data_path='rotation_quaternion', index=i).keyframe_points.insert(1, v*2)
+        self.upper.influence = .5
+        bpy.context.scene.frame_set(2)
+        q = self.obj.rotation_quaternion
+        self.assertAlmostEqual(q.magnitude, 1, places=5)
+        self.assertAlmostEqual(abs(q.z), 1, places=5)
+        for layer, scale in ((self.base, (-2, 0, 1)), (self.upper, (2, 1, 0))):
+            for i, value in enumerate(scale):
+                c = layer.strips[0].channelbags[0].fcurves.new(data_path="scale", index=i)
+                c.keyframe_points.insert(0, value)
+                c.keyframe_points.insert(4, value if layer == self.base else value + 2)
+        self.upper.mix_mode = 'ADD'
+        bpy.context.scene.frame_set(4)
+        self.assertEqual(tuple(self.obj.scale), (-3, 0, 2))
+
+    def test_parented_euler(self):
+        import math
+        bpy.ops.object.armature_add(enter_editmode=True)
+        rig = bpy.context.object
+        child = rig.data.edit_bones.new("Child")
+        child.parent = rig.data.edit_bones[0]
+        child.head, child.tail = (0, 0, 1), (0, 0, 2)
+        bpy.ops.object.mode_set(mode='OBJECT')
+        rig.pose.bones["Child"].rotation_mode = 'XYZ'
+        rig.animation_data_create().action = self.action
+        rig.animation_data.action_slot = self.action.slots[0]
+        for layer, angle in ((self.base, 170), (self.upper, -170)):
+            for i, value in enumerate((0, 0, math.radians(angle))):
+                curve = layer.strips[0].channelbags[0].fcurves.new(
+                    data_path='pose.bones["Child"].rotation_euler', index=i)
+                curve.keyframe_points.insert(1, value)
+        self.upper.influence = .5
+        bpy.context.scene.frame_set(5)
+        self.assertAlmostEqual(rig.pose.bones["Child"].rotation_euler.z, math.pi, places=5)
+
+
+    def test_local_delta(self):
+        from mathutils import Quaternion
+        self.obj.rotation_mode = 'QUATERNION'
+        lower = Quaternion((1, 0, 0), .7)
+        rest = Quaternion((0, 1, 0), .4)
+        delta = Quaternion((0, 0, 1), .8)
+        for layer, first, last in ((self.base, lower, lower), (self.upper, rest, rest @ delta)):
+            for i, value in enumerate(first):
+                c = layer.strips[0].channelbags[0].fcurves.new(data_path='rotation_quaternion', index=i)
+                c.keyframe_points.insert(0, value)
+                c.keyframe_points.insert(4, last[i])
+        self.upper.mix_mode = 'ADD'
+        self.upper.influence = .5
+        bpy.context.scene.frame_set(4)
+        expected = lower @ Quaternion((0, 0, 1), .4)
+        self.assertAlmostEqual(abs(expected.dot(self.obj.rotation_quaternion)), 1, places=5)
+
+
 if __name__ == "__main__":
     unittest.main(argv=[__file__])

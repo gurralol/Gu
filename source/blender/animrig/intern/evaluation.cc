@@ -15,6 +15,7 @@
 #include "BKE_fcurve.hh"
 
 #include "BLI_map.hh"
+#include "BLI_math_rotation_c.hh"
 #include "BLI_math_base.hh"
 #include "BLI_task.hh"
 
@@ -29,6 +30,87 @@ static CLG_LogRef LOG = {"anim.evaluation"};
 namespace animrig {
 
 using namespace internal;
+
+/* Complete rotation channels form one local transform. Sparse Euler animation
+ * stays component-wise so absent axes keep their underlying values. */
+static bool blend_rotation(EvaluationResult &result,
+                           const EvaluationResult &sample,
+                           const EvaluationResult &reference,
+                           const Layer &layer,
+                           const PropIdentifier &key,
+                           PathResolvedRNA path,
+                           const float weight)
+{
+  const bool euler = RNA_property_subtype(path.prop) == PROP_EULER;
+  const int count = euler ? 3 : 4;
+  if (RNA_property_array_length(&path.ptr, path.prop) != count) {
+    return false;
+  }
+  float lower[4] = {}, upper[4] = {}, rest[4] = {};
+  bool has_lower = false;
+  for (int i = 0; i < count; i++) {
+    const PropIdentifier axis(key.rna_path, i);
+    const auto *channel = sample.lookup_ptr(axis);
+    if (!channel) {
+      return false;
+    }
+    const auto *prev = result.lookup_ptr(axis);
+    has_lower |= prev != nullptr;
+    lower[i] = prev ? prev->value : layers::neutral(path, i);
+    upper[i] = channel->value;
+    if (const auto *ref = reference.lookup_ptr(axis)) {
+      rest[i] = ref->value;
+    }
+  }
+  if (key.array_index != 0) {
+    return true;
+  }
+  if (euler && !has_lower && weight == 1 && layer.mix_mode() == Layer::MixMode::Replace) {
+    for (int i = 0; i < count; i++) {
+      const auto *channel = sample.lookup_ptr({key.rna_path, i});
+      result.store(key.rna_path, i, upper[i], channel->prop_rna);
+    }
+    return true;
+  }
+  float original[3] = {lower[0], lower[1], lower[2]};
+  int order = 1;
+  if (euler) {
+    if (auto *mode = RNA_struct_find_property(&path.ptr, "rotation_mode")) {
+      order = std::clamp(RNA_property_enum_get(&path.ptr, mode), 1, 6);
+    }
+    for (float *values : {lower, upper, rest}) {
+      float angles[3] = {values[0], values[1], values[2]};
+      eulO_to_quat(values, angles, order);
+    }
+  }
+  for (float *values : {lower, upper, rest}) {
+    if (normalize_qt(values) == 0) {
+      unit_qt(values);
+    }
+  }
+  float mixed[4];
+  if (layer.mix_mode() == Layer::MixMode::Add) {
+    float inverse[4], delta[4], weighted[4];
+    const float identity[4] = {1, 0, 0, 0};
+    invert_qt_qt_normalized(inverse, rest);
+    mul_qt_qtqt(delta, inverse, upper);
+    interp_qt_qtqt(weighted, identity, delta, weight);
+    mul_qt_qtqt(mixed, lower, weighted);
+  }
+  else {
+    interp_qt_qtqt(mixed, lower, upper, weight);
+  }
+  normalize_qt(mixed);
+  float angles[3];
+  if (euler) {
+    quat_to_compatible_eulO(angles, original, order, mixed);
+  }
+  for (int i = 0; i < count; i++) {
+    const auto *channel = sample.lookup_ptr({key.rna_path, i});
+    result.store(key.rna_path, i, euler ? angles[i] : mixed[i], channel->prop_rna);
+  }
+  return true;
+}
 
 static void blend_layer_results(EvaluationResult &result,
                                 const EvaluationResult &sample,
@@ -264,6 +346,13 @@ static void blend_layer_results(EvaluationResult &result,
   for (const auto &item : sample.items()) {
     const PropIdentifier &key = item.key;
     const auto &path = item.value.prop_rna;
+    const PropertySubType subtype = RNA_property_subtype(path.prop);
+    if (ELEM(subtype, PROP_EULER, PROP_QUATERNION) &&
+        layer.mix_mode() != Layer::MixMode::Multiply &&
+        blend_rotation(result, sample, reference, layer, key, path, influence))
+    {
+      continue;
+    }
     const auto *previous = result.lookup_ptr(key);
     const float lower = previous ? previous->value : layers::neutral(path, key.array_index);
     const float value = item.value.value;
@@ -275,11 +364,21 @@ static void blend_layer_results(EvaluationResult &result,
       }
     }
     else if (layer.mix_mode() == Layer::MixMode::Replace) {
-      mixed = std::lerp(lower, value, influence);
+      mixed = subtype == PROP_EULER && previous ?
+                  lower + influence * std::remainder(value - lower, 2.0f * float(M_PI)) :
+                  std::lerp(lower, value, influence);
     }
     else if (layer.mix_mode() == Layer::MixMode::Add) {
       if (const auto *ref = reference.lookup_ptr(key)) {
-        mixed = lower + influence * (value - ref->value);
+        const bool scale = ELEM(StringRef(RNA_property_identifier(path.prop)), "scale", "delta_scale");
+        if (scale && std::abs(ref->value) > 1e-8f) {
+          mixed = lower * std::lerp(1.0f, value / ref->value, influence);
+        }
+        else {
+          const float delta = value - ref->value;
+          mixed = lower + influence * (subtype == PROP_EULER ?
+                                            std::remainder(delta, 2.0f * float(M_PI)) : delta);
+        }
       }
     }
     else if (layer.mix_mode() == Layer::MixMode::Multiply && !RNA_property_array_check(path.prop)) {
