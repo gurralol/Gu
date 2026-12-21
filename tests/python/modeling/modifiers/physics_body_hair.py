@@ -1145,26 +1145,32 @@ def check_groom_cylinder():
 
 check_groom_cylinder()
 
-def check_groom_clip():
+def check_groom_clip(bone):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     obj, n = hair("Clipped", [(0, 0, 0)])
     strand = obj.modifiers.new("Strand", 'STRAND')
     strand.use_collision = False
     strand.bending_compliance = 100000
-    target = bpy.data.objects.new("Clip", None)
-    bpy.context.collection.objects.link(target)
+    if bone:
+        bpy.ops.object.armature_add()
+        target = bpy.context.object
+        driver = target.pose.bones[0]
+    else:
+        target = bpy.data.objects.new("Clip", None)
+        bpy.context.collection.objects.link(target)
+        driver = target
     enter_curves_sculpt(obj)
     check_groom_toggle(obj)
     ops = bpy.ops.sculpt_curves
     ops.groom_tool(tool='PIN')
     ops.physical_groom_step(comb_start=(.15, 0, 0), comb_end=(.15, .001, 0), radius=.009, release=True)
-    assert ops.groom_clip(target=target.name) == {'FINISHED'}
+    assert ops.groom_clip(target=target.name, bone=driver.name if bone else '') == {'FINISHED'}
     ops.physical_groom_cancel()
     bpy.ops.object.mode_set(mode='OBJECT')
     link = strand.attachments[0]
-    target.keyframe_insert("location", frame=1)
-    target.location.z = .03
-    target.keyframe_insert("location", frame=12)
+    driver.keyframe_insert("location", frame=1)
+    driver.location[1 if bone else 2] = .03
+    driver.keyframe_insert("location", frame=12)
     link.keyframe_insert("strength", frame=8)
     link.strength = 0
     link.keyframe_insert("strength", frame=9)
@@ -1179,7 +1185,9 @@ def check_groom_clip():
     assert curve_points(obj, 8)[-1, 2] < 0
 
 
-check_groom_clip()
+check_groom_clip(False)
+check_groom_clip(True)
+
 
 def check_groom_tie():
     bpy.ops.wm.read_factory_settings(use_empty=True)

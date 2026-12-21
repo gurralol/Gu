@@ -309,7 +309,6 @@ class SCULPT_CURVES_OT_groom_shape(Operator):
         return {'FINISHED'}
 
 
-
 def remap_points(values, old_arc, new_arc, discrete=False):
     """Sample point data in normalized arc length, preserving each marked attachment."""
     if discrete:
@@ -427,7 +426,6 @@ class SCULPT_CURVES_OT_groom_topology(Operator):
         return {'FINISHED'}
 
 
-
 # Effective guide-bundle parameters, not measurements of individual fibers.
 MATERIALS = {
     "Fine": (0.0004, 0.00025, 4, 180000, 45000, 0.28, 1.5),
@@ -466,7 +464,8 @@ class SCULPT_CURVES_OT_groom_material(Operator):
 
     def draw(self, context):
         self.layout.prop(self, "preset")
-        self.layout.prop(self, "after", toggle=True)
+        if context.mode == 'SCULPT_CURVES':
+            self.layout.prop(self, "after", toggle=True)
         self.layout.label(text="The rest shape stays unchanged.")
 
     def check(self, context):
@@ -492,7 +491,6 @@ class SCULPT_CURVES_OT_groom_material(Operator):
         strand = next(m for m in context.object.modifiers if m.type == 'STRAND')
         set_material(strand, (*MATERIALS[self.preset], True))
         return {'FINISHED'}
-
 
 
 class SCULPT_CURVES_OT_groom_cylinder(Operator):
@@ -579,7 +577,6 @@ class SCULPT_CURVES_OT_groom_cylinder(Operator):
         return {'FINISHED'}
 
 
-
 def new_mask(data, prefix):
     i = 1
     while prefix + str(i) in data.attributes:
@@ -592,6 +589,10 @@ class SCULPT_CURVES_OT_groom_clip(Operator):
     bl_idname = "sculpt_curves.groom_clip"
     bl_label = "Create Clip"
     bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return bpy.ops.sculpt_curves.groom_store_pins.poll()
 
     target: StringProperty(name="Target")
     bone: StringProperty(name="Bone")
@@ -855,4 +856,14 @@ class SCULPT_CURVES_OT_groom_wetness(Operator):
         return {'FINISHED'}
 
 
-classes = (SCULPT_CURVES_OT_groom_wetness, SCULPT_CURVES_OT_groom_braid, SCULPT_CURVES_OT_groom_tie, SCULPT_CURVES_OT_groom_clip, SCULPT_CURVES_OT_groom_cylinder, SCULPT_CURVES_OT_groom_material, SCULPT_CURVES_OT_groom_topology, SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)
+classes = (
+    SCULPT_CURVES_OT_groom_layer,
+    SCULPT_CURVES_OT_groom_shape,
+    SCULPT_CURVES_OT_groom_topology,
+    SCULPT_CURVES_OT_groom_material,
+    SCULPT_CURVES_OT_groom_cylinder,
+    SCULPT_CURVES_OT_groom_clip,
+    SCULPT_CURVES_OT_groom_tie,
+    SCULPT_CURVES_OT_groom_braid,
+    SCULPT_CURVES_OT_groom_wetness,
+)

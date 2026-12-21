@@ -822,12 +822,14 @@ class VIEW3D_PT_physical_groom(Panel):
         layout = self.layout
         draw_physical_groom(layout, context)
         if context.tool_settings.curves_sculpt.groom_state == 'OFF':
+            layout.operator("sculpt_curves.groom_cylinder", icon='MESH_CYLINDER')
+            layout.operator("sculpt_curves.groom_material", icon='PHYSICS')
+            layout.operator_menu_enum("sculpt_curves.groom_topology", "action", text="Guide Topology")
+            layout.operator_menu_enum("sculpt_curves.groom_shape", "tool", text="Rest Shape")
             layout.operator("sculpt_curves.groom_wetness", icon='MOD_FLUIDSIM')
             if "Groom Wetness" in context.object:
                 layout.prop(context.object, '["Groom Wetness"]', text="Wetness", slider=True)
-        if context.tool_settings.curves_sculpt.groom_state == 'OFF':
             layout.operator("sculpt_curves.groom_braid", icon='CURVES')
-        if context.tool_settings.curves_sculpt.groom_state == 'OFF':
             layout.operator("sculpt_curves.groom_tie", icon='MESH_CIRCLE')
             for mod in context.object.modifiers:
                 if mod.type == 'STRAND':
@@ -840,19 +842,10 @@ class VIEW3D_PT_physical_groom(Panel):
                                 box.prop(target, '["%s"]' % key, slider=key != "Radius")
                         elif link.point_attribute.startswith(".groom_pin_clip"):
                             layout.prop(link, "strength", text="Clip Grip", slider=True)
-        if context.tool_settings.curves_sculpt.groom_state != 'OFF':
-            layout.operator("sculpt_curves.groom_clip", icon='PINNED')
-        if context.tool_settings.curves_sculpt.groom_state == 'OFF':
-            layout.operator("sculpt_curves.groom_cylinder", icon='MESH_CYLINDER')
-        if context.tool_settings.curves_sculpt.groom_state == 'OFF':
-            layout.operator("sculpt_curves.groom_material", icon='PHYSICS')
-        if context.tool_settings.curves_sculpt.groom_state == 'OFF':
-            layout.operator_menu_enum("sculpt_curves.groom_topology", "action", text="Guide Topology")
-        if context.tool_settings.curves_sculpt.groom_state == 'OFF':
-            layout.operator_menu_enum("sculpt_curves.groom_shape", "tool", text="Rest Shape")
         if context.tool_settings.curves_sculpt.physical_groom_object_uid == context.active_object.session_uid:
             state = context.tool_settings.curves_sculpt.groom_state
             layout.operator_menu_enum("sculpt_curves.groom_tool", "tool", text="Groom Brush", icon='BRUSH_DATA')
+            layout.operator("sculpt_curves.groom_clip", icon='PINNED')
             if state == 'SETTLING':
                 layout.label(text="Settling guides…", icon='TIME')
             elif state == 'HELD':

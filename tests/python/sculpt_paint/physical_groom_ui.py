@@ -186,6 +186,58 @@ def test():
     if obj.mode != 'SCULPT_CURVES':
         bpy.ops.object.mode_set(mode='SCULPT_CURVES')
     enter()
+    ops.physical_groom_cancel()
+    # Ordinary Comb still writes source guides after leaving Physical Groom.
+    before = [p.position[:] for p in obj.data.points]
+    event('MOUSEMOVE', 'NOTHING')
+    yield .1
+    event('LEFTMOUSE', 'PRESS')
+    for i in range(1, 8):
+        yield .08
+        event('MOUSEMOVE', 'NOTHING', 4*i)
+    event('LEFTMOUSE', 'RELEASE', 28)
+    yield .3
+    assert [p.position[:] for p in obj.data.points] != before
+    bpy.ops.object.mode_set(mode='OBJECT')
+    with ctx.temp_override(area=area, region=region):
+        bpy.ops.mesh.primitive_cube_add()
+        mesh = ctx.active_object
+        for mode in ('SCULPT', 'OBJECT', 'TEXTURE_PAINT', 'OBJECT'):
+            assert bpy.ops.object.mode_set(mode=mode) == {'FINISHED'}
+            yield .2
+        bpy.data.objects.remove(mesh, do_unlink=True)
+        ctx.view_layer.objects.active = obj
+        obj.select_set(True)
+        bpy.ops.object.mode_set(mode='SCULPT_CURVES')
+    ctx.preferences.view.ui_scale = 1.5
+    area.spaces.active.show_region_ui = True
+    yield .5
+    sidebar = next(r for r in area.regions if r.type == 'UI')
+    sidebar.active_panel_category = 'Tool'
+    assert ops.groom_layer(action='CAPTURE') == {'FINISHED'}
+    assert ops.groom_layer(action='SELECT', index=1) == {'FINISHED'}
+    brush = ctx.tool_settings.curves_sculpt.brush
+    brush.use_pressure_strength = True
+    brush.size = 46
+    yield .5
+    enter()
+    yield .5
+    state('LIVE')
+    area.spaces.active.show_region_ui = False
+    yield .4
+    settings = ctx.tool_settings.curves_sculpt
+    before = settings.groom_point(15)[:]
+    xy = location_3d_to_region_2d(region, area.spaces.active.region_3d, Vector(before))
+    x, y = int(region.x + xy.x), int(region.y + xy.y)
+    event('MOUSEMOVE', 'NOTHING')
+    yield .1
+    event('LEFTMOUSE', 'PRESS')
+    for i in range(1, 8):
+        yield .08
+        event('MOUSEMOVE', 'NOTHING', -4*i)
+    event('LEFTMOUSE', 'RELEASE', -28)
+    yield .1
+    assert settings.groom_point(15)[:] != before
     bpy.data.objects.remove(obj, do_unlink=True)
     yield 0.5
     state('OFF')

@@ -5,9 +5,16 @@
 """The Strand modifier on meshes made of edges: cords and necklaces."""
 
 import math
+import sys
 
 import bpy
 import numpy as np
+
+
+def reset_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    if sys.argv[-1] == "CUDA":
+        bpy.context.scene.physics_device = 'CUDA'
 
 
 def coords(obj, frame):
@@ -55,7 +62,7 @@ def lengths(positions, closed=False):
 
 def check_hanging():
     """A cord held at one end swings down and hangs without stretching."""
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    reset_scene()
     obj = polyline_object("Cord", cord())
     body = obj.modifiers.new("Strand", 'STRAND')
     pin(obj, [0], body)
@@ -66,7 +73,7 @@ def check_hanging():
 
 
 def droop(bending_compliance):
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    reset_scene()
     obj = polyline_object("Cord", cord(length=0.2))
     body = obj.modifiers.new("Strand", 'STRAND')
     body.bending_compliance = bending_compliance
@@ -82,7 +89,7 @@ def check_bending():
 
 
 def neck_scene(gap=False):
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    reset_scene()
     bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.04, depth=0.3, location=(0, 0, 0.15))
     neck = bpy.context.object
     neck.modifiers.new("Collision", 'COLLISION')
@@ -152,7 +159,7 @@ def check_clasp():
 def check_pendant():
     """A heavy cloth tag attached to a cord drags the cord down and stays below it."""
     def sag(attached):
-        bpy.ops.wm.read_factory_settings(use_empty=True)
+        reset_scene()
         # A slack cord between its pinned ends, 5 cm lower in the middle.
         xs = [-0.1 + 0.2 * i / 20 for i in range(21)]
         line = polyline_object("Cord", [(x, 0.0, 0.5 - 0.05 * (1 - (x / 0.1) ** 2)) for x in xs])
@@ -193,7 +200,7 @@ def check_pendant():
 
 def check_crossing():
     """A cord falling onto a taut one across it comes to rest on top of it."""
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    reset_scene()
     lower = [(-0.1 + 0.2 * i / 20, 0.0, 0.3) for i in range(21)]
     upper = [(0.0, -0.1 + 0.2 * i / 20, 0.35) for i in range(21)]
     mesh = bpy.data.meshes.new("Cords")
@@ -214,7 +221,7 @@ def check_crossing():
 
 def check_wind():
     """Wind blows a hanging cord sideways."""
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    reset_scene()
     points = [(0.0, 0.0, 0.5 - 0.3 * i / 20) for i in range(21)]
     obj = polyline_object("Cord", points)
     body = obj.modifiers.new("Strand", 'STRAND')
@@ -230,7 +237,7 @@ def check_wind():
 
 
 def rod_pose(*, curved=False, roll=0, twist=0, cross=1, tip=1, root=1, sample=False):
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    reset_scene()
     scene = bpy.context.scene
     scene.render.fps = 60
     scene.use_gravity = not curved
@@ -288,7 +295,7 @@ print("Strand checks passed")
 
 
 def animated_damping(kind, animated):
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    reset_scene()
     scene = bpy.context.scene
     if kind == 'STRAND':
         obj = polyline_object('Falling', cord(count=4))

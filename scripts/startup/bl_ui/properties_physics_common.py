@@ -1070,6 +1070,8 @@ class PHYSICS_PT_strand(StrandPanel, Panel):
 
     def draw(self, context):
         PHYSICS_PT_strand_presets.draw_selector(self.layout, context, strand_modifier(context.object))
+        if context.object.type == 'CURVES':
+            self.layout.operator("sculpt_curves.groom_material", icon='PHYSICS')
 
 
 class PHYSICS_PT_strand_liquid(LiquidInteractionPanel, StrandPanel, Panel):

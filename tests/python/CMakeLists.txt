@@ -793,6 +793,11 @@ add_blender_test(
 )
 
 add_blender_test(
+  physical_groom_ponytail
+  --python ${TEST_PYTHON_DIR}/sculpt_paint/physical_groom_ponytail.py
+)
+
+add_blender_test(
   modifier_physics_body_hair
   --python ${TEST_PYTHON_DIR}/modeling/modifiers/physics_body_hair.py
 )
