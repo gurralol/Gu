@@ -108,6 +108,8 @@ def new_layer(action, name):
 
 
 def copy_keys(source, target, mirror=False):
+    if not source.strips:
+        return
     for bag in source.strips[0].channelbags:
         dst = target.strips[0].channelbag(bag.slot, ensure=True)
         for curve in bag.fcurves:
@@ -131,11 +133,11 @@ def copy_keys(source, target, mirror=False):
 
 
 def duplicate(action, source, mirror=False):
-    if mirror and any(c.modifiers or c.sampled_points for b in source.strips[0].channelbags for c in b.fcurves):
+    if mirror and source.strips and any(c.modifiers or c.sampled_points for b in source.strips[0].channelbags for c in b.fcurves):
         raise ValueError("Bake sampled or modified curves before mirroring a layer")
     layer = new_layer(action, source.name + (" Mirror" if mirror else " Copy"))
     layer.mix_mode, layer.influence = source.mix_mode, source.influence
-    for key, value in metadata(action, source).to_dict().items():
+    for key, value in (metadata(action, source).to_dict() if metadata(action, source) else {}).items():
         if key != "uid":
             metadata(action, layer)[key] = value
     copy_keys(source, layer, mirror)
@@ -538,4 +540,229 @@ class ANIM_OT_layer_reuse(Operator):
         return {'FINISHED'}
 
 
-classes = (ANIM_OT_layer_reuse, ANIM_OT_layer_timing, ANIM_OT_layer_edit, ANIM_OT_layer_ghost, ANIM_UL_motion_layers, ANIM_PT_layer_context, DOPESHEET_PT_motion_layers, GRAPH_PT_motion_layers, ANIM_OT_layer_control,)
+def key_take(context, name):
+    """Sample evaluated motion without assigning the new Action to the live rig."""
+    obj, scene = context.active_object, context.scene
+    values, previous = {}, {}
+    restore = scene.frame_current, scene.frame_subframe
+
+    def record(target, matrix, prefix):
+        def channel(path, components):
+            for i, value in enumerate(components):
+                values.setdefault(("take", prefix + path, i), []).append((frame, float(value)))
+
+        position, rotation, scale = matrix.decompose()
+        channel("location", position)
+        channel("scale", scale)
+        last = previous.get(prefix)
+        if target.rotation_mode == 'QUATERNION':
+            if last is not None and rotation.dot(last) < 0:
+                rotation.negate()
+            channel("rotation_quaternion", rotation)
+        elif target.rotation_mode == 'AXIS_ANGLE':
+            axis, angle = rotation.to_axis_angle()
+            channel("rotation_axis_angle", (angle, *axis))
+        else:
+            rotation = rotation.to_euler(target.rotation_mode, last) if last else rotation.to_euler(target.rotation_mode)
+            channel("rotation_euler", rotation)
+        previous[prefix] = rotation
+        for key, value in target.items():
+            if isinstance(value, (int, float)):
+                path = '["%s"]' % bpy.utils.escape_identifier(key)
+                values.setdefault(("take", prefix.rstrip(".") + path, 0), []).append((frame, float(value)))
+
+    try:
+        for frame in range(scene.frame_start, scene.frame_end + 1):
+            scene.frame_set(frame)
+            evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
+            record(evaluated, evaluated.matrix_parent_inverse.inverted_safe() @ evaluated.matrix_local, "")
+            if evaluated.pose:
+                for bone in evaluated.pose.bones:
+                    local = evaluated.convert_space(pose_bone=bone, matrix=bone.matrix,
+                                                    from_space='POSE', to_space='LOCAL')
+                    record(bone, local, bone.path_from_id() + ".")
+    finally:
+        scene.frame_set(restore[0], subframe=restore[1])
+
+    action = bpy.data.actions.new(name)
+    try:
+        strip = action.layers.new("Take").strips.new(type='KEYFRAME')
+        write_samples(strip, {"take": action.slots.new('OBJECT', obj.name)}, values)
+        action.use_fake_user = True
+    except Exception:
+        bpy.data.actions.remove(action)
+        raise
+    return action
+
+
+def dense_body(obj):
+    return any(m.type in {'CLOTH', 'STRAND', 'TETRAHEDRAL_SOFT_BODY'} for m in obj.modifiers)
+
+
+def topology(scene, group):
+    from bl_ui.properties_physics_common import physics_group
+    from hashlib import blake2b
+    from array import array
+
+    digest = blake2b(digest_size=20)
+
+    def indices(collection, attr, size):
+        data = array('i', [0]) * size
+        collection.foreach_get(attr, data)
+        digest.update(data)
+
+    for obj in sorted(scene.objects, key=lambda ob: ob.name_full):
+        if not dense_body(obj) or physics_group(scene, obj) != group:
+            continue
+        data = obj.data
+        digest.update(repr((obj.name_full, obj.type)).encode())
+        if obj.type == 'CURVES':
+            digest.update(repr((len(data.points), len(data.curves))).encode())
+            indices(data.curve_offset_data, 'value', len(data.curves) + 1)
+        elif obj.type == 'MESH':
+            digest.update(repr((len(data.vertices), len(data.edges), len(data.loops), len(data.polygons))).encode())
+            indices(data.edges, 'vertices', 2 * len(data.edges))
+            indices(data.loops, 'vertex_index', len(data.loops))
+            indices(data.polygons, 'loop_start', len(data.polygons))
+        else:
+            raise ValueError("Unsupported simulation topology")
+    return digest.hexdigest()
+
+
+def geometry_take(context, operation, name):
+    from bl_ui.properties_physics_common import physics_group
+    scene = context.scene
+    group = physics_group(scene, context.active_object)
+    slots = group.point_cache.point_caches
+    original = slots.active_index
+    store = "_gu_takes_%d" % group.identifier
+    takes = scene.get(store, {})
+
+    def cache_op(op, **kwargs):
+        with context.temp_override(point_cache=group.point_cache):
+            if op(**kwargs) != {'FINISHED'}:
+                raise ValueError("Cache operation failed")
+
+    if operation == 'LIVE':
+        index = next((i for i, slot in enumerate(slots)
+                      if not slot.is_baked and not slot.use_external), None)
+        if index is None:
+            cache_op(bpy.ops.ptcache.add)
+        else:
+            slots.active_index = index
+        return
+
+    signature = topology(scene, group)
+    if operation == 'SWITCH':
+        if name not in takes or takes[name] != signature:
+            raise ValueError("Missing take or changed topology. Restore the original geometry")
+        index = next((i for i, slot in enumerate(slots) if slot.name == name and slot.is_baked), None)
+        if index is None:
+            raise ValueError("Take cache has been renamed or removed")
+        slots.active_index = index
+        return
+
+    if name in takes or any(slot.name == name for slot in slots):
+        raise ValueError("Choose a unique take name")
+    restore = scene.frame_current, scene.frame_subframe
+    cache_op(bpy.ops.ptcache.add)
+    try:
+        group.point_cache.name = name
+        if group.point_cache.name != name:
+            raise ValueError("Use a shorter, file-safe take name")
+        cache_op(bpy.ops.ptcache.bake, bake=True)
+        if not group.point_cache.is_baked:
+            raise ValueError("Simulation did not finish baking")
+        if store not in scene:
+            scene[store] = {}
+        scene[store][name] = signature
+    except Exception:
+        cache_op(bpy.ops.ptcache.remove)
+        group.point_cache.point_caches.active_index = original
+        raise
+    finally:
+        scene.frame_set(restore[0], subframe=restore[1])
+
+
+class ANIM_OT_layer_take(Operator):
+    bl_idname = "anim.layer_take"
+    bl_label = "Physics Take"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    operation: EnumProperty(items=(
+        ('KEYS', "Capture Editable Keys", "Sample visual transforms and numeric custom properties to a new Action"),
+        ('CAPTURE', "Capture Geometry", "Bake the active simulation group to a new cache"),
+        ('SWITCH', "Use Take", "Check topology and activate a baked cache"),
+        ('LIVE', "Return to Live", "Activate an unbaked cache"),
+    ))
+    name: StringProperty(name="Take", default="Take", maxlen=63)
+
+    @classmethod
+    def poll(cls, context):
+        return context.active_object is not None
+
+    def invoke(self, context, event):
+        if self.operation in {'CAPTURE', 'KEYS'}:
+            return context.window_manager.invoke_props_dialog(self)
+        return self.execute(context)
+
+    def draw(self, context):
+        self.layout.prop(self, "name")
+
+    def execute(self, context):
+        try:
+            if not self.name.strip():
+                raise ValueError("Enter a take name")
+            if self.operation == 'KEYS':
+                action = key_take(context, self.name)
+                self.report({'INFO'}, "Created " + action.name)
+            elif dense_body(context.active_object):
+                geometry_take(context, self.operation, self.name)
+            else:
+                raise ValueError("Select a Strand, Cloth or tetrahedral body")
+        except (ValueError, RuntimeError) as error:
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class DOPESHEET_PT_physics_takes(bpy.types.Panel):
+    bl_space_type = 'DOPESHEET_EDITOR'
+    bl_region_type = 'UI'
+    bl_category = "Action"
+    bl_label = "Physics Takes"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, context):
+        return context.active_object and context.space_data.mode == 'ACTION'
+
+    def draw(self, context):
+        from bl_ui.properties_physics_common import physics_group
+        layout = self.layout
+        layout.operator("anim.layer_take", text="Capture Editable Keys").operation = 'KEYS'
+        if dense_body(context.active_object):
+            group = physics_group(context.scene, context.active_object)
+            layout.label(text=group.name, translate=False)
+            layout.operator("anim.layer_take", text="Capture Geometry").operation = 'CAPTURE'
+            for name in context.scene.get("_gu_takes_%d" % group.identifier, {}):
+                op = layout.operator("anim.layer_take", text=name, translate=False,
+                                     depress=group.point_cache.name == name)
+                op.operation, op.name = 'SWITCH', name
+            layout.operator("anim.layer_take", text="Return to Live").operation = 'LIVE'
+            layout.label(text="Blending positions can cause intersections", icon='ERROR')
+
+
+classes = (
+    ANIM_OT_layer_take,
+    DOPESHEET_PT_physics_takes,
+    ANIM_OT_layer_reuse,
+    ANIM_OT_layer_timing,
+    ANIM_OT_layer_edit,
+    ANIM_OT_layer_ghost,
+    ANIM_UL_motion_layers,
+    ANIM_PT_layer_context,
+    DOPESHEET_PT_motion_layers,
+    GRAPH_PT_motion_layers,
+    ANIM_OT_layer_control,
+)

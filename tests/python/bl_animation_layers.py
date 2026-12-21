@@ -540,5 +540,85 @@ class PhysicsLayerTest(unittest.TestCase):
         np.testing.assert_allclose(play(), released, atol=1e-5)
 
 
+    def test_geometry_takes(self):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        ctx = bpy.context
+        scene = ctx.scene
+        scene.physics_frame_end = 8
+        data = bpy.data.hair_curves.new("Guide")
+        data.add_curves([8])
+        for i, point in enumerate(data.points):
+            point.position = (i * .03, 0, 0)
+        obj = bpy.data.objects.new("Hair", data)
+        scene.collection.objects.link(obj)
+        ctx.view_layer.objects.active = obj
+        obj.modifiers.new("Hair", 'STRAND').bending_compliance = 100000
+        take = bpy.ops.anim.layer_take
+        group = scene.physics_groups[0]
+
+        def tip():
+            scene.frame_set(6)
+            return obj.evaluated_get(ctx.evaluated_depsgraph_get()).data.points[-1].position.z
+
+        take(operation='CAPTURE', name="Fall")
+        down = tip()
+        scene.gravity.z = 9.81
+        take(operation='CAPTURE', name="Rise")
+        up = tip()
+        self.assertGreater(up - down, .001)
+        for name, height in (("Fall", down), ("Rise", up)):
+            take(operation='SWITCH', name=name)
+            self.assertAlmostEqual(tip(), height, places=5)
+        take(operation='LIVE')
+        self.assertFalse(group.point_cache.is_baked)
+        scene.gravity.z = 0
+        for frame in range(1, 6):
+            scene.frame_set(frame)
+        self.assertAlmostEqual(tip(), 0, places=5)
+        data.add_curves([3])
+        with self.assertRaisesRegex(RuntimeError, "topology"):
+            take(operation='SWITCH', name="Fall")
+        self.assertFalse(group.point_cache.is_baked)
+
+    def test_key_take(self):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.object.armature_add()
+        obj = bpy.context.object
+        bpy.context.scene.frame_end = 3
+        bone = obj.pose.bones[0]
+        for frame in (1, 3):
+            bone.location.x = frame
+            bone.keyframe_insert("location", frame=frame)
+            obj["load"] = float(frame)
+            obj.keyframe_insert('["load"]', frame=frame)
+        original = obj.animation_data.action
+        bpy.ops.anim.layer_take(operation='KEYS', name="Pose")
+        self.assertEqual(original, obj.animation_data.action)
+        action = bpy.data.actions["Pose"]
+        curves = action.layers[0].strips[0].channelbag(action.slots[0]).fcurves
+        for path in (bone.path_from_id("location"), '["load"]'):
+            curve = next(c for c in curves if c.data_path == path and c.array_index == 0)
+            self.assertAlmostEqual(curve.evaluate(2), 2)
+            self.assertEqual(len(curve.keyframe_points), 3)
+
+    def test_cloth_connectivity(self):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        ctx = bpy.context
+        ctx.scene.physics_frame_end = 3
+        mesh = bpy.data.meshes.new("Cloth")
+        points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+        mesh.from_pydata(points, [], [(0, 1, 2), (0, 2, 3)])
+        obj = bpy.data.objects.new("Cloth", mesh)
+        ctx.scene.collection.objects.link(obj)
+        ctx.view_layer.objects.active = obj
+        obj.modifiers.new("Sheet", 'CLOTH')
+        take = bpy.ops.anim.layer_take
+        take(operation='CAPTURE', name="Sheet")
+        take(operation='LIVE')
+        mesh.clear_geometry()
+        mesh.from_pydata(points, [], [(0, 1, 3), (1, 2, 3)])
+        with self.assertRaisesRegex(RuntimeError, "topology"):
+            take(operation='SWITCH', name="Sheet")
+
 if __name__ == "__main__":
     unittest.main(argv=[__file__])
