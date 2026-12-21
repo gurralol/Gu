@@ -438,6 +438,7 @@ class AttachmentSet final : public ConstraintSet {
 struct RodSegment {
   int edge;
   double length, fraction;
+  double groom_twist = 0.0;
   double inv_inertia, twist_compliance;
   double2 rest_bend = double2(0);
   double2 bend_compliance = double2(0);
@@ -598,6 +599,8 @@ struct BodySettings {
   double pressure_scale = 0.0;
   double target_volume = -1.0;
 
+  /** Authored material-frame angle along each guide, in radians. */
+  Array<float> groom_angles;
   bool operator==(const BodySettings &) const = default;
 };
 

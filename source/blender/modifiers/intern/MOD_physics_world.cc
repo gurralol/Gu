@@ -1233,6 +1233,11 @@ static const char *read_strand(const BodyGeometry &geometry,
     return nullptr;
   }
   const OffsetIndices<int> points_by_curve = geometry.curves->points_by_curve();
+  if (const auto angles = geometry.curves->attributes().lookup<float>(
+          ".groom_twist", bke::AttrDomain::Point)) {
+    r_body.settings.groom_angles.reinitialize(geometry.points_num());
+    angles.varray.materialize(r_body.settings.groom_angles);
+  }
   /* Existing hair setups simulate open guides. Include the closing edge when threading
    * cyclic curves through an eyelet, without changing strands in older files. */
   bool thread_loops = false;

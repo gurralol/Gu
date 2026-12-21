@@ -225,4 +225,89 @@ class SCULPT_CURVES_OT_groom_layer(Operator):
         return {'FINISHED'}
 
 
-classes = (SCULPT_CURVES_OT_groom_layer,)
+def arc(p):
+    return np.r_[0., np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+
+
+def helix(p, radius, pitch, sign):
+    # Parameterize by arc length. Leave the first segment fixed.
+    x, y, z = basis(p)
+    s = arc(p)
+    h = pitch / (2 * np.pi)
+    t = ((s - s[1]) / np.hypot(radius, h))[:, None]
+    q = p[1] + x * radius * (np.cos(t) - 1) + y * sign * radius * np.sin(t) + z * h * t
+    q[:2] = p[:2]
+    return q
+
+
+def style_write(context, points, name):
+    data = context.object.data
+    matrix = np.array(context.object.matrix_world.to_3x3())
+    capture(data, matrix)
+    write(data, "position", constrain(data, points, read(data, BASE), matrix))
+    capture(data, matrix, name)
+    data.update_tag()
+
+
+class SCULPT_CURVES_OT_groom_shape(Operator):
+    bl_idname = "sculpt_curves.groom_shape"
+    bl_label = "Shape Selected Guides"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    tool: EnumProperty(items=[(s, s.title(), "") for s in ('CURL', 'TWIST', 'STRAIGHTEN')])
+    radius: FloatProperty(name="Radius", min=0.00001, default=0.01, subtype='DISTANCE')
+    pitch: FloatProperty(name="Pitch", min=0.00001, default=0.04, subtype='DISTANCE')
+    hand: EnumProperty(name="Handedness", items=[('RIGHT', "Right", ""), ('LEFT', "Left", "")])
+    retention: FloatProperty(name="Retention", min=0, max=1, default=1, subtype='FACTOR')
+
+    @classmethod
+    def poll(cls, context):
+        return writable(context)
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def draw(self, context):
+        self.layout.prop(self, "tool")
+        if self.tool == 'CURL':
+            self.layout.prop(self, "radius")
+        if self.tool != 'STRAIGHTEN':
+            self.layout.prop(self, "pitch")
+            self.layout.prop(self, "hand")
+        self.layout.prop(self, "retention")
+
+    def execute(self, context):
+        data = context.object.data
+        points = read(data, "position")
+        mask = selection(data) * self.retention
+        sign = 1 if self.hand == 'RIGHT' else -1
+        strand = next((m for m in context.object.modifiers if m.type == 'STRAND'), None)
+        if self.tool == 'TWIST' and (not strand or not strand.use_rods):
+            self.report({'ERROR'}, "Enable oriented rods in Strand to edit material twist")
+            return {'CANCELLED'}
+        angles = read(data, ".groom_twist") if ".groom_twist" in data.attributes else np.zeros(len(points))
+        for r in ranges(data):
+            p = points[r]
+            if len(p) < 3 or not mask[r].any():
+                continue
+            s = arc(p)
+            weight = mask[r]
+            if self.tool == 'TWIST':
+                angles[r][2:] += (sign * 2 * np.pi * (s[2:] - s[1]) / self.pitch) * weight[2:]
+                continue
+            if self.tool == 'CURL':
+                target = helix(p, self.radius, self.pitch, sign)
+            else:
+                target = p[0] + unit(p[1] - p[0]) * s[:, None]
+                angles[r] *= 1 - weight
+            p[2:] += (target[2:] - p[2:]) * weight[2:, None]
+        if self.tool != 'TWIST':
+            style_write(context, points, self.tool.title())
+        if self.tool != 'CURL':
+            write(data, ".groom_twist", angles)
+        data.update_tag()
+        return {'FINISHED'}
+
+
+
+classes = (SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)

@@ -550,6 +550,11 @@ void StrandSet::build_rods(Particles &sim, const Body &body)
       const double l = 0.5 * (seg.length + chain.segments[j - 1].length);
       const double ends = chain.segments.first().length + chain.segments.last().length;
       seg.fraction = l / (length - 0.5 * ends);
+      const auto &angles = body.settings.groom_angles;
+      if (!angles.is_empty()) {
+        const int start = body.points.start();
+        seg.groom_twist = angles[p[j+1] - start] - angles[p[j] - start];
+      }
       seg.twist_compliance = s.torsion * l / inertia;
       const double root = std::lerp(1.0, s.root_scale, (1.0 - u) * (1.0 - u));
       const double bend = s.bending_compliance * l / (root * inertia);
@@ -615,7 +620,7 @@ void StrandSet::solve_rods(Particles &sim, const double inv_dt2)
       double &left = spin[chain.spin_start + j - 1].x;
       double &right = spin[chain.spin_start + j].x;
       const double alpha = seg.twist_compliance * inv_dt2;
-      const double twist = right - left - rest_twist * seg.fraction;
+      const double twist = right - left - rest_twist * seg.fraction - seg.groom_twist;
       const double delta = -(twist + alpha * seg.twist_lambda) /
                            (prev.inv_inertia + seg.inv_inertia + alpha);
       seg.twist_lambda += delta;

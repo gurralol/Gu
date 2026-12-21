@@ -1050,6 +1050,37 @@ def check_sweep_tools():
 
 check_sweep_tools()
 
+def check_groom_shape():
+    from bl_operators.groom import read
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.physics_device = 'CPU'
+    obj, n = hair("Ringlet", [(0, 0, 0)], count=41)
+    strand = obj.modifiers.new("Strand", 'STRAND')
+    strand.use_rods = True
+    bpy.context.view_layer.objects.active = obj
+    shape = bpy.ops.sculpt_curves.groom_shape
+    start = guide_positions(obj)
+    shape(tool='CURL')
+    right = guide_positions(obj)
+    assert np.abs(right - start).max() > 0.01
+    shape(tool='STRAIGHTEN')
+    np.testing.assert_allclose(guide_positions(obj), start, atol=1e-6)
+    shape(tool='CURL', hand='LEFT')
+    left = guide_positions(obj)
+    np.testing.assert_allclose(left[:, 1], -right[:, 1], atol=1e-6)
+    shape(tool='TWIST', pitch=0.1, retention=0.5)
+    assert read(obj.data, ".groom_twist")[-1] > 4
+    assert np.isfinite(curve_points(obj, 2)).all()
+    shape(tool='STRAIGHTEN')
+    assert not read(obj.data, ".groom_twist").any()
+    short, _ = hair("Short", [(0, 0, 0)], count=3)
+    bpy.context.view_layer.objects.active = short
+    shape(tool='CURL')
+    assert np.isfinite(guide_positions(short)).all()
+
+
+check_groom_shape()
+
 check_apply_mapping()
 check_apply_style()
 check_apply_gravity()
