@@ -103,7 +103,8 @@ Start in `source/blender/animrig/ANIM_action.hh`, `intern/evaluation.cc`, `inter
 
 ### Evaluation and authoring
 
-- [ ] **A1** Inventory single-layer assumptions in evaluation, channel iteration, key insertion, RNA, undo, file versioning, NLA and exporters. Build a walk fixture with two slots, a shape key, a modifier channel and an NLA strip. Capture evaluated values at keys and subframes.
+- [x] **A1** Inventory single-layer assumptions in evaluation, channel iteration, key insertion, RNA, undo, file versioning, NLA and exporters. Build a walk fixture with two slots, a shape key, a modifier channel and an NLA strip. Capture evaluated values at keys and subframes.
+  - [Inventory and measured walk baseline](ANIMATION_LAYERS_BASELINE.md). Registered `bl_animation_layers.py` checks two slots at five keys and four subframes, direct, through retimed NLA and after reopening. Six CPU suites ran 90 tests with one existing expected NLA boundary failure. Undo and exporter paths were inspected in source.
 - [ ] **A2** Prototype two native Action layers with one keyframe strip per layer. Compare results with stacking existing Actions through NLA, including shared Actions and tweak mode. Record the chosen storage and compatibility strategy here before exposing UI. Require a single authoritative stack and no duplicated evaluation.
 - [ ] **A3** Implement persistent layer identity, order, names, active edit target, mute, solo, lock and weight. Define shared versus per-editor state. Leave legacy Actions unchanged until edited. Test creation, copy, reorder, deletion of the active layer and save/reopen.
 - [ ] **A4** Evaluate bottom to top. Override interpolates from the accumulated value to the keyed value. Additive uses a delta from an explicit reference pose. Missing channels and zero weights pass through. Specify discrete-channel behaviour and limit Multiply to supported scalar channels. Add numerical unit tests in `evaluation_test.cc`.
