@@ -808,7 +808,7 @@ static void SCULPT_CURVES_OT_physical_groom_reset(wmOperatorType *ot)
  * ordinary file saves, undo and data duplication without serializing a preview world. */
 static constexpr char groom_base[] = ".groom_base_position";
 
-static wmOperatorStatus groom_commit(bContext *C, wmOperator *op, const bool restore)
+static wmOperatorStatus groom_commit(bContext *C, wmOperator *op, const bool restore, const char *pin_mask = nullptr)
 {
   bke::GroomPreview *preview = groom_checked_preview(C);
   if (!preview) {
@@ -849,6 +849,24 @@ static wmOperatorStatus groom_commit(bContext *C, wmOperator *op, const bool res
   }
   if (!groom_validate(C, ob, op->reports)) {
     return OPERATOR_CANCELLED;
+  }
+
+  if (pin_mask) {
+    Array<float> mask(curves.points_num(), 0.0f);
+    const auto selection = curves.attributes().lookup_or_default<float>(
+        ".selection", bke::AttrDomain::Point, 1.0f);
+    for (const int i : curves.points_range()) {
+      mask[i] = preview->pinned[i] && selection.varray[i] > 0.0f ? 1.0f : 0.0f;
+    }
+    if (!mask.as_span().contains(1.0f) ||
+        !curves.attributes_for_write().add<float>(
+            pin_mask, bke::AttrDomain::Point, bke::AttributeInitVArray(VArray<float>::from_span(mask))))
+    {
+      BKE_report(op->reports, RPT_ERROR, "Pin selected guide points before creating a clip");
+      return OPERATOR_CANCELLED;
+    }
+    DEG_id_tag_update(&guides.id, ID_RECALC_GEOMETRY);
+    return OPERATOR_FINISHED;
   }
 
   /* Only the rigid per-root transform from Deform Curves on Surface is supported.
@@ -961,6 +979,20 @@ static void SCULPT_CURVES_OT_physical_groom_restore(wmOperatorType *ot)
   ot->poll = groom_active;
   ot->exec = [](bContext *C, wmOperator *op) { return groom_commit(C, op, true); };
   ot->flag = OPTYPE_UNDO;
+}
+
+static void SCULPT_CURVES_OT_groom_store_pins(wmOperatorType *ot)
+{
+  ot->name = "Store Groom Pins";
+  ot->idname = "SCULPT_CURVES_OT_groom_store_pins";
+  ot->poll = groom_active;
+  ot->flag = OPTYPE_INTERNAL | OPTYPE_UNDO;
+  ot->exec = [](bContext *C, wmOperator *op) {
+    char name[64];
+    RNA_string_get(op->ptr, "mask", name);
+    return groom_commit(C, op, false, name);
+  };
+  RNA_def_string(ot->srna, "mask", ".groom_pin", 64, "Mask", "");
 }
 
 static void SCULPT_CURVES_OT_groom_tool(wmOperatorType *ot)
@@ -2007,6 +2039,7 @@ void ED_operatortypes_sculpt_curves()
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_reset);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_apply);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_restore);
+  WM_operatortype_append(SCULPT_CURVES_OT_groom_store_pins);
   WM_operatortype_append(SCULPT_CURVES_OT_groom_tool);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_history);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_cancel);

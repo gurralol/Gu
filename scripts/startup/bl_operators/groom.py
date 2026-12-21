@@ -580,4 +580,70 @@ class SCULPT_CURVES_OT_groom_cylinder(Operator):
 
 
 
-classes = (SCULPT_CURVES_OT_groom_cylinder, SCULPT_CURVES_OT_groom_material, SCULPT_CURVES_OT_groom_topology, SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)
+def new_mask(data, prefix):
+    i = 1
+    while prefix + str(i) in data.attributes:
+        i += 1
+    return prefix + str(i)
+
+
+class SCULPT_CURVES_OT_groom_clip(Operator):
+    """Attach selected pins to a collision mesh or create a small binding surface on a target"""
+    bl_idname = "sculpt_curves.groom_clip"
+    bl_label = "Create Clip"
+    bl_options = {'UNDO'}
+
+    target: StringProperty(name="Target")
+    bone: StringProperty(name="Bone")
+    grip: FloatProperty(name="Grip", default=1, min=0, max=1)
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def draw(self, context):
+        self.layout.prop_search(self, "target", context.scene, "objects")
+        target = context.scene.objects.get(self.target)
+        if target and target.type == 'ARMATURE':
+            self.layout.prop_search(self, "bone", target.data, "bones")
+        self.layout.prop(self, "grip")
+
+    def execute(self, context):
+        obj = context.active_object
+        target = context.scene.objects.get(self.target)
+        strand = next((m for m in obj.modifiers if m.type == 'STRAND'), None)
+        if not strand or not target or target == obj or (self.bone and (
+                target.type != 'ARMATURE' or self.bone not in target.pose.bones)):
+            self.report({'ERROR'}, "Choose a separate target and a valid bone for these Strand guides")
+            return {'CANCELLED'}
+        name = new_mask(obj.data, ".groom_pin_clip")
+        if 'FINISHED' not in bpy.ops.sculpt_curves.groom_store_pins(mask=name):
+            return {'CANCELLED'}
+        if not any(m.type == 'COLLISION' for m in target.modifiers):
+            # A kinematic surface lets the standard attachment solver transfer release velocity.
+            mesh = bpy.data.meshes.new("Clip Surface")
+            pins = read(obj.data, "position")[read(obj.data, name) > 0]
+            offsets = np.array([[-1, -1, 0], [1, -1, 0], [0, 1, 0]]) * 0.001
+            mesh.from_pydata((pins[:, None] + offsets).reshape(-1, 3).tolist(), [],
+                             [(3*i, 3*i+1, 3*i+2) for i in range(len(pins))])
+            proxy = bpy.data.objects.new("Groom Clip", mesh)
+            context.collection.objects.link(proxy)
+            proxy.parent = target
+            if self.bone:
+                proxy.parent_type = 'BONE'
+                proxy.parent_bone = self.bone
+            context.view_layer.update()
+            proxy.matrix_world = obj.matrix_world
+            proxy.hide_render = True
+            proxy.display_type = 'WIRE'
+            proxy.modifiers.new("Binding Surface", 'COLLISION')
+            proxy.collision.use = False
+            target = proxy
+        link = strand.attachments.new()
+        link.target = target
+        link.point_attribute = name
+        link.strength = self.grip
+        link.max_distance = 0.01
+        return {'FINISHED'}
+
+
+classes = (SCULPT_CURVES_OT_groom_clip, SCULPT_CURVES_OT_groom_cylinder, SCULPT_CURVES_OT_groom_material, SCULPT_CURVES_OT_groom_topology, SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)

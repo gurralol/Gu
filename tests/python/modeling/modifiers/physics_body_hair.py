@@ -1139,6 +1139,42 @@ def check_groom_cylinder():
 
 check_groom_cylinder()
 
+def check_groom_clip():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    obj, n = hair("Clipped", [(0, 0, 0)])
+    strand = obj.modifiers.new("Strand", 'STRAND')
+    strand.use_collision = False
+    strand.bending_compliance = 100000
+    target = bpy.data.objects.new("Clip", None)
+    bpy.context.collection.objects.link(target)
+    enter_curves_sculpt(obj)
+    check_groom_toggle(obj)
+    ops = bpy.ops.sculpt_curves
+    ops.groom_tool(tool='PIN')
+    ops.physical_groom_step(comb_start=(.15, 0, 0), comb_end=(.15, .001, 0), radius=.009, release=True)
+    assert ops.groom_clip(target=target.name) == {'FINISHED'}
+    ops.physical_groom_cancel()
+    bpy.ops.object.mode_set(mode='OBJECT')
+    link = strand.attachments[0]
+    target.keyframe_insert("location", frame=1)
+    target.location.z = .03
+    target.keyframe_insert("location", frame=12)
+    link.keyframe_insert("strength", frame=8)
+    link.strength = 0
+    link.keyframe_insert("strength", frame=9)
+    def sample():
+        play(8)
+        return np.array([curve_points(obj, f)[-1] for f in range(8, 15)])
+    motion = sample()
+    assert motion[0, 2] > .01 and motion[-1, 2] < 0 and np.linalg.norm(motion[1] - motion[0]) < .01, motion
+    np.testing.assert_allclose(sample(), motion, atol=1e-5)
+    bpy.data.objects.remove(link.target, do_unlink=True)
+    play(8)
+    assert curve_points(obj, 8)[-1, 2] < 0
+
+
+check_groom_clip()
+
 check_apply_mapping()
 check_apply_style()
 check_apply_gravity()

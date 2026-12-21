@@ -81,7 +81,8 @@ Start at `source/blender/modifiers/intern/MOD_strand.cc`, `MOD_physics_world.cc`
 
 - [x] **H14** Add a temporary curling cylinder with wrap direction, affected length and retained curvature. Reuse H11 for the final shape. Test release with zero and full retention.
   - The temporary wire cylinder and wrapped lock draw only during the tool dialog. Release writes a retained rest layer. Zero retention, full retention, half-length coverage and segment preservation passed on 61 points.
-- [ ] **H15** Promote selected pins to persistent clips attached to an object or bone. Animate grip and release through the shared world. Check moving targets, deletion, replay and release velocity.
+- [x] **H15** Promote selected pins to persistent clips attached to an object or bone. Animate grip and release through the shared world. Check moving targets, deletion, replay and release velocity.
+  - CPU regression follows an Empty via a kinematic binding mesh, checks release displacement, replay and deleting the binding target. Collision meshes bind directly within 1 cm at unit scale. A bone uses the same proxy with bone parenting. Remove the proxy as well when deleting its parent.
 - [ ] **H16** Add a sliding hair tie with radius, grip and friction. Test gathering, sliding, tightening, removal and excessive tension. Bound correction forces and report unsatisfiable constraints.
 - [ ] **H17** Build a three-lock braid from ordered guide groups with pitch, tightness and loose ends. Preview crossings, resolve contact, then save an editable style. Test undo and release of the end tie before extending to more groups.
 - [ ] **H18** Connect painted and animated wetness to existing liquid contact and Wet Clumping. Define how manual and simulated values combine, saturate and dry. Test damping, weight, adhesion and recovery without overwriting the dry style. Extend `physics_liquid_strands.py`.

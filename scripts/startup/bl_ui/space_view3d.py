@@ -821,6 +821,8 @@ class VIEW3D_PT_physical_groom(Panel):
     def draw(self, context):
         layout = self.layout
         draw_physical_groom(layout, context)
+        if context.tool_settings.curves_sculpt.groom_state != 'OFF':
+            layout.operator("sculpt_curves.groom_clip", icon='PINNED')
         if context.tool_settings.curves_sculpt.groom_state == 'OFF':
             layout.operator("sculpt_curves.groom_cylinder", icon='MESH_CYLINDER')
         if context.tool_settings.curves_sculpt.groom_state == 'OFF':
