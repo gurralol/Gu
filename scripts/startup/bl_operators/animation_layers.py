@@ -86,7 +86,7 @@ class ANIM_OT_layer_control(Operator):
                 if key in meta:
                     del meta[key]
         elif self.mode == 'REFERENCE':
-            meta["reference"] = frame
+            meta["reference"] = local_time(meta, frame)
         elif self.mode == 'WEIGHT_KEY':
             if "weights" not in meta:
                 meta["weights"] = {}
@@ -232,6 +232,8 @@ class LayerPanel:
         settings.prop(layer, "mix_mode", text="Blend")
         meta = metadata(action, layer)
         if meta:
+            settings.operator("anim.layer_timing", text="Timing · Local %g" %
+                              local_time(meta, action_time(context, action)), icon='TIME')
             if layer.mix_mode == 'ADD':
                 settings.operator("anim.layer_control", text="Set Reference (%g)" %
                                   meta.get("reference", 0)).mode = 'REFERENCE'
@@ -335,4 +337,45 @@ class ANIM_OT_layer_ghost(Operator):
         return {'FINISHED'}
 
 
-classes = (ANIM_OT_layer_edit, ANIM_OT_layer_ghost, ANIM_UL_motion_layers, ANIM_PT_layer_context, DOPESHEET_PT_motion_layers, GRAPH_PT_motion_layers, ANIM_OT_layer_control,)
+def local_time(meta, t):
+    time = (t - meta.get("offset", 0)) * meta.get("speed", 1)
+    start, end = meta.get("start", 0), meta.get("end", 0)
+    if start < end and not start <= time <= end:
+        time = start + (time-start) % (end-start)
+    return time
+
+
+class ANIM_OT_layer_timing(Operator):
+    """Retiming applies after NLA. Raw F-Curve edits stay in local frames"""
+    bl_idname = "anim.layer_timing"
+    bl_label = "Layer Timing"
+    bl_options = {'UNDO'}
+
+    offset: FloatProperty(name="Offset")
+    speed: FloatProperty(name="Speed", default=1, min=-100, max=100)
+    start: FloatProperty(name="Loop Start")
+    end: FloatProperty(name="Loop End", description="Equal start and end disable looping")
+
+    poll = classmethod(ANIM_OT_layer_control.poll.__func__)
+
+    def invoke(self, context, event):
+        action = current(context)
+        meta = metadata(action, action.layers[action.layers.active_index])
+        for key in ("offset", "speed", "start", "end"):
+            setattr(self, key, meta.get(key, 1 if key == 'speed' else 0))
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, context):
+        action = current(context)
+        layer = action.layers[action.layers.active_index]
+        if layer.lock or self.end < self.start:
+            self.report({'WARNING'}, "Unlock the layer and use an ordered loop range")
+            return {'CANCELLED'}
+        meta = metadata(action, layer)
+        for key in ("offset", "speed", "start", "end"):
+            meta[key] = getattr(self, key)
+        action.update_tag()
+        return {'FINISHED'}
+
+
+classes = (ANIM_OT_layer_timing, ANIM_OT_layer_edit, ANIM_OT_layer_ghost, ANIM_UL_motion_layers, ANIM_PT_layer_context, DOPESHEET_PT_motion_layers, GRAPH_PT_motion_layers, ANIM_OT_layer_control,)

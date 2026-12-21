@@ -148,8 +148,9 @@ EvaluationResult evaluate_action(PointerRNA &animated_id_ptr,
     if (weight <= 0.0f) {
       continue;
     }
-    EvaluationResult layer_result = evaluate_layer(
-        animated_id_ptr, action, *layer, slot_handle, anim_eval_context);
+    AnimationEvalContext local = anim_eval_context;
+    local.eval_time = layers::local_time(meta, anim_eval_context.eval_time);
+    EvaluationResult layer_result = evaluate_layer(animated_id_ptr, action, *layer, slot_handle, local);
     if (!layer_result) {
       continue;
     }

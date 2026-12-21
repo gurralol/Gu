@@ -48,6 +48,19 @@ inline double number(const IDProperty *meta, const char *key, double fallback)
 }
 
 /* Control keys are Action-time samples stored outside the animated ID's channels. */
+inline float local_time(const IDProperty *meta, const float action_time)
+{
+  const double start = number(meta, "start", 0);
+  const double end = number(meta, "end", 0);
+  const double time = (action_time - number(meta, "offset", 0)) * number(meta, "speed", 1);
+  if (end <= start || (time >= start && time <= end)) {
+    return time;
+  }
+  const double span = end - start;
+  const double offset = std::fmod(time - start, span);
+  return start + (offset < 0 ? span + offset : offset);
+}
+
 inline float weight(const IDProperty *meta, const Layer &layer, float time)
 {
   const auto *keys = IDP_GetPropertyFromGroup_null(meta, "weights");

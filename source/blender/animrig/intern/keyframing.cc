@@ -543,6 +543,7 @@ int delete_keyframe(Main *bmain, ReportList *reports, ID *id, const RNAPath &rna
     BKE_report(reports, RPT_WARNING, "Select an unlocked layer before deleting keys");
     return 0;
   }
+  cfra = layers::local_time(layers::metadata(action, *active), cfra);
   Channelbag *bag = layers::bag_for_slot(*active, action, adt->slot_handle);
   if (!bag) {
     return 0;
@@ -736,7 +737,8 @@ static bool solve_layer_value(Action &action,
     if (rotation && ((target && (weight != 1 || !replace)) || solved)) {
       return false;
     }
-    const float sample = target ? 0 : evaluate_fcurve(curve, time);
+    const float local = layers::local_time(meta, time);
+    const float sample = target ? 0 : evaluate_fcurve(curve, local);
     if (RNA_property_type(prop) != PROP_FLOAT) {
       if (!replace || weight < 0.5f) {
         continue;
@@ -750,7 +752,7 @@ static bool solve_layer_value(Action &action,
     }
     else if (layer->mix_mode() == Layer::MixMode::Add) {
       const float ref_time = layers::number(meta, "reference", 0);
-      if (target && (time == ref_time ||
+      if (target && (local == ref_time ||
                      (curve && (!curve->bezt || !curve->totvert ||
                                 curve->bezt[0].vec[1][0] > ref_time ||
                                 curve->bezt[curve->totvert - 1].vec[1][0] < ref_time)))) {
@@ -899,6 +901,7 @@ CombinedKeyingResult insert_keyframes(Main *bmain,
   const bool visual_keyframing = insert_key_flags & INSERTKEY_MATRIX;
 
   auto [layer, slot] = prep_action_layer_for_keying(action, *struct_pointer->owner_id);
+  const float local_frame = layers::local_time(layers::metadata(action, *layer), nla_frame);
   for (const RNAPath &rna_path : rna_paths) {
     PointerRNA ptr;
     PropertyRNA *prop = nullptr;
@@ -980,7 +983,7 @@ CombinedKeyingResult insert_keyframes(Main *bmain,
         /* "Only Replace" *is* on, so a key insertion would succeed only if we
          * actually replace an existing keyframe. */
         bool replace;
-        BKE_fcurve_bezt_binarysearch_index(fcu->bezt, nla_frame, fcu->totvert, &replace);
+        BKE_fcurve_bezt_binarysearch_index(fcu->bezt, local_frame, fcu->totvert, &replace);
         if (replace) {
           at_least_one_would_succeed = true;
           break;
@@ -1007,7 +1010,7 @@ CombinedKeyingResult insert_keyframes(Main *bmain,
                                        prop,
                                        this_rna_path_channel_group,
                                        *rna_path_id_to_prop,
-                                       nla_frame,
+                                       local_frame,
                                        rna_values,
                                        insert_key_flags,
                                        key_settings,

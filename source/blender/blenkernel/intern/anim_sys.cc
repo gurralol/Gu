@@ -58,6 +58,7 @@
 
 #include "ANIM_action.hh"
 #include "ANIM_evaluation.hh"
+#include "ANIM_layer.hh"
 
 #include "DEG_depsgraph.hh"
 #include "DEG_depsgraph_query.hh"
@@ -683,6 +684,16 @@ void animsys_evaluate_action_group(PointerRNA *ptr,
   }
 }
 
+static bool needs_layer_evaluation(const animrig::Action &action)
+{
+  if (action.layers().size() != 1) {
+    return !action.layers().is_empty();
+  }
+  const auto &layer = *action.layer(0);
+  return layer.layer_flags || layer.influence != 1.0f || layer.layer_mix_mode ||
+         animrig::layers::metadata(action, layer);
+}
+
 void animsys_evaluate_action(PointerRNA *ptr,
                              bAction *act,
                              const int32_t action_slot_handle,
@@ -701,7 +712,7 @@ void animsys_evaluate_action(PointerRNA *ptr,
   /* Note that this is _only_ for evaluation of actions linked by NLA strips. As in, legacy code
    * paths that I (Sybren) tried to keep as much intact as possible when adding support for slotted
    * Actions. This code will go away when we implement layered Actions. */
-  if (action.layers().size() > 1) {
+  if (needs_layer_evaluation(action)) {
     animrig::evaluate_and_apply_action(
         *ptr, action, action_slot_handle, *anim_eval_context, flush_to_original);
     return;
@@ -2422,7 +2433,7 @@ static void nlasnapshot_from_action(PointerRNA *ptr,
 
   /* NLA owns strip time and modifiers. Compose a slot once at that time, then apply
    * the strip value modifiers once per resulting channel. */
-  const bool layered = action->layer_array_num > 1;
+  const bool layered = needs_layer_evaluation(action->wrap());
   animrig::EvaluationResult result;
   if (layered) {
     result = animrig::evaluate_action(*ptr, action->wrap(), slot_handle, {nullptr, modified_evaltime});

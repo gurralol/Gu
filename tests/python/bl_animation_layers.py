@@ -416,5 +416,32 @@ class LayerTest(unittest.TestCase):
             self.assertEqual(len(self.action.layers), 3)
 
 
+    def test_timing(self):
+        bpy.context.view_layer.objects.active = self.obj
+        scene = bpy.context.scene
+        timing = bpy.ops.anim.layer_timing
+        timing(offset=1, speed=2, start=1, end=9)
+        for t, expected in ((1.5, 4), (5.5, 20), (6.25, 7)):
+            scene.frame_set(int(t), subframe=t % 1)
+            self.assertAlmostEqual(self.obj.location.x, expected)
+        self.obj.location.x = 11
+        self.obj.keyframe_insert("location", index=0, frame=6.25)
+        self.assertAlmostEqual(self.upper.strips[0].channelbags[0].fcurves[0].evaluate(2.5), 11)
+        self.assertTrue(self.obj.keyframe_delete("location", index=0, frame=6.25))
+        timing(offset=14, speed=-1)
+        scene.frame_set(10, subframe=.5)
+        self.assertAlmostEqual(self.obj.location.x, 9)
+        push_walk_to_nla(self.obj)
+        strip = self.obj.animation_data.nla_tracks[0].strips[0]
+        strip.repeat = 2
+        for t in (10, 34):
+            scene.frame_set(t)
+            self.assertAlmostEqual(self.obj.location.x, 22)
+        strip.use_reverse = True
+        strip.repeat = 1
+        scene.frame_set(10)
+        self.assertAlmostEqual(self.obj.location.x, 10)
+
+
 if __name__ == "__main__":
     unittest.main(argv=[__file__])

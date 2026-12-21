@@ -122,7 +122,8 @@ Start in `source/blender/animrig/ANIM_action.hh`, `intern/evaluation.cc`, `inter
 
 ### Timing, reuse and simulation
 
-- [ ] **A9** Add time offset, speed and loop ranges. Define scene-to-layer time conversion for editing, subframes, strip repeats and NLA tweak mode. Test boundary keys and reverse playback. Prevent applying time conversion twice.
+- [x] **A9** Add time offset, speed and loop ranges. Define scene-to-layer time conversion for editing, subframes, strip repeats and NLA tweak mode. Test boundary keys and reverse playback. Prevent applying time conversion twice.
+  - After NLA maps scene time, local = (Action time − offset) × speed. Loop only outside the inclusive authored range, preserving both endpoint keys. Influence stays in Action time, reference samples and raw curves are local. Key insertion and deletion map once. Tested subframes, boundaries, playing backwards and repeated and reversed NLA strips.
 - [ ] **A10** Add group, duplicate, mirror, extract, merge down and bake to a new ordinary Action. Preserve source data by default. Compare sampled poses and custom properties before and after baking, including masked layers and animated influence.
 - [ ] **A11** Define physics boundaries. Evaluate authored motion and animated modifier inputs before simulation. Keep post-simulation corrections out of solver inputs. Invalidate dependent caches on upstream changes. Test the H20 clip release driven by a layer and verify deterministic replay.
 - [ ] **A12** Capture named physics takes. Bake representable bone and property channels to editable keys. Keep dense hair and cloth motion in geometry caches with explicit topology checks. Warn that blending cached positions can introduce intersections. Test switching takes and restoring live playback.
