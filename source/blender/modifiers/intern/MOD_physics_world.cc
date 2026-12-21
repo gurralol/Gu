@@ -5052,7 +5052,14 @@ std::unique_ptr<bke::GroomPreview> create_groom_preview(Depsgraph &graph,
   const PhysicsGroup *group = BKE_scene_physics_group_for_object(scene, *object);
   const int base = group && (group->overrides & PHYS_GROUP_SUBSTEPS) ?
                        group->substeps : scene.physics_settings.substeps;
-  const int substeps = BKE_scene_physics_substeps(scene, std::clamp(base, 1, 32), true);
+  /* Bound the cost of the live and passive worlds together on dense brushes.
+   * Keep the scene solver and its cache at the authored quality. */
+  const bool dense = source.points_num() >= 1600;
+  const int substeps = dense ? 1 :
+      BKE_scene_physics_substeps(scene, std::clamp(base, 1, 32), true);
+  if (dense) {
+    body.settings.iterations = std::min(body.settings.iterations, 4);
+  }
   const double3 gravity = scene.physics_settings.flag & PHYS_GLOBAL_GRAVITY ?
                               double3(scene.physics_settings.gravity) * scale : double3(0);
   world.settings = {1.0 / (60.0 * substeps), gravity, 0, xpbd::Device::CPU, true};

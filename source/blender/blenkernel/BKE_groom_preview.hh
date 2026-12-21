@@ -25,6 +25,7 @@ struct GroomPreview {
   Array<bool> pinned;
   Array<float> grabbed;
   bool grabbing = false;
+  bool guides_only = false;
   virtual bool affected(int curve) const = 0;
   enum class State { Live, Settling, Held };
   State state = State::Live;

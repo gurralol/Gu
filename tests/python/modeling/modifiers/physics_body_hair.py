@@ -420,6 +420,12 @@ def check_groom_stack():
     check_groom_toggle(guides)
     preview_step()
     assert np.isfinite(preview_points(guides)).all()
+    ops = bpy.ops.sculpt_curves
+    ops.physical_groom_step(comb_start=(.15, 0, 0), comb_end=(.15, .001, 0), radius=.03)
+    assert len(curve_points(guides, 1)) == 2 * count
+    assert children.show_render and children.show_viewport
+    ops.physical_groom_step(release=True)
+    assert len(curve_points(guides, 1)) == 6 * count
     guides.modifiers.move(2, 1)
     assert bpy.ops.sculpt_curves.physical_groom_settle() == {'CANCELLED'}
     assert bpy.context.tool_settings.curves_sculpt.groom_state == 'OFF'

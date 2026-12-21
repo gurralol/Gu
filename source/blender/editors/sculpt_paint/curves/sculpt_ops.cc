@@ -202,6 +202,18 @@ static std::unique_ptr<CurvesSculptStrokeOperation> start_brush_operation(
 
 static void groom_end(Paint &paint);
 
+static void groom_guides_only(Object &object, bke::GroomPreview &preview, const bool enable)
+{
+  if (preview.guides_only == enable) {
+    return;
+  }
+  const ModifierData *strand = BKE_modifiers_findby_type(&object, eModifierType_Strand);
+  if (strand && strand->next) {
+    preview.guides_only = enable;
+    DEG_id_tag_update(&object.id, ID_RECALC_GEOMETRY);
+  }
+}
+
 struct SculptCurvesBrushStroke final : public PaintStroke {
   SculptCurvesBrushStroke(bContext *C, wmOperator *op, const wmEvent *event, const bool physical)
       : PaintStroke(C, op, event, PaintMode::SculptCurves), physical(physical)
@@ -233,6 +245,9 @@ bool SculptCurvesBrushStroke::test_start(wmOperator * /*op*/, const float2 /*mou
 
 void SculptCurvesBrushStroke::update_step(wmOperator *op, const StrokeStep &stroke_step)
 {
+  if (physical && paint->runtime->physical_groom) {
+    groom_guides_only(*object, *paint->runtime->physical_groom, true);
+  }
   StrokeExtension stroke_extension;
   stroke_extension.mouse_position = stroke_step.mouse;
   stroke_extension.pressure = stroke_step.pressure;
@@ -267,6 +282,7 @@ bool SculptCurvesBrushStroke::test_cancel()
 void SculptCurvesBrushStroke::done(const bool /*is_cancel*/, bool /*stroke_started*/)
 {
   if (physical && paint->runtime->physical_groom) {
+    groom_guides_only(*object, *paint->runtime->physical_groom, false);
     paint->runtime->physical_groom->finish_stroke();
   }
 }
@@ -669,6 +685,18 @@ static bool groom_source_matches(const bke::GroomPreview &preview, const Object 
          curves.positions() == preview.source.as_span();
 }
 
+static void groom_restore_children(bke::GroomPreview &preview)
+{
+  if (preview.guides_only) {
+    for (Object &object : G_MAIN->objects) {
+      if (object.id.session_uid == preview.object_uid) {
+        groom_guides_only(object, preview, false);
+        break;
+      }
+    }
+  }
+}
+
 static double groom_tick(const uintptr_t id, void *data)
 {
   auto &timer = *static_cast<GroomTimer *>(data);
@@ -700,7 +728,10 @@ static double groom_tick(const uintptr_t id, void *data)
           }
           const auto state = preview->state;
           const double now = BLI_time_now_seconds();
-          if (preview->advance(now - timer.last_update)) {
+          /* Do not compound slow redraws by running four dense solves per redraw. */
+          const double elapsed = now - timer.last_update;
+          if (preview->advance(preview->source.size() >= 1600 ? std::min(elapsed, 1.0 / 60) :
+                                                               elapsed)) {
             WM_main_add_notifier(NC_SPACE | ND_SPACE_VIEW3D, nullptr);
           }
           if (state != preview->state) {
@@ -711,6 +742,7 @@ static double groom_tick(const uintptr_t id, void *data)
         }
       }
     }
+    groom_restore_children(*preview);
     preview.reset();
     WM_main_add_notifier(NC_SCENE | ND_TOOLSETTINGS, nullptr);
     break;
@@ -722,6 +754,7 @@ static void groom_end(Paint &paint)
 {
   auto &preview = paint.runtime->physical_groom;
   if (preview) {
+    groom_restore_children(*preview);
     BLI_timer_unregister(uintptr_t(preview.get()));
     preview.reset();
   }
@@ -1107,6 +1140,7 @@ static wmOperatorStatus physical_groom_step_exec(bContext *C, wmOperator *op)
   }
   if (RNA_struct_property_is_set(op->ptr, "comb_start")) {
     const Curves &guides = *id_cast<const Curves *>(CTX_data_active_object(C)->data);
+    groom_guides_only(*CTX_data_active_object(C), *preview, true);
     CombSample from, to;
     RNA_float_get_array(op->ptr, "comb_start", from.center);
     RNA_float_get_array(op->ptr, "comb_end", to.center);
@@ -1119,6 +1153,7 @@ static wmOperatorStatus physical_groom_step_exec(bContext *C, wmOperator *op)
         });
   }
   if (RNA_boolean_get(op->ptr, "release")) {
+    groom_guides_only(*CTX_data_active_object(C), *preview, false);
     preview->finish_stroke();
   }
   preview->advance(RNA_float_get(op->ptr, "seconds"));

@@ -14,6 +14,10 @@
 #include "DNA_curves_types.h"
 #include "DNA_material_types.h"
 #include "DNA_object_types.h"
+#include "DNA_scene_types.h"
+#include "BKE_groom_preview.hh"
+#include "BKE_paint_types.hh"
+#include "DEG_depsgraph.hh"
 
 #include "BLI_index_range.hh"
 #include "BLI_math_matrix.hh"
@@ -233,6 +237,15 @@ static void curves_evaluate_modifiers(Depsgraph *depsgraph,
     geometry_set = *resume->geometry;
     md = start;
   }
+  bool guides_only = false;
+  if (!cut && !use_render && DEG_is_active(depsgraph) && object->mode == OB_MODE_SCULPT_CURVES) {
+    const auto *settings = DEG_get_input_scene(depsgraph)->toolsettings->curves_sculpt;
+    if (settings && settings->paint.runtime) {
+      const auto &preview = settings->paint.runtime->physical_groom;
+      guides_only = preview && preview->guides_only &&
+                    preview->object_uid == DEG_get_original(object)->id.session_uid;
+    }
+  }
   for (; md && md != cut; md = md->next) {
     const ModifierTypeInfo *mti = BKE_modifier_get_info(md->type);
 
@@ -244,6 +257,9 @@ static void curves_evaluate_modifiers(Depsgraph *depsgraph,
 
     if (mti->modify_geometry_set != nullptr) {
       mti->modify_geometry_set(md, &mectx, &geometry_set);
+      if (guides_only && md->type == eModifierType_Strand) {
+        break;
+      }
     }
   }
 }
