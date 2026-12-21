@@ -229,5 +229,37 @@ class LayerTest(unittest.TestCase):
             self.assertEqual(action.layers.active_index, 0)
 
 
+    def test_blending(self):
+        bpy.context.scene.frame_set(4)
+        self.upper.influence = .25
+        bpy.context.scene.frame_set(5)
+        self.assertAlmostEqual(self.obj.location.x, 6.75)
+        self.assertEqual(self.obj.location.y, 2)
+        self.upper.mix_mode = 'ADD'
+        self.action["_gu_layers"][self.upper.name]["reference"] = 2.
+        bpy.context.scene.frame_set(5)
+        self.assertAlmostEqual(self.obj.location.x, 6.5)
+        self.upper.mix_mode = 'MULTIPLY'
+        bpy.context.scene.frame_set(5)
+        self.assertEqual(self.obj.location.x, 5)
+        self.obj["amount"] = 1.
+        for layer, value in ((self.base, 2), (self.upper, 3)):
+            bag = layer.strips[0].channelbags[0]
+            bag.fcurves.new(data_path='["amount"]', index=0).keyframe_points.insert(1, value)
+            bag.fcurves.new(data_path='hide_render', index=0).keyframe_points.insert(1, value-2)
+        self.obj.update_tag()
+        bpy.context.scene.frame_set(6)
+        self.assertEqual(self.obj["amount"], 3)
+        self.upper.mix_mode = 'REPLACE'
+        bpy.context.scene.frame_set(7)
+        self.assertFalse(self.obj.hide_render)
+        self.upper.influence = .5
+        bpy.context.scene.frame_set(8)
+        self.assertTrue(self.obj.hide_render)
+        self.upper.influence = 0
+        bpy.context.scene.frame_set(9)
+        self.assertEqual(self.obj.location.x, 9)
+
+
 if __name__ == "__main__":
     unittest.main(argv=[__file__])

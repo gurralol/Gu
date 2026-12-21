@@ -137,6 +137,32 @@ class AnimationEvaluationTest : public bke::BlenderGTestBase {
   }
 };
 
+TEST_F(AnimationEvaluationTest, layer_blending)
+{
+  using Type = Strip::Type;
+  auto &base = layer->strip_add(*action, Type::Keyframe).data<StripKeyframeData>(*action);
+  base.keyframe_insert(bmain, *slot, {"location", 0}, {1, 10}, settings);
+  base.keyframe_insert(bmain, *slot, {"location", 1}, {1, 7}, settings);
+  Layer &upper = action->layer_add("Gesture");
+  auto &keys = upper.strip_add(*action, Type::Keyframe).data<StripKeyframeData>(*action);
+  keys.keyframe_insert(bmain, *slot, {"location", 0}, {0, 2}, settings);
+  keys.keyframe_insert(bmain, *slot, {"location", 0}, {1, 6}, settings);
+  anim_eval_context.eval_time = 1;
+  auto sample = [&]() {
+    evaluate_and_apply_action(cube_rna_ptr, *action, slot->handle, anim_eval_context, false);
+    EXPECT_FLOAT_EQ(cube->loc[1], 7);
+    return cube->loc[0];
+  };
+  upper.influence = 0.25f;
+  EXPECT_FLOAT_EQ(sample(), 9);
+  upper.layer_mix_mode = int8_t(Layer::MixMode::Add);
+  EXPECT_FLOAT_EQ(sample(), 11);
+  upper.layer_mix_mode = int8_t(Layer::MixMode::Multiply);
+  EXPECT_FLOAT_EQ(sample(), 10);
+  upper.influence = 0;
+  EXPECT_FLOAT_EQ(sample(), 10);
+}
+
 TEST_F(AnimationEvaluationTest, evaluate_layer__keyframes)
 {
   Strip &strip = layer->strip_add(*action, Strip::Type::Keyframe);

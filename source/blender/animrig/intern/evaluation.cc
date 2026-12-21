@@ -6,6 +6,8 @@
  * \ingroup animrig
  */
 
+#include <cmath>
+
 #include "ANIM_evaluation.hh"
 #include "ANIM_layer.hh"
 
@@ -28,13 +30,11 @@ namespace animrig {
 
 using namespace internal;
 
-/**
- * Blend the intermediate_result into the final_result based on the layer
- * weight and mix mode.
- */
-void blend_layer_results(EvaluationResult &final_result,
-                         const EvaluationResult &intermediate_result,
-                         const Layer &current_layer);
+static void blend_layer_results(EvaluationResult &result,
+                                const EvaluationResult &sample,
+                                const EvaluationResult &reference,
+                                const Layer &layer,
+                                const float influence);
 
 /**
  * Apply the result of the animation evaluation to the given data-block.
@@ -66,16 +66,18 @@ EvaluationResult evaluate_action(PointerRNA &animated_id_ptr,
       continue;
     }
 
-    if (!result) {
-      /* Simple case: no results so far, so just use this layer as-is. There is
-       * nothing to blend/combine with, so ignore the influence and combination
-       * options. */
-      result = std::move(layer_result);
-      continue;
+    if (action.layers().size() == 1 && layer->influence == 1.0f &&
+        layer->mix_mode() == Layer::MixMode::Replace)
+    {
+      return layer_result;
     }
-
-    /* Complex case: blend this layer's result into combined result. */
-    blend_layer_results(result, layer_result, *layer);
+    EvaluationResult reference;
+    if (layer->mix_mode() == Layer::MixMode::Add) {
+      AnimationEvalContext ref = anim_eval_context;
+      ref.eval_time = layers::number(layers::metadata(action, *layer), "reference", 0.0);
+      reference = evaluate_layer(animated_id_ptr, action, *layer, slot_handle, ref);
+    }
+    blend_layer_results(result, layer_result, reference, *layer, layer->influence);
   }
 
   return result;
@@ -253,47 +255,37 @@ static EvaluationResult evaluate_strip(PointerRNA &animated_id_ptr,
   return {};
 }
 
-void blend_layer_results(EvaluationResult &final_result,
-                         const EvaluationResult &intermediate_result,
-                         const Layer &current_layer)
+static void blend_layer_results(EvaluationResult &result,
+                                const EvaluationResult &sample,
+                                const EvaluationResult &reference,
+                                const Layer &layer,
+                                const float influence)
 {
-  /* TODO?: store the layer results sequentially, so that we can step through
-   * them in parallel, instead of iterating over one and doing map lookups on
-   * the other. */
-
-  for (const auto &channel_result : intermediate_result.items()) {
-    const PropIdentifier &prop_ident = channel_result.key;
-    AnimatedProperty *last_prop = final_result.lookup_ptr(prop_ident);
-    const AnimatedProperty &anim_prop = channel_result.value;
-
-    if (!last_prop) {
-      /* Nothing to blend with, so just take (influence * value). */
-      final_result.store(prop_ident.rna_path,
-                         prop_ident.array_index,
-                         anim_prop.value * current_layer.influence,
-                         anim_prop.prop_rna);
-      continue;
+  for (const auto &item : sample.items()) {
+    const PropIdentifier &key = item.key;
+    const auto &path = item.value.prop_rna;
+    const auto *previous = result.lookup_ptr(key);
+    const float lower = previous ? previous->value : layers::neutral(path, key.array_index);
+    const float value = item.value.value;
+    float mixed = lower;
+    if (RNA_property_type(path.prop) != PROP_FLOAT) {
+      /* Booleans, enums and integers switch at half influence. */
+      if (layer.mix_mode() == Layer::MixMode::Replace && influence >= 0.5f) {
+        mixed = value;
+      }
     }
-
-    /* TODO: move this to a separate function. And write more smartness for rotations. */
-    switch (current_layer.mix_mode()) {
-      case Layer::MixMode::Replace:
-        last_prop->value = anim_prop.value * current_layer.influence;
-        break;
-      case Layer::MixMode::Offset:
-        last_prop->value = math::interpolate(
-            current_layer.influence, last_prop->value, anim_prop.value);
-        break;
-      case Layer::MixMode::Add:
-        last_prop->value += anim_prop.value * current_layer.influence;
-        break;
-      case Layer::MixMode::Subtract:
-        last_prop->value -= anim_prop.value * current_layer.influence;
-        break;
-      case Layer::MixMode::Multiply:
-        last_prop->value *= anim_prop.value * current_layer.influence;
-        break;
-    };
+    else if (layer.mix_mode() == Layer::MixMode::Replace) {
+      mixed = std::lerp(lower, value, influence);
+    }
+    else if (layer.mix_mode() == Layer::MixMode::Add) {
+      if (const auto *ref = reference.lookup_ptr(key)) {
+        mixed = lower + influence * (value - ref->value);
+      }
+    }
+    else if (layer.mix_mode() == Layer::MixMode::Multiply && !RNA_property_array_check(path.prop)) {
+      mixed = lower * std::lerp(1.0f, value, influence);
+    }
+    result.store(key.rna_path, key.array_index, mixed, path);
   }
 }
 

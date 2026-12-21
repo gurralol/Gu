@@ -3,6 +3,7 @@
 
 #include "ANIM_action.hh"
 #include "BKE_idprop.hh"
+#include "RNA_access.hh"
 
 namespace blender::animrig::layers {
 
@@ -34,6 +35,34 @@ inline IDProperty *metadata(const Action &action, const Layer &layer)
   IDProperty *layers = IDP_GetPropertyFromGroup_null(action.id.properties, "_gu_layers");
   return layers && layers->type == IDP_GROUP ?
              IDP_GetPropertyTypeFromGroup(layers, layer.name, IDP_GROUP) : nullptr;
+}
+
+inline double number(const IDProperty *meta, const char *key, double fallback)
+{
+  const auto *prop = IDP_GetPropertyFromGroup_null(meta, key);
+  return prop ? IDP_coerce_to_double_or_zero(prop) : fallback;
+}
+
+inline float neutral(PathResolvedRNA path, int index)
+{
+  auto *ptr = &path.ptr;
+  PropertyRNA *prop = path.prop;
+  const bool array = RNA_property_array_check(prop);
+  switch (RNA_property_type(prop)) {
+    case PROP_FLOAT:
+      return array ? RNA_property_float_get_default_index(ptr, prop, index) :
+                     RNA_property_float_get_default(ptr, prop);
+    case PROP_BOOLEAN:
+      return array ? RNA_property_boolean_get_default_index(ptr, prop, index) :
+                     RNA_property_boolean_get_default(ptr, prop);
+    case PROP_INT:
+      return array ? RNA_property_int_get_default_index(ptr, prop, index) :
+                     RNA_property_int_get_default(ptr, prop);
+    case PROP_ENUM:
+      return RNA_property_enum_get_default(ptr, prop);
+    default:
+      return 0;
+  }
 }
 
 inline int identifier(const Action &action, const Layer &layer)
