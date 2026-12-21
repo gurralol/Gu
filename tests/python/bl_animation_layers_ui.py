@@ -16,6 +16,31 @@ def check():
     action = obj.animation_data.action
     edit = bpy.ops.anim.layer_edit
     area = next(a for a in ctx.screen.areas if a.type == 'VIEW_3D')
+    curves = bpy.data.hair_curves.new("Guide")
+    curves.add_curves([8])
+    for i, point in enumerate(curves.points):
+        point.position = (i * .03, 0, 0)
+    hair = bpy.data.objects.new("Guide", curves)
+    ctx.scene.collection.objects.link(hair)
+    ctx.view_layer.objects.active = hair
+    obj.select_set(False)
+    hair.select_set(True)
+    hair.modifiers.new("Hair", 'STRAND')
+    with ctx.temp_override(area=area, region=next(r for r in area.regions if r.type == 'WINDOW')):
+        bpy.ops.object.mode_set(mode='SCULPT_CURVES')
+        groom = bpy.ops.sculpt_curves.groom_layer
+        for op in ('CAPTURE', 'ADD', 'DUPLICATE', 'DOWN'):
+            assert groom(action=op) == {'FINISHED'}
+        stack = curves["_gu_groom"]
+        active = stack["active"]
+        assert active == stack["order"][-2]
+        assert groom(action='MUTE', index=active) == {'FINISHED'}
+        assert curves["_gu_groom"]["layer_%d" % active]["mute"]
+        yield .4
+        bpy.ops.object.mode_set(mode='OBJECT')
+    hair.select_set(False)
+    ctx.view_layer.objects.active = obj
+    obj.select_set(True)
     for editor in ('DOPESHEET_EDITOR', 'GRAPH_EDITOR'):
         area.type = editor
         if editor == 'DOPESHEET_EDITOR':
@@ -38,6 +63,11 @@ def check():
             else:
                 assert len(action.layers) == 2
                 edit(operation='SELECT', index=1)
+                obj.location.x = 4
+                assert obj.keyframe_insert("location", index=0, frame=4)
+                bag = action.layers[1].strips[0].channelbags[0]
+                assert bag.fcurves[0].keyframe_points[-1].co.x == 4
+                assert action.layers[0].strips[0].channelbags[0].fcurves[0].keyframe_points[-1].co.x == 1
                 bpy.ops.anim.layer_ghost()
                 yield .3
                 bpy.ops.anim.layer_ghost()
