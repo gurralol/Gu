@@ -428,4 +428,71 @@ class SCULPT_CURVES_OT_groom_topology(Operator):
 
 
 
-classes = (SCULPT_CURVES_OT_groom_topology, SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)
+# Effective guide-bundle parameters, not measurements of individual fibers.
+MATERIALS = {
+    "Fine": (0.0004, 0.00025, 4, 180000, 45000, 0.28, 1.5),
+    "Coarse": (0.0016, 0.0008, 7, 30000, 10000, 0.6, 3),
+    "Straight": (0.001, 0.00045, 5, 80000, 20000, 0.38, 2),
+    "Wavy": (0.001, 0.00055, 7, 55000, 12000, 0.42, 2.5),
+    "Coily": (0.0012, 0.00065, 9, 18000, 5000, 0.55, 3),
+    "Stylized": (0.002, 0.001, 12, 5000, 1000, 0.8, 5),
+}
+MECHANICS = ("density", "radius", "damping", "bending_compliance", "twist_compliance",
+             "tip_radius_ratio", "root_stiffness", "use_rods")
+
+
+def set_material(modifier, values):
+    for key, value in zip(MECHANICS, values):
+        setattr(modifier, key, value)
+
+
+class SCULPT_CURVES_OT_groom_material(Operator):
+    bl_idname = "sculpt_curves.groom_material"
+    bl_label = "Compare Strand Materials"
+    bl_options = {'UNDO'}
+
+    preset: EnumProperty(items=[(key, key, "") for key in MATERIALS])
+    after: bpy.props.BoolProperty(name="Preview Preset", default=True)
+
+    @classmethod
+    def poll(cls, context):
+        return writable(context) and any(m.type == 'STRAND' for m in context.object.modifiers)
+
+    def invoke(self, context, event):
+        strand = next(m for m in context.object.modifiers if m.type == 'STRAND')
+        self.original = [getattr(strand, k) for k in MECHANICS]
+        self.check(context)
+        return context.window_manager.invoke_props_dialog(self)
+
+    def draw(self, context):
+        self.layout.prop(self, "preset")
+        self.layout.prop(self, "after", toggle=True)
+        self.layout.label(text="The rest shape stays unchanged.")
+
+    def check(self, context):
+        if context.mode == 'SCULPT_CURVES':
+            ops = bpy.ops.sculpt_curves
+            if ops.physical_groom_cancel.poll():
+                ops.physical_groom_cancel()
+            strand = next(m for m in context.object.modifiers if m.type == 'STRAND')
+            set_material(strand, (*MATERIALS[self.preset], True) if self.after else self.original)
+            context.view_layer.update()
+            ops.physical_groom_toggle()
+        return True
+
+    def cancel(self, context):
+        if bpy.ops.sculpt_curves.physical_groom_cancel.poll():
+            bpy.ops.sculpt_curves.physical_groom_cancel()
+        strand = next(m for m in context.object.modifiers if m.type == 'STRAND')
+        set_material(strand, self.original)
+
+    def execute(self, context):
+        if hasattr(self, "original"):
+            self.cancel(context)
+        strand = next(m for m in context.object.modifiers if m.type == 'STRAND')
+        set_material(strand, (*MATERIALS[self.preset], True))
+        return {'FINISHED'}
+
+
+
+classes = (SCULPT_CURVES_OT_groom_material, SCULPT_CURVES_OT_groom_topology, SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)

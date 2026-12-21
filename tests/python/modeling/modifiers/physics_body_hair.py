@@ -1104,6 +1104,24 @@ def check_groom_topology():
 
 check_groom_topology()
 
+def check_groom_materials():
+    from bl_operators.groom import MATERIALS
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.physics_device = 'CPU'
+    obj, _ = hair("Waves", [(0, 0, 0)], count=20)
+    bpy.context.view_layer.objects.active = obj
+    strand = obj.modifiers.new("Strand", 'STRAND')
+    bpy.ops.sculpt_curves.groom_shape(tool='CURL')
+    bpy.ops.sculpt_curves.groom_topology(action='CUT', backup=False)
+    before = guide_positions(obj)
+    for name in MATERIALS:
+        bpy.ops.sculpt_curves.groom_material(preset=name)
+        assert strand.use_rods and strand.damping == MATERIALS[name][2]
+        np.testing.assert_array_equal(guide_positions(obj), before)
+
+
+check_groom_materials()
+
 check_apply_mapping()
 check_apply_style()
 check_apply_gravity()
