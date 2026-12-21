@@ -481,5 +481,64 @@ class LayerTest(unittest.TestCase):
             self.assertEqual(poses(self.action), expected)
 
 
+class PhysicsLayerTest(unittest.TestCase):
+    def test_ponytail_inputs_and_output(self):
+        import runpy
+        import numpy as np
+        demo = runpy.run_path(str(Path(__file__).parent / "sculpt_paint" / "physical_groom_ponytail.py"))
+        with tempfile.TemporaryDirectory() as directory:
+            demo["build"](Path(directory) / "Shot.blend")
+        scene = bpy.context.scene
+        pony = bpy.data.objects["Ponytail"]
+        action = pony.animation_data.action
+        slot = pony.animation_data.action_slot
+        base = action.layers[0].strips[0].channelbag(slot)
+        grip = next(f for f in base.fcurves if "attachments" in f.data_path)
+        release = add_layer(action, "Release", slot, [])
+        release.strips[0].channelbag(slot).fcurves.new_from_fcurve(grip)
+        for key in grip.keyframe_points:
+            key.co.y = 1
+        grip.update()
+
+        # A downstream transform is a display correction. The solver receives the
+        # input geometry at Strand, never the translated result from this node.
+        tree = bpy.data.node_groups.new("After Strand", 'GeometryNodeTree')
+        for direction in ('INPUT', 'OUTPUT'):
+            tree.interface.new_socket(name="Geometry", in_out=direction, socket_type='NodeSocketGeometry')
+        shift = tree.interface.new_socket(name="Shift", in_out='INPUT', socket_type='NodeSocketVector')
+        node = tree.nodes.new("GeometryNodeTransform")
+        source = tree.nodes.new("NodeGroupInput")
+        tree.links.new(source.outputs[0], node.inputs[0])
+        tree.links.new(source.outputs[1], node.inputs["Translation"])
+        tree.links.new(node.outputs[0], tree.nodes.new("NodeGroupOutput").inputs[0])
+        mod = pony.modifiers.new("Output", 'NODES')
+        mod.node_group = tree
+        path = mod.path_from_id() + ".properties.inputs." + shift.identifier + ".value"
+        base.fcurves.new(data_path=path, index=2).keyframe_points.insert(1, 0)
+        correction = add_layer(action, "Output only", slot, [(path, 2, [(1, 0), (30, .1)])])
+
+        def play():
+            samples = []
+            for frame in range(1, 33):
+                scene.frame_set(frame)
+                obj = pony.evaluated_get(bpy.context.evaluated_depsgraph_get())
+                if frame == 30:
+                    self.assertEqual(obj.modifiers[0].attachments[0].strength, float(release.mute))
+                samples.append(np.array([tuple(p.position) for p in obj.data.points]))
+            return np.array(samples)
+
+        corrected = play()
+        correction.mute = True
+        released = play()
+        np.testing.assert_allclose(corrected[-1] - released[-1], np.tile(
+            (0., 0., .1), (len(pony.data.points), 1)), atol=1e-5)
+        release.mute = True
+        self.assertTrue(scene.physics_groups[0].point_cache.is_outdated)
+        held = play()
+        self.assertGreater(np.max(abs(released[-1] - held[-1])), .001)
+        release.mute = False
+        np.testing.assert_allclose(play(), released, atol=1e-5)
+
+
 if __name__ == "__main__":
     unittest.main(argv=[__file__])

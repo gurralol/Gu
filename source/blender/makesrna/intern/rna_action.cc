@@ -87,6 +87,10 @@ const EnumPropertyItem default_ActionSlot_target_id_type_items[] = {
 #  include "BKE_animsys.hh"
 #  include "BKE_fcurve.hh"
 #  include "BKE_main.hh"
+#  include "BKE_scene.hh"
+#  include "DNA_object_types.h"
+#  include "DNA_modifier_types.h"
+#  include "DNA_pointcache_types.h"
 #  include "BKE_report.hh"
 
 #  include "DEG_depsgraph.hh"
@@ -128,10 +132,42 @@ static animrig::Strip &rna_data_strip(const PointerRNA *ptr)
   return reinterpret_cast<ActionStrip *>(ptr->data)->wrap();
 }
 
-static void rna_Action_tag_animupdate(Main * /*main*/, Scene * /*scene*/, PointerRNA *ptr)
+static void rna_Action_tag_animupdate(Main *bmain, Scene *scene, PointerRNA *ptr)
 {
   animrig::Action &action = rna_action(ptr);
   DEG_id_tag_update(&action.id, ID_RECALC_ANIMATION);
+  /* A layered modifier input can change without writing the modifier's RNA.
+   * Invalidate live continuations, leaving captured takes intact. */
+  if (!scene || !bmain || ptr->type != RNA_ActionLayer || action.layers().size() < 2) {
+    return;
+  }
+  for (const animrig::Slot *slot : action.slots()) {
+    for (ID *user : slot->users(*bmain)) {
+      if (GS(user->name) != ID_OB) {
+        continue;
+      }
+      const Object &object = *reinterpret_cast<Object *>(user);
+      for (const ModifierData &md : object.modifiers) {
+        if (!ELEM(md.type,
+                  eModifierType_Strand,
+                  eModifierType_Cloth,
+                  eModifierType_TetrahedralSoftbody,
+                  eModifierType_Liquid)) {
+          continue;
+        }
+        PhysicsGroup *group = BKE_scene_physics_group_for_object(*scene, object);
+        if (group && group->cache) {
+          for (PointCache &cache : group->cache->slots) {
+            if (!(cache.flag & (PTCACHE_BAKED | PTCACHE_BAKING | PTCACHE_EXTERNAL))) {
+              cache.flag |= PTCACHE_OUTDATED;
+            }
+          }
+          BKE_scene_physics_source_changed(*scene, *group);
+        }
+        break;
+      }
+    }
+  }
 }
 
 static animrig::Channelbag &rna_data_channelbag(const PointerRNA *ptr)
