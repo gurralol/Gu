@@ -1122,6 +1122,23 @@ def check_groom_materials():
 
 check_groom_materials()
 
+def check_groom_cylinder():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    obj, _ = hair("Wrap", [(0, 0, 0)], count=61)
+    bpy.context.view_layer.objects.active = obj
+    before = guide_positions(obj)
+    curl = bpy.ops.sculpt_curves.groom_cylinder
+    curl(retention=0)
+    np.testing.assert_array_equal(guide_positions(obj), before)
+    curl(length=0.5, retention=1)
+    after = guide_positions(obj)
+    np.testing.assert_allclose(after[:30], before[:30], atol=1e-6)
+    assert np.abs(after - before).max() > 0.01
+    np.testing.assert_allclose(np.linalg.norm(np.diff(after, axis=0), axis=1), 0.0025, atol=1e-6)
+
+
+check_groom_cylinder()
+
 check_apply_mapping()
 check_apply_style()
 check_apply_gravity()

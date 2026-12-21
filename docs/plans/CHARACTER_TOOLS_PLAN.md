@@ -79,7 +79,8 @@ Start at `source/blender/modifiers/intern/MOD_strand.cc`, `MOD_physics_world.cc`
 
 ### Styling tools, wetness and delivery
 
-- [ ] **H14** Add a temporary curling cylinder with wrap direction, affected length and retained curvature. Reuse H11 for the final shape. Test release with zero and full retention.
+- [x] **H14** Add a temporary curling cylinder with wrap direction, affected length and retained curvature. Reuse H11 for the final shape. Test release with zero and full retention.
+  - The temporary wire cylinder and wrapped lock draw only during the tool dialog. Release writes a retained rest layer. Zero retention, full retention, half-length coverage and segment preservation passed on 61 points.
 - [ ] **H15** Promote selected pins to persistent clips attached to an object or bone. Animate grip and release through the shared world. Check moving targets, deletion, replay and release velocity.
 - [ ] **H16** Add a sliding hair tie with radius, grip and friction. Test gathering, sliding, tightening, removal and excessive tension. Bound correction forces and report unsatisfiable constraints.
 - [ ] **H17** Build a three-lock braid from ordered guide groups with pitch, tightness and loose ends. Preview crossings, resolve contact, then save an editable style. Test undo and release of the end tie before extending to more groups.

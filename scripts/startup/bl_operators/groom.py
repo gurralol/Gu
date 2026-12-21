@@ -495,4 +495,89 @@ class SCULPT_CURVES_OT_groom_material(Operator):
 
 
 
-classes = (SCULPT_CURVES_OT_groom_material, SCULPT_CURVES_OT_groom_topology, SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)
+class SCULPT_CURVES_OT_groom_cylinder(Operator):
+    bl_idname = "sculpt_curves.groom_cylinder"
+    bl_label = "Curling Cylinder"
+    bl_options = {'UNDO'}
+
+    radius: FloatProperty(name="Radius", min=0.00001, default=0.01, subtype='DISTANCE')
+    pitch: FloatProperty(name="Pitch", min=0.00001, default=0.04, subtype='DISTANCE')
+    wrap: FloatProperty(name="Wrap", min=0, max=1, default=1, subtype='FACTOR')
+    length: FloatProperty(name="Affected Length", min=0.01, max=1, default=1, subtype='FACTOR')
+    retention: FloatProperty(name="Retention on Release", min=0, max=1, default=0.8, subtype='FACTOR')
+    hand: EnumProperty(name="Direction", items=[('RIGHT', "Right", ""), ('LEFT', "Left", "")])
+
+    @classmethod
+    def poll(cls, context):
+        return writable(context)
+
+    def geometry(self, context, release):
+        data = context.object.data
+        points = read(data, "position")
+        mask = selection(data)
+        cylinders = []
+        for r in ranges(data):
+            if not mask[r].any() or r.stop - r.start < 3:
+                continue
+            p = points[r]
+            s = arc(p)
+            first = min(len(p)-3, max(0, int(np.searchsorted(s, (1-self.length)*s[-1]))-1))
+            lock = p[first:]
+            axis = basis(lock)
+            q = helix(lock, self.radius, self.pitch, 1 if self.hand == 'RIGHT' else -1)
+            cylinders.append((lock[1] - self.radius * axis[0], axis, np.linalg.norm(q[-1] - q[1])))
+            lock += (q-lock) * mask[r][first:, None] * self.wrap * (self.retention if release else 1)
+        return points, cylinders
+
+    def preview(self):
+        import gpu
+        from gpu_extras.batch import batch_for_shader
+        context = bpy.context
+        if context.active_object != self.owner:
+            return
+        points, cylinders = self.geometry(context, False)
+        lines = []
+        theta = np.linspace(0, np.pi * 2, 33)[:, None]
+        for origin, (x, y, z), height in cylinders:
+            a = origin + self.radius * (x * np.cos(theta) + y * np.sin(theta))
+            b = a + z * height
+            for ring in (a, b):
+                lines.extend(np.stack((ring[:-1], ring[1:]), axis=1).reshape(-1, 3))
+            lines.extend(np.stack((a[::8], b[::8]), axis=1).reshape(-1, 3))
+        shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+        with gpu.matrix.push_pop():
+            gpu.matrix.multiply_matrix(self.owner.matrix_world)
+            shader.bind()
+            if lines:
+                shader.uniform_float("color", (0.25, 0.6, 1, 1))
+                batch_for_shader(shader, 'LINES', {"pos": lines}).draw(shader)
+            shader.uniform_float("color", (1, 0.5, 0.1, 1))
+            for r in ranges(self.owner.data):
+                batch_for_shader(shader, 'LINE_STRIP', {"pos": points[r]}).draw(shader)
+
+    def invoke(self, context, event):
+        self.owner = context.object
+        self.handle = bpy.types.SpaceView3D.draw_handler_add(self.preview, (), 'WINDOW', 'POST_VIEW')
+        context.area.tag_redraw()
+        return context.window_manager.invoke_props_dialog(self, confirm_text="Release")
+
+    def check(self, context):
+        context.area.tag_redraw()
+        return True
+
+    def cancel(self, context):
+        if getattr(self, "handle", None):
+            bpy.types.SpaceView3D.draw_handler_remove(self.handle, 'WINDOW')
+            self.handle = None
+            context.area.tag_redraw()
+
+    def execute(self, context):
+        self.cancel(context)
+        if self.wrap and self.retention:
+            points, _ = self.geometry(context, True)
+            style_write(context, points, "Cylinder")
+        return {'FINISHED'}
+
+
+
+classes = (SCULPT_CURVES_OT_groom_cylinder, SCULPT_CURVES_OT_groom_material, SCULPT_CURVES_OT_groom_topology, SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)
