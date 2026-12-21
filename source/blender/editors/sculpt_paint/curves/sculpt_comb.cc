@@ -65,9 +65,22 @@ void physical_comb_sweep(bke::GroomPreview &preview,
   }
   /* Fade targets that leave the footprint. Touched points renew their pins below. */
   preview.release_comb();
+  const bool grab = preview.tool == bke::GroomTool::Grab;
+  if (grab && preview.grabbing) {
+    for (const int i : preview.grabbed.index_range()) {
+      if (preview.grabbed[i] > 0) {
+        preview.comb_point(i, to.center - from.center, preview.grabbed[i], to.radius);
+      }
+    }
+    return;
+  }
+  if (grab) {
+    preview.grabbing = true;
+    preview.grabbed.fill(0);
+  }
   /* Midpoint integration keeps the impulse proportional to distance traveled, including
    * when a single mouse event crosses the entire diameter. Bound work on cursor jumps. */
-  const int steps = int(std::clamp(std::ceil(distance / spacing), 1.0f, 64.0f));
+  const int steps = grab ? 1 : int(std::clamp(std::ceil(distance / spacing), 1.0f, 64.0f));
   const float3 delta = (to.center - from.center) / float(steps);
   const VArray<float> selection = *curves.attributes().lookup_or_default<float>(
       ".selection", bke::AttrDomain::Point, 1.0f);
@@ -93,7 +106,7 @@ void physical_comb_sweep(bke::GroomPreview &preview,
       const float mask = selection[i] *
                          (falloff ? BKE_curvemapping_evaluateF(falloff, 0, arc / length) : 1.0f);
       for (const int step : IndexRange(steps)) {
-        const float u = (step + 0.5f) / steps;
+        const float u = grab ? 0.0f : (step + 0.5f) / steps;
         const float3 center = math::interpolate(from.center, to.center, u);
         const float radius = math::interpolate(from.radius, to.radius, u);
         const float strength = math::interpolate(from.strength, to.strength, u);
@@ -121,7 +134,15 @@ void physical_comb_sweep(bke::GroomPreview &preview,
         }
         const float weight = std::clamp(mask * strength * influence, 0.0f, 1.0f);
         if (weight > 0) {
-          preview.comb_point(i, delta, weight, radius);
+          float3 movement = delta;
+          if (grab) {
+            preview.grabbed[i] = weight;
+          }
+          if (preview.tool == bke::GroomTool::Relax) {
+            const float3 midpoint = (positions[i-1] + positions[std::min<int>(i+1, points.last())]) * 0.5f;
+            movement = (midpoint - positions[i]) * std::min(1.0f, math::length(delta) / radius);
+          }
+          preview.comb_point(i, movement, weight, radius);
         }
       }
     }

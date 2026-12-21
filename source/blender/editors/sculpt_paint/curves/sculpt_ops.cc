@@ -567,15 +567,48 @@ static void groom_draw(const bContext *C, ARegion * /*region*/, void *data)
   const uint pos = GPU_vertformat_attr_add(
       immVertexFormat(), "pos", gpu::VertAttrType::SFLOAT_32_32_32);
   immBindBuiltinProgram(GPU_SHADER_3D_UNIFORM_COLOR);
-  immUniformThemeColor(TH_SELECT);
-  immBegin(GPU_PRIM_LINES, 2 * (preview->positions.size() - curves.size()));
-  for (const int curve : curves.index_range()) {
-    for (const int i : curves[curve].drop_back(1)) {
-      immVertex3fv(pos, preview->positions[i]);
-      immVertex3fv(pos, preview->positions[i + 1]);
+  for (const bool affected : {false, true}) {
+    int segments = 0;
+    for (const int c : curves.index_range()) {
+      if (preview->affected(c) == affected) {
+        segments += curves[c].size() - 1;
+      }
     }
+    if (!segments) {
+      continue;
+    }
+    immUniformThemeColor(affected ? TH_ACTIVE : TH_SELECT);
+    immBegin(GPU_PRIM_LINES, 2 * segments);
+    for (const int curve : curves.index_range()) {
+      if (preview->affected(curve) != affected) {
+        continue;
+      }
+      for (const int i : curves[curve].drop_back(1)) {
+        immVertex3fv(pos, preview->positions[i]);
+        immVertex3fv(pos, preview->positions[i + 1]);
+      }
+    }
+    immEnd();
+  }
+  GPU_point_size(4);
+  immUniformColor3f(0.2f, 0.9f, 0.5f);
+  immBegin(GPU_PRIM_POINTS, curves.size());
+  for (const int c : curves.index_range()) {
+    immVertex3fv(pos, preview->positions[curves[c].first()]);
   }
   immEnd();
+  if (const int count = preview->pinned.as_span().count(true)) {
+    GPU_point_size(7);
+    immUniformColor3f(1, 0.2f, 0.5f);
+    immBegin(GPU_PRIM_POINTS, count);
+    for (const int i : preview->pinned.index_range()) {
+      if (preview->pinned[i]) {
+        immVertex3fv(pos, preview->positions[i]);
+      }
+    }
+    immEnd();
+  }
+  GPU_point_size(1);
   immUnbindProgram();
   GPU_depth_test(depth);
 }
@@ -928,6 +961,31 @@ static void SCULPT_CURVES_OT_physical_groom_restore(wmOperatorType *ot)
   ot->poll = groom_active;
   ot->exec = [](bContext *C, wmOperator *op) { return groom_commit(C, op, true); };
   ot->flag = OPTYPE_UNDO;
+}
+
+static void SCULPT_CURVES_OT_groom_tool(wmOperatorType *ot)
+{
+  static const EnumPropertyItem items[] = {
+    {0, "COMB", 0, "Comb", "Sweep along visible guides"},
+    {1, "GRAB", 0, "Grab", "Drag the original brush footprint"},
+    {2, "PIN", 0, "Pin", "Brush over points to hold them in place"},
+    {3, "RELEASE", 0, "Release", "Fade brushed pins away"},
+    {4, "RELAX", 0, "Relax", "Ease local bends"},
+    {0, nullptr, 0, nullptr, nullptr},
+  };
+  ot->name = "Groom Brush";
+  ot->idname = "SCULPT_CURVES_OT_groom_tool";
+  ot->poll = groom_active;
+  ot->exec = [](bContext *C, wmOperator *op) {
+    if (auto *preview = groom_checked_preview(C)) {
+      preview->finish_stroke();
+      preview->tool = bke::GroomTool(RNA_enum_get(op->ptr, "tool"));
+      WM_event_add_notifier(C, NC_SCENE | ND_TOOLSETTINGS, nullptr);
+      return OPERATOR_FINISHED;
+    }
+    return OPERATOR_CANCELLED;
+  };
+  RNA_def_enum(ot->srna, "tool", items, 0, "Brush", "");
 }
 
 static void SCULPT_CURVES_OT_physical_groom_history(wmOperatorType *ot)
@@ -1944,6 +2002,7 @@ void ED_operatortypes_sculpt_curves()
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_reset);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_apply);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_restore);
+  WM_operatortype_append(SCULPT_CURVES_OT_groom_tool);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_history);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_cancel);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_step);

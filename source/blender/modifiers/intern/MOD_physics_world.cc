@@ -4430,6 +4430,10 @@ struct StrandPreview final : bke::GroomPreview {
   /* A second trajectory starts at the first brush hit, with identical frozen contacts,
    * gravity and velocities but no brush. Only the difference belongs to the style. */
   xpbd::World passive{};
+  bool affected(int curve) const override
+  {
+    return touched[curve];
+  }
   Set<int> pending_curves;
   Array<bool> touched;
   Array<double3> style_delta;
@@ -4594,13 +4598,14 @@ struct StrandPreview final : bke::GroomPreview {
     Array<bool> touched;
     Array<double3> delta;
     bool tracking;
+    Array<bool> pins;
   };
   Vector<StrokeState> undo_stack, redo_stack;
   bool in_stroke = false;
 
   StrokeState save_stroke()
   {
-    StrokeState state{world.snapshot(), {}, touched, style_delta, tracking};
+    StrokeState state{world.snapshot(), {}, touched, style_delta, tracking, pinned};
     if (const auto *rods = world.bodies.first().rod_set) {
       for (const auto &rod : rods->rods) {
         state.frames.append({rod.tangent, rod.normal});
@@ -4612,6 +4617,7 @@ struct StrandPreview final : bke::GroomPreview {
   void finish_stroke() override
   {
     in_stroke = false;
+    grabbing = false;
     release_comb();
   }
 
@@ -4629,6 +4635,13 @@ struct StrandPreview final : bke::GroomPreview {
       for (const int i : rods->rods.index_range()) {
         rods->rods[i].tangent = saved.frames[i].tangent;
         rods->rods[i].normal = saved.frames[i].normal;
+      }
+    }
+    pinned = std::move(saved.pins);
+    for (const int i : pinned.index_range()) {
+      if (pinned[i]) {
+        const double3 p = world.particles.positions[i];
+        targets.add(i, CombTarget{p, p, 0, 0.95});
       }
     }
     touched = std::move(saved.touched);
@@ -4660,6 +4673,8 @@ struct StrandPreview final : bke::GroomPreview {
     tracking = false;
     pending_curves.clear();
     touched.fill(false);
+    pinned.fill(false);
+    grabbing = false;
     targets.clear();
     world.bodies.first().pins.resize(roots.pins.size());
     world.history.begin()->second.bodies.first() = roots;
@@ -4690,7 +4705,7 @@ struct StrandPreview final : bke::GroomPreview {
     /* Require sustained low speed to avoid stopping at a turning point. Solver units
      * are meters and seconds. Bound undamped or continuously sliding guides to 3 s. */
     constexpr double speed = 0.001;
-    const bool quiet = targets.is_empty() &&
+    const bool quiet = targets.size() == pinned.as_span().count(true) &&
                        std::all_of(world.particles.velocities.begin(),
                                    world.particles.velocities.end(),
                                    [](const double3 &v) {
@@ -4719,6 +4734,9 @@ struct StrandPreview final : bke::GroomPreview {
                   const float weight,
                   const float radius) override
   {
+    if (pinned[point] != (tool == bke::GroomTool::Release)) {
+      return;
+    }
     if (!in_stroke) {
       if (undo_stack.size() >= std::clamp<int64_t>(1000000 / positions.size(), 1, 32)) {
         undo_stack.remove(0);
@@ -4726,6 +4744,13 @@ struct StrandPreview final : bke::GroomPreview {
       undo_stack.append(save_stroke());
       redo_stack.clear();
       in_stroke = true;
+    }
+    if (tool == bke::GroomTool::Pin || tool == bke::GroomTool::Release) {
+      state = State::Live;
+      pinned[point] = tool == bke::GroomTool::Pin;
+      const double3 p = world.particles.positions[point];
+      targets.add_overwrite(point, CombTarget{p, p, 0, 0.95, pinned[point] ? -1 : world.frame});
+      return;
     }
     if (!tracking) {
       start_tracking();
@@ -4755,8 +4780,9 @@ struct StrandPreview final : bke::GroomPreview {
 
   void release_comb() override
   {
-    for (CombTarget &target : targets.values()) {
-      if (target.release_frame < 0) {
+    for (auto item : targets.items()) {
+      CombTarget &target = item.value;
+      if (!pinned[item.key] && target.release_frame < 0) {
         target.release_frame = world.frame;
       }
     }
@@ -4971,6 +4997,8 @@ std::unique_ptr<bke::GroomPreview> create_groom_preview(Depsgraph &graph,
                               double3(scene.physics_settings.gravity) * scale : double3(0);
   world.settings = {1.0 / (60.0 * substeps), gravity, 0, xpbd::Device::CPU, true};
   world.steps_per_frame = substeps;
+  preview->pinned = Array<bool>(source.points_num(), false);
+  preview->grabbed = Array<float>(source.points_num(), 0.0f);
   preview->touched = Array<bool>(source.curves_num(), false);
   preview->style_delta = Array<double3>(source.points_num(), double3(0));
   xpbd::World &passive = preview->passive;

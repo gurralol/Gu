@@ -18,7 +18,14 @@ struct Object;
 namespace bke {
 
 /** A private snapshot. No pointers into the dependency graph survive entry. */
+enum class GroomTool { Comb, Grab, Pin, Release, Relax };
+
 struct GroomPreview {
+  GroomTool tool = GroomTool::Comb;
+  Array<bool> pinned;
+  Array<float> grabbed;
+  bool grabbing = false;
+  virtual bool affected(int curve) const = 0;
   enum class State { Live, Settling, Held };
   State state = State::Live;
   unsigned int object_uid;

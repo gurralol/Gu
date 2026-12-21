@@ -969,6 +969,45 @@ def check_style_layers():
 
 check_style_layers()
 
+def check_groom_pins():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.physics_device = 'CPU'
+    bpy.context.scene.use_gravity = False
+    guides, n = hair("Ponytail", [(0, 0, 0), (0, 0.005, 0), (0, 0.3, 0)])
+    strand = guides.modifiers.new("Strand", 'STRAND')
+    strand.use_rods = True
+    strand.damping = 6
+    strand.bending_compliance = 100000
+    enter_curves_sculpt(guides)
+    check_groom_toggle(guides)
+    ops = bpy.ops.sculpt_curves
+    start = preview_points(guides)
+
+    def stroke(tool, a, b):
+        ops.groom_tool(tool=tool)
+        for i in range(10):
+            ops.physical_groom_step(comb_start=(0.15, a + (b-a)*i/10, 0),
+                                    comb_end=(0.15, a + (b-a)*(i+1)/10, 0),
+                                    radius=0.045, release=i == 9)
+
+    stroke('GRAB', 0, 0.03)
+    stroke('PIN', 0.024, 0.028)
+    for _ in range(60):
+        preview_step()
+    held = preview_points(guides)
+    assert min(held[n-1, 1], held[2*n-1, 1]) > 0.01
+    stroke('RELEASE', 0.024, 0.028)
+    stroke('RELAX', 0.024, 0.01)
+    for _ in range(120):
+        preview_step()
+    after = preview_points(guides)
+    assert abs(after[n-1, 1]) < held[n-1, 1]
+    np.testing.assert_array_equal(after[2*n:], start[2*n:])
+    ops.physical_groom_cancel()
+
+
+check_groom_pins()
+
 check_apply_mapping()
 check_apply_style()
 check_apply_gravity()

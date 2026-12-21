@@ -823,6 +823,7 @@ class VIEW3D_PT_physical_groom(Panel):
         draw_physical_groom(layout, context)
         if context.tool_settings.curves_sculpt.physical_groom_object_uid == context.active_object.session_uid:
             state = context.tool_settings.curves_sculpt.groom_state
+            layout.operator_menu_enum("sculpt_curves.groom_tool", "tool", text="Groom Brush", icon='BRUSH_DATA')
             if state == 'SETTLING':
                 layout.label(text="Settling guides…", icon='TIME')
             elif state == 'HELD':
