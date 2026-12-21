@@ -945,6 +945,10 @@ def km_graph_editor(params):
     )
 
     items.extend([
+        ("anim.layer_edit", {"type": 'UP_ARROW', "value": 'PRESS', "ctrl": True, "alt": True},
+         {"properties": [("operation", 'NEXT')]}),
+        ("anim.layer_edit", {"type": 'DOWN_ARROW', "value": 'PRESS', "ctrl": True, "alt": True},
+         {"properties": [("operation", 'PREVIOUS')]}),
         ("wm.search_menu", {"type": 'TAB', "value": 'PRESS'}, None),
         ("wm.context_toggle", {"type": 'LEFT_BRACKET', "value": 'PRESS', "ctrl": True},
          {"properties": [("data_path", "space_data.show_region_channels")]}),
@@ -1449,6 +1453,10 @@ def km_dopesheet(params):
     )
 
     items.extend([
+        ("anim.layer_edit", {"type": 'UP_ARROW', "value": 'PRESS', "ctrl": True, "alt": True},
+         {"properties": [("operation", 'NEXT')]}),
+        ("anim.layer_edit", {"type": 'DOWN_ARROW', "value": 'PRESS', "ctrl": True, "alt": True},
+         {"properties": [("operation", 'PREVIOUS')]}),
         *_template_items_animation(),
         ("action.clickselect", {"type": 'LEFTMOUSE', "value": 'PRESS'},
          {"properties": [("extend", False), ("deselect_all", True), ("column", False), ("channel", False)]}),

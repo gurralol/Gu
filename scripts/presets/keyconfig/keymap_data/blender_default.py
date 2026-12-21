@@ -2015,6 +2015,10 @@ def km_graph_editor(params):
     )
 
     items.extend([
+        ("anim.layer_edit", {"type": 'UP_ARROW', "value": 'PRESS', "ctrl": True, "alt": True},
+         {"properties": [("operation", 'NEXT')]}),
+        ("anim.layer_edit", {"type": 'DOWN_ARROW', "value": 'PRESS', "ctrl": True, "alt": True},
+         {"properties": [("operation", 'PREVIOUS')]}),
         ("wm.context_toggle", {"type": 'H', "value": 'PRESS', "ctrl": True},
          {"properties": [("data_path", "space_data.show_handles")]}),
         ("wm.context_toggle", {"type": 'TAB', "value": 'PRESS', "shift": True},
@@ -2738,6 +2742,10 @@ def km_dopesheet(params):
     )
 
     items.extend([
+        ("anim.layer_edit", {"type": 'UP_ARROW', "value": 'PRESS', "ctrl": True, "alt": True},
+         {"properties": [("operation", 'NEXT')]}),
+        ("anim.layer_edit", {"type": 'DOWN_ARROW', "value": 'PRESS', "ctrl": True, "alt": True},
+         {"properties": [("operation", 'PREVIOUS')]}),
         ("action.clickselect",
          {"type": params.select_mouse, "value": 'PRESS'},
          {"properties": [("deselect_all", not params.legacy)]}),

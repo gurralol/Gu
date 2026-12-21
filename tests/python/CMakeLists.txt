@@ -2262,6 +2262,12 @@ endif()
 
 if(WITH_UI_TESTS)
   add_blender_test_ui(
+    animation_layer_editors
+    --enable-event-simulate
+    --python "${CMAKE_CURRENT_LIST_DIR}/bl_animation_layers_ui.py"
+  )
+
+  add_blender_test_ui(
     physical_groom
     --enable-event-simulate
     --python "${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/physical_groom_ui.py"

@@ -391,5 +391,30 @@ class LayerTest(unittest.TestCase):
         self.assertEqual(len(self.base.strips[0].channelbags[0].fcurves[1].keyframe_points), 2)
 
 
+    def test_editors(self):
+        bpy.context.view_layer.objects.active = self.obj
+        edit = bpy.ops.anim.layer_edit
+        areas = list(bpy.context.screen.areas)
+        for area, space in zip(areas, ('DOPESHEET_EDITOR', 'GRAPH_EDITOR', 'DOPESHEET_EDITOR')):
+            area.type = space
+        areas[0].spaces.active.mode = 'ACTION'
+        areas[2].spaces.active.mode = 'TIMELINE'
+        with bpy.context.temp_override(area=areas[0]):
+            edit(operation='ADD')
+            self.assertEqual(len(self.action.layers), 3)
+        with bpy.context.temp_override(area=areas[1]):
+            self.assertEqual(self.action.layers.active_index, 2)
+            edit(operation='PREVIOUS')
+        with bpy.context.temp_override(area=areas[2]):
+            self.assertEqual(self.action.layers.active_index, 1)
+            self.obj.location.x = 34
+            self.assertTrue(self.obj.keyframe_insert("location", index=0, frame=10))
+            self.assertEqual(self.upper.strips[0].channelbags[0].fcurves[0].evaluate(10), 34)
+            edit(operation='DUPLICATE')
+            edit(operation='DOWN')
+            edit(operation='REMOVE')
+            self.assertEqual(len(self.action.layers), 3)
+
+
 if __name__ == "__main__":
     unittest.main(argv=[__file__])

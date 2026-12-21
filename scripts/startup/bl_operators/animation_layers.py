@@ -99,4 +99,240 @@ class ANIM_OT_layer_control(Operator):
         return {'FINISHED'}
 
 
-classes = (ANIM_OT_layer_control,)
+def new_layer(action, name):
+    layer = action.layers.new(name, allow_multiple=True)
+    strip = layer.strips.new(type='KEYFRAME')
+    for slot in action.slots:
+        strip.channelbags.new(slot)
+    return layer
+
+
+def copy_keys(source, target, mirror=False):
+    for bag in source.strips[0].channelbags:
+        dst = target.strips[0].channelbag(bag.slot, ensure=True)
+        for curve in bag.fcurves:
+            path = curve.data_path
+            sign = 1
+            if mirror:
+                if path.startswith('pose.bones["'):
+                    bone = path.split('"')[1]
+                    path = path.replace('"' + bone + '"', '"' + bpy.utils.flip_name(bone) + '"', 1)
+                channel = path.rsplit('.', 1)[-1]
+                if curve.array_index in {'location': (0,), 'rotation_euler': (1, 2),
+                                         'rotation_quaternion': (2, 3)}.get(channel, ()):
+                    sign = -1
+            copied = dst.fcurves.new_from_fcurve(curve, data_path=path)
+            if sign < 0:
+                for p in copied.keyframe_points:
+                    p.co.y *= -1
+                    p.handle_left.y *= -1
+                    p.handle_right.y *= -1
+                copied.update()
+
+
+def duplicate(action, source, mirror=False):
+    if mirror and any(c.modifiers or c.sampled_points for b in source.strips[0].channelbags for c in b.fcurves):
+        raise ValueError("Bake sampled or modified curves before mirroring a layer")
+    layer = new_layer(action, source.name + (" Mirror" if mirror else " Copy"))
+    layer.mix_mode, layer.influence = source.mix_mode, source.influence
+    for key, value in metadata(action, source).to_dict().items():
+        if key != "uid":
+            metadata(action, layer)[key] = value
+    copy_keys(source, layer, mirror)
+    return layer
+
+
+class ANIM_OT_layer_edit(Operator):
+    bl_idname = "anim.layer_edit"
+    bl_label = "Edit Animation Layer"
+    bl_options = {'UNDO'}
+
+    operation: EnumProperty(items=[(x, x.title(), "") for x in (
+        'ADD', 'REMOVE', 'DUPLICATE', 'UP', 'DOWN', 'SELECT', 'NEXT', 'PREVIOUS')])
+    index: IntProperty(default=-1)
+
+    @classmethod
+    def poll(cls, context):
+        action = current(context)
+        return bool(action and action.is_editable and not action.override_library)
+
+    def execute(self, context):
+        action = current(context)
+        layers = action.layers
+        op = self.operation
+        i = layers.active_index
+        if op == 'ADD':
+            new_layer(action, "Layer")
+        elif op == 'SELECT':
+            layers.active_index = self.index
+        elif op in {'NEXT', 'PREVIOUS'}:
+            layers.active_index += 1 if op == 'NEXT' else -1
+        elif not layers or layers[i].lock:
+            self.report({'WARNING'}, "Select an unlocked layer")
+            return {'CANCELLED'}
+        elif op == 'REMOVE':
+            if len(layers) <= 1:
+                return {'CANCELLED'}
+            layers.remove(layers[i])
+        elif op == 'DUPLICATE':
+            try:
+                duplicate(action, layers[i])
+            except ValueError as ex:
+                self.report({'WARNING'}, str(ex))
+                return {'CANCELLED'}
+        elif op in {'UP', 'DOWN'}:
+            layers.move(i, min(len(layers)-1, max(0, i + (1 if op == 'UP' else -1))))
+        action.update_tag()
+        return {'FINISHED'}
+
+
+class ANIM_UL_motion_layers(bpy.types.UIList):
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
+        line = layout.row(align=True)
+        for key, on, off in (("mute", 'HIDE_ON', 'HIDE_OFF'), ("solo", 'SOLO_ON', 'SOLO_OFF'),
+                             ("lock", 'LOCKED', 'UNLOCKED')):
+            line.prop(item, key, text="", icon=on if getattr(item, key) else off, emboss=False)
+        line.prop(item, "name", text="", emboss=False)
+        value = line.row(align=True)
+        value.enabled = not item.lock
+        value.prop(item, "influence", text="", slider=True)
+
+    def filter_items(self, context, data, propname):
+        return [], list(reversed(range(len(data.layers))))
+
+
+class LayerPanel:
+    bl_region_type = 'UI'
+    bl_category = "Action"
+    bl_label = "Layers"
+
+    @classmethod
+    def poll(cls, context):
+        return context.space_data.mode in {'ACTION', 'FCURVES', 'TIMELINE'} and bool(current(context))
+
+    def draw(self, context):
+        layout = self.layout
+        action = current(context)
+        layers = action.layers
+        i = layers.active_index
+        row = layout.row()
+        row.template_list("ANIM_UL_motion_layers", "", action, "layers", layers, "active_index",
+                          rows=4, sort_lock=True)
+        buttons = row.column(align=True)
+        for op, icon in (('ADD', 'ADD'), ('REMOVE', 'REMOVE'), ('DUPLICATE', 'DUPLICATE'),
+                         ('UP', 'TRIA_UP'), ('DOWN', 'TRIA_DOWN')):
+            buttons.operator("anim.layer_edit", text="", icon=icon).operation = op
+        if not layers or i < 0:
+            return
+        layer = layers[i]
+        layout.label(text=("Locked" if layer.lock else "Keying") + " · " + layer.name,
+                     icon='LOCKED' if layer.lock else 'KEY_HLT')
+        settings = layout.column()
+        settings.enabled = not layer.lock
+        settings.prop(layer, "mix_mode", text="Blend")
+        meta = metadata(action, layer)
+        if meta:
+            if layer.mix_mode == 'ADD':
+                settings.operator("anim.layer_control", text="Set Reference (%g)" %
+                                  meta.get("reference", 0)).mode = 'REFERENCE'
+            row = settings.row(align=True)
+            row.operator("anim.layer_control", text="Key Weight", icon='KEY_HLT').mode = 'WEIGHT_KEY'
+            row.operator("anim.layer_control", text="", icon='KEY_DEHLT').mode = 'DELETE_KEY'
+            if meta.get("weights"):
+                settings.label(text="%d weight keys" % len(meta["weights"]))
+            row = settings.row(align=True)
+            row.operator("anim.layer_control", text="Bones").mode = 'BONES'
+            row.operator("anim.layer_control", text="Property").mode = 'PROPERTY'
+            row.operator("anim.layer_control", text="", icon='X').mode = 'CLEAR_MASK'
+            if "bones" in meta or "properties" in meta:
+                settings.label(text="Mask · %d bones, %d properties" % (
+                    len(meta.get("bones", {})), len(meta.get("properties", {}))))
+        layout.operator("anim.layer_ghost", text="Clear Ghost" if ghost_handle else "Ghost Lower Pose",
+                        icon='GHOST_ENABLED')
+        layout.popover(panel="ANIM_PT_layer_context", text="Other Channels", icon='FCURVE')
+
+
+class ANIM_PT_layer_context(bpy.types.Panel):
+    bl_space_type = 'DOPESHEET_EDITOR'
+    bl_region_type = 'HEADER'
+    bl_label = "Other Channels"
+
+    def draw(self, context):
+        action = current(context)
+        if not action:
+            return
+        self.layout.label(text="Other Layers · Read Only")
+        for i, layer in enumerate(action.layers):
+            if i == action.layers.active_index or not layer.strips:
+                continue
+            self.layout.label(text=layer.name, icon='ACTION')
+            for bag in layer.strips[0].channelbags:
+                for curve in bag.fcurves:
+                    self.layout.label(text="%s [%d]" % (curve.data_path, curve.array_index))
+
+
+class DOPESHEET_PT_motion_layers(LayerPanel, bpy.types.Panel):
+    bl_space_type = 'DOPESHEET_EDITOR'
+
+
+class GRAPH_PT_motion_layers(LayerPanel, bpy.types.Panel):
+    bl_space_type = 'GRAPH_EDITOR'
+
+
+ghost_handle = None
+
+
+def draw_ghost(uid, vertices):
+    import gpu
+    from gpu_extras.batch import batch_for_shader
+    obj = bpy.context.active_object
+    if not obj or obj.session_uid != uid:
+        return
+    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+    shader.bind()
+    shader.uniform_float("color", (.15, .75, 1, 1))
+    batch_for_shader(shader, 'LINES', {"pos": vertices}).draw(shader)
+
+
+class ANIM_OT_layer_ghost(Operator):
+    """Snapshot the lower pose at this frame in the 3D Viewport"""
+    bl_idname = "anim.layer_ghost"
+    bl_label = "Toggle Lower Pose Ghost"
+
+    def execute(self, context):
+        global ghost_handle
+        action, obj = current(context), context.active_object
+        if ghost_handle:
+            bpy.types.SpaceView3D.draw_handler_remove(ghost_handle, 'WINDOW')
+            ghost_handle = None
+        elif obj and action and action.layers.active_index > 0:
+            from mathutils import Vector
+            old = [(layer, layer.mute, layer.solo) for layer in action.layers]
+            try:
+                for i, (layer, mute, solo) in enumerate(old):
+                    if i >= action.layers.active_index:
+                        layer.mute = True
+                        layer.solo = False
+                context.view_layer.update()
+                evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
+                m = evaluated.matrix_world.copy()
+                if obj.type == 'ARMATURE':
+                    vertices = [m @ p for bone in evaluated.pose.bones for p in (bone.head, bone.tail)]
+                else:
+                    vertices = [m @ Vector(axis) for i in range(3)
+                                for axis in ((0, 0, 0), tuple(.2 if j == i else 0 for j in range(3)))]
+            finally:
+                for layer, mute, solo in old:
+                    layer.mute, layer.solo = mute, solo
+                context.view_layer.update()
+            ghost_handle = bpy.types.SpaceView3D.draw_handler_add(
+                draw_ghost, (obj.session_uid, vertices), 'WINDOW', 'POST_VIEW')
+        else:
+            self.report({'WARNING'}, "Select a layer above the base")
+            return {'CANCELLED'}
+        for area in context.screen.areas:
+            area.tag_redraw()
+        return {'FINISHED'}
+
+
+classes = (ANIM_OT_layer_edit, ANIM_OT_layer_ghost, ANIM_UL_motion_layers, ANIM_PT_layer_context, DOPESHEET_PT_motion_layers, GRAPH_PT_motion_layers, ANIM_OT_layer_control,)
