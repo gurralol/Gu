@@ -7,6 +7,7 @@
  */
 
 #include "ANIM_action.hh"
+#include "ANIM_layer.hh"
 #include "ANIM_action_iterators.hh"
 
 #include "BLI_assert.hh"
@@ -46,24 +47,14 @@ void foreach_fcurve_in_action_slot_editable(Action &action,
                                             slot_handle_t handle,
                                             FunctionRef<void(FCurve &fcurve)> callback)
 {
-  /* Once layers can be locked, this needs to be checked here. */
-  assert_baklava_phase_1_invariants(action);
-  for (Layer *layer : action.layers()) {
-    for (Strip *strip : layer->strips()) {
-      if (strip->type() != Strip::Type::Keyframe) {
-        continue;
-      }
-      for (Channelbag *bag : strip->data<StripKeyframeData>(action).channelbags()) {
-        if (bag->slot_handle != handle) {
-          continue;
-        }
-        for (FCurve *fcu : bag->fcurves()) {
-          BLI_assert(fcu != nullptr);
-          if (fcu->flag & FCURVE_PROTECTED) {
-            continue;
-          }
-          callback(*fcu);
-        }
+  Layer *layer = action.get_layer_for_keyframing();
+  if (!layer || (layer->layer_flags & layers::lock)) {
+    return;
+  }
+  if (Channelbag *bag = layers::bag_for_slot(*layer, action, handle)) {
+    for (FCurve *curve : bag->fcurves()) {
+      if (!(curve->flag & FCURVE_PROTECTED)) {
+        callback(*curve);
       }
     }
   }

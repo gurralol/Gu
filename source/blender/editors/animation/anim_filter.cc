@@ -92,6 +92,7 @@
 #include "SEQ_utils.hh"
 
 #include "ANIM_action.hh"
+#include "ANIM_layer.hh"
 #include "ANIM_armature.hh"
 
 #include "anim_intern.hh"
@@ -1654,7 +1655,11 @@ size_t ANIM_animfilter_action_slot(bAnimContext *ac,
   const bool visible_only = (filter_mode & ANIMFILTER_LIST_VISIBLE);
   const bool expansion_is_ok = !visible_only || !show_slot_channel || slot.is_expanded();
 
-  animrig::Channelbag *channelbag = animrig::channelbag_for_action_slot(action, slot.handle);
+  auto *layer = action.get_layer_for_keyframing();
+  if (!layer || ((filter_mode & ANIMFILTER_FOREDIT) && (layer->layer_flags & animrig::layers::lock))) {
+    return items;
+  }
+  auto *channelbag = animrig::layers::bag_for_slot(*layer, action, slot.handle);
   if (channelbag == nullptr) {
     return items;
   }

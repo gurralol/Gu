@@ -358,5 +358,38 @@ class LayerTest(unittest.TestCase):
         self.assertEqual(rig.pose.bones["Hand"].location.x, 5)
 
 
+    def test_key_visible_pose(self):
+        self.upper.influence = .25
+        bpy.context.scene.frame_set(5)
+        self.obj.location.x = 11
+        self.assertTrue(self.obj.keyframe_insert("location", index=0))
+        curve = self.upper.strips[0].channelbags[0].fcurves[0]
+        self.assertEqual(curve.evaluate(5), 29)
+        bpy.context.scene.frame_set(5)
+        self.assertAlmostEqual(self.obj.location.x, 11)
+        self.assertTrue(self.obj.keyframe_delete("location", index=0, frame=5))
+        self.assertEqual(len(curve.keyframe_points), 2)
+        self.upper.influence = 1
+        self.action.layers.active_index = 0
+        self.assertFalse(self.obj.keyframe_insert("location", index=0))
+        self.action.layers.active_index = 1
+        self.upper.lock = True
+        self.assertFalse(self.obj.keyframe_insert("location", index=0))
+        self.upper.lock = False
+        self.upper.influence = 0
+        self.assertFalse(self.obj.keyframe_insert("location", index=0))
+
+
+    def test_new_additive_channel(self):
+        bpy.context.scene.frame_set(4)
+        self.upper.mix_mode = 'ADD'
+        self.upper.influence = .5
+        self.obj.location.y = 5
+        self.assertTrue(self.obj.keyframe_insert("location", index=1))
+        bpy.context.scene.frame_set(4)
+        self.assertAlmostEqual(self.obj.location.y, 5)
+        self.assertEqual(len(self.base.strips[0].channelbags[0].fcurves[1].keyframe_points), 2)
+
+
 if __name__ == "__main__":
     unittest.main(argv=[__file__])

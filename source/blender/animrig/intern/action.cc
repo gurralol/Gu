@@ -300,7 +300,7 @@ void Action::layer_keystrip_ensure()
     layer = &this->layer_add(DATA_(layer_default_name));
   }
   else {
-    layer = this->layer(0);
+    layer = this->get_layer_for_keyframing();
   }
 
   /* Ensure a keyframe Strip. */
@@ -698,7 +698,7 @@ Layer *Action::get_layer_for_keyframing()
     return nullptr;
   }
 
-  return this->layer(0);
+  return this->layer(std::clamp(layer_active_index, 0, layer_array_num - 1));
 }
 
 void Action::slot_identifier_ensure_prefix(Slot &slot)
@@ -2607,7 +2607,7 @@ FCurve *fcurve_find_in_action(bAction *act, const FCurveDescriptor &fcurve_descr
 
   Action &action = act->wrap();
   assert_baklava_phase_1_invariants(action);
-  Layer *layer = action.layer(0);
+  Layer *layer = action.get_layer_for_keyframing();
   if (!layer) {
     return nullptr;
   }
@@ -2767,7 +2767,7 @@ Channelbag &action_channelbag_ensure(bAction &dna_action, ID &animated_id)
   action.layer_keystrip_ensure();
 
   assert_baklava_phase_1_invariants(action);
-  StripKeyframeData &strip_data = action.layer(0)->strip(0)->data<StripKeyframeData>(action);
+  StripKeyframeData &strip_data = action.get_layer_for_keyframing()->strip(0)->data<StripKeyframeData>(action);
 
   return strip_data.channelbag_for_slot_ensure(*slot);
 }
@@ -2827,7 +2827,7 @@ void action_fcurve_attach(Action &action,
   }
 
   action.layer_keystrip_ensure();
-  StripKeyframeData &strip_data = action.layer(0)->strip(0)->data<StripKeyframeData>(action);
+  StripKeyframeData &strip_data = action.get_layer_for_keyframing()->strip(0)->data<StripKeyframeData>(action);
   Channelbag &cbag = strip_data.channelbag_for_slot_ensure(*slot);
   cbag.fcurve_append(fcurve_to_attach);
 

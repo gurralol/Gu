@@ -118,6 +118,14 @@ inline float neutral(PathResolvedRNA path, int index)
   }
 }
 
+inline Channelbag *bag_for_slot(Layer &layer, Action &action, slot_handle_t slot)
+{
+  if (layer.strips().is_empty()) {
+    return nullptr;
+  }
+  return layer.strip(0)->data<StripKeyframeData>(action).channelbag_for_slot(slot);
+}
+
 inline int identifier(const Action &action, const Layer &layer)
 {
   IDProperty *id = IDP_GetPropertyFromGroup_null(metadata(action, layer), "uid");

@@ -12,6 +12,7 @@
 #include <fmt/format.h>
 
 #include "ANIM_action.hh"
+#include "ANIM_layer.hh"
 #include "ANIM_action_iterators.hh"
 #include "ANIM_animdata.hh"
 #include "ANIM_fcurve.hh"
@@ -78,7 +79,7 @@ void generate_single_keying_result_report(const SingleKeyingResult result, Repor
           reports, RPT_ERROR, "Inserting key has been skipped because the ID cannot be keyed.");
       break;
     case SingleKeyingResult::NO_VALID_LAYER:
-      BKE_reportf(reports, RPT_ERROR, "No valid layer. Cannot insert key.");
+      BKE_reportf(reports, RPT_ERROR, "Layer is locked, masked, at zero influence or blocked by another layer");
       break;
     case SingleKeyingResult::NO_VALID_STRIP:
       BKE_reportf(reports, RPT_ERROR, "No valid strip. Cannot insert key.");
@@ -203,7 +204,7 @@ void CombinedKeyingResult::generate_reports(ReportList *reports, const eReportTy
     const int error_count = this->get_count(SingleKeyingResult::NO_VALID_LAYER);
     errors.append(fmt::format(
         fmt::runtime(RPT_("Inserting keys on {:d} data-block(s) has been skipped because "
-                          "there were no layers that could accept the keys.")),
+                          "the target layer is locked, masked, at zero influence or blocked by another layer.")),
         error_count));
   }
 
@@ -537,7 +538,16 @@ int delete_keyframe(Main *bmain, ReportList *reports, ID *id, const RNAPath &rna
    * probably isn't necessary, but it doesn't hurt. */
   BLI_assert(adt->action == act && action.slot_for_handle(adt->slot_handle) != nullptr);
 
-  Span<FCurve *> fcurves = fcurves_for_action_slot(action, adt->slot_handle);
+  Layer *active = action.get_layer_for_keyframing();
+  if (!active || (active->layer_flags & layers::lock)) {
+    BKE_report(reports, RPT_WARNING, "Select an unlocked layer before deleting keys");
+    return 0;
+  }
+  Channelbag *bag = layers::bag_for_slot(*active, action, adt->slot_handle);
+  if (!bag) {
+    return 0;
+  }
+  Span<FCurve *> fcurves = bag->fcurves();
   /* This loop's clause is copied from the pre-existing code for legacy
    * actions below, to ensure behavioral consistency between the two code
    * paths. In the future when legacy actions are removed, we can restructure
@@ -684,6 +694,93 @@ static std::pair<Layer *, Slot *> prep_action_layer_for_keying(Action &action, I
   return std::make_pair(layer, slot);
 }
 
+/* After NLA inversion, propagate the active value as an affine unknown. Lower
+ * layers establish the intercept, upper ones attenuate its remaining influence. */
+static bool solve_layer_value(Action &action,
+                              Layer &active,
+                              const Slot &slot,
+                              PointerRNA ptr,
+                              PropertyRNA *prop,
+                              const std::string &path,
+                              const int index,
+                              const float time,
+                              float &value)
+{
+  if (action.layers().size() == 1 && !layers::metadata(action, active) &&
+      active.influence == 1 && !(active.layer_flags & layers::mute)) {
+    return true;
+  }
+  const bool soloing = layers::has_solo(action);
+  const bool scale = ELEM(StringRef(RNA_property_identifier(prop)), "scale", "delta_scale");
+  const bool rotation = ELEM(RNA_property_subtype(prop), PROP_EULER, PROP_QUATERNION);
+  float slope = 0;
+  float bias = layers::neutral({ptr, prop, index}, index);
+  bool solved = false;
+  for (Layer *layer : action.layers()) {
+    const bool target = layer == &active;
+    if (!layers::audible(*layer, soloing)) {
+      continue;
+    }
+    const auto *meta = layers::metadata(action, *layer);
+    const float weight = layers::weight(meta, *layer, time) * layers::mask(meta, ptr, prop);
+    auto *bag = layers::bag_for_slot(*layer, action, slot.handle);
+    auto *curve = bag ? bag->fcurve_find({path, index}) : nullptr;
+    if (target && curve && (curve->flag & (FCURVE_MUTED | FCURVE_PROTECTED))) {
+      return false;
+    }
+    if (weight <= 0 ||
+        (!target && (!curve || (curve->flag & FCURVE_MUTED) || BKE_fcurve_is_empty(curve)))) {
+      continue;
+    }
+    const bool replace = layer->mix_mode() == Layer::MixMode::Replace;
+    if (rotation && ((target && (weight != 1 || !replace)) || solved)) {
+      return false;
+    }
+    const float sample = target ? 0 : evaluate_fcurve(curve, time);
+    if (RNA_property_type(prop) != PROP_FLOAT) {
+      if (!replace || weight < 0.5f) {
+        continue;
+      }
+      slope = target ? 1 : 0;
+      bias = sample;
+    }
+    else if (replace) {
+      slope = slope * (1 - weight) + (target ? weight : 0);
+      bias = std::lerp(bias, sample, weight);
+    }
+    else if (layer->mix_mode() == Layer::MixMode::Add) {
+      const float ref_time = layers::number(meta, "reference", 0);
+      if (target && (time == ref_time ||
+                     (curve && (!curve->bezt || !curve->totvert ||
+                                curve->bezt[0].vec[1][0] > ref_time ||
+                                curve->bezt[curve->totvert - 1].vec[1][0] < ref_time)))) {
+        return false;
+      }
+      const float ref = curve ? evaluate_fcurve(curve, ref_time) : (scale ? 1.0f : 0.0f);
+      if (scale && std::abs(ref) > 1e-8f) {
+        const float factor = std::lerp(1.0f, sample / ref, weight);
+        slope = target ? bias * weight / ref : slope * factor;
+        bias *= factor;
+      }
+      else {
+        bias += weight * (sample - ref);
+        slope += target ? weight : 0;
+      }
+    }
+    else if (!RNA_property_array_check(prop)) {
+      const float factor = std::lerp(1.0f, sample, weight);
+      slope = target ? bias * weight : slope * factor;
+      bias *= factor;
+    }
+    solved |= target;
+  }
+  if (std::abs(slope) < 1e-7f) {
+    return false;
+  }
+  value = (value - bias) / slope;
+  return std::isfinite(value);
+}
+
 static CombinedKeyingResult insert_key_layered_action(
     Main *bmain,
     Action &action,
@@ -707,6 +804,18 @@ static CombinedKeyingResult insert_key_layered_action(
       combined_result.add(SingleKeyingResult::UNABLE_TO_INSERT_TO_NLA_STACK);
       property_array_index++;
       continue;
+    }
+    if (layer.mix_mode() == Layer::MixMode::Add &&
+        !(insert_key_flags & (INSERTKEY_REPLACE | INSERTKEY_AVAILABLE)))
+    {
+      auto *bag = layers::bag_for_slot(layer, action, slot.handle);
+      if (!bag || !bag->fcurve_find({rna_path, property_array_index})) {
+        const float ref = layers::number(layers::metadata(action, layer), "reference", 0);
+        const bool scale = ELEM(StringRef(RNA_property_identifier(prop)), "scale", "delta_scale");
+        const KeyInsertData anchor = {{ref, scale ? 1.0f : 0.0f}, property_array_index};
+        insert_key_layer(bmain, action, layer, slot, rna_path, prop, channel_group, anchor,
+                         key_settings, insert_key_flags);
+      }
     }
     const KeyInsertData key_data = {{frame, value}, property_array_index};
     const SingleKeyingResult result = insert_key_layer(bmain,
@@ -758,6 +867,11 @@ CombinedKeyingResult insert_keyframes(Main *bmain,
   }
 
   if (const bAction *action = adt->action) {
+    if (action->layer_active_index >= 0 && action->layer_active_index < action->layer_array_num &&
+        (action->layer_array[action->layer_active_index]->layer_flags & layers::lock)) {
+      combined_result.add(SingleKeyingResult::NO_VALID_LAYER, rna_paths.size());
+      return combined_result;
+    }
     if (ID_IS_LINKED(action) || ID_IS_OVERRIDE_LIBRARY(action)) {
       combined_result.add(SingleKeyingResult::ID_NOT_EDITABLE, rna_paths.size());
       return combined_result;
@@ -822,6 +936,19 @@ CombinedKeyingResult insert_keyframes(Main *bmain,
       rna_path_id_to_prop = rna_path.path;
     }
 
+    bool invertible = true;
+    for (const int i : rna_values.index_range()) {
+      if (rna_values_mask[i] && !solve_layer_value(action, *layer, *slot, ptr, prop,
+                                                   *rna_path_id_to_prop, i, nla_frame, rna_values[i])) {
+        invertible = false;
+        break;
+      }
+    }
+    if (!invertible) {
+      combined_result.add(SingleKeyingResult::NO_VALID_LAYER);
+      continue;
+    }
+
     /* Handle the `force_all` condition mentioned above, ensuring the
      * "all-or-nothing" behavior if needed.
      *
@@ -837,7 +964,8 @@ CombinedKeyingResult insert_keyframes(Main *bmain,
       /* Determine if at least one element would succeed getting keyed. */
       bool at_least_one_would_succeed = false;
       for (int i = 0; i < rna_values.size(); i++) {
-        const FCurve *fcu = fcurve_find_in_action(dna_action, {*rna_path_id_to_prop, i});
+        auto *bag = layers::bag_for_slot(*layer, action, slot->handle);
+        const FCurve *fcu = bag ? bag->fcurve_find({*rna_path_id_to_prop, i}) : nullptr;
         if (!fcu) {
           continue;
         }
