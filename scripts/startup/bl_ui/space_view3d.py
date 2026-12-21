@@ -821,6 +821,19 @@ class VIEW3D_PT_physical_groom(Panel):
     def draw(self, context):
         layout = self.layout
         draw_physical_groom(layout, context)
+        if context.tool_settings.curves_sculpt.groom_state == 'OFF':
+            layout.operator("sculpt_curves.groom_tie", icon='MESH_CIRCLE')
+            for mod in context.object.modifiers:
+                if mod.type == 'STRAND':
+                    for link in mod.attachments:
+                        target = link.target
+                        if target and target.get("_gu_tie"):
+                            box = layout.box()
+                            box.label(text=target.name)
+                            for key in ("Radius", "Grip", "Friction"):
+                                box.prop(target, '["%s"]' % key, slider=key != "Radius")
+                        elif link.point_attribute.startswith(".groom_pin_clip"):
+                            layout.prop(link, "strength", text="Clip Grip", slider=True)
         if context.tool_settings.curves_sculpt.groom_state != 'OFF':
             layout.operator("sculpt_curves.groom_clip", icon='PINNED')
         if context.tool_settings.curves_sculpt.groom_state == 'OFF':

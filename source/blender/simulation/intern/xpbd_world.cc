@@ -3065,6 +3065,9 @@ void advance_to_frame(World &world, const double time, const FrameInputs &inputs
         body.tightness = std::lerp(from_body.tightness, to.tightness, factor);
         body.cloth_fit = interpolate_cloth_fit(from_body.cloth_fit, to.cloth_fit, factor);
         for (const int i : body.guides.index_range()) {
+          if (!body.ties.is_empty()) {
+            body.ties[i] = math::interpolate(from_body.ties[i], to.ties[i], factor);
+          }
           body.guides[i] = math::interpolate(from_body.guides[i], to.guides[i], factor);
         }
         for (const int i : body.pins.index_range()) {

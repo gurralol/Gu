@@ -47,6 +47,7 @@
 #include "BKE_mesh.h"
 #include "BKE_mesh_runtime.hh"
 #include "BKE_physics_attachment_preview.hh"
+#include "BKE_idprop.hh"
 #include "BKE_modifier.hh"
 #include "BKE_object.hh"
 #include "BKE_object_types.hh"
@@ -1552,6 +1553,17 @@ static const char *read_body(const Depsgraph &depsgraph,
         spec.unrestricted = attachment.vertex_group[0] == '\0';
         const Object *guide = attachment.target ?
             DEG_get_evaluated(&depsgraph, DEG_get_original(attachment.target)) : nullptr;
+        double3 tie(-1, 0, 0);
+        if (geometry.curves && guide && STRPREFIX(attachment.vertex_group, ".groom_pin_tie")) {
+          const auto control = [&](const char *name) {
+            const IDProperty *p = IDP_GetPropertyFromGroup_null(guide->id.properties, name);
+            return p ? IDP_coerce_to_double_or_zero(p) : 0.0;
+          };
+          tie = double3(std::max(0.0, control("Radius")) * meters_per_unit,
+                        std::clamp(control("Grip"), 0.0, 1.0),
+                        std::clamp(control("Friction"), 0.0, 1.0));
+        }
+        r_body.inputs.ties.append(tie);
         r_body.inputs.guides.append(guide ? double3(guide->object_to_world().location()) *
                                                 meters_per_unit : double3(0));
       }
@@ -1639,6 +1651,23 @@ static const char *read_body(const Depsgraph &depsgraph,
       }
       spec.strength = std::clamp(attachment.strength, 0.0f, 1.0f);
       spec.max_distance = attachment.max_distance * meters_per_unit;
+      if (spec.guide >= 0 && r_body.inputs.ties[spec.guide].x >= 0) {
+        /* One membership mask and controller, one sliding constraint per selected curve. */
+        const auto curves = geometry.curves->points_by_curve();
+        const Vector<int> members = std::move(spec.points);
+        spec.points.clear();
+        int cursor = 0;
+        for (const int c : geometry.curves->curves_range()) {
+          while (cursor < members.size() && members[cursor] < curves[c].one_after_last()) {
+            spec.points.append(members[cursor++]);
+          }
+          if (!spec.points.is_empty()) {
+            r_body.key.attachments.append(spec);
+            spec.points.clear();
+          }
+        }
+        continue;
+      }
       r_body.key.attachments.append(std::move(spec));
     }
   }

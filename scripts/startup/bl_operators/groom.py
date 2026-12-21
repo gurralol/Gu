@@ -646,4 +646,85 @@ class SCULPT_CURVES_OT_groom_clip(Operator):
         return {'FINISHED'}
 
 
-classes = (SCULPT_CURVES_OT_groom_clip, SCULPT_CURVES_OT_groom_cylinder, SCULPT_CURVES_OT_groom_material, SCULPT_CURVES_OT_groom_topology, SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)
+class SCULPT_CURVES_OT_groom_tie(Operator):
+    """Gather selected guides at a fraction of their length or remove their last tie"""
+    bl_idname = "sculpt_curves.groom_tie"
+    bl_label = "Hair Tie"
+    bl_options = {'UNDO'}
+
+    action: EnumProperty(items=[('ADD', "Add Tie", ""), ('REMOVE', "Remove Last Tie", "")])
+    along: FloatProperty(name="Along Guides", min=.05, max=1, default=.65)
+    radius: FloatProperty(name="Radius", min=0, default=.005, subtype='DISTANCE')
+    grip: FloatProperty(name="Grip", min=0, max=1, default=.8)
+    friction: FloatProperty(name="Friction", min=0, max=1, default=.25)
+
+    @classmethod
+    def poll(cls, context):
+        return writable(context) and any(m.type == 'STRAND' for m in context.object.modifiers)
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def draw(self, context):
+        self.layout.prop(self, "action")
+        if self.action == 'ADD':
+            for key in ("along", "radius", "grip", "friction"):
+                self.layout.prop(self, key)
+
+    def execute(self, context):
+        obj = context.object
+        data = obj.data
+        links = next(m for m in obj.modifiers if m.type == 'STRAND').attachments
+        prefix = ".groom_pin_tie"
+        if self.action == 'REMOVE':
+            for link in reversed(list(links)):
+                if link.point_attribute.startswith(prefix):
+                    marker, name = link.target, link.point_attribute
+                    links.remove(link)
+                    if name in data.attributes:
+                        data.attributes.remove(data.attributes[name])
+                    if marker and marker.get("_gu_tie") and marker.users == 1:
+                        bpy.data.objects.remove(marker, do_unlink=True)
+                    return {'FINISHED'}
+            return {'CANCELLED'}
+        selected = selection(data)
+        world = np.array(obj.matrix_world)
+        points = read(data, "position") @ world[:3, :3].T + world[:3, 3]
+        mask = np.zeros(len(points))
+        samples, roots, lengths = [], [], []
+        for r in ranges(data):
+            if not selected[r].any() or r.stop - r.start < 3:
+                continue
+            p = points[r]
+            d = arc(p)
+            samples.append([np.interp(self.along * d[-1], d, axis) for axis in p.T])
+            roots.append(p[0])
+            lengths.append(d[-1])
+            mask[r] = 1
+        if not samples:
+            return {'CANCELLED'}
+        center = np.mean(samples, axis=0)
+        if np.any(np.linalg.norm(roots - center, axis=1) > np.array(lengths) + self.radius + 1e-6):
+            self.report({'WARNING'}, "Tie beyond guide reach. Increase radius or move toward the roots")
+            return {'CANCELLED'}
+        marker = bpy.data.objects.new("Hair Tie", None)
+        context.collection.objects.link(marker)
+        marker.location = center
+        marker.empty_display_type = 'SPHERE'
+        marker.empty_display_size = max(self.radius, .001)
+        marker["_gu_tie"] = True
+        for key in ("Radius", "Grip", "Friction"):
+            marker[key] = getattr(self, key.lower())
+            marker.id_properties_ui(key).update(min=0., max=1000. if key == "Radius" else 1.)
+        name = new_mask(data, prefix)
+        write(data, name, mask)
+        link = links.new()
+        link.mode = 'SLIDING_EYELET'
+        link.point_attribute = name
+        link.target = marker
+        link.max_distance = max(lengths) * 2 + self.radius
+        data.update_tag()
+        return {'FINISHED'}
+
+
+classes = (SCULPT_CURVES_OT_groom_tie, SCULPT_CURVES_OT_groom_clip, SCULPT_CURVES_OT_groom_cylinder, SCULPT_CURVES_OT_groom_material, SCULPT_CURVES_OT_groom_topology, SCULPT_CURVES_OT_groom_shape, SCULPT_CURVES_OT_groom_layer,)

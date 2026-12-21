@@ -1175,6 +1175,36 @@ def check_groom_clip():
 
 check_groom_clip()
 
+def check_groom_tie():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    obj, n = hair("Tie", [(0, -.02, 0), (0, .02, 0)])
+    bpy.context.view_layer.objects.active = obj
+    mod = obj.modifiers.new("Strand", 'STRAND')
+    mod.bending_compliance = 100000
+    mod.use_collision = False
+    bpy.context.scene.gravity = (0, 0, 0)
+    tie = bpy.ops.sculpt_curves.groom_tie
+    assert tie(along=1, radius=0) == {'CANCELLED'}
+    assert tie(radius=.018, along=.5) == {'FINISHED'}
+    marker = mod.attachments[0].target
+    marker.keyframe_insert('["Radius"]', frame=1)
+    marker.keyframe_insert("location", frame=1)
+    marker.location.x = .105
+    marker["Radius"] = .003
+    marker.keyframe_insert('["Radius"]', frame=9)
+    marker.keyframe_insert("location", frame=9)
+    play(10)
+    p = curve_points(obj, 10)
+    for lock in (p[:n], p[n:]):
+        assert np.min(np.linalg.norm(lock - np.array(marker.location), axis=1)) < .009, lock
+    assert tie(action='REMOVE') == {'FINISHED'}
+    assert not mod.attachments
+    play(10)
+    assert abs(curve_points(obj, 10)[10, 1] + .02) < .001
+
+
+check_groom_tie()
+
 check_apply_mapping()
 check_apply_style()
 check_apply_gravity()

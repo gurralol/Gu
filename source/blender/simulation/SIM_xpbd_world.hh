@@ -703,6 +703,8 @@ struct BodyInputs {
   double pressure = 0.0;
   double contraction = 0.0;
   Vector<double3> guides;
+  /** Radius, grip and axial friction per guide. Negative radius denotes a normal eyelet. */
+  Vector<double3> ties;
   std::optional<FloorControls> floor;
   std::optional<TissueControls> tissue;
   std::optional<FabricControls> fabric;

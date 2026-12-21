@@ -257,6 +257,13 @@ void World::solve_eyelets(const FrameInputs &from, const FrameInputs &to, const 
       }
       continue;
     }
+    const auto &controls = to.bodies[eyelet.body].ties;
+    const double3 tie = controls.is_empty() ? double3(-1, 0, 0) :
+        math::interpolate(from.bodies[eyelet.body].ties[eyelet.guide], controls[eyelet.guide], fraction);
+    if (tie.x >= 0 && tie.y == 0) {
+      continue;
+    }
+    const EyeletPosition previous = eyelet_positions[i];
     const Span<int> chain = eyelet.chain;
     EyeletPosition &pos = eyelet_positions[i];
     const int edges = int(chain.size()) - 1;
@@ -404,13 +411,27 @@ void World::solve_eyelets(const FrameInputs &from, const FrameInputs &to, const 
         pos.fraction = std::min(1.0, (feed - length) / rest_length(pos.edge));
       }
     }
+    if (tie.x >= 0 && tie.z > 0) {
+      const double feed = std::lerp(pos.edge + pos.fraction, previous.edge + previous.fraction, tie.z);
+      pos.edge = std::min(int(feed), edges - 1);
+      pos.fraction = feed - pos.edge;
+    }
     const int a = chain[pos.edge], b = chain[pos.edge + 1];
     const double u = pos.fraction, v = 1.0 - u;
     const double wa = particles.inverse_masses[a] * v, wb = particles.inverse_masses[b] * u;
     const double w = wa * v + wb * u;
     if (w > 0.0) {
-      const double3 correction = (guide - math::interpolate(
+      double3 correction = (guide - math::interpolate(
           particles.positions[a], particles.positions[b], u)) / w;
+      if (tie.x >= 0) {
+        const double distance = math::length(correction) * w;
+        if (distance <= tie.x) {
+          continue;
+        }
+        /* Limit either endpoint to a quarter of a rest segment per projection. */
+        correction *= tie.y * std::min(1.0 - tie.x / distance,
+            0.25 * rest_length(pos.edge) / (math::length(correction) * std::max(wa, wb)));
+      }
       particles.positions[a] += wa * correction;
       particles.positions[b] += wb * correction;
     }
