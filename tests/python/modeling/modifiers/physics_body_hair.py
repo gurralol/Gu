@@ -671,6 +671,18 @@ def check_apply_style():
     initial = curve_points(guides, 1)
     check_groom_toggle(guides)
     reject_apply(guides, "Comb a guide")
+    before = preview_points(guides)
+    first = comb_lock(guides, count)
+    second = comb_lock(guides, count)
+    for redo, pose in ((False, first), (False, before), (True, first), (True, second)):
+        assert ops.physical_groom_history(redo=redo) == {'FINISHED'}
+        np.testing.assert_array_equal(preview_points(guides), pose)
+    ops.physical_groom_settle()
+    for _ in range(180):
+        preview_step()
+    ops.physical_groom_cancel()
+    np.testing.assert_array_equal(guide_positions(guides), original)
+    check_groom_toggle(guides)
     moved = comb_lock(guides, count)
     assert ops.physical_groom_settle() == {'FINISHED'}
     reject_apply(guides, "settle")
@@ -695,6 +707,11 @@ def check_apply_style():
     comb_lock(guides, count)
     assert ops.physical_groom_apply() == {'FINISHED'}
     reapplied = guide_positions(guides)
+    head = guides.parent
+    head.keyframe_insert("rotation_euler", frame=1)
+    head.rotation_euler.z = 0.6
+    head.keyframe_insert("rotation_euler", frame=24)
+    saved = curve_points(guides, 1)
     assert np.abs(reapplied - styled).max() > 0.001
     bpy.ops.object.mode_set(mode='OBJECT')
     with tempfile.TemporaryDirectory() as directory:
@@ -703,6 +720,15 @@ def check_apply_style():
         bpy.ops.wm.open_mainfile(filepath=path)
         guides = bpy.data.objects["Lock"]
         np.testing.assert_array_equal(guide_positions(guides), reapplied)
+        np.testing.assert_allclose(curve_points(guides, 1), saved, atol=1e-6)
+        for frame in range(2, 25):
+            pose = curve_points(guides, frame)
+            root = np.array(guides.matrix_world) @ np.append(reapplied[0] + (0, 0, 0.005), 1)
+            if frame >= 12:
+                np.testing.assert_allclose(pose[0], root[:3], atol=2e-6)
+            if frame == 2:
+                assert np.linalg.norm(pose - saved, axis=1).max() < 0.005
+        bpy.context.scene.frame_set(1)
         base = guides.data.attributes[".groom_base_position"]
         np.testing.assert_array_equal([p.vector[:] for p in base.data], original)
         enter_curves_sculpt(guides)

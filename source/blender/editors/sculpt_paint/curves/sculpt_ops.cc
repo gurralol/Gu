@@ -267,7 +267,7 @@ bool SculptCurvesBrushStroke::test_cancel()
 void SculptCurvesBrushStroke::done(const bool /*is_cancel*/, bool /*stroke_started*/)
 {
   if (physical && paint->runtime->physical_groom) {
-    paint->runtime->physical_groom->release_comb();
+    paint->runtime->physical_groom->finish_stroke();
   }
 }
 
@@ -930,6 +930,22 @@ static void SCULPT_CURVES_OT_physical_groom_restore(wmOperatorType *ot)
   ot->flag = OPTYPE_UNDO;
 }
 
+static void SCULPT_CURVES_OT_physical_groom_history(wmOperatorType *ot)
+{
+  ot->name = "Groom Stroke History";
+  ot->idname = "SCULPT_CURVES_OT_physical_groom_history";
+  ot->description = "Undo or redo one stroke in the private preview";
+  ot->poll = groom_active;
+  ot->exec = [](bContext *C, wmOperator *op) {
+    auto *preview = groom_checked_preview(C);
+    if (preview && preview->history_step(RNA_boolean_get(op->ptr, "redo"))) {
+      WM_event_add_notifier(C, NC_SCENE | ND_TOOLSETTINGS, nullptr);
+    }
+    return OPERATOR_FINISHED;
+  };
+  RNA_def_boolean(ot->srna, "redo", false, "Redo", "Restore the next stroke");
+}
+
 static void SCULPT_CURVES_OT_physical_groom_cancel(wmOperatorType *ot)
 {
   ot->name = "Cancel";
@@ -1008,7 +1024,7 @@ static wmOperatorStatus physical_groom_step_exec(bContext *C, wmOperator *op)
         });
   }
   if (RNA_boolean_get(op->ptr, "release")) {
-    preview->release_comb();
+    preview->finish_stroke();
   }
   preview->advance(RNA_float_get(op->ptr, "seconds"));
   return OPERATOR_FINISHED;
@@ -1928,6 +1944,7 @@ void ED_operatortypes_sculpt_curves()
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_reset);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_apply);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_restore);
+  WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_history);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_cancel);
   WM_operatortype_append(SCULPT_CURVES_OT_physical_groom_step);
   WM_operatortype_append(CURVES_OT_sculptmode_toggle);

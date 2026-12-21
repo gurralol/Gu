@@ -40,6 +40,8 @@ struct GroomPreview {
   /** Accumulate a weighted world-space brush displacement for a free guide point. */
   virtual void comb_point(int point, const float3 &delta, float weight, float radius) = 0;
   virtual void release_comb() = 0;
+  virtual void finish_stroke() = 0;
+  virtual bool history_step(bool redo) = 0;
   virtual void settle() = 0;
   virtual void reset_preview() = 0;
   /** Stage a rest pose without modifying the source. Return an error on an unsafe inverse. */

@@ -4588,6 +4588,59 @@ struct StrandPreview final : bke::GroomPreview {
     double3 tangent, normal;
   };
   Vector<RodFrame> initial_frames;
+  struct StrokeState {
+    xpbd::World::Checkpoint pose;
+    Vector<RodFrame> frames;
+    Array<bool> touched;
+    Array<double3> delta;
+    bool tracking;
+  };
+  Vector<StrokeState> undo_stack, redo_stack;
+  bool in_stroke = false;
+
+  StrokeState save_stroke()
+  {
+    StrokeState state{world.snapshot(), {}, touched, style_delta, tracking};
+    if (const auto *rods = world.bodies.first().rod_set) {
+      for (const auto &rod : rods->rods) {
+        state.frames.append({rod.tangent, rod.normal});
+      }
+    }
+    return state;
+  }
+
+  void finish_stroke() override
+  {
+    in_stroke = false;
+    release_comb();
+  }
+
+  bool history_step(const bool redo) override
+  {
+    auto &from = redo ? redo_stack : undo_stack;
+    if (from.is_empty()) {
+      return false;
+    }
+    (redo ? undo_stack : redo_stack).append(save_stroke());
+    StrokeState saved = from.pop_last();
+    reset_preview();
+    world.restore(std::move(saved.pose));
+    if (auto *rods = world.bodies.first().rod_set) {
+      for (const int i : rods->rods.index_range()) {
+        rods->rods[i].tangent = saved.frames[i].tangent;
+        rods->rods[i].normal = saved.frames[i].normal;
+      }
+    }
+    touched = std::move(saved.touched);
+    style_delta = std::move(saved.delta);
+    hold();
+    if (saved.tracking) {
+      start_tracking();
+    }
+    publish();
+    return true;
+  }
+
   int settle_ticks = 0;
   int quiet_ticks = 0;
 
@@ -4603,6 +4656,7 @@ struct StrandPreview final : bke::GroomPreview {
 
   void reset_preview() override
   {
+    in_stroke = false;
     tracking = false;
     pending_curves.clear();
     touched.fill(false);
@@ -4665,6 +4719,14 @@ struct StrandPreview final : bke::GroomPreview {
                   const float weight,
                   const float radius) override
   {
+    if (!in_stroke) {
+      if (undo_stack.size() >= std::clamp<int64_t>(1000000 / positions.size(), 1, 32)) {
+        undo_stack.remove(0);
+      }
+      undo_stack.append(save_stroke());
+      redo_stack.clear();
+      in_stroke = true;
+    }
     if (!tracking) {
       start_tracking();
     }
@@ -4910,7 +4972,7 @@ std::unique_ptr<bke::GroomPreview> create_groom_preview(Depsgraph &graph,
   world.settings = {1.0 / (60.0 * substeps), gravity, 0, xpbd::Device::CPU, true};
   world.steps_per_frame = substeps;
   preview->touched = Array<bool>(source.curves_num(), false);
-  preview->style_delta.reinitialize(source.points_num());
+  preview->style_delta = Array<double3>(source.points_num(), double3(0));
   xpbd::World &passive = preview->passive;
   passive.settings = world.settings;
   passive.steps_per_frame = substeps;

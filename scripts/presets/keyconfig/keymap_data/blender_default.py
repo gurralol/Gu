@@ -5607,6 +5607,9 @@ def km_sculpt_curves(params):
     )
 
     items.extend([
+        ("sculpt_curves.physical_groom_history", {"type": 'Z', "value": 'PRESS', "ctrl": True}, None),
+        ("sculpt_curves.physical_groom_history", {"type": 'Z', "value": 'PRESS', "ctrl": True, "shift": True},
+         {"properties": [("redo", True)]}),
         ("sculpt_curves.physical_groom_cancel", {"type": 'ESC', "value": 'PRESS'}, None),
         ("sculpt_curves.brush_stroke", {"type": 'LEFTMOUSE', "value": 'PRESS'}, None),
         ("sculpt_curves.brush_stroke", {"type": 'LEFTMOUSE', "value": 'PRESS', "ctrl": True},

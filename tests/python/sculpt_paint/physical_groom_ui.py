@@ -75,6 +75,12 @@ def test():
     event('LEFTMOUSE', 'RELEASE', -40)
     yield 0.1
     assert settings.groom_point(15)[1] < -0.001
+    for redo in (False, True):
+        for value in ('PRESS', 'RELEASE'):
+            ctx.window.event_simulate(type='Z', value=value, ctrl=True, shift=redo, x=x, y=y)
+        yield 0.2
+        state('HELD')
+        assert (settings.groom_point(15)[1] < -0.001) == redo
     assert ops.physical_groom_reset() == {'FINISHED'}
     yield 0.4
     state('HELD')
