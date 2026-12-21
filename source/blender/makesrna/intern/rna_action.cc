@@ -244,14 +244,13 @@ static int rna_iterator_action_layers_length(PointerRNA *ptr)
 static ActionLayer *rna_Action_layers_new(bAction *dna_action,
                                           bContext *C,
                                           ReportList *reports,
-                                          const char *name)
+                                          const char *name,
+                                          const bool allow_multiple)
 {
   animrig::Action &action = dna_action->wrap();
 
-  if (action.layers().size() >= 1) {
-    /* Not allowed to have more than one layer, for now. This limitation is in
-     * place until working with multiple animated IDs is fleshed out better. */
-    BKE_report(reports, RPT_ERROR, "An Action may not have more than one layer");
+  if (!allow_multiple && !action.layers().is_empty()) {
+    BKE_report(reports, RPT_ERROR, "Use allow_multiple to add another Action layer");
     return nullptr;
   }
 
@@ -1795,7 +1794,7 @@ static void rna_def_action_layers(BlenderRNA *brna, PropertyRNA *cprop)
   RNA_def_function_flag(func, FUNC_USE_CONTEXT | FUNC_USE_REPORTS);
   RNA_def_function_ui_description(
       func,
-      "Add a layer to the Animation. Currently an Animation can only have at most one layer.");
+      "Append an Action layer and make it active");
   parm = RNA_def_string(func,
                         "name",
                         nullptr,
@@ -1803,6 +1802,7 @@ static void rna_def_action_layers(BlenderRNA *brna, PropertyRNA *cprop)
                         "Name",
                         "Name of the layer, will be made unique within the Action");
   RNA_def_parameter_flags(parm, PropertyFlag(0), PARM_REQUIRED);
+  RNA_def_boolean(func, "allow_multiple", false, "Allow Multiple", "Opt into layered playback");
   parm = RNA_def_pointer(func, "layer", "ActionLayer", "", "Newly created animation layer");
   RNA_def_parameter_flags(parm, PROP_NEVER_NULL, ParameterFlag(0));
   RNA_def_function_return(func, parm);

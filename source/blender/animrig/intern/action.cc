@@ -2997,9 +2997,9 @@ void assert_baklava_phase_1_invariants(const Action &action)
   if (action.layers().is_empty()) {
     return;
   }
-  BLI_assert(action.layers().size() == 1);
-
-  assert_baklava_phase_1_invariants(*action.layer(0));
+  for (const Layer *layer : action.layers()) {
+    assert_baklava_phase_1_invariants(*layer);
+  }
 }
 
 void assert_baklava_phase_1_invariants(const Layer &layer)

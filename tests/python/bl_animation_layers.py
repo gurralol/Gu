@@ -130,5 +130,70 @@ class WalkTest(unittest.TestCase):
             self.check_samples(True)
 
 
+def add_layer(action, name, slot, channels):
+    layer = action.layers.new(name, allow_multiple=True)
+    bag = layer.strips.new(type='KEYFRAME').channelbags.new(slot)
+    for path, index, samples in channels:
+        curve = bag.fcurves.new(data_path=path, index=index)
+        for t, value in samples:
+            curve.keyframe_points.insert(t, value).interpolation = 'LINEAR'
+    return layer
+
+
+def target(name, action=None):
+    obj = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(obj)
+    if action is None:
+        action = bpy.data.actions.new(name)
+        action.slots.new('OBJECT', name)
+    adt = obj.animation_data_create()
+    adt.action = action
+    adt.action_slot = action.slots[0]
+    return obj, action
+
+
+class LayerTest(unittest.TestCase):
+    def setUp(self):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        self.obj, self.action = target("Native")
+        self.base = add_layer(self.action, "Base", self.action.slots[0], [
+            ("location", 0, [(1, 1), (13, 13)]), ("location", 1, [(1, 2), (13, 2)])])
+        self.upper = add_layer(self.action, "Gesture", self.action.slots[0], [
+            ("location", 0, [(1, 4), (13, 28)]), ("location", 2, [(1, 5), (13, 5)])])
+
+    def test_native_and_nla(self):
+        shared, _ = target("Shared", self.action)
+        push_walk_to_nla(shared)
+        stacked, base = target("Stacked")
+        add_layer(base, "Base", base.slots[0], [
+            ("location", 0, [(1, 1), (13, 13)]), ("location", 1, [(1, 2), (13, 2)])])
+        push_walk_to_nla(stacked)
+        top = bpy.data.actions.new("Top")
+        slot = top.slots.new('OBJECT', stacked.name)
+        add_layer(top, "Top", slot, [
+            ("location", 0, [(1, 4), (13, 28)]), ("location", 2, [(1, 5), (13, 5)])])
+        strip = stacked.animation_data.nla_tracks.new().strips.new("Top", 4, top)
+        strip.action_slot = slot
+        strip.scale = 2
+        for t in (4, 5.5, 10, 28):
+            bpy.context.scene.frame_set(int(t), subframe=t % 1)
+            self.assertEqual(tuple(shared.location), tuple(stacked.location))
+            self.assertEqual(tuple(shared.location), (t, 2, 5))
+            self.assertEqual(tuple(self.obj.location), (2*min(t, 13)+2, 2, 5))
+        shared.select_set(True)
+        bpy.context.view_layer.objects.active = shared
+        area = bpy.context.screen.areas[0]
+        area.type = 'NLA_EDITOR'
+        with bpy.context.temp_override(area=area):
+            bpy.ops.nla.select_all(action='DESELECT')
+            tracks = shared.animation_data.nla_tracks
+            tracks.active = tracks[0]
+            tracks[0].strips[0].select = True
+            self.assertEqual(bpy.ops.nla.tweakmode_enter(), {'FINISHED'})
+            bpy.context.scene.frame_set(9)
+            self.assertEqual(tuple(shared.location), (9, 2, 5))
+            bpy.ops.nla.tweakmode_exit()
+
+
 if __name__ == "__main__":
     unittest.main(argv=[__file__])

@@ -701,6 +701,11 @@ void animsys_evaluate_action(PointerRNA *ptr,
   /* Note that this is _only_ for evaluation of actions linked by NLA strips. As in, legacy code
    * paths that I (Sybren) tried to keep as much intact as possible when adding support for slotted
    * Actions. This code will go away when we implement layered Actions. */
+  if (action.layers().size() > 1) {
+    animrig::evaluate_and_apply_action(
+        *ptr, action, action_slot_handle, *anim_eval_context, flush_to_original);
+    return;
+  }
   const Span<FCurve *> fcurves = animrig::fcurves_for_action_slot(action, action_slot_handle);
   animsys_evaluate_fcurves(ptr, fcurves, anim_eval_context, flush_to_original);
 }
@@ -2415,33 +2420,54 @@ static void nlasnapshot_from_action(PointerRNA *ptr,
   const float modified_evaltime = evaluate_time_fmodifiers(
       &storage, modifiers, nullptr, 0.0f, evaltime);
 
-  for (const FCurve *fcu : animrig::fcurves_for_action_slot(action->wrap(), slot_handle)) {
-    if (!is_fcurve_evaluatable(fcu)) {
-      continue;
-    }
+  /* NLA owns strip time and modifiers. Compose a slot once at that time, then apply
+   * the strip value modifiers once per resulting channel. */
+  const bool layered = action->layer_array_num > 1;
+  animrig::EvaluationResult result;
+  if (layered) {
+    result = animrig::evaluate_action(*ptr, action->wrap(), slot_handle, {nullptr, modified_evaltime});
+  }
+  Set<animrig::PropIdentifier> written;
+  for (const auto *bag : animrig::channelbags_for_action_slot(action->wrap(), slot_handle)) {
+    for (const FCurve *fcu : bag->fcurves()) {
+      if (!is_fcurve_evaluatable(fcu)) {
+        continue;
+      }
 
-    NlaEvalChannel *nec = nlaevalchan_verify(ptr, channels, fcu->rna_path().c_str());
+      NlaEvalChannel *nec = nlaevalchan_verify(ptr, channels, fcu->rna_path().c_str());
 
-    /* Invalid path or property cannot be animated. */
-    if (nec == nullptr) {
-      continue;
-    }
+      /* Invalid path or property cannot be animated. */
+      if (nec == nullptr) {
+        continue;
+      }
 
-    if (!nlaevalchan_validate_index_ex(nec, fcu->array_index)) {
-      continue;
-    }
+      if (!nlaevalchan_validate_index_ex(nec, fcu->array_index)) {
+        continue;
+      }
 
-    NlaEvalChannelSnapshot *necs = nlaeval_snapshot_ensure_channel(r_snapshot, nec);
+      NlaEvalChannelSnapshot *necs = nlaeval_snapshot_ensure_channel(r_snapshot, nec);
 
-    float value = evaluate_fcurve(fcu, modified_evaltime);
-    evaluate_value_fmodifiers(&storage, modifiers, fcu, &value, evaltime);
-    necs->values[fcu->array_index] = value;
+      float value;
+      if (layered) {
+        const animrig::PropIdentifier key(fcu->rna_path_parsed(), fcu->array_index);
+        const auto *prop = result.lookup_ptr(key);
+        if (!prop || !written.add(key)) {
+          continue;
+        }
+        value = prop->value;
+      }
+      else {
+        value = evaluate_fcurve(fcu, modified_evaltime);
+      }
+      evaluate_value_fmodifiers(&storage, modifiers, fcu, &value, evaltime);
+      necs->values[fcu->array_index] = value;
 
-    if (nec->mix_mode == NEC_MIX_QUATERNION) {
-      BLI_bitmap_set_all(necs->blend_domain.ptr, true, 4);
-    }
-    else {
-      BLI_BITMAP_ENABLE(necs->blend_domain.ptr, fcu->array_index);
+      if (nec->mix_mode == NEC_MIX_QUATERNION) {
+        BLI_bitmap_set_all(necs->blend_domain.ptr, true, 4);
+      }
+      else {
+        BLI_BITMAP_ENABLE(necs->blend_domain.ptr, fcu->array_index);
+      }
     }
   }
 }
@@ -2910,25 +2936,27 @@ static void nla_eval_domain_action(PointerRNA *ptr,
     return;
   }
 
-  for (const FCurve *fcu : animrig::fcurves_for_action_slot(act->wrap(), slot_handle)) {
-    /* check if this curve should be skipped */
-    if (!is_fcurve_evaluatable(fcu)) {
-      continue;
-    }
-
-    NlaEvalChannel *nec = nlaevalchan_verify(ptr, channels, fcu->rna_path().c_str());
-
-    if (nec != nullptr) {
-      /* For quaternion properties, enable all sub-channels. */
-      if (nec->mix_mode == NEC_MIX_QUATERNION) {
-        BLI_bitmap_set_all(nec->domain.ptr, true, 4);
+  for (const auto *bag : animrig::channelbags_for_action_slot(act->wrap(), slot_handle)) {
+    for (const FCurve *fcu : bag->fcurves()) {
+      /* check if this curve should be skipped */
+      if (!is_fcurve_evaluatable(fcu)) {
         continue;
       }
 
-      int idx = nlaevalchan_validate_index(nec, fcu->array_index);
+      NlaEvalChannel *nec = nlaevalchan_verify(ptr, channels, fcu->rna_path().c_str());
 
-      if (idx >= 0) {
-        BLI_BITMAP_ENABLE(nec->domain.ptr, idx);
+      if (nec != nullptr) {
+        /* For quaternion properties, enable all sub-channels. */
+        if (nec->mix_mode == NEC_MIX_QUATERNION) {
+          BLI_bitmap_set_all(nec->domain.ptr, true, 4);
+          continue;
+        }
+
+        int idx = nlaevalchan_validate_index(nec, fcu->array_index);
+
+        if (idx >= 0) {
+          BLI_BITMAP_ENABLE(nec->domain.ptr, idx);
+        }
       }
     }
   }
