@@ -1716,10 +1716,17 @@ static void icon_draw_size(float x,
   const float fdraw_size = float(draw_size);
 
 #ifndef WITH_HEADLESS
-  if (icon_id == ICON_BLENDER) {
+  if (ELEM(icon_id, ICON_BLENDER, ICON_GU_MENU)) {
     const Artwork artwork = theme_artwork();
     const int pixels = int(fdraw_size / aspect + 0.5f);
-    if (pixels > 0 && pixels <= 256) {
+    const bool chroma = ELEM(artwork,
+                             Artwork::Chroma_OLED,
+                             Artwork::Chroma_Darker,
+                             Artwork::Chroma_Dark,
+                             Artwork::Chroma_Gray,
+                             Artwork::Chroma_Light_Gray,
+                             Artwork::Chroma_Bright);
+    if ((icon_id == ICON_BLENDER || chroma) && pixels > 0 && pixels <= 256) {
       if (const ImBuf *mark = theme_menu_mark(artwork, pixels)) {
         widgetbase_draw_cache_flush();
         GPU_blend(GPU_BLEND_ALPHA_PREMULT);
@@ -1729,7 +1736,7 @@ static void icon_draw_size(float x,
         return;
       }
     }
-    if (artwork != Artwork::Default) {
+    if (icon_id == ICON_BLENDER && artwork != Artwork::Default) {
       icon_id = ICON_BLENDER_LOGO_LARGE;
     }
   }

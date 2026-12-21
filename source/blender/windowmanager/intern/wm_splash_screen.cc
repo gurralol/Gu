@@ -64,7 +64,8 @@ static void wm_block_splash_close(bContext *C, ui::Block *block)
   popup_block_close(C, win, block);
 }
 
-static void wm_block_splash_add_label(ui::Block *block, const char *label, int x, int y)
+static void wm_block_splash_add_label(
+    ui::Block *block, const char *label, int x, int y, bool dark_label)
 {
   if (!(label && label[0])) {
     return;
@@ -77,9 +78,9 @@ static void wm_block_splash_add_label(ui::Block *block, const char *label, int x
   button_drawflag_disable(but, ui::BUT_TEXT_LEFT);
   button_drawflag_enable(but, ui::BUT_TEXT_RIGHT);
 
-  /* Regardless of theme, this text should always be bright white. */
-  uchar color[4] = {255, 255, 255, 255};
-  button_color_set(but, color);
+  uchar white[4] = {255, 255, 255, 255};
+  uchar plum[4] = {38, 29, 42, 255};
+  button_color_set(but, dark_label ? plum : white);
 
   block_emboss_set(block, ui::EmbossType::Emboss);
 }
@@ -240,8 +241,9 @@ ImBuf *WM_project_splash_image_load(const StringRefNull filepath,
   return ibuf;
 }
 
-static ImBuf *wm_block_splash_image(const Main *bmain, int width, int *r_height)
+static ImBuf *wm_block_splash_image(const Main *bmain, int width, int *r_height, bool &r_dark_label)
 {
+  r_dark_label = false;
   ImBuf *ibuf = nullptr;
   int height = 0;
 #ifndef WITH_HEADLESS
@@ -267,6 +269,9 @@ static ImBuf *wm_block_splash_image(const Main *bmain, int width, int *r_height)
 
   if (ibuf == nullptr) {
     const WindowArtwork &art = wm_window_artwork();
+    /* Aqua and Bubblegum have light backgrounds behind the version label. */
+    r_dark_label = ELEM(
+        ui::theme_artwork(), ui::Artwork::Chroma_Light_Gray, ui::Artwork::Chroma_Bright);
     ibuf = IMB_load_image_from_memory(reinterpret_cast<const uchar *>(art.splash),
                                       art.splash_size,
                                       ImBufFlags::ByteData,
@@ -412,7 +417,8 @@ static ui::Block *wm_block_splash_create(bContext *C, ARegion *region, void * /*
 
   /* Would be nice to support caching this, so it only has to be re-read (and likely resized) on
    * first draw or if the image changed. */
-  ImBuf *ibuf = wm_block_splash_image(CTX_data_main(C), splash_width, &splash_height);
+  bool dark_label;
+  ImBuf *ibuf = wm_block_splash_image(CTX_data_main(C), splash_width, &splash_height, dark_label);
   /* This should never happen, if it does - don't crash. */
   if (ibuf) [[likely]] {
     ui::Button *but = uiDefButImage(
@@ -423,7 +429,8 @@ static ui::Block *wm_block_splash_create(bContext *C, ARegion *region, void * /*
     wm_block_splash_add_label(block,
                               BKE_blender_version_string(),
                               splash_width - 8.0 * UI_SCALE_FAC,
-                              splash_height - 13.0 * UI_SCALE_FAC);
+                              splash_height - 13.0 * UI_SCALE_FAC,
+                              dark_label);
   }
 
   /* Banner image passed through the environment, to overlay on the splash and

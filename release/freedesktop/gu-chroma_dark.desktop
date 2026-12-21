@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Gu
+Exec=blender %f
+Icon=gu-chroma_dark
+StartupWMClass=gu-chroma_dark
+NoDisplay=true
+Terminal=false

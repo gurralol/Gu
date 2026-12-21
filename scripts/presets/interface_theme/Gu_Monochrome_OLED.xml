@@ -39,7 +39,7 @@
           <ThemeWidgetColors outline="#38383800" outline_sel="#38383800" inner="#00000000" inner_sel="#c2c2c2ff" item="#ffffff55" text="#dfdfdf" text_sel="#101010" roundness="0.5"/>
         </wcol_pulldown>
         <wcol_menu_back>
-          <ThemeWidgetColors outline_sel="#c2c2c2ff" inner="#000000ff" inner_sel="#c2c2c2ff" item="#838383ff" text="#dfdfdf" text_sel="#101010" roundness="0.5"/>
+          <ThemeWidgetColors outline_sel="#c2c2c2ff" inner="#000000ff" inner_sel="#c2c2c2ff" item="#838383ff" text="#dfdfdf" text_sel="#dfdfdf" roundness="0.5"/>
         </wcol_menu_back>
         <wcol_pie_menu>
           <ThemeWidgetColors outline_sel="#c2c2c2ff" inner="#000000ff" inner_sel="#c2c2c2ff" item="#838383ff" text="#dfdfdf" text_sel="#101010" roundness="0.5"/>

@@ -1,0 +1,225 @@
+<bpy>
+  <Theme>
+    <user_interface>
+      <ThemeUserInterface icon_saturation="0.88" widget_emboss="#00000040" link="#ff779aff" editor_border="#000000" editor_outline="#49393f80" editor_outline_active="#be516d99" widget_text_cursor="#ff91a9" panel_roundness="0.5" panel_header="#1c1519ff" panel_title="#ffffff" panel_text="#ece1e5" panel_back="#1c1519ff" panel_sub_back="#0f0b0e66" panel_outline="#49393f88" panel_active="#8c2443ff" icon_scene="#ebe0e4ff" icon_object="#ffa078ff" icon_object_data="#8bd6bfff" icon_modifier="#c7a6ebff" icon_shading="#ff83a4ff" icon_folder="#f2c392ff" icon_collection="#f8d8dfff" icon_autokey="#ff546aff">
+        <wcol_regular>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#bc4764ff" inner="#30252bff" inner_sel="#972342ff" item="#ffe7edff" text="#ece1e5" text_sel="#fff6f8" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
+        </wcol_regular>
+        <wcol_tool>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#bc4764ff" inner="#30252bff" inner_sel="#972342ff" item="#ffe7edff" text="#ece1e5" text_sel="#fff6f8" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
+        </wcol_tool>
+        <wcol_toolbar_item>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#d85e7cff" inner="#1c1519ff" inner_sel="#642437ff" item="#ffffffff" text="#ece1e5" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5" text_sel="#fff3f6"/>
+        </wcol_toolbar_item>
+        <wcol_radio>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#bc4764ff" inner="#30252bff" inner_sel="#972342ff" item="#ffe7edff" text="#ece1e5" text_sel="#fff6f8" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
+        </wcol_radio>
+        <wcol_text>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#ffb6c5ff" inner="#0f0b0eff" inner_sel="#0f0b0eff" item="#fb557b77" text="#ece1e5" roundness="0.5" text_sel="#fff6f8"/>
+        </wcol_text>
+        <wcol_option>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#bc4764ff" inner="#30252bff" inner_sel="#972342ff" item="#ffe7edff" text="#ece1e5" text_sel="#fff6f8" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
+        </wcol_option>
+        <wcol_toggle>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#bc4764ff" inner="#30252bff" inner_sel="#972342ff" item="#ffe7edff" text="#ece1e5" text_sel="#fff6f8" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
+        </wcol_toggle>
+        <wcol_num>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#e96788ff" inner="#30252bff" inner_sel="#0f0b0eff" item="#82314bff" text="#ece1e5" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5" text_sel="#fff2f5"/>
+        </wcol_num>
+        <wcol_numslider>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#e96788ff" inner="#30252bff" inner_sel="#0f0b0eff" item="#82314bff" text="#ece1e5" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5" text_sel="#fff2f5"/>
+        </wcol_numslider>
+        <wcol_box>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#a7405cff" inner="#120e11c0" inner_sel="#1c1519ff" item="#ece1e5ff" text="#ece1e5" roundness="0.5"/>
+        </wcol_box>
+        <wcol_menu>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#bc4764ff" inner="#1c1519ff" inner_sel="#972342ff" item="#ffe7edff" text="#ece1e5" text_sel="#fff6f8" show_shaded="TRUE" shadetop="5" shadedown="-5" roundness="0.5"/>
+        </wcol_menu>
+        <wcol_pulldown>
+          <ThemeWidgetColors outline="#49393f00" outline_sel="#bc4764ff" inner="#1c151900" inner_sel="#972342ff" item="#ffe7edff" text="#ece1e5" text_sel="#fff6f8" roundness="0.5"/>
+        </wcol_pulldown>
+        <wcol_menu_back>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#bc4764ff" inner="#120e11ff" inner_sel="#972342ff" item="#ffe7edff" text="#ece1e5" text_sel="#fff6f8" roundness="0.5"/>
+        </wcol_menu_back>
+        <wcol_pie_menu>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#bc4764ff" inner="#120e11ff" inner_sel="#972342ff" item="#ffe7edff" text="#ece1e5" text_sel="#fff6f8" roundness="0.5"/>
+        </wcol_pie_menu>
+        <wcol_tooltip>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#bc4764ff" inner="#120e11ff" inner_sel="#972342ff" item="#ffe7edff" text="#ece1e5" text_sel="#fff6f8" roundness="0.5"/>
+        </wcol_tooltip>
+        <wcol_menu_item>
+          <ThemeWidgetColors outline="#49393f00" outline_sel="#49393f00" inner="#1c151900" inner_sel="#78263fff" item="#ffb6c555" text="#ece1e5" text_sel="#ffffff" roundness="0.5"/>
+        </wcol_menu_item>
+        <wcol_scroll>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#f58da5ff" inner="#120e1100" inner_sel="#855066ff" item="#755663ff" text="#ece1e5" text_sel="#fff6f8"/>
+        </wcol_scroll>
+        <wcol_progress>
+          <ThemeWidgetColors outline="#49393fff" outline_sel="#bc4764ff" inner="#0f0b0eff" inner_sel="#972342ff" item="#ad3557ff" text="#ece1e5" text_sel="#fff6f8" roundness="0.5"/>
+        </wcol_progress>
+        <wcol_list_item>
+          <ThemeWidgetColors outline="#49393f00" outline_sel="#bc4764ff" inner="#1c151900" inner_sel="#972342ff" item="#ffe7edff" text="#ece1e5" text_sel="#fff6f8" roundness="0.5"/>
+        </wcol_list_item>
+        <wcol_tab>
+          <ThemeWidgetColors outline="#0e090cff" outline_sel="#d85e7cff" inner="#0e090cff" inner_sel="#642437ff" item="#ece1e5ff" text="#ece1e5" roundness="0.5" text_sel="#fff3f6"/>
+        </wcol_tab>
+        <wcol_state>
+          <ThemeWidgetStateColors inner_anim="#39751e" inner_anim_sel="#29640d" inner_key="#84741b" inner_key_sel="#796008" inner_changed="#aa5417" inner_changed_sel="#a34700" inner_overridden="#008484" inner_overridden_sel="#096e6e"/>
+        </wcol_state>
+      </ThemeUserInterface>
+    </user_interface>
+    <regions>
+      <ThemeRegions>
+        <asset_shelf>
+          <ThemeRegionsAssetShelf back="#120e11f0" header_back="#0e090cff"/>
+        </asset_shelf>
+        <channels>
+          <ThemeRegionsChannels back="#120e11" text="#ece1e5" text_selected="#ffb6c5"/>
+        </channels>
+        <scrubbing>
+          <ThemeRegionsScrubbing back="#1c1519ff" text="#ece1e5" time_marker="#ece1e588"/>
+        </scrubbing>
+        <sidebars>
+          <ThemeRegionsSidebars back="#120e1100" tab_back="#0e090c00"/>
+        </sidebars>
+      </ThemeRegions>
+    </regions>
+    <common>
+      <ThemeCommon>
+        <anim>
+          <ThemeCommonAnim playhead="#ff638aff" channels="#49393f99" channels_sub="#49393f55" channel="#1c151999" channel_selected="#73253eff" keyframe="#c8a9b5" keyframe_selected="#ffcc84"/>
+        </anim>
+      </ThemeCommon>
+    </common>
+    <view_3d>
+      <ThemeView3D grid="#3e3e3e60" grid_major="#3e3e3eae" wire="#8b8b8b" gp_vertex_select="#ff96ac" object_selected="#ef416e" object_active="#ff97ae" camera="#8b8b8b" empty="#8b8b8b" light="#8b8b8baa" speaker="#8b8b8b" vertex_select="#ff99ad" edge_select="#ff86a0" edge_mode_select="#ff829d" face_select="#f84a7550" face_mode_select="#ff557b62" view_overlay="#e1e1e1">
+        <space>
+          <ThemeSpaceGradient header="#0e090cff" text="#ece1e5">
+            <gradients>
+              <ThemeGradientColors background_type="RADIAL" high_gradient="#1b1b1b" gradient="#0a0a0a"/>
+            </gradients>
+          </ThemeSpaceGradient>
+        </space>
+      </ThemeView3D>
+    </view_3d>
+    <graph_editor>
+      <ThemeGraphEditor grid="#49393f">
+        <space>
+          <ThemeSpaceGeneric back="#120e11" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeGraphEditor>
+    </graph_editor>
+    <file_browser>
+      <ThemeFileBrowser>
+        <space>
+          <ThemeSpaceGeneric back="#120e11" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeFileBrowser>
+    </file_browser>
+    <nla_editor>
+      <ThemeNLAEditor grid="#49393f">
+        <space>
+          <ThemeSpaceGeneric back="#120e11" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeNLAEditor>
+    </nla_editor>
+    <dopesheet_editor>
+      <ThemeDopeSheet grid="#49393f">
+        <space>
+          <ThemeSpaceGeneric back="#120e11" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeDopeSheet>
+    </dopesheet_editor>
+    <image_editor>
+      <ThemeImageEditor vertex_select="#ff9eb2" face_select="#ff527f48" edge_select="#ff819f">
+        <space>
+          <ThemeSpaceGeneric back="#0f0b0e" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeImageEditor>
+    </image_editor>
+    <sequence_editor>
+      <ThemeSequenceEditor>
+        <space>
+          <ThemeSpaceGeneric back="#0f0b0e" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeSequenceEditor>
+    </sequence_editor>
+    <properties>
+      <ThemeProperties match="#ffb6c5">
+        <space>
+          <ThemeSpaceGeneric back="#120e11" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeProperties>
+    </properties>
+    <text_editor>
+      <ThemeTextEditor line_numbers_background="#0e090c" selected_text="#75253f" cursor="#ff8ba7" line_numbers="#bdbdbd" syntax_comment="#c2c2c2" syntax_builtin="#ff9fba" syntax_symbols="#ffad94" syntax_special="#b3d974" syntax_reserved="#ffc18e" syntax_preprocessor="#cdb4fa">
+        <space>
+          <ThemeSpaceGeneric back="#0f0b0e" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeTextEditor>
+    </text_editor>
+    <node_editor>
+      <ThemeNodeEditor grid="#49393f" node_outline="#49393fff" node_selected="#ef577d" node_active="#ffc4d2" wire_inner="#998990" wire_select="#ff84aaff" node_backdrop="#1c1519ff" converter_node="#51404c" color_node="#634838" group_node="#35564a" group_socket_node="#31413c" matte_node="#58404e" distor_node="#624253" input_node="#67213c" output_node="#86304a" filter_node="#554255" vector_node="#424162" texture_node="#714236" shader_node="#34594f" script_node="#49444d" geometry_node="#295657" attribute_node="#473950">
+        <space>
+          <ThemeSpaceGeneric back="#120e11" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeNodeEditor>
+    </node_editor>
+    <outliner>
+      <ThemeOutliner match="#ffa47f" selected_highlight="#551c30" active="#812440" selected_object="#ffbccb" active_object="#fff1f4" row_alternate="#9989900c">
+        <space>
+          <ThemeSpaceGeneric back="#120e11" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeOutliner>
+    </outliner>
+    <info>
+      <ThemeInfo>
+        <space>
+          <ThemeSpaceGeneric back="#120e11" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeInfo>
+    </info>
+    <preferences>
+      <ThemePreferences match="#ffb6c5">
+        <space>
+          <ThemeSpaceGeneric back="#120e11" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemePreferences>
+    </preferences>
+    <console>
+      <ThemeConsole>
+        <space>
+          <ThemeSpaceGeneric back="#0f0b0e" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeConsole>
+    </console>
+    <clip_editor>
+      <ThemeClipEditor>
+        <space>
+          <ThemeSpaceGeneric back="#0f0b0e" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeClipEditor>
+    </clip_editor>
+    <topbar>
+      <ThemeTopBar>
+        <space>
+          <ThemeSpaceGeneric back="#0e090c" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeTopBar>
+    </topbar>
+    <statusbar>
+      <ThemeStatusBar>
+        <space>
+          <ThemeSpaceGeneric back="#0e090c" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeStatusBar>
+    </statusbar>
+    <spreadsheet>
+      <ThemeSpreadsheet row_alternate="#99899010">
+        <space>
+          <ThemeSpaceGeneric back="#120e11" header="#0e090cff" text="#ece1e5"/>
+        </space>
+      </ThemeSpreadsheet>
+    </spreadsheet>
+  </Theme>
+  <ThemeStyle/>
+</bpy>
