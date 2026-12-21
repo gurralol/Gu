@@ -443,5 +443,43 @@ class LayerTest(unittest.TestCase):
         self.assertAlmostEqual(self.obj.location.x, 10)
 
 
+    def test_reuse(self):
+        bpy.context.view_layer.objects.active = self.obj
+        tools = bpy.ops.anim.layer_reuse
+        self.assertEqual(tools(operation='GROUP'), {'FINISHED'})
+        tools(operation='TOGGLE')
+        self.assertTrue(all(l.mute for l in self.action.layers))
+        tools(operation='TOGGLE')
+        tools(operation='EXTRACT')
+        self.assertEqual(len(bpy.data.actions["Native Gesture"].layers), 1)
+        tools(operation='MIRROR')
+        mirror = self.action.layers[-1].strips[0].channelbags[0]
+        self.assertEqual(mirror.fcurves[0].evaluate(1), -4)
+        self.action.layers.remove(self.action.layers[-1])
+        self.action.layers.active_index = 1
+        self.obj["slide"] = 0.
+        for layer, value in ((self.base, 2), (self.upper, 6)):
+            layer.strips[0].channelbags[0].fcurves.new(data_path='["slide"]', index=0).keyframe_points.insert(1, value)
+        bpy.ops.anim.layer_control(mode='PROPERTY', channel="slide", value=.5)
+        bpy.ops.anim.layer_control(mode='PROPERTY', channel="location", value=.25)
+        bpy.ops.anim.layer_timing(offset=1, speed=2)
+        def poses(action):
+            self.obj.animation_data.action = action
+            self.obj.animation_data.action_slot = action.slots[0]
+            samples = []
+            for t in (1, 2.5, 5, 6.5):
+                bpy.context.scene.frame_set(int(t), subframe=t%1)
+                samples.append((*self.obj.location, self.obj["slide"]))
+            return samples
+        expected = poses(self.action)
+        for op, suffix in (('BAKE', "Baked"), ('MERGE', "Merged")):
+            self.assertEqual(tools(operation=op, start=1, end=7), {'FINISHED'})
+            self.assertEqual(self.obj.animation_data.action, self.action)
+            copy = bpy.data.actions["Native " + suffix]
+            self.assertEqual(len(copy.layers), 1)
+            self.assertEqual(poses(copy), expected)
+            self.assertEqual(poses(self.action), expected)
+
+
 if __name__ == "__main__":
     unittest.main(argv=[__file__])

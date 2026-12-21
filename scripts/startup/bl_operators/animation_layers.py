@@ -249,6 +249,9 @@ class LayerPanel:
             if "bones" in meta or "properties" in meta:
                 settings.label(text="Mask · %d bones, %d properties" % (
                     len(meta.get("bones", {})), len(meta.get("properties", {}))))
+        if meta and meta.get("group"):
+            layout.label(text=meta["group"], icon='FILE_FOLDER')
+        layout.operator_menu_enum("anim.layer_reuse", "operation", text="Layer Tools")
         layout.operator("anim.layer_ghost", text="Clear Ghost" if ghost_handle else "Ghost Lower Pose",
                         icon='GHOST_ENABLED')
         layout.popover(panel="ANIM_PT_layer_context", text="Other Channels", icon='FCURVE')
@@ -378,4 +381,161 @@ class ANIM_OT_layer_timing(Operator):
         return {'FINISHED'}
 
 
-classes = (ANIM_OT_layer_timing, ANIM_OT_layer_edit, ANIM_OT_layer_ghost, ANIM_UL_motion_layers, ANIM_PT_layer_context, DOPESHEET_PT_motion_layers, GRAPH_PT_motion_layers, ANIM_OT_layer_control,)
+def sample_channels(context, action, first, last, start, end, samples):
+    """Sample stack through last, recording only paths contributed by the specified range."""
+    targets = {}
+    for layer in action.layers[first:last+1]:
+        if not layer.strips:
+            continue
+        for bag in layer.strips[0].channelbags:
+            if not bag.fcurves:
+                continue
+            slot = bag.slot
+            users = [user for user in slot.users() if user.animation_data and
+                     user.animation_data.action == action and user.animation_data.action_slot == slot]
+            if not users:
+                raise ValueError("Assign slot %s directly before baking" % slot.identifier)
+            user = context.active_object if context.active_object in users else users[0]
+            if user.animation_data.use_tweak_mode or (
+                    user.animation_data.use_nla and any(not t.mute for t in user.animation_data.nla_tracks)):
+                raise ValueError("Exit tweak mode and mute NLA tracks to bake only the Action")
+            for curve in bag.fcurves:
+                targets[slot.identifier, curve.data_path, curve.array_index] = user
+    if not targets or start > end:
+        raise ValueError("Choose a nonempty layer and an ordered frame range")
+    scene = context.scene
+    current_frame = scene.frame_current, scene.frame_subframe
+    excluded = [(layer, layer.mute) for layer in action.layers[last+1:]]
+    values = {key: [] for key in targets}
+    try:
+        for layer, mute in excluded:
+            layer.mute = True
+        for tick in range(start*samples, end*samples+1):
+            frame, part = divmod(tick, samples)
+            scene.frame_set(frame, subframe=part/samples)
+            graph = context.evaluated_depsgraph_get()
+            for key, user in targets.items():
+                slot, path, index = key
+                value = user.evaluated_get(graph).path_resolve(path)
+                if not isinstance(value, (int, float)):
+                    value = value[index]
+                values[key].append((tick/samples, float(value)))
+    finally:
+        for layer, mute in excluded:
+            layer.mute = mute
+        scene.frame_set(current_frame[0], subframe=current_frame[1])
+    return values
+
+
+def write_samples(strip, slots, values):
+    for (identifier, path, index), samples in values.items():
+        bag = strip.channelbag(slots[identifier], ensure=True)
+        curve = bag.fcurves.new(data_path=path, index=index)
+        curve.keyframe_points.add(len(samples))
+        curve.keyframe_points.foreach_set("co", [v for pair in samples for v in pair])
+        for point in curve.keyframe_points:
+            point.interpolation = 'LINEAR'
+        curve.update()
+
+
+def bake_copy(context, action, start, end, samples=2, merge=False):
+    last = action.layers.active_index if merge else len(action.layers)-1
+    if merge and (last < 1 or any(l.solo for l in action.layers)):
+        raise ValueError("Choose a layer above the base and clear solo before merging")
+    first = last-1 if merge else 0
+    values = sample_channels(context, action, first, last, start, end, samples)
+    if merge:
+        result = action.copy()
+        result.name = action.name + " Merged"
+        for i in (last, first):
+            result.layers.remove(result.layers[i])
+        layer = new_layer(result, "Merged")
+        result.layers.move(len(result.layers)-1, first)
+        strip = layer.strips[0]
+    else:
+        result = bpy.data.actions.new(action.name + " Baked")
+        for slot in action.slots:
+            dst = result.slots.new(slot.target_id_type, slot.name_display)
+            dst.identifier = slot.identifier
+        strip = result.layers.new("Base").strips.new(type='KEYFRAME')
+    try:
+        write_samples(strip, {s.identifier: s for s in result.slots}, values)
+    except Exception:
+        bpy.data.actions.remove(result)
+        raise
+    result.use_fake_user = True
+    return result
+
+
+class ANIM_OT_layer_reuse(Operator):
+    """Create reusable motion without replacing the assigned Action"""
+    bl_idname = "anim.layer_reuse"
+    bl_label = "Layer Tools"
+    bl_options = {'UNDO'}
+
+    operation: EnumProperty(items=[(x, label, "") for x, label in (
+        ('GROUP', "Group Layers"), ('TOGGLE', "Toggle Group Mute"), ('MIRROR', "Mirror Copy"),
+        ('EXTRACT', "Extract Action"), ('MERGE', "Merge Down in Copy"), ('BAKE', "Bake New Action"))])
+    group: StringProperty(name="Group", default="Motion")
+    count: IntProperty(name="Layers Including Active and Below", min=1, default=2)
+    start: IntProperty(name="Start", default=1)
+    end: IntProperty(name="End", default=250)
+    samples: IntProperty(name="Samples per Frame", min=1, max=16, default=2)
+
+    @classmethod
+    def poll(cls, context):
+        action = current(context)
+        return bool(action and action.is_editable and action.layers and not action.override_library)
+
+    def invoke(self, context, event):
+        if self.operation in {'BAKE', 'MERGE', 'GROUP'}:
+            self.start, self.end = context.scene.frame_start, context.scene.frame_end
+            return context.window_manager.invoke_props_dialog(self)
+        return self.execute(context)
+
+    def draw(self, context):
+        keys = ("group", "count") if self.operation == 'GROUP' else ("start", "end", "samples")
+        for key in keys:
+            self.layout.prop(self, key)
+
+    def execute(self, context):
+        action = current(context)
+        index = action.layers.active_index
+        layer = action.layers[index]
+        op = self.operation
+        try:
+            if op == 'GROUP':
+                members = action.layers[max(0, index+1-self.count):index+1]
+                if not all(metadata(action, item) for item in members):
+                    raise ValueError("Add a layer before grouping")
+                for item in members:
+                    metadata(action, item)["group"] = self.group
+            elif op == 'TOGGLE':
+                group = (metadata(action, layer) or {}).get("group")
+                if not group:
+                    raise ValueError("Group layers first")
+                mute = not layer.mute
+                for item in action.layers:
+                    if (metadata(action, item) or {}).get("group") == group:
+                        item.mute = mute
+            elif op == 'MIRROR':
+                duplicate(action, layer, mirror=True)
+            elif op == 'EXTRACT':
+                result = action.copy()
+                result.name = action.name + " " + layer.name
+                for i in reversed(range(len(result.layers))):
+                    if i != index:
+                        result.layers.remove(result.layers[i])
+                result.use_fake_user = True
+                self.report({'INFO'}, "Created " + result.name)
+            else:
+                result = bake_copy(context, action, self.start, self.end, self.samples, op == 'MERGE')
+                self.report({'INFO'}, "Created " + result.name)
+        except (ValueError, TypeError, IndexError, RuntimeError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        action.update_tag()
+        return {'FINISHED'}
+
+
+classes = (ANIM_OT_layer_reuse, ANIM_OT_layer_timing, ANIM_OT_layer_edit, ANIM_OT_layer_ghost, ANIM_UL_motion_layers, ANIM_PT_layer_context, DOPESHEET_PT_motion_layers, GRAPH_PT_motion_layers, ANIM_OT_layer_control,)
