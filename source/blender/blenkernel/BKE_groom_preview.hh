@@ -18,7 +18,7 @@ struct Object;
 namespace bke {
 
 /** A private snapshot. No pointers into the dependency graph survive entry. */
-enum class GroomTool { Comb, Grab, Pin, Release, Relax };
+enum class GroomTool { Comb, Grab, Pin, Release, Relax, Part, Clump, Fluff, Flatten, Smooth };
 
 struct GroomPreview {
   GroomTool tool = GroomTool::Comb;

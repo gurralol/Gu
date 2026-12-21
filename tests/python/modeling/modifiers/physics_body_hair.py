@@ -1008,6 +1008,48 @@ def check_groom_pins():
 
 check_groom_pins()
 
+def check_sweep_tools():
+    for curled in (False, True):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.context.scene.physics_device = 'CPU'
+        bpy.context.scene.use_gravity = False
+        bpy.ops.mesh.primitive_plane_add(size=1, location=(0, 0, -0.02))
+        bpy.context.object.modifiers.new("Scalp", 'COLLISION')
+        obj, n = hair("Part", [(0, -0.01, 0.01), (0, 0.01, 0.01)], count=25)
+        if curled:
+            for i, p in enumerate(obj.data.points):
+                angle = (i % n) * math.pi / 3
+                p.position.y += math.sin(angle) * 0.006
+                p.position.z += math.cos(angle) * 0.006
+        strand = obj.modifiers.new("Strand", 'STRAND')
+        strand.use_rods = True
+        strand.bending_compliance = 100000
+        enter_curves_sculpt(obj)
+        ops = bpy.ops.sculpt_curves
+        for tool in ('PART', 'CLUMP', 'FLUFF', 'FLATTEN', 'SMOOTH'):
+            check_groom_toggle(obj)
+            start = preview_points(obj)
+            ops.groom_tool(tool=tool)
+            for i in range(12):
+                ops.physical_groom_step(comb_start=(0.12+i*0.003, 0, 0),
+                                        comb_end=(0.123+i*0.003, 0, 0), radius=0.055, release=i == 11)
+            moved = preview_points(obj)
+            assert moved[:, 2].min() > -0.02
+            np.testing.assert_array_equal(moved[[0, n]], start[[0, n]])
+            if tool == 'PART':
+                assert moved[n-1, 1] < -0.01 and moved[-1, 1] > 0.01
+            if not curled:
+                if tool == 'FLATTEN':
+                    assert moved[-1, 2] < 0.01
+                if tool == 'FLUFF':
+                    assert moved[-1, 1] > 0.01
+                if tool == 'CLUMP':
+                    assert moved[-1, 1] < 0.01 and strand.clump_strength == 0
+            ops.physical_groom_cancel()
+
+
+check_sweep_tools()
+
 check_apply_mapping()
 check_apply_style()
 check_apply_gravity()

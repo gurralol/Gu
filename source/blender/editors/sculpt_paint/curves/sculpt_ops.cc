@@ -966,12 +966,17 @@ static void SCULPT_CURVES_OT_physical_groom_restore(wmOperatorType *ot)
 static void SCULPT_CURVES_OT_groom_tool(wmOperatorType *ot)
 {
   static const EnumPropertyItem items[] = {
-    {0, "COMB", 0, "Comb", "Sweep along visible guides"},
-    {1, "GRAB", 0, "Grab", "Drag the original brush footprint"},
-    {2, "PIN", 0, "Pin", "Brush over points to hold them in place"},
-    {3, "RELEASE", 0, "Release", "Fade brushed pins away"},
-    {4, "RELAX", 0, "Relax", "Ease local bends"},
-    {0, nullptr, 0, nullptr, nullptr},
+      {0, "COMB", 0, "Comb", "Sweep along visible guides"},
+      {1, "GRAB", 0, "Grab", "Drag the original brush footprint"},
+      {2, "PIN", 0, "Pin", "Brush over points to hold them in place"},
+      {3, "RELEASE", 0, "Release", "Fade brushed pins away"},
+      {4, "RELAX", 0, "Relax", "Ease local bends"},
+      {5, "PART", 0, "Part", "Separate locks on either side of the stroke"},
+      {6, "CLUMP", 0, "Clump", "Gather hair without changing permanent clump groups"},
+      {7, "FLUFF", 0, "Fluff", "Fan locks away from the brush center"},
+      {8, "FLATTEN", 0, "Flatten", "Press locks toward the brush plane"},
+      {9, "SMOOTH", 0, "Smooth", "Smooth along each guide"},
+      {0, nullptr, 0, nullptr, nullptr},
   };
   ot->name = "Groom Brush";
   ot->idname = "SCULPT_CURVES_OT_groom_tool";
@@ -1077,7 +1082,7 @@ static wmOperatorStatus physical_groom_step_exec(bContext *C, wmOperator *op)
     from.strength = to.strength = RNA_float_get(op->ptr, "strength") *
                                   RNA_float_get(op->ptr, "pressure");
     physical_comb_sweep(
-        *preview, guides.geometry.wrap(), from, to, nullptr, float3(0), [](const float3 &) {
+        *preview, guides.geometry.wrap(), from, to, nullptr, float3(0, 0, 1), [](const float3 &) {
           return true;
         });
   }

@@ -49,7 +49,7 @@ namespace blender::ed::sculpt_paint {
 
 using bke::CurvesGeometry;
 
-/* A zero axis gives a sphere. Projected falloff ignores distance along the view. */
+/* Projected falloff ignores distance along the view. */
 void physical_comb_sweep(bke::GroomPreview &preview,
                          const CurvesGeometry &curves,
                          const CombSample &from,
@@ -58,6 +58,7 @@ void physical_comb_sweep(bke::GroomPreview &preview,
                          const float3 &view_axis,
                          FunctionRef<bool(const float3 &)> visible)
 {
+  const bool projected = brush && brush->falloff_shape == PAINT_FALLOFF_SHAPE_TUBE;
   const float distance = math::distance(from.center, to.center);
   const float spacing = std::max(1e-6f, std::min(from.radius, to.radius) * 0.2f);
   if (!std::isfinite(distance) || distance == 0 || curves.offsets() != preview.offsets.as_span()) {
@@ -118,7 +119,7 @@ void physical_comb_sweep(bke::GroomPreview &preview,
             continue;
           }
           auto project = [&](const float3 &p) {
-            return p - view_axis * math::dot(p - center, view_axis);
+            return projected ? p - view_axis * math::dot(p - center, view_axis) : p;
           };
           float3 closest;
           const float t = closest_to_line_segment_v3(
@@ -138,9 +139,40 @@ void physical_comb_sweep(bke::GroomPreview &preview,
           if (grab) {
             preview.grabbed[i] = weight;
           }
-          if (preview.tool == bke::GroomTool::Relax) {
-            const float3 midpoint = (positions[i-1] + positions[std::min<int>(i+1, points.last())]) * 0.5f;
-            movement = (midpoint - positions[i]) * std::min(1.0f, math::length(delta) / radius);
+          const float travel = math::length(delta);
+          const float3 offset = positions[i] - center;
+          const float3 side = math::normalize(math::cross(view_axis, delta));
+          switch (preview.tool) {
+            case bke::GroomTool::Part: {
+              /* Use the root side for the whole lock so curls cannot cross the part twice. */
+              const float d = math::dot(positions[points.first()] - center, side);
+              movement = d == 0 ? float3(0) : side * std::copysign(travel, d);
+              break;
+            }
+            case bke::GroomTool::Clump:
+              movement = -offset * std::min(1.0f, travel / radius);
+              break;
+            case bke::GroomTool::Fluff:
+              movement = math::normalize(offset) * travel;
+              break;
+            case bke::GroomTool::Flatten:
+              movement = -view_axis * math::dot(offset, view_axis) *
+                         std::min(1.0f, travel / radius);
+              break;
+            case bke::GroomTool::Smooth:
+            case bke::GroomTool::Relax: {
+              const int span = preview.tool == bke::GroomTool::Smooth ? 2 : 1;
+              const int a = std::max<int>(i - span, points.first());
+              const int b = std::min<int>(i + span, points.last());
+              const float3 midpoint = (positions[a] + positions[b]) * 0.5f;
+              movement = (midpoint - positions[i]) * std::min(1.0f, travel / radius);
+              break;
+            }
+            default:
+              break;
+          }
+          if (math::length_squared(movement) == 0) {
+            continue;
           }
           preview.comb_point(i, movement, weight, radius);
         }
@@ -251,9 +283,7 @@ class PhysicalCombOperation final : public CurvesSculptStrokeOperation {
     sample.radius = math::distance(edge, sample.center);
     sample.strength = brush_strength_get(*stroke.paint, *stroke.brush, extension);
     if (previous_) {
-      const float3 axis = stroke.brush->falloff_shape == PAINT_FALLOFF_SHAPE_TUBE ?
-                              float3(vc.rv3d->viewinv[2]) :
-                              float3(0);
+      const float3 axis = math::normalize(float3(vc.rv3d->viewinv[2]));
       physical_comb_sweep(*preview, curves, *previous_, sample, stroke.brush, axis, visible);
     }
     previous_ = sample;
