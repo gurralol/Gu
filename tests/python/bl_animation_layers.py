@@ -323,5 +323,40 @@ class LayerTest(unittest.TestCase):
         self.assertAlmostEqual(abs(expected.dot(self.obj.rotation_quaternion)), 1, places=5)
 
 
+    def test_mask_and_weight(self):
+        bpy.context.view_layer.objects.active = self.obj
+        control = bpy.ops.anim.layer_control
+        control(mode='PROPERTY', channel="location", value=.5)
+        for t, v in ((1, 0), (9, 1)):
+            bpy.context.scene.frame_set(t)
+            control(mode='WEIGHT_KEY', value=v)
+        bpy.context.scene.frame_set(5)
+        self.assertAlmostEqual(self.obj.location.x, 6.75)
+        self.assertEqual(self.obj.location.y, 2)
+        control(mode='CLEAR_MASK')
+        bpy.context.scene.frame_set(5)
+        self.assertAlmostEqual(self.obj.location.x, 8.5)
+
+    def test_wave_mask(self):
+        bpy.ops.object.armature_add(enter_editmode=True)
+        rig = bpy.context.object
+        rig.data.edit_bones[0].name = "Leg"
+        arm = rig.data.edit_bones.new("Arm")
+        arm.head, arm.tail = (0, 0, 1), (1, 0, 1)
+        bpy.ops.object.mode_set(mode='POSE')
+        rig.animation_data_create().action = self.action
+        rig.animation_data.action_slot = self.action.slots[0]
+        for bone in rig.pose.bones:
+            bone.select = bone.name == "Arm"
+            for layer, v in ((self.base, 2), (self.upper, 6)):
+                bag = layer.strips[0].channelbags[0]
+                bag.fcurves.new(data_path=bone.path_from_id("location"), index=0).keyframe_points.insert(1, v)
+        self.assertEqual(bpy.ops.anim.layer_control(mode='BONES', value=.75), {'FINISHED'})
+        rig.pose.bones["Arm"].name = "Hand"
+        bpy.context.scene.frame_set(3)
+        self.assertEqual(rig.pose.bones["Leg"].location.x, 2)
+        self.assertEqual(rig.pose.bones["Hand"].location.x, 5)
+
+
 if __name__ == "__main__":
     unittest.main(argv=[__file__])

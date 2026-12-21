@@ -13,6 +13,7 @@ if "bpy" in locals():
 _modules = [
     "add_mesh_torus",
     "anim",
+    "animation_layers",
     "assets",
     "bone_selection_sets",
     "clip",

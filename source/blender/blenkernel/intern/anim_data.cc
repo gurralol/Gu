@@ -819,6 +819,16 @@ static bool fcurves_path_rename_fix(ID &owner_id,
   return is_changed;
 }
 
+/* Renaming and dependency discovery must include channels authored above the base. */
+static Vector<FCurve *> all_slot_curves(animrig::Action &action, animrig::slot_handle_t slot)
+{
+  Vector<FCurve *> curves;
+  for (auto *bag : animrig::channelbags_for_action_slot(action, slot)) {
+    curves.extend(bag->fcurves());
+  }
+  return curves;
+}
+
 static bool rename_paths_action(bAction *dna_action,
                                 const animrig::slot_handle_t slot_handle,
                                 ID &owner_id,
@@ -832,7 +842,7 @@ static bool rename_paths_action(bAction *dna_action,
   /* Since this code path is used for versioning of actions before they are converted to layered,
    * we have to keep support for legacy actions here. */
   if (animrig::versioning::action_is_layered(action)) {
-    const Span<FCurve *> fcurves = animrig::fcurves_for_action_slot(action, slot_handle);
+    const Vector<FCurve *> fcurves = all_slot_curves(action, slot_handle);
     is_changed_action = fcurves_path_rename_fix(
         owner_id, prefix, old_infix, new_infix, fcurves, verify_paths);
   }
@@ -927,7 +937,7 @@ void BKE_action_fix_paths_rename(ID *owner_id,
                           prefix,
                           old_key,
                           new_key,
-                          animrig::fcurves_for_action_slot(act->wrap(), slot_handle),
+                          all_slot_curves(act->wrap(), slot_handle),
                           verify_paths);
 
   DEG_id_tag_update(&act->id, ID_RECALC_ANIMATION);
@@ -1187,7 +1197,7 @@ static bool nlastrips_apply_all_curves_cb(ID *id,
   for (NlaStrip &strip : *strips) {
     if (strip.act) {
       BLI_assert_msg(strip.act->curves.is_empty(), "Legacy Actions are not supported here");
-      const Vector<FCurve *> fcurves = animrig::fcurves_for_action_slot(strip.act->wrap(),
+      const Vector<FCurve *> fcurves = all_slot_curves(strip.act->wrap(),
                                                                         strip.action_slot_handle);
       if (!fcurves_apply_cb(id, fcurves, func)) {
         return false;
@@ -1214,7 +1224,7 @@ static bool adt_apply_all_fcurves_cb(ID *id, AnimData *adt, const IDFCurveCallba
   if (adt->action) {
     BLI_assert_msg(adt->action->curves.is_empty(), "Legacy Actions are not supported here");
     if (!fcurves_apply_cb(
-            id, animrig::fcurves_for_action_slot(adt->action->wrap(), adt->slot_handle), func))
+            id, all_slot_curves(adt->action->wrap(), adt->slot_handle), func))
     {
       return false;
     }
@@ -1223,7 +1233,7 @@ static bool adt_apply_all_fcurves_cb(ID *id, AnimData *adt, const IDFCurveCallba
   if (adt->tmpact) {
     BLI_assert_msg(adt->tmpact->curves.is_empty(), "Legacy Actions are not supported here");
     if (!fcurves_apply_cb(
-            id, animrig::fcurves_for_action_slot(adt->tmpact->wrap(), adt->tmp_slot_handle), func))
+            id, all_slot_curves(adt->tmpact->wrap(), adt->tmp_slot_handle), func))
     {
       return false;
     }

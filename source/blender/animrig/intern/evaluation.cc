@@ -116,7 +116,8 @@ static void blend_layer_results(EvaluationResult &result,
                                 const EvaluationResult &sample,
                                 const EvaluationResult &reference,
                                 const Layer &layer,
-                                const float influence);
+                                const IDProperty *meta,
+                                const float weight);
 
 /**
  * Apply the result of the animation evaluation to the given data-block.
@@ -142,13 +143,18 @@ EvaluationResult evaluate_action(PointerRNA &animated_id_ptr,
       continue;
     }
 
+    const auto *meta = layers::metadata(action, *layer);
+    const float weight = layers::weight(meta, *layer, anim_eval_context.eval_time);
+    if (weight <= 0.0f) {
+      continue;
+    }
     EvaluationResult layer_result = evaluate_layer(
         animated_id_ptr, action, *layer, slot_handle, anim_eval_context);
     if (!layer_result) {
       continue;
     }
 
-    if (action.layers().size() == 1 && layer->influence == 1.0f &&
+    if (action.layers().size() == 1 && !meta && weight == 1.0f &&
         layer->mix_mode() == Layer::MixMode::Replace)
     {
       return layer_result;
@@ -159,7 +165,7 @@ EvaluationResult evaluate_action(PointerRNA &animated_id_ptr,
       ref.eval_time = layers::number(layers::metadata(action, *layer), "reference", 0.0);
       reference = evaluate_layer(animated_id_ptr, action, *layer, slot_handle, ref);
     }
-    blend_layer_results(result, layer_result, reference, *layer, layer->influence);
+    blend_layer_results(result, layer_result, reference, *layer, meta, weight);
   }
 
   return result;
@@ -341,11 +347,16 @@ static void blend_layer_results(EvaluationResult &result,
                                 const EvaluationResult &sample,
                                 const EvaluationResult &reference,
                                 const Layer &layer,
-                                const float influence)
+                                const IDProperty *meta,
+                                const float weight)
 {
   for (const auto &item : sample.items()) {
     const PropIdentifier &key = item.key;
     const auto &path = item.value.prop_rna;
+    const float influence = weight * layers::mask(meta, path.ptr, path.prop);
+    if (influence <= 0) {
+      continue;
+    }
     const PropertySubType subtype = RNA_property_subtype(path.prop);
     if (ELEM(subtype, PROP_EULER, PROP_QUATERNION) &&
         layer.mix_mode() != Layer::MixMode::Multiply &&

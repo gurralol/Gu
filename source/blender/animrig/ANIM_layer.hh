@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
+#include <cmath>
+#include <cstdlib>
+#include "BLI_string.hh"
+#include "BLI_listbase.hh"
+
 #include "ANIM_action.hh"
 #include "BKE_idprop.hh"
 #include "RNA_access.hh"
@@ -14,8 +19,7 @@ constexpr int lock = 8;
 
 inline bool audible(const Layer &layer, const bool soloing)
 {
-  return !(layer.layer_flags & mute) && (!soloing || (layer.layer_flags & solo)) &&
-         layer.influence > 0;
+  return !(layer.layer_flags & mute) && (!soloing || (layer.layer_flags & solo));
 }
 
 inline bool has_solo(const Action &action)
@@ -41,6 +45,55 @@ inline double number(const IDProperty *meta, const char *key, double fallback)
 {
   const auto *prop = IDP_GetPropertyFromGroup_null(meta, key);
   return prop ? IDP_coerce_to_double_or_zero(prop) : fallback;
+}
+
+/* Control keys are Action-time samples stored outside the animated ID's channels. */
+inline float weight(const IDProperty *meta, const Layer &layer, float time)
+{
+  const auto *keys = IDP_GetPropertyFromGroup_null(meta, "weights");
+  if (!keys || keys->type != IDP_GROUP || !keys->len) {
+    return layer.influence;
+  }
+  float left = -INFINITY, right = INFINITY;
+  float a = layer.influence, b = a;
+  for (const IDProperty &key : keys->data.group) {
+    const float t = std::strtof(key.name, nullptr);
+    const float v = std::clamp(IDP_coerce_to_float_or_zero(&key), 0.0f, 1.0f);
+    if (t <= time && t > left) {
+      left = t;
+      a = v;
+    }
+    if (t > time && t < right) {
+      right = t;
+      b = v;
+    }
+  }
+  if (!std::isfinite(left)) {
+    return b;
+  }
+  return !std::isfinite(right) ? a : std::lerp(a, b, (time - left) / (right - left));
+}
+
+inline float mask(const IDProperty *meta, PointerRNA ptr, PropertyRNA *prop)
+{
+  float factor = 1;
+  if (const auto *bones = IDP_GetPropertyFromGroup_null(meta, "bones")) {
+    if (bones->type != IDP_GROUP || !STREQ(RNA_struct_identifier(ptr.type), "PoseBone")) {
+      return 0;
+    }
+    const auto *id = IDP_GetPropertyFromGroup_null(RNA_struct_idprops(&ptr, false), "_gu_mask_id");
+    if (!id || id->type != IDP_STRING) {
+      return 0;
+    }
+    factor *= number(bones, IDP_string_get(id), 0);
+  }
+  if (const auto *props = IDP_GetPropertyFromGroup_null(meta, "properties")) {
+    if (props->type != IDP_GROUP) {
+      return 0;
+    }
+    factor *= number(props, RNA_property_identifier(prop), 0);
+  }
+  return std::clamp(factor, 0.0f, 1.0f);
 }
 
 inline float neutral(PathResolvedRNA path, int index)
