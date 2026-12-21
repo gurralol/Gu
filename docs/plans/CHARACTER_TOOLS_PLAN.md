@@ -64,7 +64,8 @@ Start at `source/blender/modifiers/intern/MOD_strand.cc`, `MOD_physics_world.cc`
 
 ### Editable styles and brushes
 
-- [ ] **H8** Store a base groom and named, ordered style layers with stable guide IDs, root-local changes, masks, strength, mute, solo, duplicate and merge. Migrate H6's saved style. Reconstruct valid rod frames and lengths after blending. Test zero weight and repeated evaluation for drift.
+- [x] **H8** Store a base groom and named, ordered style layers with stable guide IDs, root-local changes, masks, strength, mute, solo, duplicate and merge. Migrate H6's saved style. Reconstruct valid rod frames and lengths after blending. Test zero weight and repeated evaluation for drift.
+  - Tool → Layers → Capture Style imports the H6 base and current shape. Layer data uses point masks and root-frame offsets on Curves with stable curve IDs. Strength zero, scaled scalp reconstruction, duplicate, solo, mask, reorder, merge and ten visibility changes passed CPU checks.
 - [ ] **H9** Add Grab, Pin, Release and Relax. Support multiple pinned locks, smooth release and a clear overlay distinguishing roots, pins and affected guides. Test gathering a ponytail without moving neighbouring hair.
 - [ ] **H10** Add Part, Clump, Fluff, Flatten and Smooth using the same falloff and masking. Separate permanent clump membership from temporary brush attraction. Check part boundaries and scalp clearance on straight and tightly curled hair.
 - [ ] **H11** Add Twist, Curl and Straighten. Edit rest bend and twist along arc length. Expose radius, pitch, handedness and retention. Test mirrored styles, short guides and repeated curl/straighten operations.

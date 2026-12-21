@@ -772,6 +772,42 @@ def draw_physical_groom(layout, context):
         row.operator("object.modifier_add", text="Add Strand", icon='ADD').type = 'STRAND'
 
 
+class VIEW3D_PT_groom_layers(Panel):
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "Tool"
+    bl_label = "Layers"
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode == 'SCULPT_CURVES'
+
+    def draw(self, context):
+        stack = context.object.data.get("_gu_groom")
+
+        def button(row, action, icon, index=-1, text="", active=False):
+            op = row.operator("sculpt_curves.groom_layer", text=text, icon=icon, depress=active)
+            op.action, op.index = action, index
+
+        button(self.layout, 'CAPTURE', 'ADD', text="Capture Style")
+        if not stack:
+            return
+        row = self.layout.row()
+        rows = row.box().column(align=True)
+        for i in reversed(stack["order"]):
+            item = stack["layer_%d" % i]
+            line = rows.row(align=True)
+            button(line, 'MUTE', 'HIDE_ON' if item["mute"] else 'HIDE_OFF', i)
+            button(line, 'SOLO', 'SOLO_ON' if item["solo"] else 'SOLO_OFF', i)
+            button(line, 'SELECT', 'NONE', i, item["name"], stack["active"] == i)
+            button(line, 'EDIT', 'NONE', i, "%.2f" % item["strength"])
+        actions = row.column(align=True)
+        for action, icon in (('ADD', 'ADD'), ('REMOVE', 'REMOVE'), ('DUPLICATE', 'DUPLICATE'),
+                             ('UP', 'TRIA_UP'), ('DOWN', 'TRIA_DOWN'), ('MERGE', 'TRIA_DOWN_BAR')):
+            button(actions, action, icon)
+        button(self.layout, 'MASK', 'MOD_MASK', text="Mask from Selection")
+
+
 class VIEW3D_PT_physical_groom(Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -9523,6 +9559,7 @@ class VIEW3D_AST_brush_gpencil_weight(AssetShelfHiddenByDefault, View3DAssetShel
 classes = (
     VIEW3D_HT_header,
     VIEW3D_PT_physical_groom,
+    VIEW3D_PT_groom_layers,
     VIEW3D_HT_tool_header,
     VIEW3D_MT_editor_menus,
     VIEW3D_MT_transform,

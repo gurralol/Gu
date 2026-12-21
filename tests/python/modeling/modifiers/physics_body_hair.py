@@ -935,6 +935,40 @@ def check_physical_comb():
     assert source == [p.position[:] for p in guides.data.points]
 
 
+def check_style_layers():
+    from bl_operators.groom import read
+    obj, n, _, _ = groom_scene()
+    bpy.context.scene.physics_device = 'CPU'
+    bpy.context.scene.use_gravity = False
+    enter_curves_sculpt(obj)
+    base = guide_positions(obj)
+    check_groom_toggle(obj)
+    comb_lock(obj, n)
+    bpy.ops.sculpt_curves.physical_groom_apply()
+    style = guide_positions(obj)
+    edit = bpy.ops.sculpt_curves.groom_layer
+    edit(action='CAPTURE')
+    np.testing.assert_array_equal(read(obj.data, ".groom_id"), [1, 2])
+    edit(action='EDIT', strength=0, name="Lock")
+    np.testing.assert_array_equal(guide_positions(obj), base)
+    edit(action='EDIT', strength=1)
+    np.testing.assert_allclose(guide_positions(obj), style, atol=1e-5)
+    edit(action='MASK')
+    edit(action='DUPLICATE')
+    edit(action='SOLO')
+    edit(action='SOLO')
+    edit(action='DOWN')
+    edit(action='UP')
+    mixed = guide_positions(obj)
+    edit(action='MERGE')
+    np.testing.assert_allclose(guide_positions(obj), mixed, atol=1e-6)
+    for _ in range(10):
+        edit(action='MUTE')
+    np.testing.assert_array_equal(guide_positions(obj), mixed)
+
+
+check_style_layers()
+
 check_apply_mapping()
 check_apply_style()
 check_apply_gravity()

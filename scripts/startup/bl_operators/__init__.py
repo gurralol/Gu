@@ -24,6 +24,7 @@ _modules = [
     "file",
     "garment",
     "geometry_nodes",
+    "groom",
     "grease_pencil",
     "image",
     "image_as_planes",
