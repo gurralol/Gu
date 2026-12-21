@@ -31,37 +31,24 @@
 
 namespace blender {
 
-/* Disabled for now, see comment in `rna_def_action_layer()` for more info. */
-#if 0
 const EnumPropertyItem rna_enum_layer_mix_mode_items[] = {
     {int(animrig::Layer::MixMode::Replace),
      "REPLACE",
      0,
-     "Replace",
+     "Override",
      "Channels in this layer override the same channels from underlying layers"},
-    {int(animrig::Layer::MixMode::Offset),
-     "OFFSET",
-     0,
-     "Offset",
-     "Channels in this layer are added to underlying layers as sequential operations"},
     {int(animrig::Layer::MixMode::Add),
      "ADD",
      0,
      "Add",
-     "Channels in this layer are added to underlying layers on a per-channel basis"},
-    {int(animrig::Layer::MixMode::Subtract),
-     "SUBTRACT",
-     0,
-     "Subtract",
-     "Channels in this layer are subtracted to underlying layers on a per-channel basis"},
+     "Add a change relative to the reference pose"},
     {int(animrig::Layer::MixMode::Multiply),
      "MULTIPLY",
      0,
      "Multiply",
-     "Channels in this layer are multiplied with underlying layers on a per-channel basis"},
+     "Multiply continuous scalar channels"},
     {0, nullptr, 0, nullptr, nullptr},
 };
-#endif
 
 const EnumPropertyItem rna_enum_strip_type_items[] = {
     {int(animrig::Strip::Type::Keyframe),
@@ -92,6 +79,8 @@ const EnumPropertyItem default_ActionSlot_target_id_type_items[] = {
 
 #  include "BLI_listbase.hh"
 #  include "BLI_math_base_c.hh"
+#  include "BLI_string_utils.hh"
+#  include "ANIM_layer.hh"
 #  include "BLI_string.hh"
 #  include "BLI_string_utf8.hh"
 
@@ -139,14 +128,11 @@ static animrig::Strip &rna_data_strip(const PointerRNA *ptr)
   return reinterpret_cast<ActionStrip *>(ptr->data)->wrap();
 }
 
-/* Disabled for now, see comment in `rna_def_action_layer()` for more info. */
-#  if 0
 static void rna_Action_tag_animupdate(Main * /*main*/, Scene * /*scene*/, PointerRNA *ptr)
 {
   animrig::Action &action = rna_action(ptr);
   DEG_id_tag_update(&action.id, ID_RECALC_ANIMATION);
 }
-#  endif
 
 static animrig::Channelbag &rna_data_channelbag(const PointerRNA *ptr)
 {
@@ -241,6 +227,89 @@ static int rna_iterator_action_layers_length(PointerRNA *ptr)
   return action.layers().size();
 }
 
+static void layer_name_set(animrig::Action &action, animrig::Layer &layer, const char *name)
+{
+  IDProperty *meta = animrig::layers::metadata(action, layer);
+  STRNCPY_UTF8(layer.name, name);
+  BLI_uniquename_cb(
+      [&](StringRefNull candidate) {
+        for (const auto *other : action.layers()) {
+          if (other != &layer && candidate == other->name) {
+            return true;
+          }
+        }
+        return false;
+      }, "Layer", '.', layer.name, sizeof(layer.name));
+  if (meta) {
+    auto *root = IDP_GetPropertyFromGroup(action.id.properties, "_gu_layers");
+    IDP_RemoveFromGroup(root, meta);
+    STRNCPY_UTF8(meta->name, layer.name);
+    IDP_AddToGroup(root, meta);
+  }
+}
+
+static void rna_ActionLayer_name_set(PointerRNA *ptr, const char *name)
+{
+  layer_name_set(rna_action(ptr), rna_data_layer(ptr), name);
+}
+
+static int rna_ActionLayer_uid_get(PointerRNA *ptr)
+{
+  return animrig::layers::identifier(rna_action(ptr), rna_data_layer(ptr));
+}
+
+static void layer_metadata_ensure(animrig::Action &action)
+{
+  auto *props = IDP_EnsureProperties(&action.id);
+  IDPropertyTemplate value{};
+  auto *root = IDP_GetPropertyFromGroup(props, "_gu_layers");
+  if (!root) {
+    root = IDP_New(IDP_GROUP, &value, "_gu_layers");
+    IDP_AddToGroup(props, root);
+  }
+  auto *counter = IDP_GetPropertyFromGroup(props, "_gu_layer_sequence");
+  if (!counter) {
+    counter = IDP_NewInt(0, "_gu_layer_sequence");
+    IDP_AddToGroup(props, counter);
+  }
+  if (root->type != IDP_GROUP || counter->type != IDP_INT) {
+    return;
+  }
+  for (auto *layer : action.layers()) {
+    if (!IDP_GetPropertyFromGroup(root, layer->name)) {
+      auto *meta = IDP_New(IDP_GROUP, &value, layer->name);
+      IDP_AddToGroup(root, meta);
+      const int uid = IDP_int_get(counter) + 1;
+      IDP_int_set(counter, uid);
+      IDP_AddToGroup(meta, IDP_NewInt(uid, "uid"));
+    }
+  }
+}
+
+static void rna_ActionLayers_index_set(PointerRNA *ptr, int value)
+{
+  auto &action = rna_action(ptr);
+  action.layer_active_index = std::min(std::max(value, 0), action.layer_array_num - 1);
+}
+
+static void rna_ActionLayers_move(bAction *dna_action, ReportList *reports, int from, int to)
+{
+  auto &action = dna_action->wrap();
+  const IndexRange range = action.layers().index_range();
+  if (!range.contains(from) || !range.contains(to)) {
+    BKE_report(reports, RPT_ERROR, "Invalid layer index");
+    return;
+  }
+  auto *active = action.layer(std::clamp(action.layer_active_index, 0, action.layer_array_num - 1));
+  const int step = from < to ? 1 : -1;
+  for (; from != to; from += step) {
+    std::swap(action.layer_array[from], action.layer_array[from + step]);
+  }
+  action.layer_active_index = action.layers().first_index(active);
+  DEG_id_tag_update(&action.id, ID_RECALC_ANIMATION);
+  WM_main_add_notifier(NC_ANIMATION | ND_ANIMCHAN, nullptr);
+}
+
 static ActionLayer *rna_Action_layers_new(bAction *dna_action,
                                           bContext *C,
                                           ReportList *reports,
@@ -255,6 +324,13 @@ static ActionLayer *rna_Action_layers_new(bAction *dna_action,
   }
 
   animrig::Layer &layer = action.layer_add(name);
+  /* The new name may already be in use. Never rename an existing metadata entry. */
+  layer.name[0] = 0;
+  layer_name_set(action, layer, name);
+  if (allow_multiple || action.layer_array_num > 1) {
+    layer_metadata_ensure(action);
+  }
+  DEG_id_tag_update(&action.id, ID_RECALC_ANIMATION);
 
   WM_event_add_notifier(C, NC_ANIMATION | ND_ANIMCHAN, nullptr);
   return &layer;
@@ -267,11 +343,15 @@ void rna_Action_layers_remove(bAction *dna_action,
 {
   animrig::Action &action = dna_action->wrap();
   animrig::Layer &layer = rna_data_layer(layer_ptr);
+  IDProperty *meta = animrig::layers::metadata(action, layer);
   if (!action.layer_remove(layer)) {
     BKE_report(reports, RPT_ERROR, "This layer does not belong to this Action");
     return;
   }
 
+  if (meta) {
+    IDP_FreeFromGroup(IDP_GetPropertyFromGroup(action.id.properties, "_gu_layers"), meta);
+  }
   layer_ptr->invalidate();
   WM_event_add_notifier(C, NC_ANIMATION | ND_ANIMCHAN, nullptr);
   DEG_id_tag_update(&action.id, ID_RECALC_ANIMATION);
@@ -1789,6 +1869,19 @@ static void rna_def_action_layers(BlenderRNA *brna, PropertyRNA *cprop)
   RNA_def_struct_sdna(srna, "bAction");
   RNA_def_struct_ui_text(srna, "Action Layers", "Collection of animation layers");
 
+  PropertyRNA *prop = RNA_def_property(srna, "active_index", PROP_INT, PROP_NONE);
+  RNA_def_property_int_sdna(prop, nullptr, "layer_active_index");
+  RNA_def_property_int_funcs(prop, nullptr, "rna_ActionLayers_index_set", nullptr);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_update(prop, NC_ANIMATION | ND_ANIMCHAN, "rna_Action_tag_animupdate");
+
+  func = RNA_def_function(srna, "move", "rna_ActionLayers_move");
+  RNA_def_function_flag(func, FUNC_USE_REPORTS);
+  parm = RNA_def_int(func, "from_index", 0, 0, INT_MAX, "From", "", 0, INT_MAX);
+  RNA_def_parameter_flags(parm, PropertyFlag(0), PARM_REQUIRED);
+  parm = RNA_def_int(func, "to_index", 0, 0, INT_MAX, "To", "", 0, INT_MAX);
+  RNA_def_parameter_flags(parm, PropertyFlag(0), PARM_REQUIRED);
+
   /* Animation.layers.new(...) */
   func = RNA_def_function(srna, "new", "rna_Action_layers_new");
   RNA_def_function_flag(func, FUNC_USE_CONTEXT | FUNC_USE_REPORTS);
@@ -1979,12 +2072,20 @@ static void rna_def_action_layer(BlenderRNA *brna)
   prop = RNA_def_property(srna, "name", PROP_STRING, PROP_NONE);
   RNA_def_struct_name_property(srna, prop);
 
-  /* Disabled in RNA until layered animation is actually implemented.
-   *
-   * The animation evaluation already takes these into account, but there is no guarantee that the
-   * mixing that is currently implemented is going to be mathematically identical to the eventual
-   * implementation. */
-#  if 0
+  RNA_def_property_string_funcs(prop, nullptr, nullptr, "rna_ActionLayer_name_set");
+  RNA_def_property_update(prop, NC_ANIMATION | ND_ANIMCHAN, "rna_Action_tag_animupdate");
+
+  prop = RNA_def_property(srna, "identifier", PROP_INT, PROP_NONE);
+  RNA_def_property_int_funcs(prop, "rna_ActionLayer_uid_get", nullptr, nullptr);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE | PROP_ANIMATABLE);
+
+  for (const auto &[name, bit] : {std::pair{"mute", 2}, {"solo", 4}, {"lock", 8}}) {
+    prop = RNA_def_property(srna, name, PROP_BOOLEAN, PROP_NONE);
+    RNA_def_property_boolean_sdna(prop, nullptr, "layer_flags", bit);
+    RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+    RNA_def_property_update(prop, NC_ANIMATION | ND_ANIMCHAN, "rna_Action_tag_animupdate");
+  }
+
   prop = RNA_def_property(srna, "influence", PROP_FLOAT, PROP_FACTOR);
   RNA_def_property_range(prop, 0.0f, 1.0f);
   RNA_def_property_ui_text(
@@ -1993,6 +2094,7 @@ static void rna_def_action_layer(BlenderRNA *brna)
   RNA_def_property_override_flag(prop, PROPOVERRIDE_OVERRIDABLE_LIBRARY);
   RNA_def_property_update(prop, NC_ANIMATION | ND_ANIMCHAN, "rna_Action_tag_animupdate");
 
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   prop = RNA_def_property(srna, "mix_mode", PROP_ENUM, PROP_NONE);
   RNA_def_property_enum_sdna(prop, nullptr, "layer_mix_mode");
   RNA_def_property_ui_text(
@@ -2000,7 +2102,7 @@ static void rna_def_action_layer(BlenderRNA *brna)
   RNA_def_property_override_flag(prop, PROPOVERRIDE_OVERRIDABLE_LIBRARY);
   RNA_def_property_enum_items(prop, rna_enum_layer_mix_mode_items);
   RNA_def_property_update(prop, NC_ANIMATION | ND_ANIMCHAN, "rna_Action_tag_animupdate");
-#  endif
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
 
   /* Collection properties. */
   prop = RNA_def_property(srna, "strips", PROP_COLLECTION, PROP_NONE);

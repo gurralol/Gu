@@ -7,6 +7,7 @@
  */
 
 #include "ANIM_evaluation.hh"
+#include "ANIM_layer.hh"
 
 #include "BKE_animsys.hh"
 #include "BKE_fcurve.hh"
@@ -52,9 +53,9 @@ EvaluationResult evaluate_action(PointerRNA &animated_id_ptr,
 {
   EvaluationResult result;
 
-  /* Evaluate each layer in order. */
+  const bool soloing = layers::has_solo(action);
   for (Layer *layer : action.layers()) {
-    if (layer->influence <= 0.0f) {
+    if (!layers::audible(*layer, soloing)) {
       /* Don't bother evaluating layers without influence. */
       continue;
     }

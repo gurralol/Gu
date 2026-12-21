@@ -195,5 +195,39 @@ class LayerTest(unittest.TestCase):
             bpy.ops.nla.tweakmode_exit()
 
 
+    def test_layer_state(self):
+        action = self.action
+        uid = self.upper.identifier
+        self.assertGreater(uid, 0)
+        self.upper.name = "Base"
+        self.assertNotEqual(self.base.name, self.upper.name)
+        self.assertEqual(self.upper.identifier, uid)
+        self.upper.mute = True
+        bpy.context.scene.frame_set(3)
+        self.assertEqual(self.obj.location.x, 3)
+        self.upper.mute = False
+        self.base.solo = True
+        bpy.context.scene.frame_set(4)
+        self.assertEqual(self.obj.location.x, 4)
+        self.base.solo = False
+        self.upper.lock = True
+        self.upper.influence = .25
+        action.layers.move(1, 0)
+        self.assertEqual(action.layers.active_index, 0)
+        copy = action.copy()
+        copy.layers.remove(copy.layers[0])
+        self.assertEqual(copy.layers.active_index, 0)
+        self.assertEqual(len(action.layers), 2)
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "Layers.blend")
+            bpy.ops.wm.save_as_mainfile(filepath=path)
+            bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+            action = bpy.data.objects["Native"].animation_data.action
+            self.assertEqual(action.layers[0].identifier, uid)
+            self.assertTrue(action.layers[0].lock)
+            self.assertEqual(action.layers[0].influence, .25)
+            self.assertEqual(action.layers.active_index, 0)
+
+
 if __name__ == "__main__":
     unittest.main(argv=[__file__])

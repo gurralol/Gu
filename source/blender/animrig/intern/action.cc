@@ -280,11 +280,15 @@ bool Action::layer_remove(Layer &layer_to_remove)
     return false;
   }
 
+  while (!layer_to_remove.strips().is_empty()) {
+    layer_to_remove.strip_remove(*this, *layer_to_remove.strip(0));
+  }
   dna::array::remove_index(&this->layer_array,
                            &this->layer_array_num,
                            &this->layer_active_index,
                            layer_index,
                            layer_ptr_destructor);
+  this->layer_active_index = std::min(std::max(this->layer_active_index, 0), layer_array_num - 1);
   return true;
 }
 
