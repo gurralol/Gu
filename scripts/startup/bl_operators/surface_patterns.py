@@ -160,6 +160,122 @@ def update_material(pattern, context):
                     node.node_tree.nodes["Angle"].outputs[0].default_value = pattern.angle
 
 
+def bake_signals(context, obj, layer, group, image):
+    """Emit the pattern and local coverage into separate linear channels in a scratch scene."""
+    scene = bpy.data.scenes.new("Pattern Bake")
+    mesh = obj.data.copy()
+    copy = bpy.data.objects.new("Pattern Bake", mesh)
+    mat = bpy.data.materials.new("Pattern Bake")
+    try:
+        scene.render.engine = 'CYCLES'
+        scene.cycles.samples = 1
+        scene.collection.objects.link(copy)
+        copy.matrix_world = obj.matrix_world
+        mesh.materials.clear()
+        mesh.materials.append(mat)
+        view = scene.view_layers[0]
+        view.objects.active = copy
+        copy.select_set(True, view_layer=view)
+        tree = mat.node_tree
+        sample = tree.nodes.new("ShaderNodeGroup")
+        sample.node_tree = group
+        mask = tree.nodes.new("ShaderNodeAttribute")
+        mask.attribute_name = "gu_mask_" + layer.uid
+        color = tree.nodes.new("ShaderNodeCombineXYZ")
+        connect(tree, color.inputs[0], sample.outputs['Alpha'])
+        connect(tree, color.inputs[1], operation(tree, 'Math', 'SUBTRACT', 1, mask.outputs['Fac']))
+        emit = tree.nodes.new("ShaderNodeEmission")
+        connect(tree, emit.inputs[0], color.outputs[0])
+        connect(tree, tree.get_output_node('ALL').inputs['Surface'], emit.outputs[0])
+        target = tree.nodes.new("ShaderNodeTexImage")
+        target.image = image
+        tree.nodes.active = target
+        with context.temp_override(scene=scene, view_layer=view, object=copy, active_object=copy,
+                                   selected_objects=[copy], selected_editable_objects=[copy]):
+            result = bpy.ops.object.bake(type='EMIT', margin=4, use_clear=True,
+                                         uv_layer=mesh.uv_layers.active.name)
+            if result != {'FINISHED'}:
+                raise RuntimeError("Could not bake the selected UV map")
+    finally:
+        bpy.data.objects.remove(copy, do_unlink=True)
+        bpy.data.meshes.remove(mesh)
+        bpy.data.materials.remove(mat)
+        bpy.data.scenes.remove(scene)
+
+
+class MATERIAL_OT_pattern_bake(bpy.types.Operator):
+    bl_idname = "material.pattern_bake"
+    bl_label = "Bake Pattern to Paint Layers"
+    bl_description = "Bake enabled channels to editable coverage images using the active UV map"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        mat = getattr(context.object, "active_material", None)
+        return bool(mat and mat.is_editable and mat.paint_stack.active and
+                    mat.paint_stack.active.pattern.kind != 'NONE' and mat.paint_stack.inspection == 'MATERIAL')
+
+    def execute(self, context):
+        from .paint_stack import (CHANNELS, new_canvas, tile_buffer, tile_numbers,
+                                  select_canvas, sync_layer, layer_node)
+        import numpy as np
+
+        obj = context.object
+        mat = obj.active_material
+        stack = mat.paint_stack
+        layer = stack.active
+        if not obj.data.uv_layers.active:
+            self.report({'WARNING'}, "Unwrap the mesh before baking to a texture")
+            return {'CANCELLED'}
+        tree = mat.node_tree
+        nodes = {n.get("paint_role"): n for n in tree.nodes if n.get("paint_uid") == layer.uid}
+        if layer.pattern.missing() or not all(k in nodes for k in ("pattern", "surface_keep", "surface_mask")):
+            self.report({'WARNING'}, "Repair the source image or layer graph before baking")
+            return {'CANCELLED'}
+        source = nodes['pattern']
+        temp = new_canvas(stack, "Pattern Signals", floating=True)
+        outputs = []
+        try:
+            bake_signals(context, obj, layer, source.node_tree, temp)
+            outputs.append(new_canvas(stack, layer.name + " Coverage", floating=True))
+            outputs.append(new_canvas(stack, layer.name + " Local Mask", floating=True))
+            data = np.empty((stack.resolution ** 2, 4), dtype=np.float32)
+            rgba = np.ones_like(data)
+            for tile in tile_numbers(stack):
+                tile_buffer(temp, tile).pixels.foreach_get(data.ravel())
+                if not np.isfinite(data).all():
+                    raise ValueError("Non-finite samples in baked texture")
+                for channel, image in enumerate(outputs):
+                    rgba[:, 3] = np.clip(data[:, channel], 0, 1)
+                    tile_buffer(image, tile).pixels.foreach_set(rgba.ravel())
+            for image in outputs:
+                image.update()
+                image.pack()
+        except (RuntimeError, ValueError) as error:
+            for image in outputs:
+                bpy.data.images.remove(image)
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        finally:
+            bpy.data.images.remove(temp)
+
+        for role, old, output, image in (("canvas", source, "Alpha", outputs[0]),
+                                         ("baked_mask", nodes["surface_keep"], 0, outputs[1])):
+            tex = layer_node(tree, layer, "ShaderNodeTexImage", role, old.location)
+            tex.image = image
+            for link in list(old.outputs[output].links):
+                tree.links.new(tex.outputs['Alpha'], link.to_socket)
+            tree.nodes.remove(old)
+        tree.nodes.remove(nodes['surface_mask'])
+        layer.coverage, layer.baked_mask = outputs
+        layer.pattern.kind = 'NONE'
+        layer.pattern.image = None
+        sync_layer(layer, context)
+        context.view_layer.update()
+        select_canvas(mat)
+        return {'FINISHED'}
+
+
 class MATERIAL_OT_pattern_layer(bpy.types.Operator):
     bl_idname = "material.pattern_layer"
     bl_label = "Add Pattern Layer"
@@ -610,7 +726,7 @@ def draw_picker(layout, context, *, layer=False):
         box.operator('paint.surface_pattern', text="Clear Pattern", icon='X').action = 'CLEAR'
 
 
-classes = (SurfacePattern, PAINT_OT_pattern_control, MATERIAL_OT_pattern_layer, SCULPT_OT_pattern_settings, PAINT_OT_surface_pattern, PAINT_OT_pattern_browser, PAINT_OT_pattern_choose)
+classes = (SurfacePattern, MATERIAL_OT_pattern_bake, PAINT_OT_pattern_control, MATERIAL_OT_pattern_layer, SCULPT_OT_pattern_settings, PAINT_OT_surface_pattern, PAINT_OT_pattern_browser, PAINT_OT_pattern_choose)
 
 
 

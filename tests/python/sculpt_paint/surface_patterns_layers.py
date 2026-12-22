@@ -264,3 +264,43 @@ def bake_relief():
 
 
 bake_relief()
+
+
+def bake_image(tiles):
+    from bl_operators.paint_stack import composite
+    mesh, basis, _, ctx = sculpt.clay_compare.setup('Clay', 'flat', 33)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    obj = bpy.context.object
+    mat = bpy.data.materials.new("Bake")
+    mesh.materials.append(mat)
+    stack = mat.paint_stack
+    stack.resolution = 64
+    stack.tile_count = tiles
+    source = bpy.context.scene.surface_pattern
+    source.kind = 'IMAGE'
+    source.image = bpy.data.images.new("Quarter", 8, 8, float_buffer=True)
+    source.image.pixels[:] = [.25, .25, .25, 1] * 64
+    source.image.update()
+    assert bpy.ops.material.pattern_layer() == {'FINISHED'}
+    layer = stack.active
+    layer.invert_height = True
+    layer.amount_height = .5
+    mesh.uv_layers.remove(mesh.uv_layers.active)
+    assert bpy.ops.material.pattern_bake() == {'CANCELLED'}
+    assert layer.pattern.kind == 'IMAGE' and not layer.coverage
+    mesh.uv_layers.new()
+    for i, loop in enumerate(mesh.loops):
+        mesh.uv_layers.active.uv[i].vector = [v / 4 + .5 for v in mesh.vertices[loop.vertex_index].co[:2]]
+        mesh.uv_layers.active.uv[i].vector.x *= tiles
+    assert bpy.ops.material.pattern_bake() == {'FINISHED'}
+    assert layer.coverage.packed_file and layer.baked_mask.packed_file
+    np.testing.assert_allclose(composite(stack, 'color')[1], .25, atol=.002)
+    np.testing.assert_allclose(composite(stack, 'height')[1], .375, atol=.002)
+
+
+    if tiles == 2:
+        np.testing.assert_allclose(composite(stack, "color", tile=1002)[1], .25, atol=.002)
+
+
+bake_image(1)
+bake_image(2)

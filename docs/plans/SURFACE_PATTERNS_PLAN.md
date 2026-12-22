@@ -156,7 +156,7 @@ Depends on stages 2–4. Preserve editable sources during conversion and validat
 
 - [x] **5.1 Bake sculpt relief.** Convert one generator to regular sculpt offsets without UVs. Compare the visible surface before and after, then edit with a brush and undo. Check that the mask is applied only once.
 
-- [ ] **5.2 Bake paint channels.** Require valid target UVs for image output. Compare the live preview to baked color and linear data channels, including seams and UDIM tiles. Test cancellation, missing UVs and direct painting after conversion.
+- [x] **5.2 Bake paint channels.** Require valid target UVs for image output. Compare the live preview to baked color and linear data channels, including seams and UDIM tiles. Test cancellation, missing UVs and direct painting after conversion.
 
 - [ ] **5.3 Transfer controls during remesh.** Extend the existing layered copy operation for voxel, uniform and adaptive remeshing. Transfer scalar fields and reorient flow on the new surface. Check fur direction, feature count and original object isolation. Reject unreliable projections with a useful warning.
 

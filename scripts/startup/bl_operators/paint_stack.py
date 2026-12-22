@@ -125,6 +125,7 @@ class CompositeCache:
         signature = (n, channel, tuple(
             (layer.uid, layer.fill, layer.clip, effective_opacity(layer), layer.invert_mask,
              bool(layer.mask and layer.use_mask), getattr(layer, "lock_" + channel),
+             getattr(layer, "amount_" + channel), getattr(layer, "invert_" + channel),
              tuple(np.atleast_1d(adjusted_value(layer, channel)))) for layer in layers))
         if signature != self.signature:
             self.tiles.clear()
@@ -139,6 +140,8 @@ class CompositeCache:
                 sources[layer.uid, "pigment"] = data.reshape(full, full, 4)[::stride, ::stride, :3].copy()
             if not layer.fill:
                 sources[layer.uid, "paint"] = coverage_alpha(layer.coverage, full, tile, stride)
+            if layer.baked_mask:
+                sources[layer.uid, "local"] = coverage_alpha(layer.baked_mask, full, tile, stride)
             if layer.mask and layer.use_mask:
                 sources[layer.uid, "mask"] = coverage_alpha(layer.mask, full, tile, stride)
         background = None if base is None else np.broadcast_to(np.asarray(base, np.float32), self.values.shape)
@@ -163,6 +166,10 @@ class CompositeCache:
                 previous = None
                 for layer in layers:
                     weight = np.ones_like(alpha) if layer.fill else sources[layer.uid, "paint"][region][:, :, None].copy()
+                    if layer.baked_mask:
+                        local = sources[layer.uid, "local"][region][:, :, None]
+                        signal = weight
+                        weight = local.copy()
                     if layer.mask and layer.use_mask:
                         mask = sources[layer.uid, "mask"][region][:, :, None]
                         weight *= 1 - mask if layer.invert_mask else mask
@@ -171,6 +178,10 @@ class CompositeCache:
                         weight *= previous
                     np.clip(weight, 0, 1, out=weight)
                     previous = weight
+                    if layer.baked_mask:
+                        previous = weight * signal
+                        response = 1 - signal if getattr(layer, "invert_" + channel) else signal
+                        weight *= response * getattr(layer, "amount_" + channel)
                     if getattr(layer, "lock_" + channel):
                         continue
                     value = (sources[layer.uid, "pigment"][region] if channel == "color" and layer.pigment
@@ -459,6 +470,7 @@ class PaintStyle(PropertyGroup):
 
 
 class MaterialPaintLayer(PropertyGroup):
+    baked_mask: PointerProperty(type=bpy.types.Image)
     pattern: PointerProperty(type=surface_patterns.SurfacePattern)
     amount_color: FloatProperty(name="Intensity", min=0, max=1, default=1, update=sync_layer)
     invert_color: BoolProperty(name="Invert", update=sync_layer)
@@ -584,7 +596,7 @@ class MATERIAL_OT_paint_stack_pack(bpy.types.Operator):
         nodes = {(n.get("paint_uid"), n.get("paint_role")): n for n in tree.nodes if n.get("paint_uid")}
         jobs = []
         for layer in stack.layers:
-            if layer.pattern.kind != 'NONE':
+            if layer.pattern.kind != 'NONE' or layer.baked_mask:
                 continue
             for role, target, image in (("canvas", "fill", layer.coverage), ("mask", "invert", layer.mask)):
                 dest = nodes.get((layer.uid, target))
