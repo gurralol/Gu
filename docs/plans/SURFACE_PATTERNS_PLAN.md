@@ -162,7 +162,7 @@ Depends on stages 2–4. Preserve editable sources during conversion and validat
 
 - [x] **5.4 Handle UV seams.** Test intact and split UV islands. Flag uncertain transfers and offer triplanar mapping only for affected layers. Verify accept and decline paths, including unchanged originals.
 
-- [ ] **5.5 Check other sculpt workflows.** Test Multires grid changes, Dyntopo transitions and deformation. Preserve layered sources where topology changes would invalidate controls. Report unsupported operations before modifying data.
+- [x] **5.5 Check other sculpt workflows.** Test Multires grid changes, Dyntopo transitions and deformation. Preserve layered sources where topology changes would invalidate controls. Report unsupported operations before modifying data.
 
 ## 6. Expand the catalog
 

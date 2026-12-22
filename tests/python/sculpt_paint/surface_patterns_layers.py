@@ -387,3 +387,38 @@ def material_review():
 
 
 material_review()
+
+
+def topology():
+    mesh, basis, _, ctx = sculpt.clay_compare.setup('Clay', 'flat', 65)
+    edit = bpy.ops.sculpt.layer_edit
+    assert edit(action='PATTERN', height_scale=.1) == {'FINISHED'}
+    snapshot = sculpt.positions(mesh)
+    try:
+        bpy.ops.sculpt.dynamic_topology_toggle()
+    except RuntimeError as err:
+        assert 'Bake sculpt layers' in str(err)
+    assert not bpy.context.object.use_dynamic_topology_sculpting
+    np.testing.assert_array_equal(snapshot, sculpt.positions(mesh))
+    bpy.ops.object.mode_set(mode='OBJECT')
+    ob = bpy.context.object
+    bend = ob.modifiers.new("Bend", 'SIMPLE_DEFORM')
+    bend.deform_method = 'BEND'
+    bend.angle = .5
+    ob.update_tag()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    assert not np.allclose(sculpt.positions(ob.evaluated_get(depsgraph).data), snapshot)
+    np.testing.assert_array_equal(sculpt.positions(mesh), snapshot)
+    mesh, basis, _, ctx = sculpt.clay_compare.setup('Clay', 'flat', 33)
+    sculpt.subdivide_clay_fixture()
+    assert edit(action='ADD') == {'FINISHED'}
+    stack = mesh['_bp_sculpt_layers']
+    assert stack['grid_area']
+    try:
+        edit(action='PATTERN')
+    except RuntimeError as err:
+        assert 'regular mesh' in str(err)
+    assert list(stack['order']) == [1] and 'pattern' not in stack['layer_1']
+
+
+topology()

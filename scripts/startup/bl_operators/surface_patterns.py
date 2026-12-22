@@ -693,6 +693,12 @@ def draw_uv_review(layout, obj, uv_map, sculpt=False):
 
 
 def draw_relief(box, context, source):
+    if context.object.use_dynamic_topology_sculpting:
+        box.label(text="Disable Dyntopo to add procedural relief", icon='INFO')
+        return
+    if any(m.type == 'MULTIRES' and m.show_viewport and m.sculpt_levels for m in context.object.modifiers):
+        box.label(text="Procedural relief needs a regular mesh", icon='INFO')
+        return
     stack = context.object.data.get("_bp_sculpt_layers")
     item = stack and stack.get("layer_%d" % stack["active"])
     live = item and item.get("pattern")
