@@ -63,3 +63,32 @@ def material():
 
 
 material()
+
+
+def channels():
+    mat = bpy.context.object.active_material
+    stack = mat.paint_stack
+    layer = stack.active
+    nodes = {n.get('paint_role'): n for n in mat.node_tree.nodes if n.get('paint_uid') == layer.uid}
+    for key in ('color', 'roughness', 'metallic', 'height'):
+        setattr(layer, 'lock_' + key, True)
+        assert not nodes[key].inputs[0].is_linked
+        setattr(layer, 'lock_' + key, False)
+        assert nodes[key].inputs[0].links[0].from_node == nodes['weight_' + key]
+    layer.invert_roughness = True
+    layer.amount_roughness = .25
+    layer.opacity = .5
+    assert nodes['coverage'].inputs[1].default_value == .5
+    assert nodes['response_roughness'].inputs[1].default_value == -.25
+    assert nodes['response_roughness'].inputs[2].default_value == .25
+    assert nodes['response_height'].inputs[1].default_value == 1
+    assert nodes['response_metallic'].inputs[2].default_value == 0
+    assert bpy.ops.material.paint_layer_edit(action='COPY') == {'FINISHED'}
+    stack.active.pattern.seed = 89
+    stack.active.clip = True
+    assert stack.layers[0].pattern.seed == 123 and stack.active.invert_roughness
+    assert bpy.ops.material.paint_layer_edit(action='DOWN') == {'FINISHED'}
+    assert stack.layers[0].pattern.seed == 89
+
+
+channels()

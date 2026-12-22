@@ -514,6 +514,9 @@ def draw_paint_settings(layout, stack):
         value = row.row(align=True)
         value.enabled = not locked and not (prop == "color" and layer.pigment)
         value.prop(layer, prop)
+        if layer.pattern.kind != 'NONE' and not locked:
+            value.prop(layer, "amount_" + prop, text="Intensity", slider=True)
+            value.prop(layer, "invert_" + prop, text="", icon='ARROW_LEFTRIGHT')
         row.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
     if layer.pigment and not layer.is_filter:
         layout.prop(layer, "edit_color", toggle=True)

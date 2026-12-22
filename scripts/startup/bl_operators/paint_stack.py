@@ -206,14 +206,21 @@ def sync_layer(layer, _context):
         elif role == "invert":
             node.inputs[1].default_value = (-1 if layer.invert_mask else 1) if layer.use_mask else 0
             node.inputs[2].default_value = 1 if layer.invert_mask or not layer.use_mask else 0
+        elif role and role.startswith("response_"):
+            channel = role.removeprefix("response_")
+            amount = getattr(layer, "amount_" + channel)
+            inverse = getattr(layer, "invert_" + channel)
+            node.inputs[1].default_value = -amount if inverse else amount
+            node.inputs[2].default_value = amount if inverse else 0
         elif role in CHANNELS:
             factor = node.inputs[0]
+            driver = next((n for n in owned if n.get("paint_role") == "weight_" + role), coverage)
             if getattr(layer, "lock_" + role):
-                if factor.is_linked and factor.links[0].from_node == coverage:
+                if factor.is_linked and factor.links[0].from_node == driver:
                     tree.links.remove(factor.links[0])
                 factor.default_value = 0
-            elif not factor.is_linked and coverage:
-                tree.links.new(coverage.outputs[0], factor)
+            elif not factor.is_linked and driver:
+                tree.links.new(driver.outputs[0], factor)
             value = adjusted_value(layer, role)
             node.inputs[7 if role == "color" else 3].default_value = (*value, 1) if role == "color" else value
 
@@ -231,7 +238,7 @@ def sync_clips(stack):
             socket.default_value = 1
             if layer.clip and previous:
                 tree.links.new(previous.outputs[0], socket)
-        previous = nodes.get((layer.uid, "coverage"))
+        previous = nodes.get((layer.uid, "pattern_alpha")) or nodes.get((layer.uid, "coverage"))
 
 
 def sync_group(group, context):
@@ -267,7 +274,16 @@ def connect_channels(tree, shader, layer, canvas):
     coverage.operation = 'MULTIPLY'
     fill = layer_node(tree, layer, "ShaderNodeMath", "fill", (x-680, y-180))
     fill.operation = 'MAXIMUM'
-    tree.links.new(canvas.outputs["Alpha"], fill.inputs[0])
+    live = layer.pattern.kind != 'NONE'
+    if live:
+        # Apply the mask, clipping and opacity after each channel's inversion.
+        fill.inputs[0].default_value = 1
+        visible = layer_node(tree, layer, "ShaderNodeMath", "pattern_alpha", (x-200, y-650))
+        visible.operation = 'MULTIPLY'
+        tree.links.new(canvas.outputs["Alpha"], visible.inputs[0])
+        tree.links.new(coverage.outputs[0], visible.inputs[1])
+    else:
+        tree.links.new(canvas.outputs["Alpha"], fill.inputs[0])
     clip = layer_node(tree, layer, "ShaderNodeMath", "clip", (x-680, y+20))
     clip.operation = 'MULTIPLY'
     clip.inputs[1].default_value = 1
@@ -295,7 +311,18 @@ def connect_channels(tree, shader, layer, canvas):
             tree.links.new(target.links[0].from_socket, base)
         else:
             base.default_value = target.default_value
-        tree.links.new(coverage.outputs[0], mix.inputs[0])
+        if live:
+            pos = y - 290 * i
+            response = layer_node(tree, layer, "ShaderNodeMath", "response_" + role, (x-1750, pos))
+            response.operation = 'MULTIPLY_ADD'
+            tree.links.new(canvas.outputs["Alpha"], response.inputs[0])
+            weight = layer_node(tree, layer, "ShaderNodeMath", "weight_" + role, (x-1520, pos))
+            weight.operation = 'MULTIPLY'
+            tree.links.new(response.outputs[0], weight.inputs[0])
+            tree.links.new(coverage.outputs[0], weight.inputs[1])
+            tree.links.new(weight.outputs[0], mix.inputs[0])
+        else:
+            tree.links.new(coverage.outputs[0], mix.inputs[0])
         tree.links.new(mix.outputs[2 if role == "color" else 0], target)
     sync_layer(layer, None)
 
@@ -427,6 +454,14 @@ class PaintStyle(PropertyGroup):
 
 class MaterialPaintLayer(PropertyGroup):
     pattern: PointerProperty(type=surface_patterns.SurfacePattern)
+    amount_color: FloatProperty(name="Intensity", min=0, max=1, default=1, update=sync_layer)
+    invert_color: BoolProperty(name="Invert", update=sync_layer)
+    amount_height: FloatProperty(name="Intensity", min=0, max=1, default=1, update=sync_layer)
+    invert_height: BoolProperty(name="Invert", update=sync_layer)
+    amount_roughness: FloatProperty(name="Intensity", min=0, max=1, default=1, update=sync_layer)
+    invert_roughness: BoolProperty(name="Invert", update=sync_layer)
+    amount_metallic: FloatProperty(name="Intensity", min=0, max=1, default=1, update=sync_layer)
+    invert_metallic: BoolProperty(name="Invert", update=sync_layer)
     sculpt_flow: FloatProperty(name="Sculpt Paint", min=0, max=1, subtype='FACTOR',
                                description="Add paint coverage where a mesh sculpt stroke moves the surface")
     style: PointerProperty(type=PaintStyle)
@@ -481,6 +516,8 @@ def inspect_channel(stack, _context):
     if stack.inspection in {'coverage', 'mask'}:
         # Inspect the effective mask before layer opacity, clipping and painted coverage.
         role = 'invert' if stack.inspection == 'mask' else 'coverage'
+        if role == 'coverage' and stack.active.pattern.kind != 'NONE':
+            role = 'pattern_alpha'
         source = next((node.outputs[0] for node in tree.nodes if node.get("paint_uid") == stack.active.uid
                        and node.get("paint_role") == role), None)
         if not source and stack.inspection == 'mask':
@@ -1018,6 +1055,21 @@ class MATERIAL_OT_paint_layer_edit(bpy.types.Operator):
         index = stack.active_index
         if self.action == 'COPY':
             source = stack.active
+            if source.pattern.kind != 'NONE':
+                append_layer(mat, principled(mat), source.pattern)
+                source = stack.layers[index]
+                layer = stack.active
+                layer.name = source.name + " Copy"
+                for channel in CHANNELS:
+                    for prefix in ("", "lock_", "amount_", "invert_"):
+                        setattr(layer, prefix + channel, getattr(source, prefix + channel))
+                for key in ("group", "clip", "opacity", "visible", "exposure", "saturation", "roughness_offset"):
+                    setattr(layer, key, getattr(source, key))
+                if source.mask:
+                    add_mask(layer, source.mask)
+                    layer.use_mask = source.use_mask
+                    layer.invert_mask = source.invert_mask
+                return {'FINISHED'}
             if not source.coverage:
                 return {'CANCELLED'}
             import numpy as np

@@ -126,7 +126,7 @@ Depends on 1.1–1.3. This is the first milestone for artist review.
 
 - [x] **2.2 Add UV-free material layers.** Extend `scripts/startup/bl_operators/paint_stack.py` so live layers can supply coverage without an image canvas. Start with Base Color and Height. Check viewport and render on a model with no UVs. Preserve existing bump connections.
 
-- [ ] **2.3 Complete material controls.** Add Roughness and Metallic and separate enable, values, intensity and inversion for every channel. Verify glossy raised scales with untouched metallic values using a test pattern. Check disabled channels, clipping and layer order.
+- [x] **2.3 Complete material controls.** Add Roughness and Metallic and separate enable, values, intensity and inversion for every channel. Verify glossy raised scales with untouched metallic values using a test pattern. Check disabled channels, clipping and layer order.
 
 - [ ] **2.4 Review the complete pore example.** Save, reopen and change both layers independently. Confirm that brush strokes remain fixed and live layers update. Record preview latency and visible differences before expanding.
 
