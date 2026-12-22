@@ -730,6 +730,13 @@ static int multitex(Tex *tex,
     switch (tex->type) {
       case TEX_CLOUDS:
         if (tex->id.properties) {
+          if (const auto type = IDP_group_lookup_int(*tex->id.properties, "gu_pattern_v1")) {
+            const int seed = IDP_group_lookup_int(*tex->id.properties, "gu_seed").value_or(0);
+            texres->tin = bke::surface_pattern::generate(
+                *type, float3(texvec) / std::max(tex->noisesize, 1e-8f), float(seed));
+            retval = TEX_INT;
+            break;
+          }
           if (const auto seed = IDP_group_lookup_int(*tex->id.properties, "gu_fur_seed_v1")) {
             texres->tin = bke::surface_pattern::fur(
                 float3(texvec) / tex->noisesize + .5f, float(*seed), float3(1, 0, 0));

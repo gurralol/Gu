@@ -2108,6 +2108,11 @@ if(TEST_SRC_DIR_EXISTS)
   )
 
   add_blender_test(
+    bl_surface_patterns_catalog
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/surface_patterns_catalog.py
+  )
+
+  add_blender_test(
     bl_surface_patterns_settings
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/surface_patterns_settings.py
   )

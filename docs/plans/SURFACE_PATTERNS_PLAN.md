@@ -168,7 +168,7 @@ Depends on stages 2–4. Preserve editable sources during conversion and validat
 
 For each family, ship previews, defaults and brush and layer tests. Compare repeatability, supported controls, viewport output and baking. The generator examples above are candidates for each step.
 
-- [ ] **6.1 Noise.** Check repeatability across scales and seeds and inspect fine detail for aliasing.
+- [x] **6.1 Noise.** Check repeatability across scales and seeds and inspect fine detail for aliasing.
 
 - [ ] **6.2 Skin.** Check pores, wrinkles and grain across a face at several resolutions.
 

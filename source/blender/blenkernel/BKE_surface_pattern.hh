@@ -6,6 +6,8 @@
 
 namespace blender::bke::surface_pattern {
 
+float generate(int type, const float3 &p, float seed);
+
 /* Keep the cell center in its inner half so the compact support never crosses a boundary.
  * Rotate the lattice so a planar patch cannot fall between entire slices of pores.
  * Keep in sync with surface_patterns.pore_nodes. Relief sign belongs to the caller. */

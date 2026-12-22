@@ -121,12 +121,29 @@ def project(tree, pattern, coord, size, seed):
         mono = tree.nodes.new("ShaderNodeRGBToBW")
         connect(tree, mono.inputs[0], node.outputs['Color'])
         return mono.outputs[0]
+    if pattern.kind == 'WHITE':
+        white = tree.nodes.new("ShaderNodeTexWhiteNoise")
+        white.noise_dimensions = '4D'
+        connect(tree, white.inputs['Vector'], operation(tree, 'VectorMath', 'FLOOR', point))
+        connect(tree, white.inputs['W'], seed)
+        return white.outputs['Value']
+    if pattern.kind == 'VORONOI':
+        cells = tree.nodes.new("ShaderNodeTexVoronoi")
+        cells.voronoi_dimensions = '4D'
+        cells.inputs['Scale'].default_value = 1
+        cells.inputs['Detail'].default_value = 0
+        connect(tree, cells.inputs['Vector'], point)
+        connect(tree, cells.inputs['W'], seed)
+        return operation(tree, 'Math', 'MINIMUM', 1, cells.outputs['Distance'])
     noise = tree.nodes.new("ShaderNodeTexNoise")
     noise.noise_dimensions = '4D'
     noise.inputs['Scale'].default_value = 1
-    noise.inputs['Detail'].default_value = 0
+    noise.inputs['Detail'].default_value = 4 if pattern.kind == 'FBM' else 0
     connect(tree, noise.inputs['Vector'], point)
     connect(tree, noise.inputs['W'], seed)
+    if pattern.kind == 'RIDGED':
+        signed = operation(tree, 'Math', 'MULTIPLY_ADD', noise.outputs['Fac'], 2, -1)
+        return operation(tree, 'Math', 'SUBTRACT', 1, operation(tree, 'Math', 'ABSOLUTE', signed))
     return noise.outputs['Fac']
 
 
@@ -337,8 +354,12 @@ from bpy.props import (CollectionProperty, EnumProperty, FloatProperty, IntPrope
 
 
 KINDS = [('NONE', 'None', ''), ('PORES', 'Skin Pores', 'Seeded surface pores'),
-         ('NOISE', 'Noise', 'Smooth noise'), ('IMAGE', 'Image', 'Grayscale image'),
-         ('FUR', 'Short Fur', 'Combable fur tufts')]
+         ('NOISE', 'Perlin Noise', 'Smooth noise'), ('IMAGE', 'Image', 'Grayscale image'),
+         ('FUR', 'Short Fur', 'Combable fur tufts'),
+         ('FBM', 'Fractal Noise', 'Noise over five frequencies'),
+         ('VORONOI', 'Voronoi', 'Cell distance'),
+         ('RIDGED', 'Ridged Noise', 'Folded Perlin ridges'),
+         ('WHITE', 'White Noise', 'Independent values per cell')]
 
 
 MAPPINGS = [('OBJECT', 'Object', 'Model coordinates'), ('TRIPLANAR', 'Triplanar', 'Blend three projections'),
@@ -399,6 +420,9 @@ def make_texture(pattern):
             tex['gu_pores_seed_v1'] = pattern.seed
         elif pattern.kind == 'FUR':
             tex['gu_fur_seed_v1'] = pattern.seed
+        else:
+            tex['gu_pattern_v1'] = next(i for i, entry in enumerate(KINDS) if entry[0] == pattern.kind)
+            tex['gu_seed'] = pattern.seed
     return tex
 
 
@@ -735,8 +759,7 @@ def draw_picker(layout, context, *, layer=False):
                 box.label(text="Open or relink an image", icon='INFO')
         else:
             box.prop(source, 'size')
-            if source.kind in {'PORES', 'FUR'} or layer:
-                box.prop(source, 'seed')
+            box.prop(source, 'seed')
         if layer:
             if source.kind == 'IMAGE':
                 box.prop(source, 'size')
@@ -754,7 +777,7 @@ def draw_picker(layout, context, *, layer=False):
             if source.mode == 'SCATTER':
                 box.prop(source, 'scatter')
                 box.prop(source, 'variation')
-                if source.kind != 'PORES':
+                if source.kind == 'IMAGE':
                     box.prop(source, 'seed')
             box.operator('paint.surface_pattern', text="Use on Brush").action = 'APPLY'
     if layer and context.mode != 'SCULPT':

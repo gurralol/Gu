@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Check the generator library through brush, sculpt and baked material paths."""
+import bpy
+import numpy as np
+from bl_operators import surface_patterns as sp
+from bl_operators.paint_stack import coverage_alpha
+
+
+def check(kind, label):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.ed.undo_push()
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=64, y_subdivisions=64, size=2)
+    obj = bpy.context.object
+    mat = bpy.data.materials.new(label)
+    obj.data.materials.append(mat)
+    stack = mat.paint_stack
+    stack.resolution = 64
+    source = bpy.context.scene.surface_pattern
+    source.kind = kind
+    source.size = .27
+    source.seed = 13
+    sp.thumbnail(source)
+    tex = sp.make_texture(source)
+    expected = np.array([tex.evaluate(v.co)[3] for v in obj.data.vertices])
+    assert np.isfinite(expected).all() and np.ptp(expected) > .05, kind
+    source.seed += 1
+    other = sp.make_texture(source)
+    assert any(other.evaluate(v.co)[3] != expected[v.index] for v in obj.data.vertices)
+    source.seed -= 1
+    assert bpy.ops.material.pattern_layer() == {'FINISHED'}
+    assert bpy.ops.material.pattern_bake() == {'FINISHED'}
+    pixels = coverage_alpha(stack.active.coverage, 64)
+    assert np.isfinite(pixels).all() and np.ptp(pixels) > .05, kind
+    bpy.ops.object.mode_set(mode='SCULPT')
+    index = next(i for i, item in enumerate(sp.KINDS) if item[0] == kind)
+    args = dict(pattern_type=index, pattern_size=source.size, pattern_seed=source.seed, height_scale=.1)
+    assert bpy.ops.sculpt.layer_edit(action='PATTERN', **args) == {'FINISHED'}
+    actual = np.array([v.co.z for v in obj.data.vertices])
+    np.testing.assert_allclose(actual, expected * .1, atol=2e-6, err_msg=kind)
+    assert bpy.ops.sculpt.layer_edit(action='UPDATE_PATTERN', **args) == {'FINISHED'}
+    np.testing.assert_array_equal(actual, [v.co.z for v in obj.data.vertices])
+    print(label, float(pixels.min()), float(pixels.max()), flush=True)
+
+
+for kind, label, _ in sp.KINDS:
+    if kind not in {'IMAGE', 'NONE'}:
+        check(kind, label)

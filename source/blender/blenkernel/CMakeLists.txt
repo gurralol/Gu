@@ -294,6 +294,7 @@ set(SRC
   intern/subdiv_topology.cc
   intern/text.cc
   intern/text_suggestions.cc
+  intern/surface_pattern.cc
   intern/texture.cc
   intern/tracking.cc
   intern/tracking_auto.cc

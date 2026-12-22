@@ -457,11 +457,8 @@ static void decode(const IDProperty &item, MutableSpan<float3> delta)
 
 static float sample_pattern(const int type, float3 p, const float seed, const ImBuf *image)
 {
-  if (type == 1) {
-    return bke::surface_pattern::pores(p, 1.0f, seed);
-  }
-  if (type == 2) {
-    return noise::perlin(float4(p, seed));
+  if (type != 3) {
+    return bke::surface_pattern::generate(type, p, seed);
   }
   if (!image) {
     return 0;
@@ -2097,7 +2094,7 @@ void SCULPT_OT_layer_edit(wmOperatorType *ot)
   control_properties(ot);
   RNA_def_enum(ot->srna, "action", actions, Add, "Action", "");
   RNA_def_property_flag(
-      RNA_def_int(ot->srna, "pattern_type", 1, 1, 4, "Pattern", "", 1, 4), PROP_HIDDEN);
+      RNA_def_int(ot->srna, "pattern_type", 1, 1, 23, "Pattern", "", 1, 23), PROP_HIDDEN);
   RNA_def_property_flag(
       RNA_def_int(ot->srna, "pattern_seed", 7, 0, 16777215, "Seed", "", 0, 1000), PROP_HIDDEN);
   RNA_def_property_flag(
