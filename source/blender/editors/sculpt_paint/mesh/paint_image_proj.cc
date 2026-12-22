@@ -2078,6 +2078,7 @@ static ProjPixel *project_paint_uvpixel_init(const ProjPaintState *ps,
 
   /* Screen-space unclamped, we could keep its z and w values but don't need them at the moment. */
   if (ps->brush->mtex.brush_map_mode == MTEX_MAP_MODE_3D ||
+      ps->brush->mask_mtex.brush_map_mode == MTEX_MAP_MODE_3D ||
       (ps->deposition.grain_mapping == 2 && ps->deposition.grain_strength > 0.0f))
   {
     copy_v3_v3(projPixel->worldCoSS, world_spaceCo);
@@ -3182,6 +3183,7 @@ static void project_paint_face_init(const ProjPaintState *ps,
   float *uv1co, *uv2co, *uv3co;
   float pixelScreenCo[4];
   const bool do_3d_mapping = ps->brush->mtex.brush_map_mode == MTEX_MAP_MODE_3D ||
+                             ps->brush->mask_mtex.brush_map_mode == MTEX_MAP_MODE_3D ||
                              (ps->deposition.grain_mapping == 2 &&
                               ps->deposition.grain_strength > 0.0f);
 
@@ -5771,8 +5773,21 @@ static void do_projectpaint_thread(TaskPool *__restrict /*pool*/, void *ph_v)
 
             /* Mask texture. */
             if (ps->is_maskbrush) {
-              float texmask = BKE_brush_sample_masktex(
-                  ps->paint, ps->brush, projPixel->projCoSS, thread_index, pool);
+              float texmask;
+              if (brush->mask_mtex.brush_map_mode == MTEX_MAP_MODE_3D) {
+                float4 rgba;
+                texmask = BKE_brush_sample_tex_3d(ps->paint,
+                                                  brush,
+                                                  &brush->mask_mtex,
+                                                  float3(projPixel->worldCoSS),
+                                                  rgba,
+                                                  thread_index,
+                                                  pool);
+              }
+              else {
+                texmask = BKE_brush_sample_masktex(
+                    ps->paint, ps->brush, projPixel->projCoSS, thread_index, pool);
+              }
               CLAMP(texmask, 0.0f, 1.0f);
               custom_mask *= texmask;
             }

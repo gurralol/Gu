@@ -1218,6 +1218,7 @@ static void rna_def_brush_texture_slot(BlenderRNA *brna)
   PropertyRNA *prop;
 
   static const EnumPropertyItem prop_mask_paint_map_mode_items[] = {
+      {MTEX_MAP_MODE_3D, "3D", 0, "Surface", "Sample the model in 3D projection painting"},
       {MTEX_MAP_MODE_VIEW, "VIEW_PLANE", 0, "View Plane", ""},
       {MTEX_MAP_MODE_TILED, "TILED", 0, "Tiled", ""},
       {MTEX_MAP_MODE_RANDOM, "RANDOM", 0, "Random", ""},
