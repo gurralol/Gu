@@ -653,11 +653,52 @@ class SCULPT_OT_pattern_settings(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class MATERIAL_OT_review_pattern_uv(bpy.types.Operator):
+    bl_idname = "material.review_pattern_uv"
+    bl_label = "Review Pattern Mapping"
+    bl_options = {'UNDO'}
+
+    choice: EnumProperty(items=[('KEEP', 'Keep UVs', ''), ('PROJECT', 'Use Triplanar', '')])
+
+    def execute(self, context):
+        mat = context.object.active_material
+        layer = mat.paint_stack.active
+        if not layer or layer.pattern.mapping != 'UV':
+            return {'CANCELLED'}
+        if self.choice == 'PROJECT':
+            group = next((node for node in mat.node_tree.nodes if node.get("paint_uid") == layer.uid
+                          and node.get("paint_role") == "pattern"), None)
+            if not group:
+                return {'CANCELLED'}
+            layer.pattern.mapping = 'TRIPLANAR'
+            group.node_tree = pattern_group(layer)
+        layer.pattern['uv_reviewed'] = True
+        return {'FINISHED'}
+
+
+def draw_uv_review(layout, obj, uv_map, sculpt=False):
+    stack = obj.data.get("_bp_sculpt_layers", {})
+    if uv_map in obj.data.uv_layers and uv_map not in stack.get('uv_risk', '').splitlines():
+        return
+    box = layout.box()
+    box.label(text="UV placement may have shifted", icon='ERROR')
+    box.label(text="Triplanar changes pattern placement")
+    row = box.row(align=True)
+    if sculpt:
+        row.operator("sculpt.layer_edit", text="Keep UVs").action = 'KEEP_UV'
+        row.operator("sculpt.layer_edit", text="Use Triplanar").action = 'TRIPLANAR'
+    else:
+        row.operator("material.review_pattern_uv", text="Keep UVs").choice = 'KEEP'
+        row.operator("material.review_pattern_uv", text="Use Triplanar").choice = 'PROJECT'
+
+
 def draw_relief(box, context, source):
     stack = context.object.data.get("_bp_sculpt_layers")
     item = stack and stack.get("layer_%d" % stack["active"])
     live = item and item.get("pattern")
     if live:
+        if item.get('mapping') == 2 and not item.get('uv_reviewed'):
+            draw_uv_review(box, context.object, item.get('uv_map', ''), sculpt=True)
         draw_controls(box, context, KINDS[live][0])
         box.operator("sculpt.pattern_settings", icon='EYEDROPPER')
         box.operator("sculpt.layer_edit", text="Bake Pattern").action = 'BAKE_PATTERN'
@@ -710,11 +751,14 @@ def draw_picker(layout, context, *, layer=False):
                 if source.kind != 'PORES':
                     box.prop(source, 'seed')
             box.operator('paint.surface_pattern', text="Use on Brush").action = 'APPLY'
-    if layer and context.mode != 'SCULPT' and context.area.type == 'VIEW_3D':
+    if layer and context.mode != 'SCULPT':
         mat = context.object.active_material
         active = mat and mat.paint_stack.active
         if active and active.pattern.kind != 'NONE':
-            draw_controls(box, context, active.pattern.kind)
+            if active.pattern.mapping == 'UV' and not active.pattern.get('uv_reviewed'):
+                draw_uv_review(box, context.object, active.pattern.uv_map)
+            if context.area.type == 'VIEW_3D':
+                draw_controls(box, context, active.pattern.kind)
     if layer and context.mode != 'SCULPT' and source.kind != 'NONE':
         box.operator('material.pattern_layer', icon='ADD')
     if layer and context.mode == 'SCULPT':
@@ -728,7 +772,7 @@ def draw_picker(layout, context, *, layer=False):
         box.operator('paint.surface_pattern', text="Clear Pattern", icon='X').action = 'CLEAR'
 
 
-classes = (SurfacePattern, MATERIAL_OT_pattern_bake, PAINT_OT_pattern_control, MATERIAL_OT_pattern_layer, SCULPT_OT_pattern_settings, PAINT_OT_surface_pattern, PAINT_OT_pattern_browser, PAINT_OT_pattern_choose)
+classes = (SurfacePattern, MATERIAL_OT_review_pattern_uv, MATERIAL_OT_pattern_bake, PAINT_OT_pattern_control, MATERIAL_OT_pattern_layer, SCULPT_OT_pattern_settings, PAINT_OT_surface_pattern, PAINT_OT_pattern_browser, PAINT_OT_pattern_choose)
 
 
 

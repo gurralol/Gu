@@ -160,7 +160,7 @@ Depends on stages 2–4. Preserve editable sources during conversion and validat
 
 - [x] **5.3 Transfer controls during remesh.** Extend the existing layered copy operation for voxel, uniform and adaptive remeshing. Transfer scalar fields and reorient flow on the new surface. Check fur direction, feature count and original object isolation. Reject unreliable projections with a useful warning.
 
-- [ ] **5.4 Handle UV seams.** Test intact and split UV islands. Flag uncertain transfers and offer triplanar mapping only for affected layers. Verify accept and decline paths, including unchanged originals.
+- [x] **5.4 Handle UV seams.** Test intact and split UV islands. Flag uncertain transfers and offer triplanar mapping only for affected layers. Verify accept and decline paths, including unchanged originals.
 
 - [ ] **5.5 Check other sculpt workflows.** Test Multires grid changes, Dyntopo transitions and deformation. Preserve layered sources where topology changes would invalidate controls. Report unsupported operations before modifying data.
 

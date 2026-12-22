@@ -99,6 +99,8 @@ enum Action {
   Pattern,
   UpdatePattern,
   PaintControl,
+  KeepUV,
+  Triplanar,
   BakePattern,
 };
 
@@ -1138,6 +1140,41 @@ static wmOperatorStatus copy_result(bContext *C,
         id_us_min(&mat->id);
       }
     }
+    /* Remesh interpolation samples one value per vertex. A seam has more than one. */
+    std::string risk;
+    mesh.attributes().foreach_attribute([&](const bke::AttributeIter &attr) {
+      if (attr.domain != bke::AttrDomain::Corner || attr.data_type != bke::AttrType::Float2) {
+        return;
+      }
+      const VArraySpan<float2> uv = *mesh.attributes().lookup<float2>(attr.name);
+      const GroupedSpan<int> corners = mesh.vert_to_corner_map();
+      bool split = !transferred.contains(attr.name);
+      for (const int v : IndexRange(mesh.verts_num)) {
+        if (split) {
+          break;
+        }
+        for (const int i : corners[v]) {
+          if (math::distance_squared(uv[i], uv[corners[v].first()]) > 1e-12f) {
+            split = true;
+            break;
+          }
+        }
+      }
+      if (split) {
+        risk += std::string(attr.name) + "\n";
+      }
+    });
+    store(dest, "uv_risk", StringRefNull(risk));
+    for (const int id : order) {
+      IDProperty &item = *layer(dest, id);
+      if (integer(item, "pattern")) {
+        store(item, "uv_reviewed", 0);
+      }
+      if (integer(item, "mapping") == 2 && !risk.empty()) {
+        BKE_report(op->reports, RPT_WARNING, "Check UV seams on the copy in Surface Patterns");
+        break;
+      }
+    }
     composite(dest, new_basis, order, result->vert_positions_for_write());
     result->tag_positions_changed();
   }
@@ -1621,6 +1658,16 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
     store(*stack, "next", next + 1);
     store(*stack, "solo", 0);
   }
+  else if (action == KeepUV || action == Triplanar) {
+    if (!integer(*item, "pattern") || integer(*item, "mapping") != 2 || surface.grids) {
+      return OPERATOR_CANCELLED;
+    }
+    store(*item, "uv_reviewed", 1);
+    if (action == Triplanar) {
+      store(*item, "mapping", 1);
+      regenerate_pattern(mesh, basis, *item);
+    }
+  }
   else if (action == BakePattern) {
     if (const auto mask = IDP_group_lookup_float_array(*item, "mask", count)) {
       decode(*item, result);
@@ -1844,6 +1891,7 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
     store(target, "seed", RNA_int_get(op->ptr, "pattern_seed"));
     store(target, "depth", RNA_float_get(op->ptr, "height_scale"));
     store(target, "angle", RNA_float_get(op->ptr, "pattern_angle"));
+    store(target, "uv_reviewed", 0);
     store(target, "mapping", RNA_int_get(op->ptr, "pattern_mapping"));
     store(target, "uv_map", StringRefNull(uv_map));
     if (pattern_image) {
@@ -1989,6 +2037,8 @@ void SCULPT_OT_layer_edit(wmOperatorType *ot)
 {
   using namespace layers;
   static const EnumPropertyItem actions[] = {
+      {KeepUV, "KEEP_UV", 0, "Keep UVs", "Keep the transferred coordinates"},
+      {Triplanar, "TRIPLANAR", 0, "Use Triplanar", "Change projection on the active layer"},
       {BakePattern, "BAKE_PATTERN", 0, "Bake Pattern", "Make this layer directly sculptable"},
       {PaintControl, "CONTROL", 0, "Pattern Control", "Paint a procedural control"},
       {Pattern, "PATTERN", 0, "Add Pattern", "Add procedural relief"},

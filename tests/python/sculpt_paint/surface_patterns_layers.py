@@ -345,3 +345,45 @@ def remesh():
 
 
 remesh()
+
+
+def seams():
+    obj = bpy.context.object
+    mesh = obj.data
+    edit = bpy.ops.sculpt.layer_edit
+    uv = mesh.uv_layers.active.name
+    assert edit(action='PATTERN', pattern_mapping=2, pattern_uv=uv, height_scale=.01) == {'FINISHED'}
+    assert edit(action='VOXEL') == {'FINISHED'}
+    target = bpy.data.objects['Remeshed Layers.001']
+    stack = target.data['_bp_sculpt_layers']
+    assert uv in stack['uv_risk'].splitlines()
+    bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.context.view_layer.objects.active = target
+    target.select_set(True)
+    bpy.ops.object.mode_set(mode='SCULPT')
+    assert edit(action='KEEP_UV') == {'FINISHED'}
+    assert stack['layer_2']['mapping'] == 2
+    assert edit(action='TRIPLANAR') == {'FINISHED'}
+    assert stack['layer_2']['mapping'] == 1
+    assert mesh['_bp_sculpt_layers']['layer_2']['mapping'] == 2
+
+
+seams()
+
+
+def material_review():
+    bpy.ops.object.mode_set(mode='OBJECT')
+    obj = bpy.context.object
+    pat = bpy.context.scene.surface_pattern
+    pat.mapping = 'UV'
+    pat.uv_map = obj.data.uv_layers.active.name
+    assert bpy.ops.material.pattern_layer() == {'FINISHED'}
+    layer = obj.active_material.paint_stack.active
+    assert bpy.ops.material.review_pattern_uv(choice='KEEP') == {'FINISHED'}
+    assert layer.pattern.mapping == 'UV'
+    assert bpy.ops.material.review_pattern_uv(choice='PROJECT') == {'FINISHED'}
+    assert layer.pattern.mapping == 'TRIPLANAR'
+    assert bpy.data.objects['Sphere'].active_material.paint_stack.active.pattern.mapping == 'OBJECT'
+
+
+material_review()
