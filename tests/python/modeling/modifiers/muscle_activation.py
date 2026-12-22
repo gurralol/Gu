@@ -254,7 +254,60 @@ def check(path):
     assert active[29, 2] - passive[29, 2] > .05
 
 
+def weighted_arm(directory, coupled):
+    path = directory / "Weighted.blend"
+    muscle, bone, skin = build()
+    muscle.animation_data_clear()
+    mod = muscle.modifiers["Muscle"]
+    mod.use_activation = True
+    mod.fiber_contraction = .15
+    mod.activation_rise = .018
+    mod.activation_release = .035
+    if not coupled:
+        for obj in list(bpy.context.scene.objects):
+            if obj.type == 'MESH' and obj != muscle:
+                bpy.data.objects.remove(obj, do_unlink=True)
+        mod.use_collision = False
+    region = mod.activation_regions.new(name="Belly")
+    weights = muscle.vertex_groups.new(name=region.name)
+    region.vertex_group = weights.name
+    for v in muscle.data.vertices:
+        weights.add([v.index], max(0, 1 - abs(v.co.z) / .135), 'REPLACE')
+    for frame, value in ((1, 0), (12, .2), (25, 1), (36, 0)):
+        mod.activation = value
+        mod.keyframe_insert("activation", frame=frame)
+    bpy.ops.wm.save_as_mainfile(filepath=str(path))
+
+    def run(device):
+        bpy.ops.wm.open_mainfile(filepath=str(path))
+        scene = bpy.context.scene
+        scene.physics_device = device
+        muscle = bpy.data.objects["Biceps"]
+        skin = bpy.data.objects.get("Bound skin")
+        samples, times = [], []
+        for f in range(1, 37):
+            start = time.perf_counter()
+            scene.frame_set(f)
+            times.append((time.perf_counter()-start)*1000)
+            samples.append(np.concatenate([positions(muscle), positions(skin)]) if coupled else positions(muscle))
+        ev = muscle.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        assert ev.modifiers["Muscle"].active_physics_device == device
+        print(device, "weighted arm median/p95 ms", np.percentile(times[2:], [50, 95]))
+        return np.array(samples)
+
+    cpu = run("CPU")
+    gpu = run("CUDA")
+    print("Maximum CPU-CUDA error mm", abs(cpu-gpu).max()*1000)
+    # Isolate the material kernel from different contact ordering. For the full
+    # arm use the M1 contact tolerance of 0.1 mm, including skin readback.
+    np.testing.assert_allclose(cpu, gpu, rtol=0, atol=1e-4 if coupled else 2e-6)
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
-        transfer(Path(temp) / "Sleeve.blend")
-        check(Path(sys.argv[sys.argv.index("--") + 1]) if "--" in sys.argv else Path(temp) / "Arm.blend")
+        if sys.argv[-1] == "CUDA":
+            weighted_arm(Path(temp), coupled=False)
+            weighted_arm(Path(temp), coupled=True)
+        else:
+            transfer(Path(temp) / "Sleeve.blend")
+            check(Path(sys.argv[sys.argv.index("--") + 1]) if "--" in sys.argv else Path(temp) / "Arm.blend")

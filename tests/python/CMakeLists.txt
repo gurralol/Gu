@@ -979,6 +979,8 @@ if(WITH_XPBD_CUDA)
   if(WITH_XPBD_CUDA_TESTS)
     add_strict_volume_tests(CUDA)
     set(_physics_dir ${TEST_PYTHON_DIR}/modeling/modifiers)
+    add_blender_test(modifier_muscle_activation_cuda
+      --python ${_physics_dir}/muscle_activation.py -- CUDA)
     add_blender_test(modifier_fascia_fat_cuda
       --python ${_physics_dir}/fascia_fat.py -- --device CUDA)
     add_blender_test(modifier_physics_quality_cuda

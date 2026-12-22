@@ -2157,6 +2157,8 @@ static void advance_substep(World &world,
         const bool host_volume = body.volume && (!body.volume->plastic.is_empty() ||
                                                  !body.volume->pressure.is_empty());
         const bool patch = body.attachments && body.attachments->has_patch;
+        /* Regional drives share the same targets on both paths. Coupled volumes,
+         * plasticity, pressure and patch attachments must solve on the host. */
         if (world.device_solver && !coupled && !host_volume && !body.rod_set && !patch) {
           const bool uninterrupted = isolated && quality[b] == 0 && !settings.use_floor &&
                                      settings.pressure_scale == 0 && body.seam_lambda.is_empty() &&

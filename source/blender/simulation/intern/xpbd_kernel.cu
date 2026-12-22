@@ -151,7 +151,7 @@ __device__ void solve_cell(Vec *world,
       project(p,
               masses,
               gradient,
-              length - (1.0 - contraction),
+              length - (1.0 - (tet.target ? *tet.target : contraction)),
               tet.fiber_compliance * inv_dt2,
               tet.fiber_lambda);
     }

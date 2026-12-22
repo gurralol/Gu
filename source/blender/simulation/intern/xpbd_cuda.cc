@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
+#include <cstdio>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -161,6 +163,7 @@ class CudaSolver final : public DeviceSolver {
   CUdeviceptr links = 0, corner_offsets = 0, corners = 0;
   bool on_device = false;
   struct MaterialBuffer {
+    CUdeviceptr targets = 0;
     CUdeviceptr elements = 0;
     CUdeviceptr offsets = 0;
     const Coloring *colors = nullptr;
@@ -1052,6 +1055,9 @@ class CudaSolver final : public DeviceSolver {
     }
     closures.clear();
     for (const auto &item : materials) {
+      if (item.second.targets) {
+        cuMemFree(item.second.targets);
+      }
       if (item.second.elements) {
         cuMemFree(item.second.elements);
       }
@@ -1107,12 +1113,48 @@ class CudaSolver final : public DeviceSolver {
     return status == CUDA_SUCCESS ? finished : status;
   }
 
+  CUresult upload_targets(const TetrahedronSet &volume, const MaterialBuffer &buffer)
+  {
+    /* Earlier substeps can still have deferred launches reading this buffer. */
+    CUresult status = flush();
+    if (status != CUDA_SUCCESS) {
+      return status;
+    }
+    const size_t bytes = volume.targets.size() * sizeof(double);
+    const bool profile = std::getenv("XPBD_ACTIVATION_PROFILE") != nullptr;
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point start;
+    if (profile) {
+      status = cuStreamSynchronize(stream);
+      if (status != CUDA_SUCCESS) {
+        return status;
+      }
+      start = Clock::now();
+    }
+    status = stage({{buffer.targets, volume.targets.data(), bytes}});
+    if (profile && status == CUDA_SUCCESS) {
+      status = cuStreamSynchronize(stream);
+      const double us = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
+      fprintf(stderr, "XPBD activation upload %zu bytes %.3f us\n", bytes, us);
+    }
+    return status;
+  }
+
   CUresult upload_volume(const TetrahedronSet &volume, MaterialBuffer &buffer)
   {
+    if (!volume.targets.is_empty() && !buffer.targets) {
+      const CUresult status = cuMemAlloc(&buffer.targets, volume.targets.size() * sizeof(double));
+      if (status != CUDA_SUCCESS) {
+        return status;
+      }
+    }
     Array<CudaTetrahedron> packed(volume.cells.size());
     for (const int i : volume.coloring.order.index_range()) {
       const Tetrahedron &tet = volume.cells[volume.coloring.order[i]];
       CudaTetrahedron &out = packed[i];
+      out.target = buffer.targets ?
+                       reinterpret_cast<const double *>(buffer.targets) + volume.coloring.order[i] :
+                       nullptr;
       std::copy_n(tet.vertices.data(), 4, out.vertices);
       out.inverse_rest_determinant = tet.inverse_rest_determinant;
       out.shear_compliance = tet.shear_compliance;
@@ -1397,6 +1439,12 @@ class CudaSolver final : public DeviceSolver {
       }
       if (status != CUDA_SUCCESS) {
         continue;
+      }
+      if (first_pass && buffer.targets) {
+        status = upload_targets(*body.volume, buffer);
+        if (status != CUDA_SUCCESS) {
+          break;
+        }
       }
       const bool strand = set->kind() == ConstraintSet::Kind::Strand;
       if (!buffer.elements && !strand) {

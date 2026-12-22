@@ -18,6 +18,7 @@ struct CudaTetrahedron {
   double previous_bulk, damping;
   double fiber[3];
   double fiber_compliance, fiber_lambda;
+  const double *target;
 };
 
 struct CudaSurfaceConstraint {

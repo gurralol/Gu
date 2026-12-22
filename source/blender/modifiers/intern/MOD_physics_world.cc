@@ -3653,13 +3653,7 @@ static void simulate(const ModifierEvalContext *ctx,
     if (painted && !fill && world_settings.device == xpbd::Device::CUDA) {
       report(true, "Painted wet guides use the CPU solver");
     }
-    const bool regional = std::any_of(sources.begin(), sources.end(), [](const BodySource &s) {
-      return !s.settings.region_weights.is_empty();
-    });
-    if (regional && world_settings.device == xpbd::Device::CUDA) {
-      report(true, "Regional activation uses the CPU solver");
-    }
-    if (!fill && !painted && !regional && (world_settings.device == xpbd::Device::CUDA || automatic) && !sources.is_empty()) {
+    if (!fill && !painted && (world_settings.device == xpbd::Device::CUDA || automatic) && !sources.is_empty()) {
       cache->device_solver = xpbd::create_cuda_solver(cache->device_error);
       if (!cache->device_solver && automatic) {
         cache->device_error.clear();
@@ -3816,6 +3810,17 @@ static void simulate(const ModifierEvalContext *ctx,
                               spec.bend_weights,
                               spec.patch);
         record_links(b, spec, before);
+      }
+    }
+    if (cache->device_solver) {
+      for (const xpbd::Body &body : cache->bodies) {
+        if (!body.settings.region_weights.is_empty() && body.volume &&
+            (!body.volume->plastic.is_empty() || !body.volume->pressure.is_empty() ||
+             (body.attachments && body.attachments->has_patch)))
+        {
+          report(true, "Plastic, pressure or patch-coupled muscle constraints use the CPU");
+          break;
+        }
       }
     }
     if (!rigid_targets.is_empty()) {
