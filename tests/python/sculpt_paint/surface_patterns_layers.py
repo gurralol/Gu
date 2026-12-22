@@ -38,3 +38,28 @@ def relief():
 
 
 relief()
+
+
+def material():
+    bpy.ops.object.mode_set(mode='OBJECT')
+    obj = bpy.context.object
+    assert not obj.data.uv_layers
+    mat = bpy.data.materials.new("Surface")
+    obj.data.materials.append(mat)
+    tree = mat.node_tree
+    normal = tree.nodes.new("ShaderNodeNormalMap")
+    shader = tree.nodes['Principled BSDF']
+    tree.links.new(normal.outputs[0], shader.inputs['Normal'])
+    bpy.context.scene.surface_pattern.kind = 'PORES'
+    assert bpy.ops.material.pattern_layer() == {'FINISHED'}
+    layer = mat.paint_stack.active
+    assert not layer.coverage and layer.pattern.kind == 'PORES'
+    bump = shader.inputs['Normal'].links[0].from_node
+    assert bump.inputs['Normal'].links[0].from_node == normal
+    group = next(n.node_tree for n in tree.nodes if n.get("paint_role") == 'pattern')
+    layer.pattern.seed = 123
+    assert group.nodes['Seed'].outputs[0].default_value == 123
+    assert shader.inputs['Base Color'].is_linked and bump.inputs['Height'].is_linked
+
+
+material()

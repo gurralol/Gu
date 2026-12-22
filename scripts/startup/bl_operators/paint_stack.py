@@ -115,6 +115,8 @@ class CompositeCache:
         full = stack.resolution
         n = (full+stride-1)//stride
         layers = list(stack.layers if layers is None else layers)
+        if any(layer.pattern.kind != 'NONE' for layer in layers):
+            raise ValueError("Bake live pattern layers before image compositing")
         # Color plus alpha, or one scalar plus alpha. Reserve space for tile bookkeeping.
         estimate = n*n*(16 if channel == "color" else 8) + ((n+127)//128)**2*512
         retain = self.track_changes and estimate <= stack.cache_mib*1024*1024
@@ -539,6 +541,8 @@ class MATERIAL_OT_paint_stack_pack(bpy.types.Operator):
         nodes = {(n.get("paint_uid"), n.get("paint_role")): n for n in tree.nodes if n.get("paint_uid")}
         jobs = []
         for layer in stack.layers:
+            if layer.pattern.kind != 'NONE':
+                continue
             for role, target, image in (("canvas", "fill", layer.coverage), ("mask", "invert", layer.mask)):
                 dest = nodes.get((layer.uid, target))
                 if role == "mask" and not dest and not image:
@@ -882,6 +886,8 @@ def select_canvas(material):
     tree = material.node_tree
     layer = material.paint_stack.active
     target = layer_canvas(layer)
+    if not target:
+        return False
     node = next((node for node in tree.nodes if node.get("paint_uid") == layer.uid and
                  node.type == 'TEX_IMAGE' and node.image == target), None)
     if not node:
@@ -895,24 +901,30 @@ def select_canvas(material):
     return True
 
 
-def append_layer(mat, shader):
+def append_layer(mat, shader, pattern=None):
     stack = mat.paint_stack
     tree = mat.node_tree
     for node in tree.nodes:
         if node.get("paint_uid"):
             node.location.x -= 1050
-    image = new_canvas(stack, mat.name + " Coverage")
-    image.pack()
     layer = stack.layers.add()
-    layer.name = "Paint " + str(len(stack.layers))
     stack.active_index = len(stack.layers) - 1
     layer.uid = uuid4().hex
-    layer.coverage = image
-    node = tree.nodes.new("ShaderNodeTexImage")
-    node["paint_uid"] = layer.uid
-    node["paint_role"] = "canvas"
-    node.label = layer.name + " Coverage"
-    node.image = image
+    if pattern:
+        layer.pattern.assign(pattern)
+        layer.name = next(label for kind, label, _ in surface_patterns.KINDS if kind == pattern.kind)
+        layer.lock_metallic = layer.lock_roughness = True
+        layer.height = -.02
+        node = layer_node(tree, layer, "ShaderNodeGroup", "pattern", (0, 0))
+        node.node_tree = surface_patterns.pattern_group(layer)
+    else:
+        image = new_canvas(stack, mat.name + " Coverage")
+        image.pack()
+        layer.name = "Paint " + str(len(stack.layers))
+        layer.coverage = image
+        node = layer_node(tree, layer, "ShaderNodeTexImage", "canvas", (0, 0))
+        node.label = layer.name + " Coverage"
+        node.image = image
     node.location = shader.location.x - 1000, shader.location.y - 400
     connect_channels(tree, shader, layer, node)
 

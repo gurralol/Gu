@@ -18,6 +18,84 @@ def operation(tree, kind, op, *args, output=0):
     return node.outputs[output]
 
 
+def material_signal(tree, pattern):
+    coord = tree.nodes.new("ShaderNodeTexCoord").outputs['Object']
+    size = tree.nodes.new("ShaderNodeValue")
+    size.name = 'Size'
+    size.outputs[0].default_value = pattern.size
+    seed = tree.nodes.new("ShaderNodeValue")
+    seed.name = 'Seed'
+    seed.outputs[0].default_value = pattern.seed
+    if pattern.kind == 'PORES':
+        return pore_nodes(tree, coord, size.outputs[0], seed.outputs[0])
+    point = operation(tree, 'VectorMath', 'DIVIDE', coord, size.outputs[0])
+    if pattern.kind == 'IMAGE':
+        node = tree.nodes.new('ShaderNodeTexImage')
+        node.image = pattern.image
+        node.projection = 'BOX'
+        node.projection_blend = .2
+        connect(tree, node.inputs['Vector'], point)
+        mono = tree.nodes.new("ShaderNodeRGBToBW")
+        connect(tree, mono.inputs[0], node.outputs['Color'])
+        return mono.outputs[0]
+    noise = tree.nodes.new("ShaderNodeTexNoise")
+    noise.noise_dimensions = '4D'
+    noise.inputs['Scale'].default_value = 1
+    noise.inputs['Detail'].default_value = 0
+    connect(tree, noise.inputs['Vector'], point)
+    connect(tree, noise.inputs['W'], seed.outputs[0])
+    return noise.outputs['Fac']
+
+
+def pattern_group(layer):
+    tree = bpy.data.node_groups.new(layer.name, 'ShaderNodeTree')
+    tree.interface.new_socket(name="Alpha", in_out='OUTPUT', socket_type='NodeSocketFloat')
+    result = tree.nodes.new('NodeGroupOutput')
+    signal = material_signal(tree, layer.pattern)
+    connect(tree, result.inputs['Alpha'], signal)
+    for index, node in enumerate(tree.nodes):
+        node.location = (index // 4 * 230, -(index % 4) * 350)
+    result.location = (len(tree.nodes) * 60, 0)
+    return tree
+
+
+def update_material(pattern, context):
+    mat = pattern.id_data
+    if not isinstance(mat, bpy.types.Material) or not mat.node_tree:
+        return
+    uid = next((layer.uid for layer in mat.paint_stack.layers if layer.pattern == pattern), None)
+    if uid:
+        for node in mat.node_tree.nodes:
+            if node.get("paint_uid") == uid and node.get("paint_role") == "pattern":
+                node.node_tree.nodes["Size"].outputs[0].default_value = pattern.size
+                node.node_tree.nodes["Seed"].outputs[0].default_value = pattern.seed
+
+
+class MATERIAL_OT_pattern_layer(bpy.types.Operator):
+    bl_idname = "material.pattern_layer"
+    bl_label = "Add Pattern Layer"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        from .paint_stack import principled
+        mat = getattr(context.object, 'active_material', None)
+        return bool(mat and mat.is_editable and mat.paint_stack.version in {0, 1} and
+                    mat.paint_stack.inspection == 'MATERIAL' and principled(mat))
+
+    def execute(self, context):
+        from .paint_stack import append_layer, principled
+        source = context.scene.surface_pattern
+        if source.kind == 'NONE' or source.missing():
+            self.report({'WARNING'}, "Choose a pattern or relink the source image")
+            return {'CANCELLED'}
+        mat = context.object.active_material
+        append_layer(mat, principled(mat), source)
+        mat.paint_stack.version = 1
+        context.view_layer.update()
+        return {'FINISHED'}
+
+
 def pore_nodes(tree, position, size, seed):
     """Match bke::surface_pattern::pores, including the 4D cell hash."""
     def vector(op, *args, output=0):
@@ -26,7 +104,7 @@ def pore_nodes(tree, position, size, seed):
     def scalar(op, *args):
         return operation(tree, 'Math', op, *args)
 
-    q = vector('DIVIDE', position, (size,) * 3)
+    q = vector('DIVIDE', position, size if isinstance(size, bpy.types.NodeSocket) else (size,) * 3)
     rotated = tree.nodes.new('ShaderNodeCombineXYZ')
     for axis, row in enumerate(((2, -2, 1), (2, 1, -2), (1, 2, 2))):
         connect(tree, rotated.inputs[axis], vector('DOT_PRODUCT', q, row, output=1))
@@ -35,7 +113,7 @@ def pore_nodes(tree, position, size, seed):
     noise = tree.nodes.new('ShaderNodeTexWhiteNoise')
     noise.noise_dimensions = '4D'
     connect(tree, noise.inputs['Vector'], cell)
-    noise.inputs['W'].default_value = seed
+    connect(tree, noise.inputs['W'], seed)
     center = vector('ADD', vector('MULTIPLY', noise.outputs['Color'], (.5,) * 3), (.25,) * 3)
     d = vector('SUBTRACT', vector('SUBTRACT', p, cell), center)
     radius = vector('DOT_PRODUCT', d, d, output=1)
@@ -54,8 +132,8 @@ KINDS = [('NONE', 'None', ''), ('PORES', 'Skin Pores', 'Seeded surface pores'),
 class SurfacePattern(bpy.types.PropertyGroup):
     version: IntProperty(default=1)
     kind: EnumProperty(items=KINDS, default='NONE')
-    seed: IntProperty(name="Seed", min=0, max=16777215, default=7)
-    size: FloatProperty(name="Size", min=.0001, soft_max=2, default=.12, precision=4)
+    seed: IntProperty(name="Seed", min=0, max=16777215, default=7, update=update_material)
+    size: FloatProperty(name="Size", min=.0001, soft_max=2, default=.12, precision=4, update=update_material)
     image: PointerProperty(type=bpy.types.Image)
     mode: EnumProperty(items=[('SURFACE', 'Surface', 'Keep placement fixed to the model')])
     depth: FloatProperty(name="Relief", default=-.01, soft_min=-.1, soft_max=.1, precision=4)
@@ -266,6 +344,8 @@ def draw_picker(layout, context, *, layer=False):
                 box.prop(source, 'seed')
         if not layer:
             box.operator('paint.surface_pattern', text="Use on Brush").action = 'APPLY'
+    if layer and context.mode != 'SCULPT' and source.kind != 'NONE':
+        box.operator('material.pattern_layer', icon='ADD')
     if layer and context.mode == 'SCULPT':
         draw_relief(box, context, source)
     brush = active_brush(context)
@@ -273,7 +353,7 @@ def draw_picker(layout, context, *, layer=False):
         box.operator('paint.surface_pattern', text="Clear Pattern", icon='X').action = 'CLEAR'
 
 
-classes = (SurfacePattern, SCULPT_OT_pattern_settings, PAINT_OT_surface_pattern, PAINT_OT_pattern_browser, PAINT_OT_pattern_choose)
+classes = (SurfacePattern, MATERIAL_OT_pattern_layer, SCULPT_OT_pattern_settings, PAINT_OT_surface_pattern, PAINT_OT_pattern_browser, PAINT_OT_pattern_choose)
 
 
 

@@ -517,7 +517,8 @@ def draw_paint_settings(layout, stack):
         row.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
     if layer.pigment and not layer.is_filter:
         layout.prop(layer, "edit_color", toggle=True)
-    layout.prop(layer, "fill")
+    if layer.pattern.kind == 'NONE':
+        layout.prop(layer, "fill")
     layout.prop(layer, "clip")
     layout.prop(layer, "group")
     if layer.group and layer.group in stack.groups:
@@ -630,6 +631,9 @@ def draw_material_layers(layout, context, material, *, viewport=False):
 
     obj = context.object
     stack = material.paint_stack
+    if not viewport and context.mode != 'SCULPT':
+        from bl_operators.surface_patterns import draw_picker
+        draw_picker(layout, context, layer=True)
     if context.scene.paint_stencil.generated:
         layout.operator("material.paint_map_restrict", text="Restore Previous Stencil")
     layout.enabled = material.is_editable
@@ -644,7 +648,13 @@ def draw_material_layers(layout, context, material, *, viewport=False):
 
     layer = stack.active
     draw_layer_stack(layout, stack, sculpt=False)
-    draw_paint_canvas(layout, context, stack)
+    if layer.pattern.kind != 'NONE':
+        layout.label(text="Live Surface Pattern", icon='TEXTURE')
+        layout.prop(layer.pattern, 'size')
+        if layer.pattern.kind != 'IMAGE':
+            layout.prop(layer.pattern, 'seed')
+    else:
+        draw_paint_canvas(layout, context, stack)
 
     panel = layer_section(layout, "settings", "Layer Settings")
     if panel:
