@@ -1574,6 +1574,19 @@ static void advance_substep(World &world,
     if (body.volume) {
       body.volume->contraction = std::lerp(
           from_body.contraction, body_inputs.contraction, target_fraction);
+      TetrahedronSet &volume = *body.volume;
+      const auto &weights = body.settings.region_weights;
+      if (!weights.is_empty()) {
+        volume.targets.reinitialize(volume.cells.size());
+        volume.targets.fill(0.0);
+        for (const int r : weights.index_range()) {
+          const double activation = std::lerp(
+              from_body.region_activation[r], body_inputs.region_activation[r], target_fraction);
+          for (const int i : volume.cells.index_range()) {
+            volume.targets[i] += weights[r][i] * activation * volume.contraction;
+          }
+        }
+      }
     }
     if (body.cloth_stretch) {
       body.cloth_stretch->set_fit(sim.rest, interpolate_cloth_fit(from_body.cloth_fit,
@@ -2830,6 +2843,22 @@ static void update_static_body_inputs(World &world,
     }
     world.reset();
   }
+  const auto previous_activation = world.inputs_at(whole_frame).bodies[b].region_activation;
+  if (previous_activation != edited.region_activation) {
+    const auto end = world.history.upper_bound(whole_frame);
+    for (const int i : previous_activation.index_range()) {
+      if (previous_activation[i] != edited.region_activation[i] &&
+          std::all_of(world.history.begin(), end, [&](const auto &entry) {
+            return entry.second.bodies[b].region_activation[i] == previous_activation[i];
+          }))
+      {
+        for (auto it = world.history.begin(); it != end; ++it) {
+          it->second.bodies[b].region_activation[i] = edited.region_activation[i];
+        }
+      }
+    }
+    world.reset();
+  }
   if (previous_fit != edited.cloth_fit) {
     const auto end = world.history.upper_bound(whole_frame);
     for (const int axis : IndexRange(2)) {
@@ -3090,6 +3119,10 @@ void advance_to_frame(World &world, const double time, const FrameInputs &inputs
           body.floor = interpolate_floor(*from_body.floor, *to.floor, factor);
         }
         body.contraction = std::lerp(from_body.contraction, to.contraction, factor);
+        for (const int r : body.region_activation.index_range()) {
+          body.region_activation[r] = std::lerp(
+              from_body.region_activation[r], to.region_activation[r], factor);
+        }
         body.pressure = std::lerp(from_body.pressure, to.pressure, factor);
         body.root_roll = std::lerp(from_body.root_roll, to.root_roll, factor);
         body.rest_twist = std::lerp(from_body.rest_twist, to.rest_twist, factor);

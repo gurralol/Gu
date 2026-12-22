@@ -3651,7 +3651,13 @@ static void simulate(const ModifierEvalContext *ctx,
     if (painted && !fill && world_settings.device == xpbd::Device::CUDA) {
       report(true, "Painted wet guides use the CPU solver");
     }
-    if (!fill && !painted && (world_settings.device == xpbd::Device::CUDA || automatic) && !sources.is_empty()) {
+    const bool regional = std::any_of(sources.begin(), sources.end(), [](const BodySource &s) {
+      return !s.settings.region_weights.is_empty();
+    });
+    if (regional && world_settings.device == xpbd::Device::CUDA) {
+      report(true, "Regional activation uses the CPU solver");
+    }
+    if (!fill && !painted && !regional && (world_settings.device == xpbd::Device::CUDA || automatic) && !sources.is_empty()) {
       cache->device_solver = xpbd::create_cuda_solver(cache->device_error);
       if (!cache->device_solver && automatic) {
         cache->device_error.clear();
@@ -4245,6 +4251,7 @@ static void simulate(const ModifierEvalContext *ctx,
           [](const xpbd::BodyInputs &a, const xpbd::BodyInputs &b) {
             return a.collision == b.collision && a.pin_strengths == b.pin_strengths &&
                    a.cloth_fit == b.cloth_fit && a.contraction == b.contraction &&
+                   a.region_activation == b.region_activation &&
                    a.tightness == b.tightness && a.pressure == b.pressure &&
                    a.root_roll == b.root_roll && a.rest_twist == b.rest_twist;
           });

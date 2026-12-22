@@ -210,6 +210,8 @@ class TetrahedronSet final : public ConstraintSet {
   std::optional<double> floor;
   Array<PlasticStrain> plastic;
   void evolve_plasticity(const Particles &particles, double dt, double yield, double recovery);
+  /** Empty for a uniform drive. Otherwise one shortening target per rest cell. */
+  Array<double> targets;
   double contraction = 0.0;
   Coloring coloring;
   /** Cells protected from inversion by membrane or sliding attachment forces. */

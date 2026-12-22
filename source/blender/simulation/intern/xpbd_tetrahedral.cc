@@ -372,7 +372,7 @@ void TetrahedronSet::solve(Particles &particles, const double inverse_dt_squared
     solve_material(particles,
                    this->cells[i],
                    inverse_dt_squared,
-                   this->contraction,
+                   targets.is_empty() ? this->contraction : targets[i],
                    plastic.is_empty() ? nullptr : &plastic[i]);
   }, 64);
   if (pressure.is_empty()) {

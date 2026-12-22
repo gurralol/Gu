@@ -157,6 +157,37 @@ def axes():
     assert topology(mesh) != before
 
 
+def regional_motion():
+    obj, mod = fixture()
+    mod.use_activation = True
+    mod.activation = 1
+    group = obj.vertex_groups.new(name="Left")
+    group.add(range(4), 1, 'REPLACE')
+    group.add(range(4, 8), .5, 'REPLACE')
+    first = mod.activation_regions.new(name="Left")
+    first.vertex_group = group.name
+    opposite = obj.vertex_groups.new(name="Right")
+    opposite.add(range(8, 12), 1, 'REPLACE')
+    opposite.add(range(4), 1, 'REPLACE')
+    second = mod.activation_regions.new(name="Right")
+    second.vertex_group = opposite.name
+    for frame, value in ((1, 0), (12, 1), (23, 1), (24, 0), (40, 0)):
+        first.activation, second.activation = value, 1-value
+        for region in (first, second):
+            region.keyframe_insert("activation", frame=frame)
+    curve = np.array([sample(obj, f) for f in range(1, 41)])
+    assert np.isfinite(curve).all()
+    assert curve[22, 1] < .95 and curve[22, 2] > .99
+    assert curve[-1, 1] > .99 and curve[-1, 2] < .85
+    for f in (5, 23, 25, 40):
+        np.testing.assert_allclose(sample(obj, f), curve[f-1], atol=2e-6)
+    # Opposite drives on overlapping full groups equal one constant half drive.
+    obj, mod = fixture()
+    mod.fiber_contraction = .125
+    reference = np.array([sample(obj, f)[0] for f in range(1, 41)])
+    np.testing.assert_allclose(curve[:, 0], reference, atol=2e-6)
+
+
 if __name__ == "__main__":
     for amount in (0, .5, 1):
         np.testing.assert_allclose(motion(True, amount), motion(False, amount), atol=2e-6)
@@ -164,4 +195,5 @@ if __name__ == "__main__":
         persistence(Path(directory))
         regions(Path(directory))
     axes()
+    regional_motion()
     print("Muscle controls passed")
