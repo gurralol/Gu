@@ -43,6 +43,7 @@ static void free_data(ModifierData *md)
   physics_world::free_runtime(md->runtime);
   md->runtime = nullptr;
   data->pin_groups.free_no_destruct();
+  data->activation_regions.free_no_destruct();
   data->attachments.free_no_destruct();
   if (!(md->flag & eModifierFlag_SharedCaches)) {
     BKE_ptcache_free_list(&data->ptcaches);
@@ -64,6 +65,7 @@ static void copy_data(const ModifierData *md, ModifierData *target, const int fl
   auto *copy = reinterpret_cast<TetrahedralSoftbodyModifierData *>(target);
   BKE_modifier_copydata_generic(md, target, flag);
   BLI_duplicatelist(&copy->pin_groups, &source->pin_groups);
+  BLI_duplicatelist(&copy->activation_regions, &source->activation_regions);
   BLI_duplicatelist(&copy->attachments, &source->attachments);
   if (flag & LIB_ID_COPY_SET_COPIED_ON_WRITE) {
     target->flag |= eModifierFlag_SharedCaches;
@@ -81,6 +83,7 @@ static void blend_write(BlendWriter *writer, const ID * /*owner*/, const Modifie
   const auto *data = reinterpret_cast<const TetrahedralSoftbodyModifierData *>(md);
   writer->write_struct(data);
   writer->write_struct_list(&data->pin_groups);
+  writer->write_struct_list(&data->activation_regions);
   writer->write_struct_list(&data->attachments);
   BKE_ptcache_blend_write(writer, &const_cast<TetrahedralSoftbodyModifierData *>(data)->ptcaches);
 }
@@ -89,6 +92,7 @@ static void blend_read(BlendDataReader *reader, ModifierData *md)
 {
   auto *data = reinterpret_cast<TetrahedralSoftbodyModifierData *>(md);
   BLO_read_struct_list(reader, PhysicsPinGroup, &data->pin_groups);
+  BLO_read_struct_list(reader, MuscleRegion, &data->activation_regions);
   BLO_read_struct_list(reader, PhysicsAttachment, &data->attachments);
   if (data->ptcaches.first()) {
     BKE_ptcache_blend_read_data(reader, &data->ptcaches, &data->point_cache, false);

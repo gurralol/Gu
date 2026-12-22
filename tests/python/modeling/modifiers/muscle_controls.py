@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Activation on a row of isolated tetrahedra with three fixed corners per cell."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import bpy
+import numpy as np
+
+
+def fixture(count=3):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.physics_device = 'CPU'
+    scene.physics_frame_end = 48
+    scene.use_gravity = False
+    scene.render.fps = 60
+    mesh = bpy.data.meshes.new("Muscle")
+    vertices = [(i+x, y, z) for i in range(count) for x, y, z in
+                ((0, 0, 0), (.125, 0, 0), (0, .125, 0), (0, 0, -.125))]
+    mesh.from_pydata(vertices, [], [(i, i+1, i+2) for i in range(0, len(vertices), 4)])
+    mesh.attributes.new(".blendphys_tet_center", 'INT', 'FACE').data.foreach_set(
+        "value", list(range(3, len(vertices), 4)))
+    obj = bpy.data.objects.new("Muscle", mesh)
+    scene.collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    fixed = obj.vertex_groups.new(name="Pins")
+    fixed.add([i for i in range(len(vertices)) if i % 4 != 3], 1, 'REPLACE')
+    mod = obj.modifiers.new("Body", 'TETRAHEDRAL_SOFT_BODY')
+    mod.pin_vertex_group = fixed.name
+    mod.use_collision = mod.use_floor = False
+    mod.volume_compliance = .0001
+    mod.fiber_modulus = 100000
+    mod.fiber_contraction = .25
+    return obj, mod
+
+
+def sample(obj, frame):
+    bpy.context.scene.frame_set(frame)
+    ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    return np.array([-ev.data.vertices[i].co.z / .125 for i in range(3, len(obj.data.vertices), 4)])
+
+
+def motion(enabled, scale):
+    obj, mod = fixture()
+    assert not mod.use_activation and mod.activation == 0
+    mod.use_activation = enabled
+    for frame, value in ((1, 0), (12, 1), (24, 1), (36, 0), (48, 0)):
+        if enabled:
+            mod.activation = value * scale
+            mod.keyframe_insert("activation", frame=frame)
+        else:
+            mod.activation = 0
+            mod.fiber_contraction = .25 * value * scale
+            mod.keyframe_insert("fiber_contraction", frame=frame)
+    return np.array([sample(obj, frame) for frame in range(1, 49)])
+
+
+def persistence(directory):
+    obj, mod = fixture()
+    bpy.ops.ed.undo_push(message="Passive")
+    mod.use_activation = True
+    mod.activation = 2
+    assert mod.activation == 1
+    mod.activation = .5
+    bpy.ops.ed.undo_push(message="Active")
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    assert not bpy.data.objects["Muscle"].modifiers[0].use_activation
+    assert bpy.ops.ed.redo() == {'FINISHED'}
+    obj = bpy.data.objects["Muscle"]
+    assert obj.modifiers[0].activation == .5
+    duplicate = obj.copy()
+    duplicate.modifiers[0].activation = 0
+    assert obj.modifiers[0].activation == .5
+    bpy.data.objects.remove(duplicate)
+    path = str(directory / "Controls.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path)
+    assert bpy.data.objects["Muscle"].modifiers[0].activation == .5
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    with bpy.data.libraries.load(path, link=True) as (_, data):
+        data.objects = ["Muscle"]
+    linked = data.objects[0]
+    bpy.context.scene.collection.objects.link(linked)
+    assert not linked.is_editable and linked.modifiers[0].activation == .5
+    local = linked.override_create(remap_local_usages=True)
+    local.modifiers[0].activation = .75
+    assert local.modifiers[0].activation == .75 and linked.modifiers[0].activation == .5
+
+
+if __name__ == "__main__":
+    for amount in (0, .5, 1):
+        np.testing.assert_allclose(motion(True, amount), motion(False, amount), atol=2e-6)
+    with TemporaryDirectory() as directory:
+        persistence(Path(directory))
+    print("Muscle controls passed")

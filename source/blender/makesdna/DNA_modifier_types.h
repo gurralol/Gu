@@ -2037,6 +2037,15 @@ enum TriangulateModifierQuadMethod : int {
   MOD_TRIANGULATE_QUAD_LONGEDGE = 4,
 };
 
+/** Activation controls use rest vertex-group weights. */
+struct MuscleRegion {
+  struct MuscleRegion *next = nullptr, *prev = nullptr;
+  char name[64] = "";
+  char vertex_group[64] = "";
+  float activation = 1.0f;
+  char _pad[4] = {};
+};
+
 /** Tetrahedral soft body modifier. */
 struct TetrahedralSoftbodyModifierData {
   ModifierData modifier;
@@ -2081,12 +2090,19 @@ struct TetrahedralSoftbodyModifierData {
   float fiber_direction[3] = {0.0f, 0.0f, 1.0f};
   float fiber_modulus = 0.0f;
   float fiber_contraction = 0.0f;
+  /** With activation disabled, fiber_contraction alone supplies the solver target. */
+  float activation = 0.0f;
+  float activation_rise = 0.0f;
+  float activation_release = 0.0f;
+  char use_activation = 0;
+  char _pad_activation[3] = {};
   float skin_shear = 1.0f;
   float plastic_rate = 0.0f;
   float plastic_rate_max = 3.0f;
   float yield_strain = 0.1f;
   float recovery_rate = 0.0f;
   char vertex_group_plasticity[/*MAX_VGROUP_NAME*/ 64] = "";
+  struct ListBaseT<MuscleRegion> activation_regions = {nullptr, nullptr};
   struct ListBaseT<PhysicsPinGroup> pin_groups = {nullptr, nullptr};
   /** Faces that belong to no tetrahedron are cloth: mass per area (kg/m^2), inverse membrane
    * modulus (m/N) and inverse bending rigidity (1/(N m)). Zero in older files. */

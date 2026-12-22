@@ -639,6 +639,33 @@ class PHYSICS_PT_tetrahedral_soft_body_physical_properties(TetrahedralSoftBodyPa
         layout.prop(modifier, "damping")
 
 
+class PHYSICS_PT_tetrahedral_soft_body_activation(TetrahedralSoftBodyPanel, Panel):
+    bl_label = "Activation"
+    bl_parent_id = "PHYSICS_PT_tetrahedral_soft_body"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw_header(self, context):
+        layout = self.layout
+        layout.active = not physics_group(context.scene, context.object).point_cache.is_baked
+        layout.prop(tetrahedral_soft_body_modifier(context.object), "use_activation", text="")
+
+    def draw(self, context):
+        modifier = tetrahedral_soft_body_modifier(context.object)
+        layout = self.layout
+        layout.use_property_split = True
+        layout.active = modifier.use_activation and not physics_group(context.scene, context.object).point_cache.is_baked
+        layout.prop(modifier, "fiber_modulus", text="Passive Stiffness (Pa)")
+        if not modifier.fiber_modulus:
+            layout.label(text="Set fiber stiffness to enable shortening", icon='INFO')
+        controls = layout.column()
+        controls.active = modifier.fiber_modulus > 0
+        controls.prop(modifier, "fiber_direction")
+        controls.prop(modifier, "fiber_contraction", text="Maximum Shortening", slider=True)
+        controls.prop(modifier, "activation", slider=True)
+        controls.label(text=iface_("Target Shortening: %.1f%%") %
+                       (100 * modifier.fiber_contraction * modifier.activation), translate=False)
+
+
 class PHYSICS_PT_tetrahedral_soft_body_advanced(TetrahedralSoftBodyPanel, Panel):
     bl_label = "Advanced"
     bl_parent_id = "PHYSICS_PT_tetrahedral_soft_body"
@@ -664,7 +691,10 @@ class PHYSICS_PT_tetrahedral_soft_body_advanced(TetrahedralSoftBodyPanel, Panel)
             column.active = modifier.fiber_modulus > 0
             column.prop(modifier, "fiber_direction")
             column.use_property_decorate = True
-            column.prop(modifier, "fiber_contraction")
+            if not modifier.use_activation:
+                column.prop(modifier, "fiber_contraction")
+            else:
+                column.label(text="Shortening controlled by Activation", icon='INFO')
         header, plastic = layout.panel("tetrahedral_plasticity", default_closed=True)
         header.label(text="Plasticity")
         if plastic:
@@ -1234,6 +1264,7 @@ classes = (
     PHYSICS_PT_tetrahedral_soft_body_self_collision,
     PHYSICS_PT_tetrahedral_soft_body_floor,
     PHYSICS_PT_tetrahedral_soft_body_property_weights,
+    PHYSICS_PT_tetrahedral_soft_body_activation,
     PHYSICS_PT_tetrahedral_soft_body_advanced,
     PHYSICS_PT_tetrahedral_soft_body_liquid,
     PHYSICS_PT_tetrahedral_soft_body_group,

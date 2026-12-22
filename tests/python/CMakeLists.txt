@@ -913,6 +913,11 @@ add_blender_test(
 )
 
 add_blender_test(
+  modifier_muscle_controls
+  --python ${TEST_PYTHON_DIR}/modeling/modifiers/muscle_controls.py
+)
+
+add_blender_test(
   modifier_muscle_activation
   --python ${TEST_PYTHON_DIR}/modeling/modifiers/muscle_activation.py
 )

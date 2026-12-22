@@ -981,6 +981,9 @@ static const char *read_flesh(const Mesh &mesh,
   r_body.settings.fiber_modulus = data.fiber_modulus;
   r_body.settings.fiber_direction = double3(float3(data.fiber_direction));
   r_body.inputs.contraction = data.fiber_contraction;
+  if (data.use_activation) {
+    r_body.inputs.contraction *= std::clamp(data.activation, 0.0f, 1.0f);
+  }
   auto cells = read_cells(mesh);
   if (!cells) {
     return "Invalid tetrahedral connectivity";
