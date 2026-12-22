@@ -92,3 +92,39 @@ def channels():
 
 
 channels()
+
+
+def reopen():
+    import tempfile
+    from time import perf_counter
+
+    mesh = bpy.context.object.data
+    original = sculpt.positions(mesh)
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / "pore-study.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        obj = bpy.context.object
+        mesh = obj.data
+        mat = obj.active_material
+        assert not mesh.uv_layers
+        np.testing.assert_array_equal(sculpt.positions(mesh), original)
+        paint = mat.paint_stack.active.pattern
+        start = perf_counter()
+        paint.seed = 13
+        bpy.context.view_layer.update()
+        print("Material dependency update ms", (perf_counter() - start) * 1000)
+        np.testing.assert_array_equal(sculpt.positions(mesh), original)
+        bpy.ops.object.mode_set(mode='SCULPT')
+        start = perf_counter()
+        edit = bpy.ops.sculpt.layer_edit
+        assert edit(action='UPDATE_PATTERN', pattern_seed=23, height_scale=-.02) == {'FINISHED'}
+        bpy.context.view_layer.update()
+        print("Sculpt regeneration ms", (perf_counter() - start) * 1000)
+        assert not np.allclose(sculpt.positions(mesh), original)
+        assert paint.seed == 13
+        edit(action='UPDATE_PATTERN', pattern_seed=17, pattern_size=.15, height_scale=-.02)
+        np.testing.assert_allclose(sculpt.positions(mesh), original, atol=1e-6)
+
+
+reopen()

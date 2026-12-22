@@ -128,7 +128,7 @@ Depends on 1.1–1.3. This is the first milestone for artist review.
 
 - [x] **2.3 Complete material controls.** Add Roughness and Metallic and separate enable, values, intensity and inversion for every channel. Verify glossy raised scales with untouched metallic values using a test pattern. Check disabled channels, clipping and layer order.
 
-- [ ] **2.4 Review the complete pore example.** Save, reopen and change both layers independently. Confirm that brush strokes remain fixed and live layers update. Record preview latency and visible differences before expanding.
+- [x] **2.4 Review the complete pore example.** Save, reopen and change both layers independently. Confirm that brush strokes remain fixed and live layers update. Record preview latency and visible differences before expanding.
 
 ## 3. Mapping and brush modes
 
@@ -206,3 +206,7 @@ Build a43b42987a03, guarded allocator, 129 × 129 sculpt grid. These are single-
 ## 0.2 Pore parity
 
 At 1,024 fixed tile centers on a UV-free plane, peak absolute error against native sampling was 0 in Cycles and 0.000462 in the EEVEE material backend. Use 0.002 absolute tolerance for shader precision. This checks material evaluation, not interactive redraw latency.
+
+## 2.4 Pore study
+
+The UV-free 129 × 129 study restored the sculpted surface after a seed round trip, including the previously drawn wrinkle. The paint seed stayed independent. One guarded run measured 0.99 ms for the material dependency update and 0.69 ms for sculpt regeneration. These CPU timings exclude viewport redraw. The projected brush test covered 2,202 shared texels and changed 180 in each view. EEVEE retained the small precision difference measured in 0.2.
