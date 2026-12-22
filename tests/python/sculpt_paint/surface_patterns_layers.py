@@ -217,3 +217,25 @@ def comb():
 
 
 comb()
+
+
+def population():
+    from bl_operators.surface_patterns import control_dab
+    mesh, basis, _, ctx = sculpt.clay_compare.setup('Clay', 'flat', 193)
+    edit = bpy.ops.sculpt.layer_edit
+    assert edit(action='PATTERN', pattern_type=4, pattern_size=.3, height_scale=.1) == {'FINISHED'}
+    first = sculpt.positions(mesh)[:, 2]
+    args = dict(stroke=[control_dab((0, 0, 0))], radius=1000)
+    assert edit(action='CONTROL', control='DENSITY', weight=.35, **args) == {'FINISHED'}
+    dense = sculpt.positions(mesh)[:, 2]
+    assert np.count_nonzero(dense) > np.count_nonzero(first)
+    np.testing.assert_array_equal(first[first > 0], dense[first > 0])
+    edit(action='CONTROL', control='SCALE', weight=-.4, **args)
+    smaller = sculpt.positions(mesh)[:, 2]
+    assert np.count_nonzero(smaller) < np.count_nonzero(dense)
+    assert np.all(smaller <= dense)
+    layer = mesh['_bp_sculpt_layers']['layer_1']
+    assert min(layer['density']) > .34 and max(layer['scale']) < -.39
+
+
+population()

@@ -54,6 +54,28 @@ def material_signal(tree, pattern):
     return total
 
 
+def cell_controls(tree, cell, seed, delta, base_density):
+    if 'pattern_uid' not in tree:
+        return delta, 1
+
+    def attribute(name):
+        attr = tree.nodes.new("ShaderNodeAttribute")
+        attr.attribute_name = "gu_" + name + "_" + tree["pattern_uid"]
+        return attr.outputs['Fac']
+
+    def math(op, *args):
+        return operation(tree, 'Math', op, *args)
+
+    scale = math('MINIMUM', 1.25, math('MAXIMUM', .25, math('ADD', 1, attribute("scale"))))
+    random = tree.nodes.new("ShaderNodeTexWhiteNoise")
+    random.noise_dimensions = '4D'
+    connect(tree, random.inputs['Vector'], cell)
+    connect(tree, random.inputs['W'], math('ADD', seed, 17))
+    density = math('ADD', base_density, attribute("density"))
+    keep = math('LESS_THAN', random.outputs['Value'], density)
+    return operation(tree, 'VectorMath', 'DIVIDE', delta, scale), keep
+
+
 def fur_nodes(tree, point, seed, angle):
     def vec(op, *args, output=0):
         return operation(tree, 'VectorMath', op, *args, output=output)
@@ -69,6 +91,7 @@ def fur_nodes(tree, point, seed, angle):
     connect(tree, noise.inputs['W'], seed)
     center = vec('ADD', vec('MULTIPLY', noise.outputs['Color'], (.2,) * 3), (.4,) * 3)
     d = vec('SUBTRACT', vec('SUBTRACT', p, cell), center)
+    d, keep = cell_controls(tree, cell, seed, d, .65)
     field = tree.nodes.new("ShaderNodeAttribute")
     field.attribute_name = "gu_flow_" + tree["pattern_uid"]
     flow = field.outputs['Vector']
@@ -82,7 +105,7 @@ def fur_nodes(tree, point, seed, angle):
     dist = math('MULTIPLY_ADD', 6.25, math('MULTIPLY', along, along),
                 math('MULTIPLY', 100, vec('DOT_PRODUCT', radial, radial, output=1)))
     f = math('MAXIMUM', 0, math('SUBTRACT', 1, dist))
-    return math('MULTIPLY', f, f)
+    return math('MULTIPLY', keep, math('MULTIPLY', f, f))
 
 
 def project(tree, pattern, coord, size, seed):
@@ -185,9 +208,10 @@ def pore_nodes(tree, position, size, seed):
     connect(tree, noise.inputs['W'], seed)
     center = vector('ADD', vector('MULTIPLY', noise.outputs['Color'], (.5,) * 3), (.25,) * 3)
     d = vector('SUBTRACT', vector('SUBTRACT', p, cell), center)
+    d, keep = cell_controls(tree, cell, seed, d, 1)
     radius = vector('DOT_PRODUCT', d, d, output=1)
     f = scalar('MAXIMUM', 0, scalar('SUBTRACT', 1, scalar('MULTIPLY', 16, radius)))
-    return scalar('MULTIPLY', f, f)
+    return scalar('MULTIPLY', keep, scalar('MULTIPLY', f, f))
 
 
 from bpy.props import (CollectionProperty, EnumProperty, FloatProperty, IntProperty,
@@ -222,6 +246,8 @@ class SurfacePattern(bpy.types.PropertyGroup):
         ('STAMP', 'Stamp', 'Drag to set the size and angle of a single impression'),
         ('STROKE', 'Stroke', 'Repeat along the stroke direction'),
     ])
+    local_scale: FloatProperty(name="Scale", default=.65, min=.25, max=1.25)
+    local_density: FloatProperty(name="Density Change", default=-.45, min=-1, max=.35)
     radius: FloatProperty(name="Radius", min=.0001, default=.15, subtype='DISTANCE')
     depth: FloatProperty(name="Relief", default=-.01, soft_min=-.1, soft_max=.1, precision=4)
     previous: PointerProperty(type=bpy.types.Texture)
@@ -423,7 +449,8 @@ class PAINT_OT_pattern_control(bpy.types.Operator):
     bl_idname = "paint.pattern_control"
     bl_label = "Mask Brush"
     bl_options = {'BLOCKING'}
-    control: EnumProperty(items=[('MASK', 'Mask', ''), ('FLOW', 'Flow', '')])
+    control: EnumProperty(items=[('MASK', 'Mask', ''), ('FLOW', 'Flow', ''),
+                                 ('SCALE', 'Scale', ''), ('DENSITY', 'Density', '')])
 
     def invoke(self, context, event):
         self.area = next((area for area in context.screen.areas if area.type == 'VIEW_3D' and
@@ -453,7 +480,8 @@ class PAINT_OT_pattern_control(bpy.types.Operator):
         pattern = context.scene.surface_pattern
         if event.type == 'LEFTMOUSE' and event.value == 'PRESS':
             self.drag = True
-            self.weight = 0 if event.ctrl else 1
+            self.weight = 0 if event.ctrl else {
+                'SCALE': pattern.local_scale - 1, 'DENSITY': pattern.local_density}.get(self.control, 1)
         if not self.drag:
             return {'RUNNING_MODAL'}
         if event.type == 'LEFTMOUSE' and event.value == 'RELEASE':
@@ -483,6 +511,11 @@ def draw_controls(layout, context, kind):
     row.operator("paint.pattern_control", icon='BRUSH_DATA').control = 'MASK'
     if kind == 'FUR':
         row.operator("paint.pattern_control", text="Flow Brush").control = 'FLOW'
+    if kind in {'PORES', 'FUR'}:
+        for control in ('SCALE', 'DENSITY'):
+            row = layout.row(align=True)
+            row.prop(context.scene.surface_pattern, "local_" + control.lower())
+            row.operator("paint.pattern_control", text=control.title() + " Brush").control = control
 
 
 class SCULPT_OT_pattern_settings(bpy.types.Operator):

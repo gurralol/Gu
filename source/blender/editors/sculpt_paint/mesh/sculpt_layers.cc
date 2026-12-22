@@ -478,6 +478,8 @@ static void regenerate_pattern(const Mesh &mesh, const Span<float3> basis, IDPro
   const float size = IDP_group_lookup_float(item, "size").value_or(.12f);
   const float depth = IDP_group_lookup_float(item, "depth").value_or(.01f);
   const auto flow = IDP_group_lookup_float_array(item, "flow", 3 * basis.size());
+  const auto scales = IDP_group_lookup_float_array(item, "scale", basis.size());
+  const auto densities = IDP_group_lookup_float_array(item, "density", basis.size());
   const float angle = IDP_group_lookup_float(item, "angle").value_or(0.0f);
   const float3 fallback(std::cos(angle), std::sin(angle), 0);
   const int mapping = integer(item, "mapping");
@@ -496,11 +498,16 @@ static void regenerate_pattern(const Mesh &mesh, const Span<float3> basis, IDPro
       basis, mesh.faces(), mesh.corner_verts(), mesh.vert_to_face_map(), faces, delta);
   threading::parallel_for(basis.index_range(), 2048, [&](IndexRange range) {
     for (const int i : range) {
+      const float scale = scales ? std::clamp(1 + (*scales)[i], .25f, 1.25f) : 1;
+      const float density = (type == 4 ? .65f : 1.0f) + (densities ? (*densities)[i] : 0);
       auto sample = [&](const float3 &point) {
+        if (type == 1) {
+          return bke::surface_pattern::pores(point, size, seed, scale, density);
+        }
         if (type == 4) {
           const float3 dir = flow ? float3(flow->data() + 3 * i) : float3(0);
           return bke::surface_pattern::fur(
-              point / size + .5f, seed, math::is_zero(dir) ? fallback : dir);
+              point / size + .5f, seed, math::is_zero(dir) ? fallback : dir, scale, density);
         }
         return sample_pattern(type, point / size, seed, buffer);
       };
@@ -1284,6 +1291,8 @@ static void control_properties(wmOperatorType *ot)
   static const EnumPropertyItem controls[] = {
       {0, "MASK", 0, "Mask", ""},
       {1, "FLOW", 0, "Flow", ""},
+      {2, "SCALE", 0, "Scale", ""},
+      {3, "DENSITY", 0, "Density", ""},
       {0, nullptr, 0, nullptr, nullptr},
   };
   RNA_def_property_flag(
@@ -1295,7 +1304,7 @@ static void control_properties(wmOperatorType *ot)
       RNA_def_float(ot->srna, "radius", .1f, 1e-6f, FLT_MAX, "Radius", "", .001f, 1),
       PROP_HIDDEN);
   RNA_def_property_flag(
-      RNA_def_float(ot->srna, "weight", 1, 0, 1, "Weight", "", 0, 1), PROP_HIDDEN);
+      RNA_def_float(ot->srna, "weight", 1, -1, 1, "Weight", "", -1, 1), PROP_HIDDEN);
 }
 
 static void paint_control(const Mesh &mesh,
@@ -1311,7 +1320,8 @@ static void paint_control(const Mesh &mesh,
   }
   RNA_END;
   const float radius = RNA_float_get(op->ptr, "radius");
-  const float target = RNA_float_get(op->ptr, "weight");
+  const float target = std::max(RNA_enum_get(op->ptr, "control") < 2 ? 0.0f : -1.0f,
+                                RNA_float_get(op->ptr, "weight"));
   const bool comb = RNA_enum_get(op->ptr, "control") == 1;
   const Span<float3> normals = comb ? mesh.vert_normals() : Span<float3>();
   const auto hidden = *mesh.attributes().lookup_or_default<bool>(
@@ -1364,8 +1374,9 @@ static wmOperatorStatus paint_material_field(bContext *C, wmOperator *op)
   }
   auto attributes = mesh.attributes_for_write();
   const bool comb = RNA_enum_get(op->ptr, "control") == 1;
+  const char *names[] = {"gu_mask_", "gu_flow_", "gu_scale_", "gu_density_"};
   auto field = attributes.lookup_or_add_for_write_span(
-      (comb ? "gu_flow_" : "gu_mask_") + uid,
+      names[RNA_enum_get(op->ptr, "control")] + uid,
       bke::AttrDomain::Point,
       comb ? bke::AttrType::Float3 : bke::AttrType::Float);
   if (!field) {
@@ -1554,13 +1565,15 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
     store(*stack, "next", next + 1);
     store(*stack, "solo", 0);
   }
-  else if (action == PaintControl && RNA_enum_get(op->ptr, "control") == 1) {
-    Array<float> field(count * 3, 0.0f);
-    if (const auto old = IDP_group_lookup_float_array(*item, "flow", count * 3)) {
+  else if (action == PaintControl && RNA_enum_get(op->ptr, "control") != 0) {
+    const int kind = RNA_enum_get(op->ptr, "control");
+    const char *name = kind == 1 ? "flow" : kind == 2 ? "scale" : "density";
+    Array<float> field(count * (kind == 1 ? 3 : 1), 0.0f);
+    if (const auto old = IDP_group_lookup_float_array(*item, name, field.size())) {
       field.as_mutable_span().copy_from(*old);
     }
     paint_control(mesh, surface.current, op, field);
-    store(*item, "flow", field.as_span());
+    store(*item, name, field.as_span());
     regenerate_pattern(mesh, basis, *item);
   }
   else if (action == PaintControl) {
