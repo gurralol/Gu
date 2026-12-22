@@ -45,3 +45,25 @@ def check(kind, label):
 for kind, label, _ in sp.KINDS:
     if kind not in {'IMAGE', 'NONE'}:
         check(kind, label)
+
+
+def face_detail():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.mesh.primitive_monkey_add()
+    obj = bpy.context.object
+    settings = bpy.context.scene.surface_pattern
+    for level in range(2):
+        for kind in ('PORES', 'WRINKLE', 'GRAIN'):
+            settings.kind = kind
+            samples = []
+            for size in (.17, .36):
+                settings.size = size
+                tex = sp.make_texture(settings)
+                samples.append(np.array([tex.evaluate(v.co)[3] for v in obj.data.vertices]))
+            assert not np.allclose(*samples)
+        if level == 0:
+            modifier = obj.modifiers.new("Detail", 'SUBSURF')
+            bpy.ops.object.modifier_apply(modifier=modifier.name)
+
+
+face_detail()

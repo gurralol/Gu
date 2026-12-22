@@ -121,6 +121,14 @@ def project(tree, pattern, coord, size, seed):
         mono = tree.nodes.new("ShaderNodeRGBToBW")
         connect(tree, mono.inputs[0], node.outputs['Color'])
         return mono.outputs[0]
+    if pattern.kind in {'WRINKLE', 'GRAIN'}:
+        fine = pattern.kind == 'GRAIN'
+        freq = (5,) * 3 if fine else (.45, .8, .45)
+        warp = noise_signal(tree, operation(tree, 'VectorMath', 'MULTIPLY', point, freq), seed)
+        if fine:
+            return warp
+        y = component(tree, point, 1)
+        return wave(tree, operation(tree, 'Math', 'MULTIPLY_ADD', warp, .7, y), 4)
     if pattern.kind == 'WHITE':
         white = tree.nodes.new("ShaderNodeTexWhiteNoise")
         white.noise_dimensions = '4D'
@@ -135,15 +143,33 @@ def project(tree, pattern, coord, size, seed):
         connect(tree, cells.inputs['Vector'], point)
         connect(tree, cells.inputs['W'], seed)
         return operation(tree, 'Math', 'MINIMUM', 1, cells.outputs['Distance'])
+    value = noise_signal(tree, point, seed, 4 if pattern.kind == 'FBM' else 0)
+    if pattern.kind == 'RIDGED':
+        signed = operation(tree, 'Math', 'MULTIPLY_ADD', value, 2, -1)
+        return operation(tree, 'Math', 'SUBTRACT', 1, operation(tree, 'Math', 'ABSOLUTE', signed))
+    return value
+
+
+def component(tree, point, axis):
+    split = tree.nodes.new("ShaderNodeSeparateXYZ")
+    connect(tree, split.inputs[0], point)
+    return split.outputs[axis]
+
+
+def wave(tree, cycles, power):
+    phase = operation(tree, 'Math', 'MULTIPLY', cycles, 6.2831853)
+    cosine = operation(tree, 'Math', 'COSINE', phase)
+    value = operation(tree, 'Math', 'MULTIPLY_ADD', cosine, .5, .5)
+    return operation(tree, 'Math', 'POWER', value, power)
+
+
+def noise_signal(tree, point, seed, detail=0):
     noise = tree.nodes.new("ShaderNodeTexNoise")
     noise.noise_dimensions = '4D'
     noise.inputs['Scale'].default_value = 1
-    noise.inputs['Detail'].default_value = 4 if pattern.kind == 'FBM' else 0
+    noise.inputs['Detail'].default_value = detail
     connect(tree, noise.inputs['Vector'], point)
     connect(tree, noise.inputs['W'], seed)
-    if pattern.kind == 'RIDGED':
-        signed = operation(tree, 'Math', 'MULTIPLY_ADD', noise.outputs['Fac'], 2, -1)
-        return operation(tree, 'Math', 'SUBTRACT', 1, operation(tree, 'Math', 'ABSOLUTE', signed))
     return noise.outputs['Fac']
 
 
@@ -359,7 +385,9 @@ KINDS = [('NONE', 'None', ''), ('PORES', 'Skin Pores', 'Seeded surface pores'),
          ('FBM', 'Fractal Noise', 'Noise over five frequencies'),
          ('VORONOI', 'Voronoi', 'Cell distance'),
          ('RIDGED', 'Ridged Noise', 'Folded Perlin ridges'),
-         ('WHITE', 'White Noise', 'Independent values per cell')]
+         ('WHITE', 'White Noise', 'Independent values per cell'),
+         ('WRINKLE', 'Wrinkles', 'Wavy skin folds'),
+         ('GRAIN', 'Fine Grain', 'Fine skin variation')]
 
 
 MAPPINGS = [('OBJECT', 'Object', 'Model coordinates'), ('TRIPLANAR', 'Triplanar', 'Blend three projections'),

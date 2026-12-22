@@ -22,6 +22,13 @@ float generate(const int type, const float3 &p, const float seed)
       return 1 - std::abs(2 * noise::perlin(q) - 1);
     case 8:
       return noise::hash_float_to_float(float4(math::floor(p), seed));
+    case 9: {
+      const float warp = noise::perlin(float4(p * float3(.45f, .8f, .45f), seed));
+      const float line = .5f + .5f * std::cos(6.2831853f * (p.y + .7f * warp));
+      return line * line * line * line;
+    }
+    case 10:
+      return noise::perlin(float4(p * 5, seed));
     default:
       return 0;
   }
