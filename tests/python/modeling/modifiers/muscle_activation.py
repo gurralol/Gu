@@ -1,0 +1,183 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Upper-arm reference shot. Pass -- PATH.blend to keep the editable example."""
+
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+import bpy
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+
+def ellipsoid(name, radii, y):
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, location=(0, y, 0))
+    obj = bpy.context.object
+    obj.name = name
+    for v in obj.data.vertices:
+        v.co = [x * r for x, r in zip(v.co, radii)]
+    obj.data.update()
+    return obj
+
+
+def build():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    ctx = bpy.context
+    scene = ctx.scene
+    scene.physics_device = 'CPU'
+    scene.physics_substeps = 6
+    scene.use_gravity = False
+    scene.render.fps = 60
+    scene.frame_end = scene.physics_frame_end = 36
+
+    bpy.ops.object.armature_add(enter_editmode=True)
+    rig = ctx.object
+    rig.name = "Elbow"
+    upper = rig.data.edit_bones[0]
+    upper.name = "Upper arm"
+    upper.head, upper.tail = (0, -.014, .155), (0, -.014, -.11)
+    lower = rig.data.edit_bones.new("Forearm")
+    lower.parent = upper
+    lower.head, lower.tail = upper.tail, (0, -.014, -.34)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    rig.show_in_front = True
+    joint = rig.pose.bones["Forearm"]
+    joint.rotation_mode = 'XYZ'
+    for frame, angle in ((1, 0), (12, 0), (30, .45), (36, .45)):
+        joint.rotation_euler.x = angle
+        joint.keyframe_insert("rotation_euler", frame=frame)
+
+    bone = ellipsoid("Humerus", (.022, .021, .15), -.014)
+    bone.modifiers.new("Contact", 'COLLISION')
+    bone.collision.thickness_outer = .0005
+    muscle = ellipsoid("Biceps", (.029, .028, .135), .036)
+    muscle.modifiers.new("Volume", 'TETRAHEDRALIZE').target_size = 0
+    bpy.ops.object.modifier_apply(modifier="Volume")
+    sim = muscle.modifiers.new("Muscle", 'TETRAHEDRAL_SOFT_BODY')
+    sim.use_floor = False
+    sim.distance_min = .0005
+    sim.fiber_direction = (0, 0, 1)
+    sim.fiber_modulus = 100000
+    for name, sign in (("Upper arm", 1), ("Forearm", -1)):
+        group = muscle.vertex_groups.new(name=name)
+        indices = [v.index for v in muscle.data.vertices if sign * v.co.z > .105]
+        assert indices
+        group.add(indices, 1, 'REPLACE')
+        pin = sim.pin_groups.new()
+        pin.vertex_group, pin.object, pin.bone = name, rig, name
+    for frame, value in ((1, 0), (12, 0), (30, .15), (36, .15)):
+        sim.fiber_contraction = value
+        sim.keyframe_insert("fiber_contraction", frame=frame)
+
+    source = ellipsoid("Upper arm", (.068, .081, .198), 0)
+    scene.frame_set(1)
+    bone.select_set(True)
+    muscle.select_set(True)
+    assert ctx.object == source
+    assert bpy.ops.object.generate_fascia_fat(voxel_size=.013, bridge_distance=.024) == {'FINISHED'}
+    skin = ctx.object
+    assert skin.modifiers[0].is_bound
+    skin.name = "Bound skin"
+    for frame, label in ((1, "Rest"), (12, "Start bend"), (30, "Hold")):
+        scene.timeline_markers.new(label, frame=frame)
+    for area in ctx.screen.areas:
+        if area.type == 'VIEW_3D':
+            view = area.spaces.active.region_3d
+            view.view_location = (0, 0, -.07)
+            view.view_distance = .87
+            view.view_rotation = Vector((-1, -.4, -.15)).to_track_quat('-Z', 'Y')
+    return muscle, bone, skin
+
+
+def positions(obj):
+    ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    return np.array([tuple(ev.matrix_world @ vertex.co) for vertex in ev.data.vertices])
+
+
+def measure(muscle, bone, skin):
+    attrs = muscle.data.attributes
+    cells = np.array([(*a.value, *b.value) for a, b in zip(
+        attrs[".blendphys_tet_ab"].data, attrs[".blendphys_tet_cd"].data) if a.value[0] >= 0])
+    tree = BVHTree.FromPolygons(positions(bone), [p.vertices[:] for p in bone.data.polygons],
+                                all_triangles=True)
+    scene = bpy.context.scene
+    scene.frame_set(1)
+    rest = positions(muscle)
+    skin_rest = positions(skin)
+    tips = [rest[:, 2].argmin(), rest[:, 2].argmax()]
+    length = np.linalg.norm(rest[tips[1]] - rest[tips[0]])
+    print("Muscle vertices, cells, fat vertices, skin vertices:", len(rest), len(cells),
+          len(skin.modifiers[0].target.data.vertices), len(skin_rest))
+
+    def edges(points):
+        return (points[cells[:, 1:]] - points[cells[:, :1]]).transpose(0, 2, 1)
+
+    base = edges(rest)
+    volumes = np.linalg.det(base) / 6
+    fiber = np.linalg.inv(base)[:, :, 2]
+    assert abs(length - .270) < 1e-5
+    assert abs(abs(volumes).sum() * 1e6 - 401.07) < .1
+    # F times the rest Z axis measures fiber stretch even when tips are pinned.
+    print("Rest mm, mL:", length * 1000, abs(volumes).sum() * 1e6)
+    samples = []
+    for frame in range(1, 37):
+        start = time.perf_counter()
+        scene.frame_set(frame)
+        ms = (time.perf_counter() - start) * 1000
+        points = positions(muscle)
+        current = edges(points)
+        ratio = np.linalg.det(current) / (6 * volumes)
+        stretch = np.linalg.norm(np.einsum("ijk,ik->ij", current, fiber), axis=1)
+        depth = 0
+        for p in points:
+            nearest, normal, _, distance = tree.find_nearest(p)
+            if (Vector(p) - nearest).dot(normal) < 0:
+                depth = max(depth, distance)
+        skin_motion = np.linalg.norm(positions(skin) - skin_rest, axis=1).max()
+        samples.append((ms, 1 - np.linalg.norm(points[tips[1]] - points[tips[0]]) / length,
+                        1 - np.average(stretch, weights=abs(volumes)),
+                        np.average(ratio, weights=abs(volumes)) - 1, (ratio <= 0).sum(),
+                        depth * 1000, skin_motion * 1000))
+    samples = np.array(samples)
+    for label, region in (("rest", samples[1:12]), ("bend", samples[12:30]), ("hold", samples[30:])):
+        print(label, "median/p95 ms", np.percentile(region[:, 0], [50, 95]),
+              "last tip/fiber shortening, volume delta", region[-1, 1:4],
+              "max inversions, penetration mm, skin mm", region[:, 4:].max(axis=0))
+    assert np.isfinite(samples).all()
+    assert not samples[:, 4].any(), "Inverted muscle tetrahedron"
+    assert samples[:, 5].max() < .1, "Muscle penetrated humerus by at least 0.1 mm"
+    assert abs(samples[:, 3]).max() < .04, "Muscle volume drift exceeded 4%"
+    assert samples[29, 6] > .1, "Skin stayed still"
+    return samples
+
+
+def check(path):
+    build()
+    bpy.ops.wm.save_as_mainfile(filepath=str(path))
+    results = []
+    for driven in (True, False):
+        # Start each run with the very same rest mesh and no prior solver history.
+        bpy.ops.wm.open_mainfile(filepath=str(path))
+        muscle = bpy.data.objects["Biceps"]
+        skin = bpy.data.objects["Bound skin"]
+        assert skin.modifiers[0].is_bound
+        if not driven:
+            muscle.animation_data_clear()
+            muscle.modifiers["Muscle"].fiber_contraction = 0
+        print("Driven" if driven else "Passive")
+        results.append(measure(muscle, bpy.data.objects["Humerus"], skin))
+        assert abs(muscle.modifiers["Muscle"].fiber_contraction - (.15 if driven else 0)) < 1e-6
+    active, passive = results
+    # Both tips follow the same bones. Contraction changes internal strain independently.
+    np.testing.assert_allclose(active[:, 1], passive[:, 1], atol=2e-6)
+    np.testing.assert_allclose(active[:12, 2:4], passive[:12, 2:4], atol=2e-5)
+    assert .088 < active[29, 1] < .091
+    assert .09 < active[29, 2] < .11
+    assert active[29, 2] - passive[29, 2] > .05
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        check(Path(sys.argv[sys.argv.index("--") + 1]) if "--" in sys.argv else Path(temp) / "Arm.blend")
