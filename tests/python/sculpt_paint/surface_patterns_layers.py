@@ -239,3 +239,28 @@ def population():
 
 
 population()
+
+
+def bake_relief():
+    from bl_operators.surface_patterns import control_dab
+    mesh, basis, _, ctx = sculpt.clay_compare.setup('Clay', 'flat', 129)
+    mesh.uv_layers.remove(mesh.uv_layers.active)
+    edit = bpy.ops.sculpt.layer_edit
+    edit('EXEC_DEFAULT', True, action='PATTERN', pattern_type=2, height_scale=.04)
+    edit('EXEC_DEFAULT', True, action='CONTROL', stroke=[control_dab((0, 0, 0))], radius=.5)
+    before = sculpt.positions(mesh)
+    assert edit('EXEC_DEFAULT', True, action='BAKE_PATTERN') == {'FINISHED'}
+    np.testing.assert_allclose(sculpt.positions(mesh), before, atol=1e-6)
+    assert 'pattern' not in mesh['_bp_sculpt_layers']['layer_1']
+    sculpt.line(sculpt.activate('Soft Clay'), ctx)
+    assert not np.allclose(before, sculpt.positions(mesh))
+    with bpy.context.temp_override(**ctx):
+        bpy.ops.ed.undo()
+        mesh = bpy.context.object.data
+        np.testing.assert_allclose(sculpt.positions(mesh), before, atol=1e-6)
+        bpy.ops.ed.undo()
+        mesh = bpy.context.object.data
+        assert mesh['_bp_sculpt_layers']['layer_1']['pattern'] == 2
+
+
+bake_relief()

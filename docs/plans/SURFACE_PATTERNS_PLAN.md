@@ -154,7 +154,7 @@ Use a directional fur sample to validate the tools before producing the full fur
 
 Depends on stages 2–4. Preserve editable sources during conversion and validate the result before replacing anything.
 
-- [ ] **5.1 Bake sculpt relief.** Convert one generator to regular sculpt offsets without UVs. Compare the visible surface before and after, then edit with a brush and undo. Check that the mask is applied only once.
+- [x] **5.1 Bake sculpt relief.** Convert one generator to regular sculpt offsets without UVs. Compare the visible surface before and after, then edit with a brush and undo. Check that the mask is applied only once.
 
 - [ ] **5.2 Bake paint channels.** Require valid target UVs for image output. Compare the live preview to baked color and linear data channels, including seams and UDIM tiles. Test cancellation, missing UVs and direct painting after conversion.
 

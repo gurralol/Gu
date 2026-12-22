@@ -98,6 +98,7 @@ enum Action {
   Pattern,
   UpdatePattern,
   PaintControl,
+  BakePattern,
 };
 
 static IDProperty *stack_of(const Mesh &mesh)
@@ -1501,7 +1502,7 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
   {
     return OPERATOR_CANCELLED;
   }
-  if (ELEM(action, UpdatePattern, PaintControl) && (!item || !integer(*item, "pattern"))) {
+  if (ELEM(action, UpdatePattern, PaintControl, BakePattern) && (!item || !integer(*item, "pattern"))) {
     return OPERATOR_CANCELLED;
   }
   if ((item && integer(*item, "pattern") && ELEM(action, Erase, Mirror, SmoothLayer, Merge)) ||
@@ -1511,7 +1512,7 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
     return OPERATOR_CANCELLED;
   }
   if (item && integer(*item, "locked") &&
-      ELEM(action, Merge, Remove, Erase, Mask, Unmask, Mirror, SmoothLayer, UpdatePattern, PaintControl))
+      ELEM(action, Merge, Remove, Erase, Mask, Unmask, Mirror, SmoothLayer, UpdatePattern, PaintControl, BakePattern))
   {
     BKE_report(op->reports, RPT_WARNING, "Unlock this layer first");
     return OPERATOR_CANCELLED;
@@ -1564,6 +1565,22 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
     active = next;
     store(*stack, "next", next + 1);
     store(*stack, "solo", 0);
+  }
+  else if (action == BakePattern) {
+    if (const auto mask = IDP_group_lookup_float_array(*item, "mask", count)) {
+      decode(*item, result);
+      for (const int i : result.index_range()) {
+        result[i] *= (*mask)[i];
+      }
+      encode(*item, result);
+    }
+    for (const char *key : {"mask", "pattern", "size", "seed", "depth", "mapping", "angle",
+                            "uv_map", "image", "scale", "density", "flow"})
+    {
+      if (IDProperty *prop = IDP_GetPropertyFromGroup(item, key)) {
+        IDP_FreeFromGroup(item, prop);
+      }
+    }
   }
   else if (action == PaintControl && RNA_enum_get(op->ptr, "control") != 0) {
     const int kind = RNA_enum_get(op->ptr, "control");
@@ -1800,7 +1817,7 @@ static wmOperatorStatus invoke(bContext *C, wmOperator *op, const wmEvent *event
   if (action == Edit) {
     return WM_operator_props_dialog_popup(C, op, 320, "Sculpt Layer", "Apply");
   }
-  if (action == Bake || action == Remove) {
+  if (ELEM(action, Bake, Remove, BakePattern)) {
     return WM_operator_confirm(C, op, event);
   }
   return execute(C, op);
@@ -1917,6 +1934,7 @@ void SCULPT_OT_layer_edit(wmOperatorType *ot)
 {
   using namespace layers;
   static const EnumPropertyItem actions[] = {
+      {BakePattern, "BAKE_PATTERN", 0, "Bake Pattern", "Make this layer directly sculptable"},
       {PaintControl, "CONTROL", 0, "Pattern Control", "Paint a procedural control"},
       {Pattern, "PATTERN", 0, "Add Pattern", "Add procedural relief"},
       {UpdatePattern, "UPDATE_PATTERN", 0, "Update Pattern", "Regenerate procedural relief"},

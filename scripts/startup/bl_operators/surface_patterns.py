@@ -490,9 +490,9 @@ class PAINT_OT_pattern_control(bpy.types.Operator):
                 return {'CANCELLED'}
             args = dict(control=self.control, stroke=self.dabs, radius=pattern.radius, weight=self.weight)
             if context.mode == 'SCULPT':
-                return bpy.ops.sculpt.layer_edit(action='CONTROL', **args)
+                return bpy.ops.sculpt.layer_edit('EXEC_DEFAULT', True, action='CONTROL', **args)
             layer = self.obj.active_material.paint_stack.active
-            return bpy.ops.paint.pattern_field(uid=layer.uid, **args)
+            return bpy.ops.paint.pattern_field('EXEC_DEFAULT', True, uid=layer.uid, **args)
         if event.type in {'LEFTMOUSE', 'MOUSEMOVE'}:
             xy = (event.mouse_x - region.x, event.mouse_y - region.y)
             view = self.area.spaces.active.region_3d
@@ -542,6 +542,7 @@ def draw_relief(box, context, source):
     if live:
         draw_controls(box, context, KINDS[live][0])
         box.operator("sculpt.pattern_settings", icon='EYEDROPPER')
+        box.operator("sculpt.layer_edit", text="Bake Pattern").action = 'BAKE_PATTERN'
     if source.kind == 'NONE' or source.missing():
         return
     box.prop(source, 'depth')
