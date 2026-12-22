@@ -63,12 +63,15 @@ def persistence(directory):
     mod.activation = 2
     assert mod.activation == 1
     mod.activation = .5
+    mod.activation_rise = .25
+    mod.activation_release = .5
     bpy.ops.ed.undo_push(message="Active")
     assert bpy.ops.ed.undo() == {'FINISHED'}
     assert not bpy.data.objects["Muscle"].modifiers[0].use_activation
     assert bpy.ops.ed.redo() == {'FINISHED'}
     obj = bpy.data.objects["Muscle"]
     assert obj.modifiers[0].activation == .5
+    assert obj.modifiers[0].activation_rise == .25
     duplicate = obj.copy()
     duplicate.modifiers[0].activation = 0
     assert obj.modifiers[0].activation == .5
@@ -84,6 +87,9 @@ def persistence(directory):
     bpy.context.scene.collection.objects.link(linked)
     assert not linked.is_editable and linked.modifiers[0].activation == .5
     local = linked.override_create(remap_local_usages=True)
+    assert local.modifiers[0].activation_release == .5
+    local.modifiers[0].activation_release = .25
+    assert linked.modifiers[0].activation_release == .5
     local.modifiers[0].activation = .75
     assert local.modifiers[0].activation == .75 and linked.modifiers[0].activation == .5
 
@@ -222,6 +228,51 @@ def drivers():
     assert all(f.driver.is_valid for f in obj.animation_data.drivers)
 
 
+def delayed(steps, delay, skip=False):
+    obj, mod = fixture()
+    scene = bpy.context.scene
+    scene.physics_substeps = steps
+    mod.use_activation = True
+    mod.activation_rise = mod.activation_release = delay
+    for frame, value in ((1, 0), (2, 1), (23, 1), (24, 0), (48, 0)):
+        mod.activation = value
+        mod.keyframe_insert("activation", frame=frame)
+    frames = (1, 2, 6, 12, 23, 24, 28, 36, 48) if skip else range(1, 49)
+    values = {f: sample(obj, f)[0] for f in frames}
+    for f in (6, 28, 2, 48):
+        np.testing.assert_allclose(sample(obj, f)[0], values[f], atol=2e-6)
+    return np.array([values[f] for f in (6, 12, 23, 28, 36, 48)])
+
+
+def rebake():
+    obj, mod = fixture()
+    mod.use_activation = True
+    mod.activation = 1
+    mod.activation_rise = .12
+    scene = bpy.context.scene
+    scene.physics_frame_end = 10
+    group = scene.physics_groups[0]
+    lengths = []
+    for rise in (.12, .02, .12):
+        scene.frame_set(1)
+        mod.activation_rise = rise
+        with bpy.context.temp_override(point_cache=group.point_cache):
+            assert bpy.ops.ptcache.bake(bake=True) == {'FINISHED'}
+            assert group.point_cache.is_baked
+            lengths.append(sample(obj, 5)[0])
+            assert bpy.ops.ptcache.free_bake() == {'FINISHED'}
+    assert lengths[0] > lengths[1] + .02
+    np.testing.assert_allclose(lengths[0], lengths[-1], atol=2e-6)
+
+
+def envelope():
+    direct = delayed(8, 0)
+    filtered = delayed(8, .12)
+    assert filtered[0] > direct[0] + .02 and filtered[3] < direct[3] - .02
+    np.testing.assert_allclose(filtered, delayed(8, .12, True), atol=2e-5)
+    np.testing.assert_allclose(filtered, delayed(16, .12), atol=.02)
+
+
 if __name__ == "__main__":
     for amount in (0, .5, 1):
         np.testing.assert_allclose(motion(True, amount), motion(False, amount), atol=2e-6)
@@ -231,4 +282,6 @@ if __name__ == "__main__":
     axes()
     regional_motion()
     drivers()
+    envelope()
+    rebake()
     print("Muscle controls passed")

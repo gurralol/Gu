@@ -662,6 +662,8 @@ class PHYSICS_PT_tetrahedral_soft_body_activation(TetrahedralSoftBodyPanel, Pane
         controls.prop(modifier, "fiber_direction")
         controls.prop(modifier, "fiber_contraction", text="Maximum Shortening", slider=True)
         controls.prop(modifier, "activation", slider=True)
+        controls.prop(modifier, "activation_rise")
+        controls.prop(modifier, "activation_release")
         controls.operator("object.muscle_driver", icon='DRIVER').index = -1
         controls.label(text=iface_("Full Weight Target: %.1f%%") %
                        (100 * modifier.fiber_contraction * modifier.activation), translate=False)

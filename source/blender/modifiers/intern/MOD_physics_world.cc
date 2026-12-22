@@ -983,6 +983,8 @@ static const char *read_flesh(const Mesh &mesh,
   r_body.inputs.contraction = data.fiber_contraction;
   if (data.use_activation) {
     r_body.inputs.contraction *= std::clamp(data.activation, 0.0f, 1.0f);
+    r_body.settings.rise_time = data.activation_rise;
+    r_body.settings.release_time = data.activation_release;
   }
   auto cells = read_cells(mesh);
   if (!cells) {

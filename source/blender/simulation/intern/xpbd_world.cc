@@ -1587,6 +1587,21 @@ static void advance_substep(World &world,
           }
         }
       }
+      /* Filter in simulation seconds, once per accepted substep, never per solver pass.
+       * One scalar is sufficient when all cells share the global target. */
+      if (body.settings.rise_time > 0 || body.settings.release_time > 0) {
+        const int count = volume.targets.is_empty() ? 1 : int(volume.targets.size());
+        if (volume.filtered.is_empty()) {
+          volume.filtered = Array<double>(count, 0.0);
+        }
+        for (const int i : volume.filtered.index_range()) {
+          double &target = volume.targets.is_empty() ? volume.contraction : volume.targets[i];
+          double &previous = volume.filtered[i];
+          const double tau = target > previous ? body.settings.rise_time : body.settings.release_time;
+          previous = tau > 0 ? std::lerp(previous, target, -std::expm1(-dt / tau)) : target;
+          target = previous;
+        }
+      }
     }
     if (body.cloth_stretch) {
       body.cloth_stretch->set_fit(sim.rest, interpolate_cloth_fit(from_body.cloth_fit,
@@ -2718,12 +2733,14 @@ void advance(World &world,
   Vector<double> start_damage;
   World::SpinSnapshot start_spin;
   World::PlasticSnapshot start_plastic;
+  World::ActivationSnapshot start_activation;
   Vector<SlideState> start_sliders;
   Vector<EyeletPosition> start_eyelets;
   if (retry) {
     start_damage = world.save_damage();
     start_spin = world.save_spin();
     start_plastic = world.save_plasticity();
+    start_activation = world.save_activation();
     start_sliders = world.slide_states;
     start_eyelets = world.eyelet_positions;
     start_positions = sim.positions;
@@ -2757,6 +2774,7 @@ void advance(World &world,
     world.restore_damage(start_damage);
     world.restore_spin(start_spin);
     world.restore_plasticity(start_plastic);
+    world.restore_activation(start_activation);
     world.slide_states = start_sliders;
     world.eyelet_positions = start_eyelets;
     sim.velocities.as_mutable_span().copy_from(start_velocities);
@@ -2929,6 +2947,7 @@ World::Checkpoint World::snapshot()
   state.damage = save_damage();
   state.spin = save_spin();
   state.plastic = save_plasticity();
+  state.activation = save_activation();
   state.eyelets = eyelet_positions;
   state.sliders = slide_states;
   if (rigid) {
@@ -2960,6 +2979,7 @@ void World::restore(Checkpoint state)
   restore_damage(state.damage);
   restore_spin(state.spin);
   restore_plasticity(state.plastic);
+  restore_activation(state.activation);
   eyelet_positions = std::move(state.eyelets);
   slide_states = std::move(state.sliders);
   if (rigid) {

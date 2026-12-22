@@ -8350,6 +8350,18 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
   RNA_def_property_ui_text(prop, "Activation", "Fraction of maximum shortening requested");
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
+  prop = RNA_def_property(srna, "activation_rise", PROP_FLOAT, PROP_TIME_ABSOLUTE);
+  RNA_def_property_range(prop, 0.0f, 60.0f);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Rise Time", "Time constant for contraction in seconds, zero for immediate response");
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "activation_release", PROP_FLOAT, PROP_TIME_ABSOLUTE);
+  RNA_def_property_range(prop, 0.0f, 60.0f);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Release Time", "Time constant for relaxation in seconds, zero for immediate response");
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
   prop = RNA_def_property(srna, "fiber_contraction", PROP_FLOAT, PROP_FACTOR);
   RNA_def_property_range(prop, 0.0f, 0.8f);
   RNA_def_property_ui_text(prop, "Contraction", "Fraction to shorten the fibers' target length");

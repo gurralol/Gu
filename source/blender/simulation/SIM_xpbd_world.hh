@@ -211,6 +211,7 @@ class TetrahedronSet final : public ConstraintSet {
   Array<PlasticStrain> plastic;
   void evolve_plasticity(const Particles &particles, double dt, double yield, double recovery);
   /** Empty for a uniform drive. Otherwise one shortening target per rest cell. */
+  Array<double> filtered;
   Array<double> targets;
   double contraction = 0.0;
   Coloring coloring;
@@ -605,6 +606,7 @@ struct BodySettings {
   Array<float> groom_angles;
   Vector<Array<float>> region_weights;
   Array<double3> fiber_axes;
+  double rise_time = 0, release_time = 0;
   bool operator==(const BodySettings &) const = default;
 };
 
@@ -1102,6 +1104,29 @@ struct World {
     }
   }
 
+  using ActivationSnapshot = Vector<Array<double>>;
+
+  ActivationSnapshot save_activation() const
+  {
+    ActivationSnapshot result;
+    for (const Body &body : bodies) {
+      if (body.volume && (body.settings.rise_time > 0 || body.settings.release_time > 0)) {
+        result.append(body.volume->filtered);
+      }
+    }
+    return result;
+  }
+
+  void restore_activation(const ActivationSnapshot &state)
+  {
+    int index = 0;
+    for (Body &body : bodies) {
+      if (body.volume && (body.settings.rise_time > 0 || body.settings.release_time > 0)) {
+        body.volume->filtered = state[index++];
+      }
+    }
+  }
+
   using PlasticSnapshot = Vector<Array<PlasticStrain>>;
 
   PlasticSnapshot save_plasticity() const
@@ -1135,6 +1160,7 @@ struct World {
     Vector<double> damage;
     SpinSnapshot spin;
     PlasticSnapshot plastic;
+    ActivationSnapshot activation;
     Vector<EyeletPosition> eyelets;
     Vector<SlideState> sliders;
     struct RigidState {
@@ -1177,6 +1203,7 @@ struct World {
     for (Body &body : bodies) {
       if (body.volume) {
         body.volume->plastic.fill(PlasticStrain{});
+        body.volume->filtered = {};
       }
       if (body.rod_set) {
         body.rod_set->spin.as_mutable_span().fill(double2(0));
