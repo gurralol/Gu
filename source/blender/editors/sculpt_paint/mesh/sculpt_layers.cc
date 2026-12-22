@@ -97,6 +97,7 @@ enum Action {
   Height,
   Pattern,
   UpdatePattern,
+  PaintControl,
 };
 
 static IDProperty *stack_of(const Mesh &mesh)
@@ -1268,6 +1269,76 @@ static void influence_end(bContext *C, const ui::BlockInteraction_Params *, void
   }
 }
 
+/* Each stroke stores one field on the sculpt layer, or one named point attribute
+ * on the painted object. A missing field is neutral, including on shared materials. */
+static void control_properties(wmOperatorType *ot)
+{
+  RNA_def_property_flag(
+      RNA_def_collection_runtime(ot->srna, "stroke", RNA_OperatorStrokeElement, "Stroke", ""),
+      PROP_HIDDEN | PROP_SKIP_SAVE);
+  RNA_def_property_flag(
+      RNA_def_float(ot->srna, "radius", .1f, 1e-6f, FLT_MAX, "Radius", "", .001f, 1),
+      PROP_HIDDEN);
+  RNA_def_property_flag(
+      RNA_def_float(ot->srna, "weight", 1, 0, 1, "Weight", "", 0, 1), PROP_HIDDEN);
+}
+
+static void paint_control(const Mesh &mesh,
+                          const Span<float3> positions,
+                          wmOperator *op,
+                          MutableSpan<float> values)
+{
+  Vector<float3> dabs;
+  RNA_BEGIN (op->ptr, elem, "stroke") {
+    float3 location;
+    RNA_float_get_array(&elem, "location", location);
+    dabs.append(location);
+  }
+  RNA_END;
+  const float radius = RNA_float_get(op->ptr, "radius");
+  const float target = RNA_float_get(op->ptr, "weight");
+  const auto hidden = *mesh.attributes().lookup_or_default<bool>(
+      ".hide_vert", bke::AttrDomain::Point, false);
+  threading::parallel_for(positions.index_range(), 1024, [&](IndexRange range) {
+    for (const int i : range) {
+      if (hidden[i]) {
+        continue;
+      }
+      float distance_sq = radius * radius;
+      for (const float3 &dab : dabs) {
+        distance_sq = std::min(distance_sq, math::distance_squared(dab, positions[i]));
+      }
+      const float t = 1 - std::sqrt(distance_sq) / radius;
+      values[i] = math::interpolate(values[i], target, t * t * (3 - 2 * t));
+    }
+  });
+}
+
+static wmOperatorStatus paint_material_field(bContext *C, wmOperator *op)
+{
+  Object *ob = CTX_data_active_object(C);
+  if (!ob || ob->type != OB_MESH || !ELEM(ob->mode, OB_MODE_OBJECT, OB_MODE_TEXTURE_PAINT)) {
+    return OPERATOR_CANCELLED;
+  }
+  Mesh &mesh = *id_cast<Mesh *>(ob->data);
+  const std::string uid = RNA_string_get(op->ptr, "uid");
+  if (uid.empty() || ID_IS_LINKED(&mesh.id) || mesh.id.us > 1) {
+    BKE_report(op->reports, RPT_WARNING, "Use a local single-user mesh for pattern controls");
+    return OPERATOR_CANCELLED;
+  }
+  auto attributes = mesh.attributes_for_write();
+  auto field = attributes.lookup_or_add_for_write_span<float>("gu_mask_" + uid,
+                                                             bke::AttrDomain::Point);
+  if (!field) {
+    return OPERATOR_CANCELLED;
+  }
+  paint_control(mesh, mesh.vert_positions(), op, field.span);
+  field.finish();
+  DEG_id_tag_update(&mesh.id, ID_RECALC_GEOMETRY);
+  WM_event_add_notifier(C, NC_GEOM | ND_DATA, &mesh.id);
+  return OPERATOR_FINISHED;
+}
+
 static wmOperatorStatus execute(bContext *C, wmOperator *op)
 {
   Object &ob = *CTX_data_active_object(C);
@@ -1292,7 +1363,7 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
     return OPERATOR_CANCELLED;
   }
   const int count = surface.current.size();
-  if (surface.grids && ELEM(action, Adaptive, Uniform, Voxel, Keys, BakedCopy, Mirror, Height, Pattern, UpdatePattern)) {
+  if (surface.grids && ELEM(action, Adaptive, Uniform, Voxel, Keys, BakedCopy, Mirror, Height, Pattern, UpdatePattern, PaintControl)) {
     BKE_report(op->reports, RPT_ERROR, "This operation needs a regular mesh mask");
     return OPERATOR_CANCELLED;
   }
@@ -1380,7 +1451,7 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
   {
     return OPERATOR_CANCELLED;
   }
-  if (action == UpdatePattern && (!item || !integer(*item, "pattern"))) {
+  if (ELEM(action, UpdatePattern, PaintControl) && (!item || !integer(*item, "pattern"))) {
     return OPERATOR_CANCELLED;
   }
   if ((item && integer(*item, "pattern") && ELEM(action, Erase, Mirror, SmoothLayer, Merge)) ||
@@ -1390,7 +1461,7 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
     return OPERATOR_CANCELLED;
   }
   if (item && integer(*item, "locked") &&
-      ELEM(action, Merge, Remove, Erase, Mask, Unmask, Mirror, SmoothLayer, UpdatePattern))
+      ELEM(action, Merge, Remove, Erase, Mask, Unmask, Mirror, SmoothLayer, UpdatePattern, PaintControl))
   {
     BKE_report(op->reports, RPT_WARNING, "Unlock this layer first");
     return OPERATOR_CANCELLED;
@@ -1443,6 +1514,19 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
     active = next;
     store(*stack, "next", next + 1);
     store(*stack, "solo", 0);
+  }
+  else if (action == PaintControl) {
+    Array<float> field(count, 0.0f);
+    if (const auto old = IDP_group_lookup_float_array(*item, "mask", count)) {
+      for (const int i : field.index_range()) {
+        field[i] = 1 - (*old)[i];
+      }
+    }
+    paint_control(mesh, surface.current, op, field);
+    for (float &value : field) {
+      value = 1 - value;
+    }
+    store(*item, "mask", field.as_span());
   }
   else if (action == Select) {
     active = id;
@@ -1756,10 +1840,22 @@ bool sculpt_layer_writable(const Object &object, ReportList *reports)
   return true;
 }
 
+void PAINT_OT_pattern_field(wmOperatorType *ot)
+{
+  ot->name = "Paint Pattern Control";
+  ot->idname = "PAINT_OT_pattern_field";
+  ot->description = "Paint a layer control directly on the mesh";
+  ot->exec = layers::paint_material_field;
+  ot->flag = OPTYPE_UNDO;
+  RNA_def_string(ot->srna, "uid", nullptr, 40, "Layer", "");
+  layers::control_properties(ot);
+}
+
 void SCULPT_OT_layer_edit(wmOperatorType *ot)
 {
   using namespace layers;
   static const EnumPropertyItem actions[] = {
+      {PaintControl, "CONTROL", 0, "Pattern Control", "Paint a procedural control"},
       {Pattern, "PATTERN", 0, "Add Pattern", "Add procedural relief"},
       {UpdatePattern, "UPDATE_PATTERN", 0, "Update Pattern", "Regenerate procedural relief"},
       {Height, "HEIGHT", 0, "Paint Height", "Project signed height along surface normals"},
@@ -1811,6 +1907,7 @@ void SCULPT_OT_layer_edit(wmOperatorType *ot)
   ot->exec = layers::execute;
   ot->invoke = layers::invoke;
   ot->flag = OPTYPE_REGISTER | OPTYPE_UNDO;
+  control_properties(ot);
   RNA_def_enum(ot->srna, "action", actions, Add, "Action", "");
   RNA_def_property_flag(
       RNA_def_int(ot->srna, "pattern_type", 1, 1, 3, "Pattern", "", 1, 3), PROP_HIDDEN);

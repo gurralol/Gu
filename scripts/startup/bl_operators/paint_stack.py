@@ -277,7 +277,13 @@ def connect_channels(tree, shader, layer, canvas):
     live = layer.pattern.kind != 'NONE'
     if live:
         # Apply the mask, clipping and opacity after each channel's inversion.
-        fill.inputs[0].default_value = 1
+        mask = layer_node(tree, layer, "ShaderNodeAttribute", "surface_mask", (x-1400, y-700))
+        mask.attribute_name = "gu_mask_" + layer.uid
+        keep = layer_node(tree, layer, "ShaderNodeMath", "surface_keep", (x-1150, y-700))
+        keep.operation = 'SUBTRACT'
+        keep.inputs[0].default_value = 1
+        tree.links.new(mask.outputs['Fac'], keep.inputs[1])
+        tree.links.new(keep.outputs[0], fill.inputs[0])
         visible = layer_node(tree, layer, "ShaderNodeMath", "pattern_alpha", (x-200, y-650))
         visible.operation = 'MULTIPLY'
         tree.links.new(canvas.outputs["Alpha"], visible.inputs[0])

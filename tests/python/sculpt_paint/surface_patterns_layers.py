@@ -160,3 +160,33 @@ def mapping():
 
 
 mapping()
+
+
+def controls():
+    obj = bpy.context.object
+    mesh = obj.data
+    layer = obj.active_material.paint_stack.active
+    other = obj.copy()
+    other.data = mesh.copy()
+    bpy.context.collection.objects.link(other)
+    uid = layer.uid
+    name = "gu_mask_" + uid
+    center = len(mesh.vertices) // 2
+    hidden = mesh.attributes.new(".hide_vert", 'BOOLEAN', 'POINT')
+    hidden.data[center+1].value = True
+    from bl_operators.surface_patterns import control_dab
+    args = dict(stroke=[control_dab(mesh.vertices[center].co[:])], radius=.3)
+    assert bpy.ops.paint.pattern_field(uid=uid, **args) == {'FINISHED'}
+    assert mesh.attributes[name].data[center].value > .99
+    assert mesh.attributes[name].data[center+1].value == 0
+    assert name not in other.data.attributes
+    assert other.active_material == obj.active_material
+    assert bpy.ops.paint.pattern_field(uid=uid, weight=0, **args) == {'FINISHED'}
+    assert mesh.attributes[name].data[center].value == 0
+    bpy.ops.object.mode_set(mode='SCULPT')
+    edit = bpy.ops.sculpt.layer_edit
+    assert edit(action='CONTROL', **args) == {'FINISHED'}
+    assert mesh['_bp_sculpt_layers']['layer_1']['mask'][center] < .01
+
+
+controls()

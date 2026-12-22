@@ -182,6 +182,7 @@ class SurfacePattern(bpy.types.PropertyGroup):
         ('STAMP', 'Stamp', 'Drag to set the size and angle of a single impression'),
         ('STROKE', 'Stroke', 'Repeat along the stroke direction'),
     ])
+    radius: FloatProperty(name="Radius", min=.0001, default=.15, subtype='DISTANCE')
     depth: FloatProperty(name="Relief", default=-.01, soft_min=-.1, soft_max=.1, precision=4)
     previous: PointerProperty(type=bpy.types.Texture)
     previous_mapping: StringProperty()
@@ -370,6 +371,75 @@ class PAINT_OT_pattern_choose(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def control_dab(point, xy=(0, 0)):
+    return dict(name="Surface", location=point, mouse=xy, mouse_event=xy, is_start=False,
+                pressure=1, size=1, time=0, x_tilt=0, y_tilt=0)
+
+
+class PAINT_OT_pattern_control(bpy.types.Operator):
+    """Drag on the surface to hide detail. Hold Ctrl to restore it. Esc cancels"""
+    bl_idname = "paint.pattern_control"
+    bl_label = "Mask Brush"
+    bl_options = {'BLOCKING'}
+
+    def invoke(self, context, event):
+        self.area = next((area for area in context.screen.areas if area.type == 'VIEW_3D' and
+                          area == context.area), None)
+        if not self.area:
+            self.report({'WARNING'}, "Start this brush in the 3D View")
+            return {'CANCELLED'}
+        self.region = next(r for r in self.area.regions if r.type == 'WINDOW')
+        self.obj = context.object
+        self.dabs = []
+        self.drag = False
+        context.window.cursor_modal_set('PAINT_BRUSH')
+        self.area.header_text_set("Drag to mask detail  •  Ctrl to restore  •  Esc to cancel")
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def cancel(self, context):
+        context.window.cursor_modal_restore()
+        self.area.header_text_set(None)
+
+    def modal(self, context, event):
+        from bpy_extras.view3d_utils import region_2d_to_origin_3d, region_2d_to_vector_3d
+        if event.type in {'ESC', 'RIGHTMOUSE'} or context.object != self.obj:
+            self.cancel(context)
+            return {'CANCELLED'}
+        region = self.region
+        pattern = context.scene.surface_pattern
+        if event.type == 'LEFTMOUSE' and event.value == 'PRESS':
+            self.drag = True
+            self.weight = 0 if event.ctrl else 1
+        if not self.drag:
+            return {'RUNNING_MODAL'}
+        if event.type == 'LEFTMOUSE' and event.value == 'RELEASE':
+            self.cancel(context)
+            if not self.dabs:
+                return {'CANCELLED'}
+            args = dict(stroke=self.dabs, radius=pattern.radius, weight=self.weight)
+            if context.mode == 'SCULPT':
+                return bpy.ops.sculpt.layer_edit(action='CONTROL', **args)
+            layer = self.obj.active_material.paint_stack.active
+            return bpy.ops.paint.pattern_field(uid=layer.uid, **args)
+        if event.type in {'LEFTMOUSE', 'MOUSEMOVE'}:
+            xy = (event.mouse_x - region.x, event.mouse_y - region.y)
+            view = self.area.spaces.active.region_3d
+            inv = self.obj.matrix_world.inverted_safe()
+            origin = inv @ region_2d_to_origin_3d(region, view, xy)
+            ray = inv.to_3x3() @ region_2d_to_vector_3d(region, view, xy)
+            hit, point, normal, face = self.obj.ray_cast(origin, ray)
+            if hit:
+                self.dabs.append(control_dab(point, xy))
+        return {'RUNNING_MODAL'}
+
+
+def draw_controls(layout, context):
+    row = layout.row(align=True)
+    row.prop(context.scene.surface_pattern, "radius")
+    row.operator("paint.pattern_control", icon='BRUSH_DATA')
+
+
 class SCULPT_OT_pattern_settings(bpy.types.Operator):
     bl_idname = "sculpt.pattern_settings"
     bl_label = "Load Layer Settings"
@@ -391,6 +461,7 @@ def draw_relief(box, context, source):
     item = stack and stack.get("layer_%d" % stack["active"])
     live = item and item.get("pattern")
     if live:
+        draw_controls(box, context)
         box.operator("sculpt.pattern_settings", icon='EYEDROPPER')
     if source.kind == 'NONE' or source.missing():
         return
@@ -438,6 +509,11 @@ def draw_picker(layout, context, *, layer=False):
                 if source.kind != 'PORES':
                     box.prop(source, 'seed')
             box.operator('paint.surface_pattern', text="Use on Brush").action = 'APPLY'
+    if layer and context.mode != 'SCULPT' and context.area.type == 'VIEW_3D':
+        mat = context.object.active_material
+        active = mat and mat.paint_stack.active
+        if active and active.pattern.kind != 'NONE':
+            draw_controls(box, context)
     if layer and context.mode != 'SCULPT' and source.kind != 'NONE':
         box.operator('material.pattern_layer', icon='ADD')
     if layer and context.mode == 'SCULPT':
@@ -451,7 +527,7 @@ def draw_picker(layout, context, *, layer=False):
         box.operator('paint.surface_pattern', text="Clear Pattern", icon='X').action = 'CLEAR'
 
 
-classes = (SurfacePattern, MATERIAL_OT_pattern_layer, SCULPT_OT_pattern_settings, PAINT_OT_surface_pattern, PAINT_OT_pattern_browser, PAINT_OT_pattern_choose)
+classes = (SurfacePattern, PAINT_OT_pattern_control, MATERIAL_OT_pattern_layer, SCULPT_OT_pattern_settings, PAINT_OT_surface_pattern, PAINT_OT_pattern_browser, PAINT_OT_pattern_choose)
 
 
 

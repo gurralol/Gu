@@ -471,6 +471,7 @@ struct StrokeCache {
 
 bool has_sculpt_stack(const Mesh &mesh);
 bool sculpt_layer_writable(const Object &object, ReportList *reports);
+void PAINT_OT_pattern_field(wmOperatorType *ot);
 void SCULPT_OT_layer_edit(wmOperatorType *ot);
 void SCULPT_OT_surface_mask(wmOperatorType *ot);
 bool sculpt_mode_poll(bContext *C);
