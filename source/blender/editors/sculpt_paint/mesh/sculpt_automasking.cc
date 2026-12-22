@@ -638,7 +638,6 @@ void calc_vert_factors(const Depsgraph &depsgraph,
   const Span<float3> vert_positions = bke::pbvh::vert_positions_eval(depsgraph, object);
   const Span<float3> vert_normals = bke::pbvh::vert_normals_eval(depsgraph, object);
   const GroupedSpan<int> vert_to_face_map = mesh.vert_to_face_map();
-  const BitSpan boundary_verts = ss.boundary_info_cache->verts;
   const bke::AttributeAccessor attributes = mesh.attributes();
   const VArraySpan face_sets = *attributes.lookup<int>(".sculpt_face_set", bke::AttrDomain::Face);
   const VArraySpan hide_poly = *attributes.lookup<bool>(".hide_poly", bke::AttrDomain::Face);
@@ -717,7 +716,9 @@ void calc_vert_factors(const Depsgraph &depsgraph,
     }
 
     if (flag_is_set(automasking.settings.flags, BRUSH_AUTOMASKING_BOUNDARY_EDGES)) {
-      if (boundary::vert_is_boundary(vert_to_face_map, hide_poly, boundary_verts, vert)) {
+      if (boundary::vert_is_boundary(
+              vert_to_face_map, hide_poly, ss.boundary_info_cache->verts, vert))
+      {
         factors[i] = 0.0f;
         continue;
       }
@@ -764,7 +765,6 @@ void calc_interpolated_face_factors(const Depsgraph &depsgraph,
   const Span<float3> vert_positions = bke::pbvh::vert_positions_eval(depsgraph, object);
   const Span<float3> vert_normals = bke::pbvh::vert_normals_eval(depsgraph, object);
   const GroupedSpan<int> vert_to_face_map = mesh.vert_to_face_map();
-  const BitSpan boundary_verts = ss.boundary_info_cache->verts;
   const bke::AttributeAccessor attributes = mesh.attributes();
   const VArraySpan face_sets = *attributes.lookup<int>(".sculpt_face_set", bke::AttrDomain::Face);
   const VArraySpan hide_poly = *attributes.lookup<bool>(".hide_poly", bke::AttrDomain::Face);
@@ -833,7 +833,9 @@ void calc_interpolated_face_factors(const Depsgraph &depsgraph,
       }
 
       if (flag_is_set(automasking.settings.flags, BRUSH_AUTOMASKING_BOUNDARY_EDGES)) {
-        if (boundary::vert_is_boundary(vert_to_face_map, hide_poly, boundary_verts, vert)) {
+        if (boundary::vert_is_boundary(
+                vert_to_face_map, hide_poly, ss.boundary_info_cache->verts, vert))
+        {
           factor = 0.0f;
           continue;
         }
@@ -880,7 +882,6 @@ void calc_grids_factors(const Depsgraph &depsgraph,
   const OffsetIndices<int> faces = base_mesh.faces();
   const Span<int> corner_verts = base_mesh.corner_verts();
   const GroupedSpan<int> vert_to_face_map = base_mesh.vert_to_face_map();
-  const BitSpan boundary_verts = ss.boundary_info_cache->verts;
   const bke::AttributeAccessor attributes = base_mesh.attributes();
   const VArraySpan face_sets = *attributes.lookup<int>(".sculpt_face_set", bke::AttrDomain::Face);
   const SubdivCCG &subdiv_ccg = *ss.subdiv_ccg;
@@ -965,7 +966,7 @@ void calc_grids_factors(const Depsgraph &depsgraph,
       if (flag_is_set(automasking.settings.flags, BRUSH_AUTOMASKING_BOUNDARY_EDGES)) {
         if (boundary::vert_is_boundary(faces,
                                        corner_verts,
-                                       boundary_verts,
+                                       ss.boundary_info_cache->verts,
                                        ss.boundary_info_cache->edges,
                                        subdiv_ccg,
                                        SubdivCCGCoord::from_index(key, vert)))
@@ -1702,9 +1703,12 @@ std::unique_ptr<Cache> cache_init(const Depsgraph &depsgraph,
 
   std::unique_ptr<Cache> automasking = std::make_unique<Cache>();
   cache_settings_update(*automasking, ob, paint, brush);
-  boundary::ensure_boundary_info(ob);
-
-  eAutomasking_flag mode = calc_effective_bits(paint, brush);
+  const eAutomasking_flag mode = automasking->settings.flags;
+  /* Only mesh edge masking needs the boundary cache, both for direct factors and
+   * for propagating the mask. Topology and face sets use separate connectivity. */
+  if (flag_is_set(mode, BRUSH_AUTOMASKING_BOUNDARY_EDGES)) {
+    boundary::ensure_boundary_info(ob);
+  }
 
   vert_random_access_ensure(ob);
   if (flag_is_set(mode, BRUSH_AUTOMASKING_TOPOLOGY) && ss.active_vert_index() != -1) {

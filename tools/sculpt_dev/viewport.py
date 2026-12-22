@@ -33,8 +33,9 @@ def profile():
     override = dict(window=window, area=area, region=target)
     handler = bpy.types.SpaceView3D.draw_handler_add(draw, (), 'WINDOW','POST_PIXEL')
 
-    def send(key, value, dx):
-        window.event_simulate(type=key,value=value,x=target.x+target.width//2+dx,y=target.y+target.height//2)
+    def send(key, value, dx, dy=0):
+        window.event_simulate(type=key, value=value,
+                              x=target.x + target.width // 2 + dx, y=target.y + target.height // 2 + dy)
 
     matcap = os.getenv("BP_TEST_MATCAP")
     gu_clay = os.getenv("BP_TEST_GU_CLAY") and not matcap
@@ -119,6 +120,29 @@ def profile():
             after = np.empty_like(before)
             bpy.context.object.data.vertices.foreach_get("co",after)
             assert np.any(after != before), 'Missed stroke'
+            if gu_clay and os.getenv('BP_TEST_CLAY_REPEAT'):
+                # Another pen-down on untouched geometry, before undo invalidates the
+                # session caches. Cancel the dab and verify the first stroke survives.
+                yield .4
+                send('MOUSEMOVE', 'NOTHING', 0, 60)
+                yield .2
+                timestamps.clear()
+                start = clock()
+                send('LEFTMOUSE', 'PRESS', 0, 60)
+                while not timestamps:
+                    yield .001
+                    assert clock() - start < 4, 'No redraw after second press'
+                contact['repeat_press_ms'] = round(1000 * (timestamps[0] - start), 2)
+                check = np.empty_like(after)
+                bpy.context.object.data.vertices.foreach_get("co", check)
+                assert np.any(check != after), 'Missed second press'
+                send('ESC', 'PRESS', 0, 60)
+                yield .15
+                send('LEFTMOUSE', 'RELEASE', 0, 60)
+                yield .25
+                bpy.context.object.data.vertices.foreach_get("co", check)
+                np.testing.assert_array_equal(check, after)
+                del check
             costs=[]
             for op in (bpy.ops.ed.undo,bpy.ops.ed.redo):
                 with bpy.context.temp_override(**override):
@@ -128,6 +152,10 @@ def profile():
                 yield .3
             if gu_clay:
                 # Reset the same flat surface between trials, including after redo.
+                if 'repeat_press_ms' in contact:
+                    restored = np.empty_like(after)
+                    bpy.context.object.data.vertices.foreach_get("co", restored)
+                    np.testing.assert_array_equal(restored, after)
                 with bpy.context.temp_override(**override):
                     assert bpy.ops.ed.undo() == {'FINISHED'}
                 yield .3

@@ -6569,12 +6569,14 @@ void invalidate(SculptSession &ss)
 static SculptTopologyIslandCache vert_disjoint_set_to_islands(const AtomicDisjointSet &vert_sets,
                                                               const int verts_num)
 {
-  Array<int> island_indices(verts_num);
-  const int islands_num = vert_sets.calc_reduced_ids(island_indices);
-  if (islands_num == 1) {
+  /* The common single-island case needs neither per-vertex storage nor deterministic
+   * renumbering of the disjoint-set roots. */
+  if (vert_sets.count_sets() == 1) {
     return {};
   }
 
+  Array<int> island_indices(verts_num);
+  vert_sets.calc_reduced_ids(island_indices);
   Array<uint8_t> island_ids(island_indices.size());
   threading::parallel_for(island_ids.index_range(), 4096, [&](const IndexRange range) {
     for (const int i : range) {

@@ -97,14 +97,73 @@ and tests a pressure ramp on separate geometry copies. The original scenes
 stay untouched. Study peaks in `studies.json` measure 3D movement. These meshes
 and the two-sheet test are outside the single-grid OBJ comparison.
 
-For simulated event dispatch through viewport redraw, use a separate factory
-window. Record three runs for each preset. Physical pen latency, display
-scanout and the artist's judgment require independent testing.
+## Layered projects and foreground checks
+
+Use the editable gallery files for integration tests. Choose a new output
+directory outside the gallery. The background script gives each brush a
+separate layer and applies Buildup over the Clay pass. It checks stroke
+undo and redo, layer visibility, a save and reload of a copy, and retention
+of the original sculpt, UV and paint data. The strokes use explicit dabs
+with pressure rising from 25% to 100%.
+
+```sh
+gallery="$HOME/Documents/ChatGPT/Gu/Studies/Sculpt Gallery"
+session="$(mktemp -d)"
+export BLENDER_USER_RESOURCES="$session/profile" TMPDIR="$session"
+"$build/bin/blender" -b --factory-startup --offline-mode --disable-autoexec \
+  -noaudio -t 4 --python-exit-code 1 -P tools/sculpt_dev/clay_production.py \
+  -- "$gallery" "$session/projects"
+```
+
+For viewport tests, use a separate factory window. Check the log for
+`PASS` before using any timings. The dense test runs three trials per
+brush at each resolution. It checks geometry before the first move and
+restores the flat surface between strokes. Run twice for six trials per
+brush.
 
 ```sh
 BP_TEST_GU_CLAY=1 "$build/bin/blender" --factory-startup --offline-mode -noaudio \
   --enable-event-simulate -p 0 0 1200 900 -P tools/sculpt_dev/viewport.py -- 1000 2236
 ```
+
+For repeat presses, start a separate process for each resolution. Switching
+meshes in the same process after repeated cancellations can leave the test
+waiting for a redraw. Run this loop twice for six trials per brush.
+
+```sh
+for side in 1000 2236; do
+  BP_TEST_GU_CLAY=1 BP_TEST_CLAY_REPEAT=1 "$build/bin/blender" \
+    --factory-startup --offline-mode --disable-autoexec -noaudio \
+    --enable-event-simulate -p 0 0 1200 900 -P tools/sculpt_dev/viewport.py -- "$side"
+done
+```
+
+The test measures a second press on untouched geometry before undo, cancels
+the extra dab, then verifies that redo restores the first stroke. Use only
+`repeat_press_ms` from these runs. Cancellation can change the cost of undo
+and which caches survive for subsequent trials.
+
+To exercise the shelf, contact and undo on an editable mesh, substitute
+`Sunstone`, `Sienna` or `Palm` in the path below. The test brings the
+active gallery object into the temporary session and closes that window
+at the end. Use an isolated temporary directory for Gu's recovery file.
+
+```sh
+"$build/bin/blender" --factory-startup --offline-mode --disable-autoexec -noaudio \
+  --enable-event-simulate -p 100 35 1200 890 -P tools/sculpt_dev/clay_viewport.py \
+  -- "$gallery/Palm.blend"
+```
+
+For a physical pen trial, omit `--enable-event-simulate` and append
+`--pen` after the file name. Draw on the surface from light to firm and
+lift. Wait for the heading to change to Clay Buildup and repeat on a
+fresh area. The probe passes input through to Sculpt Mode. It accepts a
+stroke only if the expected brush changed the mesh and tablet pressure
+varied. The log reports aggregate measurements without coordinates. The
+press measurement runs from Gu's event handler to the first viewport
+POST_PIXEL callback. It excludes device, OS delivery and display scanout.
+The dense test times from simulated event submission. Compare timings
+within each input method.
 
 ## Compare OBJ captures
 

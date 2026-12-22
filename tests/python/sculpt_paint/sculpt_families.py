@@ -216,7 +216,7 @@ def test_clay_curve_settings():
         return choose("Soft Clay"), activate("Soft Clay"), choose("Clay Buildup")
 
     def snapshot(brush):
-        return (brush.use_pressure_size, brush.use_pressure_strength,
+        return (brush.use_pressure_size, brush.use_pressure_strength, brush.use_offset_pressure,
                 shape(brush.curve_size), shape(brush.curve_strength),
                 shape(brush.curve_distance_falloff), brush.sculpt_settings.use_clay_initial_dab)
 
@@ -253,6 +253,8 @@ def test_clay_curve_settings():
             check_defaults(buildup)
             if i == 0:
                 clay.use_pressure_size = not clay.use_pressure_size
+                clay.use_offset_pressure = True
+                buildup.use_offset_pressure = True
                 edit(clay.curve_size, .6875, 'VECTOR')
                 edit(clay.curve_distance_falloff, .625, 'VECTOR')
                 edit(alias.curve_strength, .25, 'AUTO_CLAMPED')
@@ -260,14 +262,18 @@ def test_clay_curve_settings():
                 buildup.sculpt_settings.use_clay_initial_dab = False
             else:
                 clay.use_pressure_strength = not clay.use_pressure_strength
+                alias.use_offset_pressure = True
                 edit(clay.curve_strength, .5, 'AUTO')
                 edit(alias.curve_distance_falloff, .5, 'AUTO')
                 edit(buildup.curve_size, .625, 'VECTOR')
             expected.append([snapshot(brush) for brush in (clay, alias, buildup)])
             bpy.ops.wm.save_as_mainfile(filepath=path)
             edits = json.loads(bpy.context.scene[presets.SETTINGS])
-            assert set(edits["Clay"]) == ({"use_pressure_size", "curve_size", "curve_distance_falloff"}
+            assert set(edits["Clay"]) == ({"use_pressure_size", "use_offset_pressure",
+                                           "curve_size", "curve_distance_falloff"}
                                           if i == 0 else {"use_pressure_strength", "curve_strength"})
+            assert ("use_offset_pressure" in edits["Soft Clay"]) == (i == 1)
+            assert ("use_offset_pressure" in edits["Clay Buildup"]) == (i == 0)
             assert ("curve_distance_falloff" in edits["Soft Clay"]) == (i == 1)
             assert ("sculpt_settings.use_clay_initial_dab" in edits["Clay Buildup"]) == (i == 0)
 
@@ -299,6 +305,48 @@ def test_clay_curve_settings():
         assert shape(buildup.curve_distance_falloff) == falloff
         assert buildup.sculpt_settings.use_clay_initial_dab
         assert snapshot(crisp) == unaffected
+
+
+def test_legacy_clay_settings():
+    from bl_ui import sculpt_preset_settings as presets
+
+    # Older scenes store only the controls changed from their bundled defaults.
+    # In Step 2 there was no stroke limit. Step 3 had no contact or falloff edits.
+    curve = [[0, .375, 'VECTOR'], [.5, .75, 'AUTO'], [1, 1, 'VECTOR']]
+    limit_key = "sculpt_settings.clay_stroke_limit"
+    previous = {"Clay": {"curve_size": curve}, "Soft Clay": {"strength": .375},
+                "Clay Buildup": {"use_pressure_strength": False}}
+    with tempfile.TemporaryDirectory() as directory:
+        clay_compare.setup("Clay", "flat", 33)
+        # A separately linked library may have the exact same basename and asset names.
+        source = Path(bpy.utils.system_resource('DATAFILES')) / 'assets/brushes/blendphys_sculpt.blend'
+        other = Path(directory) / source.name
+        other.write_bytes(source.read_bytes())
+        with bpy.data.libraries.load(str(other), link=True) as (_, target):
+            target.brushes = ["Clay", "Clay Buildup"]
+        linked_clay, linked_buildup = target.brushes
+        assert not presets.bundled(linked_clay) and not presets.bundled(linked_buildup)
+        local = linked_clay.copy()
+        local.strength = .75
+        assert not presets.bundled(local)
+
+        for limit in (1.25, 0):
+            edits = {key: values.copy() for key, values in previous.items()}
+            if limit:
+                edits["Clay"][limit_key] = limit
+                edits["Clay Buildup"][limit_key] = 1.5
+            bpy.context.scene[presets.SETTINGS] = json.dumps(edits)
+            presets.load_settings(None)
+            clay, alias, buildup = choose("Soft Clay"), activate("Soft Clay"), choose("Clay Buildup")
+            assert presets._points(clay.curve_size) == curve
+            assert clay.sculpt_settings.clay_stroke_limit == limit
+            assert alias.strength == .375 and abs(clay.strength - .13) < 1e-5
+            assert not buildup.use_pressure_strength and buildup.sculpt_settings.use_clay_initial_dab
+            assert buildup.sculpt_settings.clay_stroke_limit == (1.5 if limit else 0)
+            assert presets._points(linked_clay.curve_size) != curve and linked_buildup.use_pressure_strength
+            assert local.strength == .75
+            presets.save_settings(None)
+            assert json.loads(bpy.context.scene[presets.SETTINGS]) == edits
 
 
 def test_temporary_tools():
@@ -335,6 +383,7 @@ def main():
         test_unified_shift()
         test_file_settings()
         test_clay_curve_settings()
+        test_legacy_clay_settings()
         test_temporary_tools()
         compare(baseline(), baseline(choose))
         return

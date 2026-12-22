@@ -39,7 +39,10 @@ in Brush Settings. Saving the file keeps those edits with the Gu preset.
 Clay (Soft Clay) starts at strength 0.13 and uses a round tip. Edit its
 custom Falloff curve to adjust the ridge shape. The file remembers this
 curve separately from Size and Strength. Clay Buildup keeps strength 0.52
-and a wider rectangular tip with slightly rounded edges.
+and a wider rectangular tip with slightly rounded edges. Both brushes
+start with pressure disabled for Plane Offset. If you enable it, Gu saves
+that choice in the project. A linked copy of an older brush library keeps
+its own settings even if it has the same file and brush names.
 
 With **Topology** auto-masking on, both brushes sample the connected surface
 under the pen when fitting their plane. This keeps nearby disconnected

@@ -51,6 +51,36 @@ def get_verts_without_island_id(attr_data, island_id):
     return verts
 
 
+class BoundaryAutomaskTest(unittest.TestCase):
+    def test_topology_with_direct_and_propagated_edge_masks(self):
+        from clay_compare import setup
+        from native_sculpt import line, positions
+
+        def replay(steps):
+            mesh, basis, brush, ctx = setup("Draw", "flat", 33)
+            settings = brush.mesh_automasking_settings
+            settings.use_automasking_topology = True
+            # Cover both sources of the effective mask flags on a fresh mesh.
+            if steps == 1:
+                settings = bpy.context.tool_settings.sculpt.mesh_automasking_settings
+            if steps:
+                settings.use_automasking_boundary_edges = True
+                settings.boundary_edges_propagation_steps = steps
+            line(brush, ctx, scale=.5, spacing=.25, y=1.875)
+            z = positions(mesh)[:, 2]
+            y = basis.reshape(-1, 3)[:, 1]
+            return z[y == 2], z[y == 1.875]
+
+        edge, _ = replay(0)
+        self.assertGreater(edge.max(), .001)
+        direct_edge, direct_inner = replay(1)
+        spread_edge, spread_inner = replay(3)
+        np.testing.assert_array_equal(direct_edge, 0)
+        np.testing.assert_array_equal(spread_edge, 0)
+        self.assertGreater(spread_inner.max(), .001)
+        self.assertLess(spread_inner.max(), direct_inner.max())
+
+
 class BrushAutomaskTest(unittest.TestCase):
     """
     Test that automasking prevents certain vertices from being modified

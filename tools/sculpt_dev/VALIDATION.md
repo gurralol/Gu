@@ -738,5 +738,88 @@ Motion stayed within the 60 and 30 FPS budgets. At 5M, Clay's median
 move took 2.24 ms longer than Step 3. Individual trial medians overlapped
 (16.88–19.14 ms before and 16.98–19.64 ms after). The initial press
 exceeded the motion budget, especially at 5M. It triggers a mark without
-waiting for pen travel. Check first-contact cost and live tablet feel on
-production meshes in step 23.5.
+waiting for pen travel.
+
+## 23.5 Clay integration, compatibility and production validation
+
+**Preset compatibility.** Both brushes keep the Step 2 pressure response
+and start with Stroke Limit at zero. Explicit Step 3 limits of 1.25 for
+Clay and 1.5 for Clay Buildup survived a save and reload. Alternating
+between files with and without those edits restored each file's limits,
+pressure curves and toggles. Plane Offset pressure now persists too.
+Gu identifies its installed brush library by file identity. Linking
+archived Step 2 and 3 libraries with the same basename left the installed
+presets and their saved overrides intact. Local copies stayed independent.
+
+**Layered projects.** Ran `clay_production.py` on three editable gallery
+projects. Each brush used a new sculpt layer. Buildup followed the Clay
+path with both passes using a 25–100% pressure ramp at 120 Hz. The counts
+and peak 3D displacements below measure each pass against the surface
+immediately before it. Sunstone retained X symmetry.
+
+| Study | Points | Clay moved | Clay peak | Buildup moved | Buildup peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sunstone | 126,978 | 674 | 0.007498 | 1,426 | 0.034874 |
+| Sienna | 115,200 | 636 | 0.005850 | 1,234 | 0.037782 |
+| Palm | 70,484 | 730 | 0.011438 | 1,458 | 0.062845 |
+
+Undo, redo and hiding each new layer restored the expected surfaces
+within 0.000001. The largest coordinate change after recomposition was
+5.83 × 10⁻¹¹ or less. Reopening the copies reproduced the composite
+coordinates exactly. All 31 original sculpt layers, including nine on
+other objects, matched. UVs and seven paint layers retained their content,
+including packed coverage and decoded pixels. Source file hashes matched.
+
+**Physical pen.** With `clay_viewport.py --pen` on an isolated Palm copy,
+both shelf brushes accepted one variable-pressure stroke. The observer
+counted positive pressure events received by Gu during contact. First
+redraw measures from Gu's input handler to POST_PIXEL. Device latency,
+OS event delivery and display scanout are outside that interval.
+
+| Brush | Samples | Pressure range | Points moved | First redraw |
+| --- | ---: | ---: | ---: | ---: |
+| Clay | 851 | 6.1–83.9% | 2,277 | 2.60 ms |
+| Clay Buildup | 769 | 2.4–89.4% | 3,914 | 2.13 ms |
+
+The session reported no tilt. These two observations confirm pressure
+delivery and mesh response. They cannot establish a typical latency or
+a subjective match to another application. No ZBrush capture was available.
+
+**Simulated contact.** In separate factory windows the shelf selected
+each preset on each study. A simulated press had to deform the surface
+before the first move. All six strokes passed undo, redo and a final
+undo. From event handling to first redraw, Clay and Buildup took 2.63
+and 3.29 ms on Sunstone, 2.78 and 2.74 ms on Sienna, and 2.05 and
+1.62 ms on Palm. Each value represents one trial with symmetry off.
+
+**Dense mesh response.** Topology auto-masking now skips the boundary
+cache unless the auto-mask uses mesh edges. A connected surface needs
+no island ID array. Fresh open-grid tests also exercised direct scene
+edge protection and brush-level propagation.
+
+Used the same 1200 × 900 foreground simulation as Step 4. Each cell is
+the median of six trials in ms from simulated input to POST_PIXEL.
+The first press follows mesh setup or undo. Separate processes measured
+the next press on untouched geometry before undo, canceled that dab and
+verified the first stroke, redo and final flat surface. Each motion trial
+used 30 four-pixel moves.
+
+| Points | Brush | Step 4 press | Step 5 press | Repeat press | Move | Move p95 |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000,000 | Clay | 17.89 | 11.41 | 5.01 | 5.27 | 6.07 |
+| 1,000,000 | Clay Buildup | 17.09 | 11.50 | 4.34 | 5.84 | 7.16 |
+| 4,999,696 | Clay | 80.41 | 43.11 | 15.12 | 16.65 | 19.23 |
+| 4,999,696 | Clay Buildup | 79.70 | 45.42 | 14.64 | 19.34 | 21.61 |
+
+Initial press time dropped by 33–36% at 1M and 43–46% at 5M. At 5M
+first contact still exceeded the 33.3 ms frame budget. Repeat presses
+and motion were within the budgets at both sizes. Buildup's median move
+took 0.34 ms longer at 1M and 0.64 ms longer at 5M than in Step 4.
+Individual trial medians overlapped at both resolutions.
+
+**Regression checks.** All 168 saved stroke coordinate arrays matched
+Step 4 exactly. The geometry and 84-case sweep CSVs were byte-identical.
+All 38 tests in `tools/sculpt_dev/test`, the separate `bl_brush` asset
+test and nine reference tests passed. The foreground `native_sculpt_ui.py`
+checks passed for stroke cancellation, brush changes, combined paint and
+geometry history, layer visibility, masks and Multires.

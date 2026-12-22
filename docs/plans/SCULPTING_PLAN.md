@@ -400,12 +400,12 @@ access in `tools/sculpt_dev/README.md`.
 - [x] 23.2 Pressure and tablet dynamics
 - [x] 23.3 Deposition, accumulation and subtraction
 - [x] 23.4 Tip shape, surface interaction and responsiveness
-- [ ] 23.5 Integration, compatibility and production validation
+- [x] 23.5 Integration, compatibility and production validation
 
 Use the [capture guide](../../tools/sculpt_dev/CLAY_BENCHMARK.md),
 [baseline](../../tools/sculpt_dev/VALIDATION.md#231a-clay-reference-benchmark),
 [pen measurements](../../tools/sculpt_dev/VALIDATION.md#232-clay-pressure-and-tablet-dynamics),
-[accumulation measurements](../../tools/sculpt_dev/VALIDATION.md#233-clay-deposition-accumulation-and-subtraction) and
-[tip and contact checks](../../tools/sculpt_dev/VALIDATION.md#234-clay-tip-shape-surface-interaction-and-responsiveness).
-Keep Nomad, ZBrush and Gu comparisons separate. Validate live pen input
-and first-contact latency on production meshes in 23.5.
+[accumulation measurements](../../tools/sculpt_dev/VALIDATION.md#233-clay-deposition-accumulation-and-subtraction),
+[tip and contact checks](../../tools/sculpt_dev/VALIDATION.md#234-clay-tip-shape-surface-interaction-and-responsiveness) and
+[production validation](../../tools/sculpt_dev/VALIDATION.md#235-clay-integration-compatibility-and-production-validation).
+Keep Nomad, ZBrush and Gu comparisons separate.

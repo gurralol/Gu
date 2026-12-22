@@ -16,7 +16,7 @@ CONTROLS = """
     use_pressure_jitter use_smooth_stroke smooth_stroke_radius smooth_stroke_factor
     stroke_method input_samples falloff_shape curve_distance_falloff_preset hardness
     auto_smooth_factor use_pressure_smooth normal_radius_factor area_radius_factor
-    tilt_strength_factor crease_pinch_factor plane_offset plane_trim use_plane_trim
+    tilt_strength_factor crease_pinch_factor plane_offset use_offset_pressure plane_trim use_plane_trim
     plane_depth plane_height normal_weight rake_factor pose_offset topology_rake_factor
     minimum_distance rate dash_ratio boundary_offset disconnected_distance_max
     multiplane_scrape_angle use_multiplane_scrape_dynamic use_multiplane_scrape_planes_preview
@@ -114,8 +114,18 @@ def _defaults(brush):
 
 
 def bundled(brush):
-    return (brush.library and DEFAULTS in brush and
-            os.path.basename(brush.library.filepath) == "blendphys_sculpt.blend")
+    library = brush.library
+    if not library or DEFAULTS not in brush or library.packed_file:
+        return False
+    # A linked copy of a previous library can have exactly the same file and brush names.
+    # Only the installed assets participate in the scene's name-keyed preset settings.
+    installed = os.path.join(bpy.utils.system_resource('DATAFILES'),
+                             "assets", "brushes", "blendphys_sculpt.blend")
+    path = bpy.path.abspath(library.filepath, library=library.parent)
+    try:
+        return path == installed or os.path.samefile(path, installed)
+    except OSError:
+        return False
 
 
 def restore_pending(brush):
@@ -193,7 +203,8 @@ def save_settings(_):
             defaults = _defaults(brush)
             if not defaults:
                 continue
-            changes = {key: value for key, value in values(brush).items() if defaults.get(key) != value}
+            changes = {key: value for key, value in values(brush).items()
+                       if key in defaults and defaults[key] != value}
             for key, mapping in _preset_curves(brush):
                 if _valid_points(defaults.get(key)):
                     points = _points(mapping)
