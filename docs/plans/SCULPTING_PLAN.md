@@ -398,12 +398,13 @@ access in `tools/sculpt_dev/README.md`.
   - [x] 23.1b Compare Nomad Clay with Gu using recorded pen pressure and exported geometry.
   - [ ] 23.1c Compare ZBrush Clay and ClayBuildup with Gu when captures are available. Deferred without ZBrush access.
 - [x] 23.2 Pressure and tablet dynamics
-- [ ] 23.3 Deposition, accumulation and subtraction
+- [x] 23.3 Deposition, accumulation and subtraction
 - [ ] 23.4 Tip shape, surface interaction and responsiveness
 - [ ] 23.5 Integration, compatibility and production validation
 
 Use the [capture guide](../../tools/sculpt_dev/CLAY_BENCHMARK.md),
-[baseline](../../tools/sculpt_dev/VALIDATION.md#231a-clay-reference-benchmark) and
-[pen measurements](../../tools/sculpt_dev/VALIDATION.md#232-clay-pressure-and-tablet-dynamics).
+[baseline](../../tools/sculpt_dev/VALIDATION.md#231a-clay-reference-benchmark),
+[pen measurements](../../tools/sculpt_dev/VALIDATION.md#232-clay-pressure-and-tablet-dynamics) and
+[accumulation measurements](../../tools/sculpt_dev/VALIDATION.md#233-clay-deposition-accumulation-and-subtraction).
 Keep the three comparisons separate. Investigate pressure-dependent width and
 the influence of nearby disconnected surfaces before choosing new defaults.

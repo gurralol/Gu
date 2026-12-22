@@ -171,6 +171,8 @@ def test_file_settings():
         for i in (1, 2):
             clay_compare.setup("Clay", "flat", 33)
             choose("Thumb Smear").strength = .16 * i
+            choose("Soft Clay").sculpt_settings.clay_stroke_limit = .5 * i
+            choose("Clay Buildup").sculpt_settings.clay_stroke_limit = 0 if i == 1 else 2
             brush = choose("Carve")
             brush.use_unified_size = False
             brush.size = 62 * i
@@ -193,6 +195,8 @@ def test_file_settings():
             assert bpy.context.scene.use_unified_shift_smooth
             assert bpy.context.scene.unified_shift_smooth == 'EDGE'
             assert abs(choose("Thumb Smear").strength - .16 * i) < 1e-5
+            assert choose("Soft Clay").sculpt_settings.clay_stroke_limit == .5 * i
+            assert choose("Clay Buildup").sculpt_settings.clay_stroke_limit == (0 if i == 1 else 2)
 
 
 def test_pressure_curve_settings():

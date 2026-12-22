@@ -202,6 +202,9 @@ struct BrushSculptSettings {
   int shift_mode = 0;
   int smoothing_passes = 0;
   int tip_pattern = 0;
+  /** Standard clay only. Zero keeps the unbounded surface response of older brushes. */
+  float clay_stroke_limit = 0.0f;
+  char _pad[4] = {};
 };
 
 /** Opt-in deposition for texture draw brushes. Independent of sculpt paint flow. */

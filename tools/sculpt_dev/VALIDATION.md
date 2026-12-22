@@ -605,3 +605,49 @@ Essentials controls and Crisp Strips at CSV precision. Across 2%, 4% and
 Buildup. In the 84-case sweep the nearby disconnected sheet still reduced
 front height by 38.1% and 47.2% respectively, with no rear movement.
 This surface sampling issue remains open for step 23.4.
+
+## 23.3 Clay deposition, accumulation and subtraction
+
+The Step 2 build gave almost identical results for three passes with or
+without lifting. The new **Stroke Limit** uses the surface at pen-down as
+the reference for each point. A dab deposits at the previous rate up to
+two thirds of the limit, then approaches it exponentially. Lowering
+pressure can stop the next deposit without pulling back an existing one.
+The signed brush axis applies the same rule to a cut. A lift resets the
+reference. Values of 1.25 for Clay and 1.50 for Clay Buildup are Gu tuning
+choices. The Nomad sphere shows a finished cut through the original
+surface. No matched before-cut or repeated-pass reference was available.
+
+**Matched paths.** Used `clay_compare.run` with `library='blendphys_sculpt.blend'`
+on a 193 × 193 flat grid at full pressure, radius 0.32 and 4% spacing.
+`scrub` goes right, left, right in one stroke. `lifted` follows the same
+path with two lifts. The benchmark's older `repeat` goes right three times.
+Heights below are center displacement divided by one pass.
+
+| Brush | One pass in units | Continuous before | Continuous now | With lifts, both builds | Eight continuous passes now |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Clay | 0.03086 | 2.78× | 1.66× | 2.77× | 1.68× |
+| Clay Buildup | 0.09456 | 2.98× | 2.46× | 2.96× | 2.64× |
+
+Three continuous subtractive passes matched positive depth within 0.1%.
+In `cut`, one horizontal ridge followed by a perpendicular subtractive
+round trip ended at −0.01835 for Clay and −0.08714 for Buildup. Inverting
+both operations filled the trench to +0.01835 and +0.08731. The untouched
+parts of the ridge stayed fixed. Projected volume for three continuous
+passes varied 0.30% and 1.03% across 2%, 4% and 8% spacing.
+
+**Compatibility.** Setting Stroke Limit to zero reproduced all 94 Step 2
+height fields exactly. The 168-case benchmark and 84-case sweep retained
+the Essentials and Crisp Strips controls and the previous rear-sheet
+behavior. All 52 single-stroke preset checks stayed within the family
+tolerance. Replaying the four recorded pen paths preserved the median
+width and height of both steady medium and firm strokes. For the varying
+pressure stroke, Clay's median width grew 0.66% and height fell 1.16%
+relative to Step 2. Live pen feel remains unverified.
+
+**Backends.** The first Dyntopo run exposed an invalid undo lookup for
+vertices created during a stroke. Splits and collapses now interpolate
+the pen-down positions of edge endpoints in a temporary stroke map.
+Tests exercise mesh, Multires, Dyntopo, symmetry feathering, masks,
+projected cuts, pressure release, file reload and undo. All 38 tests
+in `tools/sculpt_dev/test` passed, as did the nine Python benchmark tests.

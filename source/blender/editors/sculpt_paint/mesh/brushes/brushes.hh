@@ -54,6 +54,7 @@ void do_material_brush(const Depsgraph &depsgraph,
                        const float3 &normal);
 
 namespace clay {
+bool use_stroke_limit(const Brush &brush);
 CursorSampleResult sample_surface(const Depsgraph &depsgraph,
                                   Object &object,
                                   const Brush &brush,

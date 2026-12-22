@@ -233,6 +233,7 @@ struct StrokeCache {
     float gain = 1.0f;
     float width = 1.0f;
     float depth = 1.0f;
+    bke::pbvh::BMeshStrokePositions bmesh_orig;
   } clay;
 
   struct LocalPlane {

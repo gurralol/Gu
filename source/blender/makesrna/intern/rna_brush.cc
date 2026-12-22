@@ -2427,6 +2427,14 @@ static void rna_def_brush_sculpt_settings(BlenderRNA *brna)
   RNA_def_property_ui_text(prop, "Pressure Smoothing", "Retain previous pressure over a fraction of the tip radius");
   RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
 
+  prop = RNA_def_property(srna, "clay_stroke_limit", PROP_FLOAT, PROP_NONE);
+  RNA_def_property_range(prop, 0.0f, 4.0f);
+  RNA_def_property_ui_text(prop,
+                           "Stroke Limit",
+                           "Limit buildup or cutting in one continuous stroke, in brush radii "
+                           "scaled by strength and pressure. Zero disables the limit");
+  RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
+
   prop = RNA_def_property(srna, "heading_smoothing", PROP_FLOAT, PROP_FACTOR);
   RNA_def_property_range(prop, 0.000f, 1.000f);
   RNA_def_property_ui_text(prop, "Heading Smoothing", "Stabilize the tip direction over travelled distance");

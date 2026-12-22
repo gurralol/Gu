@@ -665,6 +665,23 @@ struct EdgeQueue {
   bool use_front_face;
 };
 
+float3 BMeshStrokePositions::lookup(BMLog &log, BMVert *vert) const
+{
+  if (const float3 *position = interpolated.lookup_ptr(vert)) {
+    return *position;
+  }
+  if (const float *position = BM_log_find_original_vert_co(&log, vert)) {
+    return float3(position);
+  }
+  /* The other endpoint of a split may be outside the logged nodes. */
+  return vert->co;
+}
+
+void BMeshStrokePositions::midpoint(BMLog &log, BMVert *a, BMVert *b, BMVert *dst)
+{
+  interpolated.add_overwrite(dst, math::midpoint(lookup(log, a), lookup(log, b)));
+}
+
 struct EdgeQueueContext {
   EdgeQueue *queue;
   BLI_mempool *pool;
@@ -672,6 +689,7 @@ struct EdgeQueueContext {
   int cd_vert_mask_offset;
   int cd_vert_node_offset;
   int cd_face_node_offset;
+  BMeshStrokePositions *stroke_positions;
 };
 
 /* Only tagged edges are in the queue. */
@@ -1093,6 +1111,9 @@ static void pbvh_bmesh_split_edge(const EdgeQueueContext *eq_ctx,
                                          midpoint_no,
                                          cd_vert_node_offset,
                                          eq_ctx->cd_vert_mask_offset);
+  if (eq_ctx->stroke_positions) {
+    eq_ctx->stroke_positions->midpoint(bm_log, e->v1, e->v2, v_new);
+  }
 
   /* For each face, add two new triangles and delete the original. */
   for (const int i : edge_loops.index_range()) {
@@ -1630,6 +1651,9 @@ static void pbvh_bmesh_collapse_edge(BMesh &bm,
         pbvh_bmesh_vert_remove(
             nodes, node_changed, cd_vert_node_offset, cd_face_node_offset, v_tri[j]);
 
+        if (eq_ctx->stroke_positions) {
+          eq_ctx->stroke_positions->interpolated.remove(v_tri[j]);
+        }
         BM_log_vert_removed(&bm_log, v_tri[j], eq_ctx->cd_vert_mask_offset);
 
         if (v_tri[j] == v_conn) {
@@ -1648,6 +1672,9 @@ static void pbvh_bmesh_collapse_edge(BMesh &bm,
    * boundary. */
   if (v_conn != nullptr && !is_boundary_vert(*v_conn)) {
     BM_log_vert_before_modified(&bm_log, v_conn, eq_ctx->cd_vert_mask_offset);
+    if (eq_ctx->stroke_positions) {
+      eq_ctx->stroke_positions->midpoint(bm_log, v_conn, v_del, v_conn);
+    }
     mid_v3_v3v3(v_conn->co, v_conn->co, v_del->co);
     add_v3_v3(v_conn->no, v_del->no);
     normalize_v3(v_conn->no);
@@ -1665,6 +1692,9 @@ static void pbvh_bmesh_collapse_edge(BMesh &bm,
 
   /* Delete v_del */
   BLI_assert(!BM_vert_face_check(v_del));
+  if (eq_ctx->stroke_positions) {
+    eq_ctx->stroke_positions->interpolated.remove(v_del);
+  }
   BM_log_vert_removed(&bm_log, v_del, eq_ctx->cd_vert_mask_offset);
   /* v_conn == nullptr is OK */
   deleted_verts.add_new(v_del, v_conn);
@@ -2197,7 +2227,8 @@ bool bmesh_update_topology(BMesh &bm,
                            const std::optional<float3> &view_normal,
                            float radius,
                            const bool use_frontface,
-                           const bool use_projected)
+                           const bool use_projected,
+                           BMeshStrokePositions *stroke_positions)
 {
   const int cd_vert_node_offset = CustomData_get_offset_named(
       &bm.vdata, CD_PROP_INT32, ".sculpt_dyntopo_node_id_vertex");
@@ -2224,6 +2255,7 @@ bool bmesh_update_topology(BMesh &bm,
         cd_vert_mask_offset,
         cd_vert_node_offset,
         cd_face_node_offset,
+        stroke_positions,
     };
 
     short_edge_queue_create(
@@ -2250,6 +2282,7 @@ bool bmesh_update_topology(BMesh &bm,
         cd_vert_mask_offset,
         cd_vert_node_offset,
         cd_face_node_offset,
+        stroke_positions,
     };
 
     long_edge_queue_create(

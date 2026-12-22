@@ -78,7 +78,8 @@ def setup(name, surface, n, *, library=ESSENTIALS):
 
 
 def run(name, surface='flat', path='cross', n=193, spacing=None, strength=None, invert=False,
-        projected=False, *, library=ESSENTIALS, pressure=1., size_pressure=None, strength_pressure=None):
+        projected=False, *, library=ESSENTIALS, pressure=1., size_pressure=None, strength_pressure=None,
+        stroke_limit=None):
     mesh, xyz, brush, ctx = setup(name, surface, n, library=library)
     if projected:
         brush.falloff_shape = 'PROJECTED'
@@ -90,6 +91,8 @@ def run(name, surface='flat', path='cross', n=193, spacing=None, strength=None, 
         brush.use_pressure_size = size_pressure
     if strength_pressure is not None:
         brush.use_pressure_strength = strength_pressure
+    if stroke_limit is not None:
+        brush.sculpt_settings.clay_stroke_limit = stroke_limit
     with bpy.context.temp_override(**ctx):
         view = bpy.context.region_data
         matrix = bpy.context.object.matrix_world
@@ -110,12 +113,22 @@ def run(name, surface='flat', path='cross', n=193, spacing=None, strength=None, 
             lines += [[(0, -1.2), (0, 1.2)]]
         elif path == 'parallel':
             lines += [[(-1.2, .24), (1.2, .24)]]
-        elif path == 'reverse':
+        elif path in {'reverse', 'light_return'}:
             lines[0].append((-1.2, 0))
+        elif path in {'scrub', 'seam'}:
+            lines[0] *= 2
+            if path == 'seam':
+                bpy.context.object.use_mesh_mirror_y = True
+                bpy.context.tool_settings.sculpt.use_symmetry_feather = True
+        elif path == 'lifted':
+            lines += [lines[0][::-1], lines[0]]
+        elif path == 'cut':
+            # Cross the first ridge with one continuous subtractive return stroke.
+            lines.append([(0, -1.2), (0, 1.2), (0, -1.2)])
         elif path == 'repeat':
             lines *= 3
         elapsed = 0
-        for line in lines:
+        for index, line in enumerate(lines):
             points = [line[0]]
             for a, b in zip(line, line[1:]):
                 count = round((Vector(b) - Vector(a)).length / (radius * brush.spacing / 50))
@@ -127,13 +140,18 @@ def run(name, surface='flat', path='cross', n=193, spacing=None, strength=None, 
             pressures = np.full(len(points), pressure)
             if path == 'ramp':
                 pressures = np.linspace(0., 1., len(points))
+            elif path == 'light_return':
+                pressures[len(points) // 2 + 1:] = .15
             elif path == 'swell':
                 pressures = .75 - np.abs(np.linspace(-.5, .5, len(points)))
             stroke = [dict(name="dab", mouse_event=project(p), mouse=project(p), is_start=i == 0,
                            location=(*p, 0), pressure=pressures[i],
                            size=brush.size, time=i / 100, x_tilt=0., y_tilt=0.) for i, p in enumerate(points)]
             start = time.perf_counter()
-            bpy.ops.sculpt.brush_stroke(stroke=stroke, override_location=True, mode='INVERT' if invert else 'NORMAL')
+            subtract = invert != (path == 'cut' and index == 1)
+            status = bpy.ops.sculpt.brush_stroke(stroke=stroke, override_location=True,
+                                                 mode='INVERT' if subtract else 'NORMAL')
+            assert status == {'FINISHED'}, (name, surface, path, index, status)
             elapsed += time.perf_counter() - start
     result = np.empty((len(mesh.vertices), 3), dtype=np.float32)
     mesh.vertices.foreach_get('co', result.ravel())

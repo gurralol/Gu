@@ -30,7 +30,8 @@ def positions(mesh):
     return result
 
 
-def line(brush, ctx, scale=.38, spacing=.1, pen=False, y=0., invert=False, start=-.8, smooth=False):
+def line(brush, ctx, scale=.38, spacing=.1, pen=False, y=0., invert=False, start=-.8, smooth=False,
+         backtrack=False):
     with bpy.context.temp_override(**ctx):
         view = bpy.context.region_data
         matrix = bpy.context.object.matrix_world
@@ -42,8 +43,10 @@ def line(brush, ctx, scale=.38, spacing=.1, pen=False, y=0., invert=False, start
         brush.size = round(2 * (project((scale, 0, 0)) - project((0, 0, 0))).length)
         count = round(1.6 / (scale * spacing)) + 1
         points = [(x, y, 0.) for x in np.linspace(start, .8, count)]
+        if backtrack:
+            points.extend(points[-2::-1])
         stroke = [dict(name="dab", mouse_event=project(p), mouse=project(p), location=p,
-                       is_start=i == 0, pressure=.12+.88*i/(count-1) if pen else 1.,
+                       is_start=i == 0, pressure=.12+.88*i/(len(points)-1) if pen else 1.,
                        size=brush.size, time=i/120, x_tilt=.35 if pen else 0., y_tilt=.05)
                   for i, p in enumerate(points)]
         assert bpy.ops.sculpt.brush_stroke('EXEC_DEFAULT', True, stroke=stroke, override_location=True,
@@ -70,7 +73,8 @@ def test_library():
     from bl_ui.sculpt_families import PRIMARY
     assert len(names) == 10 and set(names) == set(PRIMARY), names
     _, _, legacy, _ = clay_compare.setup("Clay", "flat", 33)
-    assert legacy.sculpt_settings.profile == 'STANDARD'
+    assert legacy.sculpt_settings.profile == 'STANDARD' and legacy.sculpt_settings.clay_stroke_limit == 0
+    assert activate("Crisp Strips").sculpt_settings.clay_stroke_limit == 0
     previews = set()
     for name in names:
         brush = activate(name)
@@ -271,6 +275,58 @@ def test_dyntopo():
     print("BMesh strokes passed", flush=True)
 
 
+def test_clay_backends():
+    # Separate lanes keep both directions measurable after flushing grids or BMesh.
+    lanes = (("Clay", -.625), ("Clay Buildup", -1.25))
+    for backend, n, resolution in (("Multires", 33, 0), ("Split", 33, 18), ("Collapse", 129, 9)):
+        _, _, _, ctx = clay_compare.setup("Clay", "flat", n, library="blendphys_sculpt.blend")
+        if backend == "Multires":
+            bpy.ops.sculpt.sculptmode_toggle()
+            bpy.context.object.modifiers.new("Multires", 'MULTIRES')
+            bpy.ops.object.multires_subdivide(modifier="Multires")
+            bpy.ops.sculpt.sculptmode_toggle()
+        else:
+            bpy.ops.sculpt.dynamic_topology_toggle()
+            assert bpy.context.object.use_dynamic_topology_sculpting
+            sculpt = bpy.context.tool_settings.sculpt
+            sculpt.detail_type_method = 'CONSTANT'
+            sculpt.constant_detail_resolution = resolution
+
+        limits = {}
+        for name, y in lanes:
+            brush = activate(name)
+            settings = brush.sculpt_settings
+            assert settings.profile == 'STANDARD' and settings.clay_stroke_limit > 0, name
+            limits[name] = .28 * brush.strength * .5
+            for sign in (1, -1):
+                # The limit must also hold on split or collapsed edges.
+                if sign < 0:
+                    settings.clay_stroke_limit = .5
+                line(brush, ctx, scale=.28, spacing=.25, y=sign * y, invert=sign < 0, backtrack=True)
+        # A reversal without a lift must undo in one step.
+        line(brush, ctx, scale=.28, spacing=.25, backtrack=True)
+        with bpy.context.temp_override(area=ctx["area"], region=ctx["region"]):
+            assert bpy.ops.ed.undo() == {'FINISHED'}
+            assert bpy.ops.ed.redo() == {'FINISHED'}
+            assert bpy.ops.ed.undo() == {'FINISHED'}
+        if backend == "Multires":
+            bpy.ops.sculpt.sculptmode_toggle()
+            bpy.ops.object.modifier_apply(modifier="Multires")
+        else:
+            bpy.ops.sculpt.dynamic_topology_toggle()
+        xyz = positions(bpy.context.object.data)
+        assert np.isfinite(xyz).all(), backend
+        assert (len(xyz) < n**2 if backend == "Collapse" else len(xyz) > n**2), backend
+        np.testing.assert_allclose(xyz[abs(xyz[:, 1]) < .12, 2], 0, atol=1e-5)
+        for name, y in lanes:
+            for sign in (1, -1):
+                z = sign * xyz[abs(xyz[:, 1] - sign * y) < .12, 2]
+                assert z.min() >= -1e-5 and .001 < z.max() < .28, (backend, name, sign)
+                if sign < 0:
+                    np.testing.assert_allclose(z.max(), limits[name], rtol=.08)
+        print(backend, "clay backtracking, subtraction and undo passed", flush=True)
+
+
 def test_protection():
     mesh, basis, _, ctx = clay_compare.setup("Clay", "flat", 65)
     original = positions(mesh)
@@ -379,6 +435,7 @@ if __name__ == '__main__':
     test_copies()
     test_grids()
     test_dyntopo()
+    test_clay_backends()
     test_protection()
     test_contact()
     test_isolation()

@@ -40,10 +40,18 @@
 
 namespace blender::ed::sculpt_paint::brushes::clay {
 
+bool use_stroke_limit(const Brush &brush)
+{
+  return ELEM(brush.sculpt_brush_type, SCULPT_BRUSH_TYPE_CLAY, SCULPT_BRUSH_TYPE_CLAY_STRIPS) &&
+         brush.sculpt_settings.profile == SCULPT_FORM_STANDARD &&
+         brush.sculpt_settings.clay_stroke_limit > 0.0f;
+}
+
 namespace {
 
 struct LocalData {
   Vector<float3> positions;
+  Vector<float3> orig_positions;
   Vector<float2> xy_positions;
   Vector<float> z_positions;
   Vector<float> factors;
@@ -107,6 +115,24 @@ static void deposit(const Brush &brush,
     const float fade = std::min(1.0f, (1.0f - z) * 2.0f);
     factors[i] = -std::expm1(-step * factors[i] * fade) * z;
   }
+}
+
+/* Keep the ordinary deposit through the first two thirds of the stroke height, then
+ * approach the limit exponentially. Split a dab that crosses the transition so the
+ * response does not depend on how many dabs fit in the remaining distance. */
+static float limited_step(const float step, const float height, const float limit)
+{
+  if (height >= limit) {
+    /* Releasing pressure must never undo a taller mark. */
+    return 0.0f;
+  }
+  const float band = limit / 3.0f;
+  const float free_step = std::max(0.0f, limit - band - height);
+  if (step <= free_step) {
+    return step;
+  }
+  const float remaining = std::min(band, limit - height);
+  return free_step - remaining * std::expm1(-(step - free_step) / band);
 }
 
 /* Evaluate in a surface-relative frame. Positive depth points into the model, so
@@ -174,6 +200,7 @@ static void form_deposit(const Brush &brush,
                          const Span<float2> xy,
                          const Span<float> depths,
                          const Position &position,
+                         const Span<float3> orig_positions,
                          const float3 &offset,
                          MutableSpan<float> factors,
                          MutableSpan<float3> translations)
@@ -181,6 +208,20 @@ static void form_deposit(const Brush &brush,
   const BrushSculptSettings &settings = brush.sculpt_settings;
   if (settings.profile == SCULPT_FORM_STANDARD) {
     deposit(brush, cache, depths, factors);
+    if (!orig_positions.is_empty()) {
+      /* Undo positions are shared by all dabs and symmetry passes until pen-up.
+       * The signed offset points into the cut for Subtract. Measure only movement
+       * along this direction, in radii, preserving relief present at pen-down.
+       * Feathering divides the deposit between overlapping tips, not their limit. */
+      const float3 axis = offset / cache.radius_squared;
+      const float limit = settings.clay_stroke_limit * cache.clay.strength / cache.feather;
+      for (const int i : factors.index_range()) {
+        if (factors[i] > 0.0f) {
+          const float height = math::dot(position(i) - orig_positions[i], axis);
+          factors[i] = limited_step(factors[i], std::max(height, 0.0f), limit);
+        }
+      }
+    }
     translations_from_offset_and_factors(offset, factors, translations);
     return;
   }
@@ -285,11 +326,15 @@ static void calc_faces(const Depsgraph &depsgraph,
   calc_brush_texture_factors(PaintMode::Sculpt, ss, brush, position_data.eval, verts, factors);
 
   Array<float3, bke::pbvh::MESH_LEAF_LIMIT> translations(verts.size());
+  const Span<float3> orig_positions = use_stroke_limit(brush) ?
+                                          orig_position_data_get_mesh(object, node).positions :
+                                          Span<float3>();
   form_deposit(brush,
                cache,
                xy_positions,
                z_positions,
                [&](const int i) { return position_data.eval[verts[i]]; },
+               orig_positions,
                offset,
                factors,
                translations);
@@ -352,11 +397,15 @@ static void calc_grids(const Depsgraph &depsgraph,
   calc_brush_texture_factors(PaintMode::Sculpt, ss, brush, positions, factors);
 
   tls.translations.resize(positions.size());
+  const Span<float3> orig_positions = use_stroke_limit(brush) ?
+                                          orig_position_data_get_grids(object, node).positions :
+                                          Span<float3>();
   form_deposit(brush,
                cache,
                xy_positions,
                z_positions,
                [&](const int i) { return positions[i]; },
+               orig_positions,
                offset,
                factors,
                tls.translations);
@@ -418,11 +467,19 @@ static void calc_bmesh(const Depsgraph &depsgraph,
   calc_brush_texture_factors(PaintMode::Sculpt, ss, brush, positions, factors);
 
   tls.translations.resize(positions.size());
+  tls.orig_positions.resize(use_stroke_limit(brush) ? positions.size() : 0);
+  if (!tls.orig_positions.is_empty()) {
+    int i = 0;
+    for (BMVert *vert : verts) {
+      tls.orig_positions[i++] = cache.clay.bmesh_orig.lookup(*ss.bm_log, vert);
+    }
+  }
   form_deposit(brush,
                cache,
                xy_positions,
                z_positions,
                [&](const int i) { return positions[i]; },
+               tls.orig_positions,
                offset,
                factors,
                tls.translations);
@@ -461,7 +518,7 @@ void preview_section(const Brush &brush,
                                influence);
   const float3 offset = cache.clay.normal * (cache.bstrength < 0 ? -cache.radius : cache.radius);
   form_deposit(
-      brush, cache, xy, depths, [&](int i) { return points[i]; }, offset, influence, delta);
+      brush, cache, xy, depths, [&](int i) { return points[i]; }, {}, offset, influence, delta);
   for (const int i : points.index_range()) {
     points[i] += delta[i];
   }

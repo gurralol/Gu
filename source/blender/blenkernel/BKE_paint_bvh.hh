@@ -18,6 +18,7 @@
 #include "BLI_enum_flags.hh"
 #include "BLI_function_ref.hh"
 #include "BLI_index_mask_fwd.hh"
+#include "BLI_map.hh"
 #include "BLI_math_vector.hh"
 #include "BLI_math_vector_types.hh"
 #include "BLI_offset_indices.hh"
@@ -481,6 +482,15 @@ ENUM_OPERATORS(PBVHTopologyUpdateMode);
 
 namespace bke::pbvh {
 
+/** Pen-down positions for strokes that need a reference across topology changes.
+ * The undo log covers untouched topology. Only store interpolated edge midpoints here. */
+struct BMeshStrokePositions {
+  Map<BMVert *, float3, 0> interpolated;
+
+  float3 lookup(BMLog &log, BMVert *vert) const;
+  void midpoint(BMLog &log, BMVert *a, BMVert *b, BMVert *dst);
+};
+
 /**
  * Collapse short edges, subdivide long edges.
  */
@@ -494,7 +504,8 @@ bool bmesh_update_topology(BMesh &bm,
                            const std::optional<float3> &view_normal,
                            float radius,
                            bool use_frontface,
-                           bool use_projected);
+                           bool use_projected,
+                           BMeshStrokePositions *stroke_positions = nullptr);
 
 }  // namespace bke::pbvh
 

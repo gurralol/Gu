@@ -3219,6 +3219,9 @@ static void dynamic_topology_update(const Depsgraph &depsgraph,
   }
   const float min_edge_len = max_edge_len * dyntopo::detail_size::EDGE_LENGTH_MIN_FACTOR;
 
+  bke::pbvh::BMeshStrokePositions *stroke_positions = brushes::clay::use_stroke_limit(brush) ?
+                                                         &ss.cache->clay.bmesh_orig :
+                                                         nullptr;
   bke::pbvh::bmesh_update_topology(*ss.bm,
                                    pbvh,
                                    *ss.bm_log,
@@ -3229,7 +3232,8 @@ static void dynamic_topology_update(const Depsgraph &depsgraph,
                                    ss.cache->view_normal_symm,
                                    ss.cache->radius,
                                    (brush.flag & BRUSH_FRONTFACE) != 0,
-                                   (brush.falloff_shape != PAINT_FALLOFF_SHAPE_SPHERE));
+                                   (brush.falloff_shape != PAINT_FALLOFF_SHAPE_SPHERE),
+                                   stroke_positions);
 }
 
 static bool brush_type_needs_all_pbvh_nodes(const Brush &brush)

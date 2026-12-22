@@ -245,6 +245,49 @@ class MeshBrushTests(unittest.TestCase):
                 self.assertGreater(crossing["crossing"], single["crossing"])
                 self.assertGreater(relief["valley"], relief["ridge"])
 
+    def test_gu_clay_deposition(self):
+        """A continuous stroke shares a height limit at each point. A lift resets it."""
+        import clay_compare
+        import numpy as np
+
+        for name, expected in (("Clay", 1.65), ("Clay Buildup", 2.4)):
+            with self.subTest(name=name):
+                def replay(path, **options):
+                    return clay_compare.run(name, path=path, library='blendphys_sculpt.blend', **options)[1]
+
+                single = replay('single')
+                scrub = replay('scrub')
+                lifted = replay('lifted')
+                mid = single.shape[0] // 2
+                first = single[mid, mid]
+                height = scrub[mid, mid]
+                self.assertAlmostEqual(height / first, expected, delta=.15)
+                self.assertGreater(lifted[mid, mid], height * 1.1)
+                self.assertGreater(replay('scrub', stroke_limit=0)[mid, mid], height * 1.1)
+                self.assertLess(replay('scrub', stroke_limit=.5)[mid, mid], first)
+                self.assertLess(replay('scrub', pressure=.5)[mid, mid], .65 * height)
+                self.assertFalse(replay('scrub', surface='masked')[:, :mid].any())
+                self.assertAlmostEqual(replay('light_return')[mid, mid], first, delta=1e-6)
+                seam = replay('seam')
+                self.assertAlmostEqual(seam[mid, mid] / height, 1, delta=.02)
+                np.testing.assert_allclose(seam, seam[::-1], atol=2e-5)
+                for spacing in (2, 8):
+                    spaced = replay('scrub', spacing=spacing)
+                    self.assertAlmostEqual(spaced.sum() / scrub.sum(), 1, delta=.1)
+
+                # The same sign convention applies to projected cuts and to a raised surface.
+                for projected in (False, True):
+                    trench = replay('scrub', invert=True, projected=projected)
+                    self.assertLessEqual(trench.max(), 0.)
+                    self.assertAlmostEqual(-trench[mid, mid] / height, 1, delta=.05)
+                cut = replay('cut')
+                self.assertLess(cut[mid, mid], 0.)
+                self.assertTrue(np.all(cut <= single))
+                np.testing.assert_array_equal(cut[:, :mid // 2], single[:, :mid // 2])
+                filled = replay('cut', invert=True)
+                self.assertGreater(filled[mid, mid], 0.)
+                self.assertAlmostEqual(-filled[mid, mid] / cut[mid, mid], 1, delta=.05)
+
     def test_gu_clay_pressure(self):
         """Check the deposited mark, including the independent tablet controls."""
         import clay_compare

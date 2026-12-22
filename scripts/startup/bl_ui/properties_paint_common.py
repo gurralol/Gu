@@ -1222,6 +1222,7 @@ def draw_brush_options(layout, context, brush, mode, popover=False):
             layout.prop_with_menu(settings, "profile", menu="VIEW3D_MT_sculpt_form_profile")
             if settings.profile == 'STANDARD':
                 layout.prop(brush, "clay_pressure_smoothing")
+                layout.prop(settings, "clay_stroke_limit")
             else:
                 layout.prop(settings, "depth")
                 if is_physics_profile(settings):

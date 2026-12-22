@@ -114,10 +114,12 @@ def configure(brush, preset):
             # curve so light contact stays visible while zero pressure deposits nothing.
             if name == "Soft Clay":
                 # The round tip widens by about 37% from 33% to 60% pen pressure.
+                brush.sculpt_settings.clay_stroke_limit = 1.25
                 pressure_curve(brush.curve_size, .33, (.33, .70), (.60, .94), (.80, .985))
                 pressure_curve(brush.curve_strength, 0, (.20, .34), (.33, .43), (.60, .605))
             else:
                 # Keep a wider minimum footprint for the rectangular strip.
+                brush.sculpt_settings.clay_stroke_limit = 1.5
                 pressure_curve(brush.curve_size, .42, (.33, .65), (.60, .84))
                 pressure_curve(brush.curve_strength, 0, (.33, .43), (.60, .67))
         if settings:
