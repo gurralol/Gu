@@ -390,3 +390,18 @@ access in `tools/sculpt_dev/README.md`.
 - [x] 22.4 Expose opt-in per-view controls and adjustable view or world lighting.
 - [x] 22.5 Check shading stability, cavity and texture uploads. Verify improvements.
 - [x] 22.6 Compare captures, performance and compatibility across sculpt modes.
+
+## 23. Clay and Clay Buildup
+
+- [ ] 23.1 Reference analysis and benchmarking
+  - [x] 23.1a Measure the six Gu and Essentials presets, validate the OBJ comparison and record the Gu baseline.
+  - [ ] 23.1b Compare matched Nomad Clay, ZBrush Clay and ZBrush ClayBuildup captures with Gu, including physical pen input.
+- [ ] 23.2 Pressure and tablet dynamics
+- [ ] 23.3 Deposition, accumulation and subtraction
+- [ ] 23.4 Tip shape, surface interaction and responsiveness
+- [ ] 23.5 Integration, compatibility and production validation
+
+Use the [capture guide](../../tools/sculpt_dev/CLAY_BENCHMARK.md) and
+[measurements](../../tools/sculpt_dev/VALIDATION.md#231a-clay-reference-benchmark).
+Keep the three comparisons separate. Investigate pressure-dependent width and
+the influence of nearby disconnected surfaces before choosing new defaults.

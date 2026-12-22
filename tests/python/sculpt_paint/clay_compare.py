@@ -19,7 +19,10 @@ sys.path.append(str(Path(__file__).parent))
 from modules.test_helpers import set_view3d_context_override
 
 
-def setup(name, surface, n):
+ESSENTIALS = "essentials_brushes-mesh_sculpt.blend"
+
+
+def setup(name, surface, n, *, library=ESSENTIALS):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.ed.undo_push()
     bpy.ops.mesh.primitive_grid_add(x_subdivisions=n - 1, y_subdivisions=n - 1, size=4)
@@ -35,7 +38,25 @@ def setup(name, surface, n):
         z[:] = np.sqrt(9 - x * x - y * y) - 3
     if surface == 'relief':
         z[:] = 0.085 * (np.exp(-100 * (x + .4)**2) - np.exp(-100 * (x - .4)**2))
+    if surface == 'cylinder':
+        z[:] = np.sqrt(2.5**2 - x * x) - 2.5
+    if surface == 'step':
+        z[:] = .06 * np.tanh(40 * x)
+    if surface == 'noisy':
+        # A continuous relief so that different grid densities sample the same shape.
+        z[:] = .012 * np.sin(33 * x) * np.cos(41 * y) + .007 * np.sin(47 * (x + y))
     mesh.vertices.foreach_set("co", xyz.ravel())
+    if surface in {'thin', 'thin_reversed', 'thin_far'}:
+        rear = obj.copy()
+        rear.data = mesh.copy()
+        if surface == 'thin_reversed':
+            rear.data.flip_normals()
+        bpy.context.collection.objects.link(rear)
+        rear.location.z = -1. if surface == 'thin_far' else -.04
+        rear.select_set(True)
+        bpy.context.view_layer.update()
+        bpy.ops.object.join()
+        mesh = obj.data
     if surface == 'masked':
         mask = mesh.attributes.new('.sculpt_mask', 'FLOAT', 'POINT')
         mask.data.foreach_set("value", (x < 0).astype(np.float32).ravel())
@@ -48,17 +69,17 @@ def setup(name, surface, n):
     bpy.context.view_layer.update()
     bpy.ops.sculpt.sculptmode_toggle()
     bpy.ops.brush.asset_activate(asset_library_type='ESSENTIALS',
-                                 relative_asset_identifier='brushes/essentials_brushes-mesh_sculpt.blend/Brush/' + name)
+                                 relative_asset_identifier=f'brushes/{library}/Brush/{name}')
     brush = bpy.context.tool_settings.sculpt.brush
-    assert brush.name == name
+    assert brush.name == name and Path(brush.library.filepath).name == library
     ctx = bpy.context.copy()
     set_view3d_context_override(ctx)
     return mesh, xyz, brush, ctx
 
 
 def run(name, surface='flat', path='cross', n=193, spacing=None, strength=None, invert=False,
-        projected=False):
-    mesh, xyz, brush, ctx = setup(name, surface, n)
+        projected=False, *, library=ESSENTIALS):
+    mesh, xyz, brush, ctx = setup(name, surface, n, library=library)
     if projected:
         brush.falloff_shape = 'PROJECTED'
     if strength is not None:
@@ -105,9 +126,9 @@ def run(name, surface='flat', path='cross', n=193, spacing=None, strength=None, 
             start = time.perf_counter()
             bpy.ops.sculpt.brush_stroke(stroke=stroke, override_location=True, mode='INVERT' if invert else 'NORMAL')
             elapsed += time.perf_counter() - start
-    result = np.empty_like(xyz)
+    result = np.empty((len(mesh.vertices), 3), dtype=np.float32)
     mesh.vertices.foreach_get('co', result.ravel())
-    height = result[:, :, 2] - xyz[:, :, 2]
+    height = result[:n * n, 2].reshape(n, n) - xyz[:, :, 2]
     assert np.isfinite(result).all() and np.any(height), (name, surface, path, brush.size)
     area = np.gradient(xyz[:, :, 0], axis=1) * np.gradient(xyz[:, :, 1], axis=0)
     mid = n // 2

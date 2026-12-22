@@ -479,3 +479,68 @@ Forced OpenGL foreground sessions timed out before reaching the test
 script, including an X11 retry. The OpenGL background portrait renders
 with enhanced shading and cavity completed. Live OpenGL behavior remains
 unverified.
+
+## 23.1a Clay reference benchmark
+
+Gu 5.3.1 Release on `gu`, build `4cff72350886`, six background threads.
+The [capture guide](CLAY_BENCHMARK.md) describes the input paths and units.
+[Geometry CSV](clay_baseline.csv) records the trial at median volume for
+each of 168 preset and gesture combinations. Five trials per combination
+produced 840 runs on 193 × 193 grids. Center height varied by less than
+0.0000001 between repeats. These measurements use explicit dabs, including
+the two original Essentials presets and four Gu presets.
+
+| Measurement | Gu Clay | Gu Clay Buildup |
+| --- | ---: | ---: |
+| Single-pass center height | 0.07489 | 0.09456 |
+| Single-pass projected volume | 0.06780 | 0.14074 |
+| Width at half height | 0.38535 | 0.59983 |
+| Width retained at 25% pressure | 85.7% | 99.3% |
+| Height retained at 25% pressure | 31.0% | 29.2% |
+| Return pass / single height | 1.87× | 1.99× |
+| Three-pass scrub / single height | 2.70× | 2.98× |
+| Three separate passes / single height | 2.68× | 2.98× |
+| Valley / ridge displacement | 2.79× | 2.28× |
+| Tap and stationary one-second hold, both | 0.00616 | 0.00365 |
+
+The 84 additional trials changed grid density, radius, spacing and the
+second sheet. Single-pass volume range divided by minimum at 2%, 4% and
+8% spacing was 2.16% for Clay and 1.53% for Clay Buildup. Doubling the
+grid intervals changed the single-pass volume by less than 0.1% for each.
+
+**Nearby surfaces.** A disconnected, parallel, same-facing sheet 0.04 units
+behind the target stayed completely fixed with the two Gu defaults. The
+front stroke lost 44.2% and 47.2% of its center height, respectively, at
+radius 0.32. The result repeated on 385 × 385 grids. Reversing the rear
+normals or moving the rear sheet one unit away restored the isolated
+height within 0.01%. This points to the planes sampled in
+`clay_surface.cc` before topology masking in `clay.cc`. Both Essentials
+controls have topology automasking disabled and moved the rear sheet.
+No brush code or defaults changed.
+
+**Inputs.** Both Gu defaults enable strength pressure and disable radius
+and offset pressure. The available Nomad installation's saved global
+settings enable linear radius and intensity pressure. Per-tool overrides,
+physical pen response and the actual stroke geometry in Nomad and ZBrush
+remain unverified. No matched external captures were available.
+
+**Foreground.** Simulated motion to the first viewport POST_PIXEL draw
+in a 1200 × 900 factory window with a 38 px diameter. Each of three trials
+used 30 motion events, then undo, redo and a checked reset to the original
+flat surface. The table gives the median of trial medians and the largest
+trial p95 in milliseconds. These timings exclude hardware input and scanout.
+
+| Points | Brush | Median ms | Worst p95 ms |
+| ---: | --- | ---: | ---: |
+| 1,000,000 | Gu Clay | 5.42 | 6.89 |
+| 1,000,000 | Gu Clay Buildup | 5.40 | 6.78 |
+| 4,999,696 | Gu Clay | 19.28 | 22.90 |
+| 4,999,696 | Gu Clay Buildup | 16.73 | 21.30 |
+
+**Verification.** Both presets moved finite geometry on separate copies
+of Sienna's cheek and Palm. Peak local 3D movement was 0.01627 and
+0.04297 on Sienna and 0.02804 and 0.06727 on Palm. All 168 grid results
+were remeasured from stored coordinates. Eight Gu control pairs exported
+as transformed, triangulated OBJs reproduced all metrics within 3e-8.
+Nine Python benchmark tests and CTest's `bl_sculpt_native`,
+`bl_sculpt_families`, `bl_sculpt_advanced` and `bl_sculpt_brushes` passed.

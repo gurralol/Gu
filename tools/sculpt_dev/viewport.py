@@ -37,6 +37,7 @@ def profile():
         window.event_simulate(type=key,value=value,x=target.x+target.width//2+dx,y=target.y+target.height//2)
 
     matcap = os.getenv("BP_TEST_MATCAP")
+    gu_clay = os.getenv("BP_TEST_GU_CLAY") and not matcap
     if matcap:
         shading = area.spaces.active.shading
         shading.light = 'MATCAP'
@@ -63,9 +64,14 @@ def profile():
         yield 1.
         send('ESC','PRESS',0)
         yield .3
-        for name in (['Clay'] * 3 if matcap else ['Clay','Soft Clay','Ribbon','Soft Tissue']):
+        names = ['Clay'] * 3 if matcap else ['Clay','Soft Clay','Ribbon','Soft Tissue']
+        if gu_clay:
+            names = ['Clay', 'Clay Buildup'] * 3
+        for name in names:
             with bpy.context.temp_override(**override):
-                if name == 'Clay':
+                if gu_clay:
+                    brush = activate(name)
+                elif name == 'Clay':
                     bpy.ops.brush.asset_activate(asset_library_type='ESSENTIALS',
                         relative_asset_identifier='brushes/essentials_brushes-mesh_sculpt.blend/Brush/Clay')
                     brush = bpy.context.tool_settings.sculpt.brush
@@ -108,7 +114,15 @@ def profile():
                     assert op() == {'FINISHED'}
                     costs.append(round(1000*(clock()-start),2))
                 yield .3
-            print('VIEW',json.dumps(dict(brush=name,points=size**2,median_ms=round(float(np.median(timings)),2),
+            if gu_clay:
+                # Reset the same flat surface between trials, including after redo.
+                with bpy.context.temp_override(**override):
+                    assert bpy.ops.ed.undo() == {'FINISHED'}
+                yield .3
+                restored = np.empty_like(before)
+                bpy.context.object.data.vertices.foreach_get("co", restored)
+                np.testing.assert_allclose(restored, before, atol=1e-6)
+            print('VIEW',json.dumps(dict(brush='Gu ' + name if gu_clay else name,points=size**2,median_ms=round(float(np.median(timings)),2),
                   p95_ms=round(float(np.percentile(timings,95)),2),undo_redo_ms=costs,
                   rss_MiB=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss//1024)),flush=True)
         if matcap:

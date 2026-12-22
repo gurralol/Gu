@@ -78,6 +78,9 @@ Bake cavity, wear, signed relief and tangent normals from Paint Transfer. Check 
 
 ## Gallery and verification
 
+The [Clay benchmark](CLAY_BENCHMARK.md) reproduces six brush profiles, generates
+an interactive local report and compares matched OBJ captures with the Gu baseline.
+
 Open **Studies/Sculpt Gallery/index.html** to compare the character views, or **Brushes.html** to search the installed previews. Use Gu to open the corresponding blend files. Select the face, fringe, cape, brooch or palm and enter Sculpt Mode to edit its layers.
 
 

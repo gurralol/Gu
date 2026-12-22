@@ -218,6 +218,33 @@ class MeshBrushTests(unittest.TestCase):
                 self.assertAlmostEqual(clay["volume"] / volume, 1, delta=.06)
                 self.assertLess(clay["roughness"], 1.2 * roughness)
 
+    def test_gu_clay_reference_strokes(self):
+        """Check the Gu asset paths separately from the two Essentials controls."""
+        import clay_compare
+        import numpy as np
+
+        def replay(name, path, surface='flat'):
+            return clay_compare.run(name, surface, path, spacing=4, library='blendphys_sculpt.blend')
+
+        clay, soft = replay("Clay", "single")
+        _, alias = replay("Soft Clay", "single")
+        np.testing.assert_allclose(alias, soft, atol=1e-5)
+        buildup, strip = replay("Clay Buildup", "single")
+        self.assertGreater(buildup["volume"], clay["volume"])
+        mid = strip.shape[1] // 2
+        self.assertGreater(np.count_nonzero(strip[:, mid] > .75 * strip[:, mid].max()),
+                           np.count_nonzero(soft[:, mid] > .75 * soft[:, mid].max()))
+        for name, single in (("Clay", clay), ("Clay Buildup", buildup)):
+            with self.subTest(name=name):
+                reverse, _ = replay(name, 'reverse')
+                separate, _ = replay(name, 'repeat')
+                crossing, _ = replay(name, 'cross')
+                relief, _ = replay(name, 'single', 'relief')
+                self.assertGreater(reverse["crossing"], single["crossing"])
+                self.assertGreater(separate["crossing"], reverse["crossing"])
+                self.assertGreater(crossing["crossing"], single["crossing"])
+                self.assertGreater(relief["valley"], relief["ridge"])
+
     def test_clay_thumb_brush_creates_valid_data(self):
         for backend in BackendType:
             with self.subTest(backend):
