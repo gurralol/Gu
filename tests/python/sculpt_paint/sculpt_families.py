@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Capture or compare installed sculpt assets with -- capture|compare FILE.npz."""
 from hashlib import sha256
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -194,6 +195,90 @@ def test_file_settings():
             assert abs(choose("Thumb Smear").strength - .16 * i) < 1e-5
 
 
+def test_pressure_curve_settings():
+    from bl_ui import sculpt_preset_settings as presets
+
+    def shape(mapping):
+        return [[*point.location, point.handle_type] for point in mapping.curves[0].points]
+
+    def edit(mapping, value, handle):
+        points = mapping.curves[0].points
+        while len(points) > 2:
+            points.remove(points[1])
+        points.new(.375, value).handle_type = handle
+        mapping.update()
+
+    def brushes():
+        return choose("Soft Clay"), activate("Soft Clay"), choose("Clay Buildup")
+
+    def snapshot(brush):
+        return (brush.use_pressure_size, brush.use_pressure_strength,
+                shape(brush.curve_size), shape(brush.curve_strength))
+
+    def check_defaults(brush):
+        assert brush.use_pressure_size and brush.use_pressure_strength
+        assert not brush.use_offset_pressure
+        for curve in (brush.curve_size, brush.curve_strength):
+            curve.initialize()
+            samples = [curve.evaluate(curve.curves[0], p) for p in np.linspace(0, 1, 257)]
+            assert min(np.diff(samples)) >= -1e-6 and abs(samples[-1] - 1) < 1e-6
+            if curve == brush.curve_size:
+                assert 0 < samples[0] < .5
+            else:
+                assert samples[0] == 0
+
+    with tempfile.TemporaryDirectory() as directory:
+        paths = [str(Path(directory) / f"pressure-{i}.blend") for i in range(2)]
+        expected = []
+        for i, path in enumerate(paths):
+            clay_compare.setup("Clay", "flat", 33)
+            clay, alias, buildup = brushes()
+            assert (clay.name, alias.name, buildup.name) == ("Clay", "Soft Clay", "Clay Buildup")
+            assert snapshot(clay) == snapshot(alias)
+            check_defaults(clay)
+            check_defaults(buildup)
+            if i == 0:
+                clay.use_pressure_size = not clay.use_pressure_size
+                edit(clay.curve_size, .6875, 'VECTOR')
+                edit(alias.curve_strength, .25, 'AUTO_CLAMPED')
+                edit(buildup.curve_strength, .75, 'AUTO')
+            else:
+                clay.use_pressure_strength = not clay.use_pressure_strength
+                edit(clay.curve_strength, .5, 'AUTO')
+                edit(buildup.curve_size, .625, 'VECTOR')
+            expected.append([snapshot(brush) for brush in (clay, alias, buildup)])
+            bpy.ops.wm.save_as_mainfile(filepath=path)
+            edits = json.loads(bpy.context.scene[presets.SETTINGS])
+            assert set(edits["Clay"]) == ({"use_pressure_size", "curve_size"} if i == 0 else
+                                          {"use_pressure_strength", "curve_strength"})
+
+        # Switch directly between files, including unmodified curves on retained brushes.
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        for i in (0, 1, 0):
+            bpy.ops.wm.open_mainfile(filepath=paths[i])
+            assert [snapshot(brush) for brush in brushes()] == expected[i]
+
+        clay = choose("Soft Clay")
+        crisp = choose("Crisp Strips")
+        original = json.loads(clay[presets.DEFAULTS])
+        falloff = shape(clay.curve_distance_falloff)
+        unaffected = snapshot(crisp)
+        # A bad last point must not leave the first points partially applied. Ignore
+        # even well-formed edits to other curve roles or brushes without stamped curves.
+        other = [[0, .625, 'VECTOR'], [1, .875, 'VECTOR']]
+        bpy.context.scene[presets.SETTINGS] = json.dumps({
+            "Clay": {"curve_size": [[0, .125, 'AUTO'], [1, 1, 'INVALID']],
+                     "curve_strength": [[0, 0, 'AUTO'], [1, 2, 'VECTOR']],
+                     "curve_distance_falloff": other},
+            "Crisp Strips": {"curve_size": other},
+        })
+        presets.load_settings(None)
+        assert shape(clay.curve_size) == original["curve_size"]
+        assert shape(clay.curve_strength) == original["curve_strength"]
+        assert shape(clay.curve_distance_falloff) == falloff
+        assert snapshot(crisp) == unaffected
+
+
 def test_temporary_tools():
     from bl_ui import sculpt_families as shelf
     mesh, _, _, ctx = clay_compare.setup("Clay", "relief", 65)
@@ -227,6 +312,7 @@ def main():
         test_preset_strokes()
         test_unified_shift()
         test_file_settings()
+        test_pressure_curve_settings()
         test_temporary_tools()
         compare(baseline(), baseline(choose))
         return

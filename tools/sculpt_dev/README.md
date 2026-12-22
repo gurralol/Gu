@@ -31,6 +31,15 @@ Choose the Sculpting workspace and select a dense mesh. A low-poly cube needs su
 
 ## Stroke controls
 
+**Clay and Clay Buildup.** Both presets use pressure for Size and Strength.
+Turn off the pen icon beside Size for a constant tip diameter. The resulting
+mark can still widen as the deposit gets taller. The pen icon beside Strength
+controls the amount applied at each dab. Edit the two pressure curves separately
+in Brush Settings. Saving the file keeps those edits with the Gu preset.
+Soft Clay now starts at strength 0.13, including for mouse strokes. Use 0.38
+and turn off Size pressure to approximate the previous behavior. Clay Buildup
+keeps strength 0.52 and a broader square tip.
+
 For a pressure-sensitive ribbon, turn up width pressure, depth pressure and tilt aspect in Brush Settings. Try entry and exit taper on one long stroke. Shift smoothing can temporarily switch to Edge Aware, Directional Smooth, Volume Smooth, Surface Relax, Gentle Smooth or Micro Polish. Stroke Guides draws the working tip and target depth. For relief brushes it also samples a cross-section of the dab on a flat plane. Masks, textures, existing relief and physical constraints can change the final shape.
 
 **Shift Alt R** adds another pass along the most recent mesh form stroke. Under **Sculpt**, choose Repeat Narrow, Repeat Wide or Repeat Lightly for alternate passes. Undo removes just that pass. Keep the same view, active object and brush. Replay retains up to 4096 samples with the undo history and is unavailable after reopening a file. Replay uses the current brush settings. Narrow and wide work best on profile brushes such as Ribbon.

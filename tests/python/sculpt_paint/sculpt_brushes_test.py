@@ -245,6 +245,61 @@ class MeshBrushTests(unittest.TestCase):
                 self.assertGreater(crossing["crossing"], single["crossing"])
                 self.assertGreater(relief["valley"], relief["ridge"])
 
+    def test_gu_clay_pressure(self):
+        """Check the deposited mark, including the independent tablet controls."""
+        import clay_compare
+        import numpy as np
+
+        def replay(name, pressure=1., path='single', **options):
+            return clay_compare.run(name, path=path, pressure=pressure,
+                                    library='blendphys_sculpt.blend', **options)[1]
+
+        def profile(height, column=None):
+            # Interpolate both half-height crossings on the four-unit flat grid.
+            section = height[:, height.shape[1] // 2 if column is None else column]
+            peak = section.max()
+            inside = np.flatnonzero(section >= .5 * peak)
+            a, b = inside[0], inside[-1]
+            left = np.interp(.5 * peak, section[a-1:a+1], [a-1, a])
+            right = np.interp(.5 * peak, section[b:b+2][::-1], [b+1, b])
+            return peak, 4 * (right - left) / (len(section) - 1)
+
+        for name in ("Clay", "Clay Buildup"):
+            with self.subTest(name=name):
+                medium = replay(name, .332)
+                firm = replay(name, .602)
+                h1, w1 = profile(medium)
+                h2, w2 = profile(firm)
+                self.assertGreater(h2, h1)
+                if name == "Clay":
+                    # Nomad flat reference, normalized by the visible brush radius.
+                    np.testing.assert_allclose(np.array([h1, w1, h2, w2]) / .32,
+                                               [.0318, .711, .0579, .973], rtol=.08)
+                    self.assertAlmostEqual(w2 / w1, 1.37, delta=.06)
+                    np.testing.assert_allclose(replay("Soft Clay", .332), medium, atol=1e-5)
+                else:
+                    # A separate, wider square strip. No ZBrush measurements are assumed.
+                    self.assertGreater(w1, .32)
+                    self.assertAlmostEqual(w2 / w1, 1.30, delta=.08)
+
+                swell = replay(name, path='swell')
+                np.testing.assert_array_equal(replay(name, path='swell'), swell)
+                for column in (56, 136):
+                    h, w = profile(swell, column)
+                    self.assertGreater(profile(swell)[0], h * 1.25)
+                    self.assertGreater(profile(swell)[1], w * 1.10)
+
+                self.assertFalse(replay(name, 0.).any())
+                full = replay(name)
+                fixed = replay(name, .332, size_pressure=False)
+                self.assertGreater(profile(fixed)[1], w1 * 1.2)
+                self.assertLess(profile(fixed)[0], profile(full)[0])
+                size_only = replay(name, .332, strength_pressure=False)
+                self.assertGreater(profile(size_only)[0], h1)
+                self.assertLess(profile(size_only)[1], profile(full)[1] * .8)
+                np.testing.assert_allclose(replay(name, .332, size_pressure=False, strength_pressure=False),
+                                           full, atol=1e-5)
+
     def test_clay_thumb_brush_creates_valid_data(self):
         for backend in BackendType:
             with self.subTest(backend):

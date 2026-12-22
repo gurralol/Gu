@@ -395,13 +395,15 @@ access in `tools/sculpt_dev/README.md`.
 
 - [ ] 23.1 Reference analysis and benchmarking
   - [x] 23.1a Measure the six Gu and Essentials presets, validate the OBJ comparison and record the Gu baseline.
-  - [ ] 23.1b Compare matched Nomad Clay, ZBrush Clay and ZBrush ClayBuildup captures with Gu, including physical pen input.
-- [ ] 23.2 Pressure and tablet dynamics
+  - [x] 23.1b Compare Nomad Clay with Gu using recorded pen pressure and exported geometry.
+  - [ ] 23.1c Compare ZBrush Clay and ClayBuildup with Gu when captures are available. Deferred without ZBrush access.
+- [x] 23.2 Pressure and tablet dynamics
 - [ ] 23.3 Deposition, accumulation and subtraction
 - [ ] 23.4 Tip shape, surface interaction and responsiveness
 - [ ] 23.5 Integration, compatibility and production validation
 
-Use the [capture guide](../../tools/sculpt_dev/CLAY_BENCHMARK.md) and
-[measurements](../../tools/sculpt_dev/VALIDATION.md#231a-clay-reference-benchmark).
+Use the [capture guide](../../tools/sculpt_dev/CLAY_BENCHMARK.md),
+[baseline](../../tools/sculpt_dev/VALIDATION.md#231a-clay-reference-benchmark) and
+[pen measurements](../../tools/sculpt_dev/VALIDATION.md#232-clay-pressure-and-tablet-dynamics).
 Keep the three comparisons separate. Investigate pressure-dependent width and
 the influence of nearby disconnected surfaces before choosing new defaults.

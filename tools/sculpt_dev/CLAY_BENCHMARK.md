@@ -2,9 +2,10 @@
 
 Use the same starting surface, tip size and gesture to compare Nomad Sculpt Clay
 and ZBrush Clay with Gu Clay, and ZBrush ClayBuildup with Gu Clay Buildup.
-Report each pairing separately. The [Gu baseline](clay_baseline.csv) contains
-native Gu measurements only. No external geometry or real tablet measurements
-were available for this first run.
+Report each pairing separately. The repository's [Gu baseline](clay_baseline.csv)
+records step 23.1a, before the pressure changes. Each generated kit contains
+the results for the build that created it. The recorded Nomad comparison
+is documented in the repository under step 23.2 in `tools/sculpt_dev/VALIDATION.md`.
 
 ## Capture a reference
 

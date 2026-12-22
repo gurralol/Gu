@@ -94,7 +94,8 @@ static Sample sample_nodes(const Depsgraph &depsgraph,
   SculptSession &ss = *object.runtime->sculpt_session;
   bke::pbvh::Tree &tree = *bke::object::pbvh_get(object);
   const auto reduce = [&](auto sample_node) {
-    return threading::parallel_reduce(
+    /* A sampled plane feeds the next dab. Keep its summation order stable on pen replay. */
+    return threading::parallel_deterministic_reduce(
         mask.index_range(),
         1,
         Sample{},

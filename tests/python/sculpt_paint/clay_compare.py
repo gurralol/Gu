@@ -78,7 +78,7 @@ def setup(name, surface, n, *, library=ESSENTIALS):
 
 
 def run(name, surface='flat', path='cross', n=193, spacing=None, strength=None, invert=False,
-        projected=False, *, library=ESSENTIALS):
+        projected=False, *, library=ESSENTIALS, pressure=1., size_pressure=None, strength_pressure=None):
     mesh, xyz, brush, ctx = setup(name, surface, n, library=library)
     if projected:
         brush.falloff_shape = 'PROJECTED'
@@ -86,6 +86,10 @@ def run(name, surface='flat', path='cross', n=193, spacing=None, strength=None, 
         brush.strength = strength
     if spacing is not None:
         brush.spacing = spacing
+    if size_pressure is not None:
+        brush.use_pressure_size = size_pressure
+    if strength_pressure is not None:
+        brush.use_pressure_strength = strength_pressure
     with bpy.context.temp_override(**ctx):
         view = bpy.context.region_data
         matrix = bpy.context.object.matrix_world
@@ -120,8 +124,13 @@ def run(name, surface='flat', path='cross', n=193, spacing=None, strength=None, 
                 points = [(-.3, 0)] * 12
             elif path == 'tap':
                 points = [(-.3, 0)]
+            pressures = np.full(len(points), pressure)
+            if path == 'ramp':
+                pressures = np.linspace(0., 1., len(points))
+            elif path == 'swell':
+                pressures = .75 - np.abs(np.linspace(-.5, .5, len(points)))
             stroke = [dict(name="dab", mouse_event=project(p), mouse=project(p), is_start=i == 0,
-                           location=(*p, 0), pressure=i / (len(points) - 1) if path == 'ramp' else 1.,
+                           location=(*p, 0), pressure=pressures[i],
                            size=brush.size, time=i / 100, x_tilt=0., y_tilt=0.) for i, p in enumerate(points)]
             start = time.perf_counter()
             bpy.ops.sculpt.brush_stroke(stroke=stroke, override_location=True, mode='INVERT' if invert else 'NORMAL')
@@ -129,7 +138,9 @@ def run(name, surface='flat', path='cross', n=193, spacing=None, strength=None, 
     result = np.empty((len(mesh.vertices), 3), dtype=np.float32)
     mesh.vertices.foreach_get('co', result.ravel())
     height = result[:n * n, 2].reshape(n, n) - xyz[:, :, 2]
-    assert np.isfinite(result).all() and np.any(height), (name, surface, path, brush.size)
+    assert np.isfinite(result).all(), (name, surface, path, brush.size)
+    if np.any(pressures):
+        assert np.any(height), (name, surface, path, brush.size)
     area = np.gradient(xyz[:, :, 0], axis=1) * np.gradient(xyz[:, :, 1], axis=0)
     mid = n // 2
     curvature = np.diff(height, 2, axis=1)[1:-1] + np.diff(height, 2, axis=0)[:, 1:-1]

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""File-local slider overrides for the bundled mesh sculpt presets."""
+"""File-local controls and pressure curves for bundled mesh sculpt presets."""
 import json
 import os
 
@@ -50,8 +50,63 @@ def values(brush):
     return {key: getattr(owner, name) for key, owner, name in controls(brush)}
 
 
+def _pressure_curves(brush):
+    # Clay is the public asset copied from the original Soft Clay preset.
+    if brush.name in {"Clay", "Soft Clay", "Clay Buildup"}:
+        for key in ("curve_size", "curve_strength"):
+            mapping = getattr(brush, key)
+            if mapping and mapping.curves:
+                yield key, mapping
+
+
+def _points(mapping):
+    return [[*point.location, point.handle_type] for point in mapping.curves[0].points]
+
+
+def _valid_points(data):
+    # Validate the whole shape before mutating RNA. Bound repeated point allocations on file load.
+    if not isinstance(data, list) or not 2 <= len(data) <= 1024:
+        return False
+    last_x = -1
+    for point in data:
+        if not isinstance(point, list) or len(point) != 3:
+            return False
+        x, y, handle = point
+        if (type(x) not in (int, float) or type(y) not in (int, float) or
+                not (0 <= x <= 1 and x > last_x and 0 <= y <= 1) or
+                handle not in ('AUTO', 'AUTO_CLAMPED', 'VECTOR')):
+            return False
+        last_x = x
+    return True
+
+
+def _restore_points(mapping, data):
+    if _points(mapping) == data:
+        return
+    # Resizing the collection invalidates individual point references.
+    points = mapping.curves[0].points
+    while len(points) > len(data):
+        points.remove(points[1])
+    for x, y, _ in data[len(points):]:
+        points.new(x, y)
+    for point, (x, y, handle) in zip(points, data):
+        point.location = x, y
+        point.handle_type = handle
+    mapping.update()
+
+
 def stamp_defaults(brush):
-    brush[DEFAULTS] = json.dumps(values(brush), separators=(',', ':'))
+    defaults = values(brush)
+    defaults.update((key, _points(mapping)) for key, mapping in _pressure_curves(brush))
+    brush[DEFAULTS] = json.dumps(defaults, separators=(',', ':'))
+
+
+def _defaults(brush):
+    try:
+        data = json.loads(brush[DEFAULTS])
+    except (ValueError, TypeError, RecursionError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def bundled(brush):
@@ -67,7 +122,7 @@ def restore_pending(brush):
 def restore(brush):
     if not bundled(brush):
         return
-    defaults = json.loads(brush[DEFAULTS])
+    defaults = _defaults(brush)
     edits = _pending.pop(brush.name, {})
     if not isinstance(edits, dict):
         edits = {}
@@ -81,6 +136,12 @@ def restore(brush):
             except (TypeError, ValueError, OverflowError):
                 # An enum item may no longer be valid in a newer version.
                 continue
+    for key, mapping in _pressure_curves(brush):
+        original = defaults.get(key)
+        if _valid_points(original):
+            # Also reset curves retained from a previous file when this one has no edit.
+            shape = edits.get(key)
+            _restore_points(mapping, shape if _valid_points(shape) else original)
 
 
 @persistent
@@ -94,7 +155,7 @@ def load_settings(_):
         data = json.loads(scene.get(SETTINGS, "{}"))
         if isinstance(data, dict):
             _pending.update(data)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         pass
     for workspace in bpy.data.workspaces:
         choices = workspace.get(CHOICES)
@@ -125,8 +186,15 @@ def save_settings(_):
     data = _pending.copy()
     for brush in bpy.data.brushes:
         if bundled(brush):
-            defaults = json.loads(brush[DEFAULTS])
+            defaults = _defaults(brush)
+            if not defaults:
+                continue
             changes = {key: value for key, value in values(brush).items() if defaults.get(key) != value}
+            for key, mapping in _pressure_curves(brush):
+                if _valid_points(defaults.get(key)):
+                    points = _points(mapping)
+                    if points != defaults[key] and _valid_points(points):
+                        changes[key] = points
             if changes:
                 data[brush.name] = changes
     # Brushes belong to the whole file, regardless of which scene opens first.

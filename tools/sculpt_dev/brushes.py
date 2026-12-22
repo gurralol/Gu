@@ -19,7 +19,7 @@ ASSETS = ROOT / "assets"
 OUTPUT = ASSETS / "brushes/blendphys_sculpt.blend"
 # Name, shelf, Essentials source, strength, spacing, native settings.
 BRUSHES = [
-    ("Soft Clay", "Clay", "Clay", .38, 4, {}),
+    ("Soft Clay", "Clay", "Clay", .13, 4, {}),
     ("Clay Buildup", "Clay", "Clay Strips", .52, 4, {}),
     ("Crisp Strips", "Clay", "Clay Strips", .39, 3, {}),
     ("Thumb Smear", "Clay", "Clay Thumb", .42, 5, {}),
@@ -80,6 +80,21 @@ BRUSHES = [
 ]
 
 
+def pressure_curve(mapping, start, *points):
+    """Set a native pressure response with a full-size, full-strength endpoint."""
+    mapping.initialize()
+    curve = mapping.curves[0]
+    while len(curve.points) > 2:
+        curve.points.remove(curve.points[1])
+    curve.points[0].location = (0, start)
+    curve.points[-1].location = (1, 1)
+    for x, y in points:
+        curve.points.new(x, y)
+    for point in curve.points:
+        point.handle_type = 'AUTO'
+    mapping.update()
+
+
 def configure(brush, preset):
     name, category, source, strength, spacing, settings = preset
     brush.use_unified_strength = False
@@ -91,6 +106,20 @@ def configure(brush, preset):
         brush.stabilize_plane = .43
         brush.clay_pressure_smoothing = .23
         brush.clay_normal_limit = 1.14
+        if name in {"Soft Clay", "Clay Buildup"}:
+            brush.use_pressure_size = True
+            brush.use_pressure_strength = True
+            brush.use_offset_pressure = False
+            # Radius scales the plane offset too. Compensate with an independent strength
+            # curve so light contact stays visible while zero pressure deposits nothing.
+            if name == "Soft Clay":
+                # The round tip widens by about 37% from 33% to 60% pen pressure.
+                pressure_curve(brush.curve_size, .33, (.33, .70), (.60, .94), (.80, .985))
+                pressure_curve(brush.curve_strength, 0, (.20, .34), (.33, .43), (.60, .605))
+            else:
+                # Keep a wider minimum footprint for the rectangular strip.
+                pressure_curve(brush.curve_size, .42, (.33, .65), (.60, .84))
+                pressure_curve(brush.curve_strength, 0, (.33, .43), (.60, .67))
         if settings:
             brush.sculpt_settings.pressure_smoothing = .18
             brush.sculpt_settings.heading_smoothing = .17

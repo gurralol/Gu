@@ -544,3 +544,64 @@ were remeasured from stored coordinates. Eight Gu control pairs exported
 as transformed, triangulated OBJs reproduced all metrics within 3e-8.
 Nine Python benchmark tests and CTest's `bl_sculpt_native`,
 `bl_sculpt_families`, `bl_sculpt_advanced` and `bl_sculpt_brushes` passed.
+
+## 23.2 Clay pressure and tablet dynamics
+
+**Nomad reference (23.1b).** Recorded four Wacom CTL-4100 strokes in
+Nomad Sculpt 2.13 on the flat 193 × 193 fixture. All 36,864 quad cells
+and the border matched the original grid, which served as the rest surface.
+The screenshot showed a 90 px hover radius over a 706 px square, or
+0.510 units. Gu used 0.513 after rounding to whole pixels.
+
+Normalized the 1,719 samples (including lifts) by 4,095 and mapped pen
+positions through the tablet's clipped active area. Replayed each stroke
+on a fresh grid to keep wider strokes from touching. Pressure and time were
+interpolated by distance at 4% of the current diameter. Using the fixed
+hover diameter for spacing instead gave the same width growth to one
+decimal place. These explicit dabs from recorded physical input leave
+live Gu tablet latency and application-specific filtering unmeasured.
+
+| Stroke | Raw pressure | Nomad width | Gu width before | Gu width now | Nomad height | Gu height now |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Light, partial | 20.7% | 0.3013 | 0.5246 | 0.2939 | 0.01141 | 0.01069 |
+| Medium | 33.2% | 0.3624 | 0.5425 | 0.3625 | 0.01620 | 0.01601 |
+| Firm | 60.2% | 0.4963 | 0.5774 | 0.4941 | 0.02954 | 0.02958 |
+| Varying pressure | 70.3% | 0.5407 | 0.5875 | 0.5091 | 0.03337 | 0.03237 |
+
+Values are medians over 73 sections from X = −0.75 to 0.75. Width is the
+interpolated span at half the local peak height. The first stroke began
+before recording and ran along the tablet's clipping boundary. Only its
+25 sections from X = 0 to 0.50 are included. Medium and firm averaged
+1.25 and 1.30 units per second in the measured interval. The slower fourth
+stroke rose and fell in pressure. This is one calibration take with unknown
+Nomad intensity.
+
+**Gu defaults.** Soft Clay now starts at strength 0.13, previously 0.38.
+Radius affects the plane offset too, so a separate strength curve keeps
+light marks visible. Medium-to-firm width growth went from 6.4% to 36.3%
+against Nomad's 36.9%. Height rose 84.8% against 82.3%. Width at 75% height
+still retains about 64% of the half-height width against Nomad's 77–78%.
+Tip shape remains in 23.4.
+
+Clay Buildup keeps strength 0.52 and a higher size floor. Medium and
+firm widths changed from 0.9544 and 0.9587 to 0.6226 and 0.8068. This
+preserves a broad strip while allowing a 29.6% width increase. No ZBrush
+capture was available. All 50 other Gu presets matched their pre-change
+stroke samples within the family suite tolerance.
+
+**Verification.** All 38 tests in `tools/sculpt_dev/test` passed, along
+with the nine Python [benchmark](CLAY_BENCHMARK.md#reproduce-in-gu)
+tests and the standalone `bl_brush` test. The brush suite checks
+the measured response with synthetic constant pressures, a rising and
+falling pass, zero pressure and independent toggles. The family suite
+checks pressure curves across file reloads and the private Soft Clay alias.
+Deterministic parallel accumulation of the sampled clay plane eliminated
+roundoff differences on 60 repeated pen comparisons across Clay, Clay
+Buildup and Ribbon, with guides both on and off.
+
+The final 168-case benchmark reproduced the recorded metrics for both
+Essentials controls and Crisp Strips at CSV precision. Across 2%, 4% and
+8% spacing, single-pass volume varied by 0.86% for Clay and 1.53% for
+Buildup. In the 84-case sweep the nearby disconnected sheet still reduced
+front height by 38.1% and 47.2% respectively, with no rear movement.
+This surface sampling issue remains open for step 23.4.
