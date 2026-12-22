@@ -136,7 +136,7 @@ Build on the two live evaluation paths in stage 2.
 
 - [x] **3.1 Complete mapping.** Add triplanar image blending and explicit UV selection alongside object space. Rotate the model and camera, inspect axis transitions and test a missing UV map. Only operations writing texture pixels require UVs.
 
-- [ ] **3.2 Add Stamp and Stroke.** Test a single rotated impression and evenly spaced repeats following a curved stroke in both modes. Check pressure, symmetry, cancellation and undo.
+- [x] **3.2 Add Stamp and Stroke.** Test a single rotated impression and evenly spaced repeats following a curved stroke in both modes. Check pressure, symmetry, cancellation and undo.
 
 - [ ] **3.3 Add Stencil and Scatter.** Test projection while moving and resizing a stencil. Replay seeded scatter with varied position, rotation and size. Verify all five modes in the dropdown and each preset’s default.
 

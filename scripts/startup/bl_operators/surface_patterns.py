@@ -171,13 +171,19 @@ class SurfacePattern(bpy.types.PropertyGroup):
     seed: IntProperty(name="Seed", min=0, max=16777215, default=7, update=update_material)
     size: FloatProperty(name="Size", min=.0001, soft_max=2, default=.12, precision=4, update=update_material)
     image: PointerProperty(type=bpy.types.Image)
-    mode: EnumProperty(items=[('SURFACE', 'Surface', 'Keep placement fixed to the model')])
+    angle: FloatProperty(name="Rotation", subtype='ANGLE', min=0, max=6.283185)
+    spacing: IntProperty(name="Spacing", default=50, min=1, max=1000, subtype='PERCENTAGE')
+    mode: EnumProperty(name="Application", items=[
+        ('SURFACE', 'Surface', 'Keep placement fixed to the model'),
+        ('STAMP', 'Stamp', 'Drag to set the size and angle of a single impression'),
+        ('STROKE', 'Stroke', 'Repeat along the stroke direction'),
+    ])
     depth: FloatProperty(name="Relief", default=-.01, soft_min=-.1, soft_max=.1, precision=4)
     previous: PointerProperty(type=bpy.types.Texture)
     previous_mapping: StringProperty()
 
     def assign(self, source):
-        for key in ('version', 'kind', 'size', 'seed', 'mode', 'image', 'mapping', 'uv_map'):
+        for key in ('version', 'kind', 'size', 'seed', 'mode', 'angle', 'spacing', 'image', 'mapping', 'uv_map'):
             setattr(self, key, getattr(source, key))
 
     def missing(self):
@@ -276,6 +282,10 @@ class PAINT_OT_surface_pattern(bpy.types.Operator):
                 return {'CANCELLED'}
             setattr(brush, prop, settings.previous)
             slot.map_mode = settings.previous_mapping
+            for key, value in settings.get('saved_slot', {}).items():
+                setattr(slot, key, value)
+            for key, value in settings.get('saved_stroke', {}).items():
+                setattr(brush, key, value)
             settings.previous = None
             settings.kind = 'NONE'
             settings.image = None
@@ -285,11 +295,19 @@ class PAINT_OT_surface_pattern(bpy.types.Operator):
             if settings.kind == 'NONE':
                 settings.previous = current
                 settings.previous_mapping = slot.map_mode
+                settings['saved_slot'] = {key: getattr(slot, key) for key in ('angle', 'use_rake', 'use_random')}
+                settings['saved_stroke'] = {key: getattr(brush, key) for key in ('stroke_method', 'spacing')}
             settings.assign(source)
             tex = make_texture(settings)
             tex['gu_surface_brush'] = True
             setattr(brush, prop, tex)
-            slot.map_mode = '3D'
+            slot.map_mode = '3D' if source.mode == 'SURFACE' else 'VIEW_PLANE'
+            slot.use_rake = source.mode == 'STROKE'
+            slot.use_random = False
+            slot.angle = source.angle
+            brush.stroke_method = {'STAMP': 'ANCHORED', 'STROKE': 'SPACE'}.get(
+                source.mode, settings['saved_stroke']['stroke_method'])
+            brush.spacing = source.spacing if source.mode == 'STROKE' else settings['saved_stroke']['spacing']
         if current and current.get('gu_surface_brush') and not current.users:
             bpy.data.textures.remove(current)
         return {'FINISHED'}
@@ -392,6 +410,11 @@ def draw_picker(layout, context, *, layer=False):
             if source.mapping == 'UV':
                 box.prop_search(source, 'uv_map', context.object.data, 'uv_layers')
         if not layer:
+            box.prop(source, 'mode')
+            if source.mode != 'SURFACE':
+                box.prop(source, 'angle')
+            if source.mode == 'STROKE':
+                box.prop(source, 'spacing')
             box.operator('paint.surface_pattern', text="Use on Brush").action = 'APPLY'
     if layer and context.mode != 'SCULPT' and source.kind != 'NONE':
         box.operator('material.pattern_layer', icon='ADD')

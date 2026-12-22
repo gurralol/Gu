@@ -53,3 +53,33 @@ both = (full > .5) & (projected(False, .8) > .5)
 print('overlap', both.sum(), np.count_nonzero(first[both]), np.count_nonzero(second[both]))
 assert np.count_nonzero(first[both]) > 5
 assert np.mean((first[both] > 0) == (second[both] > 0)) > .95
+
+
+def modes(sculpting):
+    if sculpting:
+        mesh, basis, _, ctx = sculpt.clay_compare.setup('Clay', 'flat', 129)
+    else:
+        ctx, image, transform = strokes.setup(256, False, True, 64)
+    pat = bpy.context.scene.surface_pattern
+    pat.angle = .5
+    pat.mode = 'STAMP'
+    brush = apply()
+    slot = brush.texture_slot if sculpting else brush.mask_texture_slot
+    assert brush.stroke_method == 'ANCHORED' and slot.angle == .5
+    assert not slot.use_rake and slot.map_mode == 'VIEW_PLANE'
+    pat.mode = 'STROKE'
+    pat.spacing = 35
+    brush = apply()
+    assert slot.use_rake and brush.stroke_method == 'SPACE' and brush.spacing == 35
+    if sculpting:
+        sculpt.line(brush, ctx, pen=True)
+        assert np.any(sculpt.positions(mesh) != basis.reshape(-1, 3))
+    else:
+        before = strokes.pixels(image)
+        strokes.paint(ctx, strokes.samples(transform, 'curve', diameter=64))
+        assert np.any(strokes.pixels(image) != before)
+    assert bpy.ops.paint.surface_pattern(action='CLEAR') == {'FINISHED'}
+
+
+for sculpting in (True, False):
+    modes(sculpting)
