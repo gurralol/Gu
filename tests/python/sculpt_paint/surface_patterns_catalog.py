@@ -90,3 +90,6 @@ def scale_rows():
 
 
 scale_rows()
+
+assert set.union(*sp.FAMILIES.values()) == {kind for kind, _, _ in sp.KINDS[1:]}
+assert sum(map(len, sp.FAMILIES.values())) == len(sp.KINDS) - 1

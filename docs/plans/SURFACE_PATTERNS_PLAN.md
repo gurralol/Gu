@@ -178,7 +178,7 @@ For each family, ship previews, defaults and brush and layer tests. Compare repe
 
 - [x] **6.5 Organic patterns.** Inspect branching and continuity across curved surfaces.
 
-- [ ] **6.6 Natural surfaces.** Check directional wood and bark alongside irregular rock patterns.
+- [x] **6.6 Natural surfaces.** Check directional wood and bark alongside irregular rock patterns.
 
 ## 7. Release checks
 

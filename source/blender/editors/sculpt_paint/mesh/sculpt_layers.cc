@@ -2102,7 +2102,7 @@ void SCULPT_OT_layer_edit(wmOperatorType *ot)
   control_properties(ot);
   RNA_def_enum(ot->srna, "action", actions, Add, "Action", "");
   RNA_def_property_flag(
-      RNA_def_int(ot->srna, "pattern_type", 1, 1, 23, "Pattern", "", 1, 23), PROP_HIDDEN);
+      RNA_def_int(ot->srna, "pattern_type", 1, 1, 22, "Pattern", "", 1, 22), PROP_HIDDEN);
   RNA_def_property_flag(
       RNA_def_int(ot->srna, "pattern_seed", 7, 0, 16777215, "Seed", "", 0, 1000), PROP_HIDDEN);
   RNA_def_property_flag(

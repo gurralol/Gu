@@ -56,6 +56,21 @@ float generate(const int type, const float3 &p, const float seed)
       const float rim = std::max(0.0f, 1 - d * (type == 18 ? 42 : type == 17 ? 14 : 6));
       return type == 19 ? 1 - rim * rim : rim * rim;
     }
+    case 20: {
+      const float warp = noise::perlin(float4(p * .6f, seed));
+      const float3 stretched = p * float3(2, .28f, 2) + .55f * warp;
+      return std::min(1.0f, 8 * noise::voronoi_distance_to_edge(params, float4(stretched, seed))) *
+             (.45f + .55f * noise::perlin(float4(p * 4, seed)));
+    }
+    case 21: {
+      const float fbm = noise::perlin_fractal_distorted(q, 4, .5f, 2, 0, 0, 0, SHD_NOISE_FBM, true);
+      return std::abs(2 * fbm - 1);
+    }
+    case 22: {
+      const float rings = math::length(float2(p.x, p.z)) + .65f * noise::perlin(q);
+      const float line = .5f + .5f * std::cos(6.2831853f * rings);
+      return line * line * line;
+    }
     default:
       return 0;
   }

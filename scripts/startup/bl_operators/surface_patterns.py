@@ -172,6 +172,24 @@ def project(tree, pattern, coord, size, seed):
         rim = m('MAXIMUM', 0, m('MULTIPLY_ADD', -width, edge_distance(tree, point, seed), 1))
         value = m('MULTIPLY', rim, rim)
         return m('SUBTRACT', 1, value) if pattern.kind == 'CELLS' else value
+    if pattern.kind in {'BARK', 'ROCK', 'WOOD'}:
+        def scalar(op, *args):
+            return operation(tree, 'Math', op, *args)
+
+        def vector(op, *args, output=0):
+            return operation(tree, 'VectorMath', op, *args, output=output)
+
+        if pattern.kind == 'WOOD':
+            radial = vector('LENGTH', vector('MULTIPLY', point, (1, 0, 1)), output=1)
+            return wave(tree, scalar('MULTIPLY_ADD', .65, noise_signal(tree, point, seed), radial), 3)
+        if pattern.kind == 'ROCK':
+            value = noise_signal(tree, point, seed, 4)
+            return scalar('ABSOLUTE', scalar('MULTIPLY_ADD', 2, value, -1))
+        warp = noise_signal(tree, vector('MULTIPLY', point, (.6,) * 3), seed)
+        stretched = vector('ADD', vector('MULTIPLY', point, (2, .28, 2)), scalar('MULTIPLY', .55, warp))
+        edge = scalar('MINIMUM', 1, scalar('MULTIPLY', 8, edge_distance(tree, stretched, seed)))
+        grain = noise_signal(tree, vector('MULTIPLY', point, (4,) * 3), seed)
+        return scalar('MULTIPLY', edge, scalar('MULTIPLY_ADD', .55, grain, .45))
     if pattern.kind == 'WHITE':
         white = tree.nodes.new("ShaderNodeTexWhiteNoise")
         white.noise_dimensions = '4D'
@@ -476,7 +494,10 @@ KINDS = [('NONE', 'None', ''), ('PORES', 'Skin Pores', 'Seeded surface pores'),
          ('CLUMPS', 'Fur Clumps', 'Tufts with three parallel ridges'),
          ('VEINS', 'Veins', 'Meandering branching veins'),
          ('CRACKS', 'Cracks', 'Narrow fractures'),
-         ('CELLS', 'Cells', 'Rounded cell membranes')]
+         ('CELLS', 'Cells', 'Rounded cell membranes'),
+         ('BARK', 'Bark', 'Long weathered fissures'),
+         ('ROCK', 'Rock', 'Layered mineral ridges'),
+         ('WOOD', 'Wood Grain', 'Warped growth rings')]
 
 
 MAPPINGS = [('OBJECT', 'Object', 'Model coordinates'), ('TRIPLANAR', 'Triplanar', 'Blend three projections'),
@@ -658,23 +679,39 @@ class PAINT_OT_surface_pattern(bpy.types.Operator):
         return {'FINISHED'}
 
 
+FAMILIES = {
+    'Noise': {'NOISE', 'FBM', 'WHITE', 'RIDGED', 'VORONOI'},
+    'Skin': {'PORES', 'WRINKLE', 'GRAIN'},
+    'Scales': SCALES,
+    'Fur': FUR,
+    'Organic': {'VEINS', 'CRACKS', 'CELLS'},
+    'Natural': {'WOOD', 'BARK', 'ROCK'},
+    'Images': {'IMAGE'},
+}
+
+
 class PAINT_OT_pattern_browser(bpy.types.Operator):
     bl_idname = "paint.pattern_browser"
     bl_label = "Surface Patterns"
     bl_options = {'INTERNAL'}
 
+    family: EnumProperty(name="Category", items=[('ALL', 'All', '')] +
+                         [(name, name, '') for name in FAMILIES])
     search: StringProperty(name="Search", options={'TEXTEDIT_UPDATE'})
 
     def invoke(self, context, event):
         from types import SimpleNamespace
         self.icons = {kind: thumbnail(SimpleNamespace(kind=kind, seed=7, size=.12))
                       for kind, _, _ in KINDS[1:] if kind != 'IMAGE'}
-        return context.window_manager.invoke_popup(self, width=350)
+        return context.window_manager.invoke_popup(self, width=520)
 
     def draw(self, context):
         self.layout.prop(self, "search", icon='VIEWZOOM')
-        grid = self.layout.grid_flow(columns=3, even_columns=True)
+        self.layout.prop(self, "family")
+        grid = self.layout.grid_flow(columns=5, even_columns=True)
         for kind, label, _ in KINDS[1:]:
+            if self.family != 'ALL' and kind not in FAMILIES[self.family]:
+                continue
             if self.search.casefold() in label.casefold():
                 col = grid.column()
                 if kind in self.icons:
@@ -696,7 +733,7 @@ class PAINT_OT_pattern_choose(bpy.types.Operator):
         context.scene.surface_pattern.kind = self.selection
         context.scene.surface_pattern.mode = ('STAMP' if self.selection == 'IMAGE' else
                                               'STROKE' if self.selection in FUR else 'SURFACE')
-        context.scene.surface_pattern.mapping = 'TRIPLANAR' if self.selection in SCALES | {'IMAGE'} else 'OBJECT'
+        context.scene.surface_pattern.mapping = 'TRIPLANAR' if self.selection in SCALES | {'IMAGE', 'BARK', 'WOOD'} else 'OBJECT'
         return {'FINISHED'}
 
 
