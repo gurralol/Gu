@@ -317,4 +317,126 @@ class OBJECT_OT_muscle_overlay(Operator):
         return {'FINISHED'}
 
 
-classes = (OBJECT_OT_muscle_region, OBJECT_OT_muscle_axes, OBJECT_OT_muscle_overlay)
+def reads_body(rig, obj, seen):
+    """Reject explicit pose dependency paths back to the simulated mesh."""
+    if rig == obj:
+        return True
+    if not rig or rig in seen:
+        return False
+    seen.add(rig)
+    sources = [rig.parent]
+    owners = [rig]
+    if rig.pose:
+        owners.extend(rig.pose.bones)
+    for owner in owners:
+        for constraint in owner.constraints:
+            for prop in constraint.bl_rna.properties:
+                if prop.type == 'POINTER' and prop.identifier != 'rna_type':
+                    target = getattr(constraint, prop.identifier)
+                    if isinstance(target, bpy.types.Object):
+                        sources.append(target)
+            for item in getattr(constraint, "targets", ()):
+                sources.append(item.target)
+    if rig.animation_data:
+        for curve in rig.animation_data.drivers:
+            for variable in curve.driver.variables:
+                sources.extend(t.id for t in variable.targets if isinstance(t.id, bpy.types.Object))
+    return any(reads_body(source, obj, seen) for source in sources)
+
+
+class OBJECT_OT_muscle_driver(Operator):
+    """Drive activation before simulation. Adjust the response curve in the Drivers editor"""
+    bl_idname = "object.muscle_driver"
+    bl_label = "Drive Activation"
+    bl_options = {'UNDO'}
+
+    index: IntProperty(default=-1, options={'HIDDEN'})
+    source: EnumProperty(items=[('ANGLE', "Pose Angle", "Local rotation around a rest axis"),
+                                ('PROPERTY', "Rig Property", "Numeric custom property on the armature object")])
+    rig: StringProperty(name="Armature")
+    bone: StringProperty(name="Bone")
+    axis: EnumProperty(items=[(x, x, "") for x in "XYZ"])
+    relaxed: FloatProperty(name="Relaxed", subtype='ANGLE')
+    flexed: FloatProperty(name="Flexed", default=1.57079633, subtype='ANGLE')
+    control: StringProperty(name="Property", default="Flex")
+
+    @classmethod
+    def poll(cls, context):
+        return writable(context)
+
+    def invoke(self, context, event):
+        for pin in body(context).pin_groups:
+            if pin.object and pin.object.type == 'ARMATURE':
+                self.rig, self.bone = pin.object.name, pin.bone
+        return context.window_manager.invoke_props_dialog(self)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "source")
+        layout.prop_search(self, "rig", context.scene, "objects")
+        rig = context.scene.objects.get(self.rig)
+        if self.source == 'PROPERTY':
+            layout.prop(self, "control")
+        elif rig and rig.pose:
+            layout.prop_search(self, "bone", rig.pose, "bones")
+            layout.prop(self, "axis", expand=True)
+            layout.prop(self, "relaxed")
+            layout.prop(self, "flexed")
+
+    def execute(self, context):
+        rig = context.scene.objects.get(self.rig)
+        obj = context.object
+        mod = body(context)
+        if not rig or rig.type != 'ARMATURE' or reads_body(rig, obj, set()):
+            self.report({'WARNING'}, "Choose an armature independent of the simulated body")
+            return {'CANCELLED'}
+        if self.index >= len(mod.activation_regions):
+            return {'CANCELLED'}
+        target = mod if self.index < 0 else mod.activation_regions[self.index]
+        path = target.path_from_id("activation")
+        if obj.animation_data and obj.animation_data.drivers.find(path):
+            self.report({'WARNING'}, "Remove the existing driver before adding another")
+            return {'CANCELLED'}
+        if self.source == 'ANGLE':
+            if self.bone not in rig.pose.bones or abs(self.flexed - self.relaxed) < 1e-5:
+                self.report({'WARNING'}, "Choose a bone and two distinct angles")
+                return {'CANCELLED'}
+        else:
+            if not self.control or not isinstance(rig.get(self.control, 0), (int, float)):
+                self.report({'WARNING'}, "Choose a numeric rig property")
+                return {'CANCELLED'}
+            if self.control not in rig:
+                if not rig.is_editable:
+                    self.report({'WARNING'}, "Choose an existing property on this linked rig")
+                    return {'CANCELLED'}
+                rig[self.control] = 0.0
+                rig.id_properties_ui(self.control).update(min=0., max=1.)
+                rig.update_tag()
+                context.view_layer.update()
+        curve = obj.driver_add(path)
+        curve.driver.type = 'AVERAGE'
+        var = curve.driver.variables.new()
+        var.name = "flex"
+        var.type = 'TRANSFORMS' if self.source == 'ANGLE' else 'SINGLE_PROP'
+        source = var.targets[0]
+        source.id = rig
+        if self.source == 'ANGLE':
+            source.bone_target = self.bone
+            source.transform_type = "ROT_" + self.axis
+            source.transform_space = 'LOCAL_SPACE'
+            source.rotation_mode = "SWING_TWIST_" + self.axis
+            lo, hi = self.relaxed, self.flexed
+        else:
+            source.data_path = '["%s"]' % bpy.utils.escape_identifier(self.control)
+            lo, hi = 0., 1.
+        for modifier in list(curve.modifiers):
+            curve.modifiers.remove(modifier)
+        for x, y in ((lo, 0), (hi, 1)):
+            curve.keyframe_points.insert(x, y).interpolation = 'LINEAR'
+        curve.extrapolation = 'CONSTANT'
+        curve.update()
+        obj.update_tag()
+        return {'FINISHED'}
+
+
+classes = (OBJECT_OT_muscle_driver, OBJECT_OT_muscle_region, OBJECT_OT_muscle_axes, OBJECT_OT_muscle_overlay)

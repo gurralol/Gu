@@ -188,6 +188,40 @@ def regional_motion():
     np.testing.assert_allclose(curve[:, 0], reference, atol=2e-6)
 
 
+def drivers():
+    obj, mod = fixture()
+    mod.use_activation = True
+    mod.activation = 1
+    for name in ("Biceps", "Triceps"):
+        region = mod.activation_regions.new(name=name)
+        group = obj.vertex_groups.new(name=name)
+        region.vertex_group = group.name
+        group.add(range(4) if name == "Biceps" else range(4, 8), 1, 'REPLACE')
+    bpy.ops.object.armature_add()
+    rig = bpy.context.object
+    bpy.context.view_layer.objects.active = obj
+    drive = bpy.ops.object.muscle_driver
+    rig.parent = obj
+    assert drive(rig=rig.name, index=0, bone="Bone") == {'CANCELLED'}
+    rig.parent = None
+    assert drive(rig=rig.name, index=0, bone="Bone", relaxed=0, flexed=1) == {'FINISHED'}
+    assert drive(rig=rig.name, index=1, source='PROPERTY', control="Tension") == {'FINISHED'}
+    bone = rig.pose.bones[0]
+    bone.rotation_mode = 'XYZ'
+    for f, angle, tension in ((1, 0, 0), (12, .5, 0), (24, .5, 1)):
+        bone.rotation_euler.x = angle
+        bone.keyframe_insert("rotation_euler", frame=f)
+        rig["Tension"] = float(tension)
+        rig.keyframe_insert('["Tension"]', frame=f)
+    for frame in range(1, 25):
+        lengths = sample(obj, frame)
+        if frame in {12, 24}:
+            np.testing.assert_allclose([r.activation for r in mod.activation_regions],
+                                       [.5, float(frame == 24)], atol=1e-5)
+    assert lengths[1] < lengths[0] < lengths[2]
+    assert all(f.driver.is_valid for f in obj.animation_data.drivers)
+
+
 if __name__ == "__main__":
     for amount in (0, .5, 1):
         np.testing.assert_allclose(motion(True, amount), motion(False, amount), atol=2e-6)
@@ -196,4 +230,5 @@ if __name__ == "__main__":
         regions(Path(directory))
     axes()
     regional_motion()
+    drivers()
     print("Muscle controls passed")

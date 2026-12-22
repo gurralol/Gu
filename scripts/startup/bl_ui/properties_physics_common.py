@@ -662,6 +662,7 @@ class PHYSICS_PT_tetrahedral_soft_body_activation(TetrahedralSoftBodyPanel, Pane
         controls.prop(modifier, "fiber_direction")
         controls.prop(modifier, "fiber_contraction", text="Maximum Shortening", slider=True)
         controls.prop(modifier, "activation", slider=True)
+        controls.operator("object.muscle_driver", icon='DRIVER').index = -1
         controls.label(text=iface_("Full Weight Target: %.1f%%") %
                        (100 * modifier.fiber_contraction * modifier.activation), translate=False)
         row = controls.row(align=True)
@@ -676,6 +677,7 @@ class PHYSICS_PT_tetrahedral_soft_body_activation(TetrahedralSoftBodyPanel, Pane
                 button.index, button.operation = i, op
             box.prop_search(region, "vertex_group", context.object, "vertex_groups", text="Group")
             box.prop(region, "activation", slider=True)
+            box.operator("object.muscle_driver", icon='DRIVER').index = i
         if modifier.activation_regions:
             controls.label(text="Unpainted points stay passive", icon='INFO')
         row = controls.row(align=True)
