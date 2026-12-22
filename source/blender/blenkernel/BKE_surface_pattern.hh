@@ -36,11 +36,11 @@ inline float fur(const float3 &p, const float seed, const float3 &flow,
   if (density < 1 && noise::hash_float_to_float(float4(cell, seed + 17)) >= density) {
     return 0;
   }
-  const float3 d = (p - cell - (0.4f + 0.2f * random)) / scale;
+  const float3 d = (p - cell - (float3(.4f, .4f, .48f) + float3(.2f, .2f, .04f) * random)) / scale;
   const float3 dir = math::is_zero(flow) ? float3(1, 0, 0) : math::normalize(flow);
   const float along = math::dot(d, dir);
   const float3 radial = d - dir * along;
-  const float width = type == 15 ? 420 : type == 16 ? 32 : 100;
+  const float width = type == 15 ? 220 : type == 16 ? 28 : 65;
   const float f = std::max(0.0f, 1 - 6.25f * along * along - width * math::length_squared(radial));
   if (type == 16) {
     return f * f * (.65f + .35f * std::cos(56.548668f * math::length(radial)));

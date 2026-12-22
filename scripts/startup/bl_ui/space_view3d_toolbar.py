@@ -319,6 +319,21 @@ class VIEW3D_PT_tools_brush_select(Panel, View3DPaintBrushPanel, BrushSelectPane
         return cls.active_tool_uses_brushes(context) and cls.get_brush_mode(context) is not None
 
 
+class VIEW3D_PT_surface_patterns(Panel):
+    bl_label = "Surface Patterns"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'HEADER'
+    bl_ui_units_x = 17
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode in {'SCULPT', 'PAINT_TEXTURE'}
+
+    def draw(self, context):
+        from bl_operators.surface_patterns import draw_picker
+        draw_picker(self.layout, context)
+
+
 class VIEW3D_PT_tools_brush_settings(Panel, View3DPaintBrushPanel):
     bl_context = ".paint_common"
     bl_label = "Brush Settings"
@@ -2793,6 +2808,7 @@ classes = (
     VIEW3D_PT_slots_color_attributes,
     VIEW3D_PT_slots_vertex_groups,
     VIEW3D_PT_tools_brush_select,
+    VIEW3D_PT_surface_patterns,
     VIEW3D_PT_tools_brush_settings,
     VIEW3D_PT_tools_brush_behavior,
     VIEW3D_PT_tools_brush_color,

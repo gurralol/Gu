@@ -20,6 +20,7 @@ def check(kind, label):
     source.size = .27
     source.seed = 13
     sp.thumbnail(source)
+    assert max(sp._previews[kind].image_pixels_float[:][::4]) > .05, kind
     tex = sp.make_texture(source)
     expected = np.array([tex.evaluate(v.co)[3] for v in obj.data.vertices])
     assert np.isfinite(expected).all() and np.ptp(expected) > .05, kind

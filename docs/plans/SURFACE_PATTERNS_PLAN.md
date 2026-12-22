@@ -182,7 +182,7 @@ For each family, ship previews, defaults and brush and layer tests. Compare repe
 
 ## 7. Release checks
 
-- [ ] **7.1 Run regressions and profile.** Build in `~/Projects/build_gu`. Run `ctest --test-dir ~/Projects/build_gu -R '^bl_(surface_patterns|sculpt|texture_paint|stylized_paint|paint_stack)' --output-on-failure`. Check vertex, weight and Grease Pencil after shared brush changes. Compare against stage 0 and the existing sculpt and painting plan budgets, including the 5% legacy regression threshold.
+- [x] **7.1 Run regressions and profile.** Build in `~/Projects/build_gu`. Run `ctest --test-dir ~/Projects/build_gu -R '^bl_(surface_patterns|sculpt|texture_paint|stylized_paint|paint_stack)' --output-on-failure`. Check vertex, weight and Grease Pencil after shared brush changes. Compare against stage 0 and the existing sculpt and painting plan budgets, including the 5% legacy regression threshold.
 
 - [ ] **7.2 Verify an artist workflow.** Start a creature without UVs, sculpt scales, paint flow and density, preview several material channels, remesh a copy, unwrap and bake. Reopen both versions and verify independent editing. Record screenshots, timings, failures and remaining limits.
 
@@ -210,3 +210,18 @@ At 1,024 fixed tile centers on a UV-free plane, peak absolute error against nati
 ## 2.4 Pore study
 
 The UV-free 129 × 129 study restored the sculpted surface after a seed round trip, including the previously drawn wrinkle. The paint seed stayed independent. One guarded run measured 0.99 ms for the material dependency update and 0.69 ms for sculpt regeneration. These CPU timings exclude viewport redraw. The projected brush test covered 2,202 shared texels and changed 180 in each view. EEVEE retained the small precision difference measured in 0.2.
+
+## 7.1 Release measurements
+
+All 38 scoped CTests passed in 78.76 s. On a comparison run, the legacy flat, sphere,
+seam and projected cases took 16.46, 15.76, 13.16 and 11.42 ms with unchanged counts
+and peaks. None exceeded the 5% threshold in that run. Timing noise limits this comparison.
+The foreground window test exercised a Flow stroke and opened the picker in 104 ms.
+
+| Points | Regenerate | Toggle visibility | Local Scale stroke, 21 dabs |
+| --- | ---: | ---: | ---: |
+| 1,000,000 | 18.27 ms | 6.59 ms | 22.41 ms |
+| 4,999,696 | 92.44 ms | 28.28 ms | 112.39 ms |
+
+These are CPU medians from surface_patterns_profile.py, excluding redraw.
+Expect a visible pause on release at five million points.

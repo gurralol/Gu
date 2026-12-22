@@ -466,6 +466,12 @@ static float sample_pattern(const int type, float3 p, const float seed, const Im
   const float u = math::fract(p.x) * image->x - .5f;
   const float v = math::fract(p.y) * image->y - .5f;
   if (image->float_data()) {
+    if (image->channels > 0 && image->channels < 4) {
+      float pixel[4] = {};
+      math::interpolate_bilinear_fl(
+          image->float_data(), pixel, image->x, image->y, image->channels, u, v);
+      return pixel[0];
+    }
     return imbuf::interpolate_bilinear_wrap_fl(image, u, v).x;
   }
   return imbuf::interpolate_bilinear_wrap_byte(image, u, v).x / 255.0f;
@@ -1176,8 +1182,10 @@ static wmOperatorStatus copy_result(bContext *C,
         store(item, "uv_reviewed", 0);
       }
       if (integer(item, "mapping") == 2 && !risk.empty()) {
-        BKE_report(op->reports, RPT_WARNING, "Check UV seams on the copy in Surface Patterns");
-        break;
+        const auto uv = IDP_group_lookup_string(item, "uv_map").value_or("");
+        if (("\n" + risk).find("\n" + std::string(uv) + "\n") != std::string::npos) {
+          BKE_report(op->reports, RPT_WARNING, "Check UV seams on the copy in Surface Patterns");
+        }
       }
     }
     composite(dest, new_basis, order, result->vert_positions_for_write());

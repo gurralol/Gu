@@ -99,6 +99,8 @@ class VIEW3D_HT_tool_header(Header):
             is_valid_context = draw_fn(context, layout, tool)
 
         def draw_3d_brush_settings(layout, tool_mode):
+            if tool_mode in {'SCULPT', 'PAINT_TEXTURE'}:
+                layout.popover("VIEW3D_PT_surface_patterns", text="Patterns")
             layout.popover("VIEW3D_PT_tools_brush_settings_advanced", text="Brush")
             if tool_mode != 'PAINT_WEIGHT':
                 layout.popover("VIEW3D_PT_tools_brush_texture")

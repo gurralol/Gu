@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Shared Surface Patterns material sampling."""
 import bpy
+from bpy.props import (CollectionProperty, EnumProperty, FloatProperty, IntProperty,
+                       PointerProperty, StringProperty)
 
 
 def connect(tree, socket, value):
@@ -109,13 +111,13 @@ def fur_nodes(tree, point, seed, angle, kind):
     noise.noise_dimensions = '4D'
     connect(tree, noise.inputs['Vector'], cell)
     connect(tree, noise.inputs['W'], seed)
-    center = vec('ADD', vec('MULTIPLY', noise.outputs['Color'], (.2,) * 3), (.4,) * 3)
+    center = vec('ADD', vec('MULTIPLY', noise.outputs['Color'], (.2, .2, .04)), (.4, .4, .48))
     d = vec('SUBTRACT', vec('SUBTRACT', p, cell), center)
     d, keep = cell_controls(tree, cell, seed, d, .65)
     direction = flow_direction(tree, angle)
     along = vec('DOT_PRODUCT', d, direction, output=1)
     radial = vec('SUBTRACT', d, vec('MULTIPLY', direction, along))
-    width = {'FUR': 100, 'STRANDS': 420, 'CLUMPS': 32}[kind]
+    width = {'FUR': 65, 'STRANDS': 220, 'CLUMPS': 28}[kind]
     dist = math('MULTIPLY_ADD', 6.25, math('MULTIPLY', along, along),
                 math('MULTIPLY', width, vec('DOT_PRODUCT', radial, radial, output=1)))
     f = math('MAXIMUM', 0, math('SUBTRACT', 1, dist))
@@ -348,7 +350,7 @@ def bake_signals(context, obj, layer, group, image):
 
 class MATERIAL_OT_pattern_bake(bpy.types.Operator):
     bl_idname = "material.pattern_bake"
-    bl_label = "Bake Pattern to Paint Layers"
+    bl_label = "Bake Pattern to Paint Layer"
     bl_description = "Bake enabled channels to editable coverage images using the active UV map"
     bl_options = {'UNDO'}
 
@@ -359,7 +361,7 @@ class MATERIAL_OT_pattern_bake(bpy.types.Operator):
                     mat.paint_stack.active.pattern.kind != 'NONE' and mat.paint_stack.inspection == 'MATERIAL')
 
     def execute(self, context):
-        from .paint_stack import (CHANNELS, new_canvas, tile_buffer, tile_numbers,
+        from .paint_stack import (new_canvas, tile_buffer, tile_numbers,
                                   select_canvas, sync_layer, layer_node)
         import numpy as np
 
@@ -473,10 +475,6 @@ def pore_nodes(tree, position, size, seed):
     return scalar('MULTIPLY', keep, scalar('MULTIPLY', f, f))
 
 
-from bpy.props import (CollectionProperty, EnumProperty, FloatProperty, IntProperty,
-                       PointerProperty, StringProperty)
-
-
 KINDS = [('NONE', 'None', ''), ('PORES', 'Skin Pores', 'Seeded surface pores'),
          ('NOISE', 'Perlin Noise', 'Smooth noise'), ('IMAGE', 'Image', 'Grayscale image'),
          ('FUR', 'Short Fur', 'Combable fur tufts'),
@@ -488,7 +486,7 @@ KINDS = [('NONE', 'None', ''), ('PORES', 'Skin Pores', 'Seeded surface pores'),
          ('GRAIN', 'Fine Grain', 'Fine skin variation'),
          ('FISH', 'Fish Scales', 'Overlapping scalloped rows'),
          ('REPTILE', 'Reptile Scales', 'Raised rounded plates'),
-         ('HEX', 'Hexagonal Scales', 'Staggered hexagonal armor'),
+         ('HEX', 'Hex Scales', 'Staggered hexagonal armor'),
          ('IRREGULAR', 'Irregular Scales', 'Irregular cellular plates'),
          ('STRANDS', 'Fur Strands', 'Fine directional strands'),
          ('CLUMPS', 'Fur Clumps', 'Tufts with three parallel ridges'),
@@ -578,11 +576,13 @@ def thumbnail(pattern):
         tex = make_texture(pattern)
         try:
             values = []
-            for y in range(64):
-                for x in range(64):
-                    v = tex.evaluate((x / 64, y / 64, .1))[3]
+            resolution = 48
+            for y in range(resolution):
+                for x in range(resolution):
+                    extent = .6 if pattern.kind in FUR else 1
+                    v = tex.evaluate((x * extent / resolution, y * extent / resolution, 0))[3]
                     values.extend((v, v, v, 1))
-            preview.image_size = (64, 64)
+            preview.image_size = (resolution, resolution)
             preview.image_pixels_float = values
         finally:
             bpy.data.textures.remove(tex)
@@ -648,6 +648,9 @@ class PAINT_OT_surface_pattern(bpy.types.Operator):
             settings.image = None
             if "gu_pattern_origin" in brush:
                 bpy.ops.brush.asset_activate(**brush["gu_pattern_origin"].to_dict())
+                if active_brush(context) != brush and brush.users == 1 and brush.use_fake_user:
+                    brush.asset_clear()
+                    brush.use_fake_user = False
         else:
             if settings.kind == 'NONE':
                 settings.previous = current
@@ -706,16 +709,21 @@ class PAINT_OT_pattern_browser(bpy.types.Operator):
         return context.window_manager.invoke_popup(self, width=520)
 
     def draw(self, context):
+        self.layout.label(text="Surface Patterns", icon='TEXTURE')
         self.layout.prop(self, "search", icon='VIEWZOOM')
         self.layout.prop(self, "family")
-        grid = self.layout.grid_flow(columns=5, even_columns=True)
-        for kind, label, _ in KINDS[1:]:
+        grid = self.layout.grid_flow(row_major=True, columns=5, even_columns=True, even_rows=True)
+        labels = {key: label for key, label, _ in KINDS}
+        for kind in (k for kinds in FAMILIES.values() for k in labels if k in kinds):
+            label = labels[kind]
             if self.family != 'ALL' and kind not in FAMILIES[self.family]:
                 continue
             if self.search.casefold() in label.casefold():
                 col = grid.column()
                 if kind in self.icons:
-                    col.template_icon(icon_value=self.icons[kind], scale=5)
+                    col.template_icon(icon_value=self.icons[kind], scale=4.5)
+                else:
+                    col.label(text="Import", icon='IMAGE_DATA')
                 col.operator('paint.pattern_choose', text=label).selection = kind
 
     def execute(self, context):
@@ -751,8 +759,7 @@ class PAINT_OT_pattern_control(bpy.types.Operator):
                                  ('SCALE', 'Scale', ''), ('DENSITY', 'Density', '')])
 
     def invoke(self, context, event):
-        self.area = next((area for area in context.screen.areas if area.type == 'VIEW_3D' and
-                          area == context.area), None)
+        self.area = context.area if context.area.type == 'VIEW_3D' else None
         if not self.area:
             self.report({'WARNING'}, "Start this brush in the 3D View")
             return {'CANCELLED'}
@@ -957,7 +964,17 @@ def draw_picker(layout, context, *, layer=False):
         box.operator('paint.surface_pattern', text="Clear Pattern", icon='X').action = 'CLEAR'
 
 
-classes = (SurfacePattern, MATERIAL_OT_review_pattern_uv, MATERIAL_OT_pattern_bake, PAINT_OT_pattern_control, MATERIAL_OT_pattern_layer, SCULPT_OT_pattern_settings, PAINT_OT_surface_pattern, PAINT_OT_pattern_browser, PAINT_OT_pattern_choose)
+classes = (
+    SurfacePattern,
+    MATERIAL_OT_review_pattern_uv,
+    MATERIAL_OT_pattern_bake,
+    PAINT_OT_pattern_control,
+    MATERIAL_OT_pattern_layer,
+    SCULPT_OT_pattern_settings,
+    PAINT_OT_surface_pattern,
+    PAINT_OT_pattern_browser,
+    PAINT_OT_pattern_choose,
+)
 
 
 
