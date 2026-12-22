@@ -93,7 +93,10 @@ def flow_direction(tree, angle):
     return vec('NORMALIZE', vec('ADD', flow, vec('MULTIPLY', default.outputs[0], empty)))
 
 
-def fur_nodes(tree, point, seed, angle):
+FUR = {'FUR', 'STRANDS', 'CLUMPS'}
+
+
+def fur_nodes(tree, point, seed, angle, kind):
     def vec(op, *args, output=0):
         return operation(tree, 'VectorMath', op, *args, output=output)
 
@@ -112,9 +115,13 @@ def fur_nodes(tree, point, seed, angle):
     direction = flow_direction(tree, angle)
     along = vec('DOT_PRODUCT', d, direction, output=1)
     radial = vec('SUBTRACT', d, vec('MULTIPLY', direction, along))
+    width = {'FUR': 100, 'STRANDS': 420, 'CLUMPS': 32}[kind]
     dist = math('MULTIPLY_ADD', 6.25, math('MULTIPLY', along, along),
-                math('MULTIPLY', 100, vec('DOT_PRODUCT', radial, radial, output=1)))
+                math('MULTIPLY', width, vec('DOT_PRODUCT', radial, radial, output=1)))
     f = math('MAXIMUM', 0, math('SUBTRACT', 1, dist))
+    if kind == 'CLUMPS':
+        ridges = wave(tree, math('MULTIPLY', 9, vec('LENGTH', radial, output=1)), 1)
+        keep = math('MULTIPLY', keep, math('MULTIPLY_ADD', .7, ridges, .3))
     return math('MULTIPLY', keep, math('MULTIPLY', f, f))
 
 
@@ -122,8 +129,8 @@ def project(tree, pattern, coord, size, seed):
     if pattern.kind == 'PORES':
         return pore_nodes(tree, coord, size, seed)
     point = operation(tree, 'VectorMath', 'DIVIDE', coord, size)
-    if pattern.kind == 'FUR':
-        return fur_nodes(tree, point, seed, tree.nodes['Angle'].outputs[0])
+    if pattern.kind in FUR:
+        return fur_nodes(tree, point, seed, tree.nodes['Angle'].outputs[0], pattern.kind)
     if pattern.kind == 'IMAGE':
         node = tree.nodes.new('ShaderNodeTexImage')
         node.image = pattern.image
@@ -451,7 +458,9 @@ KINDS = [('NONE', 'None', ''), ('PORES', 'Skin Pores', 'Seeded surface pores'),
          ('FISH', 'Fish Scales', 'Overlapping scalloped rows'),
          ('REPTILE', 'Reptile Scales', 'Raised rounded plates'),
          ('HEX', 'Hexagonal Scales', 'Staggered hexagonal armor'),
-         ('IRREGULAR', 'Irregular Scales', 'Irregular cellular plates')]
+         ('IRREGULAR', 'Irregular Scales', 'Irregular cellular plates'),
+         ('STRANDS', 'Fur Strands', 'Fine directional strands'),
+         ('CLUMPS', 'Fur Clumps', 'Tufts with three parallel ridges')]
 
 
 MAPPINGS = [('OBJECT', 'Object', 'Model coordinates'), ('TRIPLANAR', 'Triplanar', 'Blend three projections'),
@@ -510,8 +519,9 @@ def make_texture(pattern):
         tex.noise_scale = pattern.size
         if pattern.kind == 'PORES':
             tex['gu_pores_seed_v1'] = pattern.seed
-        elif pattern.kind == 'FUR':
+        elif pattern.kind in FUR:
             tex['gu_fur_seed_v1'] = pattern.seed
+            tex['gu_fur_profile'] = next(i for i, k in enumerate(KINDS) if k[0] == pattern.kind)
         else:
             tex['gu_pattern_v1'] = next(i for i, entry in enumerate(KINDS) if entry[0] == pattern.kind)
             tex['gu_seed'] = pattern.seed
@@ -668,7 +678,8 @@ class PAINT_OT_pattern_choose(bpy.types.Operator):
 
     def execute(self, context):
         context.scene.surface_pattern.kind = self.selection
-        context.scene.surface_pattern.mode = 'STAMP' if self.selection == 'IMAGE' else 'SURFACE'
+        context.scene.surface_pattern.mode = ('STAMP' if self.selection == 'IMAGE' else
+                                              'STROKE' if self.selection in FUR else 'SURFACE')
         context.scene.surface_pattern.mapping = 'TRIPLANAR' if self.selection in SCALES | {'IMAGE'} else 'OBJECT'
         return {'FINISHED'}
 
@@ -743,9 +754,9 @@ def draw_controls(layout, context, kind):
     row = layout.row(align=True)
     row.prop(context.scene.surface_pattern, "radius")
     row.operator("paint.pattern_control", icon='BRUSH_DATA').control = 'MASK'
-    if kind in SCALES | {'FUR'}:
+    if kind in SCALES | FUR:
         row.operator("paint.pattern_control", text="Flow Brush").control = 'FLOW'
-    if kind in SCALES | {'PORES', 'FUR'}:
+    if kind in SCALES | FUR | {'PORES'}:
         for control in (('SCALE',) if kind in SCALES else ('SCALE', 'DENSITY')):
             row = layout.row(align=True)
             row.prop(context.scene.surface_pattern, "local_" + control.lower())
@@ -855,7 +866,7 @@ def draw_picker(layout, context, *, layer=False):
         if layer:
             if source.kind == 'IMAGE':
                 box.prop(source, 'size')
-            if source.kind in SCALES | {'FUR'}:
+            if source.kind in SCALES | FUR:
                 box.prop(source, 'angle')
             box.prop(source, 'mapping', text="Mapping")
             if source.mapping == 'UV':

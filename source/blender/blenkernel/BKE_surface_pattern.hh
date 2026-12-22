@@ -29,7 +29,7 @@ inline float pores(const float3 &position, const float size, const float seed,
 }
 
 inline float fur(const float3 &p, const float seed, const float3 &flow,
-                 const float scale = 1, const float density = .65f)
+                 const float scale = 1, const float density = .65f, const int type = 4)
 {
   const float3 cell = math::floor(p);
   const float3 random = noise::hash_float_to_float3(float4(cell, seed));
@@ -40,7 +40,11 @@ inline float fur(const float3 &p, const float seed, const float3 &flow,
   const float3 dir = math::is_zero(flow) ? float3(1, 0, 0) : math::normalize(flow);
   const float along = math::dot(d, dir);
   const float3 radial = d - dir * along;
-  const float f = std::max(0.0f, 1 - 6.25f * along * along - 100 * math::length_squared(radial));
+  const float width = type == 15 ? 420 : type == 16 ? 32 : 100;
+  const float f = std::max(0.0f, 1 - 6.25f * along * along - width * math::length_squared(radial));
+  if (type == 16) {
+    return f * f * (.65f + .35f * std::cos(56.548668f * math::length(radial)));
+  }
   return f * f;
 }
 

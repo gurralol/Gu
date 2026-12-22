@@ -739,7 +739,12 @@ static int multitex(Tex *tex,
           }
           if (const auto seed = IDP_group_lookup_int(*tex->id.properties, "gu_fur_seed_v1")) {
             texres->tin = bke::surface_pattern::fur(
-                float3(texvec) / tex->noisesize + .5f, float(*seed), float3(1, 0, 0));
+                float3(texvec) / std::max(tex->noisesize, 1e-8f) + .5f,
+                float(*seed),
+                float3(1, 0, 0),
+                1,
+                .65f,
+                IDP_group_lookup_int(*tex->id.properties, "gu_fur_profile").value_or(4));
             retval = TEX_INT;
             break;
           }

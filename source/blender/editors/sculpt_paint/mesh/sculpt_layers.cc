@@ -500,15 +500,15 @@ static void regenerate_pattern(const Mesh &mesh, const Span<float3> basis, IDPro
   threading::parallel_for(basis.index_range(), 2048, [&](IndexRange range) {
     for (const int i : range) {
       const float scale = scales ? std::clamp(1 + (*scales)[i], .25f, 1.25f) : 1;
-      const float density = (type == 4 ? .65f : 1.0f) + (densities ? (*densities)[i] : 0);
+      const float density = (ELEM(type, 4, 15, 16) ? .65f : 1.0f) + (densities ? (*densities)[i] : 0);
       auto sample = [&](const float3 &point) {
         if (type == 1) {
           return bke::surface_pattern::pores(point, size, seed, scale, density);
         }
-        if (type == 4) {
+        if (ELEM(type, 4, 15, 16)) {
           const float3 dir = flow ? float3(flow->data() + 3 * i) : float3(0);
           return bke::surface_pattern::fur(
-              point / size + .5f, seed, math::is_zero(dir) ? fallback : dir, scale, density);
+              point / size + .5f, seed, math::is_zero(dir) ? fallback : dir, scale, density, type);
         }
         if (type >= 11 && type <= 14) {
           const float3 dir = flow ? float3(flow->data() + 3 * i) : float3(0);
