@@ -29,6 +29,24 @@ float generate(const int type, const float3 &p, const float seed)
     }
     case 10:
       return noise::perlin(float4(p * 5, seed));
+    case 11:
+    case 12:
+    case 13: {
+      const float warp = noise::perlin(q) - .5f;
+      const float y = p.y * (type == 11 ? 1.6f : 1.1547f) + .18f * warp;
+      const float row = std::floor(y);
+      const float x = std::abs(math::fract(p.x + .5f * row + .12f * warp) - .5f);
+      const float v = math::fract(y) - .5f;
+      if (type == 11) {
+        const float arc = math::fract(v + 1.4f * x * x + .5f);
+        return std::min(1.0f, 16 * arc) * (1 - .7f * arc);
+      }
+      const float dist = type == 12 ? std::sqrt(x * x + v * v) :
+                                      std::max(x, .5f * x + .85f * std::abs(v));
+      return std::clamp((.5f - dist) * 9, 0.0f, 1.0f) * (1 - .55f * dist);
+    }
+    case 14:
+      return std::min(1.0f, 7 * noise::voronoi_distance_to_edge(params, q));
     default:
       return 0;
   }

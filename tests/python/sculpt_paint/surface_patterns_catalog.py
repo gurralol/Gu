@@ -67,3 +67,26 @@ def face_detail():
 
 
 face_detail()
+
+
+def scale_rows():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.ed.undo_push()
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=64, y_subdivisions=64, size=2)
+    bpy.ops.object.mode_set(mode="SCULPT")
+    from bl_operators.surface_patterns import control_dab
+    edit = bpy.ops.sculpt.layer_edit
+    mesh = bpy.context.object.data
+    edit(action='PATTERN', pattern_type=11, pattern_size=.22, height_scale=.1)
+    def heights():
+        return np.array([v.co.z for v in mesh.vertices])
+    first = heights()
+    edit(action='UPDATE_PATTERN', pattern_type=11, pattern_angle=1, pattern_size=.22, height_scale=.1)
+    rotated = heights()
+    assert not np.allclose(first, rotated)
+    edit(action='CONTROL', control='SCALE', radius=.6, weight=-.5, stroke=[control_dab((0, 0, 0))])
+    changed = np.abs(heights() - rotated)
+    assert np.max(changed) > .005 and changed[0] == 0
+
+
+scale_rows()

@@ -510,6 +510,14 @@ static void regenerate_pattern(const Mesh &mesh, const Span<float3> basis, IDPro
           return bke::surface_pattern::fur(
               point / size + .5f, seed, math::is_zero(dir) ? fallback : dir, scale, density);
         }
+        if (type >= 11 && type <= 14) {
+          const float3 dir = flow ? float3(flow->data() + 3 * i) : float3(0);
+          const float2 axis = math::normalize(math::is_zero(dir) ? fallback.xy() : dir.xy());
+          const float3 rotated(math::dot(point.xy(), axis),
+                               point.y * axis.x - point.x * axis.y,
+                               point.z);
+          return bke::surface_pattern::generate(type, rotated / (size * scale), seed);
+        }
         return sample_pattern(type, point / size, seed, buffer);
       };
       float value = 0;

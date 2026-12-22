@@ -172,7 +172,7 @@ For each family, ship previews, defaults and brush and layer tests. Compare repe
 
 - [x] **6.2 Skin.** Check pores, wrinkles and grain across a face at several resolutions.
 
-- [ ] **6.3 Scales.** Check row overlap, rotation and transitions from small facial scales to larger body scales.
+- [x] **6.3 Scales.** Check row overlap, rotation and transitions from small facial scales to larger body scales.
 
 - [ ] **6.4 Fur.** Check combed direction and independently varied strand size and count.
 

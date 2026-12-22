@@ -76,6 +76,23 @@ def cell_controls(tree, cell, seed, delta, base_density):
     return operation(tree, 'VectorMath', 'DIVIDE', delta, scale), keep
 
 
+def flow_direction(tree, angle):
+    def vec(op, *args, output=0):
+        return operation(tree, 'VectorMath', op, *args, output=output)
+
+    def math(op, *args):
+        return operation(tree, 'Math', op, *args)
+
+    field = tree.nodes.new("ShaderNodeAttribute")
+    field.attribute_name = "gu_flow_" + tree["pattern_uid"]
+    flow = field.outputs['Vector']
+    default = tree.nodes.new('ShaderNodeCombineXYZ')
+    connect(tree, default.inputs[0], math('COSINE', angle))
+    connect(tree, default.inputs[1], math('SINE', angle))
+    empty = math('LESS_THAN', vec('LENGTH', flow, output=1), .00001)
+    return vec('NORMALIZE', vec('ADD', flow, vec('MULTIPLY', default.outputs[0], empty)))
+
+
 def fur_nodes(tree, point, seed, angle):
     def vec(op, *args, output=0):
         return operation(tree, 'VectorMath', op, *args, output=output)
@@ -92,14 +109,7 @@ def fur_nodes(tree, point, seed, angle):
     center = vec('ADD', vec('MULTIPLY', noise.outputs['Color'], (.2,) * 3), (.4,) * 3)
     d = vec('SUBTRACT', vec('SUBTRACT', p, cell), center)
     d, keep = cell_controls(tree, cell, seed, d, .65)
-    field = tree.nodes.new("ShaderNodeAttribute")
-    field.attribute_name = "gu_flow_" + tree["pattern_uid"]
-    flow = field.outputs['Vector']
-    default = tree.nodes.new('ShaderNodeCombineXYZ')
-    connect(tree, default.inputs[0], math('COSINE', angle))
-    connect(tree, default.inputs[1], math('SINE', angle))
-    empty = math('LESS_THAN', vec('LENGTH', flow, output=1), .00001)
-    direction = vec('NORMALIZE', vec('ADD', flow, vec('MULTIPLY', default.outputs[0], empty)))
+    direction = flow_direction(tree, angle)
     along = vec('DOT_PRODUCT', d, direction, output=1)
     radial = vec('SUBTRACT', d, vec('MULTIPLY', direction, along))
     dist = math('MULTIPLY_ADD', 6.25, math('MULTIPLY', along, along),
@@ -129,6 +139,19 @@ def project(tree, pattern, coord, size, seed):
             return warp
         y = component(tree, point, 1)
         return wave(tree, operation(tree, 'Math', 'MULTIPLY_ADD', warp, .7, y), 4)
+    if pattern.kind in SCALES:
+        direction = flow_direction(tree, tree.nodes['Angle'].outputs[0])
+        rotate = tree.nodes.new('ShaderNodeVectorRotate')
+        rotate.rotation_type = 'Z_AXIS'
+        rotate.invert = True
+        connect(tree, rotate.inputs['Vector'], point)
+        angle = operation(tree, 'Math', 'ARCTAN2', component(tree, direction, 1), component(tree, direction, 0))
+        connect(tree, rotate.inputs['Angle'], angle)
+        local = tree.nodes.new('ShaderNodeAttribute')
+        local.attribute_name = 'gu_scale_' + tree["pattern_uid"]
+        scale = operation(tree, 'Math', 'MAXIMUM', .25, operation(tree, 'Math', 'ADD', 1, local.outputs['Fac']))
+        point = operation(tree, 'VectorMath', 'DIVIDE', rotate.outputs[0], scale)
+        return scale_nodes(tree, point, seed, pattern.kind)
     if pattern.kind == 'WHITE':
         white = tree.nodes.new("ShaderNodeTexWhiteNoise")
         white.noise_dimensions = '4D'
@@ -148,6 +171,43 @@ def project(tree, pattern, coord, size, seed):
         signed = operation(tree, 'Math', 'MULTIPLY_ADD', value, 2, -1)
         return operation(tree, 'Math', 'SUBTRACT', 1, operation(tree, 'Math', 'ABSOLUTE', signed))
     return value
+
+
+SCALES = {'FISH', 'REPTILE', 'HEX', 'IRREGULAR'}
+
+
+def edge_distance(tree, point, seed):
+    cells = tree.nodes.new("ShaderNodeTexVoronoi")
+    cells.voronoi_dimensions = '4D'
+    cells.feature = 'DISTANCE_TO_EDGE'
+    cells.inputs['Scale'].default_value = 1
+    cells.inputs['Detail'].default_value = 0
+    connect(tree, cells.inputs['Vector'], point)
+    connect(tree, cells.inputs['W'], seed)
+    return cells.outputs['Distance']
+
+
+def scale_nodes(tree, point, seed, kind):
+    def m(op, *args):
+        return operation(tree, 'Math', op, *args)
+
+    if kind == 'IRREGULAR':
+        return m('MINIMUM', 1, m('MULTIPLY', 7, edge_distance(tree, point, seed)))
+    warp = m('SUBTRACT', noise_signal(tree, point, seed), .5)
+    y = m('MULTIPLY_ADD', component(tree, point, 1), 1.6 if kind == 'FISH' else 1.1547,
+          m('MULTIPLY', .18, warp))
+    u = m('MULTIPLY_ADD', .5, m('FLOOR', y), component(tree, point, 0))
+    x = m('ABSOLUTE', m('SUBTRACT', m('FRACT', m('MULTIPLY_ADD', warp, .12, u)), .5))
+    v = m('SUBTRACT', m('FRACT', y), .5)
+    if kind == 'FISH':
+        arc = m('FRACT', m('MULTIPLY_ADD', 1.4, m('MULTIPLY', x, x), m('FRACT', y)))
+        return m('MULTIPLY', m('MINIMUM', 1, m('MULTIPLY', 16, arc)), m('MULTIPLY_ADD', -.7, arc, 1))
+    if kind == 'REPTILE':
+        dist = m('SQRT', m('ADD', m('MULTIPLY', x, x), m('MULTIPLY', v, v)))
+    else:
+        dist = m('MAXIMUM', x, m('MULTIPLY_ADD', .5, x, m('MULTIPLY', .85, m('ABSOLUTE', v))))
+    rim = m('MINIMUM', 1, m('MAXIMUM', 0, m('MULTIPLY_ADD', -9, dist, 4.5)))
+    return m('MULTIPLY', rim, m('MULTIPLY_ADD', -.55, dist, 1))
 
 
 def component(tree, point, axis):
@@ -387,7 +447,11 @@ KINDS = [('NONE', 'None', ''), ('PORES', 'Skin Pores', 'Seeded surface pores'),
          ('RIDGED', 'Ridged Noise', 'Folded Perlin ridges'),
          ('WHITE', 'White Noise', 'Independent values per cell'),
          ('WRINKLE', 'Wrinkles', 'Wavy skin folds'),
-         ('GRAIN', 'Fine Grain', 'Fine skin variation')]
+         ('GRAIN', 'Fine Grain', 'Fine skin variation'),
+         ('FISH', 'Fish Scales', 'Overlapping scalloped rows'),
+         ('REPTILE', 'Reptile Scales', 'Raised rounded plates'),
+         ('HEX', 'Hexagonal Scales', 'Staggered hexagonal armor'),
+         ('IRREGULAR', 'Irregular Scales', 'Irregular cellular plates')]
 
 
 MAPPINGS = [('OBJECT', 'Object', 'Model coordinates'), ('TRIPLANAR', 'Triplanar', 'Blend three projections'),
@@ -605,7 +669,7 @@ class PAINT_OT_pattern_choose(bpy.types.Operator):
     def execute(self, context):
         context.scene.surface_pattern.kind = self.selection
         context.scene.surface_pattern.mode = 'STAMP' if self.selection == 'IMAGE' else 'SURFACE'
-        context.scene.surface_pattern.mapping = 'TRIPLANAR' if self.selection == 'IMAGE' else 'OBJECT'
+        context.scene.surface_pattern.mapping = 'TRIPLANAR' if self.selection in SCALES | {'IMAGE'} else 'OBJECT'
         return {'FINISHED'}
 
 
@@ -679,10 +743,10 @@ def draw_controls(layout, context, kind):
     row = layout.row(align=True)
     row.prop(context.scene.surface_pattern, "radius")
     row.operator("paint.pattern_control", icon='BRUSH_DATA').control = 'MASK'
-    if kind == 'FUR':
+    if kind in SCALES | {'FUR'}:
         row.operator("paint.pattern_control", text="Flow Brush").control = 'FLOW'
-    if kind in {'PORES', 'FUR'}:
-        for control in ('SCALE', 'DENSITY'):
+    if kind in SCALES | {'PORES', 'FUR'}:
+        for control in (('SCALE',) if kind in SCALES else ('SCALE', 'DENSITY')):
             row = layout.row(align=True)
             row.prop(context.scene.surface_pattern, "local_" + control.lower())
             row.operator("paint.pattern_control", text=control.title() + " Brush").control = control
@@ -791,7 +855,7 @@ def draw_picker(layout, context, *, layer=False):
         if layer:
             if source.kind == 'IMAGE':
                 box.prop(source, 'size')
-            if source.kind == 'FUR':
+            if source.kind in SCALES | {'FUR'}:
                 box.prop(source, 'angle')
             box.prop(source, 'mapping', text="Mapping")
             if source.mapping == 'UV':
