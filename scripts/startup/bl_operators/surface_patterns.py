@@ -289,7 +289,38 @@ def pattern_group(layer):
     return tree
 
 
-def update_material(pattern, context):
+def update_brush(pattern, context):
+    brush = pattern.id_data
+    if not isinstance(brush, bpy.types.Brush) or brush != active_brush(context):
+        return
+    prop = 'texture' if context.mode == 'SCULPT' else 'mask_texture'
+    tex = getattr(brush, prop)
+    if not tex or not tex.get("gu_surface_brush"):
+        return
+    if tex.users > 1:
+        tex = tex.copy()
+        setattr(brush, prop, tex)
+    if pattern.kind != 'IMAGE':
+        tex.noise_scale = pattern.size
+        for key in ('gu_pores_seed_v1', 'gu_fur_seed_v1', 'gu_seed'):
+            if key in tex:
+                tex[key] = pattern.seed
+        tex.update_tag()
+    if pattern.mode != 'SURFACE':
+        getattr(brush, prop + '_slot').angle = pattern.angle
+    if pattern.mode in {'STROKE', 'SCATTER'}:
+        brush.spacing = pattern.spacing
+    if pattern.mode == 'SCATTER':
+        brush.jitter = pattern.scatter
+        brush['gu_scatter_seed'] = pattern.seed
+        brush['gu_scatter_size'] = pattern.variation
+    brush.update_tag()
+
+
+def update_pattern(pattern, context):
+    if isinstance(pattern.id_data, bpy.types.Brush):
+        update_brush(pattern, context)
+        return
     mat = pattern.id_data
     if not isinstance(mat, bpy.types.Material) or not mat.node_tree:
         return
@@ -507,13 +538,13 @@ class SurfacePattern(bpy.types.PropertyGroup):
     uv_map: StringProperty(name="UV Map")
     version: IntProperty(default=1)
     kind: EnumProperty(items=KINDS, default='NONE')
-    seed: IntProperty(name="Seed", min=0, max=16777215, default=7, update=update_material)
-    size: FloatProperty(name="Size", min=.0001, soft_max=2, default=.12, precision=4, update=update_material)
+    seed: IntProperty(name="Seed", min=0, max=16777215, default=7, update=update_pattern)
+    size: FloatProperty(name="Size", min=.0001, soft_max=2, default=.12, precision=4, update=update_pattern)
     image: PointerProperty(type=bpy.types.Image)
-    angle: FloatProperty(name="Rotation", subtype='ANGLE', min=0, max=6.283185, update=update_material)
-    spacing: IntProperty(name="Spacing", default=50, min=1, max=1000, subtype='PERCENTAGE')
-    scatter: FloatProperty(name="Scatter", min=0, max=2, default=.35)
-    variation: FloatProperty(name="Size Variation", min=0, max=.95, default=.4)
+    angle: FloatProperty(name="Rotation", subtype='ANGLE', min=0, max=6.283185, update=update_pattern)
+    spacing: IntProperty(name="Spacing", default=50, min=1, max=1000, subtype='PERCENTAGE', update=update_brush)
+    scatter: FloatProperty(name="Scatter", min=0, max=2, default=.35, update=update_brush)
+    variation: FloatProperty(name="Size Variation", min=0, max=.95, default=.4, update=update_brush)
     mode: EnumProperty(name="Application", items=[
         ('SURFACE', 'Surface', 'Keep placement fixed to the model'),
         ('STENCIL', 'Stencil', 'Project a movable pattern from the viewport'),
@@ -674,6 +705,9 @@ class PAINT_OT_surface_pattern(bpy.types.Operator):
                 settings.previous_mapping = slot.map_mode
                 settings['saved_slot'] = {key: getattr(slot, key) for key in ('angle', 'use_rake', 'use_random', 'random_angle')}
                 settings['saved_stroke'] = {key: getattr(brush, key) for key in ('stroke_method', 'spacing', 'jitter', 'jitter_unit')}
+            # The callbacks must not edit the texture being replaced.
+            if current and current.get('gu_surface_brush'):
+                setattr(brush, prop, None)
             settings.assign(source)
             tex = make_texture(settings)
             tex['gu_surface_brush'] = True
@@ -850,8 +884,8 @@ class PAINT_OT_pattern_control(bpy.types.Operator):
 
 
 def draw_controls(layout, context, kind):
+    layout.prop(context.scene.surface_pattern, "radius", text="Brush Radius")
     row = layout.row(align=True)
-    row.prop(context.scene.surface_pattern, "radius")
     row.operator("paint.pattern_control", icon='BRUSH_DATA').control = 'MASK'
     if kind in SCALES | FUR:
         row.operator("paint.pattern_control", text="Flow Brush").control = 'FLOW'
@@ -918,27 +952,36 @@ def draw_uv_review(layout, obj, uv_map, sculpt=False):
         row.operator("material.review_pattern_uv", text="Use Triplanar").choice = 'PROJECT'
 
 
-def draw_relief(box, context, source):
+def draw_live_relief(layout, context):
     if context.object.use_dynamic_topology_sculpting:
-        box.label(text="Disable Dyntopo to add procedural relief", icon='INFO')
+        layout.label(text="Disable Dyntopo to add procedural relief", icon='INFO')
         return
     if any(m.type == 'MULTIRES' and m.show_viewport and m.sculpt_levels for m in context.object.modifiers):
-        box.label(text="Procedural relief needs a regular mesh", icon='INFO')
+        layout.label(text="Procedural relief needs a regular mesh", icon='INFO')
         return
     stack = context.object.data.get("_bp_sculpt_layers")
     item = stack and stack.get("layer_%d" % stack["active"])
     live = item and item.get("pattern")
     if live:
+        box = layout.box()
+        box.label(text="Live · " + item.get("name", KINDS[live][1]), icon='TEXTURE')
+        if item.get('locked'):
+            box.label(text="Unlock to edit", icon='LOCKED')
+            return True
+        box.column(align=True).template_sculpt_pattern()
         if item.get('mapping') == 2 and not item.get('uv_reviewed'):
             draw_uv_review(box, context.object, item.get('uv_map', ''), sculpt=True)
         draw_controls(box, context, KINDS[live][0])
-        box.operator("sculpt.pattern_settings", icon='EYEDROPPER')
         box.operator("sculpt.layer_edit", text="Bake Pattern").action = 'BAKE_PATTERN'
+    return bool(live)
+
+
+def draw_relief(box, context, source, live):
     if source.kind == 'NONE' or source.missing():
         return
     box.prop(source, 'depth')
     for update in range(2 if live else 1):
-        op = box.operator("sculpt.layer_edit", text="Update Pattern" if update else "Add Pattern Layer")
+        op = box.operator("sculpt.layer_edit", text="Replace Active Pattern" if update else "Add Pattern Layer")
         op.action = 'UPDATE_PATTERN' if update else 'PATTERN'
         op.pattern_type = next(i for i, k in enumerate(KINDS) if k[0] == source.kind)
         op.name = KINDS[op.pattern_type][1]
@@ -949,9 +992,68 @@ def draw_relief(box, context, source):
         op.pattern_seed, op.pattern_size, op.height_scale = source.seed, source.size, source.depth
 
 
+def draw_material_parameters(layout, settings):
+    layout.prop(settings, 'size')
+    if settings.kind in SCALES | FUR:
+        layout.prop(settings, 'angle')
+    if settings.kind != 'IMAGE':
+        layout.prop(settings, 'seed')
+
+
 def draw_picker(layout, context, *, layer=False):
-    box = layout.box()
     source = context.scene.surface_pattern
+    brush = active_brush(context)
+    live = False
+    if layer and context.mode == 'SCULPT':
+        live = draw_live_relief(layout, context)
+        if live is None:
+            return
+    elif layer:
+        mat = context.object.active_material
+        active = mat and mat.paint_stack.active
+        live = active and active.pattern.kind != 'NONE'
+        if live:
+            box = layout.box()
+            box.label(text="Live · " + active.name, icon='TEXTURE')
+            settings = active.pattern
+            draw_material_parameters(box, settings)
+            if settings.mapping == 'UV' and not settings.get('uv_reviewed'):
+                draw_uv_review(box, context.object, settings.uv_map)
+            if context.area.type == 'VIEW_3D':
+                draw_controls(box, context, settings.kind)
+    elif brush and brush.surface_pattern.kind != 'NONE':
+        live = True
+        settings = brush.surface_pattern
+        box = layout.box()
+        name = next(label for key, label, _ in KINDS if key == settings.kind)
+        box.label(text="On Brush · " + name, icon='BRUSH_DATA')
+        if settings.kind != 'IMAGE':
+            box.prop(settings, 'size')
+        if settings.kind != 'IMAGE' or settings.mode == 'SCATTER':
+            box.prop(settings, 'seed')
+        if settings.mode != 'SURFACE':
+            box.prop(settings, 'angle')
+        if settings.mode in {'STROKE', 'SCATTER'}:
+            box.prop(settings, 'spacing')
+        if settings.mode == 'SCATTER':
+            box.prop(settings, 'scatter')
+            box.prop(settings, 'variation')
+        if settings.mode == 'STENCIL':
+            prefix = '' if context.mode == 'SCULPT' else 'mask_'
+            box.prop(brush, prefix + 'stencil_pos', text="Position")
+            box.prop(brush, prefix + 'stencil_dimension', text="Size")
+        box.operator('paint.surface_pattern', text="Clear Pattern", icon='X').action = 'CLEAR'
+    if live:
+        header, panel = layout.panel("surface_new_layer" if layer else "surface_change_brush",
+                                     default_closed=True)
+        header.label(text="Add or Replace Pattern" if layer and context.mode == 'SCULPT' else
+                     "Add Pattern Layer" if layer else "Change Brush Pattern")
+        if not panel:
+            return
+        layout = panel
+        if layer and context.mode == 'SCULPT':
+            layout.operator("sculpt.pattern_settings", icon='EYEDROPPER')
+    box = layout.box()
     box.operator("paint.pattern_browser", icon='TEXTURE')
     if source.kind != 'NONE':
         box.prop(source, 'kind', text="Pattern")
@@ -982,25 +1084,10 @@ def draw_picker(layout, context, *, layer=False):
                 if source.kind == 'IMAGE':
                     box.prop(source, 'seed')
             box.operator('paint.surface_pattern', text="Use on Brush").action = 'APPLY'
-    if layer and context.mode != 'SCULPT':
-        mat = context.object.active_material
-        active = mat and mat.paint_stack.active
-        if active and active.pattern.kind != 'NONE':
-            if active.pattern.mapping == 'UV' and not active.pattern.get('uv_reviewed'):
-                draw_uv_review(box, context.object, active.pattern.uv_map)
-            if context.area.type == 'VIEW_3D':
-                draw_controls(box, context, active.pattern.kind)
     if layer and context.mode != 'SCULPT' and source.kind != 'NONE':
         box.operator('material.pattern_layer', icon='ADD')
     if layer and context.mode == 'SCULPT':
-        draw_relief(box, context, source)
-    brush = active_brush(context)
-    if not layer and brush and brush.surface_pattern.kind != 'NONE':
-        if brush.surface_pattern.mode == 'STENCIL':
-            prefix = '' if context.mode == 'SCULPT' else 'mask_'
-            box.prop(brush, prefix + 'stencil_pos', text="Position")
-            box.prop(brush, prefix + 'stencil_dimension', text="Size")
-        box.operator('paint.surface_pattern', text="Clear Pattern", icon='X').action = 'CLEAR'
+        draw_relief(box, context, source, live)
 
 
 classes = (

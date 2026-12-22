@@ -67,10 +67,17 @@ def modes(sculpting):
     slot = brush.texture_slot if sculpting else brush.mask_texture_slot
     assert brush.stroke_method == 'ANCHORED' and slot.angle == .5
     assert not slot.use_rake and slot.map_mode == 'VIEW_PLANE'
+    live = brush.surface_pattern
+    tex = brush.texture if sculpting else brush.mask_texture
+    live.size, live.seed, live.angle = .25, 117, .75
+    assert tex.noise_scale == .25 and tex['gu_pores_seed_v1'] == 117 and slot.angle == .75
+    assert pat.angle == .5 and pat.seed != 117
     pat.mode = 'STROKE'
     pat.spacing = 35
     brush = apply()
     assert slot.use_rake and brush.stroke_method == 'SPACE' and brush.spacing == 35
+    brush.surface_pattern.spacing = 42
+    assert brush.spacing == 42 and pat.spacing == 35
     if sculpting:
         sculpt.line(brush, ctx, pen=True)
         assert np.any(sculpt.positions(mesh) != basis.reshape(-1, 3))
@@ -97,6 +104,9 @@ def scatter(seed):
     pat.seed = seed
     brush = apply()
     assert brush.mask_texture_slot.use_random and brush.jitter > 0
+    brush.surface_pattern.scatter = .5
+    brush.surface_pattern.variation = .25
+    assert brush.jitter == .5 and brush['gu_scatter_size'] == .25
     before = strokes.pixels(image)
     strokes.paint(ctx, strokes.samples(transform, 'curve', diameter=48))
     return before - strokes.pixels(image)

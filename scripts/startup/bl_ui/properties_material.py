@@ -654,9 +654,9 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     if layer.pattern.kind != 'NONE':
         layout.label(text="Live Surface Pattern", icon='TEXTURE')
         layout.operator("material.pattern_bake")
-        layout.prop(layer.pattern, 'size')
-        if layer.pattern.kind != 'IMAGE':
-            layout.prop(layer.pattern, 'seed')
+        if context.mode == 'SCULPT':
+            from bl_operators.surface_patterns import draw_material_parameters
+            draw_material_parameters(layout, layer.pattern)
     else:
         draw_paint_canvas(layout, context, stack)
 

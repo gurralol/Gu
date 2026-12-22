@@ -478,7 +478,10 @@ static float sample_pattern(const int type, float3 p, const float seed, const Im
 }
 
 /* Offsets are a cache. Evaluate against the original surface, never the materialized result. */
-static void regenerate_pattern(const Mesh &mesh, const Span<float3> basis, IDProperty &item)
+static void regenerate_pattern(const Mesh &mesh,
+                               const Span<float3> basis,
+                               IDProperty &item,
+                               IDProperty *preview = nullptr)
 {
   const int type = integer(item, "pattern");
   const float seed = float(integer(item, "seed"));
@@ -549,7 +552,7 @@ static void regenerate_pattern(const Mesh &mesh, const Span<float3> basis, IDPro
   if (image) {
     BKE_image_release_ibuf(image, buffer, lock);
   }
-  encode(item, delta);
+  encode(preview ? *preview : item, delta);
 }
 
 static void composite(const IDProperty &stack,
@@ -1248,7 +1251,20 @@ static bool poll(bContext *C)
 
 /* Numeric buttons write the percentage through RNA. Keep the pre-drag surface separate
  * from the live mesh, including any stroke still waiting to be captured. */
-struct InfluenceDrag {
+/* Negative button IDs identify influence rows. Reserve the lowest ID for live patterns. */
+static constexpr int pattern_button = INT_MIN;
+
+struct LayerDrag {
+  IDProperty *pattern = nullptr;
+
+  Vector<float> parameters() const
+  {
+    return {IDP_group_lookup_float(*pattern, "size").value_or(0),
+            IDP_group_lookup_float(*pattern, "depth").value_or(0),
+            IDP_group_lookup_float(*pattern, "angle").value_or(0),
+            float(integer(*pattern, "seed"))};
+  }
+
   Object &object;
   Mesh &mesh;
   IDProperty &stack;
@@ -1262,18 +1278,25 @@ struct InfluenceDrag {
   /* Capture into separate channels so cancellation leaves the stored stroke data intact. */
   std::unique_ptr<IDProperty, bke::idprop::IDPropertyDeleter> pending;
 
-  InfluenceDrag(Object &ob, Mesh &mesh, IDProperty &stack)
+  LayerDrag(Object &ob, Mesh &mesh, IDProperty &stack)
       : object(ob), mesh(mesh), stack(stack), order(indices(stack, "order"))
   {
   }
 
-  void begin(Scene &scene)
+  void begin(Scene &scene, const bool edit_pattern)
   {
     bool valid = true;
     for (const int id : order) {
       IDProperty *item = layer(stack, id);
       valid &= item != nullptr;
       initial.append(item ? IDP_group_lookup_float(*item, "influence").value_or(1.0f) : 0.0f);
+    }
+    if (edit_pattern) {
+      pattern = layer(stack, integer(stack, "active"));
+      if (!pattern) {
+        return;
+      }
+      initial = parameters();
     }
     last = initial;
     Surface surface(mesh);
@@ -1291,6 +1314,11 @@ struct InfluenceDrag {
     original = area ? std::move(surface.grid_storage) : Array<float3>(surface.current);
     result.reinitialize(original.size());
     pending = bke::idprop::create_group("pending");
+    if (pattern) {
+      /* Keep the original offsets intact throughout the drag, including cancellation. */
+      change = std::make_unique<Change>(&stack, false);
+      return;
+    }
     capture(stack, order, basis->cast<float3>(), original, result, pending.get());
     if (!IDP_GetPropertyFromGroup(pending.get(), "indices")) {
       pending.reset();
@@ -1300,6 +1328,37 @@ struct InfluenceDrag {
 
   void update(bContext *C)
   {
+    if (pattern) {
+      const Vector<float> current = parameters();
+      if (current == last) {
+        return;
+      }
+      if (!change) {
+        const char *names[] = {"size", "depth", "angle"};
+        for (int i = 0; i < 3; i++) {
+          const char *name = names[i];
+          if (IDProperty *prop = IDP_GetPropertyTypeFromGroup(pattern, name, IDP_FLOAT)) {
+            IDP_float_set(prop, initial[i]);
+          }
+        }
+        if (IDProperty *seed = IDP_GetPropertyTypeFromGroup(pattern, "seed", IDP_INT)) {
+          IDP_int_set(seed, int(initial[3]));
+        }
+        return;
+      }
+      last = current;
+      Surface surface(mesh);
+      surface.current = mesh.vert_positions();
+      if (last == initial) {
+        surface.publish(C, object, original);
+        return;
+      }
+      const auto basis = IDP_group_lookup_float_array(stack, "basis", 3 * original.size());
+      regenerate_pattern(mesh, basis->cast<float3>(), *pattern, pending.get());
+      composite(stack, basis->cast<float3>(), order, result, pending.get());
+      surface.publish(C, object, result);
+      return;
+    }
     bool changed = false;
     for (const int i : order.index_range()) {
       IDProperty *item = layer(stack, order[i]);
@@ -1371,21 +1430,21 @@ static void *influence_begin(bContext *C, const ui::BlockInteraction_Params *par
   if (!stack || !params->unique_retval_ids_len || params->unique_retval_ids[0] >= 0) {
     return nullptr;
   }
-  auto drag = std::make_unique<InfluenceDrag>(ob, mesh, *stack);
-  drag->begin(*CTX_data_scene(C));
+  auto drag = std::make_unique<LayerDrag>(ob, mesh, *stack);
+  drag->begin(*CTX_data_scene(C), params->unique_retval_ids[0] == pattern_button);
   return drag.release();
 }
 
 static void influence_update(bContext *C, const ui::BlockInteraction_Params *, void *, void *data)
 {
-  if (auto *drag = static_cast<InfluenceDrag *>(data)) {
+  if (auto *drag = static_cast<LayerDrag *>(data)) {
     drag->update(C);
   }
 }
 
 static void influence_end(bContext *C, const ui::BlockInteraction_Params *, void *, void *data)
 {
-  if (std::unique_ptr<InfluenceDrag> drag{static_cast<InfluenceDrag *>(data)}) {
+  if (std::unique_ptr<LayerDrag> drag{static_cast<LayerDrag *>(data)}) {
     drag->finish(C);
   }
 }
@@ -1940,6 +1999,58 @@ static wmOperatorStatus invoke(bContext *C, wmOperator *op, const wmEvent *event
 }
 
 }  // namespace layers
+
+void ui_template_sculpt_pattern(bContext &C, ui::Layout &layout)
+{
+  if (!layers::poll(&C)) {
+    return;
+  }
+  Object *ob = CTX_data_active_object(&C);
+  IDProperty *stack = layers::stack_of(*id_cast<Mesh *>(ob->data));
+  IDProperty *item = stack ? layers::layer(*stack, layers::integer(*stack, "active")) : nullptr;
+  if (!item || layers::integer(*item, "locked") || layers::integer(*stack, "grid_area")) {
+    return;
+  }
+  const int type = layers::integer(*item, "pattern");
+  if (!type) {
+    return;
+  }
+  ui::Block *block = layout.block();
+  auto number = [&](const char *name, const char *label, float min, float max) {
+    IDProperty *value = IDP_GetPropertyTypeFromGroup(
+        item, name, STREQ(name, "seed") ? IDP_INT : IDP_FLOAT);
+    if (!value) {
+      return;
+    }
+    PointerRNA ptr = RNA_pointer_create_discrete(nullptr, RNA_SculptPatternParameter, value);
+    ui::Button *but = ui::uiDefButR(block,
+                                    ui::ButtonType::Num,
+                                    label,
+                                    0,
+                                    0,
+                                    6 * UI_UNIT_X,
+                                    UI_UNIT_Y,
+                                    &ptr,
+                                    name,
+                                    -1,
+                                    min,
+                                    max,
+                                    std::nullopt);
+    ui::button_retval_set(but, layers::pattern_button);
+    ui::button_flag_disable(but, ui::BUT_UNDO);
+  };
+  number("size", "Size", 0.0001f, 2);
+  number("depth", "Relief", -0.1f, 0.1f);
+  if (ELEM(type, 4, 11, 12, 13, 14, 15, 16)) {
+    number("angle", "Rotation", 0, 2 * M_PI);
+  }
+  if (type != 3) {
+    number("seed", "Seed", 0, 1000);
+  }
+  ui::BlockInteraction_CallbackData callbacks{
+      layers::influence_begin, layers::influence_end, layers::influence_update, ob};
+  ui::block_interaction_set(block, &callbacks);
+}
 
 void ui_template_sculpt_layer_influence(bContext &C, ui::Layout &layout, const int id)
 {

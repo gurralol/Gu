@@ -57,6 +57,10 @@ def material():
     bump = shader.inputs['Normal'].links[0].from_node
     assert bump.inputs['Normal'].links[0].from_node == normal
     group = next(n.node_tree for n in tree.nodes if n.get("paint_role") == 'pattern')
+    layer.pattern.size = .25
+    layer.pattern.angle = .75
+    assert group.nodes['Size'].outputs[0].default_value == .25
+    assert group.nodes['Angle'].outputs[0].default_value == .75
     layer.pattern.seed = 123
     assert group.nodes['Seed'].outputs[0].default_value == 123
     assert shader.inputs['Base Color'].is_linked and bump.inputs['Height'].is_linked

@@ -1166,6 +1166,11 @@ static void rna_uiLayout_template_node_operator_asset_menu_items(Layout *layout,
   ed::geometry::ui_template_node_operator_asset_menu_items(*layout, *C, StringRef(catalog_path));
 }
 
+static void rna_uiLayout_template_sculpt_pattern(Layout *layout, bContext *C)
+{
+  ed::sculpt_paint::ui_template_sculpt_pattern(*C, *layout);
+}
+
 static void rna_uiLayout_template_sculpt_layer_influence(Layout *layout, bContext *C, int layer)
 {
   ed::sculpt_paint::ui_template_sculpt_layer_influence(*C, *layout, layer);
@@ -2242,6 +2247,10 @@ void RNA_api_ui_layout(StructRNA *srna)
   RNA_def_function_ui_description(func, "Draw an interactive sculpt layer influence control");
   parm = RNA_def_int(func, "layer", 1, 1, INT_MAX, "Layer", "Sculpt layer ID", 1, INT_MAX);
   RNA_def_parameter_flags(parm, PropertyFlag(0), PARM_REQUIRED);
+
+  func = RNA_def_function(srna, "template_sculpt_pattern", "rna_uiLayout_template_sculpt_pattern");
+  RNA_def_function_flag(func, FUNC_USE_CONTEXT);
+  RNA_def_function_ui_description(func, "Draw interactive parameters for the active sculpt pattern");
 
   func = RNA_def_function(srna, "template_modifiers", "template_modifiers");
   RNA_def_function_flag(func, FUNC_USE_CONTEXT);

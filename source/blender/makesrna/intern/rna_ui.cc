@@ -97,6 +97,26 @@ static void rna_SculptLayerInfluence_value_set(PointerRNA *ptr, float value)
   IDP_float_set(static_cast<IDProperty *>(ptr->data), value / 100.0f);
 }
 
+static float rna_SculptPattern_float_get(PointerRNA *ptr)
+{
+  return IDP_float_get(static_cast<IDProperty *>(ptr->data));
+}
+
+static void rna_SculptPattern_float_set(PointerRNA *ptr, float value)
+{
+  IDP_float_set(static_cast<IDProperty *>(ptr->data), value);
+}
+
+static int rna_SculptPattern_seed_get(PointerRNA *ptr)
+{
+  return IDP_int_get(static_cast<IDProperty *>(ptr->data));
+}
+
+static void rna_SculptPattern_seed_set(PointerRNA *ptr, int value)
+{
+  IDP_int_set(static_cast<IDProperty *>(ptr->data), value);
+}
+
 static ARegionType *region_type_find(ReportList *reports, int space_type, int region_type)
 {
   SpaceType *st;
@@ -1751,6 +1771,37 @@ static void rna_def_ui_layout(BlenderRNA *brna)
   RNA_def_property_ui_range(prop, -200.0f, 200.0f, 100, 1);
   RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_ui_text(prop, "Influence", "Drag to preview layer influence, Esc to cancel");
+
+  srna = RNA_def_struct(brna, "SculptPatternParameter", nullptr);
+  RNA_def_struct_sdna(srna, "IDProperty");
+  RNA_def_struct_ui_text(srna, "Sculpt Pattern Parameter", "Live sculpt layer setting");
+  prop = RNA_def_property(srna, "size", PROP_FLOAT, PROP_NONE);
+  RNA_def_property_float_funcs(prop, "rna_SculptPattern_float_get", "rna_SculptPattern_float_set", nullptr);
+  RNA_def_property_range(prop, 0.0001f, 10000.0f);
+  RNA_def_property_ui_range(prop, 0.0001f, 2.0f, 0.1f, 4);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Size", "Feature size on the active layer");
+
+  prop = RNA_def_property(srna, "depth", PROP_FLOAT, PROP_NONE);
+  RNA_def_property_float_funcs(prop, "rna_SculptPattern_float_get", "rna_SculptPattern_float_set", nullptr);
+  RNA_def_property_range(prop, -FLT_MAX, FLT_MAX);
+  RNA_def_property_ui_range(prop, -0.1f, 0.1f, 0.01f, 4);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Relief", "Signed displacement on the active layer");
+
+  prop = RNA_def_property(srna, "angle", PROP_FLOAT, PROP_ANGLE);
+  RNA_def_property_float_funcs(prop, "rna_SculptPattern_float_get", "rna_SculptPattern_float_set", nullptr);
+  RNA_def_property_range(prop, -7.0f, 7.0f);
+  RNA_def_property_ui_range(prop, 0.0f, 2 * M_PI, 10, 2);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Rotation", "Direction where no flow has been painted");
+
+  prop = RNA_def_property(srna, "seed", PROP_INT, PROP_NONE);
+  RNA_def_property_int_funcs(prop, "rna_SculptPattern_seed_get", "rna_SculptPattern_seed_set", nullptr);
+  RNA_def_property_range(prop, 0, 16777215);
+  RNA_def_property_ui_range(prop, 0, 1000, 1, 0);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Seed", "Random seed on the active layer");
 
   /* layout */
 

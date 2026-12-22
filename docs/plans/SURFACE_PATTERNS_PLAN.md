@@ -186,6 +186,8 @@ For each family, ship previews, defaults and brush and layer tests. Compare repe
 
 - [x] **7.2 Verify an artist workflow.** Start a creature without UVs, sculpt scales, paint flow and density, preview several material channels, remesh a copy, unwrap and bake. Reopen both versions and verify independent editing. Record screenshots, timings, failures and remaining limits.
 
+- [x] **7.3 Edit active patterns interactively.** Preview sculpt parameters during a drag with one undo step. Separate live material and brush settings from the source for new patterns. Check cancellation, undo, redo and independence.
+
 ## References
 
 The existing plans are `docs/plans/SCULPTING_PLAN.md` and `docs/plans/PAINTING_PLAN.md`. Start regression coverage with `native_sculpt.py`, `stylized/stack_test.py`, `stylized/seam_test.py` and `stylized/udim_test.py`.
@@ -256,3 +258,19 @@ selection. Brush controls vary by generator. Local controls apply on release
 and are limited by mesh resolution. Use regular mesh layers for this workflow.
 Multires and dynamic topology changes that would invalidate control data are
 guarded. Remesh projection can alter fine details, especially on thin surfaces.
+
+## 7.3 Live parameters
+
+Open the active layer menu in Sculpt Mode and drag Size, Relief, Rotation or Seed
+under Live. Rotation appears on directional generators and images omit Seed.
+The active pattern keeps its local controls. Use Add or Replace Pattern to change
+the generator or mapping. In Material Painting, drag the active pattern values
+in Material Preview. In the Patterns menu, On Brush edits future strokes.
+
+The foreground test uses factory UI scale and a 1280 × 940 window.
+Run with --factory-startup --enable-event-simulate -p 0 0 1280 940
+-P tests/python/sculpt_paint/surface_patterns_live.py and check for PASS.
+Size went from 0.150 to 0.183 before release. One undo and redo reproduced the
+two vertex arrays exactly. Esc restored geometry and values for Relief, Rotation
+and Seed. The 38 scoped regression tests passed. Preview regenerates at mesh
+resolution, so update speed depends on vertex count and generator cost.
