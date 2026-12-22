@@ -112,7 +112,7 @@ Work on `gu`. Use one buildable, tested commit per numbered step. Prefix commits
 
 Depends on the sampling check in 0.2.
 
-- [ ] **1.1 Save pattern settings.** Add versioned settings and image references with an inactive default. Test duplication, undo, reload, packed images and a missing external image. Keep the missing reference available for relinking.
+- [x] **1.1 Save pattern settings.** Add versioned settings and image references with an inactive default. Test duplication, undo, reload, packed images and a missing external image. Keep the missing reference available for relinking.
 
 - [ ] **1.2 Build the picker.** Open the same searchable thumbnail browser from both brush settings and both layer stacks. Start with pores, noise and an imported grayscale image. Show only supported controls. Test selection, clearing and restoration of the previous brush.
 

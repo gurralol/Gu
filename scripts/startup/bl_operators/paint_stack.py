@@ -9,6 +9,7 @@ from bpy.props import (
     PointerProperty, StringProperty,
 )
 from bpy.types import PropertyGroup
+from . import surface_patterns
 from .paint_style import MATERIAL_OT_paint_style, MATERIAL_OT_paint_refine, MATERIAL_OT_paint_style_preset
 from .paint_export import MATERIAL_OT_paint_export
 from .paint_library import MATERIAL_OT_paint_write_asset, MATERIAL_OT_paint_audit, MATERIAL_OT_paint_refresh
@@ -423,6 +424,7 @@ class PaintStyle(PropertyGroup):
 
 
 class MaterialPaintLayer(PropertyGroup):
+    pattern: PointerProperty(type=surface_patterns.SurfacePattern)
     sculpt_flow: FloatProperty(name="Sculpt Paint", min=0, max=1, subtype='FACTOR',
                                description="Add paint coverage where a mesh sculpt stroke moves the surface")
     style: PointerProperty(type=PaintStyle)
@@ -1278,6 +1280,7 @@ class MATERIAL_OT_paint_sculpt_transfer(bpy.types.Operator):
 
 
 classes = (
+    *surface_patterns.classes,
     MATERIAL_OT_paint_sculpt_transfer,
     PaintStyle,
     MATERIAL_OT_paint_style,
@@ -1312,10 +1315,12 @@ classes = (
 
 
 def register():
+    surface_patterns.register()
     bpy.types.Scene.paint_stencil = PointerProperty(type=PaintStencilState)
     bpy.types.Material.paint_stack = PointerProperty(type=MaterialPaintStack)
 
 
 def unregister():
+    surface_patterns.unregister()
     del bpy.types.Scene.paint_stencil
     del bpy.types.Material.paint_stack
