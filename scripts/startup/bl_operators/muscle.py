@@ -119,7 +119,7 @@ def topology(mesh):
     return h.hexdigest()
 
 
-def paint_axes(mesh, center, radius, axis, strength, smooth=False):
+def paint_axes(mesh, center, radius, axis, strength, smooth=False, fallback=None, falloff='LINEAR'):
     """Treat the two ends of a fiber as equivalent when mixing directions."""
     from mathutils import Vector
     attr = mesh.attributes.get(AXIS)
@@ -138,6 +138,8 @@ def paint_axes(mesh, center, radius, axis, strength, smooth=False):
         if distance >= radius:
             continue
         old = data[v.index].vector.normalized()
+        if old.length_squared < 1e-10 and fallback is not None:
+            old = fallback.normalized()
         if smooth:
             target = Vector((0, 0, 0))
             for i in neighbors.get(v.index, ()):
@@ -150,7 +152,12 @@ def paint_axes(mesh, center, radius, axis, strength, smooth=False):
             target = axis.normalized()
         if old.dot(target) < 0:
             target = -target
-        changes[v.index] = old.lerp(target, strength * (1 - distance/radius)).normalized()
+        factor = 1 - distance/radius
+        if falloff == 'SMOOTH':
+            factor = factor*factor*(3 - 2*factor)
+        elif falloff == 'CONSTANT':
+            factor = 1
+        changes[v.index] = old.lerp(target, strength * factor).normalized()
     for i, value in changes.items():
         data[i].vector = value
     mesh.update()
@@ -173,16 +180,26 @@ class OBJECT_OT_muscle_axes(Operator):
     bl_label = "Paint Fiber Direction"
     bl_options = {'UNDO'}
 
-    radius: FloatProperty(name="Radius", default=.025, min=.00001, subtype='DISTANCE')
+    radius: FloatProperty(name="Size", default=.025, min=.00001, subtype='DISTANCE')
     strength: FloatProperty(name="Strength", default=1, min=.01, max=1, subtype='FACTOR')
+    use_pressure_size: BoolProperty(name="Size Pressure")
+    use_pressure_strength: BoolProperty(name="Strength Pressure")
+    falloff: EnumProperty(name="Falloff", items=[('SMOOTH', "Smooth", ""), ('LINEAR', "Linear", ""),
+                                                ('CONSTANT', "Constant", "")])
     clear: BoolProperty(default=False, options={'HIDDEN'})
 
     @classmethod
     def poll(cls, context):
         return writable(context) and context.mode == 'OBJECT'
 
+    def draw(self, context):
+        for prop, toggle in (("radius", "use_pressure_size"), ("strength", "use_pressure_strength")):
+            row = self.layout.row(align=True)
+            row.prop(self, prop)
+            row.prop(self, toggle, text="", icon='STYLUS_PRESSURE')
+        self.layout.prop(self, "falloff")
+
     def invoke(self, context, event):
-        mesh = context.object.data
         if self.clear:
             return context.window_manager.invoke_confirm(self, event, title="Clear painted axes?")
         return context.window_manager.invoke_props_dialog(self)
@@ -247,8 +264,13 @@ class OBJECT_OT_muscle_axes(Operator):
             ray = inv.to_3x3() @ view3d_utils.region_2d_to_vector_3d(*view)
             hit = self.tree.ray_cast(origin, ray)[0]
             if hit is not None and self.previous is not None and (hit-self.previous).length > 1e-7:
-                paint_axes(mesh, hit, self.radius, hit-self.previous, self.strength, event.shift)
-                self.changed = True
+                pressure = event.pressure if event.is_tablet else 1.0
+                radius = self.radius * (pressure if self.use_pressure_size else 1)
+                strength = self.strength * (pressure if self.use_pressure_strength else 1)
+                if radius > 0 and strength > 0:
+                    paint_axes(mesh, hit, radius, hit-self.previous, strength, event.shift,
+                               body(context).fiber_direction, self.falloff)
+                    self.changed = True
             self.previous = hit
         return {'RUNNING_MODAL'}
 
@@ -563,4 +585,10 @@ class OBJECT_OT_muscle_pulse(Operator):
         return {'FINISHED'}
 
 
-classes = (OBJECT_OT_muscle_pulse, OBJECT_OT_muscle_driver, OBJECT_OT_muscle_region, OBJECT_OT_muscle_axes, OBJECT_OT_muscle_overlay)
+classes = (
+    OBJECT_OT_muscle_pulse,
+    OBJECT_OT_muscle_driver,
+    OBJECT_OT_muscle_region,
+    OBJECT_OT_muscle_axes,
+    OBJECT_OT_muscle_overlay,
+)

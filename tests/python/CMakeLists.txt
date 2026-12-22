@@ -918,6 +918,11 @@ add_blender_test(
 )
 
 add_blender_test(
+  modifier_muscle_character
+  --python ${TEST_PYTHON_DIR}/modeling/modifiers/muscle_character.py
+)
+
+add_blender_test(
   modifier_muscle_activation
   --python ${TEST_PYTHON_DIR}/modeling/modifiers/muscle_activation.py
 )
@@ -2278,6 +2283,12 @@ endif()
 # ------------------------------------------------------------------------------
 
 if(WITH_UI_TESTS)
+  add_blender_test_ui(
+    muscle_activation_ui
+    --enable-event-simulate
+    --python "${CMAKE_CURRENT_LIST_DIR}/modeling/modifiers/muscle_activation_ui.py"
+  )
+
   add_blender_test_ui(
     animation_layer_editors
     --enable-event-simulate

@@ -135,6 +135,14 @@ def regions(directory):
     assert edit(operation='REMOVE', index=1) == {'FINISHED'}
     assert len(mod.activation_regions) == 1
     assert obj.vertex_groups.get("Head.001")  # Removing a control preserves painted data.
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    with bpy.data.libraries.load(path, link=True) as (_, data):
+        data.objects = ["Muscle"]
+    linked = data.objects[0]
+    bpy.context.scene.collection.objects.link(linked)
+    local = linked.override_create(remap_local_usages=True)
+    local.modifiers[0].activation_regions[0].activation = .25
+    assert linked.modifiers[0].activation_regions[0].activation == 1
 
 
 def axes():
