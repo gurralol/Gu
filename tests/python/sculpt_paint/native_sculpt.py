@@ -275,16 +275,43 @@ def test_dyntopo():
     print("BMesh strokes passed", flush=True)
 
 
+def subdivide_clay_fixture():
+    bpy.ops.sculpt.sculptmode_toggle()
+    bpy.context.object.modifiers.new("Multires", 'MULTIRES')
+    bpy.ops.object.multires_subdivide(modifier="Multires")
+    bpy.ops.sculpt.sculptmode_toggle()
+
+
+def test_clay_grid_isolation():
+    lanes = (("Clay", -1, False), ("Clay Buildup", 0, False), ("Clay Buildup", 1, True))
+
+    def replay(surface):
+        _, _, _, ctx = clay_compare.setup("Clay", surface, 33, library="blendphys_sculpt.blend")
+        subdivide_clay_fixture()
+        for name, y, invert in lanes:
+            line(activate(name), ctx, scale=.28, spacing=.2, y=y, invert=invert)
+        bpy.ops.sculpt.sculptmode_toggle()
+        bpy.ops.object.modifier_apply(modifier="Multires")
+        xyz = positions(bpy.context.object.data)
+        return [xyz[abs(xyz[:, 1] - y) < .45, 2] for _, y, _ in lanes]
+
+    flat = replay('flat')
+    assert flat[0].max() > .001 and flat[1].max() > .001 and flat[2].min() < -.04
+    for front, both in zip(flat, replay('thin')):
+        # A deep cut passes through the rear plane. Compare both surfaces without
+        # relying on subdivision vertex order or separating the sheets by depth.
+        expected = np.concatenate((front, np.full_like(front, -.04)))
+        np.testing.assert_allclose(np.sort(both), np.sort(expected), atol=2e-5)
+    print("Multires clay planes isolated from the rear sheet", flush=True)
+
+
 def test_clay_backends():
     # Separate lanes keep both directions measurable after flushing grids or BMesh.
-    lanes = (("Clay", -.625), ("Clay Buildup", -1.25))
+    lanes = (("Clay", -.625, 1.25), ("Clay Buildup", -1.25, 1.5))
     for backend, n, resolution in (("Multires", 33, 0), ("Split", 33, 18), ("Collapse", 129, 9)):
         _, _, _, ctx = clay_compare.setup("Clay", "flat", n, library="blendphys_sculpt.blend")
         if backend == "Multires":
-            bpy.ops.sculpt.sculptmode_toggle()
-            bpy.context.object.modifiers.new("Multires", 'MULTIRES')
-            bpy.ops.object.multires_subdivide(modifier="Multires")
-            bpy.ops.sculpt.sculptmode_toggle()
+            subdivide_clay_fixture()
         else:
             bpy.ops.sculpt.dynamic_topology_toggle()
             assert bpy.context.object.use_dynamic_topology_sculpting
@@ -293,10 +320,11 @@ def test_clay_backends():
             sculpt.constant_detail_resolution = resolution
 
         limits = {}
-        for name, y in lanes:
+        for name, y, limit in lanes:
             brush = activate(name)
             settings = brush.sculpt_settings
-            assert settings.profile == 'STANDARD' and settings.clay_stroke_limit > 0, name
+            assert settings.profile == 'STANDARD' and settings.clay_stroke_limit == 0, name
+            settings.clay_stroke_limit = limit
             limits[name] = .28 * brush.strength * .5
             for sign in (1, -1):
                 # The limit must also hold on split or collapsed edges.
@@ -318,7 +346,7 @@ def test_clay_backends():
         assert np.isfinite(xyz).all(), backend
         assert (len(xyz) < n**2 if backend == "Collapse" else len(xyz) > n**2), backend
         np.testing.assert_allclose(xyz[abs(xyz[:, 1]) < .12, 2], 0, atol=1e-5)
-        for name, y in lanes:
+        for name, y, _ in lanes:
             for sign in (1, -1):
                 z = sign * xyz[abs(xyz[:, 1] - sign * y) < .12, 2]
                 assert z.min() >= -1e-5 and .001 < z.max() < .28, (backend, name, sign)
@@ -436,6 +464,7 @@ if __name__ == '__main__':
     test_grids()
     test_dyntopo()
     test_clay_backends()
+    test_clay_grid_isolation()
     test_protection()
     test_contact()
     test_isolation()

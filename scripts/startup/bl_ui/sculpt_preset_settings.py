@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""File-local controls and pressure curves for bundled mesh sculpt presets."""
+"""File-local controls and curves for bundled mesh sculpt presets."""
 import json
 import os
 
@@ -50,13 +50,17 @@ def values(brush):
     return {key: getattr(owner, name) for key, owner, name in controls(brush)}
 
 
-def _pressure_curves(brush):
+def _preset_curves(brush):
     # Clay is the public asset copied from the original Soft Clay preset.
-    if brush.name in {"Clay", "Soft Clay", "Clay Buildup"}:
-        for key in ("curve_size", "curve_strength"):
-            mapping = getattr(brush, key)
-            if mapping and mapping.curves:
-                yield key, mapping
+    if brush.name not in {"Clay", "Soft Clay", "Clay Buildup"}:
+        return
+    keys = ("curve_size", "curve_strength")
+    if brush.name in {"Clay", "Soft Clay"}:
+        keys += ("curve_distance_falloff",)
+    for key in keys:
+        mapping = getattr(brush, key)
+        if mapping and mapping.curves:
+            yield key, mapping
 
 
 def _points(mapping):
@@ -97,7 +101,7 @@ def _restore_points(mapping, data):
 
 def stamp_defaults(brush):
     defaults = values(brush)
-    defaults.update((key, _points(mapping)) for key, mapping in _pressure_curves(brush))
+    defaults.update((key, _points(mapping)) for key, mapping in _preset_curves(brush))
     brush[DEFAULTS] = json.dumps(defaults, separators=(',', ':'))
 
 
@@ -136,7 +140,7 @@ def restore(brush):
             except (TypeError, ValueError, OverflowError):
                 # An enum item may no longer be valid in a newer version.
                 continue
-    for key, mapping in _pressure_curves(brush):
+    for key, mapping in _preset_curves(brush):
         original = defaults.get(key)
         if _valid_points(original):
             # Also reset curves retained from a previous file when this one has no edit.
@@ -190,7 +194,7 @@ def save_settings(_):
             if not defaults:
                 continue
             changes = {key: value for key, value in values(brush).items() if defaults.get(key) != value}
-            for key, mapping in _pressure_curves(brush):
+            for key, mapping in _preset_curves(brush):
                 if _valid_points(defaults.get(key)):
                     points = _points(mapping)
                     if points != defaults[key] and _valid_points(points):

@@ -368,8 +368,20 @@ int partition_material_indices(const Span<int> material_indices, MutableSpan<int
 
 bool leaf_needs_material_split(const Span<int> faces, const Span<int> material_indices);
 
+/** Restrict mesh and grid queries to a connected component. Empty IDs allow every vertex. */
+struct IslandFilter {
+  Span<uint8_t> ids;
+  int active = -1;
+
+  bool contains_vertex(const int vertex) const
+  {
+    return ids.is_empty() || ids[vertex] == active;
+  }
+};
+
 bool node_raycast_mesh(const MeshNode &node,
                        Span<float3> node_positions,
+                       const IslandFilter &island,
                        Span<float3> vert_positions,
                        OffsetIndices<int> faces,
                        Span<int> corner_verts,
@@ -386,6 +398,7 @@ bool node_raycast_mesh(const MeshNode &node,
 bool node_raycast_grids(const SubdivCCG &subdiv_ccg,
                         GridsNode &node,
                         Span<float3> node_positions,
+                        const IslandFilter &island,
                         const float3 &ray_start,
                         const float3 &ray_normal,
                         const IsectRayPrecalc *isect_precalc,
@@ -431,6 +444,7 @@ void find_nearest_to_ray(Tree &pbvh,
 bool find_nearest_to_ray_node(Tree &pbvh,
                               Node &node,
                               Span<float3> node_positions,
+                              const IslandFilter &island,
                               bool use_origco,
                               Span<float3> vert_positions,
                               const OffsetIndices<int> faces,

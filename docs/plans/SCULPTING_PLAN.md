@@ -399,12 +399,13 @@ access in `tools/sculpt_dev/README.md`.
   - [ ] 23.1c Compare ZBrush Clay and ClayBuildup with Gu when captures are available. Deferred without ZBrush access.
 - [x] 23.2 Pressure and tablet dynamics
 - [x] 23.3 Deposition, accumulation and subtraction
-- [ ] 23.4 Tip shape, surface interaction and responsiveness
+- [x] 23.4 Tip shape, surface interaction and responsiveness
 - [ ] 23.5 Integration, compatibility and production validation
 
 Use the [capture guide](../../tools/sculpt_dev/CLAY_BENCHMARK.md),
 [baseline](../../tools/sculpt_dev/VALIDATION.md#231a-clay-reference-benchmark),
-[pen measurements](../../tools/sculpt_dev/VALIDATION.md#232-clay-pressure-and-tablet-dynamics) and
-[accumulation measurements](../../tools/sculpt_dev/VALIDATION.md#233-clay-deposition-accumulation-and-subtraction).
-Keep the three comparisons separate. Investigate pressure-dependent width and
-the influence of nearby disconnected surfaces before choosing new defaults.
+[pen measurements](../../tools/sculpt_dev/VALIDATION.md#232-clay-pressure-and-tablet-dynamics),
+[accumulation measurements](../../tools/sculpt_dev/VALIDATION.md#233-clay-deposition-accumulation-and-subtraction) and
+[tip and contact checks](../../tools/sculpt_dev/VALIDATION.md#234-clay-tip-shape-surface-interaction-and-responsiveness).
+Keep Nomad, ZBrush and Gu comparisons separate. Validate live pen input
+and first-contact latency on production meshes in 23.5.

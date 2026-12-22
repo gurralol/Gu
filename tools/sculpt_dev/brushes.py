@@ -80,19 +80,23 @@ BRUSHES = [
 ]
 
 
-def pressure_curve(mapping, start, *points):
-    """Set a native pressure response with a full-size, full-strength endpoint."""
+def set_curve(mapping, points, handle='AUTO'):
     mapping.initialize()
     curve = mapping.curves[0]
     while len(curve.points) > 2:
         curve.points.remove(curve.points[1])
-    curve.points[0].location = (0, start)
-    curve.points[-1].location = (1, 1)
-    for x, y in points:
+    curve.points[0].location = points[0]
+    curve.points[-1].location = points[-1]
+    for x, y in points[1:-1]:
         curve.points.new(x, y)
     for point in curve.points:
-        point.handle_type = 'AUTO'
+        point.handle_type = handle
     mapping.update()
+
+
+def pressure_curve(mapping, start, *points):
+    """Set a native pressure response with a full-size, full-strength endpoint."""
+    set_curve(mapping, [(0, start), *points, (1, 1)])
 
 
 def configure(brush, preset):
@@ -110,16 +114,22 @@ def configure(brush, preset):
             brush.use_pressure_size = True
             brush.use_pressure_strength = True
             brush.use_offset_pressure = False
+            brush.sculpt_settings.clay_stroke_limit = 0
             # Radius scales the plane offset too. Compensate with an independent strength
             # curve so light contact stays visible while zero pressure deposits nothing.
             if name == "Soft Clay":
-                # The round tip widens by about 37% from 33% to 60% pen pressure.
-                brush.sculpt_settings.clay_stroke_limit = 1.25
+                # The overlapping round dabs need a flatter center and shorter shoulder
+                # to match the measured widths at 10%, 50% and 75% of ridge height.
+                brush.curve_distance_falloff_preset = 'CUSTOM'
+                set_curve(brush.curve_distance_falloff,
+                          [(0, .8), (.52, .8), (.64, 0), (1, 0)], 'AUTO_CLAMPED')
                 pressure_curve(brush.curve_size, .33, (.33, .70), (.60, .94), (.80, .985))
                 pressure_curve(brush.curve_strength, 0, (.20, .34), (.33, .43), (.60, .605))
             else:
-                # Keep a wider minimum footprint for the rectangular strip.
-                brush.sculpt_settings.clay_stroke_limit = 1.5
+                # Keep the wide rectangular crown and soften just the edge of the strip.
+                brush.tip_roundness = .22
+                brush.curve_distance_falloff_preset = 'SMOOTH'
+                brush.sculpt_settings.use_clay_initial_dab = True
                 pressure_curve(brush.curve_size, .42, (.33, .65), (.60, .84))
                 pressure_curve(brush.curve_strength, 0, (.33, .43), (.60, .67))
         if settings:

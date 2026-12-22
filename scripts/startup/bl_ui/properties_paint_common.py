@@ -1223,6 +1223,8 @@ def draw_brush_options(layout, context, brush, mode, popover=False):
             if settings.profile == 'STANDARD':
                 layout.prop(brush, "clay_pressure_smoothing")
                 layout.prop(settings, "clay_stroke_limit")
+                if sculpt_brush_type == 'CLAY_STRIPS':
+                    layout.prop(settings, "use_clay_initial_dab")
             else:
                 layout.prop(settings, "depth")
                 if is_physics_profile(settings):

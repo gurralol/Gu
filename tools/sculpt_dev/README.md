@@ -36,20 +36,28 @@ Turn off the pen icon beside Size for a constant tip diameter. The resulting
 mark can still widen as the deposit gets taller. The pen icon beside Strength
 controls the amount applied at each dab. Edit the two pressure curves separately
 in Brush Settings. Saving the file keeps those edits with the Gu preset.
-Soft Clay starts at strength 0.13, including for mouse strokes. Clay Buildup
-keeps strength 0.52 and a broader square tip.
+Clay (Soft Clay) starts at strength 0.13 and uses a round tip. Edit its
+custom Falloff curve to adjust the ridge shape. The file remembers this
+curve separately from Size and Strength. Clay Buildup keeps strength 0.52
+and a wider rectangular tip with slightly rounded edges.
 
-**Stroke Limit** controls how much you can build up or cut away while keeping
-the pen down. Scrub over one spot to approach the limit, then lift and draw
-again to add another layer. Hold Ctrl to cut. Reducing pressure partway through
-a stroke leaves the previous deposit in place. Clay softens the return pass
-sooner than Clay Buildup.
+With **Topology** auto-masking on, both brushes sample the connected surface
+under the pen when fitting their plane. This keeps nearby disconnected
+parts from flattening the stroke on a mesh or Multires surface.
 
-Find Stroke Limit under Brush Settings with Form Profile set to Standard.
-Its value multiplies the current radius and effective strength. The defaults
-are 1.25 for Clay and 1.50 for Clay Buildup. Use zero for the unlimited
-Step 2 response. To approximate the earlier Soft Clay preset, also set
-strength to 0.38 and turn off Size pressure.
+With Form Profile set to Standard, Brush Settings includes these controls.
+
+- **Stroke Limit** starts at zero on both brushes. Keep the pen down and
+  scrub to build up freely, or hold Ctrl to cut. For the gentler return
+  passes from Step 3, try 1.25 on Clay and 1.50 on Clay Buildup. The value
+  multiplies radius and effective strength. Lift to start a new layer.
+  Reducing pressure leaves the previous deposit in place.
+- **Dab on Contact** lets Clay Buildup stamp at the cursor orientation
+  as soon as the pen touches down. Turn it off to wait for the first
+  movement. A texture set to Rake still needs a direction.
+
+To approximate the earlier Soft Clay preset, set strength to 0.38,
+turn off Size pressure and use a softer falloff.
 
 For a pressure-sensitive ribbon, turn up width pressure, depth pressure and tilt aspect in Brush Settings. Try entry and exit taper on one long stroke. Shift smoothing can temporarily switch to Edge Aware, Directional Smooth, Volume Smooth, Surface Relax, Gentle Smooth or Micro Polish. Stroke Guides draws the working tip and target depth. For relief brushes it also samples a cross-section of the dab on a flat plane. Masks, textures, existing relief and physical constraints can change the final shape.
 

@@ -11,6 +11,7 @@
 #include "DNA_brush_types.h"
 #include "DNA_mesh_types.h"
 #include "DNA_object_types.h"
+#include "DNA_scene_types.h"
 
 #include "BKE_attribute.hh"
 #include "BKE_mesh.hh"
@@ -22,6 +23,9 @@
 #include "BLI_math_vector.hh"
 #include "BLI_task.hh"
 
+#include "PRF_profile.hh"
+
+#include "editors/sculpt_paint/mesh/sculpt_automask.hh"
 #include "editors/sculpt_paint/mesh/sculpt_intern.hh"
 #include "editors/sculpt_paint/paint_intern.hh"
 
@@ -29,11 +33,41 @@
 
 namespace blender::ed::sculpt_paint::brushes::clay {
 
+bool use_topology_island(const Paint &paint, const Object &object, const Brush &brush)
+{
+  return ELEM(brush.sculpt_brush_type, SCULPT_BRUSH_TYPE_CLAY, SCULPT_BRUSH_TYPE_CLAY_STRIPS) &&
+         brush.sculpt_settings.profile == SCULPT_FORM_STANDARD &&
+         ((brush.mesh_automasking_settings->flags | paint.mesh_automasking_settings->flags) &
+          BRUSH_AUTOMASKING_TOPOLOGY) &&
+         auto_mask::is_enabled(paint, object, &brush);
+}
+
 struct Sample {
   float3 normal = float3(0);
   float3 offset = float3(0);
   float weight = 0.0f;
 };
+
+static float3 hit_normal(const Depsgraph &depsgraph, const Object &object)
+{
+  const SculptSession &ss = *object.runtime->sculpt_session;
+  switch (bke::object::pbvh_get(object)->type()) {
+    case bke::pbvh::Type::Mesh: {
+      if (!ss.active_face_index) {
+        return float3(0);
+      }
+      const Mesh &mesh = *id_cast<const Mesh *>(object.data);
+      const Span<int> verts = mesh.corner_verts().slice(mesh.faces()[*ss.active_face_index]);
+      return bke::mesh::face_normal_calc(bke::pbvh::vert_positions_eval(depsgraph, object), verts);
+    }
+    case bke::pbvh::Type::Grids:
+      return ss.subdiv_ccg->normals[ss.active_vert_index()];
+    case bke::pbvh::Type::BMesh:
+      return std::get<BMVert *>(ss.active_vert())->no;
+  }
+  BLI_assert_unreachable();
+  return float3(0);
+}
 
 /* Integrate over faces instead of counting vertices. In particular a densely remeshed
  * patch on one side of the cursor should not pull the entire plane towards it. */
@@ -89,7 +123,8 @@ struct Sampler {
 static Sample sample_nodes(const Depsgraph &depsgraph,
                            Object &object,
                            const IndexMask &mask,
-                           const Sampler &sampler)
+                           const Sampler &sampler,
+                           const bke::pbvh::IslandFilter &island = {})
 {
   SculptSession &ss = *object.runtime->sculpt_session;
   bke::pbvh::Tree &tree = *bke::object::pbvh_get(object);
@@ -121,6 +156,9 @@ static Sample sample_nodes(const Depsgraph &depsgraph,
             continue;
           }
           const Span<int> v = verts.slice(faces[f]);
+          if (!island.contains_vertex(v.first())) {
+            continue;
+          }
           if (v.size() == 4) {
             sampler.quad(sum, p[v[0]], p[v[1]], p[v[2]], p[v[3]]);
           }
@@ -138,6 +176,9 @@ static Sample sample_nodes(const Depsgraph &depsgraph,
       const int size = ccg.grid_size;
       return reduce([&](const int i, Sample &sum) {
         for (const int grid : nodes[i].grids()) {
+          if (!island.contains_vertex(grid * ccg.grid_area)) {
+            continue;
+          }
           const Span<float3> p = ccg.positions.as_span().slice(grid * ccg.grid_area, ccg.grid_area);
           for (int y = 0; y < size - 1; y++) {
             for (int x = 0; x < size - 1; x++) {
@@ -160,6 +201,9 @@ static Sample sample_nodes(const Depsgraph &depsgraph,
         for (const BMFace *f : BKE_pbvh_bmesh_node_faces(&nodes[i])) {
           if (!BM_elem_flag_test(f, BM_ELEM_HIDDEN)) {
             const BMLoop *l = BM_FACE_FIRST_LOOP(f);
+            if (!island.contains_vertex(BM_elem_index_get(l->v))) {
+              continue;
+            }
             sampler.triangle(sum, l->v->co, l->next->v->co, l->prev->v->co);
           }
         }
@@ -184,7 +228,8 @@ CursorSampleResult sample_surface(const Depsgraph &depsgraph,
                                   const Brush &brush,
                                   IndexMaskMemory &memory)
 {
-  StrokeCache &cache = *object.runtime->sculpt_session->cache;
+  SculptSession &ss = *object.runtime->sculpt_session;
+  StrokeCache &cache = *ss.cache;
   auto &state = cache.clay;
   const BrushSculptSettings &settings = brush.sculpt_settings;
   const bool form = settings.profile != SCULPT_FORM_STANDARD;
@@ -210,12 +255,31 @@ CursorSampleResult sample_surface(const Depsgraph &depsgraph,
       state.travel = 0.0f;
       return {};
     }
+    /* The plane is fitted before do_brush_action initializes automasking. Use the same
+     * stroke island as deposition from the first dab, never indices from live Dyntopo. */
+    bke::pbvh::IslandFilter island;
+    const Paint &paint = *cache.paint;
+    if (use_topology_island(paint, object, brush)) {
+      const auto_mask::Cache &mask = auto_mask::stroke_cache_ensure(
+          depsgraph, paint, &brush, object);
+      island.active = mask.settings.initial_island_nr[cache.mirror_symmetry_pass];
+      if (island.active < 0 || !ss.topology_island_cache) {
+        state.valid = false;
+        return {};
+      }
+      island.ids = ss.topology_island_cache->vert_island_ids;
+    }
     const float3 delta = cache.location - state.location;
     const bool reset = !state.valid || math::length_squared(delta) > math::square(radius * 2);
-    const float3 seed = cache.first_time && !math::is_zero(cache.initial_normal) ?
-                            cache.initial_normal :
-                            cache.view_normal;
-    const float3 reference = reset ? seed : state.normal;
+    float3 reference = reset ? cache.view_normal : state.normal;
+    if (reset && cache.first_time) {
+      /* The hover normal can include other sheets and may be absent on replay. */
+      const float3 seed = island.ids.is_empty() ? cache.initial_normal :
+                                                  hit_normal(depsgraph, object);
+      if (!math::is_zero(seed)) {
+        reference = seed;
+      }
+    }
     const float nr = std::max(brush.normal_radius_factor, 0.05f);
     const float cr = std::max(brush.area_radius_factor, 0.05f);
     const IndexMask nodes = gather(std::max(nr, cr));
@@ -224,11 +288,14 @@ CursorSampleResult sample_surface(const Depsgraph &depsgraph,
                           math::square(nr * radius),
                           math::square(cr * radius),
                           brush.clay_normal_limit > 0 ? std::cos(brush.clay_normal_limit) : -1.0f};
-    const Sample sample = sample_nodes(depsgraph, object, nodes, sampler);
+    const Sample sample = sample_nodes(depsgraph, object, nodes, sampler, island);
     float3 normal = math::normalize(sample.normal);
     if (math::is_zero(normal)) {
-      /* A small brush may lie between face centers or cross a crease. */
-      normal = calc_area_normal(depsgraph, brush, object, nodes).value_or(float3(0));
+      /* A small brush may lie between face centers. Avoid reintroducing other islands
+       * through the unrestricted area normal in that case. */
+      normal = island.ids.is_empty() ?
+                   calc_area_normal(depsgraph, brush, object, nodes).value_or(float3(0)) :
+                   reference;
     }
     if (math::is_zero(normal)) {
       state.valid = false;
@@ -365,9 +432,7 @@ CursorSampleResult sample_surface(const Depsgraph &depsgraph,
   }
   const float3 normal = tilt_apply_to_normal(plane_normal, cache, brush.tilt_strength_factor);
   const float sign = cache.bstrength < 0.0f ? -1.0f : 1.0f;
-  const float offset = form ? 0.0f :
-                              std::abs(
-                                  brush_plane_offset_get(brush, *object.runtime->sculpt_session));
+  const float offset = form ? 0.0f : std::abs(brush_plane_offset_get(brush, ss));
   const float3 center = plane_center + normal * cache.scale * (radius * offset * sign);
   const bool projected = brush.falloff_shape == PAINT_FALLOFF_SHAPE_TUBE;
   const float4x4 mat = calc_local_matrix(

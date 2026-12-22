@@ -1877,6 +1877,7 @@ static void calc_mesh_intersect_data(const Span<int> corner_verts,
 
 bool node_raycast_mesh(const MeshNode &node,
                        const Span<float3> node_positions,
+                       const IslandFilter &island,
                        const Span<float3> vert_positions,
                        const OffsetIndices<int> faces,
                        const Span<int> corner_verts,
@@ -1896,7 +1897,9 @@ bool node_raycast_mesh(const MeshNode &node,
   if (node_positions.is_empty()) {
     for (const int i : face_indices.index_range()) {
       const int face_i = face_indices[i];
-      if (!hide_poly.is_empty() && hide_poly[face_i]) {
+      if ((!hide_poly.is_empty() && hide_poly[face_i]) ||
+          !island.contains_vertex(corner_verts[faces[face_i].start()]))
+      {
         continue;
       }
 
@@ -1926,7 +1929,9 @@ bool node_raycast_mesh(const MeshNode &node,
     const MeshNode::LocalVertMap &vert_map = node.vert_indices_;
     for (const int i : face_indices.index_range()) {
       const int face_i = face_indices[i];
-      if (!hide_poly.is_empty() && hide_poly[face_i]) {
+      if ((!hide_poly.is_empty() && hide_poly[face_i]) ||
+          !island.contains_vertex(corner_verts[faces[face_i].start()]))
+      {
         continue;
       }
 
@@ -1994,6 +1999,7 @@ static void calc_grids_intersect_data(const float3 &ray_start,
 bool node_raycast_grids(const SubdivCCG &subdiv_ccg,
                         GridsNode &node,
                         const Span<float3> node_positions,
+                        const IslandFilter &island,
                         const float3 &ray_start,
                         const float3 &ray_normal,
                         const IsectRayPrecalc *isect_precalc,
@@ -2011,6 +2017,9 @@ bool node_raycast_grids(const SubdivCCG &subdiv_ccg,
 
   if (node_positions.is_empty()) {
     for (const int grid : grids) {
+      if (!island.contains_vertex(grid * key.grid_area)) {
+        continue;
+      }
       const Span<float3> grid_positions = positions.slice(bke::ccg::grid_range(key, grid));
       for (const short y : IndexRange(grid_size - 1)) {
         for (const short x : IndexRange(grid_size - 1)) {
@@ -2046,6 +2055,9 @@ bool node_raycast_grids(const SubdivCCG &subdiv_ccg,
   else {
     for (const int i : grids.index_range()) {
       const int grid = grids[i];
+      if (!island.contains_vertex(grid * key.grid_area)) {
+        continue;
+      }
       const Span<float3> grid_positions = node_positions.slice(bke::ccg::grid_range(key, i));
       for (const short y : IndexRange(grid_size - 1)) {
         for (const short x : IndexRange(grid_size - 1)) {
@@ -2204,6 +2216,7 @@ void find_nearest_to_ray(Tree &pbvh,
 
 static bool pbvh_faces_node_nearest_to_ray(const MeshNode &node,
                                            const Span<float3> node_positions,
+                                           const IslandFilter &island,
                                            const Span<float3> vert_positions,
                                            const OffsetIndices<int> faces,
                                            const Span<int> corner_verts,
@@ -2220,7 +2233,9 @@ static bool pbvh_faces_node_nearest_to_ray(const MeshNode &node,
   if (node_positions.is_empty()) {
     for (const int i : face_indices.index_range()) {
       const int face_i = face_indices[i];
-      if (!hide_poly.is_empty() && hide_poly[face_i]) {
+      if ((!hide_poly.is_empty() && hide_poly[face_i]) ||
+          !island.contains_vertex(corner_verts[faces[face_i].start()]))
+      {
         continue;
       }
 
@@ -2240,7 +2255,9 @@ static bool pbvh_faces_node_nearest_to_ray(const MeshNode &node,
     const MeshNode::LocalVertMap &vert_map = node.vert_indices_;
     for (const int i : face_indices.index_range()) {
       const int face_i = face_indices[i];
-      if (!hide_poly.is_empty() && hide_poly[face_i]) {
+      if ((!hide_poly.is_empty() && hide_poly[face_i]) ||
+          !island.contains_vertex(corner_verts[faces[face_i].start()]))
+      {
         continue;
       }
 
@@ -2263,6 +2280,7 @@ static bool pbvh_faces_node_nearest_to_ray(const MeshNode &node,
 static bool pbvh_grids_node_nearest_to_ray(const SubdivCCG &subdiv_ccg,
                                            GridsNode &node,
                                            const Span<float3> node_positions,
+                                           const IslandFilter &island,
                                            const float ray_start[3],
                                            const float ray_normal[3],
                                            float *r_depth,
@@ -2277,6 +2295,9 @@ static bool pbvh_grids_node_nearest_to_ray(const SubdivCCG &subdiv_ccg,
   bool hit = false;
   if (node_positions.is_empty()) {
     for (const int grid : grids) {
+      if (!island.contains_vertex(grid * key.grid_area)) {
+        continue;
+      }
       const Span<float3> grid_positions = positions.slice(bke::ccg::grid_range(key, grid));
       for (const short y : IndexRange(grid_size - 1)) {
         for (const short x : IndexRange(grid_size - 1)) {
@@ -2301,6 +2322,9 @@ static bool pbvh_grids_node_nearest_to_ray(const SubdivCCG &subdiv_ccg,
   else {
     for (const int i : grids.index_range()) {
       const int grid = grids[i];
+      if (!island.contains_vertex(grid * key.grid_area)) {
+        continue;
+      }
       const Span<float3> grid_positions = node_positions.slice(bke::ccg::grid_range(key, i));
       for (const short y : IndexRange(grid_size - 1)) {
         for (const short x : IndexRange(grid_size - 1)) {
@@ -2328,6 +2352,7 @@ static bool pbvh_grids_node_nearest_to_ray(const SubdivCCG &subdiv_ccg,
 bool find_nearest_to_ray_node(Tree &pbvh,
                               Node &node,
                               const Span<float3> node_positions,
+                              const IslandFilter &island,
                               bool use_origco,
                               const Span<float3> vert_positions,
                               const OffsetIndices<int> faces,
@@ -2347,6 +2372,7 @@ bool find_nearest_to_ray_node(Tree &pbvh,
     case Type::Mesh:
       return pbvh_faces_node_nearest_to_ray(static_cast<MeshNode &>(node),
                                             node_positions,
+                                            island,
                                             vert_positions,
                                             faces,
                                             corner_verts,
@@ -2360,6 +2386,7 @@ bool find_nearest_to_ray_node(Tree &pbvh,
       return pbvh_grids_node_nearest_to_ray(*subdiv_ccg,
                                             static_cast<GridsNode &>(node),
                                             node_positions,
+                                            island,
                                             ray_start,
                                             ray_normal,
                                             depth,

@@ -2435,6 +2435,14 @@ static void rna_def_brush_sculpt_settings(BlenderRNA *brna)
                            "scaled by strength and pressure. Zero disables the limit");
   RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
 
+  prop = RNA_def_property(srna, "use_clay_initial_dab", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_sdna(prop, nullptr, "use_clay_initial_dab", 1);
+  RNA_def_property_ui_text(prop,
+                           "Dab on Contact",
+                           "Apply the first clay strip before moving the pen, unless a texture "
+                           "requires a stroke direction");
+  RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
+
   prop = RNA_def_property(srna, "heading_smoothing", PROP_FLOAT, PROP_FACTOR);
   RNA_def_property_range(prop, 0.000f, 1.000f);
   RNA_def_property_ui_text(prop, "Heading Smoothing", "Stabilize the tip direction over travelled distance");

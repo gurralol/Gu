@@ -204,7 +204,9 @@ struct BrushSculptSettings {
   int tip_pattern = 0;
   /** Standard clay only. Zero keeps the unbounded surface response of older brushes. */
   float clay_stroke_limit = 0.0f;
-  char _pad[4] = {};
+  /** Allow a strip to use its resting orientation before motion establishes a direction. */
+  char use_clay_initial_dab = 0;
+  char _pad[3] = {};
 };
 
 /** Opt-in deposition for texture draw brushes. Independent of sculpt paint flow. */

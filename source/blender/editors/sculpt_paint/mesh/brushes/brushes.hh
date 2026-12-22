@@ -18,6 +18,7 @@ namespace blender {
 
 struct Brush;
 struct Depsgraph;
+struct Paint;
 struct Scene;
 struct Sculpt;
 namespace ed::sculpt_paint {
@@ -55,6 +56,7 @@ void do_material_brush(const Depsgraph &depsgraph,
 
 namespace clay {
 bool use_stroke_limit(const Brush &brush);
+bool use_topology_island(const Paint &paint, const Object &object, const Brush &brush);
 CursorSampleResult sample_surface(const Depsgraph &depsgraph,
                                   Object &object,
                                   const Brush &brush,

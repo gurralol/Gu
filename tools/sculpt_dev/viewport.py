@@ -91,8 +91,20 @@ def profile():
             yield .2
             before = np.empty(size*size*3,dtype=np.float32)
             bpy.context.object.data.vertices.foreach_get("co",before)
+            timestamps.clear()
+            start = clock()
             send('LEFTMOUSE','PRESS',-60)
             yield .3
+            contact = {}
+            if gu_clay:
+                # Operator replay skips the modal rake check. Inspect geometry before the
+                # first motion event so a strip that waits for a heading fails here.
+                assert timestamps, 'No redraw after press'
+                pressed = np.empty_like(before)
+                bpy.context.object.data.vertices.foreach_get("co", pressed)
+                assert np.any(pressed != before), f'{name} missed the initial dab'
+                contact['press_ms'] = round(1000 * (timestamps[0] - start), 2)
+                del pressed
             timings=[]
             for x in range(-56,61,4):
                 timestamps.clear()
@@ -124,7 +136,7 @@ def profile():
                 np.testing.assert_allclose(restored, before, atol=1e-6)
             print('VIEW',json.dumps(dict(brush='Gu ' + name if gu_clay else name,points=size**2,median_ms=round(float(np.median(timings)),2),
                   p95_ms=round(float(np.percentile(timings,95)),2),undo_redo_ms=costs,
-                  rss_MiB=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss//1024)),flush=True)
+                  rss_MiB=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss//1024, **contact)),flush=True)
         if matcap:
             for repeat in range(3):
                 for action in ('orbit', 'zoom'):

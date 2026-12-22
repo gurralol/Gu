@@ -234,6 +234,15 @@ static bool paint_brush_type_require_inbetween_mouse_events(const Brush &brush,
   return true;
 }
 
+static bool clay_strip_can_stamp_without_motion(const Brush &brush, const PaintMode mode)
+{
+  return mode == PaintMode::Sculpt && brush.sculpt_brush_type == SCULPT_BRUSH_TYPE_CLAY_STRIPS &&
+         brush.sculpt_settings.profile == SCULPT_FORM_STANDARD &&
+         brush.sculpt_settings.use_clay_initial_dab &&
+         !(brush.mtex.tex && (brush.mtex.brush_angle_mode & MTEX_ANGLE_RAKE)) &&
+         !(brush.mask_mtex.tex && (brush.mask_mtex.brush_angle_mode & MTEX_ANGLE_RAKE));
+}
+
 bool PaintStroke::update(bContext *C,
                          const Brush &brush,
                          const PaintMode mode,
@@ -441,9 +450,10 @@ bool PaintStroke::update(bContext *C,
       else if (!BKE_paint_calculate_rake_rotation(
               *paint, brush, mouse_init, mode, true, !rake_started_))
       {
-        /* Not enough motion to define an angle. */
+        /* A clay strip can stamp at its resting orientation while waiting for a heading.
+         * Keep gathering motion for the rake and respect directional textures. */
         if (!rake_started_) {
-          is_dry_run = true;
+          is_dry_run = tot_samples_ != 0 || !clay_strip_can_stamp_without_motion(brush, mode);
         }
       }
       else {

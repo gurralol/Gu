@@ -604,7 +604,7 @@ Essentials controls and Crisp Strips at CSV precision. Across 2%, 4% and
 8% spacing, single-pass volume varied by 0.86% for Clay and 1.53% for
 Buildup. In the 84-case sweep the nearby disconnected sheet still reduced
 front height by 38.1% and 47.2% respectively, with no rear movement.
-This surface sampling issue remains open for step 23.4.
+See the surface isolation results in step 23.4.
 
 ## 23.3 Clay deposition, accumulation and subtraction
 
@@ -651,3 +651,92 @@ the pen-down positions of edge endpoints in a temporary stroke map.
 Tests exercise mesh, Multires, Dyntopo, symmetry feathering, masks,
 projected cuts, pressure release, file reload and undo. All 38 tests
 in `tools/sculpt_dev/test` passed, as did the nine Python benchmark tests.
+
+## 23.4 Clay tip shape, surface interaction and responsiveness
+
+**Defaults.** Both brushes now start with Stroke Limit at zero. They keep
+the Step 2 pressure curves, strength, spacing and continuous accumulation.
+The Step 3 limits of 1.25 and 1.50 remain available in Brush Settings.
+With the new tips, three passes without lifting reached 2.81× the first
+pass height on Clay and 2.97× on Clay Buildup. With those limits enabled,
+the ratios were 1.65× and 2.52× on the same flat path.
+
+**Nomad Clay.** Replayed the existing Wacom recording using the Step 2
+procedure. Measured each section across the stroke at 10%, 50% and 75%
+of its peak height. The crown ratio is the width at 75% divided by the
+width at 50%. Values are medians over the same 73 sections per steady
+stroke. Width and height are in fixture units.
+
+| Pressure | Brush | Base at 10% | Width at 50% | Crown ratio | Height |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 33.2% | Nomad | 0.4216 | 0.3624 | 77.4% | 0.01620 |
+| 33.2% | Gu Step 2 | 0.5893 | 0.3625 | 63.5% | 0.01601 |
+| 33.2% | Gu Step 4 | 0.4269 | 0.3650 | 78.3% | 0.01611 |
+| 60.2% | Nomad | 0.5673 | 0.4963 | 77.7% | 0.02954 |
+| 60.2% | Gu Step 2 | 0.7943 | 0.4941 | 63.9% | 0.02958 |
+| 60.2% | Gu Step 4 | 0.5711 | 0.4941 | 78.7% | 0.02974 |
+
+Clay's custom falloff holds across the center and drops over a shorter
+distance. The steady strokes match Nomad within 1.3% at the base and
+0.8% in height and half-height width. The varying-pressure stroke remains
+4.8% narrower at half height and 1.8% lower. The partial light stroke is
+5.8% lower. All four strokes come from one calibration take. The light
+stroke was already underway when recording started.
+
+**Gu Clay Buildup.** Changing tip roundness from 0.15 to 0.22 and using
+Smooth falloff kept the broad top. At full pressure, radius 0.32 and 4%
+spacing, the steepest cross-section slope fell from 3.43 to 2.09 on a
+193 × 193 grid. Center height changed from 0.09456 to 0.09103 and width
+at half height from 0.5998 to 0.5845. At 385 × 385 the new slope was
+2.23 and the width was 0.5846. This is a Gu design choice. No ZBrush
+capture was available.
+
+**Surface isolation.** With topology auto-masking, plane fitting and
+stroke picking follow the island selected at pen-down. Test a flat grid
+alone and with a second sheet 0.04 units behind it. The previous losses
+of 38.1% and 47.2% in center height disappeared. Across 36 paired checks
+with different densities, radii, spacings, distances and orientations,
+center heights matched within 0.0000001 and rear displacement was zero.
+Mesh tests also cover sloping sheets, cuts through the rear plane,
+projected strokes entering at the silhouette and disabling auto-masking.
+Multires tests compare both sheets after applying the modifier. Active
+Dyntopo retains its existing auto-masking restrictions. The native island
+cache uses 8-bit IDs, so meshes with over 256 islands can share IDs.
+
+**Contact.** In an isolated viewport on 99,856 points, Gu Clay Buildup
+previously moved zero points before the first mouse motion in three
+trials. With Dab on Contact enabled it moved 5,714. The press and release
+gave the same geometry and undo restored the flat surface. Disabling the
+option, using a Rake texture, and selecting Essentials Clay Strips each
+preserved the wait for movement.
+
+**Regression checks.** Ran the 168-case benchmark and 84-case sweep on
+the installed library. Changing spacing from 2% to 4% to 8% varied
+projected volume by at most 1.84% on the straight, light, reverse and
+relief strokes. All 56 Essentials geometry rows matched Step 2. Crisp
+Strips changed only on the two-sheet fixture, where it also requests
+topology auto-masking. Of 52 Gu preset stroke samples, only Soft Clay
+and Clay Buildup changed beyond tolerance. All 38 sculpt, paint and
+physics tests in `tools/sculpt_dev/test` passed. The nine Python
+reference tests passed as well.
+
+**Viewport timing.** Used `BP_TEST_GU_CLAY=1` with `viewport.py -- 1000 2236`
+in separate 1200 × 900 factory sessions. Simulated mouse events run through
+picking and the viewport POST_PIXEL callback. Each trial checks for geometry
+before the first move and restores the flat grid after undo and redo. The
+table reports medians of three trials before and six trials after, in ms.
+Each move column summarizes 30 four-pixel motions per trial.
+
+| Points | Brush | Step 3 move | Step 4 move | Step 4 move p95 | Step 4 press |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1,000,000 | Clay | 5.98 | 5.14 | 6.00 | 17.89 |
+| 1,000,000 | Clay Buildup | 5.50 | 5.50 | 6.65 | 17.09 |
+| 4,999,696 | Clay | 17.00 | 19.24 | 21.32 | 80.41 |
+| 4,999,696 | Clay Buildup | 19.50 | 18.70 | 21.13 | 79.70 |
+
+Motion stayed within the 60 and 30 FPS budgets. At 5M, Clay's median
+move took 2.24 ms longer than Step 3. Individual trial medians overlapped
+(16.88–19.14 ms before and 16.98–19.64 ms after). The initial press
+exceeded the motion budget, especially at 5M. It triggers a mark without
+waiting for pen travel. Check first-contact cost and live tablet feel on
+production meshes in step 23.5.

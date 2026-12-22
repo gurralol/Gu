@@ -22,6 +22,15 @@ from modules.test_helpers import set_view3d_context_override
 ESSENTIALS = "essentials_brushes-mesh_sculpt.blend"
 
 
+def rear_surface(xyz, surface):
+    rear = xyz.copy()
+    rear[:, :, 2] -= 1. if surface == 'thin_far' else .04
+    if surface == 'thin_sloped':
+        # Tilt the nearby sheet across the stroke without intersecting the front.
+        rear[:, :, 2] += .03 * np.tanh(12 * xyz[:, :, 1])
+    return rear
+
+
 def setup(name, surface, n, *, library=ESSENTIALS):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.ed.undo_push()
@@ -46,13 +55,13 @@ def setup(name, surface, n, *, library=ESSENTIALS):
         # A continuous relief so that different grid densities sample the same shape.
         z[:] = .012 * np.sin(33 * x) * np.cos(41 * y) + .007 * np.sin(47 * (x + y))
     mesh.vertices.foreach_set("co", xyz.ravel())
-    if surface in {'thin', 'thin_reversed', 'thin_far'}:
+    if surface in {'thin', 'thin_reversed', 'thin_far', 'thin_sloped'}:
         rear = obj.copy()
         rear.data = mesh.copy()
+        rear.data.vertices.foreach_set("co", rear_surface(xyz, surface).ravel())
         if surface == 'thin_reversed':
             rear.data.flip_normals()
         bpy.context.collection.objects.link(rear)
-        rear.location.z = -1. if surface == 'thin_far' else -.04
         rear.select_set(True)
         bpy.context.view_layer.update()
         bpy.ops.object.join()
@@ -79,7 +88,7 @@ def setup(name, surface, n, *, library=ESSENTIALS):
 
 def run(name, surface='flat', path='cross', n=193, spacing=None, strength=None, invert=False,
         projected=False, *, library=ESSENTIALS, pressure=1., size_pressure=None, strength_pressure=None,
-        stroke_limit=None):
+        stroke_limit=None, topology=None):
     mesh, xyz, brush, ctx = setup(name, surface, n, library=library)
     if projected:
         brush.falloff_shape = 'PROJECTED'
@@ -93,6 +102,8 @@ def run(name, surface='flat', path='cross', n=193, spacing=None, strength=None, 
         brush.use_pressure_strength = strength_pressure
     if stroke_limit is not None:
         brush.sculpt_settings.clay_stroke_limit = stroke_limit
+    if topology is not None:
+        brush.mesh_automasking_settings.use_automasking_topology = topology
     with bpy.context.temp_override(**ctx):
         view = bpy.context.region_data
         matrix = bpy.context.object.matrix_world
@@ -104,7 +115,9 @@ def run(name, surface='flat', path='cross', n=193, spacing=None, strength=None, 
         brush.use_unified_size = False
         brush.size = round(2 * (project((radius, 0)) - project((0, 0))).length)
         lines = [[(-1.2, 0), (1.2, 0)]]
-        if path == 'mirror':
+        if path == 'enter':
+            lines = [[(-2.1, 0), (1.2, 0)]]
+        elif path == 'mirror':
             bpy.context.object.use_mesh_mirror_x = True
             lines = [[(.8, -1), (.8, 1)]]
         elif path == 'preview':
@@ -167,6 +180,9 @@ def run(name, surface='flat', path='cross', n=193, spacing=None, strength=None, 
                    crossing=float(height[mid, mid]), ridge=float(height[mid, round(.4 * (n - 1))]),
                    valley=float(height[mid, round(.6 * (n - 1))]), roughness=float(np.sqrt(np.mean(curvature**2))),
                    milliseconds=elapsed * 1000)
+    if surface.startswith('thin'):
+        rear = rear_surface(xyz, surface)
+        metrics["back_max"] = float(np.linalg.norm(result[n * n:].reshape(xyz.shape) - rear, axis=2).max())
     return metrics, height
 
 

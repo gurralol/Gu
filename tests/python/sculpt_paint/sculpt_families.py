@@ -199,7 +199,7 @@ def test_file_settings():
             assert choose("Clay Buildup").sculpt_settings.clay_stroke_limit == (0 if i == 1 else 2)
 
 
-def test_pressure_curve_settings():
+def test_clay_curve_settings():
     from bl_ui import sculpt_preset_settings as presets
 
     def shape(mapping):
@@ -217,11 +217,21 @@ def test_pressure_curve_settings():
 
     def snapshot(brush):
         return (brush.use_pressure_size, brush.use_pressure_strength,
-                shape(brush.curve_size), shape(brush.curve_strength))
+                shape(brush.curve_size), shape(brush.curve_strength),
+                shape(brush.curve_distance_falloff), brush.sculpt_settings.use_clay_initial_dab)
 
     def check_defaults(brush):
         assert brush.use_pressure_size and brush.use_pressure_strength
         assert not brush.use_offset_pressure
+        assert brush.sculpt_settings.clay_stroke_limit == 0
+        if brush.name == "Clay Buildup":
+            assert brush.sculpt_settings.use_clay_initial_dab
+            assert "curve_distance_falloff" not in json.loads(brush[presets.DEFAULTS])
+        else:
+            assert brush.curve_distance_falloff_preset == 'CUSTOM'
+            points = shape(brush.curve_distance_falloff)
+            np.testing.assert_allclose([p[:2] for p in points], [(0, .8), (.52, .8), (.64, 0), (1, 0)])
+            assert all(p[2] == 'AUTO_CLAMPED' for p in points)
         for curve in (brush.curve_size, brush.curve_strength):
             curve.initialize()
             samples = [curve.evaluate(curve.curves[0], p) for p in np.linspace(0, 1, 257)]
@@ -244,17 +254,22 @@ def test_pressure_curve_settings():
             if i == 0:
                 clay.use_pressure_size = not clay.use_pressure_size
                 edit(clay.curve_size, .6875, 'VECTOR')
+                edit(clay.curve_distance_falloff, .625, 'VECTOR')
                 edit(alias.curve_strength, .25, 'AUTO_CLAMPED')
                 edit(buildup.curve_strength, .75, 'AUTO')
+                buildup.sculpt_settings.use_clay_initial_dab = False
             else:
                 clay.use_pressure_strength = not clay.use_pressure_strength
                 edit(clay.curve_strength, .5, 'AUTO')
+                edit(alias.curve_distance_falloff, .5, 'AUTO')
                 edit(buildup.curve_size, .625, 'VECTOR')
             expected.append([snapshot(brush) for brush in (clay, alias, buildup)])
             bpy.ops.wm.save_as_mainfile(filepath=path)
             edits = json.loads(bpy.context.scene[presets.SETTINGS])
-            assert set(edits["Clay"]) == ({"use_pressure_size", "curve_size"} if i == 0 else
-                                          {"use_pressure_strength", "curve_strength"})
+            assert set(edits["Clay"]) == ({"use_pressure_size", "curve_size", "curve_distance_falloff"}
+                                          if i == 0 else {"use_pressure_strength", "curve_strength"})
+            assert ("curve_distance_falloff" in edits["Soft Clay"]) == (i == 1)
+            assert ("sculpt_settings.use_clay_initial_dab" in edits["Clay Buildup"]) == (i == 0)
 
         # Switch directly between files, including unmodified curves on retained brushes.
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -262,10 +277,10 @@ def test_pressure_curve_settings():
             bpy.ops.wm.open_mainfile(filepath=paths[i])
             assert [snapshot(brush) for brush in brushes()] == expected[i]
 
-        clay = choose("Soft Clay")
+        clay, _, buildup = brushes()
         crisp = choose("Crisp Strips")
         original = json.loads(clay[presets.DEFAULTS])
-        falloff = shape(clay.curve_distance_falloff)
+        falloff = shape(buildup.curve_distance_falloff)
         unaffected = snapshot(crisp)
         # A bad last point must not leave the first points partially applied. Ignore
         # even well-formed edits to other curve roles or brushes without stamped curves.
@@ -273,13 +288,16 @@ def test_pressure_curve_settings():
         bpy.context.scene[presets.SETTINGS] = json.dumps({
             "Clay": {"curve_size": [[0, .125, 'AUTO'], [1, 1, 'INVALID']],
                      "curve_strength": [[0, 0, 'AUTO'], [1, 2, 'VECTOR']],
-                     "curve_distance_falloff": other},
-            "Crisp Strips": {"curve_size": other},
+                     "curve_distance_falloff": [[0, 1, 'AUTO'], [0, 0, 'AUTO']]},
+            "Clay Buildup": {"curve_distance_falloff": other},
+            "Crisp Strips": {"curve_size": other, "curve_distance_falloff": other},
         })
         presets.load_settings(None)
         assert shape(clay.curve_size) == original["curve_size"]
         assert shape(clay.curve_strength) == original["curve_strength"]
-        assert shape(clay.curve_distance_falloff) == falloff
+        assert shape(clay.curve_distance_falloff) == original["curve_distance_falloff"]
+        assert shape(buildup.curve_distance_falloff) == falloff
+        assert buildup.sculpt_settings.use_clay_initial_dab
         assert snapshot(crisp) == unaffected
 
 
@@ -316,7 +334,7 @@ def main():
         test_preset_strokes()
         test_unified_shift()
         test_file_settings()
-        test_pressure_curve_settings()
+        test_clay_curve_settings()
         test_temporary_tools()
         compare(baseline(), baseline(choose))
         return

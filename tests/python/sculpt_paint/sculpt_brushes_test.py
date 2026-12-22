@@ -232,6 +232,10 @@ class MeshBrushTests(unittest.TestCase):
         buildup, strip = replay("Clay Buildup", "single")
         self.assertGreater(buildup["volume"], clay["volume"])
         mid = strip.shape[1] // 2
+        # A broad crown with a gentler shoulder than the original square strip.
+        self.assertAlmostEqual(buildup["crossing"], .09456, delta=.005)
+        self.assertLess(np.max(np.abs(np.diff(strip[:, mid]))) * (len(strip) - 1) / 4, 2.4)
+        self.assertLess(buildup["roughness"], .004)
         self.assertGreater(np.count_nonzero(strip[:, mid] > .75 * strip[:, mid].max()),
                            np.count_nonzero(soft[:, mid] > .75 * soft[:, mid].max()))
         for name, single in (("Clay", clay), ("Clay Buildup", buildup)):
@@ -245,14 +249,39 @@ class MeshBrushTests(unittest.TestCase):
                 self.assertGreater(crossing["crossing"], single["crossing"])
                 self.assertGreater(relief["valley"], relief["ridge"])
 
+    def test_gu_clay_isolation(self):
+        """A nearby masked sheet must not lower or tilt the active brush plane."""
+        import clay_compare
+        import numpy as np
+
+        for name in ("Clay", "Clay Buildup"):
+            def replay(surface, path='single', **options):
+                return clay_compare.run(name, surface, path, library='blendphys_sculpt.blend', **options)
+
+            for invert, projected in ((False, False), (True, False), (True, True)):
+                with self.subTest(name=name, invert=invert, projected=projected):
+                    _, flat = replay('flat', invert=invert, projected=projected)
+                    for surface in ('thin', 'thin_sloped', 'thin_reversed', 'thin_far'):
+                        metrics, front = replay(surface, invert=invert, projected=projected)
+                        self.assertEqual(metrics["back_max"], 0)
+                        np.testing.assert_allclose(front, flat, atol=2e-5, err_msg=surface)
+            # A projected stroke starting just outside the mesh picks an island on entry.
+            entry, _ = replay('thin', 'enter', projected=True)
+            self.assertGreater(entry["crossing"], .01)
+            self.assertEqual(entry["back_max"], 0)
+            # Respect the user's choice to work on all sheets in range.
+            unmasked, _ = replay('thin', topology=False)
+            self.assertGreater(unmasked["back_max"], .001)
+
     def test_gu_clay_deposition(self):
         """A continuous stroke shares a height limit at each point. A lift resets it."""
         import clay_compare
         import numpy as np
 
-        for name, expected in (("Clay", 1.65), ("Clay Buildup", 2.4)):
+        for name, limit, expected in (("Clay", 1.25, 1.65), ("Clay Buildup", 1.5, 2.5)):
             with self.subTest(name=name):
                 def replay(path, **options):
+                    options.setdefault('stroke_limit', limit)
                     return clay_compare.run(name, path=path, library='blendphys_sculpt.blend', **options)[1]
 
                 single = replay('single')
@@ -263,7 +292,10 @@ class MeshBrushTests(unittest.TestCase):
                 height = scrub[mid, mid]
                 self.assertAlmostEqual(height / first, expected, delta=.15)
                 self.assertGreater(lifted[mid, mid], height * 1.1)
-                self.assertGreater(replay('scrub', stroke_limit=0)[mid, mid], height * 1.1)
+                default = replay('scrub', stroke_limit=None)
+                np.testing.assert_array_equal(default, replay('scrub', stroke_limit=0))
+                self.assertGreater(default[mid, mid], height * 1.1)
+                self.assertAlmostEqual(default[mid, mid] / lifted[mid, mid], 1, delta=.03)
                 self.assertLess(replay('scrub', stroke_limit=.5)[mid, mid], first)
                 self.assertLess(replay('scrub', pressure=.5)[mid, mid], .65 * height)
                 self.assertFalse(replay('scrub', surface='masked')[:, :mid].any())
@@ -297,14 +329,15 @@ class MeshBrushTests(unittest.TestCase):
             return clay_compare.run(name, path=path, pressure=pressure,
                                     library='blendphys_sculpt.blend', **options)[1]
 
-        def profile(height, column=None):
-            # Interpolate both half-height crossings on the four-unit flat grid.
+        def profile(height, column=None, fraction=.5):
+            # Interpolate both crossings on the four-unit flat grid.
             section = height[:, height.shape[1] // 2 if column is None else column]
             peak = section.max()
-            inside = np.flatnonzero(section >= .5 * peak)
+            level = fraction * peak
+            inside = np.flatnonzero(section >= level)
             a, b = inside[0], inside[-1]
-            left = np.interp(.5 * peak, section[a-1:a+1], [a-1, a])
-            right = np.interp(.5 * peak, section[b:b+2][::-1], [b+1, b])
+            left = np.interp(level, section[a-1:a+1], [a-1, a])
+            right = np.interp(level, section[b:b+2][::-1], [b+1, b])
             return peak, 4 * (right - left) / (len(section) - 1)
 
         for name in ("Clay", "Clay Buildup"):
@@ -318,6 +351,10 @@ class MeshBrushTests(unittest.TestCase):
                     # Nomad flat reference, normalized by the visible brush radius.
                     np.testing.assert_allclose(np.array([h1, w1, h2, w2]) / .32,
                                                [.0318, .711, .0579, .973], rtol=.08)
+                    # Check the base and crown independently of the half-height width.
+                    widths = [profile(mark, fraction=f)[1] / .32
+                              for mark in (medium, firm) for f in (.1, .75)]
+                    np.testing.assert_allclose(widths, [.827, .550, 1.112, .756], rtol=.055)
                     self.assertAlmostEqual(w2 / w1, 1.37, delta=.06)
                     np.testing.assert_allclose(replay("Soft Clay", .332), medium, atol=1e-5)
                 else:

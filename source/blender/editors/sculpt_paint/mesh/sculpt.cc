@@ -4355,7 +4355,10 @@ void stroke_modifiers_check(Depsgraph &depsgraph, Object &ob, const Brush *brush
   }
 }
 
-static void sculpt_raycast_cb(bke::pbvh::Node &node, RaycastData &rd, float *distance)
+static void sculpt_raycast_cb(bke::pbvh::Node &node,
+                              RaycastData &rd,
+                              float *distance,
+                              const bke::pbvh::IslandFilter &island = {})
 {
   bke::pbvh::Tree &pbvh = *bke::object::pbvh_get(*rd.object);
   bool use_origco = false;
@@ -4395,6 +4398,7 @@ static void sculpt_raycast_cb(bke::pbvh::Node &node, RaycastData &rd, float *dis
       int mesh_active_vert;
       hit = bke::pbvh::node_raycast_mesh(static_cast<bke::pbvh::MeshNode &>(node),
                                          origco,
+                                         island,
                                          rd.vert_positions,
                                          rd.faces,
                                          rd.corner_verts,
@@ -4417,6 +4421,7 @@ static void sculpt_raycast_cb(bke::pbvh::Node &node, RaycastData &rd, float *dis
       hit = bke::pbvh::node_raycast_grids(*rd.subdiv_ccg,
                                           static_cast<bke::pbvh::GridsNode &>(node),
                                           origco,
+                                          island,
                                           rd.ray_start,
                                           rd.ray_normal,
                                           &rd.isect_precalc,
@@ -4455,7 +4460,8 @@ static void sculpt_raycast_cb(bke::pbvh::Node &node, RaycastData &rd, float *dis
 
 static void sculpt_find_nearest_to_ray_cb(bke::pbvh::Node &node,
                                           FindNearestToRayData &fntrd,
-                                          float *tmin)
+                                          float *tmin,
+                                          const bke::pbvh::IslandFilter &island)
 {
   bke::pbvh::Tree &pbvh = *bke::object::pbvh_get(*fntrd.object);
   bool use_origco = false;
@@ -4489,6 +4495,7 @@ static void sculpt_find_nearest_to_ray_cb(bke::pbvh::Node &node,
   if (bke::pbvh::find_nearest_to_ray_node(pbvh,
                                           node,
                                           origco,
+                                          island,
                                           use_origco,
                                           fntrd.vert_positions,
                                           fntrd.faces,
@@ -4800,6 +4807,18 @@ static std::optional<float3> stroke_get_location_bvh_ex(Depsgraph &depsgraph,
 
   bke::pbvh::Tree &pbvh = *bke::object::pbvh_get(ob);
 
+  /* A deep cut can expose another sheet between the view and the original surface.
+   * Keep picking on the same island as the clay plane, including projected strokes.
+   * Picking precedes symmetry, so use the island from the unmirrored stroke. */
+  bke::pbvh::IslandFilter island;
+  if (sd && cache && cache->automasking && ss.topology_island_cache && brush &&
+      !ss.topology_island_cache->vert_island_ids.is_empty() &&
+      brushes::clay::use_topology_island(paint, ob, *brush))
+  {
+    island.ids = ss.topology_island_cache->vert_island_ids;
+    island.active = cache->automasking->settings.initial_island_nr[PAINT_SYMM_NONE];
+  }
+
   std::optional<float3> hit_location;
   {
     RaycastData rd;
@@ -4827,7 +4846,7 @@ static std::optional<float3> stroke_get_location_bvh_ex(Depsgraph &depsgraph,
 
     bke::pbvh::raycast(
         pbvh,
-        [&](bke::pbvh::Node &node, float *tmin) { sculpt_raycast_cb(node, rd, tmin); },
+        [&](bke::pbvh::Node &node, float *tmin) { sculpt_raycast_cb(node, rd, tmin, island); },
         ray_start,
         ray_normal,
         rd.use_original);
@@ -4865,7 +4884,7 @@ static std::optional<float3> stroke_get_location_bvh_ex(Depsgraph &depsgraph,
   bke::pbvh::find_nearest_to_ray(
       pbvh,
       [&](bke::pbvh::Node &node, float *tmin) {
-        sculpt_find_nearest_to_ray_cb(node, fntrd, tmin);
+        sculpt_find_nearest_to_ray_cb(node, fntrd, tmin, island);
       },
       ray_start,
       ray_normal,
@@ -5503,7 +5522,10 @@ static bool over_mesh(Depsgraph &depsgraph,
                       wmOperator * /*op*/,
                       const float mval[2])
 {
-  const bool check_closest = brush->falloff_shape == PAINT_FALLOFF_SHAPE_TUBE;
+  /* A projected tip can overlap the silhouette before the ray hits an active vertex.
+   * Wait for a direct hit to seed the stroke island, then allow projected misses. */
+  const bool check_closest = brush->falloff_shape == PAINT_FALLOFF_SHAPE_TUBE &&
+                             !brushes::clay::use_topology_island(sd.paint, *vc.obact, *brush);
 
   return stroke_get_location_bvh_ex(depsgraph, vc, sd.paint, &sd, mval, false, check_closest, true)
       .has_value();
