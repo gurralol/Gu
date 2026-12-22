@@ -83,3 +83,25 @@ def modes(sculpting):
 
 for sculpting in (True, False):
     modes(sculpting)
+
+
+def scatter(seed):
+    ctx, image, transform = strokes.setup(256, False, True, 48)
+    pat = bpy.context.scene.surface_pattern
+    pat.mode = 'STENCIL'
+    brush = apply()
+    assert brush.mask_texture_slot.map_mode == 'STENCIL'
+    brush.mask_stencil_pos = (200, 300)
+    brush.mask_stencil_dimension = (100, 100)
+    pat.mode = 'SCATTER'
+    pat.seed = seed
+    brush = apply()
+    assert brush.mask_texture_slot.use_random and brush.jitter > 0
+    before = strokes.pixels(image)
+    strokes.paint(ctx, strokes.samples(transform, 'curve', diameter=48))
+    return before - strokes.pixels(image)
+
+
+a = scatter(10)
+np.testing.assert_array_equal(a, scatter(10))
+assert np.any(a) and not np.array_equal(a, scatter(11))

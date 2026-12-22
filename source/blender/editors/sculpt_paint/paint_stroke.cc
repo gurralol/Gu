@@ -31,6 +31,7 @@
 #include "RNA_access.hh"
 
 #include "BKE_brush.hh"
+#include "BKE_idprop.hh"
 #include "BKE_colortools.hh"
 #include "BKE_context.hh"
 #include "BKE_curve.hh"
@@ -304,7 +305,12 @@ bool PaintStroke::update(bContext *C,
     return BLI_hash_int_3d_to_float(texture_seed_, tot_samples_, channel);
   };
   if (texture_seed_ >= 0) {
-    paint_runtime.texture_size_factor = 1.0f;
+    const float variation = brush.id.properties ?
+                                IDP_group_lookup_float(*brush.id.properties, "gu_scatter_size")
+                                    .value_or(0.0f) :
+                                0.0f;
+    paint_runtime.texture_size_factor = 1.0f - variation * random_channel(12);
+    paint_runtime.pixel_radius *= paint_runtime.texture_size_factor;
     paint_runtime.texture_flow_factor = 1.0f;
     if (paint_deposition_enabled(brush)) {
       const auto &settings = brush.texture_paint_settings;
@@ -313,10 +319,11 @@ bool PaintStroke::update(bContext *C,
         return std::max(minimum, 1.0f - amount * random_channel(channel));
       };
       if (settings.size_jitter > 0.0f) {
-        paint_runtime.texture_size_factor = factor(
+        const float size_factor = factor(
             settings.size_jitter, settings.minimum_size, settings.use_size_jitter_pressure, 8);
         paint_runtime.pixel_radius = std::max(
-            0.5f, paint_runtime.pixel_radius * paint_runtime.texture_size_factor);
+            0.5f, paint_runtime.pixel_radius * size_factor);
+        paint_runtime.texture_size_factor *= size_factor;
       }
       if (settings.flow_jitter > 0.0f) {
         paint_runtime.texture_flow_factor = factor(
@@ -1176,6 +1183,12 @@ PaintStroke::PaintStroke(bContext *C,
   this->ups = &paint->unified_paint_settings;
   bke::PaintRuntime *paint_runtime = this->paint->runtime;
   this->brush = BKE_paint_brush(this->paint);
+  if (this->brush && this->brush->id.properties &&
+      ELEM(paint_mode, PaintMode::Sculpt, PaintMode::Texture3D, PaintMode::Texture2D))
+  {
+    texture_seed_ = IDP_group_lookup_int(*this->brush->id.properties, "gu_scatter_seed")
+                        .value_or(texture_seed_);
+  }
   RegionView3D *rv3d = CTX_wm_region_view3d(C);
 
   this->evil_C = C;
@@ -1988,8 +2001,7 @@ wmOperatorStatus PaintStroke::exec(bContext *C, wmOperator *op)
     bool dummy_is_set;
     this->update(
         C, *this->brush, mode, mval, step.mouse, step.pressure, dummy_location, &dummy_is_set);
-    if (texture_seed_ >= 0 && paint_deposition_enabled(*this->brush) &&
-        this->brush->texture_paint_settings.size_jitter > 0.0f)
+    if (texture_seed_ >= 0 && this->paint->runtime->texture_size_factor != 1.0f)
     {
       step.size = std::max(0.5f, step.size * this->paint->runtime->texture_size_factor);
       this->paint->runtime->pixel_radius = step.size;

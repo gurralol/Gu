@@ -173,8 +173,12 @@ class SurfacePattern(bpy.types.PropertyGroup):
     image: PointerProperty(type=bpy.types.Image)
     angle: FloatProperty(name="Rotation", subtype='ANGLE', min=0, max=6.283185)
     spacing: IntProperty(name="Spacing", default=50, min=1, max=1000, subtype='PERCENTAGE')
+    scatter: FloatProperty(name="Scatter", min=0, max=2, default=.35)
+    variation: FloatProperty(name="Size Variation", min=0, max=.95, default=.4)
     mode: EnumProperty(name="Application", items=[
         ('SURFACE', 'Surface', 'Keep placement fixed to the model'),
+        ('STENCIL', 'Stencil', 'Project a movable pattern from the viewport'),
+        ('SCATTER', 'Scatter', 'Vary position, angle and size with a fixed seed'),
         ('STAMP', 'Stamp', 'Drag to set the size and angle of a single impression'),
         ('STROKE', 'Stroke', 'Repeat along the stroke direction'),
     ])
@@ -183,7 +187,7 @@ class SurfacePattern(bpy.types.PropertyGroup):
     previous_mapping: StringProperty()
 
     def assign(self, source):
-        for key in ('version', 'kind', 'size', 'seed', 'mode', 'angle', 'spacing', 'image', 'mapping', 'uv_map'):
+        for key in ('version', 'kind', 'size', 'seed', 'mode', 'scatter', 'variation', 'angle', 'spacing', 'image', 'mapping', 'uv_map'):
             setattr(self, key, getattr(source, key))
 
     def missing(self):
@@ -277,6 +281,9 @@ class PAINT_OT_surface_pattern(bpy.types.Operator):
         prop = 'texture' if sculpt else 'mask_texture'
         slot = getattr(brush, prop + '_slot')
         current = getattr(brush, prop)
+        for key in ('gu_scatter_seed', 'gu_scatter_size'):
+            if key in brush:
+                del brush[key]
         if self.action == 'CLEAR':
             if settings.kind == 'NONE':
                 return {'CANCELLED'}
@@ -295,19 +302,28 @@ class PAINT_OT_surface_pattern(bpy.types.Operator):
             if settings.kind == 'NONE':
                 settings.previous = current
                 settings.previous_mapping = slot.map_mode
-                settings['saved_slot'] = {key: getattr(slot, key) for key in ('angle', 'use_rake', 'use_random')}
-                settings['saved_stroke'] = {key: getattr(brush, key) for key in ('stroke_method', 'spacing')}
+                settings['saved_slot'] = {key: getattr(slot, key) for key in ('angle', 'use_rake', 'use_random', 'random_angle')}
+                settings['saved_stroke'] = {key: getattr(brush, key) for key in ('stroke_method', 'spacing', 'jitter', 'jitter_unit')}
             settings.assign(source)
             tex = make_texture(settings)
             tex['gu_surface_brush'] = True
             setattr(brush, prop, tex)
-            slot.map_mode = '3D' if source.mode == 'SURFACE' else 'VIEW_PLANE'
+            slot.map_mode = {'SURFACE': '3D', 'STENCIL': 'STENCIL'}.get(source.mode, 'VIEW_PLANE')
             slot.use_rake = source.mode == 'STROKE'
-            slot.use_random = False
+            slot.use_random = source.mode == 'SCATTER'
+            if slot.use_random:
+                brush['gu_scatter_seed'] = source.seed
+                brush['gu_scatter_size'] = source.variation
+                brush.jitter_unit = 'BRUSH'
+                brush.jitter = source.scatter
+                slot.random_angle = 6.283185
+            else:
+                brush.jitter_unit = settings['saved_stroke']['jitter_unit']
+                brush.jitter = settings['saved_stroke']['jitter']
             slot.angle = source.angle
-            brush.stroke_method = {'STAMP': 'ANCHORED', 'STROKE': 'SPACE'}.get(
+            brush.stroke_method = {'STAMP': 'ANCHORED', 'STROKE': 'SPACE', 'SCATTER': 'SPACE'}.get(
                 source.mode, settings['saved_stroke']['stroke_method'])
-            brush.spacing = source.spacing if source.mode == 'STROKE' else settings['saved_stroke']['spacing']
+            brush.spacing = source.spacing if source.mode in {'STROKE', 'SCATTER'} else settings['saved_stroke']['spacing']
         if current and current.get('gu_surface_brush') and not current.users:
             bpy.data.textures.remove(current)
         return {'FINISHED'}
@@ -349,6 +365,7 @@ class PAINT_OT_pattern_choose(bpy.types.Operator):
 
     def execute(self, context):
         context.scene.surface_pattern.kind = self.selection
+        context.scene.surface_pattern.mode = 'STAMP' if self.selection == 'IMAGE' else 'SURFACE'
         context.scene.surface_pattern.mapping = 'TRIPLANAR' if self.selection == 'IMAGE' else 'OBJECT'
         return {'FINISHED'}
 
@@ -413,8 +430,13 @@ def draw_picker(layout, context, *, layer=False):
             box.prop(source, 'mode')
             if source.mode != 'SURFACE':
                 box.prop(source, 'angle')
-            if source.mode == 'STROKE':
+            if source.mode in {'STROKE', 'SCATTER'}:
                 box.prop(source, 'spacing')
+            if source.mode == 'SCATTER':
+                box.prop(source, 'scatter')
+                box.prop(source, 'variation')
+                if source.kind != 'PORES':
+                    box.prop(source, 'seed')
             box.operator('paint.surface_pattern', text="Use on Brush").action = 'APPLY'
     if layer and context.mode != 'SCULPT' and source.kind != 'NONE':
         box.operator('material.pattern_layer', icon='ADD')
@@ -422,6 +444,10 @@ def draw_picker(layout, context, *, layer=False):
         draw_relief(box, context, source)
     brush = active_brush(context)
     if not layer and brush and brush.surface_pattern.kind != 'NONE':
+        if brush.surface_pattern.mode == 'STENCIL':
+            prefix = '' if context.mode == 'SCULPT' else 'mask_'
+            box.prop(brush, prefix + 'stencil_pos', text="Position")
+            box.prop(brush, prefix + 'stencil_dimension', text="Size")
         box.operator('paint.surface_pattern', text="Clear Pattern", icon='X').action = 'CLEAR'
 
 
