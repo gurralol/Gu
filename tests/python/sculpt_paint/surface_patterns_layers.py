@@ -304,3 +304,44 @@ def bake_image(tiles):
 
 bake_image(1)
 bake_image(2)
+
+
+def remesh():
+    from bl_operators.surface_patterns import control_dab
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.ed.undo_push()
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24)
+    obj = bpy.context.object
+    mesh = obj.data
+    mat = bpy.data.materials.new("Fur")
+    mesh.materials.append(mat)
+    bpy.context.scene.surface_pattern.kind = 'FUR'
+    assert bpy.ops.material.pattern_layer() == {'FINISHED'}
+    uid = mat.paint_stack.active.uid
+    dabs = [control_dab((x, 0, .98)) for x in (-.1, 0, .1)]
+    args = dict(radius=.55, stroke=dabs)
+    bpy.ops.paint.pattern_field(uid=uid, control='FLOW', **args)
+    bpy.ops.object.mode_set(mode='SCULPT')
+    edit = bpy.ops.sculpt.layer_edit
+    assert edit(action='PATTERN', pattern_type=4, pattern_size=.35, height_scale=.05) == {'FINISHED'}
+    for control in ('FLOW', 'SCALE', 'DENSITY', 'MASK'):
+        assert edit(action='CONTROL', control=control, weight=.2, **args) == {'FINISHED'}
+    original = sculpt.positions(mesh)
+    mesh.remesh_voxel_size = .12
+    for action, name in [('VOXEL', 'Remeshed Layers'), ('UNIFORM', 'Triangle Layers'), ('ADAPTIVE', 'Refined Layers')]:
+        assert edit(action=action) == {'FINISHED'}
+        dest = bpy.data.objects[name].data
+        layer = dest['_bp_sculpt_layers']['layer_1']
+        count = len(dest.vertices)
+        assert len(layer['flow']) == 3 * count and max(layer['flow']) > .05
+        assert min(layer['mask']) < .95
+        for key in ('density', 'scale'):
+            assert len(layer[key]) == count and max(layer[key]) > .05
+        assert 'gu_flow_' + uid in dest.attributes
+        assert dest.materials[0] != mat
+        dest.materials[0].paint_stack.active.pattern.seed = 111
+        assert mat.paint_stack.active.pattern.seed == 7
+        np.testing.assert_array_equal(original, sculpt.positions(mesh))
+
+
+remesh()

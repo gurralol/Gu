@@ -154,6 +154,8 @@ def update_material(pattern, context):
     if uid:
         for node in mat.node_tree.nodes:
             if node.get("paint_uid") == uid and node.get("paint_role") == "pattern":
+                if node.node_tree.users > 1:
+                    node.node_tree = node.node_tree.copy()
                 node.node_tree.nodes["Size"].outputs[0].default_value = pattern.size
                 node.node_tree.nodes["Seed"].outputs[0].default_value = pattern.seed
                 if "Angle" in node.node_tree.nodes:

@@ -27,6 +27,7 @@
 #include "BLI_string.hh"
 #include "BLI_task.hh"
 #include "DNA_key_types.h"
+#include "DNA_material_types.h"
 #include "DNA_meshdata_types.h"
 #include "DNA_object_types.h"
 #include "DNA_scene_types.h"
@@ -1001,7 +1002,10 @@ static wmOperatorStatus copy_result(bContext *C,
     };
     for (const int id : order) {
       const std::string name = ".bp_transfer_" + std::to_string(id);
-      if (attributes.contains(name) || attributes.contains(name + "_mask")) {
+      if (attributes.contains(name) || attributes.contains(name + "_mask") ||
+          attributes.contains(name + "_scale") || attributes.contains(name + "_density") ||
+          attributes.contains(name + "_flow"))
+      {
         return reject("Rename the conflicting layer transfer attribute before remeshing");
       }
     }
@@ -1039,12 +1043,19 @@ static wmOperatorStatus copy_result(bContext *C,
           name, bke::AttrDomain::Point);
       offsets.span.copy_from(delta);
       offsets.finish();
-      const auto mask = IDP_group_lookup_float_array(item, "mask", int(basis.size()));
-      if (mask) {
-        bke::SpanAttributeWriter<float> coverage = attributes.lookup_or_add_for_write_span<float>(
-            name + "_mask", bke::AttrDomain::Point);
-        coverage.span.copy_from(*mask);
-        coverage.finish();
+      for (const char *key : {"mask", "scale", "density"}) {
+        if (const auto values = IDP_group_lookup_float_array(item, key, basis.size())) {
+          auto field = attributes.lookup_or_add_for_write_span<float>(
+              name + "_" + key, bke::AttrDomain::Point);
+          field.span.copy_from(*values);
+          field.finish();
+        }
+      }
+      if (const auto flow = IDP_group_lookup_float_array(item, "flow", 3 * basis.size())) {
+        auto field = attributes.lookup_or_add_for_write_span<float3>(
+            name + "_flow", bke::AttrDomain::Point);
+        field.span.copy_from(flow->cast<float3>());
+        field.finish();
       }
     }
     bke::mesh_remesh_reproject_attributes(*rest, *remeshed);
@@ -1075,13 +1086,57 @@ static wmOperatorStatus copy_result(bContext *C,
           return OPERATOR_CANCELLED;
         }
         encode(item, offsets);
-        const VArraySpan<float> coverage = *transferred.lookup<float>(name + "_mask");
-        if (!coverage.is_empty()) {
-          store(item, "mask", Span<float>(coverage));
-        }
       }
       transferred.remove(name);
-      transferred.remove(name + "_mask");
+      for (const char *key : {"mask", "scale", "density", "flow"}) {
+        const std::string attr = name + "_" + key;
+        if (!IDP_GetPropertyFromGroup(&item, key)) {
+          continue;
+        }
+        if (!transferred.contains(attr)) {
+          BKE_id_free(bmain, result);
+          BKE_report(op->reports, RPT_ERROR, "Pattern field transfer failed");
+          return OPERATOR_CANCELLED;
+        }
+        if (STREQ(key, "flow")) {
+          auto field = transferred.lookup_for_write_span<float3>(attr);
+          const Span<float3> normals = result->vert_normals();
+          for (const int i : field.span.index_range()) {
+            float3 &v = field.span[i];
+            v -= math::dot(v, normals[i]) * normals[i];
+          }
+          store(item, key, Span<float3>(field.span).cast<float>());
+          field.finish();
+        }
+        else {
+          const VArraySpan<float> values = *transferred.lookup<float>(attr);
+          store(item, key, Span<float>(values));
+        }
+        transferred.remove(attr);
+      }
+      if (integer(item, "pattern")) {
+        regenerate_pattern(*result, new_basis, item);
+      }
+    }
+    for (const StringRefNull key : transferred.all_names()) {
+      if (StringRef(key).startswith("gu_flow_")) {
+        auto field = transferred.lookup_for_write_span<float3>(key);
+        if (field) {
+          const Span<float3> normals = result->vert_normals();
+          for (const int i : field.span.index_range()) {
+            float3 &v = field.span[i];
+            v -= math::dot(v, normals[i]) * normals[i];
+          }
+          field.finish();
+        }
+      }
+    }
+    for (int i = 0; i < result->totcol; i++) {
+      Material *mat = result->mat[i];
+      if (mat && IDP_GetPropertyFromGroup_null(mat->id.system_properties, "paint_stack")) {
+        result->mat[i] = id_cast<Material *>(BKE_id_copy(bmain, &mat->id));
+        id_us_min(&mat->id);
+      }
     }
     composite(dest, new_basis, order, result->vert_positions_for_write());
     result->tag_positions_changed();
