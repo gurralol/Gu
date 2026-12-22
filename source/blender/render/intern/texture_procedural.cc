@@ -24,7 +24,9 @@
 #include "IMB_imbuf_types.hh"
 
 #include "BKE_colorband.hh"
+#include "BKE_idprop.hh"
 #include "BKE_image.hh"
+#include "BKE_surface_pattern.hh"
 
 #include "NOD_texture.h"
 
@@ -727,6 +729,13 @@ static int multitex(Tex *tex,
     }
     switch (tex->type) {
       case TEX_CLOUDS:
+        if (tex->id.properties) {
+          if (const auto seed = IDP_group_lookup_int(*tex->id.properties, "gu_pores_seed_v1")) {
+            texres->tin = bke::surface_pattern::pores(float3(texvec), tex->noisesize, float(*seed));
+            retval = TEX_INT;
+            break;
+          }
+        }
         retval = clouds(tex, texvec, texres);
         break;
       case TEX_WOOD:

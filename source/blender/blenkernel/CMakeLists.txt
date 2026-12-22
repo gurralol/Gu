@@ -531,6 +531,7 @@ set(SRC
   BKE_studiolight.h
   BKE_subdiv.hh
   BKE_subdiv_ccg.hh
+  BKE_surface_pattern.hh
   BKE_subdiv_deform.hh
   BKE_subdiv_eval.hh
   BKE_subdiv_foreach.hh

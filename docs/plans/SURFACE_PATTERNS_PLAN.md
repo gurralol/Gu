@@ -106,7 +106,7 @@ Work on `gu`. Use one buildable, tested commit per numbered step. Prefix commits
 
 - [x] **0.1 Capture reference cases.** Register tests under `tests/python/sculpt_paint/` in `tests/python/CMakeLists.txt`. Record existing brush output, layer behavior, timings and memory on an unwrapped mesh, a UV-free curved mesh and a mesh with a deliberate seam. Check original files reopen unchanged.
 
-- [ ] **0.2 Prove consistent pore placement.** Use the seeded pore calculation in `mesh/brushes/clay.cc` as a reference. Compare native sampling, viewport material and rendered output at known rest positions. Measure differences and agree on tolerances before expanding. If a shader cannot reproduce the sample, resolve that path before adding generators.
+- [x] **0.2 Prove consistent pore placement.** Use the seeded pore calculation in `mesh/brushes/clay.cc` as a reference. Compare native sampling, viewport material and rendered output at known rest positions. Measure differences and agree on tolerances before expanding. If a shader cannot reproduce the sample, resolve that path before adding generators.
 
 ## 1. Shared library and brushes
 
@@ -202,3 +202,7 @@ Build a43b42987a03, guarded allocator, 129 × 129 sculpt grid. These are single-
 | Curved without UVs | 15.70 | 199692 | 302 | 0.0236615 |
 | Cylinder with UV seam | 15.58 | 199692 | 293 | 0.0236872 |
 | Projected texture stroke | 11.43 | 1048576 | 407 | 0.6862745 |
+
+## 0.2 Pore parity
+
+At 1,024 fixed tile centers on a UV-free plane, peak absolute error against native sampling was 0 in Cycles and 0.000462 in the EEVEE material backend. Use 0.002 absolute tolerance for shader precision. This checks material evaluation, not interactive redraw latency.

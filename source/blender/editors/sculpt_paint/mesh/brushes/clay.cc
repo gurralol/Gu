@@ -22,13 +22,13 @@
 #include "BKE_paint.hh"
 #include "BKE_paint_bvh.hh"
 #include "BKE_subdiv_ccg.hh"
+#include "BKE_surface_pattern.hh"
 
 #include "BLI_enumerable_thread_specific.hh"
 #include "BLI_math_geom_c.hh"
 #include "BLI_math_matrix.hh"
 #include "BLI_math_vector.hh"
 #include "BLI_task.hh"
-#include "BLI_noise.hh"
 
 #include "editors/sculpt_paint/mesh/mesh_brush_common.hh"
 #include "editors/sculpt_paint/mesh/sculpt_automask.hh"
@@ -173,19 +173,7 @@ static float relief(const BrushSculptSettings &settings,
       return -bell(2.0f * line) + settings.shoulder * bell(3.0f * (std::abs(line) - 0.8f)) - fork;
     }
     case SCULPT_FORM_PORES: {
-      /* Jittered object-space cells. Keep the point in the inner half of its cell
-       * and truncate its support before the cell boundary. */
-      /* Rotate the lattice so planar XY, XZ and YZ surfaces cannot lie
-       * entirely in the gap between consecutive slices of cells. */
-      const float3 q = position / std::max(1e-8f, radius * settings.grain);
-      const float3 p = float3(2 * q.x - 2 * q.y + q.z,
-                              2 * q.x + q.y - 2 * q.z,
-                              q.x + 2 * q.y + 2 * q.z) / 3.0f + float3(0.5f);
-      const float3 cell = math::floor(p);
-      const float3 random = noise::hash_float_to_float3(float4(cell, float(settings.seed)));
-      const float3 d = p - cell - (0.25f + 0.5f * random);
-      const float f = std::max(0.0f, 1.0f - 16.0f * math::length_squared(d));
-      return -f * f;
+      return -bke::surface_pattern::pores(position, radius * settings.grain, float(settings.seed));
     }
     case SCULPT_FORM_SCULPT_CREASE:
       return -bell(2.4f * x) + settings.shoulder * bell(3.2f * (a - 0.85f));
