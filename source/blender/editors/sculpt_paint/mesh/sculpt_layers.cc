@@ -477,6 +477,9 @@ static void regenerate_pattern(const Mesh &mesh, const Span<float3> basis, IDPro
   const float seed = float(integer(item, "seed"));
   const float size = IDP_group_lookup_float(item, "size").value_or(.12f);
   const float depth = IDP_group_lookup_float(item, "depth").value_or(.01f);
+  const auto flow = IDP_group_lookup_float_array(item, "flow", 3 * basis.size());
+  const float angle = IDP_group_lookup_float(item, "angle").value_or(0.0f);
+  const float3 fallback(std::cos(angle), std::sin(angle), 0);
   const int mapping = integer(item, "mapping");
   const auto uv_name = IDP_group_lookup_string(item, "uv_map").value_or("");
   const VArraySpan<float2> uv = *mesh.attributes().lookup<float2>(uv_name, bke::AttrDomain::Corner);
@@ -494,6 +497,11 @@ static void regenerate_pattern(const Mesh &mesh, const Span<float3> basis, IDPro
   threading::parallel_for(basis.index_range(), 2048, [&](IndexRange range) {
     for (const int i : range) {
       auto sample = [&](const float3 &point) {
+        if (type == 4) {
+          const float3 dir = flow ? float3(flow->data() + 3 * i) : float3(0);
+          return bke::surface_pattern::fur(
+              point / size + .5f, seed, math::is_zero(dir) ? fallback : dir);
+        }
         return sample_pattern(type, point / size, seed, buffer);
       };
       float value = 0;
@@ -1273,6 +1281,13 @@ static void influence_end(bContext *C, const ui::BlockInteraction_Params *, void
  * on the painted object. A missing field is neutral, including on shared materials. */
 static void control_properties(wmOperatorType *ot)
 {
+  static const EnumPropertyItem controls[] = {
+      {0, "MASK", 0, "Mask", ""},
+      {1, "FLOW", 0, "Flow", ""},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  RNA_def_property_flag(
+      RNA_def_enum(ot->srna, "control", controls, 0, "Control", ""), PROP_HIDDEN);
   RNA_def_property_flag(
       RNA_def_collection_runtime(ot->srna, "stroke", RNA_OperatorStrokeElement, "Stroke", ""),
       PROP_HIDDEN | PROP_SKIP_SAVE);
@@ -1297,6 +1312,8 @@ static void paint_control(const Mesh &mesh,
   RNA_END;
   const float radius = RNA_float_get(op->ptr, "radius");
   const float target = RNA_float_get(op->ptr, "weight");
+  const bool comb = RNA_enum_get(op->ptr, "control") == 1;
+  const Span<float3> normals = comb ? mesh.vert_normals() : Span<float3>();
   const auto hidden = *mesh.attributes().lookup_or_default<bool>(
       ".hide_vert", bke::AttrDomain::Point, false);
   threading::parallel_for(positions.index_range(), 1024, [&](IndexRange range) {
@@ -1305,11 +1322,30 @@ static void paint_control(const Mesh &mesh,
         continue;
       }
       float distance_sq = radius * radius;
-      for (const float3 &dab : dabs) {
-        distance_sq = std::min(distance_sq, math::distance_squared(dab, positions[i]));
+      int nearest = -1;
+      for (const int j : dabs.index_range()) {
+        const float sq = math::distance_squared(dabs[j], positions[i]);
+        if (sq < distance_sq) {
+          nearest = j;
+          distance_sq = sq;
+        }
+      }
+      if (nearest < 0) {
+        continue;
       }
       const float t = 1 - std::sqrt(distance_sq) / radius;
-      values[i] = math::interpolate(values[i], target, t * t * (3 - 2 * t));
+      const float weight = t * t * (3 - 2 * t);
+      if (comb) {
+        const float3 tangent = dabs[std::min<int>(nearest + 1, dabs.size() - 1)] -
+                               dabs[std::max(nearest - 1, 0)];
+        const float3 n = normals[i];
+        const float3 dir = math::normalize(tangent - math::dot(tangent, n) * n);
+        float3 &v = values.cast<float3>()[i];
+        v = math::interpolate(v, dir * target, weight);
+      }
+      else {
+        values[i] = math::interpolate(values[i], target, weight);
+      }
     }
   });
 }
@@ -1327,12 +1363,15 @@ static wmOperatorStatus paint_material_field(bContext *C, wmOperator *op)
     return OPERATOR_CANCELLED;
   }
   auto attributes = mesh.attributes_for_write();
-  auto field = attributes.lookup_or_add_for_write_span<float>("gu_mask_" + uid,
-                                                             bke::AttrDomain::Point);
+  const bool comb = RNA_enum_get(op->ptr, "control") == 1;
+  auto field = attributes.lookup_or_add_for_write_span(
+      (comb ? "gu_flow_" : "gu_mask_") + uid,
+      bke::AttrDomain::Point,
+      comb ? bke::AttrType::Float3 : bke::AttrType::Float);
   if (!field) {
     return OPERATOR_CANCELLED;
   }
-  paint_control(mesh, mesh.vert_positions(), op, field.span);
+  paint_control(mesh, mesh.vert_positions(), op, comb ? field.span.typed<float3>().cast<float>() : field.span.typed<float>());
   field.finish();
   DEG_id_tag_update(&mesh.id, ID_RECALC_GEOMETRY);
   WM_event_add_notifier(C, NC_GEOM | ND_DATA, &mesh.id);
@@ -1514,6 +1553,15 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
     active = next;
     store(*stack, "next", next + 1);
     store(*stack, "solo", 0);
+  }
+  else if (action == PaintControl && RNA_enum_get(op->ptr, "control") == 1) {
+    Array<float> field(count * 3, 0.0f);
+    if (const auto old = IDP_group_lookup_float_array(*item, "flow", count * 3)) {
+      field.as_mutable_span().copy_from(*old);
+    }
+    paint_control(mesh, surface.current, op, field);
+    store(*item, "flow", field.as_span());
+    regenerate_pattern(mesh, basis, *item);
   }
   else if (action == PaintControl) {
     Array<float> field(count, 0.0f);
@@ -1710,6 +1758,7 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
     store(target, "size", RNA_float_get(op->ptr, "pattern_size"));
     store(target, "seed", RNA_int_get(op->ptr, "pattern_seed"));
     store(target, "depth", RNA_float_get(op->ptr, "height_scale"));
+    store(target, "angle", RNA_float_get(op->ptr, "pattern_angle"));
     store(target, "mapping", RNA_int_get(op->ptr, "pattern_mapping"));
     store(target, "uv_map", StringRefNull(uv_map));
     if (pattern_image) {
@@ -1907,10 +1956,12 @@ void SCULPT_OT_layer_edit(wmOperatorType *ot)
   ot->exec = layers::execute;
   ot->invoke = layers::invoke;
   ot->flag = OPTYPE_REGISTER | OPTYPE_UNDO;
+  RNA_def_property_flag(
+      RNA_def_float(ot->srna, "pattern_angle", 0, -7, 7, "Angle", "", -7, 7), PROP_HIDDEN);
   control_properties(ot);
   RNA_def_enum(ot->srna, "action", actions, Add, "Action", "");
   RNA_def_property_flag(
-      RNA_def_int(ot->srna, "pattern_type", 1, 1, 3, "Pattern", "", 1, 3), PROP_HIDDEN);
+      RNA_def_int(ot->srna, "pattern_type", 1, 1, 4, "Pattern", "", 1, 4), PROP_HIDDEN);
   RNA_def_property_flag(
       RNA_def_int(ot->srna, "pattern_seed", 7, 0, 16777215, "Seed", "", 0, 1000), PROP_HIDDEN);
   RNA_def_property_flag(

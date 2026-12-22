@@ -146,7 +146,7 @@ Use a directional fur sample to validate the tools before producing the full fur
 
 - [x] **4.1 Paint layer masks.** Store per-layer surface coverage without creating UVs. Test a masked muzzle, hidden faces, independent layers, shared materials, undo and reload.
 
-- [ ] **4.2 Add the Flow Brush.** Store a direction tangent to the surface. Comb around an eye and across a curved cheek. Verify continuity after rotation and changes to seed or fur length.
+- [x] **4.2 Add the Flow Brush.** Store a direction tangent to the surface. Comb around an eye and across a curved cheek. Verify continuity after rotation and changes to seed or fur length.
 
 - [ ] **4.3 Separate Scale and Density.** Keep feature centers stable when changing size. Vary count without resizing surviving features. Check both effects on a fixed patch and hide unsupported controls for continuous patterns.
 

@@ -54,10 +54,43 @@ def material_signal(tree, pattern):
     return total
 
 
+def fur_nodes(tree, point, seed, angle):
+    def vec(op, *args, output=0):
+        return operation(tree, 'VectorMath', op, *args, output=output)
+
+    def math(op, *args):
+        return operation(tree, 'Math', op, *args)
+
+    p = vec('ADD', point, (.5,) * 3)
+    cell = vec('FLOOR', p)
+    noise = tree.nodes.new("ShaderNodeTexWhiteNoise")
+    noise.noise_dimensions = '4D'
+    connect(tree, noise.inputs['Vector'], cell)
+    connect(tree, noise.inputs['W'], seed)
+    center = vec('ADD', vec('MULTIPLY', noise.outputs['Color'], (.2,) * 3), (.4,) * 3)
+    d = vec('SUBTRACT', vec('SUBTRACT', p, cell), center)
+    field = tree.nodes.new("ShaderNodeAttribute")
+    field.attribute_name = "gu_flow_" + tree["pattern_uid"]
+    flow = field.outputs['Vector']
+    default = tree.nodes.new('ShaderNodeCombineXYZ')
+    connect(tree, default.inputs[0], math('COSINE', angle))
+    connect(tree, default.inputs[1], math('SINE', angle))
+    empty = math('LESS_THAN', vec('LENGTH', flow, output=1), .00001)
+    direction = vec('NORMALIZE', vec('ADD', flow, vec('MULTIPLY', default.outputs[0], empty)))
+    along = vec('DOT_PRODUCT', d, direction, output=1)
+    radial = vec('SUBTRACT', d, vec('MULTIPLY', direction, along))
+    dist = math('MULTIPLY_ADD', 6.25, math('MULTIPLY', along, along),
+                math('MULTIPLY', 100, vec('DOT_PRODUCT', radial, radial, output=1)))
+    f = math('MAXIMUM', 0, math('SUBTRACT', 1, dist))
+    return math('MULTIPLY', f, f)
+
+
 def project(tree, pattern, coord, size, seed):
     if pattern.kind == 'PORES':
         return pore_nodes(tree, coord, size, seed)
     point = operation(tree, 'VectorMath', 'DIVIDE', coord, size)
+    if pattern.kind == 'FUR':
+        return fur_nodes(tree, point, seed, tree.nodes['Angle'].outputs[0])
     if pattern.kind == 'IMAGE':
         node = tree.nodes.new('ShaderNodeTexImage')
         node.image = pattern.image
@@ -78,6 +111,10 @@ def pattern_group(layer):
     tree = bpy.data.node_groups.new(layer.name, 'ShaderNodeTree')
     tree.interface.new_socket(name="Alpha", in_out='OUTPUT', socket_type='NodeSocketFloat')
     result = tree.nodes.new('NodeGroupOutput')
+    tree["pattern_uid"] = layer.uid
+    angle = tree.nodes.new("ShaderNodeValue")
+    angle.name = "Angle"
+    angle.outputs[0].default_value = layer.pattern.angle
     signal = material_signal(tree, layer.pattern)
     connect(tree, result.inputs['Alpha'], signal)
     for index, node in enumerate(tree.nodes):
@@ -96,6 +133,8 @@ def update_material(pattern, context):
             if node.get("paint_uid") == uid and node.get("paint_role") == "pattern":
                 node.node_tree.nodes["Size"].outputs[0].default_value = pattern.size
                 node.node_tree.nodes["Seed"].outputs[0].default_value = pattern.seed
+                if "Angle" in node.node_tree.nodes:
+                    node.node_tree.nodes["Angle"].outputs[0].default_value = pattern.angle
 
 
 class MATERIAL_OT_pattern_layer(bpy.types.Operator):
@@ -156,7 +195,8 @@ from bpy.props import (CollectionProperty, EnumProperty, FloatProperty, IntPrope
 
 
 KINDS = [('NONE', 'None', ''), ('PORES', 'Skin Pores', 'Seeded surface pores'),
-         ('NOISE', 'Noise', 'Smooth noise'), ('IMAGE', 'Image', 'Grayscale image')]
+         ('NOISE', 'Noise', 'Smooth noise'), ('IMAGE', 'Image', 'Grayscale image'),
+         ('FUR', 'Short Fur', 'Combable fur tufts')]
 
 
 MAPPINGS = [('OBJECT', 'Object', 'Model coordinates'), ('TRIPLANAR', 'Triplanar', 'Blend three projections'),
@@ -171,7 +211,7 @@ class SurfacePattern(bpy.types.PropertyGroup):
     seed: IntProperty(name="Seed", min=0, max=16777215, default=7, update=update_material)
     size: FloatProperty(name="Size", min=.0001, soft_max=2, default=.12, precision=4, update=update_material)
     image: PointerProperty(type=bpy.types.Image)
-    angle: FloatProperty(name="Rotation", subtype='ANGLE', min=0, max=6.283185)
+    angle: FloatProperty(name="Rotation", subtype='ANGLE', min=0, max=6.283185, update=update_material)
     spacing: IntProperty(name="Spacing", default=50, min=1, max=1000, subtype='PERCENTAGE')
     scatter: FloatProperty(name="Scatter", min=0, max=2, default=.35)
     variation: FloatProperty(name="Size Variation", min=0, max=.95, default=.4)
@@ -213,6 +253,8 @@ def make_texture(pattern):
         tex.noise_scale = pattern.size
         if pattern.kind == 'PORES':
             tex['gu_pores_seed_v1'] = pattern.seed
+        elif pattern.kind == 'FUR':
+            tex['gu_fur_seed_v1'] = pattern.seed
     return tex
 
 
@@ -340,7 +382,7 @@ class PAINT_OT_pattern_browser(bpy.types.Operator):
     def invoke(self, context, event):
         from types import SimpleNamespace
         self.icons = {kind: thumbnail(SimpleNamespace(kind=kind, seed=7, size=.12))
-                      for kind, _, _ in KINDS[1:-1]}
+                      for kind, _, _ in KINDS[1:] if kind != 'IMAGE'}
         return context.window_manager.invoke_popup(self, width=350)
 
     def draw(self, context):
@@ -381,6 +423,7 @@ class PAINT_OT_pattern_control(bpy.types.Operator):
     bl_idname = "paint.pattern_control"
     bl_label = "Mask Brush"
     bl_options = {'BLOCKING'}
+    control: EnumProperty(items=[('MASK', 'Mask', ''), ('FLOW', 'Flow', '')])
 
     def invoke(self, context, event):
         self.area = next((area for area in context.screen.areas if area.type == 'VIEW_3D' and
@@ -393,7 +436,7 @@ class PAINT_OT_pattern_control(bpy.types.Operator):
         self.dabs = []
         self.drag = False
         context.window.cursor_modal_set('PAINT_BRUSH')
-        self.area.header_text_set("Drag to mask detail  •  Ctrl to restore  •  Esc to cancel")
+        self.area.header_text_set("Drag to paint a local control  •  Ctrl to restore  •  Esc to cancel")
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
 
@@ -417,7 +460,7 @@ class PAINT_OT_pattern_control(bpy.types.Operator):
             self.cancel(context)
             if not self.dabs:
                 return {'CANCELLED'}
-            args = dict(stroke=self.dabs, radius=pattern.radius, weight=self.weight)
+            args = dict(control=self.control, stroke=self.dabs, radius=pattern.radius, weight=self.weight)
             if context.mode == 'SCULPT':
                 return bpy.ops.sculpt.layer_edit(action='CONTROL', **args)
             layer = self.obj.active_material.paint_stack.active
@@ -434,10 +477,12 @@ class PAINT_OT_pattern_control(bpy.types.Operator):
         return {'RUNNING_MODAL'}
 
 
-def draw_controls(layout, context):
+def draw_controls(layout, context, kind):
     row = layout.row(align=True)
     row.prop(context.scene.surface_pattern, "radius")
-    row.operator("paint.pattern_control", icon='BRUSH_DATA')
+    row.operator("paint.pattern_control", icon='BRUSH_DATA').control = 'MASK'
+    if kind == 'FUR':
+        row.operator("paint.pattern_control", text="Flow Brush").control = 'FLOW'
 
 
 class SCULPT_OT_pattern_settings(bpy.types.Operator):
@@ -450,6 +495,7 @@ class SCULPT_OT_pattern_settings(bpy.types.Operator):
         source = context.scene.surface_pattern
         source.kind = KINDS[item["pattern"]][0]
         source.mapping = MAPPINGS[item.get("mapping", 0)][0]
+        source.angle = item.get("angle", 0)
         source.uv_map = item.get("uv_map", "")
         source.image = item.get("image")
         source.size, source.seed, source.depth = item["size"], item["seed"], item["depth"]
@@ -461,7 +507,7 @@ def draw_relief(box, context, source):
     item = stack and stack.get("layer_%d" % stack["active"])
     live = item and item.get("pattern")
     if live:
-        draw_controls(box, context)
+        draw_controls(box, context, KINDS[live][0])
         box.operator("sculpt.pattern_settings", icon='EYEDROPPER')
     if source.kind == 'NONE' or source.missing():
         return
@@ -472,6 +518,7 @@ def draw_relief(box, context, source):
         op.pattern_type = next(i for i, k in enumerate(KINDS) if k[0] == source.kind)
         op.name = KINDS[op.pattern_type][1]
         op.pattern_mapping = next(i for i, m in enumerate(MAPPINGS) if m[0] == source.mapping)
+        op.pattern_angle = source.angle
         op.pattern_uv = source.uv_map
         op.pattern_image = source.image.name if source.image else ""
         op.pattern_seed, op.pattern_size, op.height_scale = source.seed, source.size, source.depth
@@ -489,11 +536,13 @@ def draw_picker(layout, context, *, layer=False):
                 box.label(text="Open or relink an image", icon='INFO')
         else:
             box.prop(source, 'size')
-            if source.kind == 'PORES' or layer:
+            if source.kind in {'PORES', 'FUR'} or layer:
                 box.prop(source, 'seed')
         if layer:
             if source.kind == 'IMAGE':
                 box.prop(source, 'size')
+            if source.kind == 'FUR':
+                box.prop(source, 'angle')
             box.prop(source, 'mapping', text="Mapping")
             if source.mapping == 'UV':
                 box.prop_search(source, 'uv_map', context.object.data, 'uv_layers')
@@ -513,7 +562,7 @@ def draw_picker(layout, context, *, layer=False):
         mat = context.object.active_material
         active = mat and mat.paint_stack.active
         if active and active.pattern.kind != 'NONE':
-            draw_controls(box, context)
+            draw_controls(box, context, active.pattern.kind)
     if layer and context.mode != 'SCULPT' and source.kind != 'NONE':
         box.operator('material.pattern_layer', icon='ADD')
     if layer and context.mode == 'SCULPT':

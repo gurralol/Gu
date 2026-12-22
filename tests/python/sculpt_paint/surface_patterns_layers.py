@@ -190,3 +190,30 @@ def controls():
 
 
 controls()
+
+
+def comb():
+    from bl_operators.surface_patterns import control_dab
+    edit = bpy.ops.sculpt.layer_edit
+    mesh = bpy.context.object.data
+    args = dict(pattern_type=4, pattern_size=.32, height_scale=.05)
+    assert edit(action='PATTERN', **args) == {'FINISHED'}
+    first = sculpt.positions(mesh)
+    stroke = [control_dab((0, y, 0)) for y in (-.3, 0, .3)]
+    assert edit(action='CONTROL', control='FLOW', stroke=stroke, radius=.6) == {'FINISHED'}
+    layer = mesh['_bp_sculpt_layers']['layer_2']
+    flow = np.array(layer["flow"]).reshape(-1, 3)
+    assert flow[len(flow)//2, 1] > .9
+    assert np.max(abs(first - sculpt.positions(mesh))) > .0001
+    edit(action='UPDATE_PATTERN', pattern_seed=22, **args)
+    np.testing.assert_array_equal(np.array(layer['flow']).reshape(-1, 3), flow)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.context.scene.surface_pattern.kind = 'FUR'
+    bpy.context.scene.surface_pattern.mapping = 'OBJECT'
+    assert bpy.ops.material.pattern_layer() == {'FINISHED'}
+    uid = bpy.context.object.active_material.paint_stack.active.uid
+    assert bpy.ops.paint.pattern_field(uid=uid, control='FLOW', stroke=stroke, radius=.6) == {'FINISHED'}
+    assert mesh.attributes['gu_flow_' + uid].data[len(flow)//2].vector.y > .9
+
+
+comb()

@@ -22,4 +22,16 @@ inline float pores(const float3 &position, const float size, const float seed)
   return f * f;
 }
 
+inline float fur(const float3 &p, const float seed, const float3 &flow)
+{
+  const float3 cell = math::floor(p);
+  const float3 random = noise::hash_float_to_float3(float4(cell, seed));
+  const float3 d = p - cell - (0.4f + 0.2f * random);
+  const float3 dir = math::is_zero(flow) ? float3(1, 0, 0) : math::normalize(flow);
+  const float along = math::dot(d, dir);
+  const float3 radial = d - dir * along;
+  const float f = std::max(0.0f, 1 - 6.25f * along * along - 100 * math::length_squared(radial));
+  return f * f;
+}
+
 }  // namespace blender::bke::surface_pattern
