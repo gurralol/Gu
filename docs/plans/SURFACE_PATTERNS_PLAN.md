@@ -176,7 +176,7 @@ For each family, ship previews, defaults and brush and layer tests. Compare repe
 
 - [x] **6.4 Fur.** Check combed direction and independently varied strand size and count.
 
-- [ ] **6.5 Organic patterns.** Inspect branching and continuity across curved surfaces.
+- [x] **6.5 Organic patterns.** Inspect branching and continuity across curved surfaces.
 
 - [ ] **6.6 Natural surfaces.** Check directional wood and bark alongside irregular rock patterns.
 

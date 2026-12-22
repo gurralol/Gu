@@ -47,6 +47,15 @@ float generate(const int type, const float3 &p, const float seed)
     }
     case 14:
       return std::min(1.0f, 7 * noise::voronoi_distance_to_edge(params, q));
+    case 17:
+    case 18:
+    case 19: {
+      const float warp = type == 17 ? 1.4f * noise::perlin(float4(p * .65f, seed)) :
+                         type == 18 ? .09f * noise::perlin(float4(p * 6, seed)) : 0;
+      const float d = noise::voronoi_distance_to_edge(params, float4(p + warp, seed));
+      const float rim = std::max(0.0f, 1 - d * (type == 18 ? 42 : type == 17 ? 14 : 6));
+      return type == 19 ? 1 - rim * rim : rim * rim;
+    }
     default:
       return 0;
   }

@@ -159,6 +159,19 @@ def project(tree, pattern, coord, size, seed):
         scale = operation(tree, 'Math', 'MAXIMUM', .25, operation(tree, 'Math', 'ADD', 1, local.outputs['Fac']))
         point = operation(tree, 'VectorMath', 'DIVIDE', rotate.outputs[0], scale)
         return scale_nodes(tree, point, seed, pattern.kind)
+    if pattern.kind in {'VEINS', 'CRACKS', 'CELLS'}:
+        def m(op, *args):
+            return operation(tree, 'Math', op, *args)
+
+        if pattern.kind != 'CELLS':
+            strength, frequency = (1.4, .65) if pattern.kind == 'VEINS' else (.09, 6)
+            freq = operation(tree, 'VectorMath', 'MULTIPLY', point, (frequency,) * 3)
+            warp = m('MULTIPLY', strength, noise_signal(tree, freq, seed))
+            point = operation(tree, 'VectorMath', 'ADD', point, warp)
+        width = {'VEINS': 14, 'CRACKS': 42, 'CELLS': 6}[pattern.kind]
+        rim = m('MAXIMUM', 0, m('MULTIPLY_ADD', -width, edge_distance(tree, point, seed), 1))
+        value = m('MULTIPLY', rim, rim)
+        return m('SUBTRACT', 1, value) if pattern.kind == 'CELLS' else value
     if pattern.kind == 'WHITE':
         white = tree.nodes.new("ShaderNodeTexWhiteNoise")
         white.noise_dimensions = '4D'
@@ -460,7 +473,10 @@ KINDS = [('NONE', 'None', ''), ('PORES', 'Skin Pores', 'Seeded surface pores'),
          ('HEX', 'Hexagonal Scales', 'Staggered hexagonal armor'),
          ('IRREGULAR', 'Irregular Scales', 'Irregular cellular plates'),
          ('STRANDS', 'Fur Strands', 'Fine directional strands'),
-         ('CLUMPS', 'Fur Clumps', 'Tufts with three parallel ridges')]
+         ('CLUMPS', 'Fur Clumps', 'Tufts with three parallel ridges'),
+         ('VEINS', 'Veins', 'Meandering branching veins'),
+         ('CRACKS', 'Cracks', 'Narrow fractures'),
+         ('CELLS', 'Cells', 'Rounded cell membranes')]
 
 
 MAPPINGS = [('OBJECT', 'Object', 'Model coordinates'), ('TRIPLANAR', 'Triplanar', 'Blend three projections'),
