@@ -601,6 +601,7 @@ struct BodySettings {
 
   /** Authored material-frame angle along each guide, in radians. */
   Array<float> groom_angles;
+  Vector<Array<float>> region_weights;
   bool operator==(const BodySettings &) const = default;
 };
 
@@ -702,6 +703,7 @@ struct BodyInputs {
   double tightness = 0.0;
   double pressure = 0.0;
   double contraction = 0.0;
+  Vector<double> region_activation;
   Vector<double3> guides;
   /** Radius, grip and axial friction per guide. Negative radius denotes a normal eyelet. */
   Vector<double3> ties;

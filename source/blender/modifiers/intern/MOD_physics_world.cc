@@ -995,6 +995,32 @@ static const char *read_flesh(const Mesh &mesh,
                                 "Expected tetrahedra: place Tetrahedralize above this modifier, "
                                 "or use the Strand modifier for strands";
   }
+  if (data.use_activation && !data.activation_regions.is_empty()) {
+    /* Normalize only excess coverage, before averaging the four rest corners.
+     * Retain weights on the body and only small scalar drives in frame history. */
+    Array<double> coverage(mesh.verts_num, 0.0);
+    Vector<Array<float>> weights;
+    for (const MuscleRegion &region : data.activation_regions) {
+      auto paint = material_property(mesh, region.vertex_group, 0, 0);
+      for (const int v : paint.weights.index_range()) {
+        coverage[v] += paint.weights[v];
+      }
+      weights.append(std::move(paint.weights));
+      r_body.inputs.region_activation.append(std::clamp(double(region.activation), 0.0, 1.0));
+    }
+    const auto &cells = r_body.key.cells;
+    for (const Array<float> &paint : weights) {
+      Array<float> influence(cells.size(), 0.0f);
+      if (!paint.is_empty()) {
+        for (const int i : cells.index_range()) {
+          for (const int v : cells[i]) {
+            influence[i] += float(0.25 * paint[v] / std::max(1.0, coverage[v]));
+          }
+        }
+      }
+      r_body.settings.region_weights.append(std::move(influence));
+    }
+  }
   r_body.key.triangles = mesh_triangles(mesh);
   /* The mesh's faces are the boundary of its cells. Interior cell edges are loose edges. */
   Set<int3> cell_faces;

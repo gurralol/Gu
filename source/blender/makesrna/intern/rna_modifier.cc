@@ -1265,6 +1265,69 @@ void rna_physics_remove_animation(Main *bmain, ID *id, PointerRNA *ptr)
   }
 }
 
+static MuscleRegion *rna_muscle_region_new(ID *id,
+                                            TetrahedralSoftbodyModifierData *data,
+                                            ReportList *reports,
+                                            const char *name)
+{
+  if (rna_physics_is_baked(&data->modifier)) {
+    BKE_report(reports, RPT_ERROR, "Delete the bake before adding regions");
+    return nullptr;
+  }
+  auto *region = MEM_new<MuscleRegion>(__func__);
+  STRNCPY_UTF8(region->name, name[0] ? name : "Region");
+  BLI_addtail(&data->activation_regions, region);
+  BLI_uniquename(&data->activation_regions,
+                 region,
+                 "Region",
+                 '.',
+                 offsetof(MuscleRegion, name),
+                 sizeof(region->name));
+  DEG_id_tag_update(id, ID_RECALC_GEOMETRY);
+  WM_main_add_notifier(NC_OBJECT | ND_MODIFIER, id);
+  return region;
+}
+
+static std::optional<std::string> rna_MuscleRegion_path(const PointerRNA *ptr)
+{
+  auto *object = reinterpret_cast<Object *>(ptr->owner_id);
+  const auto *region = static_cast<const MuscleRegion *>(ptr->data);
+  for (ModifierData &md : object->modifiers) {
+    if (md.type != eModifierType_TetrahedralSoftbody) {
+      continue;
+    }
+    const auto &data = reinterpret_cast<TetrahedralSoftbodyModifierData &>(md);
+    if (BLI_findindex(&data.activation_regions, region) >= 0) {
+      char modifier_name[sizeof(md.name) * 2], name[sizeof(region->name) * 2];
+      BLI_str_escape(modifier_name, md.name, sizeof(modifier_name));
+      BLI_str_escape(name, region->name, sizeof(name));
+      return fmt::format("modifiers[\"{}\"].activation_regions[\"{}\"]", modifier_name, name);
+    }
+  }
+  return std::nullopt;
+}
+
+static void rna_muscle_region_remove(ID *id,
+                                     TetrahedralSoftbodyModifierData *data,
+                                     Main *bmain,
+                                     ReportList *reports,
+                                     PointerRNA *ptr)
+{
+  auto *region = static_cast<MuscleRegion *>(ptr->data);
+  if (rna_physics_is_baked(&data->modifier) ||
+      BLI_findindex(&data->activation_regions, region) < 0)
+  {
+    BKE_report(reports, RPT_ERROR, "Select a region on an unbaked body");
+    return;
+  }
+  rna_physics_remove_animation(bmain, id, ptr);
+  BLI_remlink(&data->activation_regions, region);
+  MEM_delete(region);
+  ptr->invalidate();
+  DEG_id_tag_update(id, ID_RECALC_GEOMETRY | ID_RECALC_ANIMATION);
+  WM_main_add_notifier(NC_OBJECT | ND_MODIFIER, id);
+}
+
 static void rna_TetrahedralSoftbody_pin_remove(ID *id,
                                                ModifierData *md,
                                                Main *bmain,
@@ -7808,6 +7871,42 @@ static void rna_def_modifier_skin(BlenderRNA *brna)
   RNA_define_lib_overridable(false);
 }
 
+static void rna_def_muscle_regions(BlenderRNA *brna)
+{
+  StructRNA *srna = RNA_def_struct(brna, "MuscleRegion", nullptr);
+  RNA_def_struct_ui_text(srna, "Muscle Region", "Painted fraction of the active fiber target");
+  RNA_def_struct_path_func(srna, "rna_MuscleRegion_path");
+  PropertyRNA *prop = RNA_def_property(srna, "name", PROP_STRING, PROP_NONE);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  RNA_def_struct_name_property(srna, prop);
+  RNA_def_property_ui_text(prop, "Name", "Stable animation identifier");
+
+  prop = RNA_def_property(srna, "vertex_group", PROP_STRING, PROP_NONE);
+  RNA_def_property_ui_text(prop, "Vertex Group", "Rest weights, averaged over each tetrahedron");
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+  prop = RNA_def_property(srna, "activation", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_range(prop, 0.0f, 1.0f);
+  RNA_def_property_ui_text(prop, "Activation", "Multiply the global drive inside this region");
+  RNA_def_property_override_flag(prop, PROPOVERRIDE_OVERRIDABLE_LIBRARY);
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  srna = RNA_def_struct(brna, "MuscleRegions", nullptr);
+  RNA_def_struct_sdna(srna, "TetrahedralSoftbodyModifierData");
+  RNA_def_struct_ui_text(srna, "Muscle Regions", "Local activation controls");
+  FunctionRNA *func = RNA_def_function(srna, "new", "rna_muscle_region_new");
+  RNA_def_function_flag(func, FUNC_USE_SELF_ID | FUNC_USE_REPORTS);
+  RNA_def_function_ui_description(func, "Add a painted activation region");
+  RNA_def_string(func, "name", "Region", 64, "Name", "Stable name for this region");
+  PropertyRNA *parm = RNA_def_pointer(func, "region", "MuscleRegion", "", "New region");
+  RNA_def_function_return(func, parm);
+  func = RNA_def_function(srna, "remove", "rna_muscle_region_remove");
+  RNA_def_function_flag(func, FUNC_USE_SELF_ID | FUNC_USE_MAIN | FUNC_USE_REPORTS);
+  RNA_def_function_ui_description(func, "Remove a region and its animation");
+  parm = RNA_def_pointer(func, "region", "MuscleRegion", "", "Region to remove");
+  RNA_def_parameter_flags(parm, PROP_NEVER_NULL, PARM_REQUIRED | PARM_RNAPTR);
+  RNA_def_parameter_clear_flags(parm, PROP_THICK_WRAP, ParameterFlag(0));
+}
+
 static void rna_def_tetrahedral_softbody_pin_groups(BlenderRNA *brna)
 {
   StructRNA *srna = RNA_def_struct(brna, "PhysicsPinGroup", nullptr);
@@ -8311,6 +8410,12 @@ static void rna_def_modifier_tetrahedral_softbody(BlenderRNA *brna)
                            "Vertices in this group follow their animated positions from earlier "
                            "in the modifier stack, held as firmly as their weight");
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "activation_regions", PROP_COLLECTION, PROP_NONE);
+  RNA_def_property_collection_sdna(prop, nullptr, "activation_regions", nullptr);
+  RNA_def_property_struct_type(prop, "MuscleRegion");
+  RNA_def_property_srna(prop, "MuscleRegions");
+  RNA_def_property_ui_text(prop, "Regions", "Painted activation regions");
 
   prop = RNA_def_property(srna, "pin_groups", PROP_COLLECTION, PROP_NONE);
   RNA_def_property_collection_sdna(prop, nullptr, "pin_groups", nullptr);
@@ -13732,6 +13837,7 @@ void RNA_def_modifier(BlenderRNA *brna)
   rna_def_modifier_tetrahedralize(brna);
   rna_def_modifier_deform_points(brna);
   rna_def_modifier_vertex_groups(brna);
+  rna_def_muscle_regions(brna);
   rna_def_tetrahedral_softbody_pin_groups(brna);
   rna_def_tetrahedral_softbody_attachments(brna);
   rna_def_modifier_liquid(brna);

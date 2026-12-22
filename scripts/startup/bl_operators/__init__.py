@@ -30,6 +30,7 @@ _modules = [
     "image",
     "image_as_planes",
     "mesh",
+    "muscle",
     "node",
     "object",
     "object_align",

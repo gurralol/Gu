@@ -88,9 +88,53 @@ def persistence(directory):
     assert local.modifiers[0].activation == .75 and linked.modifiers[0].activation == .5
 
 
+def regions(directory):
+    from bl_operators.muscle import activation_weights
+    obj, mod = fixture()
+    mod.use_activation = True
+    mod.activation = 1
+    edit = bpy.ops.object.muscle_region
+    bpy.ops.ed.undo_push(message="Uniform")
+    assert edit(operation='ADD', name="Head") == {'FINISHED'}
+    bpy.ops.ed.undo_push(message="Region")
+    bpy.ops.ed.undo()
+    assert not bpy.data.objects["Muscle"].modifiers[0].activation_regions
+    bpy.ops.ed.redo()
+    obj = bpy.data.objects["Muscle"]
+    mod = obj.modifiers[0]
+    first = mod.activation_regions[0]
+    assert first.activation == 1
+    np.testing.assert_array_equal(activation_weights(obj, mod), 0)
+    group = obj.vertex_groups[first.vertex_group]
+    group.add(range(4), 1, 'REPLACE')
+    group.add(range(4, 8), .5, 'REPLACE')
+    np.testing.assert_allclose(activation_weights(obj, mod), np.repeat([1, .5, 0], 4))
+    edit(operation='ADD', name="Head")
+    second = mod.activation_regions[1]
+    assert first.name != second.name
+    obj.vertex_groups[second.vertex_group].add(range(4), 1, 'REPLACE')
+    second.activation = .5
+    second.keyframe_insert("activation", frame=1)
+    np.testing.assert_allclose(activation_weights(obj, mod), np.repeat([.75, .5, 0], 4))
+    duplicate = obj.copy()
+    duplicate.modifiers[0].activation_regions[0].activation = 0
+    assert first.activation == 1
+    bpy.data.objects.remove(duplicate)
+    path = str(directory / "Regions.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path)
+    obj = bpy.data.objects["Muscle"]
+    mod = obj.modifiers[0]
+    np.testing.assert_allclose(activation_weights(obj, mod), np.repeat([.75, .5, 0], 4))
+    assert edit(operation='REMOVE', index=1) == {'FINISHED'}
+    assert len(mod.activation_regions) == 1
+    assert obj.vertex_groups.get("Head.001")  # Removing a control preserves painted data.
+
+
 if __name__ == "__main__":
     for amount in (0, .5, 1):
         np.testing.assert_allclose(motion(True, amount), motion(False, amount), atol=2e-6)
     with TemporaryDirectory() as directory:
         persistence(Path(directory))
+        regions(Path(directory))
     print("Muscle controls passed")
