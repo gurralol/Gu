@@ -273,6 +273,38 @@ def envelope():
     np.testing.assert_allclose(filtered, delayed(16, .12), atol=.02)
 
 
+def pulse():
+    obj, mod = fixture()
+    scene = bpy.context.scene
+    mod.use_activation = True
+    for frame, value in ((1, .2), (25, .4)):
+        mod.activation = value
+        mod.keyframe_insert("activation", frame=frame)
+        obj.location.x = value
+        obj.keyframe_insert("location", frame=frame)
+    other = scene.physics_groups.new("Unaffected")
+    baseline = np.array([sample(obj, f) for f in range(1, 26)])
+    scene.frame_set(1)
+    assert bpy.ops.object.muscle_pulse(start=5, duration=16) == {'FINISHED'}
+    layer = obj.animation_data.action.layers[-1]
+    assert layer.name == "Muscle Activation"
+    for f in range(1, 26):
+        value = sample(obj, f)
+        if f == 13:
+            np.testing.assert_allclose(mod.activation, 1)
+            np.testing.assert_allclose(obj.location.x, .3, atol=1e-6)
+            assert value[0] < baseline[f-1, 0] - .04
+    assert abs(mod.activation - .4) < 1e-6
+    other_state = other.point_cache.is_outdated
+    layer.mute = True
+    assert scene.physics_groups[0].point_cache.is_outdated
+    assert other.point_cache.is_outdated == other_state
+    np.testing.assert_allclose([sample(obj, f) for f in range(1, 26)], baseline, atol=2e-6)
+    action = obj.animation_data.action
+    action.layers.remove(layer)
+    np.testing.assert_allclose([sample(obj, f) for f in range(1, 26)], baseline, atol=2e-6)
+
+
 if __name__ == "__main__":
     for amount in (0, .5, 1):
         np.testing.assert_allclose(motion(True, amount), motion(False, amount), atol=2e-6)
@@ -283,5 +315,6 @@ if __name__ == "__main__":
     regional_motion()
     drivers()
     envelope()
+    pulse()
     rebake()
     print("Muscle controls passed")

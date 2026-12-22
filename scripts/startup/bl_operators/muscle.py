@@ -439,4 +439,62 @@ class OBJECT_OT_muscle_driver(Operator):
         return {'FINISHED'}
 
 
-classes = (OBJECT_OT_muscle_driver, OBJECT_OT_muscle_region, OBJECT_OT_muscle_axes, OBJECT_OT_muscle_overlay)
+class OBJECT_OT_muscle_pulse(Operator):
+    """Add a masked contraction with an editable fade to the object's current Action"""
+    bl_idname = "object.muscle_pulse"
+    bl_label = "Add Activation Layer"
+    bl_options = {'UNDO'}
+
+    start: IntProperty(name="Start", default=1)
+    duration: IntProperty(name="Duration", default=16, min=2)
+    strength: FloatProperty(name="Peak Activation", default=1, min=0, max=1, subtype='FACTOR')
+
+    @classmethod
+    def poll(cls, context):
+        return writable(context)
+
+    def invoke(self, context, event):
+        self.start = context.scene.frame_current
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, context):
+        from bl_operators.animation_layers import metadata, new_layer
+        obj = context.object
+        mod = body(context)
+        path = mod.path_from_id("activation")
+        adt = obj.animation_data
+        if adt and (adt.drivers.find(path) or adt.use_tweak_mode):
+            self.report({'WARNING'}, "Remove the global activation driver and exit NLA tweak mode first")
+            return {'CANCELLED'}
+        if adt and adt.action:
+            action, slot = adt.action, adt.action_slot
+            if (not action.is_editable or action.override_library or not slot or not action.layers or
+                    not action.layers[0].strips or any(layer.solo for layer in action.layers)):
+                self.report({'WARNING'}, "Choose an editable Action slot with a base strip and clear solo")
+                return {'CANCELLED'}
+            base = action.layers[0]
+            bag = base.strips[0].channelbag(slot)
+            if not bag or not any(c.data_path == path for c in bag.fcurves):
+                if base.lock or base.mute:
+                    self.report({'WARNING'}, "Key the resting activation on the base first")
+                    return {'CANCELLED'}
+                bag = base.strips[0].channelbag(slot, ensure=True)
+                bag.fcurves.new(data_path=path).keyframe_points.insert(self.start, mod.activation)
+        else:
+            if not mod.keyframe_insert("activation", frame=self.start):
+                return {'CANCELLED'}
+            action, slot = obj.animation_data.action, obj.animation_data.action_slot
+        layer = new_layer(action, "Muscle Activation")
+        bag = layer.strips[0].channelbag(slot)
+        curve = bag.fcurves.new(data_path=path)
+        curve.keyframe_points.insert(self.start, self.strength)
+        meta = metadata(action, layer)
+        meta["properties"] = {"activation": 1.0}
+        meta["weights"] = {str(float(self.start)): 0.,
+                           str(self.start + self.duration / 2): 1.,
+                           str(float(self.start + self.duration)): 0.}
+        action.update_tag()
+        return {'FINISHED'}
+
+
+classes = (OBJECT_OT_muscle_pulse, OBJECT_OT_muscle_driver, OBJECT_OT_muscle_region, OBJECT_OT_muscle_axes, OBJECT_OT_muscle_overlay)
