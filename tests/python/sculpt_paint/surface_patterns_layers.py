@@ -128,3 +128,35 @@ def reopen():
 
 
 reopen()
+
+
+def mapping():
+    edit = bpy.ops.sculpt.layer_edit
+    assert edit(action='PATTERN', pattern_mapping=2, pattern_uv="Absent") == {'CANCELLED'}
+    mesh, basis, _, ctx = sculpt.clay_compare.setup('Clay', 'cylinder', 81)
+    image = bpy.data.images.new("Gray", 8, 8, float_buffer=True)
+    image.pixels[:] = [.6, .6, .6, 1] * 64
+    image.update()
+    uv = mesh.uv_layers.active.name
+    args = dict(pattern_type=3, pattern_uv=uv, pattern_image=image.name, height_scale=.1)
+    assert edit(action='PATTERN', pattern_mapping=2, **args) == {'FINISHED'}
+    first = sculpt.positions(mesh)
+    assert edit(action='UPDATE_PATTERN', pattern_mapping=1, **args) == {'FINISHED'}
+    np.testing.assert_allclose(sculpt.positions(mesh), first, atol=1e-6)
+    np.testing.assert_allclose(np.linalg.norm(first - basis.reshape(-1, 3), axis=1), .06, atol=1e-6)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    obj = bpy.context.object
+    obj.data.materials.append(bpy.data.materials.new("Mapped"))
+    src = bpy.context.scene.surface_pattern
+    src.kind, src.image, src.mapping = 'IMAGE', image, 'UV'
+    assert bpy.ops.material.pattern_layer() == {'CANCELLED'}
+    src.uv_map = uv
+    assert bpy.ops.material.pattern_layer() == {'FINISHED'}
+    src.mapping = 'TRIPLANAR'
+    assert bpy.ops.material.pattern_layer() == {'FINISHED'}
+    obj.rotation_euler.z = 1.2
+    bpy.context.view_layer.update()
+    assert obj.active_material.paint_stack.active.pattern.mapping == 'TRIPLANAR'
+
+
+mapping()

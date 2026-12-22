@@ -16,7 +16,10 @@
 
 #include "BKE_bvhutils.hh"
 #include "BKE_collection.hh"
+#include "BKE_image.hh"
 #include "BKE_key.hh"
+#include "DNA_image_types.h"
+#include "IMB_interp.hh"
 #include "BKE_lib_id.hh"
 #include "BKE_material.hh"
 #include "BKE_mesh_remesh_voxel.hh"
@@ -447,6 +450,25 @@ static void decode(const IDProperty &item, MutableSpan<float3> delta)
   }
 }
 
+static float sample_pattern(const int type, float3 p, const float seed, const ImBuf *image)
+{
+  if (type == 1) {
+    return bke::surface_pattern::pores(p, 1.0f, seed);
+  }
+  if (type == 2) {
+    return noise::perlin(float4(p, seed));
+  }
+  if (!image) {
+    return 0;
+  }
+  const float u = math::fract(p.x) * image->x - .5f;
+  const float v = math::fract(p.y) * image->y - .5f;
+  if (image->float_data()) {
+    return imbuf::interpolate_bilinear_wrap_fl(image, u, v).x;
+  }
+  return imbuf::interpolate_bilinear_wrap_byte(image, u, v).x / 255.0f;
+}
+
 /* Offsets are a cache. Evaluate against the original surface, never the materialized result. */
 static void regenerate_pattern(const Mesh &mesh, const Span<float3> basis, IDProperty &item)
 {
@@ -454,6 +476,15 @@ static void regenerate_pattern(const Mesh &mesh, const Span<float3> basis, IDPro
   const float seed = float(integer(item, "seed"));
   const float size = IDP_group_lookup_float(item, "size").value_or(.12f);
   const float depth = IDP_group_lookup_float(item, "depth").value_or(.01f);
+  const int mapping = integer(item, "mapping");
+  const auto uv_name = IDP_group_lookup_string(item, "uv_map").value_or("");
+  const VArraySpan<float2> uv = *mesh.attributes().lookup<float2>(uv_name, bke::AttrDomain::Corner);
+  const GroupedSpan<int> corners = mesh.vert_to_corner_map();
+  IDProperty *image_ref = IDP_GetPropertyTypeFromGroup(&item, "image", IDP_ID);
+  Image *image = image_ref && IDP_ID_get(image_ref) && GS(IDP_ID_get(image_ref)->name) == ID_IM ?
+                     id_cast<Image *>(IDP_ID_get(image_ref)) : nullptr;
+  void *lock = nullptr;
+  ImBuf *buffer = image ? BKE_image_acquire_ibuf(image, nullptr, &lock) : nullptr;
   Array<float3> faces(mesh.faces_num);
   Array<float3> delta(basis.size());
   bke::mesh::normals_calc_faces(basis, mesh.faces(), mesh.corner_verts(), faces);
@@ -461,11 +492,32 @@ static void regenerate_pattern(const Mesh &mesh, const Span<float3> basis, IDPro
       basis, mesh.faces(), mesh.corner_verts(), mesh.vert_to_face_map(), faces, delta);
   threading::parallel_for(basis.index_range(), 2048, [&](IndexRange range) {
     for (const int i : range) {
-      const float value = type == 1 ? bke::surface_pattern::pores(basis[i], size, seed) :
-                                      noise::perlin(float4(basis[i] / size, seed));
+      auto sample = [&](const float3 &point) {
+        return sample_pattern(type, point / size, seed, buffer);
+      };
+      float value = 0;
+      if (mapping == 2 && !uv.is_empty() && !corners[i].is_empty()) {
+        /* Average samples, not coordinates, at split UV vertices. */
+        for (const int corner : corners[i]) {
+          value += sample(float3(uv[corner], 0));
+        }
+        value /= corners[i].size();
+      }
+      else if (mapping == 1) {
+        const float3 p = basis[i];
+        const float3 w = delta[i] * delta[i];
+        value = w.x * sample(float3(p.y, p.z, 0)) + w.y * sample(float3(p.x, p.z, 0)) +
+                w.z * sample(float3(p.x, p.y, 0));
+      }
+      else {
+        value = sample(basis[i]);
+      }
       delta[i] *= value * depth;
     }
   });
+  if (image) {
+    BKE_image_release_ibuf(image, buffer, lock);
+  }
   encode(item, delta);
 }
 
@@ -1244,6 +1296,24 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, "This operation needs a regular mesh mask");
     return OPERATOR_CANCELLED;
   }
+  ID *pattern_image = nullptr;
+  const std::string uv_map = RNA_string_get(op->ptr, "pattern_uv");
+  if (ELEM(action, Pattern, UpdatePattern)) {
+    if (RNA_int_get(op->ptr, "pattern_mapping") == 2 &&
+        !mesh.attributes().lookup<float2>(uv_map, bke::AttrDomain::Corner))
+    {
+      BKE_report(op->reports, RPT_WARNING, "Select a UV map or use surface mapping");
+      return OPERATOR_CANCELLED;
+    }
+    if (RNA_int_get(op->ptr, "pattern_type") == 3) {
+      const std::string name = RNA_string_get(op->ptr, "pattern_image");
+      pattern_image = BKE_libblock_find_name(CTX_data_main(C), ID_IM, name.c_str());
+      if (!pattern_image || !BKE_image_has_ibuf(id_cast<Image *>(pattern_image), nullptr)) {
+        BKE_report(op->reports, RPT_WARNING, "Open a readable mask image");
+        return OPERATOR_CANCELLED;
+      }
+    }
+  }
   Array<float3> height;
   if (action == Height) {
     const std::string source = RNA_string_get(op->ptr, "attribute");
@@ -1556,6 +1626,14 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
     store(target, "size", RNA_float_get(op->ptr, "pattern_size"));
     store(target, "seed", RNA_int_get(op->ptr, "pattern_seed"));
     store(target, "depth", RNA_float_get(op->ptr, "height_scale"));
+    store(target, "mapping", RNA_int_get(op->ptr, "pattern_mapping"));
+    store(target, "uv_map", StringRefNull(uv_map));
+    if (pattern_image) {
+      store(target, "image", pattern_image);
+    }
+    else if (IDProperty *old = IDP_GetPropertyFromGroup(&target, "image")) {
+      IDP_FreeFromGroup(&target, old);
+    }
     regenerate_pattern(mesh, basis, target);
   }
   store(*stack, "active", active);
@@ -1735,12 +1813,17 @@ void SCULPT_OT_layer_edit(wmOperatorType *ot)
   ot->flag = OPTYPE_REGISTER | OPTYPE_UNDO;
   RNA_def_enum(ot->srna, "action", actions, Add, "Action", "");
   RNA_def_property_flag(
-      RNA_def_int(ot->srna, "pattern_type", 1, 1, 2, "Pattern", "", 1, 2), PROP_HIDDEN);
+      RNA_def_int(ot->srna, "pattern_type", 1, 1, 3, "Pattern", "", 1, 3), PROP_HIDDEN);
   RNA_def_property_flag(
       RNA_def_int(ot->srna, "pattern_seed", 7, 0, 16777215, "Seed", "", 0, 1000), PROP_HIDDEN);
   RNA_def_property_flag(
       RNA_def_float(ot->srna, "pattern_size", .12f, .0001f, 10000, "Size", "", .001f, 2),
       PROP_HIDDEN);
+  RNA_def_property_flag(
+      RNA_def_int(ot->srna, "pattern_mapping", 0, 0, 2, "Mapping", "", 0, 2), PROP_HIDDEN);
+  RNA_def_property_flag(RNA_def_string(ot->srna, "pattern_uv", nullptr, 64, "UV", ""), PROP_HIDDEN);
+  RNA_def_property_flag(
+      RNA_def_string(ot->srna, "pattern_image", nullptr, 256, "Image", ""), PROP_HIDDEN);
   RNA_def_int(ot->srna, "layer", 0, 0, INT_MAX, "Layer", "", 0, INT_MAX);
   RNA_def_string(ot->srna, "name", nullptr, 64, "Name", "");
   RNA_def_property_flag(RNA_def_string(ot->srna, "attribute", nullptr, 64, "Attribute", ""),

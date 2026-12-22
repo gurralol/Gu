@@ -26,14 +26,41 @@ def material_signal(tree, pattern):
     seed = tree.nodes.new("ShaderNodeValue")
     seed.name = 'Seed'
     seed.outputs[0].default_value = pattern.seed
+    if pattern.mapping == 'UV':
+        uv = tree.nodes.new("ShaderNodeUVMap")
+        uv.uv_map = pattern.uv_map
+        coord = uv.outputs[0]
+    if pattern.mapping != 'TRIPLANAR':
+        return project(tree, pattern, coord, size.outputs[0], seed.outputs[0])
+
+    # Project in object axes and blend using squared normal components.
+    geometry = tree.nodes.new("ShaderNodeNewGeometry")
+    transform = tree.nodes.new("ShaderNodeVectorTransform")
+    transform.vector_type = 'NORMAL'
+    transform.convert_from, transform.convert_to = 'WORLD', 'OBJECT'
+    connect(tree, transform.inputs[0], geometry.outputs['Normal'])
+    normal = tree.nodes.new("ShaderNodeSeparateXYZ")
+    connect(tree, normal.inputs[0], transform.outputs[0])
+    xyz = tree.nodes.new("ShaderNodeSeparateXYZ")
+    connect(tree, xyz.inputs[0], coord)
+    total = 0
+    for axis, (u, v) in enumerate(((1, 2), (0, 2), (0, 1))):
+        plane = tree.nodes.new("ShaderNodeCombineXYZ")
+        connect(tree, plane.inputs[0], xyz.outputs[u])
+        connect(tree, plane.inputs[1], xyz.outputs[v])
+        value = project(tree, pattern, plane.outputs[0], size.outputs[0], seed.outputs[0])
+        weight = operation(tree, 'Math', 'MULTIPLY', normal.outputs[axis], normal.outputs[axis])
+        total = operation(tree, 'Math', 'MULTIPLY_ADD', weight, value, total)
+    return total
+
+
+def project(tree, pattern, coord, size, seed):
     if pattern.kind == 'PORES':
-        return pore_nodes(tree, coord, size.outputs[0], seed.outputs[0])
-    point = operation(tree, 'VectorMath', 'DIVIDE', coord, size.outputs[0])
+        return pore_nodes(tree, coord, size, seed)
+    point = operation(tree, 'VectorMath', 'DIVIDE', coord, size)
     if pattern.kind == 'IMAGE':
         node = tree.nodes.new('ShaderNodeTexImage')
         node.image = pattern.image
-        node.projection = 'BOX'
-        node.projection_blend = .2
         connect(tree, node.inputs['Vector'], point)
         mono = tree.nodes.new("ShaderNodeRGBToBW")
         connect(tree, mono.inputs[0], node.outputs['Color'])
@@ -43,7 +70,7 @@ def material_signal(tree, pattern):
     noise.inputs['Scale'].default_value = 1
     noise.inputs['Detail'].default_value = 0
     connect(tree, noise.inputs['Vector'], point)
-    connect(tree, noise.inputs['W'], seed.outputs[0])
+    connect(tree, noise.inputs['W'], seed)
     return noise.outputs['Fac']
 
 
@@ -90,6 +117,9 @@ class MATERIAL_OT_pattern_layer(bpy.types.Operator):
             self.report({'WARNING'}, "Choose a pattern or relink the source image")
             return {'CANCELLED'}
         mat = context.object.active_material
+        if source.mapping == 'UV' and source.uv_map not in context.object.data.uv_layers:
+            self.report({'WARNING'}, "Select a UV map or use surface mapping")
+            return {'CANCELLED'}
         append_layer(mat, principled(mat), source)
         mat.paint_stack.version = 1
         context.view_layer.update()
@@ -129,7 +159,13 @@ KINDS = [('NONE', 'None', ''), ('PORES', 'Skin Pores', 'Seeded surface pores'),
          ('NOISE', 'Noise', 'Smooth noise'), ('IMAGE', 'Image', 'Grayscale image')]
 
 
+MAPPINGS = [('OBJECT', 'Object', 'Model coordinates'), ('TRIPLANAR', 'Triplanar', 'Blend three projections'),
+            ('UV', 'UV', 'Use a named UV map')]
+
+
 class SurfacePattern(bpy.types.PropertyGroup):
+    mapping: EnumProperty(items=MAPPINGS)
+    uv_map: StringProperty(name="UV Map")
     version: IntProperty(default=1)
     kind: EnumProperty(items=KINDS, default='NONE')
     seed: IntProperty(name="Seed", min=0, max=16777215, default=7, update=update_material)
@@ -141,7 +177,7 @@ class SurfacePattern(bpy.types.PropertyGroup):
     previous_mapping: StringProperty()
 
     def assign(self, source):
-        for key in ('version', 'kind', 'size', 'seed', 'mode', 'image'):
+        for key in ('version', 'kind', 'size', 'seed', 'mode', 'image', 'mapping', 'uv_map'):
             setattr(self, key, getattr(source, key))
 
     def missing(self):
@@ -295,6 +331,7 @@ class PAINT_OT_pattern_choose(bpy.types.Operator):
 
     def execute(self, context):
         context.scene.surface_pattern.kind = self.selection
+        context.scene.surface_pattern.mapping = 'TRIPLANAR' if self.selection == 'IMAGE' else 'OBJECT'
         return {'FINISHED'}
 
 
@@ -307,6 +344,9 @@ class SCULPT_OT_pattern_settings(bpy.types.Operator):
         item = stack["layer_%d" % stack["active"]]
         source = context.scene.surface_pattern
         source.kind = KINDS[item["pattern"]][0]
+        source.mapping = MAPPINGS[item.get("mapping", 0)][0]
+        source.uv_map = item.get("uv_map", "")
+        source.image = item.get("image")
         source.size, source.seed, source.depth = item["size"], item["seed"], item["depth"]
         return {'FINISHED'}
 
@@ -317,14 +357,17 @@ def draw_relief(box, context, source):
     live = item and item.get("pattern")
     if live:
         box.operator("sculpt.pattern_settings", icon='EYEDROPPER')
-    if source.kind not in {'PORES', 'NOISE'}:
+    if source.kind == 'NONE' or source.missing():
         return
     box.prop(source, 'depth')
     for update in range(2 if live else 1):
         op = box.operator("sculpt.layer_edit", text="Update Pattern" if update else "Add Pattern Layer")
         op.action = 'UPDATE_PATTERN' if update else 'PATTERN'
-        op.name = "Skin Pores" if source.kind == 'PORES' else "Noise"
-        op.pattern_type = 1 if source.kind == 'PORES' else 2
+        op.pattern_type = next(i for i, k in enumerate(KINDS) if k[0] == source.kind)
+        op.name = KINDS[op.pattern_type][1]
+        op.pattern_mapping = next(i for i, m in enumerate(MAPPINGS) if m[0] == source.mapping)
+        op.pattern_uv = source.uv_map
+        op.pattern_image = source.image.name if source.image else ""
         op.pattern_seed, op.pattern_size, op.height_scale = source.seed, source.size, source.depth
 
 
@@ -342,6 +385,12 @@ def draw_picker(layout, context, *, layer=False):
             box.prop(source, 'size')
             if source.kind == 'PORES' or layer:
                 box.prop(source, 'seed')
+        if layer:
+            if source.kind == 'IMAGE':
+                box.prop(source, 'size')
+            box.prop(source, 'mapping', text="Mapping")
+            if source.mapping == 'UV':
+                box.prop_search(source, 'uv_map', context.object.data, 'uv_layers')
         if not layer:
             box.operator('paint.surface_pattern', text="Use on Brush").action = 'APPLY'
     if layer and context.mode != 'SCULPT' and source.kind != 'NONE':

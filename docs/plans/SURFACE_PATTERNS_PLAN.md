@@ -134,7 +134,7 @@ Depends on 1.1–1.3. This is the first milestone for artist review.
 
 Build on the two live evaluation paths in stage 2.
 
-- [ ] **3.1 Complete mapping.** Add triplanar image blending and explicit UV selection alongside object space. Rotate the model and camera, inspect axis transitions and test a missing UV map. Only operations writing texture pixels require UVs.
+- [x] **3.1 Complete mapping.** Add triplanar image blending and explicit UV selection alongside object space. Rotate the model and camera, inspect axis transitions and test a missing UV map. Only operations writing texture pixels require UVs.
 
 - [ ] **3.2 Add Stamp and Stroke.** Test a single rotated impression and evenly spaced repeats following a curved stroke in both modes. Check pressure, symmetry, cancellation and undo.
 
