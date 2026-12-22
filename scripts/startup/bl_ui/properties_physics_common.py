@@ -687,6 +687,7 @@ class PHYSICS_PT_tetrahedral_soft_body_activation(TetrahedralSoftBodyPanel, Pane
         for key, label in (('AXES', "Show Axes"), ('WEIGHTS', "Show Activation")):
             row.operator("object.muscle_overlay", text=label).mode = key
         row = controls.row(align=True)
+        row.operator("object.muscle_overlay", text="Response").mode = 'STATS'
         row.operator("object.muscle_axes", icon='BRUSH_DATA')
         from bl_operators.muscle import AXIS, TOPOLOGY, topology
         mesh = context.object.data

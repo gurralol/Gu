@@ -256,6 +256,70 @@ class OBJECT_OT_muscle_axes(Operator):
 _overlay = None
 
 
+def tissue_metrics(obj, mod, graph):
+    """Compare the evaluated mesh to applied rest cells in local coordinates."""
+    import numpy as np
+    mesh = obj.data
+    attrs = mesh.attributes
+    if ".blendphys_tet_ab" in attrs and ".blendphys_tet_cd" in attrs:
+        cells = [(*a.value, *b.value) for a, b in zip(attrs[".blendphys_tet_ab"].data,
+                                                     attrs[".blendphys_tet_cd"].data) if a.value[0] >= 0]
+    elif ".blendphys_tet_center" in attrs:
+        cells = [(*p.vertices, c.value) for p, c in zip(mesh.polygons, attrs[".blendphys_tet_center"].data)
+                 if c.value >= 0 and len(p.vertices) == 3]
+    else:
+        return None
+    evaluated = obj.evaluated_get(graph).data
+    if not cells or len(evaluated.vertices) != len(mesh.vertices):
+        return None
+    cells = np.asarray(cells)
+    if cells.min() < 0 or cells.max() >= len(mesh.vertices):
+        return None
+
+    def edges(data):
+        points = np.array([v.co[:] for v in data.vertices])[cells]
+        return (points[:, 1:] - points[:, :1]).transpose(0, 2, 1)
+
+    base = edges(mesh)
+    determinant = np.linalg.det(base)
+    if np.any(abs(determinant) < 1e-18):
+        return None
+    weights = abs(determinant)
+    current = edges(evaluated)
+    direction = np.tile(mod.fiber_direction[:], (len(cells), 1))
+    attr = attrs.get(AXIS)
+    if attr and attr.domain == 'POINT' and attr.data_type == 'FLOAT_VECTOR':
+        axes = np.array([item.vector[:] for item in attr.data])[cells]
+        total = np.zeros_like(direction)
+        for corner in range(4):
+            vector = axes[:, corner]
+            vector = vector / np.maximum(np.linalg.norm(vector, axis=1, keepdims=True), 1e-12)
+            total += np.where(np.sum(total*vector, axis=1, keepdims=True) < 0, -vector, vector)
+        direction = np.where(np.linalg.norm(total, axis=1, keepdims=True) > 1e-10, total, direction)
+    norm = np.linalg.norm(direction, axis=1)
+    if not np.all(norm):
+        return None
+    change = current @ np.linalg.inv(base)
+    fiber = np.einsum("ijk,ik->ij", change, direction / norm[:, None])
+    target = mod.activation * mod.fiber_contraction * activation_weights(obj, mod)[cells].mean(axis=1)
+    return tuple(np.average(values, weights=weights) for values in
+                 (target, 1 - np.linalg.norm(fiber, axis=1), np.linalg.det(change) - 1))
+
+
+def draw_metrics(uid, mode):
+    import blf
+    obj = bpy.context.active_object
+    if not obj or obj.session_uid != uid or not body(bpy.context):
+        return
+    values = tissue_metrics(obj, body(bpy.context), bpy.context.evaluated_depsgraph_get())
+    text = ("Target %.2f%%    Measured %.2f%%    Volume %+.2f%%" % tuple(v*100 for v in values)
+            if values else "Apply valid tetrahedra and set a fiber direction")
+    blf.position(0, 24, 55, 0)
+    blf.size(0, 15)
+    blf.color(0, 1, .85, .45, 1)
+    blf.draw(0, text)
+
+
 def draw_overlay(uid, mode):
     import gpu
     from gpu_extras.batch import batch_for_shader
@@ -299,7 +363,7 @@ class OBJECT_OT_muscle_overlay(Operator):
     bl_idname = "object.muscle_overlay"
     bl_label = "Muscle Overlay"
 
-    mode: EnumProperty(items=[('AXES', "Axes", ""), ('WEIGHTS', "Activation", "")])
+    mode: EnumProperty(items=[('AXES', "Axes", ""), ('WEIGHTS', "Activation", ""), ('STATS', "Response", "")])
 
     def execute(self, context):
         global _overlay
@@ -309,7 +373,9 @@ class OBJECT_OT_muscle_overlay(Operator):
             bpy.types.SpaceView3D.draw_handler_remove(previous[0], 'WINDOW')
             _overlay = None
         if not previous or previous[1] != current:
-            handle = bpy.types.SpaceView3D.draw_handler_add(draw_overlay, current, 'WINDOW', 'POST_VIEW')
+            metrics = self.mode == 'STATS'
+            handle = bpy.types.SpaceView3D.draw_handler_add(
+                draw_metrics if metrics else draw_overlay, current, 'WINDOW', 'POST_PIXEL' if metrics else 'POST_VIEW')
             _overlay = handle, current
         for area in context.screen.areas:
             if area.type == 'VIEW_3D':

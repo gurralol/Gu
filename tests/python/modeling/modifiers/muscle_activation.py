@@ -91,6 +91,82 @@ def build():
     return muscle, bone, skin
 
 
+def add_sleeve(skin):
+    scene = bpy.context.scene
+    # Keep the display skin downstream of the arm. Only the garment sees it as a collider.
+    for name, obj in (("Skeleton", bpy.data.objects["Humerus"]), ("Skin contact", skin)):
+        collection = bpy.data.collections.new(name)
+        scene.collection.children.link(collection)
+        collection.objects.link(obj)
+    scene.physics_colliders = bpy.data.collections["Skeleton"]
+    skin.modifiers.new("Garment contact", 'COLLISION')
+    skin.collision.thickness_outer = .001
+    group = scene.physics_groups.new("Sleeve")
+    group.override_colliders = True
+    group.colliders = bpy.data.collections["Skin contact"]
+    # Sample regular rings against the actual triangulated skin for straight cuffs.
+    tree = BVHTree.FromPolygons([v.co for v in skin.data.vertices],
+                                [p.vertices[:] for p in skin.data.polygons], all_triangles=True)
+    mesh = bpy.data.meshes.new("Sleeve")
+    points, faces = [], []
+    sides = 20
+    for ring, height in enumerate(np.linspace(-.065, .116, 7)):
+        for i in range(sides):
+            angle = 2*np.pi*i/sides
+            ray = Vector((np.cos(angle), np.sin(angle), 0))
+            hit = tree.ray_cast(Vector((0, 0, height)), ray)[0]
+            points.append(hit + ray * .002)
+            if ring:
+                a = sides*(ring-1) + i
+                b = sides*(ring-1) + (i+1) % sides
+                faces.append((a, b, b+sides, a+sides))
+    mesh.from_pydata(points, [], faces)
+    sleeve = bpy.data.objects.new("Sleeve", mesh)
+    scene.collection.objects.link(sleeve)
+    sleeve.matrix_world = skin.matrix_world
+    cloth = sleeve.modifiers.new("Sleeve", 'CLOTH')
+    cloth.collision_settings.distance_min = .002
+    group.assign(sleeve)
+    return sleeve
+
+
+def transfer(path):
+    from bl_operators.muscle import tissue_metrics
+    muscle, bone, skin = build()
+    add_sleeve(skin)
+    mod = muscle.modifiers["Muscle"]
+    muscle.animation_data_clear()
+    mod.use_activation = True
+    mod.fiber_contraction = .15
+    for frame, value in ((1, 0), (12, 0), (30, 1), (36, 1)):
+        mod.activation = value
+        mod.keyframe_insert("activation", frame=frame)
+    bpy.ops.wm.save_as_mainfile(filepath=str(path))
+    samples = []
+    for active in (False, True):
+        bpy.ops.wm.open_mainfile(filepath=str(path))
+        muscle = bpy.data.objects["Biceps"]
+        mod = muscle.modifiers["Muscle"]
+        if not active:
+            muscle.animation_data_clear()
+            mod.activation = 0
+        skin = bpy.data.objects["Bound skin"]
+        assert skin.modifiers[0].is_bound and not any(m.type == 'ARMATURE' for m in skin.modifiers)
+        fat = skin.modifiers[0].target
+        fascia = fat.modifiers[-1].attachments[0].target
+        for frame in range(1, 31):
+            bpy.context.scene.frame_set(frame)
+        values = tissue_metrics(muscle, mod, bpy.context.evaluated_depsgraph_get())
+        assert abs(values[0] - (.15 if active else 0)) < 1e-5 and abs(values[2]) < .04
+        if active:
+            assert .09 < values[1] < .11
+        samples.append([positions(o) for o in (fascia, fat, skin, bpy.data.objects["Sleeve"])])
+    for name, a, b in zip(("Fascia", "Fat", "Skin", "Sleeve"), *samples):
+        peak = np.linalg.norm(a-b, axis=1).max() * 1000
+        print(name, "activation displacement mm", peak)
+        assert .001 < peak < 30, (name, peak)
+
+
 def positions(obj):
     ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
     return np.array([tuple(ev.matrix_world @ vertex.co) for vertex in ev.data.vertices])
@@ -180,4 +256,5 @@ def check(path):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
+        transfer(Path(temp) / "Sleeve.blend")
         check(Path(sys.argv[sys.argv.index("--") + 1]) if "--" in sys.argv else Path(temp) / "Arm.blend")
