@@ -566,27 +566,44 @@ def make_texture(pattern):
 _previews = None
 
 
-def thumbnail(pattern):
+STAMPS = {'PLATES_IMG': ('Plate Stamp', 'FISH'), 'TUFT_IMG': ('Tuft Stamp', 'FUR'),
+          'SKIN_IMG': ('Skin Stamp', 'WRINKLE')}
+
+
+def sample_pixels(pattern, resolution, stamp):
+    tex = make_texture(pattern)
+    extent = .6 if pattern.kind in FUR else 1
+    try:
+        values = []
+        for y in range(resolution):
+            for x in range(resolution):
+                u, v = (x + .5) / resolution, (y + .5) / resolution
+                value = tex.evaluate((u * extent, v * extent, 0))[3]
+                if stamp:
+                    radius_sq = (2*u - 1)**2 + (2*v - 1)**2
+                    value *= min(1, max(0, 2 * (1 - radius_sq)))
+                values.extend((value, value, value, 1))
+        return values
+    finally:
+        bpy.data.textures.remove(tex)
+
+
+def stamp_pattern(key):
+    from types import SimpleNamespace
+    return SimpleNamespace(kind=STAMPS[key][1], seed=7, size=.17)
+
+
+def thumbnail(pattern, stamp=None):
     global _previews
     import bpy.utils.previews
     if _previews is None:
         _previews = bpy.utils.previews.new()
-    if pattern.kind not in _previews:
-        preview = _previews.new(pattern.kind)
-        tex = make_texture(pattern)
-        try:
-            values = []
-            resolution = 48
-            for y in range(resolution):
-                for x in range(resolution):
-                    extent = .6 if pattern.kind in FUR else 1
-                    v = tex.evaluate((x * extent / resolution, y * extent / resolution, 0))[3]
-                    values.extend((v, v, v, 1))
-            preview.image_size = (resolution, resolution)
-            preview.image_pixels_float = values
-        finally:
-            bpy.data.textures.remove(tex)
-    return _previews[pattern.kind].icon_id
+    key = stamp or pattern.kind
+    if key not in _previews:
+        preview = _previews.new(key)
+        preview.image_size = (48, 48)
+        preview.image_pixels_float = sample_pixels(pattern, 48, stamp)
+    return _previews[key].icon_id
 
 
 def active_brush(context):
@@ -706,6 +723,7 @@ class PAINT_OT_pattern_browser(bpy.types.Operator):
         from types import SimpleNamespace
         self.icons = {kind: thumbnail(SimpleNamespace(kind=kind, seed=7, size=.12))
                       for kind, _, _ in KINDS[1:] if kind != 'IMAGE'}
+        self.icons.update({key: thumbnail(stamp_pattern(key), key) for key in STAMPS})
         return context.window_manager.invoke_popup(self, width=520)
 
     def draw(self, context):
@@ -726,6 +744,13 @@ class PAINT_OT_pattern_browser(bpy.types.Operator):
                     col.label(text="Import", icon='IMAGE_DATA')
                 col.operator('paint.pattern_choose', text=label).selection = kind
 
+        if self.family in {'ALL', 'Images'}:
+            for key, (label, _) in STAMPS.items():
+                if self.search.casefold() in label.casefold():
+                    col = grid.column()
+                    col.template_icon(icon_value=self.icons[key], scale=4.5)
+                    col.operator('paint.pattern_choose', text=label).selection = key
+
     def execute(self, context):
         return {'FINISHED'}
 
@@ -735,13 +760,27 @@ class PAINT_OT_pattern_choose(bpy.types.Operator):
     bl_label = "Choose Surface Pattern"
     bl_options = {'UNDO'}
 
-    selection: EnumProperty(items=KINDS)
+    selection: EnumProperty(items=KINDS + [(k, v[0], "Packed grayscale stamp") for k, v in STAMPS.items()])
 
     def execute(self, context):
-        context.scene.surface_pattern.kind = self.selection
-        context.scene.surface_pattern.mode = ('STAMP' if self.selection == 'IMAGE' else
-                                              'STROKE' if self.selection in FUR else 'SURFACE')
-        context.scene.surface_pattern.mapping = 'TRIPLANAR' if self.selection in SCALES | {'IMAGE', 'BARK', 'WOOD'} else 'OBJECT'
+        if self.selection in STAMPS:
+            key = self.selection
+            image = next((im for im in bpy.data.images if im.get('gu_stamp_v1') == key and
+                          not im.is_dirty and im.packed_file), None)
+            if not image:
+                pixels = sample_pixels(stamp_pattern(key), 256, True)
+                image = bpy.data.images.new(STAMPS[key][0], 256, 256, alpha=False)
+                image.colorspace_settings.name = 'Non-Color'
+                image.pixels.foreach_set(pixels)
+                image.update()
+                image.pack()
+                image['gu_stamp_v1'] = key
+            context.scene.surface_pattern.image = image
+        kind = 'IMAGE' if self.selection in STAMPS else self.selection
+        context.scene.surface_pattern.kind = kind
+        context.scene.surface_pattern.mode = ('STAMP' if kind == 'IMAGE' else
+                                              'STROKE' if kind in FUR else 'SURFACE')
+        context.scene.surface_pattern.mapping = 'TRIPLANAR' if kind in SCALES | {'IMAGE', 'BARK', 'WOOD'} else 'OBJECT'
         return {'FINISHED'}
 
 

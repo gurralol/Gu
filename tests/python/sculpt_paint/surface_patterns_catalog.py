@@ -94,3 +94,10 @@ scale_rows()
 
 assert set.union(*sp.FAMILIES.values()) == {kind for kind, _, _ in sp.KINDS[1:]}
 assert sum(map(len, sp.FAMILIES.values())) == len(sp.KINDS) - 1
+
+for key in sp.STAMPS:
+    assert bpy.ops.paint.pattern_choose(selection=key) == {'FINISHED'}
+    stamp = bpy.context.scene.surface_pattern
+    assert stamp.kind == 'IMAGE' and stamp.mode == 'STAMP' and stamp.image.packed_file
+    samples = stamp.image.pixels[::4]
+    assert min(samples) == 0 and max(samples) > .3

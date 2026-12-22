@@ -184,7 +184,7 @@ For each family, ship previews, defaults and brush and layer tests. Compare repe
 
 - [x] **7.1 Run regressions and profile.** Build in `~/Projects/build_gu`. Run `ctest --test-dir ~/Projects/build_gu -R '^bl_(surface_patterns|sculpt|texture_paint|stylized_paint|paint_stack)' --output-on-failure`. Check vertex, weight and Grease Pencil after shared brush changes. Compare against stage 0 and the existing sculpt and painting plan budgets, including the 5% legacy regression threshold.
 
-- [ ] **7.2 Verify an artist workflow.** Start a creature without UVs, sculpt scales, paint flow and density, preview several material channels, remesh a copy, unwrap and bake. Reopen both versions and verify independent editing. Record screenshots, timings, failures and remaining limits.
+- [x] **7.2 Verify an artist workflow.** Start a creature without UVs, sculpt scales, paint flow and density, preview several material channels, remesh a copy, unwrap and bake. Reopen both versions and verify independent editing. Record screenshots, timings, failures and remaining limits.
 
 ## References
 
@@ -225,3 +225,34 @@ The foreground window test exercised a Flow stroke and opened the picker in 104 
 
 These are CPU medians from surface_patterns_profile.py, excluding redraw.
 Expect a visible pause on release at five million points.
+
+## 7.2 Hatchling study
+
+Run the following from the checkout with a fresh output directory.
+
+```sh
+../build_gu/bin/blender -b --factory-startup --python-exit-code 1 \
+  -P tests/python/sculpt_paint/surface_patterns_study.py -- /tmp/hatchling
+```
+
+Open Hatchling.blend and switch to Material Preview or Rendered mode. Live has
+no UVs. Its plate and pore sculpt layers carry Flow and Density respectively.
+The material has its own triplanar scales with color, roughness and height.
+Unhide Baked in the Outliner and frame it to inspect the separate remeshed
+skin with regular sculpt layers, UVs and packed paint coverage and mask.
+
+The 22.85 s run included 0.25 s for voxel remeshing, 0.88 s for the 1024²
+material bake, two file opens and a Cycles render. After reopening, editing the
+live roughness left the baked value intact and the live Density brush still worked.
+Review files are in the local Reviews/SurfacePatterns directory under the project
+documents folder. Picker.png shows the foreground brush test and Hatchling.png
+shows the live render. The first picker review exposed missing ready-made image
+masks. Added Plate, Tuft and Skin stamps and reran all six pattern tests and the
+window check successfully.
+
+Choose Patterns in Sculpt or Texture Paint, select a thumbnail by its name,
+then use Use on Brush or Add Pattern Layer. Image stamps are packed on first
+selection. Brush controls vary by generator. Local controls apply on release
+and are limited by mesh resolution. Use regular mesh layers for this workflow.
+Multires and dynamic topology changes that would invalidate control data are
+guarded. Remesh projection can alter fine details, especially on thin surfaces.
