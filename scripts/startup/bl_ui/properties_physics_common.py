@@ -678,6 +678,17 @@ class PHYSICS_PT_tetrahedral_soft_body_activation(TetrahedralSoftBodyPanel, Pane
             box.prop(region, "activation", slider=True)
         if modifier.activation_regions:
             controls.label(text="Unpainted points stay passive", icon='INFO')
+        row = controls.row(align=True)
+        for key, label in (('AXES', "Show Axes"), ('WEIGHTS', "Show Activation")):
+            row.operator("object.muscle_overlay", text=label).mode = key
+        row = controls.row(align=True)
+        row.operator("object.muscle_axes", icon='BRUSH_DATA')
+        from bl_operators.muscle import AXIS, TOPOLOGY, topology
+        mesh = context.object.data
+        if AXIS in mesh.attributes:
+            row.operator("object.muscle_axes", text="", icon='TRASH').clear = True
+            if mesh.get(TOPOLOGY) != topology(mesh):
+                controls.label(text="Topology changed. Repaint fiber axes", icon='ERROR')
 
 
 class PHYSICS_PT_tetrahedral_soft_body_advanced(TetrahedralSoftBodyPanel, Panel):

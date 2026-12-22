@@ -131,10 +131,37 @@ def regions(directory):
     assert obj.vertex_groups.get("Head.001")  # Removing a control preserves painted data.
 
 
+def axes():
+    from bl_operators.muscle import paint_axes, topology, AXIS
+    from mathutils import Vector
+    obj, mod = fixture()
+    mesh = obj.data
+    mod.use_activation = True
+    mod.activation = 1
+    obj.rotation_euler.y = 1.2
+    obj.scale.x = -1
+    before = topology(mesh)
+    paint_axes(mesh, Vector((0, 0, 0)), .3, Vector((1, 0, 0)), 1)
+    paint_axes(mesh, Vector((0, 0, 0)), .3, Vector((-1, 0, 0)), .5)
+    paint_axes(mesh, Vector((0, 0, 0)), .3, Vector((0, 0, 0)), .5, smooth=True)
+    data = mesh.attributes[AXIS].data
+    for i in range(4):
+        assert abs(data[i].vector.x) > .99
+    data[1].vector = (-1, 0, 0)
+    assert topology(mesh) == before
+    for frame in range(1, 25):
+        lengths = sample(obj, frame)
+    np.testing.assert_allclose(lengths[0], 1, atol=2e-6)
+    assert .75 < lengths[1] < .85
+    mesh.vertices.add(1)
+    assert topology(mesh) != before
+
+
 if __name__ == "__main__":
     for amount in (0, .5, 1):
         np.testing.assert_allclose(motion(True, amount), motion(False, amount), atol=2e-6)
     with TemporaryDirectory() as directory:
         persistence(Path(directory))
         regions(Path(directory))
+    axes()
     print("Muscle controls passed")

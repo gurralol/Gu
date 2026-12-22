@@ -2,7 +2,7 @@
 """Muscle controls on the active tetrahedral body."""
 
 import bpy
-from bpy.props import EnumProperty, IntProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy.types import Operator
 
 
@@ -97,4 +97,224 @@ class OBJECT_OT_muscle_region(Operator):
         return {'FINISHED'}
 
 
-classes = (OBJECT_OT_muscle_region,)
+AXIS = "muscle_fiber_axis"
+TOPOLOGY = "_gu_fiber_topology"
+
+
+def topology(mesh):
+    from hashlib import blake2b
+    from array import array
+    h = blake2b(digest_size=16)
+    h.update(repr((len(mesh.vertices), len(mesh.edges), len(mesh.polygons))).encode())
+    data = array('i', [0]) * (len(mesh.edges) * 2)
+    mesh.edges.foreach_get("vertices", data)
+    h.update(data)
+    for name in (".blendphys_tet_center", ".blendphys_tet_ab", ".blendphys_tet_cd"):
+        if name in mesh.attributes:
+            values = mesh.attributes[name].data
+            width = 1 if name == ".blendphys_tet_center" else 2
+            data = array('i', [0]) * (len(values) * width)
+            values.foreach_get("value", data)
+            h.update(data)
+    return h.hexdigest()
+
+
+def paint_axes(mesh, center, radius, axis, strength, smooth=False):
+    """Treat the two ends of a fiber as equivalent when mixing directions."""
+    from mathutils import Vector
+    attr = mesh.attributes.get(AXIS)
+    if attr is None:
+        attr = mesh.attributes.new(AXIS, 'FLOAT_VECTOR', 'POINT')
+    data = attr.data
+    changes = {}
+    neighbors = {}
+    if smooth:
+        for edge in mesh.edges:
+            a, b = edge.vertices
+            neighbors.setdefault(a, []).append(b)
+            neighbors.setdefault(b, []).append(a)
+    for v in mesh.vertices:
+        distance = (v.co - center).length
+        if distance >= radius:
+            continue
+        old = data[v.index].vector.normalized()
+        if smooth:
+            target = Vector((0, 0, 0))
+            for i in neighbors.get(v.index, ()):
+                other = data[i].vector
+                target += -other if other.dot(target) < 0 else other
+            if target.length_squared < 1e-10:
+                continue
+            target.normalize()
+        else:
+            target = axis.normalized()
+        if old.dot(target) < 0:
+            target = -target
+        changes[v.index] = old.lerp(target, strength * (1 - distance/radius)).normalized()
+    for i, value in changes.items():
+        data[i].vector = value
+    mesh.update()
+
+
+def viewport(context, event):
+    for area in context.screen.areas:
+        if area.type != 'VIEW_3D':
+            continue
+        for region in area.regions:
+            x, y = event.mouse_x - region.x, event.mouse_y - region.y
+            if region.type == 'WINDOW' and 0 <= x < region.width and 0 <= y < region.height:
+                return region, area.spaces.active.region_3d, (x, y)
+    return None
+
+
+class OBJECT_OT_muscle_axes(Operator):
+    """Drag across the resting mesh in a 3D View. Shift smooths nearby axes"""
+    bl_idname = "object.muscle_axes"
+    bl_label = "Paint Fiber Direction"
+    bl_options = {'UNDO'}
+
+    radius: FloatProperty(name="Radius", default=.025, min=.00001, subtype='DISTANCE')
+    strength: FloatProperty(name="Strength", default=1, min=.01, max=1, subtype='FACTOR')
+    clear: BoolProperty(default=False, options={'HIDDEN'})
+
+    @classmethod
+    def poll(cls, context):
+        return writable(context) and context.mode == 'OBJECT'
+
+    def invoke(self, context, event):
+        mesh = context.object.data
+        if self.clear:
+            return context.window_manager.invoke_confirm(self, event, title="Clear painted axes?")
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, context):
+        from mathutils.bvhtree import BVHTree
+        obj = context.object
+        mesh = obj.data
+        if self.clear:
+            if AXIS in mesh.attributes:
+                mesh.attributes.remove(mesh.attributes[AXIS])
+            if TOPOLOGY in mesh:
+                del mesh[TOPOLOGY]
+            return {'FINISHED'}
+        attr = mesh.attributes.get(AXIS)
+        if attr and (attr.domain != 'POINT' or attr.data_type != 'FLOAT_VECTOR'):
+            self.report({'ERROR'}, "Fiber attribute must be a point vector")
+            return {'CANCELLED'}
+        self.signature = topology(mesh)
+        if attr and mesh.get(TOPOLOGY) != self.signature:
+            self.report({'WARNING'}, "Topology changed. Clear the old axes before painting")
+            return {'CANCELLED'}
+        self.backup = [item.vector.copy() for item in attr.data] if attr else None
+        self.tree = BVHTree.FromPolygons([v.co for v in mesh.vertices], [p.vertices[:] for p in mesh.polygons])
+        self.previous = None
+        self.pressed = False
+        self.changed = False
+        self.obj = obj
+        if not _overlay or _overlay[1] != (obj.session_uid, 'AXES'):
+            bpy.ops.object.muscle_overlay(mode='AXES')
+        context.workspace.status_text_set("Drag to paint fiber direction    Shift smooth    Enter finish    Esc cancel")
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event):
+        from bpy_extras import view3d_utils
+        mesh = self.obj.data
+        if event.type in {'ESC', 'RIGHTMOUSE', 'RET', 'NUMPAD_ENTER'}:
+            context.workspace.status_text_set(None)
+            if event.type in {'ESC', 'RIGHTMOUSE'}:
+                if self.changed:
+                    attr = mesh.attributes[AXIS]
+                    if self.backup is None:
+                        mesh.attributes.remove(attr)
+                    else:
+                        for item, value in zip(attr.data, self.backup):
+                            item.vector = value
+                    mesh.update()
+                return {'CANCELLED'}
+            if self.changed:
+                mesh[TOPOLOGY] = self.signature
+            return {'FINISHED'}
+        if event.type == 'LEFTMOUSE':
+            self.pressed = event.value == 'PRESS'
+            self.previous = None
+        if not self.pressed or event.type not in {'LEFTMOUSE', 'MOUSEMOVE'}:
+            return {'PASS_THROUGH'} if event.type in {'MIDDLEMOUSE', 'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} else {'RUNNING_MODAL'}
+        view = viewport(context, event)
+        if view:
+            inv = self.obj.matrix_world.inverted_safe()
+            origin = inv @ view3d_utils.region_2d_to_origin_3d(*view)
+            ray = inv.to_3x3() @ view3d_utils.region_2d_to_vector_3d(*view)
+            hit = self.tree.ray_cast(origin, ray)[0]
+            if hit is not None and self.previous is not None and (hit-self.previous).length > 1e-7:
+                paint_axes(mesh, hit, self.radius, hit-self.previous, self.strength, event.shift)
+                self.changed = True
+            self.previous = hit
+        return {'RUNNING_MODAL'}
+
+
+_overlay = None
+
+
+def draw_overlay(uid, mode):
+    import gpu
+    from gpu_extras.batch import batch_for_shader
+    obj = bpy.context.active_object
+    if not obj or obj.session_uid != uid:
+        return
+    mod = body(bpy.context)
+    if not mod or not mod.use_activation:
+        return
+    mesh = obj.data
+    attr = mesh.attributes.get(AXIS)
+    if attr and (attr.domain != 'POINT' or attr.data_type != 'FLOAT_VECTOR'):
+        return
+    coords, colors = [], []
+    weights = activation_weights(obj, mod) if mode == 'WEIGHTS' else None
+    scale = max(obj.dimensions) * .023 / max(.0001, max(abs(x) for x in obj.scale))
+    for v in mesh.vertices:
+        if mode == 'AXES':
+            axis = attr.data[v.index].vector if attr else mod.fiber_direction
+            if axis.length_squared < 1e-10:
+                axis = mod.fiber_direction
+            offset = axis.normalized() * scale
+            coords.extend((obj.matrix_world @ (v.co-offset), obj.matrix_world @ (v.co+offset)))
+            colors.extend([(1, .62, .08, 1)] * 2)
+        else:
+            value = weights[v.index] * mod.activation
+            coords.append(obj.matrix_world @ v.co)
+            colors.append((value, .12, 1-value, 1))
+    shader = gpu.shader.from_builtin('SMOOTH_COLOR')
+    batch = batch_for_shader(shader, 'LINES' if mode == 'AXES' else 'POINTS',
+                             {"pos": coords, "color": colors})
+    try:
+        gpu.state.point_size_set(5)
+        batch.draw(shader)
+    finally:
+        gpu.state.point_size_set(1)
+
+
+class OBJECT_OT_muscle_overlay(Operator):
+    """View rest axes or effective activation from blue (passive) to red (fully active)"""
+    bl_idname = "object.muscle_overlay"
+    bl_label = "Muscle Overlay"
+
+    mode: EnumProperty(items=[('AXES', "Axes", ""), ('WEIGHTS', "Activation", "")])
+
+    def execute(self, context):
+        global _overlay
+        current = (context.object.session_uid, self.mode)
+        previous = _overlay
+        if previous:
+            bpy.types.SpaceView3D.draw_handler_remove(previous[0], 'WINDOW')
+            _overlay = None
+        if not previous or previous[1] != current:
+            handle = bpy.types.SpaceView3D.draw_handler_add(draw_overlay, current, 'WINDOW', 'POST_VIEW')
+            _overlay = handle, current
+        for area in context.screen.areas:
+            if area.type == 'VIEW_3D':
+                area.tag_redraw()
+        return {'FINISHED'}
+
+
+classes = (OBJECT_OT_muscle_region, OBJECT_OT_muscle_axes, OBJECT_OT_muscle_overlay)

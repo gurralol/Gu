@@ -931,7 +931,8 @@ void apply_tissue(World &world, Body &body, const TissueControls &controls)
   TetrahedronSet &set = *body.volume;
   sim.inverse_masses.as_mutable_span().slice(body.points).fill(0.0);
   const int offset = int(body.points.start());
-  for (Tetrahedron &tet : set.cells) {
+  for (const int i : set.cells.index_range()) {
+    Tetrahedron &tet = set.cells[i];
     const double inv_volume = 6.0 * std::abs(tet.inverse_rest_determinant);
     std::array<int, 4> local;
     for (int j : IndexRange(4)) {
@@ -945,7 +946,10 @@ void apply_tissue(World &world, Body &body, const TissueControls &controls)
     if (tet.plastic_rate > 0 && set.plastic.is_empty()) {
       set.plastic = Array<PlasticStrain>(set.cells.size(), PlasticStrain{});
     }
-    tet.fiber = tet.rest_inverse * direction;
+    const double3 axis = s.fiber_axes.is_empty() || math::is_zero(s.fiber_axes[i]) ?
+                             direction :
+                             math::normalize(body.rest_transform * s.fiber_axes[i]);
+    tet.fiber = tet.rest_inverse * axis;
     tet.fiber_compliance = s.fiber_modulus > 0 ? inv_volume / s.fiber_modulus : 0;
   }
   lump_shell(sim, body);

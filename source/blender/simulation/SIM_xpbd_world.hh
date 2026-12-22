@@ -602,6 +602,7 @@ struct BodySettings {
   /** Authored material-frame angle along each guide, in radians. */
   Array<float> groom_angles;
   Vector<Array<float>> region_weights;
+  Array<double3> fiber_axes;
   bool operator==(const BodySettings &) const = default;
 };
 

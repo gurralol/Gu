@@ -995,6 +995,23 @@ static const char *read_flesh(const Mesh &mesh,
                                 "Expected tetrahedra: place Tetrahedralize above this modifier, "
                                 "or use the Strand modifier for strands";
   }
+  if (data.use_activation) {
+    if (const auto axes = mesh.attributes().lookup<float3>("muscle_fiber_axis", bke::AttrDomain::Point)) {
+      const auto &cells = r_body.key.cells;
+      r_body.settings.fiber_axes.reinitialize(cells.size());
+      for (const int i : cells.index_range()) {
+        double3 sum(0);
+        for (const int v : cells[i]) {
+          const double3 axis = math::normalize(double3(axes.varray[v]));
+          if (std::isfinite(math::length_squared(axis))) {
+            sum += math::dot(axis, sum) < 0 ? -axis : axis;
+          }
+        }
+        /* An empty cell inherits the modifier direction, including animated changes. */
+        r_body.settings.fiber_axes[i] = math::normalize(sum);
+      }
+    }
+  }
   if (data.use_activation && !data.activation_regions.is_empty()) {
     /* Normalize only excess coverage, before averaging the four rest corners.
      * Retain weights on the body and only small scalar drives in frame history. */
@@ -1341,6 +1358,9 @@ static const char *read_body(const Depsgraph &depsgraph,
                        reinterpret_cast<const TetrahedralSoftbodyModifierData &>(md),
                        meters_per_unit,
                        r_body);
+    if (!r_body.settings.fiber_axes.is_empty()) {
+      r_body.rest_transform = double3x3(local_to_world);
+    }
     if (r_body.settings.fiber_modulus > 0.0) {
       r_body.rest_fiber = math::normalize(
           math::transform_direction(local_to_world, r_body.settings.fiber_direction));
@@ -3671,8 +3691,14 @@ static void simulate(const ModifierEvalContext *ctx,
       cache->bodies[*added].sliding_volume = source.has_sliding_volume();
       if (source.settings.fiber_modulus > 0.0 && cache->bodies[*added].volume) {
         /* Use the same initial world transform as the tetrahedral rest positions. */
-        for (xpbd::Tetrahedron &tet : cache->bodies[*added].volume->cells) {
-          tet.fiber = tet.rest_inverse * source.rest_fiber;
+        auto &cells = cache->bodies[*added].volume->cells;
+        for (const int i : cells.index_range()) {
+          xpbd::Tetrahedron &tet = cells[i];
+          const auto &axes = source.settings.fiber_axes;
+          const double3 direction = axes.is_empty() || math::is_zero(axes[i]) ?
+                                        source.rest_fiber :
+                                        math::normalize(source.rest_transform * axes[i]);
+          tet.fiber = tet.rest_inverse * direction;
           tet.fiber_compliance = 6.0 * std::abs(tet.inverse_rest_determinant) /
                                  source.settings.fiber_modulus;
         }
