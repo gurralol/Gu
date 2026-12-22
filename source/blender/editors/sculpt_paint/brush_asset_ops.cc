@@ -69,6 +69,16 @@ static bool is_sculpt_family_brush(const StringRef path)
 
 static std::optional<AssetWeakReference> brush_reference_from_operator(bContext *C, wmOperator *op)
 {
+  /* A file-local copy can be activated before the asset shelf has indexed it. */
+  if (RNA_enum_get(op->ptr, "asset_library_type") == ASSET_LIBRARY_LOCAL) {
+    const std::string path = RNA_string_get(op->ptr, "relative_asset_identifier");
+    if (path.starts_with("Brush/")) {
+      const ID *id = BKE_libblock_find_name(CTX_data_main(C), ID_BR, path.c_str() + 6, nullptr);
+      if (id && id->asset_data) {
+        return bke::asset_edit_weak_reference_from_id(*id);
+      }
+    }
+  }
   if (RNA_enum_get(op->ptr, "asset_library_type") == ASSET_LIBRARY_ESSENTIALS) {
     const std::string path = RNA_string_get(op->ptr, "relative_asset_identifier");
     if (is_sculpt_family_brush(path)) {

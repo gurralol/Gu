@@ -337,6 +337,9 @@ class VIEW3D_PT_tools_brush_settings(Panel, View3DPaintBrushPanel):
         settings = self.paint_settings_from_active_tool(context)
         brush = settings.brush
 
+        if context.mode in {'SCULPT', 'PAINT_TEXTURE'}:
+            from bl_operators.surface_patterns import draw_picker
+            draw_picker(layout, context, layer=False)
         brush_settings(layout.column(), context, brush, popover=self.is_popover)
 
 
@@ -1181,6 +1184,8 @@ class VIEW3D_PT_sculpt_layers(Panel, View3DPaintPanel):
 
     def draw(self, context):
         layout = self.layout
+        from bl_operators.surface_patterns import draw_picker
+        draw_picker(layout, context, layer=True)
         obj = context.sculpt_object
         mesh = obj.data
         stack = mesh.get("_bp_sculpt_layers")
@@ -1271,6 +1276,8 @@ class VIEW3D_PT_paint_layers(Panel, View3DPaintPanel):
         from . import properties_material as material_ui
 
         layout = self.layout
+        from bl_operators.surface_patterns import draw_picker
+        draw_picker(layout, context, layer=True)
         obj = context.image_paint_object
         material = obj.active_material
         if not material:

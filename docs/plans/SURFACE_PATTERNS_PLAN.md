@@ -114,7 +114,7 @@ Depends on the sampling check in 0.2.
 
 - [x] **1.1 Save pattern settings.** Add versioned settings and image references with an inactive default. Test duplication, undo, reload, packed images and a missing external image. Keep the missing reference available for relinking.
 
-- [ ] **1.2 Build the picker.** Open the same searchable thumbnail browser from both brush settings and both layer stacks. Start with pores, noise and an imported grayscale image. Show only supported controls. Test selection, clearing and restoration of the previous brush.
+- [x] **1.2 Build the picker.** Open the same searchable thumbnail browser from both brush settings and both layer stacks. Start with pores, noise and an imported grayscale image. Show only supported controls. Test selection, clearing and restoration of the previous brush.
 
 - [ ] **1.3 Connect both brush paths.** Start at `BKE_brush_mask_texture_get` in `blenkernel/intern/brush.cc`. Apply Surface mode using stable model coordinates. Replay two overlapping strokes from different views. Check alignment and preserve pressure, falloff and protected regions.
 

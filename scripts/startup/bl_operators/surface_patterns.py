@@ -77,7 +77,171 @@ class SurfacePattern(bpy.types.PropertyGroup):
         return not isfile(bpy.path.abspath(image.filepath, library=image.library))
 
 
-classes = (SurfacePattern,)
+def make_texture(pattern):
+    image = pattern.kind == 'IMAGE'
+    tex = bpy.data.textures.new("Surface " + pattern.kind.title(), 'IMAGE' if image else 'CLOUDS')
+    if image:
+        tex.image = pattern.image
+        tex.extension = 'REPEAT'
+    else:
+        tex.noise_scale = pattern.size
+        if pattern.kind == 'PORES':
+            tex['gu_pores_seed_v1'] = pattern.seed
+    return tex
+
+
+_previews = None
+
+
+def thumbnail(pattern):
+    global _previews
+    import bpy.utils.previews
+    if _previews is None:
+        _previews = bpy.utils.previews.new()
+    if pattern.kind not in _previews:
+        preview = _previews.new(pattern.kind)
+        tex = make_texture(pattern)
+        try:
+            values = []
+            for y in range(64):
+                for x in range(64):
+                    v = tex.evaluate((x / 64, y / 64, .1))[3]
+                    values.extend((v, v, v, 1))
+            preview.image_size = (64, 64)
+            preview.image_pixels_float = values
+        finally:
+            bpy.data.textures.remove(tex)
+    return _previews[pattern.kind].icon_id
+
+
+def active_brush(context):
+    if context.mode == 'SCULPT':
+        return context.tool_settings.sculpt.brush
+    if context.mode == 'PAINT_TEXTURE':
+        return context.tool_settings.image_paint.brush
+
+
+class PAINT_OT_surface_pattern(bpy.types.Operator):
+    bl_idname = "paint.surface_pattern"
+    bl_label = "Surface Patterns"
+    bl_options = {'UNDO'}
+
+    action: EnumProperty(items=[('APPLY', 'Use on Brush', ''), ('CLEAR', 'Clear Pattern', '')])
+
+    @classmethod
+    def poll(cls, context):
+        return active_brush(context) is not None
+
+    def execute(self, context):
+        brush = active_brush(context)
+        source = context.scene.surface_pattern
+        if self.action == 'APPLY' and (source.kind == 'NONE' or source.missing()):
+            self.report({'WARNING'}, "Choose an available pattern or relink the image")
+            return {'CANCELLED'}
+        if brush.library and self.action == 'APPLY':
+            paint = context.tool_settings.sculpt if context.mode == 'SCULPT' else context.tool_settings.image_paint
+            ref = paint.brush_asset_reference
+            local = brush.copy()
+            local.name = brush.name + " · Pattern"
+            local.asset_mark()
+            local["gu_pattern_origin"] = {key: getattr(ref, key) for key in (
+                'asset_library_type', 'asset_library_identifier', 'relative_asset_identifier')}
+            if bpy.ops.brush.asset_activate(asset_library_type='LOCAL',
+                                            relative_asset_identifier="Brush/" + local.name) != {'FINISHED'}:
+                bpy.data.brushes.remove(local)
+                return {'CANCELLED'}
+            brush = local
+        settings = brush.surface_pattern
+        sculpt = context.mode == 'SCULPT'
+        prop = 'texture' if sculpt else 'mask_texture'
+        slot = getattr(brush, prop + '_slot')
+        current = getattr(brush, prop)
+        if self.action == 'CLEAR':
+            if settings.kind == 'NONE':
+                return {'CANCELLED'}
+            setattr(brush, prop, settings.previous)
+            slot.map_mode = settings.previous_mapping
+            settings.previous = None
+            settings.kind = 'NONE'
+            settings.image = None
+            if "gu_pattern_origin" in brush:
+                bpy.ops.brush.asset_activate(**brush["gu_pattern_origin"].to_dict())
+        else:
+            if settings.kind == 'NONE':
+                settings.previous = current
+                settings.previous_mapping = slot.map_mode
+            settings.assign(source)
+            tex = make_texture(settings)
+            tex['gu_surface_brush'] = True
+            setattr(brush, prop, tex)
+            slot.map_mode = '3D'
+        if current and current.get('gu_surface_brush') and not current.users:
+            bpy.data.textures.remove(current)
+        return {'FINISHED'}
+
+
+class PAINT_OT_pattern_browser(bpy.types.Operator):
+    bl_idname = "paint.pattern_browser"
+    bl_label = "Surface Patterns"
+    bl_options = {'INTERNAL'}
+
+    search: StringProperty(name="Search", options={'TEXTEDIT_UPDATE'})
+
+    def invoke(self, context, event):
+        from types import SimpleNamespace
+        self.icons = {kind: thumbnail(SimpleNamespace(kind=kind, seed=7, size=.12))
+                      for kind, _, _ in KINDS[1:-1]}
+        return context.window_manager.invoke_popup(self, width=350)
+
+    def draw(self, context):
+        self.layout.prop(self, "search", icon='VIEWZOOM')
+        grid = self.layout.grid_flow(columns=3, even_columns=True)
+        for kind, label, _ in KINDS[1:]:
+            if self.search.casefold() in label.casefold():
+                col = grid.column()
+                if kind in self.icons:
+                    col.template_icon(icon_value=self.icons[kind], scale=5)
+                col.operator('paint.pattern_choose', text=label).selection = kind
+
+    def execute(self, context):
+        return {'FINISHED'}
+
+
+class PAINT_OT_pattern_choose(bpy.types.Operator):
+    bl_idname = "paint.pattern_choose"
+    bl_label = "Choose Surface Pattern"
+    bl_options = {'UNDO'}
+
+    selection: EnumProperty(items=KINDS)
+
+    def execute(self, context):
+        context.scene.surface_pattern.kind = self.selection
+        return {'FINISHED'}
+
+
+def draw_picker(layout, context, *, layer=False):
+    box = layout.box()
+    source = context.scene.surface_pattern
+    box.operator("paint.pattern_browser", icon='TEXTURE')
+    if source.kind != 'NONE':
+        box.prop(source, 'kind', text="Pattern")
+        if source.kind == 'IMAGE':
+            box.template_ID_preview(source, 'image', open="image.open", rows=2, cols=4)
+            if source.missing():
+                box.label(text="Open or relink an image", icon='INFO')
+        else:
+            box.prop(source, 'size')
+            if source.kind == 'PORES':
+                box.prop(source, 'seed')
+        if not layer:
+            box.operator('paint.surface_pattern', text="Use on Brush").action = 'APPLY'
+    brush = active_brush(context)
+    if not layer and brush and brush.surface_pattern.kind != 'NONE':
+        box.operator('paint.surface_pattern', text="Clear Pattern", icon='X').action = 'CLEAR'
+
+
+classes = (SurfacePattern, PAINT_OT_surface_pattern, PAINT_OT_pattern_browser, PAINT_OT_pattern_choose)
+
 
 
 def register():
@@ -87,6 +251,11 @@ def register():
 
 
 def unregister():
+    global _previews
+    if _previews is not None:
+        from bpy.utils import previews
+        previews.remove(_previews)
+        _previews = None
     del bpy.types.Mesh.surface_patterns
     del bpy.types.Brush.surface_pattern
     del bpy.types.Scene.surface_pattern

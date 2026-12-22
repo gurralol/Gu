@@ -51,3 +51,28 @@ def check(folder):
 
 with tempfile.TemporaryDirectory() as folder:
     check(Path(folder))
+
+
+def picker():
+    from bl_operators import surface_patterns as sp
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.mesh.primitive_cube_add()
+    bpy.ops.object.mode_set(mode='SCULPT')
+    pat = bpy.context.scene.surface_pattern
+    brush = sp.active_brush(bpy.context)
+    original = brush.texture, brush.texture_slot.map_mode
+    for kind in ('PORES', 'NOISE'):
+        assert bpy.ops.paint.pattern_choose(selection=kind) == {'FINISHED'}
+        sp.thumbnail(pat)
+        pixels = sp._previews[kind].image_pixels_float[:][::4]
+        assert max(pixels) > min(pixels)
+        assert bpy.ops.paint.surface_pattern(action='APPLY') == {'FINISHED'}
+        local = sp.active_brush(bpy.context)
+        assert not local.library and local.surface_pattern.kind == kind and local.texture
+        assert brush.texture == original[0]
+    assert bpy.ops.paint.surface_pattern(action='CLEAR') == {'FINISHED'}
+    assert sp.active_brush(bpy.context) == brush
+    assert original == (brush.texture, brush.texture_slot.map_mode)
+
+
+picker()
