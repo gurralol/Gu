@@ -42,6 +42,7 @@
 #include "BKE_paint_bvh.hh"
 #include "BKE_paint_types.hh"
 #include "BKE_report.hh"
+#include "BKE_surface_pattern.hh"
 #include "DNA_modifier_types.h"
 #include "ED_sculpt_layers.hh"
 
@@ -90,7 +91,9 @@ enum Action {
   Mirror,
   SmoothLayer,
   GroupVisibility,
-  Height
+  Height,
+  Pattern,
+  UpdatePattern,
 };
 
 static IDProperty *stack_of(const Mesh &mesh)
@@ -444,6 +447,28 @@ static void decode(const IDProperty &item, MutableSpan<float3> delta)
   }
 }
 
+/* Offsets are a cache. Evaluate against the original surface, never the materialized result. */
+static void regenerate_pattern(const Mesh &mesh, const Span<float3> basis, IDProperty &item)
+{
+  const int type = integer(item, "pattern");
+  const float seed = float(integer(item, "seed"));
+  const float size = IDP_group_lookup_float(item, "size").value_or(.12f);
+  const float depth = IDP_group_lookup_float(item, "depth").value_or(.01f);
+  Array<float3> faces(mesh.faces_num);
+  Array<float3> delta(basis.size());
+  bke::mesh::normals_calc_faces(basis, mesh.faces(), mesh.corner_verts(), faces);
+  bke::mesh::normals_calc_verts(
+      basis, mesh.faces(), mesh.corner_verts(), mesh.vert_to_face_map(), faces, delta);
+  threading::parallel_for(basis.index_range(), 2048, [&](IndexRange range) {
+    for (const int i : range) {
+      const float value = type == 1 ? bke::surface_pattern::pores(basis[i], size, seed) :
+                                      noise::perlin(float4(basis[i] / size, seed));
+      delta[i] *= value * depth;
+    }
+  });
+  encode(item, delta);
+}
+
 static void composite(const IDProperty &stack,
                       const Span<float3> basis,
                       const Span<int> order,
@@ -494,7 +519,7 @@ static void capture(IDProperty &stack,
     return;
   }
   IDProperty &item = *layer(stack, active);
-  if (integer(item, "locked")) {
+  if (integer(item, "locked") || integer(item, "pattern")) {
     return;
   }
   composite(stack, basis, order, scratch);
@@ -1198,7 +1223,7 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
   Mesh &mesh = *id_cast<Mesh *>(ob.data);
   const int action = RNA_enum_get(op->ptr, "action");
   IDProperty *stack = stack_of(mesh);
-  if (!stack && !ELEM(action, Add, Height)) {
+  if (!stack && !ELEM(action, Add, Height, Pattern)) {
     return OPERATOR_CANCELLED;
   }
   if (action == Bake) {
@@ -1215,7 +1240,7 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
     return OPERATOR_CANCELLED;
   }
   const int count = surface.current.size();
-  if (surface.grids && ELEM(action, Adaptive, Uniform, Voxel, Keys, BakedCopy, Mirror, Height)) {
+  if (surface.grids && ELEM(action, Adaptive, Uniform, Voxel, Keys, BakedCopy, Mirror, Height, Pattern, UpdatePattern)) {
     BKE_report(op->reports, RPT_ERROR, "This operation needs a regular mesh mask");
     return OPERATOR_CANCELLED;
   }
@@ -1268,7 +1293,7 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
   const int target = RNA_int_get(op->ptr, "layer");
   const int id = target == 0 ? active : target;
   if ((!order.is_empty() && !order.contains(active)) ||
-      (!ELEM(action, Add, Height) && !order.contains(id)))
+      (!ELEM(action, Add, Height, Pattern) && !order.contains(id)))
   {
     return OPERATOR_CANCELLED;
   }
@@ -1285,8 +1310,17 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
   {
     return OPERATOR_CANCELLED;
   }
+  if (action == UpdatePattern && (!item || !integer(*item, "pattern"))) {
+    return OPERATOR_CANCELLED;
+  }
+  if ((item && integer(*item, "pattern") && ELEM(action, Erase, Mirror, SmoothLayer, Merge)) ||
+      (action == Merge && integer(*layer(*stack, order[pos - 1]), "pattern")))
+  {
+    BKE_report(op->reports, RPT_WARNING, "Bake the procedural layer before editing its relief");
+    return OPERATOR_CANCELLED;
+  }
   if (item && integer(*item, "locked") &&
-      ELEM(action, Merge, Remove, Erase, Mask, Unmask, Mirror, SmoothLayer))
+      ELEM(action, Merge, Remove, Erase, Mask, Unmask, Mirror, SmoothLayer, UpdatePattern))
   {
     BKE_report(op->reports, RPT_WARNING, "Unlock this layer first");
     return OPERATOR_CANCELLED;
@@ -1318,7 +1352,7 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
       order.is_empty() ? nullptr : stack,
       action == Remove && order.size() == 1,
       ELEM(action, Select, Edit, Visibility, Lock, GroupVisibility, Solo, Up, Down));
-  if (ELEM(action, Add, Duplicate, Height)) {
+  if (ELEM(action, Add, Duplicate, Height, Pattern)) {
     const int next = integer(*stack, "next", 1);
     const std::string name = "layer_" + std::to_string(next);
     IDProperty *created = bke::idprop::create_group(name).release();
@@ -1516,6 +1550,14 @@ static wmOperatorStatus execute(bContext *C, wmOperator *op)
     }
     store(*stack, "solo", 0);
   }
+  if (ELEM(action, Pattern, UpdatePattern)) {
+    IDProperty &target = *layer(*stack, action == Pattern ? active : id);
+    store(target, "pattern", RNA_int_get(op->ptr, "pattern_type"));
+    store(target, "size", RNA_float_get(op->ptr, "pattern_size"));
+    store(target, "seed", RNA_int_get(op->ptr, "pattern_seed"));
+    store(target, "depth", RNA_float_get(op->ptr, "height_scale"));
+    regenerate_pattern(mesh, basis, target);
+  }
   store(*stack, "active", active);
   store(*stack, "order", order.as_span());
   composite(*stack, basis, order, result);
@@ -1623,6 +1665,10 @@ bool sculpt_layer_writable(const Object &object, ReportList *reports)
   }
   const int active = layers::integer(*stack, "active");
   const IDProperty *item = layers::layer(*stack, active);
+  if (item && layers::integer(*item, "pattern")) {
+    BKE_report(reports, RPT_ERROR, "Select a regular layer for hand sculpting");
+    return false;
+  }
   if (!item || mesh.key || layers::integer(*item, "locked") ||
       std::abs(layers::gain(*stack, active)) < 1e-5f || IDP_GetPropertyFromGroup(item, "mask"))
   {
@@ -1636,6 +1682,8 @@ void SCULPT_OT_layer_edit(wmOperatorType *ot)
 {
   using namespace layers;
   static const EnumPropertyItem actions[] = {
+      {Pattern, "PATTERN", 0, "Add Pattern", "Add procedural relief"},
+      {UpdatePattern, "UPDATE_PATTERN", 0, "Update Pattern", "Regenerate procedural relief"},
       {Height, "HEIGHT", 0, "Paint Height", "Project signed height along surface normals"},
       {Add, "ADD", 0, "Add", "Create a new sculpt layer"},
       {Select, "SELECT", 0, "Select", "Make this the active layer"},
@@ -1686,6 +1734,13 @@ void SCULPT_OT_layer_edit(wmOperatorType *ot)
   ot->invoke = layers::invoke;
   ot->flag = OPTYPE_REGISTER | OPTYPE_UNDO;
   RNA_def_enum(ot->srna, "action", actions, Add, "Action", "");
+  RNA_def_property_flag(
+      RNA_def_int(ot->srna, "pattern_type", 1, 1, 2, "Pattern", "", 1, 2), PROP_HIDDEN);
+  RNA_def_property_flag(
+      RNA_def_int(ot->srna, "pattern_seed", 7, 0, 16777215, "Seed", "", 0, 1000), PROP_HIDDEN);
+  RNA_def_property_flag(
+      RNA_def_float(ot->srna, "pattern_size", .12f, .0001f, 10000, "Size", "", .001f, 2),
+      PROP_HIDDEN);
   RNA_def_int(ot->srna, "layer", 0, 0, INT_MAX, "Layer", "", 0, INT_MAX);
   RNA_def_string(ot->srna, "name", nullptr, 64, "Name", "");
   RNA_def_property_flag(RNA_def_string(ot->srna, "attribute", nullptr, 64, "Attribute", ""),

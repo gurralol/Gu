@@ -122,7 +122,7 @@ Depends on the sampling check in 0.2.
 
 Depends on 1.1–1.3. This is the first milestone for artist review.
 
-- [ ] **2.1 Add live sculpt relief.** Extend `mesh/sculpt_layers.cc` to evaluate from the rest surface with signed strength and a layer mask. Change seed, hide, reorder and restore the layer. Verify no accumulated displacement or changes to hand sculpting on separate layers.
+- [x] **2.1 Add live sculpt relief.** Extend `mesh/sculpt_layers.cc` to evaluate from the rest surface with signed strength and a layer mask. Change seed, hide, reorder and restore the layer. Verify no accumulated displacement or changes to hand sculpting on separate layers.
 
 - [ ] **2.2 Add UV-free material layers.** Extend `scripts/startup/bl_operators/paint_stack.py` so live layers can supply coverage without an image canvas. Start with Base Color and Height. Check viewport and render on a model with no UVs. Preserve existing bump connections.
 

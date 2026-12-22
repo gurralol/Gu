@@ -58,6 +58,7 @@ class SurfacePattern(bpy.types.PropertyGroup):
     size: FloatProperty(name="Size", min=.0001, soft_max=2, default=.12, precision=4)
     image: PointerProperty(type=bpy.types.Image)
     mode: EnumProperty(items=[('SURFACE', 'Surface', 'Keep placement fixed to the model')])
+    depth: FloatProperty(name="Relief", default=-.01, soft_min=-.1, soft_max=.1, precision=4)
     previous: PointerProperty(type=bpy.types.Texture)
     previous_mapping: StringProperty()
 
@@ -219,6 +220,36 @@ class PAINT_OT_pattern_choose(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class SCULPT_OT_pattern_settings(bpy.types.Operator):
+    bl_idname = "sculpt.pattern_settings"
+    bl_label = "Load Layer Settings"
+
+    def execute(self, context):
+        stack = context.object.data["_bp_sculpt_layers"]
+        item = stack["layer_%d" % stack["active"]]
+        source = context.scene.surface_pattern
+        source.kind = KINDS[item["pattern"]][0]
+        source.size, source.seed, source.depth = item["size"], item["seed"], item["depth"]
+        return {'FINISHED'}
+
+
+def draw_relief(box, context, source):
+    stack = context.object.data.get("_bp_sculpt_layers")
+    item = stack and stack.get("layer_%d" % stack["active"])
+    live = item and item.get("pattern")
+    if live:
+        box.operator("sculpt.pattern_settings", icon='EYEDROPPER')
+    if source.kind not in {'PORES', 'NOISE'}:
+        return
+    box.prop(source, 'depth')
+    for update in range(2 if live else 1):
+        op = box.operator("sculpt.layer_edit", text="Update Pattern" if update else "Add Pattern Layer")
+        op.action = 'UPDATE_PATTERN' if update else 'PATTERN'
+        op.name = "Skin Pores" if source.kind == 'PORES' else "Noise"
+        op.pattern_type = 1 if source.kind == 'PORES' else 2
+        op.pattern_seed, op.pattern_size, op.height_scale = source.seed, source.size, source.depth
+
+
 def draw_picker(layout, context, *, layer=False):
     box = layout.box()
     source = context.scene.surface_pattern
@@ -231,16 +262,18 @@ def draw_picker(layout, context, *, layer=False):
                 box.label(text="Open or relink an image", icon='INFO')
         else:
             box.prop(source, 'size')
-            if source.kind == 'PORES':
+            if source.kind == 'PORES' or layer:
                 box.prop(source, 'seed')
         if not layer:
             box.operator('paint.surface_pattern', text="Use on Brush").action = 'APPLY'
+    if layer and context.mode == 'SCULPT':
+        draw_relief(box, context, source)
     brush = active_brush(context)
     if not layer and brush and brush.surface_pattern.kind != 'NONE':
         box.operator('paint.surface_pattern', text="Clear Pattern", icon='X').action = 'CLEAR'
 
 
-classes = (SurfacePattern, PAINT_OT_surface_pattern, PAINT_OT_pattern_browser, PAINT_OT_pattern_choose)
+classes = (SurfacePattern, SCULPT_OT_pattern_settings, PAINT_OT_surface_pattern, PAINT_OT_pattern_browser, PAINT_OT_pattern_choose)
 
 
 
