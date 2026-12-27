@@ -533,6 +533,8 @@ def draw_paint_settings(layout, stack, context):
             value = row.row(align=True)
             value.enabled = not locked and not (prop == "color" and layer.pigment)
             value.prop(layer, prop, text=label)
+        if source.pattern != 'NONE' and not locked:
+            row.prop(settings, "invert_pattern", text="", icon='ARROW_LEFTRIGHT', toggle=True)
         row.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
         if locked:
             continue

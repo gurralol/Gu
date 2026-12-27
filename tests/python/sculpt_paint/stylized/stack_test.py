@@ -813,23 +813,38 @@ def linked_channels():
     height.pattern_source = 'color'
     assert pattern_owner(layer, 'height') == 'color'
 
-    def signal(role):
-        node = next(n for n in mat.node_tree.nodes if n.get('paint_uid') == stack.active.uid
+    def response(role):
+        return next(n for n in mat.node_tree.nodes if n.get('paint_uid') == stack.active.uid
                     and n.get('paint_role') == 'uv_' + role + '_strength')
-        return node.inputs[0].links[0].from_socket
+
+    def signal(role):
+        return response(role).inputs[0].links[0].from_socket
 
     assert signal('color') == signal('roughness') == signal('height')
     color.mapping = 'TRIPLANAR'
     color.seed = 83
     assert signal('color') == signal('roughness') == signal('height')
     assert signal('height').node.node_tree.nodes['Seed'].outputs[0].default_value == 83
+    rough.invert_pattern = True
+    assert response('roughness').inputs[1].default_value == -1
+    assert response('roughness').inputs[2].default_value == 1
+    assert response('color').inputs[1].default_value == response('height').inputs[1].default_value == 1
     bake = bpy.ops.material.channel_pattern_bake
     assert bake(channel='color') == {'FINISHED'}
     assert signal('color') == signal('roughness') == signal('height')
     assert signal('height').node.image == color.baked
     grain = composite(stack, 'color')[0][:, :, :1]
     assert np.ptp(grain) > .1
-    np.testing.assert_allclose(composite(stack, 'roughness')[0], .25 + .5 * grain, atol=1e-6)
+    from bl_operators.paint_stack import CompositeCache
+    cache = CompositeCache()
+    np.testing.assert_allclose(cache.update(stack, 'roughness')[0], .75 - .5 * grain, atol=1e-6)
+    rough.invert_pattern = False
+    np.testing.assert_allclose(cache.update(stack, 'roughness')[0], .25 + .5 * grain, atol=1e-6)
+    rough.invert_pattern = True
+    rough.strength = .5
+    np.testing.assert_allclose(cache.update(stack, 'roughness')[0], .75 - .25 * grain, atol=1e-6)
+    rough.strength = 1
+    np.testing.assert_array_equal(composite(stack, 'color')[0][:, :, :1], grain)
     np.testing.assert_allclose(composite(stack, 'height')[0], -.25 + .5 * grain, atol=1e-6)
     assert bake(channel='height', restore=True) == {'FINISHED'}
     assert not color.baked
@@ -838,7 +853,9 @@ def linked_channels():
     layer.lock_color = True
     assert np.ptp(composite(stack, 'height')[0]) == .5
     rough.use_pattern_as_mask = True
-    assert np.ptp(composite(stack, 'roughness')[1]) == 1
+    mask = composite(stack, 'roughness')[1]
+    assert np.ptp(mask) == 1
+    np.testing.assert_array_equal(mask, .5 - 2 * composite(stack, 'height')[0])
     assert np.all(composite(stack, 'height')[1] == 1)
     height.pattern_source = 'roughness'
     assert pattern_owner(layer, 'height') == 'color'
@@ -862,6 +879,9 @@ def linked_channels():
         mat = bpy.context.object.active_material
         stack = mat.paint_stack
         assert pattern_owner(stack.active, 'height') == 'color'
+        assert stack.active.roughness_settings.invert_pattern
+        assert not stack.active.height_settings.invert_pattern
+        assert response('roughness').inputs[1].default_value == -1
         assert signal('height') == signal('color')
         stack.active.color_settings.pattern = 'NONE'
         assert not any(n.get('paint_role') == 'uv_height_strength' and n.get('paint_uid') == stack.active.uid

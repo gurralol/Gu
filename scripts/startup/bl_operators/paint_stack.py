@@ -147,7 +147,14 @@ def pattern_owner(layer, role):
     return pattern_chain(layer, role)[-1]
 
 
-def pattern_pixels(settings, region, full, stride, tile, strength=1):
+def pattern_response(settings):
+    """Invert the raw signal locally, then fade toward the high endpoint at zero strength."""
+    if settings.invert_pattern:
+        return -settings.strength, 1
+    return settings.strength, 1 - settings.strength
+
+
+def pattern_pixels(settings, region, full, stride, tile):
     import numpy as np
     ops = {'SINE': np.sin, 'MULTIPLY': np.multiply, 'ADD': np.add, 'GREATER_THAN': np.greater}
 
@@ -158,7 +165,7 @@ def pattern_pixels(settings, region, full, stride, tile, strength=1):
     u = axis(region[1], (tile - 1001) % 10)[None, :]
     v = axis(region[0], (tile - 1001) // 10)[:, None]
     signal = channel_pattern(settings.pattern, u, v, settings.scale, lambda name, *args: ops[name](*args))
-    return (1 - strength) + strength * signal[..., None]
+    return signal[..., None]
 
 
 def blend_value(mode, values, alpha, value):
@@ -217,7 +224,8 @@ class CompositeCache:
         channels = {layer.uid: getattr(layer, channel + "_settings") for layer in layers}
         patterns = {layer.uid: getattr(layer, pattern_owner(layer, channel) + "_settings") for layer in layers}
         signature = (n, channel, tile, stride, full, tuple(
-            (item.blend, patterns[uid].pattern, patterns[uid].scale, item.strength, item.use_pattern_as_mask)
+            (item.blend, patterns[uid].pattern, patterns[uid].scale, item.strength,
+             item.invert_pattern, item.use_pattern_as_mask)
             for uid, item in channels.items()), tuple(
             (layer.uid, layer.fill, layer.clip, effective_opacity(layer), layer.invert_mask,
              bool(layer.mask and layer.use_mask), getattr(layer, "lock_" + channel),
@@ -294,9 +302,10 @@ class CompositeCache:
                     if pattern.pattern != 'NONE':
                         if pattern.pattern in SURFACE_KINDS:
                             signal = sources[layer.uid, "surface"][region][:, :, None]
-                            factor = 1 - settings.strength + settings.strength * signal
                         else:
-                            factor = pattern_pixels(pattern, region, full, stride, tile, settings.strength)
+                            signal = pattern_pixels(pattern, region, full, stride, tile)
+                        scale, offset = pattern_response(settings)
+                        factor = offset + scale * signal
                         if settings.use_pattern_as_mask:
                             weight = weight * factor
                         else:
@@ -786,8 +795,9 @@ def sync_channel(layer, role, settings, context):
                 for axis in nodes[prefix + "split"].outputs[:2]:
                     for link in axis.links:
                         link.to_node.inputs[1].default_value = settings.scale * tau
-        strength.inputs[1].default_value = settings.strength
-        strength.inputs[2].default_value = 1 - settings.strength
+        scale, offset = pattern_response(settings)
+        strength.inputs[1].default_value = scale
+        strength.inputs[2].default_value = offset
         if interpolate:
             # Scalar blend changes can move the destination between float and color sockets.
             socket = mix.inputs[7 if mix.data_type == 'RGBA' else 3]
@@ -819,6 +829,9 @@ class MaterialPaintChannel(PropertyGroup):
     pattern: EnumProperty(name="Pattern", description="Vary this channel across the surface", items=[
         ('NONE', "None", "Use the full painted coverage"),
     ] + surface_patterns.UV_KINDS + surface_patterns.KINDS[1:], update=choose_channel_pattern)
+    invert_pattern: BoolProperty(
+        name="Invert Pattern", description="Reverse the pattern for this channel only, before applying strength",
+        update=update_channel)
     use_pattern_as_mask: BoolProperty(
         name="Use Pattern as Mask",
         description="Vary coverage instead of interpolating between the low and high values",
@@ -846,8 +859,8 @@ def copy_channels(source, layer):
         setattr(layer, "low_" + role, getattr(source, "low_" + role))
         if src.pattern != 'NONE' or "pattern_mask" in src:
             dst.use_pattern_as_mask = src.use_pattern_as_mask
-        for key in ("blend", "scale", "strength", "mapping", "uv_map", "size", "seed", "angle",
-                    "image", "pattern", "baked"):
+        for key in ("blend", "scale", "strength", "invert_pattern", "mapping", "uv_map", "size",
+                    "seed", "angle", "image", "pattern", "baked"):
             if src.is_property_set(key):
                 setattr(dst, key, getattr(src, key))
 
