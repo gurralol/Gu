@@ -639,7 +639,9 @@ def rebuild(context, interval=None, saved=None):
         if jump:
             arc, flight_path = bake_flight(context, obj, pelvis_control, names["pelvis"], bag, frames,
                                           gravity, fps, missing, masses)
-            if settings.prepare_land and not object_mode and not whole_body:
+            if settings.prepare_land and not object_mode:
+                if whole_body and mapping.humanoid:
+                    names.update({role: getattr(mapping, role) for role in ROLES if role != "pelvis"})
                 for contact, span in ((start, -settings.preparation_frames), (end, settings.recovery_frames)):
                     if span:
                         velocity = arc.velocity(0 if span < 0 else arc.duration)
@@ -649,7 +651,7 @@ def rebuild(context, interval=None, saved=None):
                             timing = settings.contact_timing.get(chain[-1])
                             offsets[label] = (timing.early if span < 0 else timing.late) if timing else 0
                         stance = GroundPhase(context, obj, names["pelvis"], supports, offsets, pelvis_control,
-                                             contact, span, velocity, gravity, fps)
+                                             contact, span, velocity, gravity, fps, masses)
                         stances.append(stance)
                 for stance in stances:
                     stance.move_pelvis(write)
@@ -689,7 +691,7 @@ def rebuild(context, interval=None, saved=None):
                     write(bone, "location", segment, locations)
                 write(bone, rotation, segment, rotations)
         for stance in stances:
-            stance.plant_feet(write)
+            stance.settle(write)
         # A shared parent or IK control can affect both feet. Check the completed rig.
         for stance in stances:
             stance.verify_contacts()
@@ -1195,7 +1197,7 @@ class VIEW3D_PT_armature_preview(bpy.types.Panel):
             row = layout.row(align=True)
             row.prop(settings, "start", text="Takeoff" if jump else "Start")
             row.prop(settings, "end", text="Landing" if jump else "End")
-        if jump and not settings.whole_body:
+        if jump:
             layout.prop(settings, "prepare_land")
             if settings.prepare_land:
                 row = layout.row(align=True)

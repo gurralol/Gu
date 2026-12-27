@@ -1810,7 +1810,7 @@ can all follow the same world-space trajectory.
   characters from selected keys. Check a ball and a legged ball (2.1–2.3).
 - [x] **30.3** Show a center, arc and residual in the viewport. Review the
   knee tuck and the original motion side by side (1.3, 2.5).
-- [ ] **30.4** Connect whole-body flight to grounded preparation and landing (2.4).
+- [x] **30.4** Connect whole-body flight to grounded preparation and landing (2.4).
 - [ ] **30.5** Measure support patches and allow safe leaning (3.1–3.2).
 - [ ] **30.6** Carry balance through a step and review playback (3.3–3.4).
 - [ ] **30.7** Verify preview lifecycle and expose the sampled Python API (4.1–4.2).

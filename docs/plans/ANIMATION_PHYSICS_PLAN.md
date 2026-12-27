@@ -74,7 +74,7 @@ commit as its code and tests. The checklist below describes proposed work.
   Re-evaluate the rig and measure residuals. If a world constraint prevents
   correction, name the affected control and show the error. Never silently
   move pinned targets or alter limb rotations. Preserve authored endpoints.
-- [ ] **2.4 Connect push-off and landing.** Derive boundary velocities from the
+- [x] **2.4 Connect push-off and landing.** Derive boundary velocities from the
   flight and feed them into the existing support preview. Release contacts on
   takeoff and restore them at the authored landing, respecting staggered feet.
   Inspect velocity across both joins. Keep intentional impact deceleration
@@ -169,3 +169,13 @@ the two animator trials identify a concrete need.
   New Whole Body flight covers the airborne interval only. Prepare and Land
   remains available on the original control path. No ground collision,
   angular momentum solve or new support-area balance behavior yet.
+
+- **30.4 grounded flight.** In Pose Mode enable Whole Body and Prepare and
+  Land on a common flight parent. Map leg chains and any writable ankle IK
+  controls under Armature Physics Setup. The solver alternates mass and foot
+  corrections on the support frames and checks both after solving. On the
+  [Relay jump](../../tools/armature_preview/stance_demo.py), maximum drift
+  was 0.042 mm over sixteenth-frame samples. The largest contact speed
+  difference measured from either side at 0.01 frames was 0.0107 m/s.
+  Confirmed early release and late planting on one foot. The static floor
+  anchors come from the contact poses. Object Mode remains flight-only.

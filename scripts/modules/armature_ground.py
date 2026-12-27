@@ -78,10 +78,12 @@ def smoothstep(t):
 class GroundPhase:
     """One planted stance. Negative span runs the loading response backward from liftoff."""
 
-    def __init__(self, context, obj, body_name, supports, offsets, pelvis_control, contact, span, velocity, gravity, fps):
+    def __init__(self, context, obj, body_name, supports, offsets, pelvis_control, contact, span,
+                 velocity, gravity, fps, masses=None):
         self.scene = context.scene
         self.graph = context.evaluated_depsgraph_get()
         self.obj = obj
+        self.masses = masses
         self.pelvis_name = body_name
         self.pelvis_control = pelvis_control
         self.label = "preparation" if span < 0 else "landing"
@@ -91,6 +93,10 @@ class GroundPhase:
         first, last = sorted((outer, contact))
         # Eighth-frame probes resolve the rapid knee rotation near an extended contact pose.
         self.frames = [first + i / 8 for i in range(8 * abs(span))] + [last]
+        if masses:
+            # Finer probes at maximum extension keep the contact tangent continuous.
+            self.frames = sorted([*self.frames, *(contact + math.copysign(i / 32, span)
+                                                   for i in range(1, 17) if i % 4)])
         self.targets = {side: [] for side in self.legs}
         self.poles = {}
         self.path = []
@@ -100,7 +106,7 @@ class GroundPhase:
             raise ValueError(f"Each limb's offset must fit inside the {self.label} interval")
 
         rig = self.evaluated(contact)
-        origin = self.hip(rig)
+        origin = self.center(rig)
         anchors = {}
         leg_lengths = []
         for side, chain in self.legs.items():
@@ -143,8 +149,8 @@ class GroundPhase:
             frequency = omega * math.sqrt(count / len(offsets))
             events.append((t, x, speed + frequency * x, frequency))
             previous = t
-        rest = self.hip(self.evaluated(outer))
-        rest_velocity = (self.hip(self.evaluated(outer + sign * .05)) - rest) * (sign * fps / .05)
+        rest = self.center(self.evaluated(outer))
+        rest_velocity = (self.center(self.evaluated(outer + sign * .05)) - rest) * (sign * fps / .05)
         for frame in self.frames:
             rig = self.evaluated(frame)
             elapsed = abs(frame - contact) / fps
@@ -172,16 +178,35 @@ class GroundPhase:
         set_frame(self.scene, frame)
         return self.obj.evaluated_get(self.graph)
 
-    def hip(self, rig):
+    def center(self, rig):
+        if self.masses:
+            from armature_balance import mass_center
+            return mass_center(rig, self.masses)
         return rig.matrix_world @ rig.pose.bones[self.pelvis_name].head
 
     def move_pelvis(self, write):
         values = []
+        worst = 0.
         for frame, target in zip(self.frames, self.path):
             rig = self.evaluated(frame)
             bone = rig.pose.bones[self.pelvis_control.name]
-            values.append(location_key(rig, bone, target - self.hip(rig)))
+            delta = target - self.center(rig)
+            worst = max(worst, delta.length)
+            values.append(location_key(rig, bone, delta))
+        if self.masses and worst < 2e-5:
+            return False
         write(self.pelvis_control, "location", self.frames[::2], values[::2], values[1::2])
+        return True
+
+    def settle(self, write):
+        # Planting moves some of the mass back. Alternate the two projections
+        # without touching the flight keys or the end poses of this stance.
+        self.plant_feet(write)
+        if self.masses:
+            for _ in range(12):
+                if not self.move_pelvis(write):
+                    return
+                self.plant_feet(write)
 
     def fk_pose(self, rig, side, index, anchor):
         thigh, shin, foot = (rig.pose.bones[name] for name in self.legs[side])
@@ -200,7 +225,7 @@ class GroundPhase:
     def plant_feet(self, write):
         for side, chain in self.legs.items():
             control = self.ik_controls[side]
-            if self.feet_match(side):
+            if self.feet_match(side, .00001 if self.masses else .001):
                 continue  # An existing world-space IK target can already hold this foot.
             if control and not self.obj.pose.bones.get(control):
                 raise ValueError(f"The {side.upper()} foot IK control '{control}' is missing")
@@ -240,12 +265,12 @@ class GroundPhase:
             if not self.feet_match(side):
                 raise ValueError(f"Cannot plant {side.upper()} foot during {self.label}. Check leg mapping and locks")
 
-    def feet_match(self, side):
+    def feet_match(self, side, tolerance=.001):
         foot = self.legs[side][2]
         for frame, target in zip(self.frames, self.targets[side]):
             rig = self.evaluated(frame)
             actual = rig.matrix_world @ rig.pose.bones[foot].matrix
             angle = actual.to_quaternion().rotation_difference(target.to_quaternion()).angle
-            if (actual.translation - target.translation).length > .001 or min(angle, math.tau - angle) > .005:
+            if (actual.translation - target.translation).length > tolerance or min(angle, math.tau - angle) > .005:
                 return False
         return True

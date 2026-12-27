@@ -222,3 +222,57 @@ def check_guide():
 
 
 check_guide()
+
+
+def check_grounded_mass():
+    import time
+    from armature_ground import set_frame
+    from animation_flight import Arc, acceleration
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    demo = runpy.run_path(str(TOOLS / "stance_demo.py"))
+    rig, names = demo["create_jump"]()
+    scene, settings = bpy.context.scene, rig.armature_preview
+    fps = scene.render.fps / scene.render.fps_base
+    weights = balance.segment_weights(rig)
+    start, end = settings.start, settings.end
+
+    def center(frame):
+        set_frame(scene, frame)
+        return balance.mass_center(rig, weights)
+
+    def soles():
+        return [rig.matrix_world @ rig.pose.bones[names["foot_" + side]].head for side in ("l", "r")]
+
+    arc = Arc(center(start), center(end), acceleration(scene), (end - start) / fps)
+    before = time.perf_counter()
+    assert bpy.ops.pose.armature_preview_rebuild() == {'FINISHED'}
+    elapsed = time.perf_counter() - before
+    worst_drift, speed_error = 0, 0
+    for contact, sign, duration in ((start, -1, settings.preparation_frames), (end, 1, settings.recovery_frames)):
+        origin = center(contact)
+        anchors = soles()
+        for dt in (-.01, .01):
+            velocity = (center(contact + dt) - origin) * (fps / dt)
+            speed_error = max(speed_error, (velocity - arc.velocity(0 if sign < 0 else arc.duration)).length)
+        assert speed_error < .035, speed_error
+        depth = 0
+        for i in range(16 * duration + 1):
+            depth = max(depth, origin.z - center(contact + sign * i / 16).z)
+            worst_drift = max(worst_drift, *((p - q).length for p, q in zip(anchors, soles())))
+        assert worst_drift < .001 and .08 < depth < .35, (worst_drift, depth)
+    for i in range(4 * (end - start) + 1):
+        assert (center(start + i / 4) - arc.position(i / (4 * fps))).length < .001
+    assert bpy.ops.pose.armature_contact_timing() == {'FINISHED'}
+    timing = settings.contact_timing[names["foot_l"]]
+    timing.early, timing.late = 4, 4
+    assert bpy.ops.pose.armature_preview_rebuild() == {'FINISHED'}
+    for t in (start - 2, end + 2):
+        center(t)
+        left, right = soles()
+        assert left.z > right.z + .03
+    print(f"PASS whole-body contacts, staggered IK, {speed_error:.4f} m/s join error, "
+          f"{1000 * worst_drift:.3f} mm drift, {elapsed:.2f} s rebuild")
+
+
+check_grounded_mass()
