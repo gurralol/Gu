@@ -545,8 +545,17 @@ def saved_flight(obj):
     return None
 
 
-def rebuild(context, interval=None, saved=None):
-    obj = context.object
+def matching_preview(obj):
+    if not obj or not obj.animation_data:
+        return False
+    adt, settings = obj.animation_data, obj.armature_preview
+    return bool(settings.source and settings.result and adt.action_slot and
+                adt.action in (settings.source, settings.result) and
+                adt.action_slot.identifier == settings.slot_id and not settings.balance_offset)
+
+
+def rebuild(context, interval=None, saved=None, *, target_obj=None, control_name=None, remember=True):
+    obj = target_obj if target_obj is not None else context.object
     settings = obj.armature_preview
     adt = obj.animation_data
     if not adt or not adt.action or not adt.action_slot:
@@ -554,7 +563,7 @@ def rebuild(context, interval=None, saved=None):
     if (adt.use_tweak_mode or adt.action_blend_type != 'REPLACE' or adt.action_influence != 1
             or (adt.use_nla and any(not t.mute and t.strips for t in adt.nla_tracks))):
         raise ValueError("Preview requires a full-strength active Action; mute contributing NLA tracks")
-    object_mode = context.mode == 'OBJECT'
+    object_mode = context.mode == 'OBJECT' if target_obj is None else not control_name
     jump = object_mode or settings.motion == 'JUMP'
     use_sections = not jump and settings.motion == 'SECTIONS'
     step = not jump and settings.motion == 'BODY_BALANCE' and settings.support_mode
@@ -565,8 +574,10 @@ def rebuild(context, interval=None, saved=None):
     whole_body = jump and obj.type == 'ARMATURE' and settings.whole_body
     original, old_slot = adt.action, adt.action_slot.identifier
     from_preview = original == settings.result
+    if from_preview and not matching_preview(obj):
+        raise ValueError("Restore the preview's original Action slot before rebuilding")
     source = settings.source if from_preview else original
-    if jump and source and not source.is_editable:
+    if jump and remember and source and not source.is_editable:
         raise ValueError("Make the Action local to store the flight interval")
     if not source or len(source.layers) != 1 or len(source.layers[0].strips) != 1:
         raise ValueError("Preview needs an Action with one keyframe strip")
@@ -590,6 +601,8 @@ def rebuild(context, interval=None, saved=None):
             raise ValueError("Choose Named Bone for generic sections or enable the humanoid map")
     elif object_mode or step:
         selected = set()
+    elif control_name:
+        selected = {control_name}
     else:
         selected = {saved.control} if saved else {b.name for b in obj.pose.bones if b.select}
     names, controls = {}, []
@@ -623,6 +636,8 @@ def rebuild(context, interval=None, saved=None):
     start, end = settings.start, settings.end
     if interval is not None:
         start, end = interval
+        if not (-1048574 <= start < end <= 1048574):
+            raise ValueError("Use finite flight times within Blender's frame range, in increasing order")
     elif jump and settings.flight_from_keys:
         source_bag = action_get_channelbag_for_slot(source, source_slot)
         if not source_bag:
@@ -751,6 +766,10 @@ def rebuild(context, interval=None, saved=None):
         if preview is not None and not preview.users:
             bpy.data.actions.remove(preview)
         raise
+    previous = settings.source
+    if previous and previous != source and previous.library is None and previous.users == 1:
+        # Replacing the sole preview reference must not orphan the previous authored Action.
+        previous.use_fake_user = True
     settings.source, settings.result, settings.slot_id = source, preview, slot_id
     settings.has_flight = jump
     if jump:
@@ -759,6 +778,7 @@ def rebuild(context, interval=None, saved=None):
         settings.arc_start, settings.arc_end = start, end
         settings.arc_a, settings.arc_b = endpoints[start], endpoints[end]
         settings.arc_g, settings.arc_seconds = gravity, arc.duration
+    if jump and remember:
         entry = next((f for f in source.flight_intervals if f.slot_handle == handle), None)
         if entry is None:
             entry = source.flight_intervals.add()
@@ -812,26 +832,26 @@ class POSE_OT_armature_preview_switch(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return bool(context.object and context.object.armature_preview.result)
+        return matching_preview(context.object)
 
     def execute(self, context):
-        obj = context.object
-        settings = obj.armature_preview
-        source = self.display == 'SOURCE'
-        action = settings.source if source else settings.result
-        if not action or not obj.animation_data:
-            return {'CANCELLED'}
-        leaving_preview = obj.animation_data.action == settings.result
         try:
-            assign_action(obj, action, settings.slot_id)
+            switch_preview(context.scene, context.object, self.display == 'SOURCE')
         except ValueError as exc:
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
-        if source and leaving_preview:
-            restore_values(obj, stored_values(settings))
-        scene = context.scene
-        scene.frame_set(scene.frame_current, subframe=scene.frame_subframe)
         return {'FINISHED'}
+
+
+def switch_preview(scene, obj, source):
+    if not matching_preview(obj):
+        raise ValueError("No matching preview on the active Action slot")
+    settings = obj.armature_preview
+    leaving = obj.animation_data.action == settings.result
+    assign_action(obj, settings.source if source else settings.result, settings.slot_id)
+    if source and leaving:
+        restore_values(obj, stored_values(settings))
+    scene.frame_set(scene.frame_current, subframe=scene.frame_subframe)
 
 
 def section_action(obj):
@@ -839,7 +859,9 @@ def section_action(obj):
     settings = obj.armature_preview
     if not adt or not adt.action_slot:
         return None
-    return settings.source if adt.action == settings.result else adt.action
+    if adt.action == settings.result:
+        return settings.source if matching_preview(obj) else None
+    return adt.action
 
 
 class POSE_OT_armature_preview_section(bpy.types.Operator):
@@ -994,29 +1016,35 @@ class POSE_OT_bake_physics_action(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         obj = context.object
-        return (context.mode in {'POSE', 'OBJECT'} and obj and obj.animation_data and obj.armature_preview.result
+        return (context.mode in {'POSE', 'OBJECT'} and matching_preview(obj)
                 and obj.animation_data.action == obj.armature_preview.result)
 
     def execute(self, context):
-        obj = context.object
-        settings = obj.armature_preview
-        baked = settings.result.copy()
-        baked.name = settings.source.name + " · Baked"
-        baked.use_fake_user = False
-        if "gu_step_guide" in baked:
-            del baked["gu_step_guide"]
-        handle = obj.animation_data.action_slot.handle
-        for i in reversed(range(len(baked.armature_preview_sections))):
-            if baked.armature_preview_sections[i].slot_handle == handle:
-                baked.armature_preview_sections.remove(i)
-        for i in reversed(range(len(baked.flight_intervals))):
-            if baked.flight_intervals[i].slot_handle == handle:
-                baked.flight_intervals.remove(i)
-        assign_action(obj, baked, obj.animation_data.action_slot.identifier)
-        if settings.source.library is None:
-            settings.source.use_fake_user = True
+        baked = bake_preview(context.object)
         self.report({'INFO'}, f"Editing '{baked.name}'")
         return {'FINISHED'}
+
+
+def bake_preview(obj):
+    if not matching_preview(obj) or obj.animation_data.action != obj.armature_preview.result:
+        raise ValueError("Display the matching physics preview before baking")
+    settings = obj.armature_preview
+    baked = settings.result.copy()
+    baked.name = settings.source.name + " · Baked"
+    baked.use_fake_user = False
+    if "gu_step_guide" in baked:
+        del baked["gu_step_guide"]
+    handle = obj.animation_data.action_slot.handle
+    for i in reversed(range(len(baked.armature_preview_sections))):
+        if baked.armature_preview_sections[i].slot_handle == handle:
+            baked.armature_preview_sections.remove(i)
+    for i in reversed(range(len(baked.flight_intervals))):
+        if baked.flight_intervals[i].slot_handle == handle:
+            baked.flight_intervals.remove(i)
+    assign_action(obj, baked, obj.animation_data.action_slot.identifier)
+    if settings.source.library is None:
+        settings.source.use_fake_user = True
+    return baked
 
 
 def draw_sections(layout, obj, frame):
@@ -1405,12 +1433,13 @@ def draw_comparison(layout, obj):
                   (obj.mode == 'OBJECT' and not entry.control)):
         label = f"Repeat Flight {entry.start:g}–{entry.end:g}"
         layout.operator("pose.armature_preview_rebuild", text=label).use_saved = True
-    if settings.result and active in (settings.source, settings.result) and settings.source:
+    if matching_preview(obj):
         row = layout.row(align=True)
         for mode, label, action in [('SOURCE', "Original", settings.source), ('RESULT', "Physics", settings.result)]:
             row.operator("pose.armature_preview_switch", text=label, depress=(active == action)).display = mode
         if active == settings.result:
             layout.operator("pose.bake_physics_action", icon='ACTION')
+            layout.label(text="Return to Original before editing", icon='INFO')
         if settings.has_flight:
             layout.prop(settings, "show_flight")
             if settings.show_flight:

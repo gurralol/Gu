@@ -25,7 +25,7 @@ These two short exercises are the release criteria for the first iteration.
 [Unified physics steps 11.1–11.2g](PHYSICS_PLAN.md) document earlier work.
 Follow that plan's working rules for unified physics changes. Before implementing,
 allocate matching step IDs there and tick each completed step in the same
-commit as its code and tests. The checklist below describes proposed work.
+commit as its code and tests. The trial log records the completed steps.
 
 | Existing implementation | Extend it here |
 | --- | --- |
@@ -36,7 +36,7 @@ commit as its code and tests. The checklist below describes proposed work.
 
 ## Phase 1 — Establish a trustworthy comparison
 
-- [ ] **1.1 Reproduce the current workflow.** In a disposable shot run the
+- [x] **1.1 Reproduce the current workflow.** In a disposable shot run the
   existing preview tests, then try the jump, Live Foot Balance and Auto Balance
   Pose interactively. Record the build, controls selected, click sequence,
   before/after motion and any confusing or failing step. Distinguish a missing
@@ -111,12 +111,12 @@ commit as its code and tests. The checklist below describes proposed work.
 
 ## Phase 4 — Reliable editing and reuse
 
-- [ ] **4.1 Protect the source.** Use disposable previews and explicit rebuild
+- [x] **4.1 Protect the source.** Use disposable previews and explicit rebuild
   for flight initially. Preserve live balance. Confirm undo, slot isolation,
   repeated rebuild, save/reopen, error cleanup and bake to a separate editable
   Action. Check original curves, handles, modifiers, frame, constraints and
   helper cleanup. Run existing armature and required physics regressions.
-- [ ] **4.2 Offer a small optional Python interface.** Document capability
+- [x] **4.2 Offer a small optional Python interface.** Document capability
   detection, world-space samples, seconds, gravity vector, contact times,
   residuals and cancellation. Test a script with no editor selection. Bake to
   ordinary keys for consumers that lack Gu. Keep internal helpers private.
@@ -131,7 +131,7 @@ the two animator trials identify a concrete need.
 - **30.1 baseline.** Gu 5.3.1 (9c10439b3113), isolated startup scripts.
   The original 17 background checks passed, including the Live Foot Balance
   pin/lift exercise, Auto Balance Pose chest/hip handoff and grounded jump
-  (0.443 mm foot drift). Interactive review remains open.
+  (0.443 mm foot drift). Foreground review is recorded under 30.7.
   Generate Hopper with [legged_ball.py](../../tools/armature_preview/legged_ball.py).
   Select Flight in Pose Mode, then Armature Physics → Ballistic Jump →
   Rebuild Preview. At frame 18 of 36 the control rises 0.44145 m, but the
@@ -166,7 +166,7 @@ the two animator trials identify a concrete need.
   Verified the installed Gu sidebar, compare and repeat controls on both
   Hopper and a plain sphere. All 17 original preview checks and six flight
   checks passed. The 35 tetrahedral CTests passed across split runs.
-  New Whole Body flight covers the airborne interval only. Prepare and Land
+  At this stage Whole Body covered only the airborne interval. Prepare and Land
   remains available on the original control path. No ground collision,
   angular momentum solve or new support-area balance behavior yet.
 
@@ -203,3 +203,39 @@ the two animator trials identify a concrete need.
   Restoring a cancelled pose removed the correction. A two-foot hop received
   no standing correction in flight. These are quasi-static guides on a flat
   floor, not dynamic stability predictions.
+
+
+- **30.7 lifecycle and scripting.** Verified [the optional Python API](../ANIMATION_PREVIEW_API.md)
+  with no editor selection. An Action shared between two slots exposed a
+  stale preview in the old switch and bake operators. These now require the
+  same Action and slot. The sidebar retains the last flight per slot.
+  Always return to Original before changing Actions manually, especially
+  when a location channel is unkeyed. Switching via Blender's own Action menu
+  bypasses restoration of the unkeyed components.
+  In a disposable Gu 5.3.1 window, tested flight → undo → redo → bake →
+  undo → Original. On Relay select Step L at frame 0, choose Live Foot
+  Balance → Pin Foot and Start Live Balance, drag up, then Escape. Repeat
+  under Auto Balance Pose → Keep Within Support → Balance From Current
+  Stance. Both tests moved the pelvis during the drag, restored it within
+  1 mm and removed the helper constraints on stop. Verified both demo files
+  and their compare buttons after reopening in the installed build.
+  The four background scripts passed 30 checks. The foreground
+  [undo and modal drag test](../../tests/python/bl_animation_preview_undo.py)
+  passed three more. All 35 tetrahedral CTests passed in one run.
+
+## Reproduce the two review shots
+
+Use the installed Gu executable from the repository root. Choose new output
+paths for the examples below. Both files open on a physics preview. Press
+Space to play. Select Original to change the performance, then Rebuild Preview
+for the jump or Preview Keyed Balance for the step.
+
+```sh
+~/Projects/build_gu/bin/blender --background --factory-startup --python-exit-code 1 --python tools/armature_preview/stance_demo.py -- jump /tmp/RelayJump.blend
+~/Projects/build_gu/bin/blender --background --factory-startup --python-exit-code 1 --python tools/armature_preview/stance_demo.py -- step /tmp/RelayStep.blend
+```
+
+The standing example uses a biped with independent ankle controls. No
+Gnarly control rig or moving skateboard is required. Automatic stance
+uses two foot targets on a common plane. Generalized flight still works
+with a plain object or any number of mass-bearing segments.

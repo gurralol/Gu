@@ -1813,4 +1813,4 @@ can all follow the same world-space trajectory.
 - [x] **30.4** Connect whole-body flight to grounded preparation and landing (2.4).
 - [x] **30.5** Measure support patches and allow safe leaning (3.1–3.2).
 - [x] **30.6** Carry balance through a step and review playback (3.3–3.4).
-- [ ] **30.7** Verify preview lifecycle and expose the sampled Python API (4.1–4.2).
+- [x] **30.7** Verify preview lifecycle and expose the sampled Python API (4.1–4.2).

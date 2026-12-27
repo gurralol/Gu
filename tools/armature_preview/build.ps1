@@ -55,6 +55,7 @@ Copy-Item -LiteralPath (Join-Path $root 'scripts/modules/armature_ground.py') -D
 Copy-Item -LiteralPath (Join-Path $root 'scripts/modules/armature_balance.py') -Destination (Join-Path $package "$($resources[0].Name)/scripts/modules")
 Copy-Item -LiteralPath (Join-Path $root 'scripts/modules/armature_support.py') -Destination (Join-Path $package "$($resources[0].Name)/scripts/modules")
 Copy-Item -LiteralPath (Join-Path $root 'scripts/modules/animation_flight.py') -Destination (Join-Path $package "$($resources[0].Name)/scripts/modules")
+Copy-Item -LiteralPath (Join-Path $root 'scripts/modules/animation_preview_api.py') -Destination (Join-Path $package "$($resources[0].Name)/scripts/modules")
 foreach ($menu in @('space_dopesheet.py', 'space_graph.py')) {
     Copy-Item -LiteralPath (Join-Path $root "scripts/startup/bl_ui/$menu") -Destination (Join-Path $startup 'bl_ui')
 }
@@ -67,4 +68,6 @@ if ($LASTEXITCODE) { throw "Preview regression test failed ($LASTEXITCODE)." }
 if ($LASTEXITCODE) { throw "Flight regression test failed ($LASTEXITCODE)." }
 & $exe --background --factory-startup --python-exit-code 1 --python (Join-Path $root 'tests/python/bl_animation_support.py')
 if ($LASTEXITCODE) { throw "Support regression test failed ($LASTEXITCODE)." }
+& $exe --background --factory-startup --python-exit-code 1 --python (Join-Path $root 'tests/python/bl_animation_preview_api.py')
+if ($LASTEXITCODE) { throw "Preview API regression test failed ($LASTEXITCODE)." }
 Write-Output $exe
