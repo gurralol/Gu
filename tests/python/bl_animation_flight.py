@@ -186,3 +186,39 @@ def check_rig_object():
 
 
 check_rig_object()
+
+
+def check_guide():
+    import animation_flight as flight
+    from bpy_extras.anim_utils import action_get_channelbag_for_slot
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    rig = runpy.run_path(str(TOOLS / "legged_ball.py"))["create_legged_ball"]()
+    adt = rig.animation_data
+    scene = bpy.context.scene
+    settings = rig.armature_preview
+    settings.motion = 'JUMP'
+    scene.frame_set(18)
+    for whole in (False, True):
+        settings.whole_body = whole
+        assert bpy.ops.pose.armature_preview_rebuild() == {'FINISHED'}
+        curves = action_get_channelbag_for_slot(adt.action, adt.action_slot).fcurves
+
+        def signature():
+            return [(c.data_path, c.array_index, [tuple(k.co) for k in c.keyframe_points]) for c in curves]
+
+        before = signature()
+        settings.show_flight = True
+        arc, measured = flight.guide(rig)
+        assert abs(arc.peak_time() - .3) < 1e-6
+        expected = flight.guide_target(scene, settings, arc)
+        assert abs(measured.z - expected.z - (0 if whole else .1189)) < .0001
+        settings.show_flight = False
+        assert flight.guide(rig) is None and signature() == before
+    assert bpy.ops.pose.armature_preview_switch(display='SOURCE') == {'FINISHED'}
+    settings.show_flight = True
+    arc, actual = flight.guide(rig)
+    assert actual.z < flight.guide_target(scene, settings, arc).z - .3
+    print("PASS center guide compares the original and both flight modes without writing keys")
+
+
+check_guide()

@@ -115,12 +115,18 @@ if __name__ == "__main__":
     character = create_legged_ball()
     if hasattr(character, "armature_preview"):
         character.armature_preview.motion = 'JUMP'
+        if hasattr(character.armature_preview, "show_flight"):
+            bpy.context.scene["armature_preview_demo"] = True
+            character.armature_preview.whole_body = True
+            character.armature_preview.show_flight = True
+            bpy.ops.pose.armature_preview_rebuild()
+            bpy.context.scene.frame_set(18)
     for area in bpy.context.screen.areas:
         if area.type == 'VIEW_3D':
             space = area.spaces.active
             space.region_3d.view_rotation = Vector((-.46, 1, -.18)).to_track_quat('-Z', 'Y')
-            space.region_3d.view_location = (0, 0, 1)
-            space.region_3d.view_distance = 3.8
+            space.region_3d.view_location = (.37, .16, 1)
+            space.region_3d.view_distance = 2.8
             space.region_3d.view_perspective = 'ORTHO'
             space.shading.color_type = 'MATERIAL'
             space.overlay.show_relationship_lines = False

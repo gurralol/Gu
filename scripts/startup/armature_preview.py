@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import bpy
 from bpy.app.handlers import persistent
 from bpy.props import (
-    BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty,
+    BoolProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty,
     PointerProperty, StringProperty,
 )
 from bpy_extras.anim_utils import action_get_channelbag_for_slot
@@ -122,6 +122,17 @@ class ArmaturePreviewSettings(bpy.types.PropertyGroup):
     balance_offset: PointerProperty(type=bpy.types.Object)
     balance_error: StringProperty()
     whole_body: BoolProperty(name="Whole Body", description="Fit the estimated center of mass to the arc")
+    show_flight: BoolProperty(name="Show Flight Guide")
+    project_floor: BoolProperty(name="Project Center to Z = 0")
+    has_flight: BoolProperty()
+    guide_mass: BoolProperty()
+    guide_bone: StringProperty()
+    arc_a: FloatVectorProperty()
+    arc_b: FloatVectorProperty()
+    arc_g: FloatVectorProperty()
+    arc_start: FloatProperty()
+    arc_end: FloatProperty()
+    arc_seconds: FloatProperty()
     flight_from_keys: BoolProperty(name="Use Two Keys", default=True,
                                    description="Use two selected key times on the jump control, or its only two keys")
     prepare_land: BoolProperty(name="Prepare and Land",
@@ -685,10 +696,20 @@ def rebuild(context, interval=None, saved=None):
         if jump:
             # Also check the final pose when another control or rig constraint affects the pelvis.
             graph = context.evaluated_depsgraph_get()
+            # Even in control-only mode compare the mass center with its own ideal arc.
+            guide_masses = masses
+            if obj.type == 'ARMATURE' and not masses:
+                try:
+                    guide_masses = armature_balance.segment_weights(obj)
+                except ValueError:
+                    pass  # A control can fly without a usable mass map.
+            endpoints = {}
             for time, target in flight_path:
                 set_frame(scene, time)
                 rig = obj.evaluated_get(graph)
                 position = flight.center(rig, names["pelvis"], masses)
+                if time in (start, end):
+                    endpoints[time] = flight.center(rig, names["pelvis"], guide_masses)
                 error = (position - target).length
                 if error > max(1e-4, 2e-6 * target.length):
                     raise ValueError(f"'{pelvis_control.name}' misses the arc at {time:g} by "
@@ -703,7 +724,13 @@ def rebuild(context, interval=None, saved=None):
             bpy.data.actions.remove(preview)
         raise
     settings.source, settings.result, settings.slot_id = source, preview, slot_id
+    settings.has_flight = jump
     if jump:
+        settings.guide_mass = bool(guide_masses)
+        settings.guide_bone = "" if guide_masses else names["pelvis"]
+        settings.arc_start, settings.arc_end = start, end
+        settings.arc_a, settings.arc_b = endpoints[start], endpoints[end]
+        settings.arc_g, settings.arc_seconds = gravity, arc.duration
         entry = next((f for f in source.flight_intervals if f.slot_handle == handle), None)
         if entry is None:
             entry = source.flight_intervals.add()
@@ -1154,7 +1181,7 @@ class VIEW3D_PT_armature_preview(bpy.types.Panel):
             return
         jump = settings.motion == 'JUMP'
         use_sections = settings.motion == 'SECTIONS'
-        if not mapping.humanoid and not use_sections:
+        if not mapping.humanoid and not use_sections and not (jump and settings.whole_body):
             layout.label(text="Select one movable body control" if jump else "Select keyed bones in Pose Mode")
         if use_sections:
             draw_sections(layout, obj, context.scene.frame_current_final)
@@ -1234,6 +1261,40 @@ def draw_comparison(layout, obj):
             row.operator("pose.armature_preview_switch", text=label, depress=(active == action)).display = mode
         if active == settings.result:
             layout.operator("pose.bake_physics_action", icon='ACTION')
+        if settings.has_flight:
+            layout.prop(settings, "show_flight")
+            if settings.show_flight:
+                draw_flight_details(layout, obj)
+
+
+def draw_flight_details(layout, obj):
+    try:
+        result = flight.guide(obj)
+    except ValueError as exc:
+        layout.label(text=str(exc), icon='ERROR')
+        return
+    if not result:
+        return
+    arc, center = result
+    scene = bpy.context.scene
+    factor = flight.scene_units(scene)
+    settings = obj.armature_preview
+    box = layout.box()
+    box.label(text="Estimated center of mass" if settings.guide_mass else "Flight target")
+    box.label(text=f"Launch speed {arc.velocity(0).length * factor:.2f} m/s")
+    peak = arc.peak_time()
+    if peak is not None:
+        rise = (arc.start - arc.position(peak)).dot(arc.acceleration.normalized())
+        box.label(text=f"Peak rise {rise * factor:.3f} m")
+    target = flight.guide_target(scene, settings, arc)
+    if target is not None:
+        box.label(text=f"Distance to arc {(center - target).length * factor * 1000:.2f} mm")
+    if arc.acceleration.normalized().z < -.99999:
+        box.prop(settings, "project_floor")
+    if ((arc.acceleration - flight.acceleration(scene)).length > 1e-5 or
+            abs((settings.arc_end - settings.arc_start) * scene.render.fps_base / scene.render.fps
+                - arc.duration) > 1e-5):
+        box.label(text="Scene changed. Rebuild flight", icon='ERROR')
 
 
 class POSE_OT_armature_contact_timing(bpy.types.Operator):
@@ -1286,7 +1347,7 @@ def show_demo_controls():
             region = next((r for r in area.regions if r.type == 'UI'), None)
             if region and area.spaces.active.show_region_ui:
                 try:
-                    region.active_panel_category = 'Armature Physics'
+                    region.active_panel_category = 'Armature Physics' if bpy.context.mode == 'POSE' else 'Animation'
                 except (TypeError, RuntimeError):
                     return None
         elif area.type == 'DOPESHEET_EDITOR' and area.ui_type == 'TIMELINE':
@@ -1302,7 +1363,11 @@ def demo_loaded(_unused):
         bpy.app.timers.register(show_demo_controls, first_interval=0.5)
 
 
+_guide_handle = None
+
+
 def register():
+    global _guide_handle
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Bone.mass_factor = FloatProperty(
@@ -1315,9 +1380,15 @@ def register():
     bpy.app.timers.register(armature_balance.tick, first_interval=.25, persistent=True)
     bpy.app.timers.register(armature_balance.drag_tick, first_interval=.25, persistent=True)
     bpy.app.handlers.load_post.append(demo_loaded)
+    if not bpy.app.background:
+        _guide_handle = bpy.types.SpaceView3D.draw_handler_add(flight.draw_guide, (), 'WINDOW', 'POST_PIXEL')
 
 
 def unregister():
+    global _guide_handle
+    if _guide_handle is not None:
+        bpy.types.SpaceView3D.draw_handler_remove(_guide_handle, 'WINDOW')
+        _guide_handle = None
     if bpy.app.timers.is_registered(armature_balance.drag_tick):
         bpy.app.timers.unregister(armature_balance.drag_tick)
     if bpy.app.timers.is_registered(armature_balance.tick):

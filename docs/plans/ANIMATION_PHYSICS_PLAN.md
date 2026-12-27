@@ -47,7 +47,7 @@ commit as its code and tests. The checklist below describes proposed work.
   midpoint and humanoid weights as estimates. Label the generic length-cubed
   fallback as approximate. Test unequal masses, a rotated parent, duplicate
   mappings, zero total weight and an excluded helper with a very long bone.
-- [ ] **1.3 Draw diagnostics first.** Show the measured center, gravity direction,
+- [x] **1.3 Draw diagnostics first.** Show the measured center, gravity direction,
   trajectory and error at the playhead. Show a floor projection only when
   defined. Compare a rigid pose and a knee tuck with identical pelvis keys.
   Toggling the overlay must leave all animation data unchanged.
@@ -79,7 +79,7 @@ commit as its code and tests. The checklist below describes proposed work.
   takeoff and restore them at the authored landing, respecting staggered feet.
   Inspect velocity across both joins. Keep intentional impact deceleration
   inside the supported interval. Flag unreachable leg lengths.
-- [ ] **2.5 Review the knee-tuck trial before expanding scope.** At equal
+- [x] **2.5 Review the knee-tuck trial before expanding scope.** At equal
   heights, 0.6 s under 9.81 m/s² gives a 0.44145 m rise. Check unequal heights,
   zero gravity, fractional endpoints, 24/60/120 fps and reverse scrubbing.
   Proposed tolerance on a human-scale unconstrained test rig is 1 mm at keys
@@ -151,3 +151,21 @@ the two animator trials identify a concrete need.
   uses the last range for the source slot. Height-driven retiming is deferred.
   Tested the two modes on Hopper, a parented plain sphere and an armature
   object with a separate IK root. Bake, restore and save/reopen passed.
+
+- **30.3 comparison.** Switch on Show Flight Guide. The green path is the
+  ideal arc for the estimated center, even during a control-only jump.
+  The orange ring follows the measured center. The arrow shows gravity.
+  The values describe the last rebuild. Return to Original to edit, then
+  rebuild after changing poses, mass factors, timing or gravity.
+  Hopper's control-only midpoint rises 0.56033 m. Whole Body gives
+  0.44145 m over the same 0.6 seconds with the same tuck. The maximum
+  3D error over 145 quarter-frame samples was 0.00036 mm at frame 25.
+  This measures agreement with the estimated mass model, not its accuracy
+  for a real character. The side-by-side review showed the shell moving
+  down relative to the center as the knees rose.
+  Verified the installed Gu sidebar, compare and repeat controls on both
+  Hopper and a plain sphere. All 17 original preview checks and six flight
+  checks passed. The 35 tetrahedral CTests passed across split runs.
+  New Whole Body flight covers the airborne interval only. Prepare and Land
+  remains available on the original control path. No ground collision,
+  angular momentum solve or new support-area balance behavior yet.
