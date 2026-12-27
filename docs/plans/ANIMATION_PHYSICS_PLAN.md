@@ -98,13 +98,13 @@ commit as its code and tests. The checklist below describes proposed work.
   calibration, preserve selected controls, limit correction and report remaining
   error. Allow intentional off-balance poses with influence and mute controls.
   A projection inside the hull is a static estimate, not proof of dynamic stability.
-- [ ] **3.3 Carry balance through a step.** Reuse keyed lift anticipation.
+- [x] **3.3 Carry balance through a step.** Reuse keyed lift anticipation.
   Shift weight toward the next support before liftoff. Blend corrections across
   contact changes, release selected feet during posing and recapture on confirm.
   Suspend standing corrections with no support. Never run two writers on one
   channel. Test a sideways reach, single-leg hold, step, hop and cancelled drag.
   Check planted landmarks for less than 1 mm drift on the reference rig.
-- [ ] **3.4 Animator review.** Compare live posing and playback of the same
+- [x] **3.4 Animator review.** Compare live posing and playback of the same
   keyed step. Verify there is no pull toward center during a safe lean, no
   snapping at support changes and no correction left after cancel. Record
   response time on the test machine before considering native optimization.
@@ -190,3 +190,16 @@ the two animator trials identify a concrete need.
   if automatic heel/toe detection misses a roll. The last matching override
   wins. Both feet in the air suspend corrections. Muting or stopping restores
   the authored lean. The legacy captured-center mode is still available.
+
+- **30.6 side step.** Live posing reacts to the current stance. Preview Keyed
+  Balance reads ahead by Anticipation Frames, then eases the shift back out
+  during replanting. The preview changes pelvis location only. Use independent
+  foot IK and key any necessary knee bend or vertical reach. Stop live posing
+  before building. Return to Original to edit or start another live session.
+  On Relay the support foot stayed within 0.036 mm of its target. Largest
+  projected error was 0.041 mm. Live and keyed poses agreed within 1 mm at
+  frame 27. Local background timing was 3.4 ms for 15 live solver updates
+  and about 71 ms for a 55-frame preview, excluding viewport redraw.
+  Restoring a cancelled pose removed the correction. A two-foot hop received
+  no standing correction in flight. These are quasi-static guides on a flat
+  floor, not dynamic stability predictions.

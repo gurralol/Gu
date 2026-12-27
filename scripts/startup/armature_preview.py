@@ -557,6 +557,9 @@ def rebuild(context, interval=None, saved=None):
     object_mode = context.mode == 'OBJECT'
     jump = object_mode or settings.motion == 'JUMP'
     use_sections = not jump and settings.motion == 'SECTIONS'
+    step = not jump and settings.motion == 'BODY_BALANCE' and settings.support_mode
+    if not jump and not step and settings.motion in {'BALANCE', 'BODY_BALANCE'}:
+        raise ValueError("Use Live Balance or enable Keep Within Support to preview keyed motion")
     if settings.balance_offset:
         raise ValueError("Stop live balance before building a preview")
     whole_body = jump and obj.type == 'ARMATURE' and settings.whole_body
@@ -585,7 +588,7 @@ def rebuild(context, interval=None, saved=None):
                     if any(s.body in ('BOTH', role.upper()) for s in sections)}
         if selected and not mapping.humanoid:
             raise ValueError("Choose Named Bone for generic sections or enable the humanoid map")
-    elif object_mode:
+    elif object_mode or step:
         selected = set()
     else:
         selected = {saved.control} if saved else {b.name for b in obj.pose.bones if b.select}
@@ -598,9 +601,9 @@ def rebuild(context, interval=None, saved=None):
             raise ValueError(f"'{obj.name}' has active object constraints")
         if any(fc.data_path == "location" for fc in adt.drivers):
             raise ValueError(f"'{obj.name}' has driven location channels")
-    elif mapping.humanoid and not whole_body and (selected or not use_sections):
+    elif not step and mapping.humanoid and not whole_body and (selected or not use_sections):
         names, controls = mapped_controls(obj, selected, jump)
-    elif not use_sections:
+    elif not step and not use_sections:
         targets = selected
         if not targets or (jump and len(targets) != 1):
             raise ValueError("Select one movable jump control" if jump else "Select the keyed bones for follow-through")
@@ -657,6 +660,8 @@ def rebuild(context, interval=None, saved=None):
             write_channel(bag, bone, channel, times, values, missing, midpoints)
             preview.update_tag()
 
+        if step:
+            armature_balance.bake_step(context, obj, frames, write)
         if jump:
             arc, flight_path = bake_flight(context, obj, pelvis_control, names["pelvis"], bag, frames,
                                           gravity, fps, missing, masses)
@@ -998,6 +1003,8 @@ class POSE_OT_bake_physics_action(bpy.types.Operator):
         baked = settings.result.copy()
         baked.name = settings.source.name + " · Baked"
         baked.use_fake_user = False
+        if "gu_step_guide" in baked:
+            del baked["gu_step_guide"]
         handle = obj.animation_data.action_slot.handle
         for i in reversed(range(len(baked.armature_preview_sections))):
             if baked.armature_preview_sections[i].slot_handle == handle:
@@ -1132,6 +1139,10 @@ class POSE_OT_armature_live_balance(bpy.types.Operator):
         rig = context.object
         if rig.armature_preview.balance_offset:
             armature_balance.stop(rig)
+        elif (rig.armature_preview.support_mode and rig.armature_preview.result and rig.animation_data
+              and rig.animation_data.action == rig.armature_preview.result):
+            self.report({'ERROR'}, "Return to Original before starting live balance")
+            return {'CANCELLED'}
         else:
             try:
                 if rig.armature_preview.motion == 'BODY_BALANCE':
@@ -1179,10 +1190,10 @@ def draw_support():
     from gpu_extras.batch import batch_for_shader
     shader = gpu.shader.from_builtin('UNIFORM_COLOR')
 
-    def line(points, color):
+    def line(points, color, primitive='LINE_STRIP'):
         if not points:
             return
-        batch = batch_for_shader(shader, 'LINE_STRIP', {"pos": points})
+        batch = batch_for_shader(shader, primitive, {"pos": points})
         shader.bind()
         shader.uniform_float("color", (*color, 1))
         batch.draw(shader)
@@ -1196,9 +1207,11 @@ def draw_support():
     orange = (1, .38, .06)
     if target is not None:
         line([center, target], orange)
-    radius = rig.armature_preview.support_width * .12
-    for axis in (Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))):
-        line([center - axis * radius, center + axis * radius], orange)
+    mass = info["world_center"]
+    line([center.lerp(mass, i / 31) for i in range(32)], (1, .84, .45), 'LINES')
+    radius = rig.armature_preview.support_width * .20
+    axes = (Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1)))
+    line([p + axis * r for p in (center, mass) for axis in axes for r in (-radius, radius)], orange, 'LINES')
 
 
 def draw_support_controls(layout, obj):
@@ -1211,10 +1224,13 @@ def draw_support_controls(layout, obj):
         try:
             guide = armature_balance.support_guide(obj)
             if guide:
-                box.label(text=" / ".join(c.title() for c in guide["contacts"]))
+                first, second = guide["contacts"]
+                box.label(text=f"1  {first.title()}     2  {second.title()}")
                 if guide["target"] is not None:
                     error = guide["residual"] * flight.scene_units(bpy.context.scene)
-                    box.label(text=f"Outside safe area {1000 * error:.1f} mm")
+                    box.label(text="Within safe area" if error < .0005 else f"Outside safe area {1000 * error:.1f} mm")
+                else:
+                    box.label(text="Airborne · correction off")
         except ValueError as exc:
             box.label(text=str(exc), icon='ERROR')
     box.prop(settings, "support_influence", slider=True)
@@ -1261,17 +1277,25 @@ class VIEW3D_PT_armature_preview(bpy.types.Panel):
         if settings.motion == 'BODY_BALANCE':
             if not active_balance:
                 controls = layout.column()
-                for field in ("balance_hip", "balance_chest", "balance_head"):
-                    controls.prop_search(settings, field, obj.data, "bones")
-                for field, label in (("balance_lift", "First foot IK"), ("balance_pin", "Second foot IK"),
-                                     ("balance_hand_l", "Left hand IK"), ("balance_hand_r", "Right hand IK")):
+                for field, label in (("balance_hip", "Pelvis"), ("balance_chest", "Chest"), ("balance_head", "Head"),
+                                     ("balance_lift", "Foot 1"), ("balance_pin", "Foot 2")):
                     controls.prop_search(settings, field, obj.data, "bones", text=label)
                 controls.prop(settings, "balance_share", text="Share with Knees and Arms")
+                if settings.balance_share:
+                    for field, label in (("balance_hand_l", "Hand L"), ("balance_hand_r", "Hand R")):
+                        controls.prop_search(settings, field, obj.data, "bones", text=label)
                 controls.prop(settings, "support_mode")
             if settings.support_mode:
                 draw_support_controls(layout, obj)
                 if not active_balance:
                     layout.label(text="Start with both soles down")
+                    row = layout.row(align=True)
+                    row.prop(settings, "start")
+                    row.prop(settings, "end")
+                    layout.prop(settings, "balance_lead")
+                    layout.operator("pose.armature_preview_rebuild", text="Preview Keyed Balance", icon='FILE_REFRESH')
+                    draw_comparison(layout, obj)
+                    layout.separator()
             if active_balance:
                 layout.label(text="Select a posing control")
                 grid = layout.grid_flow(columns=2, align=True)
@@ -1284,8 +1308,12 @@ class VIEW3D_PT_armature_preview(bpy.types.Panel):
                                       depress=obj.pose.bones[name].select).bone = name
             if settings.balance_error:
                 layout.label(text=settings.balance_error, icon='ERROR')
-            layout.operator("pose.armature_live_balance",
-                            text="Stop Auto Balance" if active_balance else "Balance From Current Stance")
+            if (not active_balance and settings.support_mode and settings.result and obj.animation_data
+                    and obj.animation_data.action == settings.result):
+                layout.label(text="Select Original for live posing")
+            else:
+                layout.operator("pose.armature_live_balance",
+                                text="Stop Auto Balance" if active_balance else "Balance From Current Stance")
             return
         if settings.motion == 'BALANCE' or active_balance:
             controls = layout.column()

@@ -78,6 +78,85 @@ def stance():
     print("PASS safe lean, single support, independent plant, influence, mute, no support, toe pivot and replant")
 
 
+def step():
+    from time import perf_counter
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    rig, names = DEMO["create_step"]()
+    s = rig.armature_preview
+    scene = bpy.context.scene
+    s.start, s.end, s.balance_lead = 0, 54, 10
+    hip = rig.pose.bones[names["pelvis"]]
+    stationary = rig.pose.bones[names["foot_r"]]
+    anchor = stationary.head.copy()
+    source = rig.animation_data.action
+
+    # A safe lean and the end of a cancelled motion should need no correction.
+    assert bpy.ops.pose.armature_live_balance() == {'FINISHED'}
+    initial = hip.location.copy()
+    hip.location.x += .07
+    assert settle(rig)["residual"] < 1e-6 and s.balance_offset.location.length < 1e-6
+    hip.location = initial
+    scene.frame_set(27)
+    begin = perf_counter()
+    live = settle(rig)
+    settle_ms = (perf_counter() - begin) * 1000
+    hip_live = hip.head.copy()
+    assert live["contacts"] == ('AIR', 'SOLE') and live["residual"] < .001
+    scene.frame_set(0)
+    settle(rig)
+    assert s.balance_offset.location.length < .001
+    assert bpy.ops.pose.armature_live_balance() == {'FINISHED'}
+    assert not s.balance_offset and not hip.constraints
+
+    scene.frame_set(12, subframe=.5)
+    begin = perf_counter()
+    assert bpy.ops.pose.armature_preview_rebuild() == {'FINISHED'}
+    build_ms = (perf_counter() - begin) * 1000
+    assert scene.frame_current_final == 12.5 and rig.animation_data.action == s.result
+    assert source == s.source and "gu_step_guide" not in source
+    offsets = []
+    worst_plant = worst_balance = 0
+    for frame in range(55):
+        scene.frame_set(frame)
+        guide = balance.support_guide(rig)
+        assert guide and guide["contacts"][1] == 'SOLE'
+        worst_plant = max(worst_plant, (anchor - stationary.head).length)
+        if guide["contacts"][0] == 'SOLE':
+            sole = rig.pose.bones[names["foot_l"]]
+            ankle = rig.pose.bones[s.balance_lift]
+            worst_plant = max(worst_plant, (sole.head - ankle.head).length)
+        if frame == 27:
+            assert guide["contacts"] == ('AIR', 'SOLE')
+            assert (hip_live - hip.head).length < .001, (hip_live, hip.head)
+        worst_balance = max(worst_balance, guide["residual"])
+        offsets.append(hip.location.x)
+    assert worst_plant < .001 and worst_balance < .001, (worst_plant, worst_balance)
+    assert abs(offsets[0]) < 1e-6 and abs(offsets[-1]) < 1e-6
+    assert offsets[27] < offsets[16] < -.04 and offsets[27] < offsets[40] < -.01
+    assert max(abs(x - y) for x, y in zip(offsets, offsets[1:])) < .03
+    print(f"PASS anticipated weight transfer, planted error {1000 * worst_plant:.3f} mm, "
+          f"residual {1000 * worst_balance:.3f} mm, live settle {settle_ms:.1f} ms, "
+          f"55-frame preview {build_ms:.1f} ms")
+
+    # When a second foot lifts, no stand correction may be left in the air.
+    assert bpy.ops.pose.armature_preview_switch(display='SOURCE') == {'FINISHED'}
+    assert not balance.support_guide(rig) and rig.animation_data.action == source
+    right = rig.pose.bones[s.balance_pin]
+    for frame, z in ((18, 0), (27, .16), (36, 0)):
+        DEMO["place"](right, frame, (0, 0, z))
+    scene.frame_set(27)
+    authored = hip.location.copy()
+    assert bpy.ops.pose.armature_preview_rebuild() == {'FINISHED'}
+    info = balance.support_guide(rig)
+    assert info["contacts"] == ('AIR', 'AIR') and info["target"] is None
+    assert (hip.location - authored).length < 1e-6
+    assert bpy.ops.pose.armature_preview_switch(display='SOURCE') == {'FINISHED'}
+    assert not hip.constraints and not s.balance_offset
+    print("PASS both feet airborne suspends support, restore original after hop")
+
+
 if __name__ == "__main__":
     geometry()
     stance()
+    step()

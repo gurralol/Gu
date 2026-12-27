@@ -161,3 +161,38 @@ def guide(rig, helper, frame, center):
                 hull=[world(p) for p in boundary], safe=[world(p) for p in safe],
                 center=world(center), target=world(goal) if goal is not None else None,
                 residual=(center - goal).length if goal is not None else 0., contacts=contacts)
+
+
+def transfer_target(samples, index, lead, point):
+    """Prepare for loss of support and ease off after replanting.
+
+    Only look as far as the adjacent change on each side. Avoid anticipating
+    a second lift through a gap with no support.
+    """
+    frame, modes, region = samples[index]
+    if not region:
+        return point
+    goal = nearest(point, region)
+    for direction in (-1, 1):
+        previous = frame
+        i = index + direction
+        while 0 <= i < len(samples):
+            time, other, area = samples[i]
+            fraction = abs(previous - frame) / lead
+            if fraction >= 1:
+                break
+            if modes != other:
+                # The smaller region sets the required shift across the join.
+                # If both feet leave the ground, fade out the standing correction.
+                if not area:
+                    toward = point
+                elif any(a == 'AIR' or b == 'SOLE' and a != b for a, b in zip(other, modes)):
+                    toward = nearest(point, area)
+                else:
+                    break
+                t = 1 - fraction
+                goal = goal.lerp(toward, t * t * (3 - 2 * t))
+                break
+            previous = time
+            i += direction
+    return goal

@@ -318,9 +318,16 @@ def projected_center(rig, helper):
 def support_guide(rig):
     settings = rig.armature_preview
     helper = settings.balance_offset
+    adt = rig.animation_data
+    if (not helper and adt and settings.result and adt.action == settings.result and
+            adt.action_slot and adt.action_slot.identifier == settings.slot_id):
+        helper = adt.action.get("gu_step_guide")
     if not helper or "ground" not in helper:
         return None
-    return support.guide(rig, helper, bpy.context.scene.frame_current_final, projected_center(rig, helper))
+    center = mass_center(rig, helper["mass_bones"])
+    info = support.guide(rig, helper, bpy.context.scene.frame_current_final, support.project(helper, center))
+    info["world_center"] = center
+    return info
 
 
 def apply_body_offset(helper, mode, amount):
@@ -493,3 +500,70 @@ def start_body(context, rig):
     except Exception:
         stop(rig)
         raise
+
+
+def bake_step(context, rig, frames, write):
+    """Solve the independent-foot stance on the active preview, leaving limb keys intact."""
+    from armature_ground import location_key, set_frame
+
+    settings = rig.armature_preview
+    scene = context.scene
+    hip = rig.pose.bones.get(settings.balance_hip)
+    if not hip or hip.parent and hip.bone.use_connect:
+        raise ValueError("Choose a movable pelvis control to preview the step")
+    if any(c.is_valid and not c.mute and c.influence for c in hip.constraints):
+        raise ValueError("Select an unconstrained pelvis control for the step")
+    if any(fc.data_path == hip.path_from_id("location") for fc in rig.animation_data.drivers):
+        raise ValueError("The pelvis location is driven. Choose its keyed control")
+    if settings.balance_offset:
+        raise ValueError("Stop live balance before previewing the step")
+    set_frame(scene, frames[0])
+    up = -scene.gravity.normalized() if scene.use_gravity and scene.gravity.length else Vector((0, 0, 1))
+    east = up.orthogonal().normalized()
+    helper = dict(up=tuple(up), east=tuple(east), north=tuple(up.cross(east)), mass_bones=segment_weights(rig))
+    support.capture(rig, helper)
+    heights = [(rig.matrix_world @ rig.pose.bones[n].head).dot(up) for n in helper["mass_bones"]]
+    limit = .23 * max(.001, max(heights) - min(heights))
+    samples = []
+    for frame in frames:
+        set_frame(scene, frame)
+        contacts, _, _, safe = support.geometry(rig, helper, frame)
+        samples.append((frame, contacts, safe))
+
+    locations = []
+    changed = False
+    for index, frame in enumerate(frames):
+        set_frame(scene, frame)
+        center = projected_center(rig, helper)
+        contact = support.transfer_target(samples, index, settings.balance_lead, center)
+        goal = center.lerp(contact, settings.support_influence if not settings.support_mute else 0)
+        # Re-evaluate the rig after each small correction. Limb IK means that a
+        # unit translation of the pelvis usually moves the center by less than one unit.
+        original = hip.location.copy()
+        delta = Vector((0., 0.))
+        try:
+            for _ in range(10):
+                error = goal - projected_center(rig, helper)
+                # Retain deliberate motion parallel to the supporting edge. Correct
+                # only the axis along which the center has to move for stability.
+                direction = goal - center
+                if direction.length_squared > 1e-12:
+                    error = error.project(direction)
+                if error.length < limit * .0002:
+                    break
+                trial = delta + error
+                if trial.length > limit:
+                    trial = trial.normalized() * limit
+                change = trial - delta
+                if change.length < limit * .00001:
+                    break
+                hip.location = location_key(rig, hip, support.tangent(helper, change))
+                delta = trial
+                context.view_layer.update()
+            changed |= (hip.location - original).length_squared > 1e-14
+            locations.append(hip.location.copy())
+        finally:
+            hip.location = original
+    if changed:
+        write(hip, "location", frames, locations)
+    rig.animation_data.action["gu_step_guide"] = helper

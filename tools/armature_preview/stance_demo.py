@@ -199,10 +199,13 @@ if __name__ == "__main__":
     motion, output = sys.argv[sys.argv.index("--") + 1:]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     obj, roles = {"jump": create_jump, "step": create_step}[motion]()
-    if motion == "jump":
+    if motion == "jump" or "support_mode" in obj.armature_preview.bl_rna.properties:
         bpy.ops.pose.armature_preview_rebuild()
     for area in bpy.context.screen.areas:
         if area.type == 'VIEW_3D':
             area.spaces.active.overlay.show_relationship_lines = False
-    direction = (-1, .55, -.17) if motion == "jump" else (-.22, 1, -.21)
-    demo["save_demo"](Path(output), (0, 0, 1.12), 4.3, direction)
+    jump = motion == "jump"
+    bpy.context.scene.frame_set(25 if jump else 27)
+    direction = (-1, .55, -.17) if jump else (-.22, 1, -.32)
+    focus = (.20, .34, 1.18) if jump else (.34, .08, .92)
+    demo["save_demo"](Path(output), focus, 3.4 if jump else 2.85, direction)
