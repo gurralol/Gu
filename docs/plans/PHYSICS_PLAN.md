@@ -1797,3 +1797,20 @@ All 21 frames of each case matched the original vertex coordinates exactly,
 including a repeat with XPBD_CUDA_CONTACT_ROOM=1. The six CUDA contact
 cases and eight material cases on each device also matched their baselines.
 All 31 selected CPU and CUDA modifier integration tests passed.
+
+## Phase 30 — Physics-assisted animation
+
+See [the animator trials](ANIMATION_PHYSICS_PLAN.md). Keep the path independent
+of anatomy. A centered object origin, a control or an estimated center of mass
+can all follow the same world-space trajectory.
+
+- [x] **30.1** Establish the preview baseline and share the 3D mass model
+  between flight and balance, including exclusions and relative weights (1.1–1.2).
+- [ ] **30.2** Fit and compare airborne intervals on objects and articulated
+  characters from selected keys. Check a ball and a legged ball (2.1–2.3).
+- [ ] **30.3** Show a center, arc and residual in the viewport. Review the
+  knee tuck and the original motion side by side (1.3, 2.5).
+- [ ] **30.4** Connect whole-body flight to grounded preparation and landing (2.4).
+- [ ] **30.5** Measure support patches and allow safe leaning (3.1–3.2).
+- [ ] **30.6** Carry balance through a step and review playback (3.3–3.4).
+- [ ] **30.7** Verify preview lifecycle and expose the sampled Python API (4.1–4.2).

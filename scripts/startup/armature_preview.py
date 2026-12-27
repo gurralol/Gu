@@ -941,6 +941,18 @@ class DATA_PT_armature_physics_setup(bpy.types.Panel):
         mapping = data.armature_preview_map
         layout = self.layout
         layout.prop(mapping, "humanoid")
+        if context.object and context.object.mode == 'POSE':
+            box = layout.box()
+            box.label(text="Segment estimates" if mapping.humanoid else "Estimate from deform bone length³")
+            active = data.bones.active
+            if active:
+                box.prop(active, "mass_factor", text=active.name)
+            try:
+                weights = armature_balance.segment_weights(context.object)
+                share = weights.get(active.name, 0) if active else 0
+                box.label(text=f"{len(weights)} segments · Active bone {share:.1%}")
+            except ValueError as exc:
+                box.label(text=str(exc), icon='ERROR')
         if mapping.humanoid:
             for role in (*ROLES, "pelvis_control", "chest_control", "foot_l_control", "foot_r_control"):
                 layout.prop_search(mapping, role, data, "bones")
@@ -1174,6 +1186,9 @@ def demo_loaded(_unused):
 def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
+    bpy.types.Bone.mass_factor = FloatProperty(
+        name="Mass Factor", default=1, min=0, soft_max=5,
+        description="Multiply this segment's estimated mass for flight and balance. Zero excludes it")
     bpy.types.Armature.armature_preview_map = PointerProperty(type=ArmaturePreviewMap)
     bpy.types.Object.armature_preview = PointerProperty(type=ArmaturePreviewSettings)
     bpy.types.Action.armature_preview_sections = CollectionProperty(type=ArmaturePreviewSection)
@@ -1190,6 +1205,7 @@ def unregister():
     bpy.app.handlers.load_post.remove(demo_loaded)
     if bpy.app.timers.is_registered(show_demo_controls):
         bpy.app.timers.unregister(show_demo_controls)
+    del bpy.types.Bone.mass_factor
     del bpy.types.Object.armature_preview
     del bpy.types.Action.armature_preview_sections
     del bpy.types.Armature.armature_preview_map

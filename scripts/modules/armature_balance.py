@@ -285,20 +285,30 @@ def segment_weights(rig):
             if name not in rig.pose.bones or name in weights:
                 raise ValueError("Complete the humanoid segment map or turn off Use Humanoid Map")
             weights[name] = MASS[role.rsplit("_", 1)[0] if role.endswith(("_l", "_r")) else role]
-        return weights
-    # Similar-shaped segments have volume proportional to the cube of their rest length.
-    return {b.name: b.length**3 for b in rig.data.bones if b.use_deform and b.length > .0001}
+    else:
+        # Approximation for similarly shaped segments. Helpers need not contribute.
+        weights = {b.name: b.length**3 for b in rig.data.bones if b.use_deform and b.length > .0001}
+    weighted = {name: weight * rig.data.bones[name].mass_factor for name, weight in weights.items()}
+    total = sum(weighted.values())
+    if not total:
+        raise ValueError("Choose at least one mass-bearing bone with a positive mass factor")
+    return {name: weight / total for name, weight in weighted.items() if weight}
 
 
-def projected_center(rig, helper):
+def mass_center(rig, weights):
+    """World center of the evaluated segments, using normalized relative masses."""
     bones = rig.pose.bones
     total = Vector((0, 0, 0))
-    for name, weight in helper["mass_bones"].items():
+    for name, weight in weights.items():
         bone = bones.get(name)
         if not bone:
             raise ValueError("A mass segment was renamed. Stop and recapture the stance")
         total += (bone.head + bone.tail) * (.5 * weight)
-    center = rig.matrix_world @ total
+    return rig.matrix_world @ total
+
+
+def projected_center(rig, helper):
+    center = mass_center(rig, helper["mass_bones"])
     return Vector((center.dot(Vector(helper["east"])), center.dot(Vector(helper["north"]))))
 
 
@@ -402,9 +412,6 @@ def start_body(context, rig):
     if not hip or not chest or hip == chest:
         raise ValueError("Choose distinct movable pelvis and chest controls")
     weights = segment_weights(rig)
-    if not weights:
-        raise ValueError("Map the body segments or enable Deform on the mass-bearing bones")
-    total = sum(weights.values())
     up = -context.scene.gravity.normalized() if context.scene.use_gravity and context.scene.gravity.length else Vector((0, 0, 1))
     east = up.orthogonal().normalized()
     helper = bpy.data.objects.new(rig.name + " · Pose balance", None)
@@ -414,7 +421,7 @@ def start_body(context, rig):
         helper["balance_owner"] = rig
         helper.hide_set(True)
         helper.rotation_mode = 'QUATERNION'
-        helper["mass_bones"] = {name: w / total for name, w in weights.items()}
+        helper["mass_bones"] = weights
         helper["east"], helper["north"], helper["up"] = tuple(east), tuple(up.cross(east)), tuple(up)
         heights = [(rig.matrix_world @ rig.pose.bones[n].head).dot(up) for n in weights]
         helper["height"] = max(.001, max(heights) - min(heights))
