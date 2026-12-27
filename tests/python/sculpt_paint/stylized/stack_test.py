@@ -794,6 +794,82 @@ def channel_surfaces():
         assert group('height').nodes['Size'].outputs[0].default_value == .75
 
 
+def linked_channels():
+    from bl_operators.paint_stack import composite, pattern_owner
+    obj = bpy.context.object
+    obj.active_material = mat = bpy.data.materials.new("Linked Channels")
+    stack = mat.paint_stack
+    stack.resolution = 64
+    assert bpy.ops.material.paint_stack_setup() == {'FINISHED'}
+    layer = stack.active
+    layer.fill = True
+    layer.low_color, layer.color = (0, 0, 0), (1, 1, 1)
+    layer.low_roughness, layer.roughness = .25, .75
+    layer.low_height, layer.height = -.25, .25
+    color, rough, height = layer.color_settings, layer.roughness_settings, layer.height_settings
+    color.pattern = 'WOOD'
+    rough.pattern = 'DOTS'
+    rough.pattern_source = 'color'
+    height.pattern_source = 'color'
+    assert pattern_owner(layer, 'height') == 'color'
+
+    def signal(role):
+        node = next(n for n in mat.node_tree.nodes if n.get('paint_uid') == stack.active.uid
+                    and n.get('paint_role') == 'uv_' + role + '_strength')
+        return node.inputs[0].links[0].from_socket
+
+    assert signal('color') == signal('roughness') == signal('height')
+    color.mapping = 'TRIPLANAR'
+    color.seed = 83
+    assert signal('color') == signal('roughness') == signal('height')
+    assert signal('height').node.node_tree.nodes['Seed'].outputs[0].default_value == 83
+    bake = bpy.ops.material.channel_pattern_bake
+    assert bake(channel='color') == {'FINISHED'}
+    assert signal('color') == signal('roughness') == signal('height')
+    assert signal('height').node.image == color.baked
+    grain = composite(stack, 'color')[0][:, :, :1]
+    assert np.ptp(grain) > .1
+    np.testing.assert_allclose(composite(stack, 'roughness')[0], .25 + .5 * grain, atol=1e-6)
+    np.testing.assert_allclose(composite(stack, 'height')[0], -.25 + .5 * grain, atol=1e-6)
+    assert bake(channel='height', restore=True) == {'FINISHED'}
+    assert not color.baked
+    color.pattern = 'CHECKER'
+    color.strength = 0
+    layer.lock_color = True
+    assert np.ptp(composite(stack, 'height')[0]) == .5
+    rough.use_pattern_as_mask = True
+    assert np.ptp(composite(stack, 'roughness')[1]) == 1
+    assert np.all(composite(stack, 'height')[1] == 1)
+    height.pattern_source = 'roughness'
+    assert pattern_owner(layer, 'height') == 'color'
+    try:
+        color.pattern_source = 'height'
+    except TypeError:
+        pass
+    assert color.pattern_source == 'NONE'
+    rough.pattern_source = 'NONE'
+    assert rough.pattern == 'DOTS' and signal('height') == signal('roughness') != signal('color')
+    rough.pattern_source = 'color'
+    assert bpy.ops.material.paint_layer_edit(action='COPY') == {'FINISHED'}
+    assert stack.active.height_settings.pattern_source == 'roughness'
+    stack.active.color_settings.pattern = 'STRIPES'
+    assert stack.layers[0].color_settings.pattern == 'CHECKER'
+    assert signal('height') == signal('color')
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / "links.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        mat = bpy.context.object.active_material
+        stack = mat.paint_stack
+        assert pattern_owner(stack.active, 'height') == 'color'
+        assert signal('height') == signal('color')
+        stack.active.color_settings.pattern = 'NONE'
+        assert not any(n.get('paint_role') == 'uv_height_strength' and n.get('paint_uid') == stack.active.uid
+                       for n in mat.node_tree.nodes)
+        stack.active.color_settings.pattern = 'WOOD'
+        assert signal('height') == signal('color')
+
+
 if __name__ == '__main__':
     ownership()
     setup()
@@ -815,3 +891,4 @@ if __name__ == '__main__':
     channel_ranges()
     channel_picker()
     channel_surfaces()
+    linked_channels()

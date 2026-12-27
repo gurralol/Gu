@@ -148,6 +148,7 @@ Compare legacy timings within 5%. Profile CPU before GPU work.
 - [x] 12.2 Live surface pattern catalog and independent baking per material channel
 - [x] 12.3 Thumbnail browser and selected pattern previews per material channel
 - [x] 12.4 Interpolate channel endpoints and retain optional pattern masking
+- [x] 12.5 Link pattern signals across material channels with independent ranges
 
 ## Findings
 

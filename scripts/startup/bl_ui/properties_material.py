@@ -507,7 +507,7 @@ def draw_paint_canvas(layout, context, stack):
 
 def draw_paint_settings(layout, stack, context):
     from bl_operators import surface_patterns
-    from bl_operators.paint_stack import CHANNELS, SURFACE_KINDS
+    from bl_operators.paint_stack import CHANNELS, SURFACE_KINDS, pattern_owner
 
     layout.operator_menu_enum("material.paint_stack_preset", "preset", text="Material Presets")
     layer = stack.active
@@ -518,13 +518,15 @@ def draw_paint_settings(layout, stack, context):
         settings = getattr(layer, prop + "_settings")
         locked = getattr(layer, "lock_" + prop)
         header = box.row(align=True)
-        icon = surface_patterns.channel_icon(settings) if not locked else 0
+        owner = pattern_owner(layer, prop)
+        source = getattr(layer, owner + "_settings")
+        icon = surface_patterns.channel_icon(source) if not locked else 0
         if icon:
             header.template_icon(icon_value=icon, scale=2.1)
             header.separator()
         controls = header.column(align=True)
         row = controls.row(align=True)
-        interpolate = settings.pattern != 'NONE' and not settings.use_pattern_as_mask
+        interpolate = source.pattern != 'NONE' and not settings.use_pattern_as_mask
         if interpolate:
             row.label(text=label)
         else:
@@ -536,7 +538,13 @@ def draw_paint_settings(layout, stack, context):
             continue
         row = controls.row(align=True)
         row.prop(settings, "blend", text="")
-        surface_patterns.draw_channel_picker(row, settings, prop)
+        if owner == prop:
+            surface_patterns.draw_channel_picker(row, settings, prop)
+        else:
+            row.label(text=surface_patterns.CHANNEL_LABELS[source.pattern], icon='LINKED')
+        link = box.split(factor=.44)
+        link.label(text="Link Pattern From")
+        link.prop(settings, "pattern_source", text="")
         if interpolate:
             endpoints = box.row(align=True)
             endpoints.prop(layer, "low_" + prop, text="Low")
@@ -544,9 +552,14 @@ def draw_paint_settings(layout, stack, context):
                 endpoints.label(text="High: Image", icon='IMAGE_DATA')
             else:
                 endpoints.prop(layer, prop, text="High")
-        if settings.pattern != 'NONE':
+        if source.pattern != 'NONE':
             box.prop(settings, "use_pattern_as_mask")
-        if settings.pattern in SURFACE_KINDS:
+        if owner != prop:
+            if source.pattern != 'NONE':
+                box.prop(settings, "strength", slider=True)
+            else:
+                box.label(text="Choose a pattern on " + CHANNELS[owner], icon='INFO')
+        elif settings.pattern in SURFACE_KINDS:
             if not settings.baked:
                 box.prop(settings, "mapping")
                 if settings.mapping == 'UV':

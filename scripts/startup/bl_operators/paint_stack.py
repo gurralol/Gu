@@ -108,7 +108,46 @@ def channel_pattern(kind, u, v, scale, op):
     return op('ADD', op('MULTIPLY', signal, .5), .5)
 
 
-def pattern_pixels(settings, region, full, stride, tile):
+# Persistent enum numbers must stay stable even when the menu excludes cyclic links.
+PATTERN_SOURCES = (
+    ('NONE', "Independent", "Use this channel's own pattern", 0),
+    ('color', "Base Color", "Use the base color pattern", 1),
+    ('roughness', "Roughness", "Use the roughness pattern", 2),
+    ('metallic', "Metallic", "Use the metallic pattern", 3),
+    ('height', "Height", "Use the height pattern", 4),
+)
+
+
+def pattern_chain(layer, role):
+    chain = []
+    while role in CHANNELS and role not in chain:
+        chain.append(role)
+        # Read the stored number without invoking the dynamic enum menu recursively.
+        index = getattr(layer, role + "_settings").get("pattern_source", 0)
+        role = PATTERN_SOURCES[index][0] if 0 < index < len(PATTERN_SOURCES) else 'NONE'
+    return chain
+
+
+def channel_owner(settings):
+    for layer in settings.id_data.paint_stack.layers:
+        for role in CHANNELS:
+            if getattr(layer, role + "_settings") == settings:
+                return layer, role
+    return None, None
+
+
+def pattern_source_items(settings, _context):
+    layer, role = channel_owner(settings)
+    if not layer:
+        return PATTERN_SOURCES[:1]
+    return [item for item in PATTERN_SOURCES if role not in pattern_chain(layer, item[0])]
+
+
+def pattern_owner(layer, role):
+    return pattern_chain(layer, role)[-1]
+
+
+def pattern_pixels(settings, region, full, stride, tile, strength=1):
     import numpy as np
     ops = {'SINE': np.sin, 'MULTIPLY': np.multiply, 'ADD': np.add, 'GREATER_THAN': np.greater}
 
@@ -119,7 +158,7 @@ def pattern_pixels(settings, region, full, stride, tile):
     u = axis(region[1], (tile - 1001) % 10)[None, :]
     v = axis(region[0], (tile - 1001) // 10)[:, None]
     signal = channel_pattern(settings.pattern, u, v, settings.scale, lambda name, *args: ops[name](*args))
-    return (1 - settings.strength) + settings.strength * signal[..., None]
+    return (1 - strength) + strength * signal[..., None]
 
 
 def blend_value(mode, values, alpha, value):
@@ -176,8 +215,10 @@ class CompositeCache:
         if not retain:
             self.clear()
         channels = {layer.uid: getattr(layer, channel + "_settings") for layer in layers}
+        patterns = {layer.uid: getattr(layer, pattern_owner(layer, channel) + "_settings") for layer in layers}
         signature = (n, channel, tile, stride, full, tuple(
-            (item.blend, item.pattern, item.scale, item.strength, item.use_pattern_as_mask) for item in channels.values()), tuple(
+            (item.blend, patterns[uid].pattern, patterns[uid].scale, item.strength, item.use_pattern_as_mask)
+            for uid, item in channels.items()), tuple(
             (layer.uid, layer.fill, layer.clip, effective_opacity(layer), layer.invert_mask,
              bool(layer.mask and layer.use_mask), getattr(layer, "lock_" + channel),
              getattr(layer, "amount_" + channel), getattr(layer, "invert_" + channel),
@@ -190,10 +231,11 @@ class CompositeCache:
             self.signature = signature
         sources = {}
         for layer in layers:
-            settings = channels[layer.uid]
+            settings = patterns[layer.uid]
             if settings.pattern in SURFACE_KINDS and not getattr(layer, "lock_" + channel):
                 if not settings.baked:
-                    raise ValueError(f"Bake the {CHANNELS[channel]} pattern on {layer.name} before compositing")
+                    owner = pattern_owner(layer, channel)
+                    raise ValueError(f"Bake the {CHANNELS[owner]} pattern on {layer.name} before compositing")
                 sources[layer.uid, "surface"] = coverage_alpha(settings.baked, full, tile, stride)
             if channel == "color" and layer.pigment:
                 data = np.empty(full*full*4, dtype=np.float32)
@@ -248,12 +290,13 @@ class CompositeCache:
                     value = (sources[layer.uid, "pigment"][region] if channel == "color" and layer.pigment
                              else np.asarray(adjusted_value(layer, channel), dtype=np.float32))
                     settings = channels[layer.uid]
-                    if settings.pattern != 'NONE':
-                        if settings.pattern in SURFACE_KINDS:
+                    pattern = patterns[layer.uid]
+                    if pattern.pattern != 'NONE':
+                        if pattern.pattern in SURFACE_KINDS:
                             signal = sources[layer.uid, "surface"][region][:, :, None]
                             factor = 1 - settings.strength + settings.strength * signal
                         else:
-                            factor = pattern_pixels(settings, region, full, stride, tile)
+                            factor = pattern_pixels(pattern, region, full, stride, tile, settings.strength)
                         if settings.use_pattern_as_mask:
                             weight = weight * factor
                         else:
@@ -587,12 +630,14 @@ def set_channel_blend(tree, mix, role, mode):
 
 
 def update_channel(settings, context):
-    mat = settings.id_data
-    for layer in mat.paint_stack.layers:
-        for role in CHANNELS:
-            if getattr(layer, role + "_settings") == settings:
-                sync_channel(layer, role, settings, context)
-                return
+    layer, role = channel_owner(settings)
+    if not layer:
+        return
+    sync_channel(layer, role, settings, context)
+    # A rebuilt source can invalidate links even if the pattern kind didn't change.
+    for target in CHANNELS:
+        if role in pattern_chain(layer, target)[1:]:
+            sync_channel(layer, target, getattr(layer, target + "_settings"), context)
 
 
 def pattern_mask_get(settings):
@@ -626,7 +671,10 @@ def sync_channel(layer, role, settings, context):
     if not mix:
         return
     set_channel_blend(tree, mix, role, settings.blend)
-    interpolate = settings.pattern != 'NONE' and not settings.use_pattern_as_mask
+    owner = pattern_owner(layer, role)
+    linked = owner != role
+    pattern = getattr(layer, owner + "_settings")
+    interpolate = pattern.pattern != 'NONE' and not settings.use_pattern_as_mask
     # Color socket defaults clamp negative heights. Linked floats remain signed.
     if role == "height":
         signed = nodes.get("signed_height")
@@ -641,9 +689,18 @@ def sync_channel(layer, role, settings, context):
             tree.nodes.remove(signed)
     prefix = "uv_" + role + "_"
     output = nodes.get(prefix + "weight") or nodes.get(prefix + "range")
-    surface = settings.pattern in SURFACE_KINDS
-    source_key = settings.pattern
-    if surface:
+    surface = pattern.pattern in SURFACE_KINDS
+    source_key = pattern.pattern
+    signal = None
+    if linked and pattern.pattern != 'NONE':
+        # Share the raw signal before strength, masking and blending.
+        source_strength = nodes.get("uv_" + owner + "_strength")
+        if source_strength and source_strength.inputs[0].is_linked:
+            signal = source_strength.inputs[0].links[0].from_socket
+            source_key = "linked:" + owner
+        else:
+            source_key = 'NONE'
+    elif surface:
         source_key += ":baked" if settings.baked else ":" + settings.mapping
     if interpolate:
         source_key += ":range"
@@ -655,7 +712,7 @@ def sync_channel(layer, role, settings, context):
                 if group and not group.users and group.get("pattern_uid") == layer.uid:
                     bpy.data.node_groups.remove(group)
         output = None
-    if settings.pattern != 'NONE':
+    if pattern.pattern != 'NONE' and (not linked or signal is not None):
         if not output:
             active = tree.nodes.active
             x, y = mix.location
@@ -676,19 +733,20 @@ def sync_channel(layer, role, settings, context):
                     surface_patterns.connect(tree, socket, arg)
                 return node.outputs[0]
 
-            if surface and settings.baked:
-                tex = add("ShaderNodeTexImage", "baked")
-                tex.image = settings.baked
-                signal = tex.outputs["Alpha"]
-            elif surface:
-                group = add("ShaderNodeGroup", "surface")
-                group.node_tree = surface_patterns.pattern_group(layer, settings)
-                signal = group.outputs["Alpha"]
-            else:
-                uv = add("ShaderNodeTexCoord", "coords")
-                split = add("ShaderNodeSeparateXYZ", "split")
-                tree.links.new(uv.outputs["UV"], split.inputs[0])
-                signal = channel_pattern(settings.pattern, split.outputs[0], split.outputs[1], settings.scale, op)
+            if not linked:
+                if surface and settings.baked:
+                    tex = add("ShaderNodeTexImage", "baked")
+                    tex.image = settings.baked
+                    signal = tex.outputs["Alpha"]
+                elif surface:
+                    group = add("ShaderNodeGroup", "surface")
+                    group.node_tree = surface_patterns.pattern_group(layer, settings)
+                    signal = group.outputs["Alpha"]
+                else:
+                    uv = add("ShaderNodeTexCoord", "coords")
+                    split = add("ShaderNodeSeparateXYZ", "split")
+                    tree.links.new(uv.outputs["UV"], split.inputs[0])
+                    signal = channel_pattern(settings.pattern, split.outputs[0], split.outputs[1], settings.scale, op)
             strength = add("ShaderNodeMath", "strength")
             strength.operation = 'MULTIPLY_ADD'
             tree.links.new(signal, strength.inputs[0])
@@ -709,7 +767,11 @@ def sync_channel(layer, role, settings, context):
         else:
             from math import tau
             strength = nodes[prefix + "strength"]
-            if surface and not settings.baked:
+            if linked:
+                socket = strength.inputs[0]
+                if not socket.is_linked or socket.links[0].from_socket != signal:
+                    tree.links.new(signal, socket)
+            elif surface and not settings.baked:
                 group = nodes[prefix + "surface"]
                 if group.node_tree.users > 1:
                     group.node_tree = group.node_tree.copy()
@@ -743,6 +805,9 @@ def sync_channel(layer, role, settings, context):
 
 
 class MaterialPaintChannel(PropertyGroup):
+    pattern_source: EnumProperty(
+        name="Link Pattern From", description="Share a pattern while keeping this channel's values and strength",
+        items=pattern_source_items, update=update_channel)
     blend: EnumProperty(name="Blend", items=[
         ('MIX', "Mix", "Replace the underlying value"),
         ('MULTIPLY', "Multiply", "Multiply by the underlying value"),
@@ -786,6 +851,12 @@ def copy_channels(source, layer):
             if src.is_property_set(key):
                 setattr(dst, key, getattr(src, key))
 
+    # All local graphs must exist before reconnecting shared signals.
+    for role in CHANNELS:
+        src = getattr(source, role + "_settings")
+        if src.pattern_source != 'NONE':
+            getattr(layer, role + "_settings").pattern_source = src.pattern_source
+
 
 class MATERIAL_OT_channel_pattern_bake(bpy.types.Operator):
     bl_idname = "material.channel_pattern_bake"
@@ -807,11 +878,12 @@ class MATERIAL_OT_channel_pattern_bake(bpy.types.Operator):
         mat = obj.active_material
         stack = mat.paint_stack
         layer = stack.active
-        settings = getattr(layer, self.channel + "_settings")
+        owner = pattern_owner(layer, self.channel)
+        settings = getattr(layer, owner + "_settings")
         if self.restore:
             settings.baked = None
             return {'FINISHED'}
-        role = "uv_" + self.channel + "_surface"
+        role = "uv_" + owner + "_surface"
         node = next((n for n in mat.node_tree.nodes if n.get("paint_uid") == layer.uid and
                      n.get("paint_role") == role), None)
         if not node or not node.node_tree or surface_patterns.SurfacePattern.missing(settings):
@@ -820,7 +892,7 @@ class MATERIAL_OT_channel_pattern_bake(bpy.types.Operator):
         if not obj.data.uv_layers.active:
             self.report({'WARNING'}, "Unwrap the mesh before baking a channel")
             return {'CANCELLED'}
-        image = new_canvas(stack, layer.name + " " + CHANNELS[self.channel] + " Pattern", floating=True)
+        image = new_canvas(stack, layer.name + " " + CHANNELS[owner] + " Pattern", floating=True)
         try:
             surface_patterns.bake_signals(context, obj, layer, node.node_tree, image)
             pixels = np.empty((stack.resolution ** 2, 4), dtype=np.float32)
