@@ -100,7 +100,28 @@ class FlightInterval(bpy.types.PropertyGroup):
     whole_body: BoolProperty()
 
 
+class SupportInterval(bpy.types.PropertyGroup):
+    foot: EnumProperty(name="Foot", items=[('FIRST', "First", ""), ('SECOND', "Second", "")])
+    start: FloatProperty(name="From")
+    end: FloatProperty(name="To")
+    contact: EnumProperty(name="Contact", items=[
+        ('AUTO', "Auto", ""), ('SOLE', "Sole", ""), ('HEEL', "Heel", ""), ('TOE', "Toe", ""), ('AIR', "Air", "")])
+
+
 class ArmaturePreviewSettings(bpy.types.PropertyGroup):
+    support_mode: BoolProperty(name="Keep Within Support", description="Allow a safe lean between the supporting feet")
+    support_margin: FloatProperty(name="Safety Margin", subtype='DISTANCE', min=0, default=.01)
+    support_width: FloatProperty(name="Sole Width", subtype='DISTANCE', min=.0001, default=.10)
+    support_height: FloatProperty(name="Ankle Height", subtype='DISTANCE', min=0, default=0,
+                                  description="Distance from each IK origin to the sole in the initial stance")
+    support_heel: FloatProperty(name="Heel Length", subtype='DISTANCE', min=0, default=.06)
+    support_toe: FloatProperty(name="Toe Length", subtype='DISTANCE', min=0, default=.16)
+    support_tolerance: FloatProperty(name="Contact Tolerance", subtype='DISTANCE', min=0, default=.01)
+    support_influence: FloatProperty(name="Influence", subtype='FACTOR', min=0, max=1, default=1)
+    support_mute: BoolProperty(name="Mute Correction")
+    show_support: BoolProperty(name="Show Support", default=True)
+    support_details: BoolProperty(name="Soles and Contacts")
+    support_intervals: CollectionProperty(type=SupportInterval)
     contact_timing: CollectionProperty(type=ArmatureContactTiming)
     motion: EnumProperty(name="Motion", items=[
         ('FOLLOW', "Follow-Through", "Add weight to selected keyed controls"),
@@ -1124,6 +1145,100 @@ class POSE_OT_armature_live_balance(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class POSE_OT_support_interval(bpy.types.Operator):
+    bl_idname = "pose.support_interval"
+    bl_label = "Edit Support Intervals"
+    bl_options = {'UNDO'}
+    index: IntProperty(default=-1)
+
+    def execute(self, context):
+        intervals = context.object.armature_preview.support_intervals
+        if self.index < 0:
+            interval = intervals.add()
+            interval.start = interval.end = context.scene.frame_current_final
+        elif self.index < len(intervals):
+            intervals.remove(self.index)
+        return {'FINISHED'}
+
+
+def draw_support():
+    """Draw the current foot patches in the plane captured at the start of the stance."""
+    rig = bpy.context.object
+    if (not rig or rig.mode != 'POSE' or not bpy.context.space_data.overlay.show_overlays or
+            not rig.armature_preview.show_support or not rig.armature_preview.support_mode or
+            not rig.visible_get()):
+        return
+    try:
+        info = armature_balance.support_guide(rig)
+    except ValueError:
+        return
+    if not info:
+        return
+
+    import gpu
+    from gpu_extras.batch import batch_for_shader
+    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+
+    def line(points, color):
+        if not points:
+            return
+        batch = batch_for_shader(shader, 'LINE_STRIP', {"pos": points})
+        shader.bind()
+        shader.uniform_float("color", (*color, 1))
+        batch.draw(shader)
+
+    for label, patch in info["patches"]:
+        line(patch + patch[:1], (.9, .92, 1))
+    line(info["hull"] + info["hull"][:1], (.14, .57, 1))
+    line(info["safe"] + info["safe"][:1], (.06, 1, .52))
+    center = info["center"]
+    target = info["target"]
+    orange = (1, .38, .06)
+    if target is not None:
+        line([center, target], orange)
+    radius = rig.armature_preview.support_width * .12
+    for axis in (Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))):
+        line([center - axis * radius, center + axis * radius], orange)
+
+
+def draw_support_controls(layout, obj):
+    settings = obj.armature_preview
+    box = layout.box()
+    row = box.row(align=True)
+    row.prop(settings, "show_support")
+    row.prop(settings, "support_mute", text="Mute")
+    if settings.show_support:
+        try:
+            guide = armature_balance.support_guide(obj)
+            if guide:
+                box.label(text=" / ".join(c.title() for c in guide["contacts"]))
+                if guide["target"] is not None:
+                    error = guide["residual"] * flight.scene_units(bpy.context.scene)
+                    box.label(text=f"Outside safe area {1000 * error:.1f} mm")
+        except ValueError as exc:
+            box.label(text=str(exc), icon='ERROR')
+    box.prop(settings, "support_influence", slider=True)
+    box.prop(settings, "support_margin")
+    row = box.row()
+    row.prop(settings, "support_details", text="Soles and contacts", emboss=False,
+             icon='TRIA_DOWN' if settings.support_details else 'TRIA_RIGHT')
+    if not settings.support_details:
+        return
+    dimensions = box.column(align=True)
+    dimensions.enabled = not settings.balance_offset
+    for field in ("support_width", "support_height", "support_heel", "support_toe", "support_tolerance"):
+        dimensions.prop(settings, field)
+    for i, item in enumerate(settings.support_intervals):
+        row = box.row(align=True)
+        row.prop(item, "foot", text="")
+        row.prop(item, "contact", text="")
+        row.operator("pose.support_interval", text="", icon='X').index = i
+        row = box.row(align=True)
+        row.prop(item, "start")
+        row.prop(item, "end")
+    box.operator("pose.support_interval", text="Add Contact Override", icon='ADD')
+
+
 class VIEW3D_PT_armature_preview(bpy.types.Panel):
     bl_label = "Armature Physics"
     bl_space_type = 'VIEW_3D'
@@ -1151,7 +1266,12 @@ class VIEW3D_PT_armature_preview(bpy.types.Panel):
                 for field, label in (("balance_lift", "First foot IK"), ("balance_pin", "Second foot IK"),
                                      ("balance_hand_l", "Left hand IK"), ("balance_hand_r", "Right hand IK")):
                     controls.prop_search(settings, field, obj.data, "bones", text=label)
-                controls.prop(settings, "balance_share")
+                controls.prop(settings, "balance_share", text="Share with Knees and Arms")
+                controls.prop(settings, "support_mode")
+            if settings.support_mode:
+                draw_support_controls(layout, obj)
+                if not active_balance:
+                    layout.label(text="Start with both soles down")
             if active_balance:
                 layout.label(text="Select a posing control")
                 grid = layout.grid_flow(columns=2, align=True)
@@ -1332,10 +1452,10 @@ class POSE_OT_armature_preview_support(bpy.types.Operator):
 
 
 CLASSES = (ArmaturePreviewSupport, ArmaturePreviewMap, ArmaturePreviewRestValue, ArmaturePoseAnchor, ArmaturePreviewSection,
-           ArmatureContactTiming, FlightInterval, ArmaturePreviewSettings, VIEW3D_PT_object_flight, POSE_OT_armature_contact_timing,
+           ArmatureContactTiming, FlightInterval, SupportInterval, ArmaturePreviewSettings, VIEW3D_PT_object_flight, POSE_OT_armature_contact_timing,
            POSE_OT_armature_preview_rebuild, POSE_OT_armature_preview_switch, POSE_OT_armature_preview_section,
            POSE_OT_physics_between_keys, POSE_OT_bake_physics_action, DATA_PT_armature_physics_setup,
-           POSE_OT_balance_select_control, POSE_OT_armature_live_balance, VIEW3D_PT_armature_preview)
+           POSE_OT_balance_select_control, POSE_OT_armature_live_balance, POSE_OT_support_interval, VIEW3D_PT_armature_preview)
 
 
 def show_demo_controls():
@@ -1366,10 +1486,11 @@ def demo_loaded(_unused):
 
 
 _guide_handle = None
+_support_handle = None
 
 
 def register():
-    global _guide_handle
+    global _guide_handle, _support_handle
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Bone.mass_factor = FloatProperty(
@@ -1383,11 +1504,16 @@ def register():
     bpy.app.timers.register(armature_balance.drag_tick, first_interval=.25, persistent=True)
     bpy.app.handlers.load_post.append(demo_loaded)
     if not bpy.app.background:
+        _support_handle = bpy.types.SpaceView3D.draw_handler_add(
+            draw_support, (), 'WINDOW', 'POST_VIEW')
         _guide_handle = bpy.types.SpaceView3D.draw_handler_add(flight.draw_guide, (), 'WINDOW', 'POST_PIXEL')
 
 
 def unregister():
-    global _guide_handle
+    global _guide_handle, _support_handle
+    if _support_handle is not None:
+        bpy.types.SpaceView3D.draw_handler_remove(_support_handle, 'WINDOW')
+        _support_handle = None
     if _guide_handle is not None:
         bpy.types.SpaceView3D.draw_handler_remove(_guide_handle, 'WINDOW')
         _guide_handle = None

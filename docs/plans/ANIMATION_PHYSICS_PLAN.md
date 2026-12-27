@@ -88,11 +88,11 @@ commit as its code and tests. The checklist below describes proposed work.
 
 ## Phase 3 — Automatic balance for poses and keyed motion
 
-- [ ] **3.1 Describe contacts.** Capture sole heel and toe regions in world
+- [x] **3.1 Describe contacts.** Capture sole heel and toe regions in world
   space with editable support intervals. On a common flat plane form the convex
   hull of active patches. Display both feet, one foot or no support distinctly.
   Allow manual overrides for ambiguous lifts. Test heel rise and replanting.
-- [ ] **3.2 Add Keep Within Support alongside the captured-center mode.**
+- [x] **3.2 Add Keep Within Support alongside the captured-center mode.**
   For slow standing poses leave a projected center inside the support margin
   alone. Outside it, aim for the nearest safe point. Reuse pelvis and chest
   calibration, preserve selected controls, limit correction and report remaining
@@ -179,3 +179,14 @@ the two animator trials identify a concrete need.
   difference measured from either side at 0.01 frames was 0.0107 m/s.
   Confirmed early release and late planting on one foot. The static floor
   anchors come from the contact poses. Object Mode remains flight-only.
+
+- **30.5 standing support.** In Pose Mode select Auto Balance Pose →
+  Keep Within Support. Choose independent foot IK controls outside the hip and
+  chest chains, with local Y toward the toes. Start on a common flat surface
+  with both soles down. Set the distance from the targets to the soles under
+  Soles and Contacts. White outlines mark contacts, blue the support boundary
+  and green the safe inset. The orange cross is the projected mass center.
+  Override First or Second foot contact over an inclusive frame interval
+  if automatic heel/toe detection misses a roll. The last matching override
+  wins. Both feet in the air suspend corrections. Muting or stopping restores
+  the authored lean. The legacy captured-center mode is still available.

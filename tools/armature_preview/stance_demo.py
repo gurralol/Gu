@@ -187,6 +187,8 @@ def create_step():
     if "support_mode" in s.bl_rna.properties:
         s.support_mode, s.show_support, s.support_margin = True, True, .01
         s.support_width, s.support_heel, s.support_toe = .1, .06, .16
+        if "support_height" in s.bl_rna.properties:
+            s.support_height = .09
         s.support_tolerance = .01
     scene.frame_set(0)
     demo["select_torso"](rig, names, ("chest",))
@@ -197,7 +199,7 @@ if __name__ == "__main__":
     motion, output = sys.argv[sys.argv.index("--") + 1:]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     obj, roles = {"jump": create_jump, "step": create_step}[motion]()
-    if motion == "jump" or "support_mode" in obj.armature_preview.bl_rna.properties:
+    if motion == "jump":
         bpy.ops.pose.armature_preview_rebuild()
     for area in bpy.context.screen.areas:
         if area.type == 'VIEW_3D':

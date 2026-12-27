@@ -4,6 +4,7 @@
 import math
 
 import bpy
+import armature_support as support
 from bpy_extras.anim_utils import action_get_channelbag_for_slot
 from mathutils import Matrix, Quaternion, Vector
 
@@ -169,6 +170,8 @@ def drag_tick():
         try:
             if rig.armature_preview.balance_offset.get("mass_bones"):
                 update_body(rig)
+                if rig.armature_preview.balance_error:
+                    rig.armature_preview.balance_error = ""
             else:
                 preview_pose(rig)
         except (RuntimeError, ValueError) as exc:
@@ -309,7 +312,15 @@ def mass_center(rig, weights):
 
 def projected_center(rig, helper):
     center = mass_center(rig, helper["mass_bones"])
-    return Vector((center.dot(Vector(helper["east"])), center.dot(Vector(helper["north"]))))
+    return support.project(helper, center)
+
+
+def support_guide(rig):
+    settings = rig.armature_preview
+    helper = settings.balance_offset
+    if not helper or "ground" not in helper:
+        return None
+    return support.guide(rig, helper, bpy.context.scene.frame_current_final, projected_center(rig, helper))
 
 
 def apply_body_offset(helper, mode, amount):
@@ -355,16 +366,33 @@ def update_body(rig):
                     c.mute = foot.select
     # A directly posed pelvis stays at the requested location. For other controls,
     # translate the pelvis without rotating their parent frame.
+    if "ground" in helper:
+        safe = support.geometry(rig, helper, bpy.context.scene.frame_current_final)[3]
+        if not safe or s.support_mute or s.support_influence == 0:
+            for name in ("hip", "chest"):
+                if any(helper[name + "_amount"]):
+                    helper[name + "_amount"] = (0., 0.)
+                    apply_body_offset(helper, name, Vector((0., 0.)))
+            return
+    else:
+        safe = None
     if hip.select and chest.select:
         return
     mode = "chest" if hip.select else "hip"
-    error = Vector(helper["goal"]) - projected_center(rig, helper)
+    old = Vector(helper[mode + "_amount"])
+    a, b, c, d = helper[mode + "_inverse"]
+    inverse = Matrix(((a, b), (c, d)))
+    center = projected_center(rig, helper)
+    if safe:
+        # Estimate the original lean by subtracting the active controller's calibrated
+        # response. Otherwise a fractional influence would converge to 100% over time.
+        original = center - inverse.inverted() @ old
+        error = original.lerp(support.nearest(original, safe), s.support_influence) - center
+    else:
+        error = Vector(helper["goal"]) - center
     if error.length < .00025 * helper["height"]:
         return
-    a, b, c, d = helper[mode + "_inverse"]
-    correction = Vector((a * error.x + b * error.y, c * error.x + d * error.y))
-    old = Vector(helper[mode + "_amount"])
-    amount = old + correction * .75
+    amount = old + (inverse @ error) * .75
     limit = .23 * helper["height"] if mode == "hip" else math.radians(35)
     if amount.length > limit:
         amount = amount.normalized() * limit
@@ -391,6 +419,10 @@ def setup_shared_stance(context, rig, helper):
     hands = target("hand_offset", "Arm counterbalance")
     for index, name in enumerate(names):
         bone = rig.pose.bones[name]
+        if index < 2 and s.support_mode:
+            # Independent targets stay planted without constraints and can play their
+            # authored lift keys freely. Do not pin both feet across a step.
+            continue
         if index < 2:
             obj = target("foot_pin_" + str(index), "Plant " + name)
             obj.matrix_world = rig.matrix_world @ bone.matrix
@@ -425,6 +457,9 @@ def start_body(context, rig):
         helper["east"], helper["north"], helper["up"] = tuple(east), tuple(up.cross(east)), tuple(up)
         heights = [(rig.matrix_world @ rig.pose.bones[n].head).dot(up) for n in weights]
         helper["height"] = max(.001, max(heights) - min(heights))
+        if s.support_mode:
+            support.capture(rig, helper)
+            support.geometry(rig, helper, context.scene.frame_current_final)
         if s.balance_share:
             setup_shared_stance(context, rig, helper)
         for bone, kind in ((hip, 'COPY_LOCATION'), (chest, 'COPY_ROTATION')):
