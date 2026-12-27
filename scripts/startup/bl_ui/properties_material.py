@@ -515,18 +515,24 @@ def draw_paint_settings(layout, stack, context):
         layout.prop(layer, "fill")
     for prop, label in CHANNELS.items():
         box = layout.box()
-        row = box.row(align=True)
+        settings = getattr(layer, prop + "_settings")
         locked = getattr(layer, "lock_" + prop)
+        header = box.row(align=True)
+        icon = surface_patterns.channel_icon(settings) if not locked else 0
+        if icon:
+            header.template_icon(icon_value=icon, scale=2.1)
+            header.separator()
+        controls = header.column(align=True)
+        row = controls.row(align=True)
         value = row.row(align=True)
         value.enabled = not locked and not (prop == "color" and layer.pigment)
         value.prop(layer, prop, text=label)
         row.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
         if locked:
             continue
-        settings = getattr(layer, prop + "_settings")
-        row = box.row(align=True)
+        row = controls.row(align=True)
         row.prop(settings, "blend", text="")
-        row.prop(settings, "pattern", text="Pattern")
+        surface_patterns.draw_channel_picker(row, settings, prop)
         if settings.pattern in SURFACE_KINDS:
             if not settings.baked:
                 box.prop(settings, "mapping")

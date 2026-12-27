@@ -146,6 +146,7 @@ Compare legacy timings within 5%. Profile CPU before GPU work.
 
 - [x] 12.1 Per-channel UV patterns and blend modes on paint layers
 - [x] 12.2 Live surface pattern catalog and independent baking per material channel
+- [x] 12.3 Thumbnail browser and selected pattern previews per material channel
 
 ## Findings
 

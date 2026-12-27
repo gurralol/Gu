@@ -656,6 +656,29 @@ def channel_controls():
     assert nodes['height'].inputs[0].links[0].from_node == nodes['coverage']
 
 
+def channel_picker():
+    from bl_operators import surface_patterns as sp
+    layer = bpy.context.object.active_material.paint_stack.active
+    source = bpy.context.scene.surface_pattern
+    source.kind = 'GRAIN'
+    choose = bpy.ops.paint.pattern_choose
+    for key in sp.UV_KEYS | {'WOOD', 'PORES', 'NOISE'}:
+        sp.catalog_icon(key)
+        pixels = sp._previews[key].image_pixels_float[:][::4]
+        assert max(pixels) > min(pixels)
+        assert choose(channel='roughness', selection=key) == {'FINISHED'}
+        assert layer.roughness_settings.pattern == key
+        assert sp.channel_icon(layer.roughness_settings) == sp._previews[key].icon_id
+        assert layer.height_settings.pattern == 'NONE'
+        assert source.kind == 'GRAIN'
+    assert choose(channel='height', selection='SKIN_IMG') == {'FINISHED'}
+    assert layer.height_settings.image.packed_file and not source.image
+    assert choose(channel='height', selection='NONE') == {'FINISHED'}
+    assert layer.height_settings.pattern == 'NONE'
+    assert choose(channel='roughness', selection='NONE') == {'FINISHED'}
+    assert sp.channel_icon(layer.roughness_settings) == 0
+
+
 def channel_surfaces():
     from bl_operators.paint_stack import composite, SURFACE_KINDS
     mat = bpy.context.object.active_material
@@ -731,4 +754,5 @@ if __name__ == '__main__':
     style()
     export()
     channel_controls()
+    channel_picker()
     channel_surfaces()

@@ -699,11 +699,7 @@ class MaterialPaintChannel(PropertyGroup):
     ], update=update_channel)
     pattern: EnumProperty(name="Pattern", description="Modulate painted coverage in this channel", items=[
         ('NONE', "None", "Use the full painted coverage"),
-        ('STRIPES', "Stripes", "Smooth bands across U"),
-        ('CHECKER', "Checker", "Alternating squares"),
-        ('DOTS', "Dots", "Repeating spots"),
-        ('WEAVE', "Weave", "Interleaved soft bands"),
-    ] + surface_patterns.KINDS[1:], update=update_channel_source)
+    ] + surface_patterns.UV_KINDS + surface_patterns.KINDS[1:], update=update_channel_source)
     mapping: EnumProperty(name="Mapping", items=surface_patterns.MAPPINGS, update=update_channel_source)
     uv_map: StringProperty(name="UV Map", update=update_channel_source)
     size: FloatProperty(name="Size", min=.0001, soft_max=2, default=.12, precision=4, update=update_channel_source)

@@ -534,6 +534,14 @@ KINDS = [('NONE', 'None', ''), ('PORES', 'Skin Pores', 'Seeded surface pores'),
          ('WOOD', 'Wood Grain', 'Warped growth rings')]
 
 
+UV_KINDS = [
+    ('STRIPES', "Stripes", "Smooth bands across U"),
+    ('CHECKER', "Checker", "Alternating squares"),
+    ('DOTS', "Dots", "Repeating spots"),
+    ('WEAVE', "Weave", "Interleaved soft bands"),
+]
+
+
 MAPPINGS = [('OBJECT', 'Object', 'Model coordinates'), ('TRIPLANAR', 'Triplanar', 'Blend three projections'),
             ('UV', 'UV', 'Use a named UV map')]
 
@@ -638,8 +646,66 @@ def thumbnail(pattern, stamp=None):
     if key not in _previews:
         preview = _previews.new(key)
         preview.image_size = (48, 48)
-        preview.image_pixels_float = sample_pixels(pattern, 48, stamp)
+        if key in UV_KEYS:
+            import numpy as np
+            from .paint_stack import pattern_pixels
+            signal = pattern_pixels(pattern, np.s_[0:48, 0:48], 48, 1, 1001)
+            rgba = np.ones((48, 48, 4), dtype=np.float32)
+            rgba[:, :, :3] = signal
+            preview.image_pixels_float = rgba.ravel()
+        else:
+            preview.image_pixels_float = sample_pixels(pattern, 48, stamp)
     return _previews[key].icon_id
+
+
+UV_KEYS = {key for key, _, _ in UV_KINDS}
+CHANNEL_LABELS = {key: label for key, label, _ in KINDS + UV_KINDS}
+
+
+def catalog_icon(kind):
+    from types import SimpleNamespace
+    if kind in STAMPS:
+        return thumbnail(stamp_pattern(kind), kind)
+    return thumbnail(SimpleNamespace(kind=kind, seed=7, size=.12, pattern=kind, scale=4, strength=1))
+
+
+# Sampling creates temporary textures, which Blender disallows during panel drawing.
+_pending_icons = set()
+
+
+def load_channel_icons():
+    while _pending_icons:
+        catalog_icon(_pending_icons.pop())
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type in {'PROPERTIES', 'VIEW_3D', 'IMAGE_EDITOR'}:
+                area.tag_redraw()
+
+
+def channel_icon(settings):
+    kind = settings.pattern
+    icon = 0
+    if kind == 'IMAGE' and settings.image:
+        icon = bpy.types.UILayout.icon(settings.image)
+    elif kind not in {'NONE', 'IMAGE'}:
+        if _previews and kind in _previews:
+            icon = _previews[kind].icon_id
+        else:
+            _pending_icons.add(kind)
+            if not bpy.app.timers.is_registered(load_channel_icons):
+                bpy.app.timers.register(load_channel_icons)
+    return icon
+
+
+def draw_channel_picker(row, settings, channel):
+    kind = settings.pattern
+    label = "Pattern" if kind == 'NONE' else CHANNEL_LABELS[kind]
+    button = row.operator("paint.pattern_browser", text=label, icon='TEXTURE' if kind == 'NONE' else 'NONE')
+    button.channel = channel
+    if kind != 'NONE':
+        clear = row.operator("paint.pattern_choose", text="", icon='X')
+        clear.selection = 'NONE'
+        clear.channel = channel
 
 
 def active_brush(context):
@@ -754,41 +820,48 @@ class PAINT_OT_pattern_browser(bpy.types.Operator):
     bl_label = "Surface Patterns"
     bl_options = {'INTERNAL'}
 
+    channel: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     family: EnumProperty(name="Category", items=[('ALL', 'All', '')] +
                          [(name, name, '') for name in FAMILIES])
     search: StringProperty(name="Search", options={'TEXTEDIT_UPDATE'})
 
     def invoke(self, context, event):
-        from types import SimpleNamespace
-        self.icons = {kind: thumbnail(SimpleNamespace(kind=kind, seed=7, size=.12))
-                      for kind, _, _ in KINDS[1:] if kind != 'IMAGE'}
-        self.icons.update({key: thumbnail(stamp_pattern(key), key) for key in STAMPS})
+        entries = KINDS + UV_KINDS if self.channel else KINDS
+        self.icons = {kind: catalog_icon(kind) for kind, _, _ in entries if kind not in {'NONE', 'IMAGE'}}
+        self.icons.update({key: catalog_icon(key) for key in STAMPS})
         return context.window_manager.invoke_popup(self, width=520)
 
     def draw(self, context):
-        self.layout.label(text="Surface Patterns", icon='TEXTURE')
+        from .paint_stack import CHANNELS
+        title = CHANNELS[self.channel] + " Patterns" if self.channel else "Surface Patterns"
+        self.layout.label(text=title, icon='TEXTURE')
         self.layout.prop(self, "search", icon='VIEWZOOM')
         self.layout.prop(self, "family")
         grid = self.layout.grid_flow(row_major=True, columns=5, even_columns=True, even_rows=True)
-        labels = {key: label for key, label, _ in KINDS}
-        for kind in (k for kinds in FAMILIES.values() for k in labels if k in kinds):
-            label = labels[kind]
-            if self.family != 'ALL' and kind not in FAMILIES[self.family]:
-                continue
-            if self.search.casefold() in label.casefold():
-                col = grid.column()
-                if kind in self.icons:
-                    col.template_icon(icon_value=self.icons[kind], scale=4.5)
-                else:
-                    col.label(text="Import", icon='IMAGE_DATA')
-                col.operator('paint.pattern_choose', text=label).selection = kind
 
+        def entry(kind, label):
+            if self.search.casefold() not in label.casefold():
+                return
+            col = grid.column()
+            if kind in self.icons:
+                col.template_icon(icon_value=self.icons[kind], scale=4.5)
+            else:
+                col.label(text="Import", icon='IMAGE_DATA')
+            choose = col.operator('paint.pattern_choose', text=label)
+            choose.selection = kind
+            choose.channel = self.channel
+
+        if self.channel and self.family == 'ALL':
+            for key, label, _ in UV_KINDS:
+                entry(key, label)
+        for family, kinds in FAMILIES.items():
+            if self.family in {'ALL', family}:
+                for key, label, _ in KINDS:
+                    if key in kinds:
+                        entry(key, label)
         if self.family in {'ALL', 'Images'}:
             for key, (label, _) in STAMPS.items():
-                if self.search.casefold() in label.casefold():
-                    col = grid.column()
-                    col.template_icon(icon_value=self.icons[key], scale=4.5)
-                    col.operator('paint.pattern_choose', text=label).selection = key
+                entry(key, label)
 
     def execute(self, context):
         return {'FINISHED'}
@@ -799,9 +872,19 @@ class PAINT_OT_pattern_choose(bpy.types.Operator):
     bl_label = "Choose Surface Pattern"
     bl_options = {'UNDO'}
 
-    selection: EnumProperty(items=KINDS + [(k, v[0], "Packed grayscale stamp") for k, v in STAMPS.items()])
+    channel: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    selection: EnumProperty(items=KINDS + [(k, v[0], "Packed grayscale stamp") for k, v in STAMPS.items()] + UV_KINDS)
 
     def execute(self, context):
+        from .paint_stack import CHANNELS
+        target = context.scene.surface_pattern
+        if self.channel:
+            mat = getattr(context.object, "active_material", None)
+            if self.channel not in CHANNELS or not mat or not mat.is_editable or not mat.paint_stack.active:
+                return {'CANCELLED'}
+            target = getattr(mat.paint_stack.active, self.channel + "_settings")
+        elif self.selection in UV_KEYS:
+            return {'CANCELLED'}
         if self.selection in STAMPS:
             key = self.selection
             image = next((im for im in bpy.data.images if im.get('gu_stamp_v1') == key and
@@ -814,8 +897,12 @@ class PAINT_OT_pattern_choose(bpy.types.Operator):
                 image.update()
                 image.pack()
                 image['gu_stamp_v1'] = key
-            context.scene.surface_pattern.image = image
+            target.image = image
         kind = 'IMAGE' if self.selection in STAMPS else self.selection
+        if self.channel:
+            if target.pattern != kind:
+                target.pattern = kind
+            return {'FINISHED'}
         context.scene.surface_pattern.kind = kind
         context.scene.surface_pattern.mode = ('STAMP' if kind == 'IMAGE' else
                                               'STROKE' if kind in FUR else 'SURFACE')
@@ -1117,6 +1204,9 @@ def register():
 
 def unregister():
     global _previews
+    if bpy.app.timers.is_registered(load_channel_icons):
+        bpy.app.timers.unregister(load_channel_icons)
+    _pending_icons.clear()
     if _previews is not None:
         from bpy.utils import previews
         previews.remove(_previews)
