@@ -53,6 +53,7 @@ $startup = Join-Path $package "$($resources[0].Name)/scripts/startup"
 Copy-Item -LiteralPath (Join-Path $root 'scripts/startup/armature_preview.py') -Destination $startup
 Copy-Item -LiteralPath (Join-Path $root 'scripts/modules/armature_ground.py') -Destination (Join-Path $package "$($resources[0].Name)/scripts/modules")
 Copy-Item -LiteralPath (Join-Path $root 'scripts/modules/armature_balance.py') -Destination (Join-Path $package "$($resources[0].Name)/scripts/modules")
+Copy-Item -LiteralPath (Join-Path $root 'scripts/modules/animation_flight.py') -Destination (Join-Path $package "$($resources[0].Name)/scripts/modules")
 foreach ($menu in @('space_dopesheet.py', 'space_graph.py')) {
     Copy-Item -LiteralPath (Join-Path $root "scripts/startup/bl_ui/$menu") -Destination (Join-Path $startup 'bl_ui')
 }
@@ -61,4 +62,6 @@ $exe = Join-Path $package "$exeName.exe"
 if ($LASTEXITCODE) { throw "Demo generation failed ($LASTEXITCODE)." }
 & $exe --background --factory-startup --python-exit-code 1 --python (Join-Path $root 'tests/python/bl_armature_physics_preview.py')
 if ($LASTEXITCODE) { throw "Preview regression test failed ($LASTEXITCODE)." }
+& $exe --background --factory-startup --python-exit-code 1 --python (Join-Path $root 'tests/python/bl_animation_flight.py')
+if ($LASTEXITCODE) { throw "Flight regression test failed ($LASTEXITCODE)." }
 Write-Output $exe

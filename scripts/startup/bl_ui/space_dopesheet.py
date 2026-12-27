@@ -688,7 +688,7 @@ class DOPESHEET_MT_key(Menu):
         layout.operator_menu_enum("action.keyframe_type", "type", text="Keyframe Type")
         layout.operator_menu_enum("action.handle_type", "type", text="Handle Type")
         layout.operator_menu_enum("action.interpolation_type", "type", text="Interpolation Mode")
-        if context.mode == 'POSE':
+        if context.mode in {'POSE', 'OBJECT'}:
             layout.operator("pose.physics_between_keys")
         layout.operator_menu_enum("action.easing_type", "type", text="Easing Mode")
 
@@ -866,7 +866,7 @@ class DOPESHEET_MT_context_menu(Menu):
         if st.mode != 'GPENCIL':
             layout.operator_menu_enum("action.handle_type", "type", text="Handle Type")
             layout.operator_menu_enum("action.interpolation_type", "type", text="Interpolation Mode")
-            if context.mode == 'POSE':
+            if context.mode in {'POSE', 'OBJECT'}:
                 layout.operator("pose.physics_between_keys")
             layout.operator_menu_enum("action.easing_type", "type", text="Easing Mode")
 

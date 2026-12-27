@@ -3,6 +3,7 @@
 
 import math
 import armature_balance
+import animation_flight as flight
 from dataclasses import dataclass
 
 import bpy
@@ -91,6 +92,14 @@ class ArmatureContactTiming(bpy.types.PropertyGroup):
     late: IntProperty(name="Plant late", description="Frames after body touchdown", min=0, max=240)
 
 
+class FlightInterval(bpy.types.PropertyGroup):
+    slot_handle: IntProperty()
+    control: StringProperty()
+    start: FloatProperty()
+    end: FloatProperty()
+    whole_body: BoolProperty()
+
+
 class ArmaturePreviewSettings(bpy.types.PropertyGroup):
     contact_timing: CollectionProperty(type=ArmatureContactTiming)
     motion: EnumProperty(name="Motion", items=[
@@ -112,7 +121,8 @@ class ArmaturePreviewSettings(bpy.types.PropertyGroup):
     balance_anchor: PointerProperty(type=bpy.types.Object)
     balance_offset: PointerProperty(type=bpy.types.Object)
     balance_error: StringProperty()
-    flight_from_keys: BoolProperty(name="Use Two Pose Keys", default=True,
+    whole_body: BoolProperty(name="Whole Body", description="Fit the estimated center of mass to the arc")
+    flight_from_keys: BoolProperty(name="Use Two Keys", default=True,
                                    description="Use two selected key times on the jump control, or its only two keys")
     prepare_land: BoolProperty(name="Prepare and Land",
                                description="Use the mapped support limbs to push off and absorb the landing")
@@ -196,7 +206,7 @@ def assign_action(obj, action, slot_id):
 
 def restore_values(obj, values):
     for name, channel, index, value in values:
-        bone = obj.pose.bones.get(name)
+        bone = obj.pose.bones.get(name) if name else obj
         if bone:
             getattr(bone, channel)[index] = value
 
@@ -393,7 +403,7 @@ def write_channel(bag, bone, channel, frames, values, missing, midpoints=None):
             continue
         curve = bag.fcurves.find(path, index=index)
         if curve is None:
-            missing.append((bone.name, channel, index, values[0][index]))
+            missing.append(("" if isinstance(bone, bpy.types.Object) else bone.name, channel, index, values[0][index]))
             curve = bag.fcurves.ensure(path, index=index, group_name=bone.name)
         elif curve.modifiers or curve.sampled_points or curve.mute:
             raise ValueError(f"'{bone.name}' has a modified, sampled, or muted {channel} curve")
@@ -449,8 +459,9 @@ def flight_keys(bag, control):
     raise ValueError("Select two key times on the original jump control, or enter Takeoff and Landing frames")
 
 
-def bake_flight(context, obj, control, pelvis_name, bag, frames, gravity, fps, missing):
-    if control.bone.use_connect and control.parent:
+def bake_flight(context, obj, control, pelvis_name, bag, frames, gravity, fps, missing, weights):
+    control_name = control.name if control != obj else ""
+    if control_name and control.bone.use_connect and control.parent:
         raise ValueError(f"'{control.name}' is connected to its parent; map a movable pelvis FK control")
     scene = context.scene
     graph = context.evaluated_depsgraph_get()
@@ -461,22 +472,19 @@ def bake_flight(context, obj, control, pelvis_name, bag, frames, gravity, fps, m
         set_frame(scene, frame)
         return obj.evaluated_get(graph)
 
-    def pelvis_position(rig):
-        return rig.matrix_world @ rig.pose.bones[pelvis_name].head
+    def position(rig):
+        return flight.center(rig, pelvis_name, weights)
 
-    takeoff, landing = pelvis_position(evaluated(start)), pelvis_position(evaluated(end))
+    arc = flight.Arc(position(evaluated(start)), position(evaluated(end)), gravity, duration)
 
     def target(frame):
-        t = (frame - start) / (end - start)
-        return takeoff.lerp(landing, t) - gravity * (0.5 * duration**2 * t * (1 - t))
+        return arc.position((frame - start) / fps)
 
     def local_position(frame):
         rig = evaluated(frame)
-        bone = rig.pose.bones[control.name]
         if frame in (start, end):
-            return bone.location.copy()
-        # Translate the anatomical pelvis even when the keyed control's pivot is elsewhere.
-        return location_key(rig, bone, target(frame) - pelvis_position(rig))
+            return (rig.pose.bones[control_name] if control_name else rig).location.copy()
+        return flight.translated_location(rig, control_name, target(frame) - position(rig))
 
     centers = [(left + right) * 0.5 for left, right in zip(frames, frames[1:])]
     probes = sorted([*frames, *centers])
@@ -494,23 +502,37 @@ def bake_flight(context, obj, control, pelvis_name, bag, frames, gravity, fps, m
     else:
         write_channel(bag, control, "location", (start, end), (first, last), missing, [middle])
     obj.animation_data.action.update_tag()
-    return [(time, target(time)) for time in probes]
+    return arc, [(time, target(time)) for time in probes]
 
 
-def rebuild(context):
+def saved_flight(obj):
+    action = section_action(obj)
+    if action:
+        handle = obj.animation_data.action_slot.handle
+        return next((entry for entry in action.flight_intervals if entry.slot_handle == handle), None)
+    return None
+
+
+def rebuild(context, interval=None, saved=None):
     obj = context.object
     settings = obj.armature_preview
     adt = obj.animation_data
     if not adt or not adt.action or not adt.action_slot:
-        raise ValueError("Assign a keyed Action to the armature first")
+        raise ValueError("Assign a keyed Action first")
     if (adt.use_tweak_mode or adt.action_blend_type != 'REPLACE' or adt.action_influence != 1
             or (adt.use_nla and any(not t.mute and t.strips for t in adt.nla_tracks))):
         raise ValueError("Preview requires a full-strength active Action; mute contributing NLA tracks")
-    jump = settings.motion == 'JUMP'
-    use_sections = settings.motion == 'SECTIONS'
+    object_mode = context.mode == 'OBJECT'
+    jump = object_mode or settings.motion == 'JUMP'
+    use_sections = not jump and settings.motion == 'SECTIONS'
+    if settings.balance_offset:
+        raise ValueError("Stop live balance before building a preview")
+    whole_body = jump and obj.type == 'ARMATURE' and settings.whole_body
     original, old_slot = adt.action, adt.action_slot.identifier
     from_preview = original == settings.result
     source = settings.source if from_preview else original
+    if jump and source and not source.is_editable:
+        raise ValueError("Make the Action local to store the flight interval")
     if not source or len(source.layers) != 1 or len(source.layers[0].strips) != 1:
         raise ValueError("Preview needs an Action with one keyframe strip")
     handle = adt.action_slot.handle
@@ -518,7 +540,7 @@ def rebuild(context):
     if source_slot is None:
         raise ValueError("Choose an Action slot that also exists on the original")
     slot_id = source_slot.identifier
-    mapping = obj.data.armature_preview_map
+    mapping = obj.data.armature_preview_map if obj.type == 'ARMATURE' else None
     targets = set()
     if use_sections:
         sections = [s for s in source.armature_preview_sections
@@ -531,10 +553,20 @@ def rebuild(context):
                     if any(s.body in ('BOTH', role.upper()) for s in sections)}
         if selected and not mapping.humanoid:
             raise ValueError("Choose Named Bone for generic sections or enable the humanoid map")
+    elif object_mode:
+        selected = set()
     else:
-        selected = {b.name for b in obj.pose.bones if b.select}
+        selected = {saved.control} if saved else {b.name for b in obj.pose.bones if b.select}
     names, controls = {}, []
-    if mapping.humanoid and (selected or not use_sections):
+    if object_mode:
+        names["pelvis"] = ""
+        if obj.rigid_body and obj.rigid_body.enabled and not obj.rigid_body.kinematic:
+            raise ValueError("Disable rigid body simulation before keyframing this object")
+        if any(c.is_valid and not c.mute and c.influence for c in obj.constraints):
+            raise ValueError(f"'{obj.name}' has active object constraints")
+        if any(fc.data_path == "location" for fc in adt.drivers):
+            raise ValueError(f"'{obj.name}' has driven location channels")
+    elif mapping.humanoid and not whole_body and (selected or not use_sections):
         names, controls = mapped_controls(obj, selected, jump)
     elif not use_sections:
         targets = selected
@@ -549,14 +581,17 @@ def rebuild(context):
         if jump:
             names["pelvis"] = target
     validate_controls(obj, controls, jump)
-    pelvis_control = next((bone for role, bone in controls if role == "pelvis"), None)
+    pelvis_control = obj if object_mode else next((bone for role, bone in controls if role == "pelvis"), None)
+    masses = armature_balance.segment_weights(obj) if whole_body else None
     if jump and pelvis_control is None:
         raise ValueError("Select the mapped pelvis or its FK control to build a ballistic jump")
     start, end = settings.start, settings.end
-    if jump and settings.flight_from_keys:
+    if interval is not None:
+        start, end = interval
+    elif jump and settings.flight_from_keys:
         source_bag = action_get_channelbag_for_slot(source, source_slot)
         if not source_bag:
-            raise ValueError("The original armature slot has no keyframes")
+            raise ValueError("The original Action slot has no keyframes")
         start, end = flight_keys(source_bag, pelvis_control)
     segments = []
     if not use_sections:
@@ -581,9 +616,9 @@ def rebuild(context):
         assign_action(obj, preview, slot_id)
         bag = action_get_channelbag_for_slot(preview, adt.action_slot)
         if not bag:
-            raise ValueError("The armature's Action slot has no keyframes")
+            raise ValueError("The active Action slot has no keyframes")
         fps = scene.render.fps / scene.render.fps_base
-        gravity = scene.gravity.copy() if scene.use_gravity else Vector((0, 0, 0))
+        gravity = flight.acceleration(scene)
         stances = []
 
         def write(bone, channel, times, values, midpoints=None):
@@ -591,14 +626,12 @@ def rebuild(context):
             preview.update_tag()
 
         if jump:
-            flight_path = bake_flight(context, obj, pelvis_control, names["pelvis"], bag, frames, gravity, fps, missing)
-            if settings.prepare_land:
-                duration = (end - start) / fps
-                mean_velocity = (flight_path[-1][1] - flight_path[0][1]) / duration
+            arc, flight_path = bake_flight(context, obj, pelvis_control, names["pelvis"], bag, frames,
+                                          gravity, fps, missing, masses)
+            if settings.prepare_land and not object_mode and not whole_body:
                 for contact, span in ((start, -settings.preparation_frames), (end, settings.recovery_frames)):
                     if span:
-                        sign = -1 if span < 0 else 1
-                        velocity = mean_velocity + gravity * (sign * duration * .5)
+                        velocity = arc.velocity(0 if span < 0 else arc.duration)
                         supports = support_chains(obj, names)
                         offsets = {}
                         for label, (chain, _) in supports.items():
@@ -655,9 +688,12 @@ def rebuild(context):
             for time, target in flight_path:
                 set_frame(scene, time)
                 rig = obj.evaluated_get(graph)
-                position = rig.matrix_world @ rig.pose.bones[names["pelvis"]].head
-                if (position - target).length > max(1e-4, 2e-6 * target.length):
-                    raise ValueError(f"'{pelvis_control.name}' cannot place the mapped pelvis on the jump arc")
+                position = flight.center(rig, names["pelvis"], masses)
+                error = (position - target).length
+                if error > max(1e-4, 2e-6 * target.length):
+                    raise ValueError(f"'{pelvis_control.name}' misses the arc at {time:g} by "
+                                     f"{error * flight.scene_units(scene) * 1000:.2f} mm. "
+                                     "Check pinned controls or use a common parent")
         scene.frame_set(frame, subframe=subframe)
     except Exception:
         assign_action(obj, original, old_slot)
@@ -667,6 +703,13 @@ def rebuild(context):
             bpy.data.actions.remove(preview)
         raise
     settings.source, settings.result, settings.slot_id = source, preview, slot_id
+    if jump:
+        entry = next((f for f in source.flight_intervals if f.slot_handle == handle), None)
+        if entry is None:
+            entry = source.flight_intervals.add()
+            entry.slot_handle = handle
+        entry.start, entry.end, entry.whole_body = start, end, whole_body
+        entry.control = "" if object_mode else pelvis_control.name
     settings.rest_values.clear()
     for name, channel, index, value in missing:
         item = settings.rest_values.add()
@@ -681,14 +724,26 @@ class POSE_OT_armature_preview_rebuild(bpy.types.Operator):
     bl_description = "Calculate the selected motion from the original Action"
     bl_options = {'REGISTER', 'UNDO'}
 
+    use_saved: BoolProperty(name="Use Last Flight", options={'SKIP_SAVE'})
+
     @classmethod
     def poll(cls, context):
-        return context.mode == 'POSE'
+        return context.object and context.mode in {'POSE', 'OBJECT'}
 
     def execute(self, context):
+        settings = context.object.armature_preview
+        previous = settings.motion, settings.whole_body
         try:
-            rebuild(context)
+            if self.use_saved:
+                entry = saved_flight(context.object)
+                if not entry or bool(entry.control) != (context.mode == 'POSE'):
+                    raise ValueError("No matching flight on this slot in this mode")
+                settings.motion, settings.whole_body = 'JUMP', entry.whole_body
+                rebuild(context, (entry.start, entry.end), entry)
+            else:
+                rebuild(context)
         except ValueError as exc:
+            settings.motion, settings.whole_body = previous
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
         return {'FINISHED'}
@@ -702,7 +757,7 @@ class POSE_OT_armature_preview_switch(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return context.object and context.object.type == 'ARMATURE' and context.object.armature_preview.result
+        return bool(context.object and context.object.armature_preview.result)
 
     def execute(self, context):
         obj = context.object
@@ -772,19 +827,24 @@ class POSE_OT_armature_preview_section(bpy.types.Operator):
 class POSE_OT_physics_between_keys(bpy.types.Operator):
     bl_idname = "pose.physics_between_keys"
     bl_label = "Physics Between Keys…"
-    bl_description = "Apply follow-through between successive selected key times, preserving each selected pose"
+    bl_description = "Preview follow-through or a flight between selected key times"
     bl_options = {'UNDO'}
     strength: FloatProperty(name="Strength", default=.7, min=0, max=1, subtype='FACTOR')
 
+    motion: EnumProperty(name="Motion", items=[
+        ('FOLLOW', "Follow-Through", "Preserve every selected pose"),
+        ('FLIGHT', "Flight", "Follow gravity between two selected times")])
+    whole_body: BoolProperty(name="Whole Body", description="Follow the estimated center of mass")
+
     @classmethod
     def poll(cls, context):
-        return (context.mode == 'POSE' and context.object and context.object.type == 'ARMATURE'
+        return (context.mode in {'POSE', 'OBJECT'} and context.object
                 and section_action(context.object) is not None)
 
     def selection(self, context):
         obj = context.object
         adt = obj.animation_data
-        bones = [b for b in obj.pose.bones if b.select and not b.bone.hide]
+        bones = [obj] if context.mode == 'OBJECT' else [b for b in obj.pose.bones if b.select and not b.bone.hide]
         if not bones:
             raise ValueError("Select the pose controls to animate")
         bag = action_get_channelbag_for_slot(adt.action, adt.action_slot)
@@ -811,12 +871,18 @@ class POSE_OT_physics_between_keys(bpy.types.Operator):
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
         self.interval_label = f"{times[0]:g}–{times[-1]:g}  ·  {len(times)} poses  ·  " + ", ".join(b.name for b in bones)
-        return context.window_manager.invoke_props_dialog(self, title="Follow-through between keys",
-                                                          confirm_text="Preview")
+        return context.window_manager.invoke_props_dialog(self, title="Physics Between Keys", confirm_text="Preview")
 
-    def draw(self, _context):
+    def draw(self, context):
         self.layout.label(text=self.interval_label)
-        self.layout.prop(self, "strength")
+        if context.mode == 'POSE':
+            self.layout.prop(self, "motion", expand=True)
+        if context.mode == 'POSE' and self.motion == 'FOLLOW':
+            self.layout.prop(self, "strength")
+        elif context.object.type == 'ARMATURE':
+            self.layout.prop(self, "whole_body")
+        else:
+            self.layout.label(text="Fly the object origin between two keys")
 
     def execute(self, context):
         obj = context.object
@@ -827,8 +893,17 @@ class POSE_OT_physics_between_keys(bpy.types.Operator):
             return {'CANCELLED'}
         sections = source.armature_preview_sections
         count, old_mode = len(sections), settings.motion
+        old_whole = settings.whole_body
         try:
             bones, times = self.selection(context)
+            if context.mode == 'OBJECT' or self.motion == 'FLIGHT':
+                if len(times) != 2 or len(bones) != 1:
+                    raise ValueError("Flight needs two key times on one movable control")
+                if obj.animation_data.action == settings.result:
+                    raise ValueError("Select the two flight keys on the Original Action")
+                settings.motion, settings.whole_body = 'JUMP', self.whole_body
+                rebuild(context, times)
+                return {'FINISHED'}
             start, end = times[0], times[-1]
             mapping = obj.data.armature_preview_map
             for bone in bones:
@@ -848,7 +923,7 @@ class POSE_OT_physics_between_keys(bpy.types.Operator):
         except Exception as exc:
             while len(sections) > count:
                 sections.remove(len(sections) - 1)
-            settings.motion = old_mode
+            settings.motion, settings.whole_body = old_mode, old_whole
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
         self.report({'INFO'}, f"Previewing frames {start:g}–{end:g}. Adjust in the Armature Physics sidebar")
@@ -864,7 +939,7 @@ class POSE_OT_bake_physics_action(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         obj = context.object
-        return (context.mode == 'POSE' and obj.animation_data and obj.armature_preview.result
+        return (context.mode in {'POSE', 'OBJECT'} and obj and obj.animation_data and obj.armature_preview.result
                 and obj.animation_data.action == obj.armature_preview.result)
 
     def execute(self, context):
@@ -877,6 +952,9 @@ class POSE_OT_bake_physics_action(bpy.types.Operator):
         for i in reversed(range(len(baked.armature_preview_sections))):
             if baked.armature_preview_sections[i].slot_handle == handle:
                 baked.armature_preview_sections.remove(i)
+        for i in reversed(range(len(baked.flight_intervals))):
+            if baked.flight_intervals[i].slot_handle == handle:
+                baked.flight_intervals.remove(i)
         assign_action(obj, baked, obj.animation_data.action_slot.identifier)
         if settings.source.library is None:
             settings.source.use_fake_user = True
@@ -1081,12 +1159,16 @@ class VIEW3D_PT_armature_preview(bpy.types.Panel):
         if use_sections:
             draw_sections(layout, obj, context.scene.frame_current_final)
         if jump:
+            layout.prop(settings, "whole_body")
+            if settings.whole_body:
+                layout.label(text="Select a common movable parent")
+                layout.label(text="For separate IK roots use Object Mode")
             layout.prop(settings, "flight_from_keys")
         if not use_sections and (not jump or not settings.flight_from_keys):
             row = layout.row(align=True)
             row.prop(settings, "start", text="Takeoff" if jump else "Start")
             row.prop(settings, "end", text="Landing" if jump else "End")
-        if jump:
+        if jump and not settings.whole_body:
             layout.prop(settings, "prepare_land")
             if settings.prepare_land:
                 row = layout.row(align=True)
@@ -1104,17 +1186,54 @@ class VIEW3D_PT_armature_preview(bpy.types.Panel):
                     layout.operator("pose.armature_contact_timing", text="Set Per-Limb Timing")
                 if not any(tips):
                     layout.label(text="Add limbs in Armature Data → Physics Setup")
-        if settings.motion == 'FOLLOW' or (jump and any(b.name in {mapping.chest, mapping.chest_control}
+        if settings.motion == 'FOLLOW' or (jump and not settings.whole_body and any(b.name in {mapping.chest, mapping.chest_control}
                                                       for b in context.selected_pose_bones or ())):
             layout.prop(settings, "strength", text="Chest Strength" if jump else "Strength")
         layout.operator("pose.armature_preview_rebuild", icon='FILE_REFRESH')
-        active = obj.animation_data.action if obj.animation_data else None
-        if settings.result and active in (settings.source, settings.result):
+        draw_comparison(layout, obj)
+
+
+class VIEW3D_PT_object_flight(bpy.types.Panel):
+    bl_label = "Ballistic Flight"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "Animation"
+
+    @classmethod
+    def poll(cls, context):
+        return bool(context.mode == 'OBJECT' and context.object and section_action(context.object))
+
+    def draw(self, context):
+        obj = context.object
+        settings = obj.armature_preview
+        layout = self.layout
+        if obj.type == 'ARMATURE':
+            layout.prop(settings, "whole_body")
+        else:
+            layout.label(text="Flight follows the object origin")
+        layout.prop(settings, "flight_from_keys")
+        if not settings.flight_from_keys:
             row = layout.row(align=True)
-            for mode, label, action in [('SOURCE', "Original", settings.source), ('RESULT', "Physics", settings.result)]:
-                row.operator("pose.armature_preview_switch", text=label, depress=(active == action)).display = mode
-            if active == settings.result:
-                layout.operator("pose.bake_physics_action", icon='ACTION')
+            row.prop(settings, "start", text="Takeoff")
+            row.prop(settings, "end", text="Landing")
+        layout.operator("pose.armature_preview_rebuild", icon='FILE_REFRESH')
+        draw_comparison(layout, obj)
+
+
+def draw_comparison(layout, obj):
+    settings = obj.armature_preview
+    active = obj.animation_data.action if obj.animation_data else None
+    entry = saved_flight(obj)
+    if entry and ((obj.mode == 'POSE' and settings.motion == 'JUMP' and entry.control) or
+                  (obj.mode == 'OBJECT' and not entry.control)):
+        label = f"Repeat Flight {entry.start:g}–{entry.end:g}"
+        layout.operator("pose.armature_preview_rebuild", text=label).use_saved = True
+    if settings.result and active in (settings.source, settings.result) and settings.source:
+        row = layout.row(align=True)
+        for mode, label, action in [('SOURCE', "Original", settings.source), ('RESULT', "Physics", settings.result)]:
+            row.operator("pose.armature_preview_switch", text=label, depress=(active == action)).display = mode
+        if active == settings.result:
+            layout.operator("pose.bake_physics_action", icon='ACTION')
 
 
 class POSE_OT_armature_contact_timing(bpy.types.Operator):
@@ -1150,7 +1269,7 @@ class POSE_OT_armature_preview_support(bpy.types.Operator):
 
 
 CLASSES = (ArmaturePreviewSupport, ArmaturePreviewMap, ArmaturePreviewRestValue, ArmaturePoseAnchor, ArmaturePreviewSection,
-           ArmatureContactTiming, ArmaturePreviewSettings, POSE_OT_armature_contact_timing,
+           ArmatureContactTiming, FlightInterval, ArmaturePreviewSettings, VIEW3D_PT_object_flight, POSE_OT_armature_contact_timing,
            POSE_OT_armature_preview_rebuild, POSE_OT_armature_preview_switch, POSE_OT_armature_preview_section,
            POSE_OT_physics_between_keys, POSE_OT_bake_physics_action, DATA_PT_armature_physics_setup,
            POSE_OT_balance_select_control, POSE_OT_armature_live_balance, VIEW3D_PT_armature_preview)
@@ -1191,6 +1310,7 @@ def register():
         description="Multiply this segment's estimated mass for flight and balance. Zero excludes it")
     bpy.types.Armature.armature_preview_map = PointerProperty(type=ArmaturePreviewMap)
     bpy.types.Object.armature_preview = PointerProperty(type=ArmaturePreviewSettings)
+    bpy.types.Action.flight_intervals = CollectionProperty(type=FlightInterval)
     bpy.types.Action.armature_preview_sections = CollectionProperty(type=ArmaturePreviewSection)
     bpy.app.timers.register(armature_balance.tick, first_interval=.25, persistent=True)
     bpy.app.timers.register(armature_balance.drag_tick, first_interval=.25, persistent=True)
@@ -1207,6 +1327,7 @@ def unregister():
         bpy.app.timers.unregister(show_demo_controls)
     del bpy.types.Bone.mass_factor
     del bpy.types.Object.armature_preview
+    del bpy.types.Action.flight_intervals
     del bpy.types.Action.armature_preview_sections
     del bpy.types.Armature.armature_preview_map
     for cls in reversed(CLASSES):

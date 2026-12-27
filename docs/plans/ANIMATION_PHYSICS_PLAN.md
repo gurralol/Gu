@@ -54,12 +54,12 @@ commit as its code and tests. The checklist below describes proposed work.
 
 ## Phase 2 — Physically constrained keys and airborne compensation
 
-- [ ] **2.1 Unify the editor entry point.** Keep Follow-Through as the existing
+- [x] **2.1 Unify the editor entry point.** Keep Follow-Through as the existing
   default. Add Flight for exactly two selected times on a movable control,
   with Control and Whole Body targets. Store settings per source Action slot,
   preserving subframes. Explain extra anchors, locked channels and unsupported
   constraints before solving. Treat interior limb keys as authored poses.
-- [ ] **2.2 Solve translation.** Extract the existing constant-gravity math as
+- [x] **2.2 Solve translation.** Extract the existing constant-gravity math as
   a deterministic function, independent of the UI. With endpoints p0 and p1,
   elapsed seconds t and duration T, use
   `p(t) = lerp(p0,p1,t/T) + g*t*(t-T)/2`. Convert scene units and effective
@@ -67,7 +67,7 @@ commit as its code and tests. The checklist below describes proposed work.
   velocity. If height drives timing later, show the proposed landing time before
   retiming any keys. Reject incompatible fixed height and timing. Do not bend
   the arc through a third point unless a new physical event splits the flight.
-- [ ] **2.3 Correct the moving body.** Sample evaluated source poses first.
+- [x] **2.3 Correct the moving body.** Sample evaluated source poses first.
   Fit the trajectory through the measured endpoint centers. At each sample
   translate the common movable parent by target minus measured center. Include
   independent airborne IK targets in the same translation exactly once.
@@ -139,3 +139,15 @@ the two animator trials identify a concrete need.
   shot for the corrected trial. In Armature Data → Armature Physics Setup,
   adjust a selected bone's mass factor before starting balance or rebuilding.
   Zero excludes a segment. A factor of one keeps the estimated weight.
+
+- **30.2 Flight.** Select two keys and use Key → Physics Between Keys in
+  the Dope Sheet or Graph Editor. In Object Mode this follows the origin.
+  In Pose Mode select Flight in the dialog and enable Whole Body to use
+  the estimated center instead of a single control. Use a common parent.
+  For several independent roots, use the armature in Object Mode and the
+  Animation sidebar with a manual takeoff and landing range. External pins
+  that prevent translation cause a diagnostic and restore the previous Action.
+  In Pose Mode use Armature Physics → Ballistic Jump to rebuild. Repeat Flight
+  uses the last range for the source slot. Height-driven retiming is deferred.
+  Tested the two modes on Hopper, a parented plain sphere and an armature
+  object with a separate IK root. Bake, restore and save/reopen passed.

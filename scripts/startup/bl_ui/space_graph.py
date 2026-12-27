@@ -458,7 +458,7 @@ class GRAPH_MT_key(Menu):
         layout.separator()
         layout.operator_menu_enum("graph.handle_type", "type", text="Handle Type")
         layout.operator_menu_enum("graph.interpolation_type", "type", text="Interpolation Mode")
-        if context.mode == 'POSE':
+        if context.mode in {'POSE', 'OBJECT'}:
             layout.operator("pose.physics_between_keys")
         layout.operator_menu_enum("graph.easing_type", "type", text="Easing Type")
 
@@ -547,7 +547,7 @@ class GRAPH_MT_context_menu(Menu):
 
         layout.operator_menu_enum("graph.handle_type", "type", text="Handle Type")
         layout.operator_menu_enum("graph.interpolation_type", "type", text="Interpolation Mode")
-        if context.mode == 'POSE':
+        if context.mode in {'POSE', 'OBJECT'}:
             layout.operator("pose.physics_between_keys")
         layout.operator_menu_enum("graph.easing_type", "type", text="Easing Type")
 
