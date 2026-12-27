@@ -524,15 +524,28 @@ def draw_paint_settings(layout, stack, context):
             header.separator()
         controls = header.column(align=True)
         row = controls.row(align=True)
-        value = row.row(align=True)
-        value.enabled = not locked and not (prop == "color" and layer.pigment)
-        value.prop(layer, prop, text=label)
+        interpolate = settings.pattern != 'NONE' and not settings.use_pattern_as_mask
+        if interpolate:
+            row.label(text=label)
+        else:
+            value = row.row(align=True)
+            value.enabled = not locked and not (prop == "color" and layer.pigment)
+            value.prop(layer, prop, text=label)
         row.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
         if locked:
             continue
         row = controls.row(align=True)
         row.prop(settings, "blend", text="")
         surface_patterns.draw_channel_picker(row, settings, prop)
+        if interpolate:
+            endpoints = box.row(align=True)
+            endpoints.prop(layer, "low_" + prop, text="Low")
+            if prop == "color" and layer.pigment:
+                endpoints.label(text="High: Image", icon='IMAGE_DATA')
+            else:
+                endpoints.prop(layer, prop, text="High")
+        if settings.pattern != 'NONE':
+            box.prop(settings, "use_pattern_as_mask")
         if settings.pattern in SURFACE_KINDS:
             if not settings.baked:
                 box.prop(settings, "mapping")

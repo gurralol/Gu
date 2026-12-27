@@ -630,6 +630,7 @@ def channel_controls():
         layer.roughness_settings.blend = mode
         assert np.all(cache.update(stack, 'roughness', base=.5)[0] == expected)
     assert nodes["roughness"].data_type == 'FLOAT'
+    layer.height_settings.use_pattern_as_mask = True
     for kind in ('STRIPES', 'WEAVE', 'DOTS', 'CHECKER'):
         layer.height_settings.pattern = kind
         image = cache.update(stack, 'height', base=.5)[0]
@@ -647,6 +648,7 @@ def channel_controls():
     assert edit(action='COPY') == {'FINISHED'}
     assert stack.active.height_settings.pattern == 'CHECKER'
     assert stack.active.height_settings.blend == 'ADD'
+    assert stack.active.height_settings.use_pattern_as_mask
     stack.active.height_settings.pattern = 'NONE'
     stack.active.height_settings.blend = 'MIX'
     assert edit(action='DOWN') == {'FINISHED'}
@@ -654,6 +656,57 @@ def channel_controls():
     assert edit(action='REMOVE') == {'FINISHED'}
     stack.active.height_settings.pattern = 'NONE'
     assert nodes['height'].inputs[0].links[0].from_node == nodes['coverage']
+
+
+def channel_ranges():
+    from bl_operators.paint_stack import CompositeCache
+    mat = bpy.context.object.active_material
+    stack = mat.paint_stack
+    layer = stack.active
+    cache = CompositeCache()
+    nodes = {n.get("paint_role"): n for n in mat.node_tree.nodes if n.get("paint_uid") == layer.uid}
+    for role in ('color', 'roughness', 'metallic', 'height'):
+        settings = getattr(layer, role + "_settings")
+        settings.blend = 'MIX'
+        if role == 'height':
+            settings.use_pattern_as_mask = False
+        settings.pattern = 'CHECKER'
+        assert not settings.use_pattern_as_mask
+        settings.scale = 1
+        settings.strength = 1
+        low = (.25, 0, .5) if role == 'color' else -.25 if role == 'height' else .25
+        high = (0, .75, .5) if role == 'color' else .75
+        setattr(layer, 'low_' + role, low)
+        setattr(layer, role, high)
+        mix = nodes[role]
+        assert mix.inputs[0].links[0].from_node == nodes['coverage']
+        ramp = mix.inputs[7 if role == 'color' else 3].links[0].from_node
+        assert ramp['paint_role'] == 'uv_' + role + '_range'
+        values, alpha = cache.update(stack, role)
+        assert np.all(alpha == 1)
+        np.testing.assert_allclose(values[0, 0], high)
+        np.testing.assert_allclose(values[0, 128], low)
+        layer.opacity = .5
+        assert np.all(cache.update(stack, role)[1] == .5)
+        layer.opacity = 1
+        settings.strength = .5
+        values, alpha = cache.update(stack, role)
+        assert np.all(alpha == 1)
+        np.testing.assert_allclose(values[0, 128], (np.asarray(low) + high) / 2)
+        settings.blend = 'ADD'
+        assert mix.inputs[7].links[0].from_node == ramp
+        settings.use_pattern_as_mask = True
+        assert mix.inputs[0].links[0].from_node['paint_role'] == 'uv_' + role + '_weight'
+        assert cache.update(stack, role)[1][0, 128, 0] == .5
+        # Older files have the weight node but no stored mode.
+        del settings["pattern_mask"]
+        assert settings.use_pattern_as_mask
+        settings.use_pattern_as_mask = False
+        settings.blend = 'MIX'
+        settings.pattern = 'NONE'
+        assert not mix.inputs[7 if role == 'color' else 3].is_linked
+        assert mix.inputs[0].links[0].from_node == nodes['coverage']
+        settings.strength = 1
 
 
 def channel_picker():
@@ -712,8 +765,11 @@ def channel_surfaces():
     bake = bpy.ops.material.channel_pattern_bake
     assert bake(channel='roughness') == {'FINISHED'}
     assert rough.baked.packed_file and layer.coverage == coverage and not height.baked
-    alpha = composite(stack, 'roughness')[1]
-    assert np.ptp(alpha) > .1
+    values, alpha = composite(stack, 'roughness')
+    assert np.all(alpha == 1) and np.ptp(values) > .05
+    rough.use_pattern_as_mask = True
+    assert np.ptp(composite(stack, 'roughness')[1]) > .1
+    rough.use_pattern_as_mask = False
     assert bake(channel='roughness', restore=True) == {'FINISHED'}
     assert not rough.baked and group('roughness').nodes['Seed'].outputs[0].default_value == 49
     assert bpy.ops.material.paint_layer_edit(action='COPY') == {'FINISHED'}
@@ -730,6 +786,8 @@ def channel_surfaces():
         stack = mat.paint_stack
         assert stack.active.height_settings.baked.packed_file
         assert stack.active.height_settings.pattern == 'WOOD'
+        assert not stack.active.height_settings.use_pattern_as_mask
+        assert stack.active.low_height == -.25
         assert group('roughness').nodes['Seed'].outputs[0].default_value == 49
         stack.active.height_settings.pattern = 'PORES'
         assert not stack.active.height_settings.baked
@@ -754,5 +812,6 @@ if __name__ == '__main__':
     style()
     export()
     channel_controls()
+    channel_ranges()
     channel_picker()
     channel_surfaces()

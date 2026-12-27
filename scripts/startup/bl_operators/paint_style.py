@@ -211,7 +211,9 @@ def store_color(layer, rgb, preview=False):
         mix = next(n for n in tree.nodes if n.get("paint_uid") == layer.uid and n.get("paint_role") == "color")
         node = layer_node(tree, layer, "ShaderNodeTexImage", "pigment", (mix.location.x-620, mix.location.y+400))
         node.image = layer.pigment
-        tree.links.new(node.outputs["Color"], mix.inputs[7])
+        high = next((n for n in tree.nodes if n.get("paint_uid") == layer.uid and
+                     n.get("paint_role") == "uv_color_range"), mix)
+        tree.links.new(node.outputs["Color"], high.inputs[7])
     if preview and (not layer.preview or layer.preview.size[0] != size):
         layer.preview = bpy.data.images.new("Style Preview", size, size, float_buffer=True, alpha=False)
     image = layer.preview if preview else layer.pigment
