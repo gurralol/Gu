@@ -656,6 +656,63 @@ def channel_controls():
     assert nodes['height'].inputs[0].links[0].from_node == nodes['coverage']
 
 
+def channel_surfaces():
+    from bl_operators.paint_stack import composite, SURFACE_KINDS
+    mat = bpy.context.object.active_material
+    stack = mat.paint_stack
+    layer = stack.active
+    coverage = layer.coverage
+    layer.fill = True
+    rough = layer.roughness_settings
+    height = layer.height_settings
+
+    def group(role):
+        return next(n.node_tree for n in mat.node_tree.nodes if n.get('paint_uid') == stack.active.uid
+                    and n.get('paint_role') == 'uv_' + role + '_surface')
+
+    for kind in sorted(SURFACE_KINDS):
+        rough.pattern = kind
+        assert group('roughness').nodes['Size']
+    rough.pattern = 'NOISE'
+    height.pattern = 'PORES'
+    height.size = .25
+    rough.seed = 49
+    assert group('roughness').nodes['Seed'].outputs[0].default_value == 49
+    assert group('height').nodes['Size'].outputs[0].default_value == .25
+    assert group('height').nodes['Seed'].outputs[0].default_value == 7
+    height.pattern = 'WOOD'
+    height.mapping = 'TRIPLANAR'
+    assert len([n for n in group('height').nodes if n.type == 'TEX_NOISE']) == 3
+    rough.mapping = 'UV'
+    rough.uv_map = bpy.context.object.data.uv_layers.active.name
+    assert any(n.type == 'UVMAP' and n.uv_map == rough.uv_map for n in group('roughness').nodes)
+    bake = bpy.ops.material.channel_pattern_bake
+    assert bake(channel='roughness') == {'FINISHED'}
+    assert rough.baked.packed_file and layer.coverage == coverage and not height.baked
+    alpha = composite(stack, 'roughness')[1]
+    assert np.ptp(alpha) > .1
+    assert bake(channel='roughness', restore=True) == {'FINISHED'}
+    assert not rough.baked and group('roughness').nodes['Seed'].outputs[0].default_value == 49
+    assert bpy.ops.material.paint_layer_edit(action='COPY') == {'FINISHED'}
+    stack.active.height_settings.size = .75
+    assert stack.layers[0].height_settings.size == .25
+    assert group('height').nodes['Size'].outputs[0].default_value == .75
+    assert stack.active.roughness_settings.pattern == 'NOISE'
+    assert bake(channel='height') == {'FINISHED'}
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / "channel_patterns.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        mat = bpy.context.object.active_material
+        stack = mat.paint_stack
+        assert stack.active.height_settings.baked.packed_file
+        assert stack.active.height_settings.pattern == 'WOOD'
+        assert group('roughness').nodes['Seed'].outputs[0].default_value == 49
+        stack.active.height_settings.pattern = 'PORES'
+        assert not stack.active.height_settings.baked
+        assert group('height').nodes['Size'].outputs[0].default_value == .75
+
+
 if __name__ == '__main__':
     ownership()
     setup()
@@ -674,3 +731,4 @@ if __name__ == '__main__':
     style()
     export()
     channel_controls()
+    channel_surfaces()

@@ -88,6 +88,9 @@ def effective_opacity(layer):
     return layer.opacity * (group.opacity if group else 1)
 
 
+SURFACE_KINDS = {key for key, _, _ in surface_patterns.KINDS if key != 'NONE'}
+
+
 def channel_pattern(kind, u, v, scale, op):
     """Build the same periodic UV signal for shader nodes and image compositing."""
     from math import tau
@@ -185,6 +188,11 @@ class CompositeCache:
             self.signature = signature
         sources = {}
         for layer in layers:
+            settings = channels[layer.uid]
+            if settings.pattern in SURFACE_KINDS and not getattr(layer, "lock_" + channel):
+                if not settings.baked:
+                    raise ValueError(f"Bake the {CHANNELS[channel]} pattern on {layer.name} before compositing")
+                sources[layer.uid, "surface"] = coverage_alpha(settings.baked, full, tile, stride)
             if channel == "color" and layer.pigment:
                 data = np.empty(full*full*4, dtype=np.float32)
                 tile_buffer(layer.pigment, tile).pixels.foreach_get(data)
@@ -238,7 +246,10 @@ class CompositeCache:
                     value = (sources[layer.uid, "pigment"][region] if channel == "color" and layer.pigment
                              else np.asarray(adjusted_value(layer, channel), dtype=np.float32))
                     settings = channels[layer.uid]
-                    if settings.pattern != 'NONE':
+                    if settings.pattern in SURFACE_KINDS:
+                        signal = sources[layer.uid, "surface"][region][:, :, None]
+                        weight = weight * (1 - settings.strength + settings.strength * signal)
+                    elif settings.pattern != 'NONE':
                         weight = weight * pattern_pixels(settings, region, full, stride, tile)
                     if settings.blend != 'MIX':
                         value = blend_value(settings.blend, values, alpha, value)
@@ -567,6 +578,13 @@ def update_channel(settings, context):
                 return
 
 
+def update_channel_source(settings, context):
+    if settings.baked:
+        settings.baked = None
+    else:
+        update_channel(settings, context)
+
+
 def sync_channel(layer, role, settings, context):
     tree = layer.id_data.node_tree
     if not tree or not layer.uid:
@@ -589,10 +607,17 @@ def sync_channel(layer, role, settings, context):
             tree.nodes.remove(signed)
     prefix = "uv_" + role + "_"
     product = nodes.get(prefix + "weight")
-    if product and product.get("kind") != settings.pattern:
+    surface = settings.pattern in SURFACE_KINDS
+    source_key = settings.pattern
+    if surface:
+        source_key += ":baked" if settings.baked else ":" + settings.mapping
+    if product and product.get("kind") != source_key:
         for key, node in nodes.items():
             if key and key.startswith(prefix):
+                group = node.node_tree if node.type == 'GROUP' else None
                 tree.nodes.remove(node)
+                if group and not group.users and group.get("pattern_uid") == layer.uid:
+                    bpy.data.node_groups.remove(group)
         product = None
     if settings.pattern != 'NONE':
         if not product:
@@ -615,15 +640,24 @@ def sync_channel(layer, role, settings, context):
                     surface_patterns.connect(tree, socket, arg)
                 return node.outputs[0]
 
-            uv = add("ShaderNodeTexCoord", "coords")
-            split = add("ShaderNodeSeparateXYZ", "split")
-            tree.links.new(uv.outputs["UV"], split.inputs[0])
-            signal = channel_pattern(settings.pattern, split.outputs[0], split.outputs[1], settings.scale, op)
+            if surface and settings.baked:
+                tex = add("ShaderNodeTexImage", "baked")
+                tex.image = settings.baked
+                signal = tex.outputs["Alpha"]
+            elif surface:
+                group = add("ShaderNodeGroup", "surface")
+                group.node_tree = surface_patterns.pattern_group(layer, settings)
+                signal = group.outputs["Alpha"]
+            else:
+                uv = add("ShaderNodeTexCoord", "coords")
+                split = add("ShaderNodeSeparateXYZ", "split")
+                tree.links.new(uv.outputs["UV"], split.inputs[0])
+                signal = channel_pattern(settings.pattern, split.outputs[0], split.outputs[1], settings.scale, op)
             strength = add("ShaderNodeMath", "strength")
             strength.operation = 'MULTIPLY_ADD'
             tree.links.new(signal, strength.inputs[0])
             product = add("ShaderNodeMath", "weight")
-            product["kind"] = settings.pattern
+            product["kind"] = source_key
             product.operation = 'MULTIPLY'
             driver = nodes.get("weight_" + role, nodes["coverage"])
             tree.links.new(driver.outputs[0], product.inputs[0])
@@ -634,9 +668,21 @@ def sync_channel(layer, role, settings, context):
         else:
             from math import tau
             strength = nodes[prefix + "strength"]
-            for output in nodes[prefix + "split"].outputs[:2]:
-                for link in output.links:
-                    link.to_node.inputs[1].default_value = settings.scale * tau
+            if surface and not settings.baked:
+                group = nodes[prefix + "surface"]
+                if group.node_tree.users > 1:
+                    group.node_tree = group.node_tree.copy()
+                inner = group.node_tree.nodes
+                surface_patterns.sync_group_parameters(inner, settings)
+                for node in inner:
+                    if node.type == 'UVMAP':
+                        node.uv_map = settings.uv_map
+                    elif node.type == 'TEX_IMAGE':
+                        node.image = settings.image
+            elif not surface:
+                for output in nodes[prefix + "split"].outputs[:2]:
+                    for link in output.links:
+                        link.to_node.inputs[1].default_value = settings.scale * tau
         strength.inputs[1].default_value = settings.strength
         strength.inputs[2].default_value = 1 - settings.strength
     sync_layer(layer, context)
@@ -651,25 +697,94 @@ class MaterialPaintChannel(PropertyGroup):
         ('ADD', "Add", "Add to the underlying value"),
         ('SUBTRACT', "Subtract", "Subtract from the underlying value"),
     ], update=update_channel)
-    pattern: EnumProperty(name="UV Pattern", description="Modulate painted coverage in this channel", items=[
+    pattern: EnumProperty(name="Pattern", description="Modulate painted coverage in this channel", items=[
         ('NONE', "None", "Use the full painted coverage"),
         ('STRIPES', "Stripes", "Smooth bands across U"),
         ('CHECKER', "Checker", "Alternating squares"),
         ('DOTS', "Dots", "Repeating spots"),
         ('WEAVE', "Weave", "Interleaved soft bands"),
-    ], update=update_channel)
+    ] + surface_patterns.KINDS[1:], update=update_channel_source)
+    mapping: EnumProperty(name="Mapping", items=surface_patterns.MAPPINGS, update=update_channel_source)
+    uv_map: StringProperty(name="UV Map", update=update_channel_source)
+    size: FloatProperty(name="Size", min=.0001, soft_max=2, default=.12, precision=4, update=update_channel_source)
+    seed: IntProperty(name="Seed", min=0, max=16777215, default=7, update=update_channel_source)
+    angle: FloatProperty(name="Rotation", subtype='ANGLE', min=0, max=6.283185, update=update_channel_source)
+    image: PointerProperty(type=bpy.types.Image, update=update_channel_source)
+    baked: PointerProperty(type=bpy.types.Image, update=update_channel)
     scale: FloatProperty(name="Scale", description="Repeats per UV tile", min=.01, soft_max=100,
                          default=8, update=update_channel)
     strength: FloatProperty(name="Strength", subtype='FACTOR', min=0, max=1, default=1, update=update_channel)
+
+    @property
+    def kind(self):
+        return self.pattern
 
 
 def copy_channels(source, layer):
     for role in CHANNELS:
         src = getattr(source, role + "_settings")
         dst = getattr(layer, role + "_settings")
-        for key in ("blend", "scale", "strength", "pattern"):
+        for key in ("blend", "scale", "strength", "mapping", "uv_map", "size", "seed", "angle",
+                    "image", "pattern", "baked"):
             if src.is_property_set(key):
                 setattr(dst, key, getattr(src, key))
+
+
+class MATERIAL_OT_channel_pattern_bake(bpy.types.Operator):
+    bl_idname = "material.channel_pattern_bake"
+    bl_label = "Bake Channel Pattern"
+    bl_description = "Freeze this pattern on the active UV map for compositing and export"
+    bl_options = {'UNDO'}
+
+    channel: EnumProperty(items=[(key, name, "") for key, name in CHANNELS.items()])
+    restore: BoolProperty(options={'HIDDEN'})
+
+    @classmethod
+    def poll(cls, context):
+        mat = getattr(context.object, "active_material", None)
+        return bool(mat and mat.is_editable and mat.paint_stack.active and context.object.type == 'MESH')
+
+    def execute(self, context):
+        import numpy as np
+        obj = context.object
+        mat = obj.active_material
+        stack = mat.paint_stack
+        layer = stack.active
+        settings = getattr(layer, self.channel + "_settings")
+        if self.restore:
+            settings.baked = None
+            return {'FINISHED'}
+        role = "uv_" + self.channel + "_surface"
+        node = next((n for n in mat.node_tree.nodes if n.get("paint_uid") == layer.uid and
+                     n.get("paint_role") == role), None)
+        if not node or not node.node_tree or surface_patterns.SurfacePattern.missing(settings):
+            self.report({'WARNING'}, "Check the channel pattern and its source image")
+            return {'CANCELLED'}
+        if not obj.data.uv_layers.active:
+            self.report({'WARNING'}, "Unwrap the mesh before baking a channel")
+            return {'CANCELLED'}
+        image = new_canvas(stack, layer.name + " " + CHANNELS[self.channel] + " Pattern", floating=True)
+        try:
+            surface_patterns.bake_signals(context, obj, layer, node.node_tree, image)
+            pixels = np.empty((stack.resolution ** 2, 4), dtype=np.float32)
+            for number in tile_numbers(stack):
+                buffer = tile_buffer(image, number)
+                buffer.pixels.foreach_get(pixels.ravel())
+                if not np.isfinite(pixels).all():
+                    raise ValueError("Non-finite samples in channel pattern")
+                pixels[:, 3] = np.clip(pixels[:, 0], 0, 1)
+                pixels[:, :3] = 1
+                buffer.pixels.foreach_set(pixels.ravel())
+            image.update()
+            image.pack()
+        except (RuntimeError, ValueError) as error:
+            bpy.data.images.remove(image)
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        settings.baked = image
+        context.view_layer.update()
+        select_canvas(mat)
+        return {'FINISHED'}
 
 
 class MaterialPaintLayer(PropertyGroup):
@@ -1588,6 +1703,7 @@ classes = (
     MATERIAL_OT_paint_style_preset,
     MaterialPaintGroup,
     MaterialPaintChannel,
+    MATERIAL_OT_channel_pattern_bake,
     MaterialPaintLayer,
     PaintStencilState,
     MATERIAL_OT_paint_map_restrict,

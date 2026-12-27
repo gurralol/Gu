@@ -273,15 +273,16 @@ def noise_signal(tree, point, seed, detail=0):
     return noise.outputs['Fac']
 
 
-def pattern_group(layer):
+def pattern_group(layer, pattern=None):
+    pattern = pattern if pattern is not None else layer.pattern
     tree = bpy.data.node_groups.new(layer.name, 'ShaderNodeTree')
     tree.interface.new_socket(name="Alpha", in_out='OUTPUT', socket_type='NodeSocketFloat')
     result = tree.nodes.new('NodeGroupOutput')
     tree["pattern_uid"] = layer.uid
     angle = tree.nodes.new("ShaderNodeValue")
     angle.name = "Angle"
-    angle.outputs[0].default_value = layer.pattern.angle
-    signal = material_signal(tree, layer.pattern)
+    angle.outputs[0].default_value = pattern.angle
+    signal = material_signal(tree, pattern)
     connect(tree, result.inputs['Alpha'], signal)
     for index, node in enumerate(tree.nodes):
         node.location = (index // 4 * 230, -(index % 4) * 350)
@@ -317,6 +318,13 @@ def update_brush(pattern, context):
     brush.update_tag()
 
 
+def sync_group_parameters(nodes, pattern):
+    nodes["Size"].outputs[0].default_value = pattern.size
+    nodes["Seed"].outputs[0].default_value = pattern.seed
+    if "Angle" in nodes:
+        nodes["Angle"].outputs[0].default_value = pattern.angle
+
+
 def update_pattern(pattern, context):
     if isinstance(pattern.id_data, bpy.types.Brush):
         update_brush(pattern, context)
@@ -330,10 +338,7 @@ def update_pattern(pattern, context):
             if node.get("paint_uid") == uid and node.get("paint_role") == "pattern":
                 if node.node_tree.users > 1:
                     node.node_tree = node.node_tree.copy()
-                node.node_tree.nodes["Size"].outputs[0].default_value = pattern.size
-                node.node_tree.nodes["Seed"].outputs[0].default_value = pattern.seed
-                if "Angle" in node.node_tree.nodes:
-                    node.node_tree.nodes["Angle"].outputs[0].default_value = pattern.angle
+                sync_group_parameters(node.node_tree.nodes, pattern)
 
 
 def bake_signals(context, obj, layer, group, image):

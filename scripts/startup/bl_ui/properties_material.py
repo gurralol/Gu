@@ -505,10 +505,12 @@ def draw_paint_canvas(layout, context, stack):
         layout.label(text="Return to Material to edit the stack", icon='INFO')
 
 
-def draw_paint_settings(layout, stack):
+def draw_paint_settings(layout, stack, context):
+    from bl_operators import surface_patterns
+    from bl_operators.paint_stack import CHANNELS, SURFACE_KINDS
+
     layout.operator_menu_enum("material.paint_stack_preset", "preset", text="Material Presets")
     layer = stack.active
-    from bl_operators.paint_stack import CHANNELS
     if layer.pattern.kind == 'NONE' and not layer.baked_mask:
         layout.prop(layer, "fill")
     for prop, label in CHANNELS.items():
@@ -525,7 +527,20 @@ def draw_paint_settings(layout, stack):
         row = box.row(align=True)
         row.prop(settings, "blend", text="")
         row.prop(settings, "pattern", text="Pattern")
-        if settings.pattern != 'NONE':
+        if settings.pattern in SURFACE_KINDS:
+            if not settings.baked:
+                box.prop(settings, "mapping")
+                if settings.mapping == 'UV':
+                    box.prop_search(settings, "uv_map", context.object.data, "uv_layers")
+                if settings.pattern == 'IMAGE':
+                    box.template_ID(settings, "image", open="image.open")
+                surface_patterns.draw_material_parameters(box, settings)
+            box.prop(settings, "strength", slider=True)
+            op = box.operator("material.channel_pattern_bake",
+                              text="Return to Live Pattern" if settings.baked else "Bake for Export")
+            op.channel = prop
+            op.restore = bool(settings.baked)
+        elif settings.pattern != 'NONE':
             row = box.row(align=True)
             row.prop(settings, "scale")
             row.prop(settings, "strength", slider=True)
@@ -680,7 +695,7 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     header, channels = layout.panel("paint_layer_channels", default_closed=False)
     header.label(text="Material Channels")
     if channels:
-        draw_paint_settings(channels, stack)
+        draw_paint_settings(channels, stack, context)
     panel = layer_section(layout, "settings", "Layer Settings")
     if panel:
         panel.prop(layer, "name", text="Name")
