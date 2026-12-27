@@ -508,20 +508,37 @@ def draw_paint_canvas(layout, context, stack):
 def draw_paint_settings(layout, stack):
     layout.operator_menu_enum("material.paint_stack_preset", "preset", text="Material Presets")
     layer = stack.active
-    for prop in ("color", "roughness", "metallic", "height"):
-        row = layout.row(align=True)
+    from bl_operators.paint_stack import CHANNELS
+    if layer.pattern.kind == 'NONE' and not layer.baked_mask:
+        layout.prop(layer, "fill")
+    for prop, label in CHANNELS.items():
+        box = layout.box()
+        row = box.row(align=True)
         locked = getattr(layer, "lock_" + prop)
         value = row.row(align=True)
         value.enabled = not locked and not (prop == "color" and layer.pigment)
-        value.prop(layer, prop)
-        if (layer.pattern.kind != 'NONE' or layer.baked_mask) and not locked:
+        value.prop(layer, prop, text=label)
+        row.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
+        if locked:
+            continue
+        settings = getattr(layer, prop + "_settings")
+        row = box.row(align=True)
+        row.prop(settings, "blend", text="")
+        row.prop(settings, "pattern", text="Pattern")
+        if settings.pattern != 'NONE':
+            row = box.row(align=True)
+            row.prop(settings, "scale")
+            row.prop(settings, "strength", slider=True)
+        if layer.pattern.kind != 'NONE' or layer.baked_mask:
+            value = box.row(align=True)
             value.prop(layer, "amount_" + prop, text="Intensity", slider=True)
             value.prop(layer, "invert_" + prop, text="", icon='ARROW_LEFTRIGHT')
-        row.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
     if layer.pigment and not layer.is_filter:
         layout.prop(layer, "edit_color", toggle=True)
-    if layer.pattern.kind == 'NONE' and not layer.baked_mask:
-        layout.prop(layer, "fill")
+
+
+def draw_layer_settings(layout, stack):
+    layer = stack.active
     layout.prop(layer, "clip")
     layout.prop(layer, "group")
     if layer.group and layer.group in stack.groups:
@@ -660,12 +677,16 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     else:
         draw_paint_canvas(layout, context, stack)
 
+    header, channels = layout.panel("paint_layer_channels", default_closed=False)
+    header.label(text="Material Channels")
+    if channels:
+        draw_paint_settings(channels, stack)
     panel = layer_section(layout, "settings", "Layer Settings")
     if panel:
         panel.prop(layer, "name", text="Name")
+        draw_layer_settings(panel, stack)
         if stack.inspection == 'MATERIAL':
             panel.prop(stack, "inspection")
-        draw_paint_settings(panel, stack)
     title = "Mask (Preview)" if stack.inspection == 'mask' else "Mask"
     panel = layer_section(layout, "mask", title)
     if panel:

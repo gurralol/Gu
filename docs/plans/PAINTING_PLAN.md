@@ -142,6 +142,10 @@ Compare legacy timings within 5%. Profile CPU before GPU work.
 - [x] 11.8 Documentation
 - [x] 11.9 Final regression suite
 
+## 12. Material channels
+
+- [x] 12.1 Per-channel UV patterns and blend modes on paint layers
+
 ## Findings
 
 0.1 — Release build 2c93a80ac37e, both bl_texture_paint tests passed (11.56 s total).

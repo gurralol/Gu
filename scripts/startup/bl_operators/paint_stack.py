@@ -88,6 +88,55 @@ def effective_opacity(layer):
     return layer.opacity * (group.opacity if group else 1)
 
 
+def channel_pattern(kind, u, v, scale, op):
+    """Build the same periodic UV signal for shader nodes and image compositing."""
+    from math import tau
+    x = op('SINE', op('MULTIPLY', u, scale * tau))
+    if kind == 'STRIPES':
+        signal = x
+    else:
+        y = op('SINE', op('MULTIPLY', v, scale * tau))
+        if kind == 'DOTS':
+            return op('GREATER_THAN', op('ADD', x, y), 1)
+        signal = op('MULTIPLY', x, y)
+        if kind == 'CHECKER':
+            return op('GREATER_THAN', signal, 0)
+    return op('ADD', op('MULTIPLY', signal, .5), .5)
+
+
+def pattern_pixels(settings, region, full, stride, tile):
+    import numpy as np
+    ops = {'SINE': np.sin, 'MULTIPLY': np.multiply, 'ADD': np.add, 'GREATER_THAN': np.greater}
+
+    def axis(span, offset):
+        end = min(full, span.stop * stride)
+        return offset + (np.arange(span.start * stride, end, stride, dtype=np.float32) + .5) / full
+
+    u = axis(region[1], (tile - 1001) % 10)[None, :]
+    v = axis(region[0], (tile - 1001) // 10)[:, None]
+    signal = channel_pattern(settings.pattern, u, v, settings.scale, lambda name, *args: ops[name](*args))
+    return (1 - settings.strength) + settings.strength * signal[..., None]
+
+
+def blend_value(mode, values, alpha, value):
+    """Blend against straight color only where a lower layer contributes."""
+    import numpy as np
+    base = np.divide(values, alpha, out=np.zeros_like(values), where=alpha > 0)
+    if mode == 'MULTIPLY':
+        result = base * value
+    elif mode == 'SCREEN':
+        result = 1 - (1 - base) * (1 - value)
+    elif mode == 'OVERLAY':
+        result = np.where(base < .5, 2 * base * value, 1 - 2 * (1 - base) * (1 - value))
+    elif mode == 'ADD':
+        result = base + value
+    elif mode == 'SUBTRACT':
+        result = base - value
+    else:
+        raise ValueError("Unsupported channel blend mode")
+    return value * (1 - alpha) + result * alpha
+
+
 class CompositeCache:
     """Caller-owned CPU cache for previews. Retain arrays only, never RNA or image references.
 
@@ -122,7 +171,9 @@ class CompositeCache:
         retain = self.track_changes and estimate <= stack.cache_mib*1024*1024
         if not retain:
             self.clear()
-        signature = (n, channel, tuple(
+        channels = {layer.uid: getattr(layer, channel + "_settings") for layer in layers}
+        signature = (n, channel, tile, stride, full, tuple(
+            (item.blend, item.pattern, item.scale, item.strength) for item in channels.values()), tuple(
             (layer.uid, layer.fill, layer.clip, effective_opacity(layer), layer.invert_mask,
              bool(layer.mask and layer.use_mask), getattr(layer, "lock_" + channel),
              getattr(layer, "amount_" + channel), getattr(layer, "invert_" + channel),
@@ -186,6 +237,11 @@ class CompositeCache:
                         continue
                     value = (sources[layer.uid, "pigment"][region] if channel == "color" and layer.pigment
                              else np.asarray(adjusted_value(layer, channel), dtype=np.float32))
+                    settings = channels[layer.uid]
+                    if settings.pattern != 'NONE':
+                        weight = weight * pattern_pixels(settings, region, full, stride, tile)
+                    if settings.blend != 'MIX':
+                        value = blend_value(settings.blend, values, alpha, value)
                     values *= 1 - weight
                     values += value * weight
                     alpha += (1 - alpha) * weight
@@ -225,7 +281,9 @@ def sync_layer(layer, _context):
             node.inputs[2].default_value = amount if inverse else 0
         elif role in CHANNELS:
             factor = node.inputs[0]
-            driver = next((n for n in owned if n.get("paint_role") == "weight_" + role), coverage)
+            driver = next((n for n in owned if n.get("paint_role") == "uv_" + role + "_weight"), None)
+            if not driver:
+                driver = next((n for n in owned if n.get("paint_role") == "weight_" + role), coverage)
             if getattr(layer, "lock_" + role):
                 if factor.is_linked and factor.links[0].from_node == driver:
                     tree.links.remove(factor.links[0])
@@ -233,7 +291,17 @@ def sync_layer(layer, _context):
             elif not factor.is_linked and driver:
                 tree.links.new(driver.outputs[0], factor)
             value = adjusted_value(layer, role)
-            node.inputs[7 if role == "color" else 3].default_value = (*value, 1) if role == "color" else value
+            if role == "color":
+                node.inputs[7].default_value = (*value, 1)
+            elif node.data_type == 'RGBA':
+                if role == "height":
+                    source = next((n for n in owned if n.get("paint_role") == "signed_height"), None)
+                    if source:
+                        source.outputs[0].default_value = value
+                else:
+                    node.inputs[7].default_value = (value, value, value, 1)
+            else:
+                node.inputs[3].default_value = value
 
 
 def sync_clips(stack):
@@ -469,7 +537,146 @@ class PaintStyle(PropertyGroup):
     contrast: FloatProperty(name="Contrast", min=0, max=3, default=1.1)
 
 
+def set_channel_blend(tree, mix, role, mode):
+    # Blender exposes blend operations only on color mixes. Use grayscale for
+    # scalar channels, retaining the original float sockets for plain Mix.
+    rgba = role == "color" or mode != 'MIX'
+    if rgba != (mix.data_type == 'RGBA'):
+        old = mix.inputs[2 if rgba else 6]
+        new = mix.inputs[6 if rgba else 2]
+        targets = [link.to_socket for link in mix.outputs[0 if rgba else 2].links]
+        if old.is_linked:
+            source = old.links[0].from_socket
+            tree.links.remove(old.links[0])
+            tree.links.new(source, new)
+        else:
+            new.default_value = (old.default_value,) * 3 + (1,) if rgba else old.default_value[0]
+        mix.data_type = 'RGBA' if rgba else 'FLOAT'
+        for target in targets:
+            tree.links.new(mix.outputs[2 if rgba else 0], target)
+    if rgba:
+        mix.blend_type = mode
+
+
+def update_channel(settings, context):
+    mat = settings.id_data
+    for layer in mat.paint_stack.layers:
+        for role in CHANNELS:
+            if getattr(layer, role + "_settings") == settings:
+                sync_channel(layer, role, settings, context)
+                return
+
+
+def sync_channel(layer, role, settings, context):
+    tree = layer.id_data.node_tree
+    if not tree or not layer.uid:
+        return
+    nodes = {n.get("paint_role"): n for n in tree.nodes if n.get("paint_uid") == layer.uid}
+    mix = nodes.get(role)
+    if not mix:
+        return
+    set_channel_blend(tree, mix, role, settings.blend)
+    # Color socket defaults clamp negative heights. Linked floats remain signed.
+    if role == "height":
+        signed = nodes.get("signed_height")
+        if settings.blend != 'MIX' and not signed:
+            active = tree.nodes.active
+            x, y = mix.location
+            signed = layer_node(tree, layer, "ShaderNodeValue", "signed_height", (x - 200, y - 150))
+            tree.links.new(signed.outputs[0], mix.inputs[7])
+            tree.nodes.active = active
+        elif settings.blend == 'MIX' and signed:
+            tree.nodes.remove(signed)
+    prefix = "uv_" + role + "_"
+    product = nodes.get(prefix + "weight")
+    if product and product.get("kind") != settings.pattern:
+        for key, node in nodes.items():
+            if key and key.startswith(prefix):
+                tree.nodes.remove(node)
+        product = None
+    if settings.pattern != 'NONE':
+        if not product:
+            active = tree.nodes.active
+            x, y = mix.location
+            created = {}
+
+            def add(kind, key):
+                pos = (x - 850 + 170 * (len(created) % 5), y - 1400 - 65 * (len(created) // 5))
+                node = layer_node(tree, layer, kind, prefix + key, pos)
+                node.hide = True
+                node.select = False
+                created[key] = node
+                return node
+
+            def op(name, *args):
+                node = add("ShaderNodeMath", str(len(created)))
+                node.operation = name
+                for socket, arg in zip(node.inputs, args):
+                    surface_patterns.connect(tree, socket, arg)
+                return node.outputs[0]
+
+            uv = add("ShaderNodeTexCoord", "coords")
+            split = add("ShaderNodeSeparateXYZ", "split")
+            tree.links.new(uv.outputs["UV"], split.inputs[0])
+            signal = channel_pattern(settings.pattern, split.outputs[0], split.outputs[1], settings.scale, op)
+            strength = add("ShaderNodeMath", "strength")
+            strength.operation = 'MULTIPLY_ADD'
+            tree.links.new(signal, strength.inputs[0])
+            product = add("ShaderNodeMath", "weight")
+            product["kind"] = settings.pattern
+            product.operation = 'MULTIPLY'
+            driver = nodes.get("weight_" + role, nodes["coverage"])
+            tree.links.new(driver.outputs[0], product.inputs[0])
+            tree.links.new(strength.outputs[0], product.inputs[1])
+            tree.nodes.active = active
+            if mix.inputs[0].is_linked and mix.inputs[0].links[0].from_node == driver:
+                tree.links.remove(mix.inputs[0].links[0])
+        else:
+            from math import tau
+            strength = nodes[prefix + "strength"]
+            for output in nodes[prefix + "split"].outputs[:2]:
+                for link in output.links:
+                    link.to_node.inputs[1].default_value = settings.scale * tau
+        strength.inputs[1].default_value = settings.strength
+        strength.inputs[2].default_value = 1 - settings.strength
+    sync_layer(layer, context)
+
+
+class MaterialPaintChannel(PropertyGroup):
+    blend: EnumProperty(name="Blend", items=[
+        ('MIX', "Mix", "Replace the underlying value"),
+        ('MULTIPLY', "Multiply", "Multiply by the underlying value"),
+        ('SCREEN', "Screen", "Multiply the inverted values and invert the result"),
+        ('OVERLAY', "Overlay", "Multiply shadows and screen highlights"),
+        ('ADD', "Add", "Add to the underlying value"),
+        ('SUBTRACT', "Subtract", "Subtract from the underlying value"),
+    ], update=update_channel)
+    pattern: EnumProperty(name="UV Pattern", description="Modulate painted coverage in this channel", items=[
+        ('NONE', "None", "Use the full painted coverage"),
+        ('STRIPES', "Stripes", "Smooth bands across U"),
+        ('CHECKER', "Checker", "Alternating squares"),
+        ('DOTS', "Dots", "Repeating spots"),
+        ('WEAVE', "Weave", "Interleaved soft bands"),
+    ], update=update_channel)
+    scale: FloatProperty(name="Scale", description="Repeats per UV tile", min=.01, soft_max=100,
+                         default=8, update=update_channel)
+    strength: FloatProperty(name="Strength", subtype='FACTOR', min=0, max=1, default=1, update=update_channel)
+
+
+def copy_channels(source, layer):
+    for role in CHANNELS:
+        src = getattr(source, role + "_settings")
+        dst = getattr(layer, role + "_settings")
+        for key in ("blend", "scale", "strength", "pattern"):
+            if src.is_property_set(key):
+                setattr(dst, key, getattr(src, key))
+
+
 class MaterialPaintLayer(PropertyGroup):
+    color_settings: PointerProperty(type=MaterialPaintChannel)
+    roughness_settings: PointerProperty(type=MaterialPaintChannel)
+    metallic_settings: PointerProperty(type=MaterialPaintChannel)
+    height_settings: PointerProperty(type=MaterialPaintChannel)
     baked_mask: PointerProperty(type=bpy.types.Image)
     pattern: PointerProperty(type=surface_patterns.SurfacePattern)
     amount_color: FloatProperty(name="Intensity", min=0, max=1, default=1, update=sync_layer)
@@ -1022,9 +1229,10 @@ def reorder_layers(mat, index, destination):
             node = nodes.get((uid, role))
             if not node or not target.is_linked or target.links[0].from_node != node:
                 return False
-            target = node.inputs[6 if role == "color" else 2]
+            target = node.inputs[6 if node.data_type == 'RGBA' else 2]
         connections[role] = (target.links[0].from_socket if target.is_linked else None,
-                             tuple(target.default_value) if role == "color" else target.default_value)
+                             tuple(target.default_value) if role == "color" else
+                             target.default_value[0] if node.data_type == 'RGBA' else target.default_value)
 
     order.pop(index)
     if destination is None:
@@ -1040,14 +1248,17 @@ def reorder_layers(mat, index, destination):
         source, default = connections[role]
         for uid in order:
             node = nodes[uid, role]
-            base = node.inputs[6 if role == "color" else 2]
+            base = node.inputs[6 if node.data_type == 'RGBA' else 2]
             if base.is_linked:
                 tree.links.remove(base.links[0])
             if source:
                 tree.links.new(source, base)
             else:
-                base.default_value = default
-            source = node.outputs[2 if role == "color" else 0]
+                if role != "color" and node.data_type == 'RGBA':
+                    base.default_value = (default, default, default, 1)
+                else:
+                    base.default_value = default
+            source = node.outputs[2 if node.data_type == 'RGBA' else 0]
         target = shader.inputs[name] if role != "height" else shader.inputs["Normal"].links[0].from_node.inputs["Height"]
         tree.links.new(source, target)
     sync_clips(stack)
@@ -1078,6 +1289,7 @@ class MATERIAL_OT_paint_layer_edit(bpy.types.Operator):
                 source = stack.layers[index]
                 layer = stack.active
                 layer.name = source.name + " Copy"
+                copy_channels(source, layer)
                 for channel in CHANNELS:
                     for prefix in ("", "lock_", "amount_", "invert_"):
                         setattr(layer, prefix + channel, getattr(source, prefix + channel))
@@ -1097,6 +1309,7 @@ class MATERIAL_OT_paint_layer_edit(bpy.types.Operator):
             layer.name = source.name + " Copy"
             for key in (*CHANNELS, "group", "clip", "opacity", "visible", "fill", "exposure", "saturation", "roughness_offset", *("lock_" + key for key in CHANNELS)):
                 setattr(layer, key, getattr(source, key))
+            copy_channels(source, layer)
             copy_pixels(stack, source.coverage, layer.coverage)
             layer.coverage.pack()
             if source.pigment:
@@ -1374,6 +1587,7 @@ classes = (
     MATERIAL_OT_paint_style_convert,
     MATERIAL_OT_paint_style_preset,
     MaterialPaintGroup,
+    MaterialPaintChannel,
     MaterialPaintLayer,
     PaintStencilState,
     MATERIAL_OT_paint_map_restrict,

@@ -603,6 +603,59 @@ def export():
             bpy.data.images.remove(image)
 
 
+def channel_controls():
+    from bl_operators.paint_stack import CompositeCache
+    obj = bpy.context.object
+    obj.active_material = mat = bpy.data.materials.new("Channel Controls")
+    stack = mat.paint_stack
+    stack.resolution = 256
+    assert bpy.ops.material.paint_stack_setup() == {'FINISHED'}
+    layer = stack.active
+    layer.fill = True
+    layer.color = (.25, .75, .5)
+    layer.height = -.25
+    layer.roughness = .25
+    layer.color_settings.blend = 'OVERLAY'
+    layer.roughness_settings.blend = 'MULTIPLY'
+    layer.height_settings.blend = 'ADD'
+    nodes = {n.get("paint_role"): n for n in mat.node_tree.nodes if n.get("paint_uid") == layer.uid}
+    assert nodes["color"].blend_type == 'OVERLAY'
+    assert nodes["roughness"].blend_type == 'MULTIPLY'
+    assert nodes["height"].inputs[7].links[0].from_socket.default_value == -.25
+    cache = CompositeCache()
+    rgb = cache.update(stack, 'color', base=(.25, .75, .5))[0]
+    np.testing.assert_allclose(rgb[0, 0], (.125, .875, .5))
+    assert np.all(cache.update(stack, 'roughness', base=.5)[0] == .125)
+    for mode, expected in (('SCREEN', .625), ('SUBTRACT', .25), ('MIX', .25)):
+        layer.roughness_settings.blend = mode
+        assert np.all(cache.update(stack, 'roughness', base=.5)[0] == expected)
+    assert nodes["roughness"].data_type == 'FLOAT'
+    for kind in ('STRIPES', 'WEAVE', 'DOTS', 'CHECKER'):
+        layer.height_settings.pattern = kind
+        image = cache.update(stack, 'height', base=.5)[0]
+        assert image.min() < .26 and image.max() > .49
+    layer.height_settings.scale = 1
+    layer.height_settings.strength = .5
+    image = cache.update(stack, 'height', base=.5)[0]
+    assert image[0, 0, 0] == .25 and image[0, 128, 0] == .375
+    assert mat.node_tree.nodes.active.image == layer.coverage
+    layer.lock_height = True
+    assert not nodes['height'].inputs[0].is_linked
+    layer.lock_height = False
+    assert nodes['height'].inputs[0].links[0].from_node['paint_role'] == 'uv_height_weight'
+    edit = bpy.ops.material.paint_layer_edit
+    assert edit(action='COPY') == {'FINISHED'}
+    assert stack.active.height_settings.pattern == 'CHECKER'
+    assert stack.active.height_settings.blend == 'ADD'
+    stack.active.height_settings.pattern = 'NONE'
+    stack.active.height_settings.blend = 'MIX'
+    assert edit(action='DOWN') == {'FINISHED'}
+    assert stack.layers[1].height_settings.pattern == 'CHECKER'
+    assert edit(action='REMOVE') == {'FINISHED'}
+    stack.active.height_settings.pattern = 'NONE'
+    assert nodes['height'].inputs[0].links[0].from_node == nodes['coverage']
+
+
 if __name__ == '__main__':
     ownership()
     setup()
@@ -620,3 +673,4 @@ if __name__ == '__main__':
     stencil()
     style()
     export()
+    channel_controls()
