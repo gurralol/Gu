@@ -823,3 +823,39 @@ All 38 tests in `tools/sculpt_dev/test`, the separate `bl_brush` asset
 test and nine reference tests passed. The foreground `native_sculpt_ui.py`
 checks passed for stroke cancellation, brush changes, combined paint and
 geometry history, layer visibility, masks and Multires.
+
+## 23.7 SculptGL Clay
+
+Compared the default brush with [SculptGL at 8e45daf](https://github.com/stephomi/sculptgl/tree/8e45dafc0f7906e5238dfffc1a2df742bd25f29d/src)
+by Stéphane Ginier ([MIT license](SculptGL-LICENSE.txt)). Brush.js, Flatten.js and
+SculptBase.js define the deposition and event sampling. Tablet.js and Picking.js
+define the pressure response, unprojection and alpha lookup.
+
+The separate Gu asset uses a nominal 50 px radius, a linear size multiplier
+of 0.25 + 1.5 × pressure and constant 0.5 strength by default. Mouse input uses
+half pressure. Each accepted segment longer than 15% of nominal radius gets
+floor(distance / threshold) evenly spaced dabs at the incoming pressure.
+Native replay accepts explicit dabs. The current mask weights the center and
+summed vertex normals on front-facing points. The target lies 10% of the effective
+radius along the normal, reversed for Ctrl. Each dab moves points on the depositing
+side toward that plane with spherical falloff 1 − 4d³ + 3d⁴ about the pick.
+
+Verified in the daily build on 28 December 2026.
+
+- Native replay matched an independent NumPy calculation within 0.000002 on flat
+  and partially masked relief fixtures. Tested pressures 0, 0.5 and 1, both signs,
+  texture modulation on a local copy, mirror symmetry and disconnected sheets.
+  Multires and Dyntopo passed addition and subtraction.
+- Foreground simulated events left the surface unchanged at press and 7 px.
+  At 8 px the peak matched 5% of the nominal radius within 3%. A 32 px jump
+  matched four 8 px moves. Undo and cancellation restored the original mesh.
+- All 11 public assets activated. The picker and direct paths agreed for all 53
+  presets. The maximum absolute coordinate change across the 52 pre-existing
+  fixtures versus the prior daily executable was 0.000000932. The native,
+  families, advanced, brushes, automasking and brush curve preset CTests passed.
+  The foreground native sculpt UI suite passed.
+
+Gu uses its own picking, vertex normals, topology protection, symmetry, texture
+mapping and remeshing. A linked shelf asset needs a local copy for a file-local
+image. Physical pen hardware and side-by-side interactive comparisons with the
+SculptGL renderer were not tested.

@@ -25,6 +25,7 @@
 
 #include "PRF_profile.hh"
 
+#include "editors/sculpt_paint/mesh/mesh_brush_common.hh"
 #include "editors/sculpt_paint/mesh/sculpt_automask.hh"
 #include "editors/sculpt_paint/mesh/sculpt_intern.hh"
 #include "editors/sculpt_paint/paint_intern.hh"
@@ -36,7 +37,7 @@ namespace blender::ed::sculpt_paint::brushes::clay {
 bool use_topology_island(const Paint &paint, const Object &object, const Brush &brush)
 {
   return ELEM(brush.sculpt_brush_type, SCULPT_BRUSH_TYPE_CLAY, SCULPT_BRUSH_TYPE_CLAY_STRIPS) &&
-         brush.sculpt_settings.profile == SCULPT_FORM_STANDARD &&
+         ELEM(brush.sculpt_settings.profile, SCULPT_FORM_STANDARD, SCULPT_FORM_SCULPTGL_CLAY) &&
          ((brush.mesh_automasking_settings->flags | paint.mesh_automasking_settings->flags) &
           BRUSH_AUTOMASKING_TOPOLOGY) &&
          auto_mask::is_enabled(paint, object, &brush);
@@ -120,6 +121,102 @@ struct Sampler {
   }
 };
 
+template<typename SampleNode>
+static Sample reduce_samples(const IndexMask &mask, const SampleNode &sample_node)
+{
+  /* A sampled plane feeds the next dab. Keep its summation order stable on pen replay. */
+  return threading::parallel_deterministic_reduce(
+      mask.index_range(),
+      1,
+      Sample{},
+      [&](const IndexRange range, Sample sum) {
+        mask.slice(range).foreach_index([&](const int i) { sample_node(i, sum); });
+        return sum;
+      },
+      [](const Sample &a, const Sample &b) {
+        return Sample{a.normal + b.normal, a.offset + b.offset, a.weight + b.weight};
+      });
+}
+
+/* SculptGL Brush.stroke and SculptBase.areaNormal/areaCenter (MIT, see
+ * tools/sculpt_dev/SculptGL-LICENSE.txt). Sample current vertices, with no radial or
+ * texture weighting. Front-face culling applies only to the fitted plane. */
+static CursorSampleResult sample_sculptgl(const Depsgraph &depsgraph,
+                                          Object &object,
+                                          const bke::pbvh::IslandFilter &island,
+                                          const IndexMask &nodes)
+{
+  SculptSession &ss = *object.runtime->sculpt_session;
+  const StrokeCache &cache = *ss.cache;
+  bke::pbvh::Tree &tree = *bke::object::pbvh_get(object);
+  bke::pbvh::update_normals(depsgraph, object, tree);
+  const auto add = [&](Sample &sum, const int index, const float3 &p, const float3 &n, float w) {
+    const float3 delta = p - cache.location_symm;
+    if (w > 0 && math::length_squared(delta) < math::square(cache.radius) &&
+        math::dot(n, cache.view_normal_symm) >= 0 && island.contains_vertex(index))
+    {
+      sum.offset += delta * w;
+      sum.normal += n * w;
+      sum.weight += w;
+    }
+  };
+  Sample sample;
+  switch (tree.type()) {
+    case bke::pbvh::Type::Mesh: {
+      const MeshAttributeData data(*id_cast<Mesh *>(object.data));
+      const Span<float3> positions = bke::pbvh::vert_positions_eval(depsgraph, object);
+      const Span<float3> normals = bke::pbvh::vert_normals_eval(depsgraph, object);
+      const auto leaves = tree.nodes<bke::pbvh::MeshNode>();
+      sample = reduce_samples(nodes, [&](const int i, Sample &sum) {
+        const Span<int> verts = leaves[i].verts();
+        Array<float, bke::pbvh::MESH_LEAF_LIMIT> weights(verts.size());
+        fill_factor_from_hide_and_mask(data.hide_vert, data.mask, verts, weights);
+        for (const int j : verts.index_range()) {
+          const int v = verts[j];
+          add(sum, v, positions[v], normals[v], weights[j]);
+        }
+      });
+      break;
+    }
+    case bke::pbvh::Type::Grids: {
+      const SubdivCCG &ccg = *ss.subdiv_ccg;
+      const auto leaves = tree.nodes<bke::pbvh::GridsNode>();
+      sample = reduce_samples(nodes, [&](const int i, Sample &sum) {
+        const Span<int> grids = leaves[i].grids();
+        Array<float> weights(grids.size() * ccg.grid_area);
+        fill_factor_from_hide_and_mask(ccg, grids, weights);
+        int j = 0;
+        for (const int grid : grids) {
+          for (const int v : IndexRange(grid * ccg.grid_area, ccg.grid_area)) {
+            add(sum, v, ccg.positions[v], ccg.normals[v], weights[j++]);
+          }
+        }
+      });
+      break;
+    }
+    case bke::pbvh::Type::BMesh: {
+      MutableSpan leaves = tree.nodes<bke::pbvh::BMeshNode>();
+      sample = reduce_samples(nodes, [&](const int i, Sample &sum) {
+        const auto &verts = BKE_pbvh_bmesh_node_unique_verts(&leaves[i]);
+        Array<float> weights(verts.size());
+        fill_factor_from_hide_and_mask(*ss.bm, verts, weights);
+        int j = 0;
+        for (const BMVert *v : verts) {
+          add(sum, BM_elem_index_get(v), v->co, v->no, weights[j++]);
+        }
+      });
+      break;
+    }
+  }
+  if (sample.weight == 0 || math::is_zero(sample.normal)) {
+    return {};
+  }
+  const float3 normal = math::normalize(sample.normal);
+  const float3 center = cache.location_symm + sample.offset / sample.weight;
+  const float offset = cache.bstrength < 0 ? -0.1f : 0.1f;
+  return {nodes, center + normal * (offset * cache.radius), normal};
+}
+
 static Sample sample_nodes(const Depsgraph &depsgraph,
                            Object &object,
                            const IndexMask &mask,
@@ -128,20 +225,6 @@ static Sample sample_nodes(const Depsgraph &depsgraph,
 {
   SculptSession &ss = *object.runtime->sculpt_session;
   bke::pbvh::Tree &tree = *bke::object::pbvh_get(object);
-  const auto reduce = [&](auto sample_node) {
-    /* A sampled plane feeds the next dab. Keep its summation order stable on pen replay. */
-    return threading::parallel_deterministic_reduce(
-        mask.index_range(),
-        1,
-        Sample{},
-        [&](const IndexRange range, Sample sum) {
-          mask.slice(range).foreach_index([&](const int i) { sample_node(i, sum); });
-          return sum;
-        },
-        [](const Sample &a, const Sample &b) {
-          return Sample{a.normal + b.normal, a.offset + b.offset, a.weight + b.weight};
-        });
-  };
   switch (tree.type()) {
     case bke::pbvh::Type::Mesh: {
       const Mesh &mesh = *id_cast<Mesh *>(object.data);
@@ -150,7 +233,7 @@ static Sample sample_nodes(const Depsgraph &depsgraph,
       const Span<int> verts = mesh.corner_verts();
       const VArraySpan hide = *mesh.attributes().lookup<bool>(".hide_poly", bke::AttrDomain::Face);
       const auto nodes = tree.nodes<bke::pbvh::MeshNode>();
-      return reduce([&](const int i, Sample &sum) {
+      return reduce_samples(mask, [&](const int i, Sample &sum) {
         for (const int f : nodes[i].faces()) {
           if (!hide.is_empty() && hide[f]) {
             continue;
@@ -174,7 +257,7 @@ static Sample sample_nodes(const Depsgraph &depsgraph,
       const SubdivCCG &ccg = *ss.subdiv_ccg;
       const auto nodes = tree.nodes<bke::pbvh::GridsNode>();
       const int size = ccg.grid_size;
-      return reduce([&](const int i, Sample &sum) {
+      return reduce_samples(mask, [&](const int i, Sample &sum) {
         for (const int grid : nodes[i].grids()) {
           if (!island.contains_vertex(grid * ccg.grid_area)) {
             continue;
@@ -197,7 +280,7 @@ static Sample sample_nodes(const Depsgraph &depsgraph,
     }
     case bke::pbvh::Type::BMesh: {
       MutableSpan nodes = tree.nodes<bke::pbvh::BMeshNode>();
-      return reduce([&](const int i, Sample &sum) {
+      return reduce_samples(mask, [&](const int i, Sample &sum) {
         for (const BMFace *f : BKE_pbvh_bmesh_node_faces(&nodes[i])) {
           if (!BM_elem_flag_test(f, BM_ELEM_HIDDEN)) {
             const BMLoop *l = BM_FACE_FIRST_LOOP(f);
@@ -248,10 +331,10 @@ CursorSampleResult sample_surface(const Depsgraph &depsgraph,
                         cache.view_normal_symm,
                         memory);
   };
-  if (stroke_is_main_symmetry_pass(cache)) {
-    /* Ray casting the same pixel after deposition can produce a different hit. This
-     * is motion of the surface, not additional pen travel. */
-    if (state.valid && cache.mouse == state.mouse) {
+  const bool sculptgl = settings.profile == SCULPT_FORM_SCULPTGL_CLAY;
+  if (sculptgl || stroke_is_main_symmetry_pass(cache)) {
+    if (!sculptgl && state.valid && cache.mouse == state.mouse) {
+      /* Recasting a ray after deposition can change the hit without any pen travel. */
       state.travel = 0.0f;
       return {};
     }
@@ -268,6 +351,9 @@ CursorSampleResult sample_surface(const Depsgraph &depsgraph,
         return {};
       }
       island.ids = ss.topology_island_cache->vert_island_ids;
+    }
+    if (sculptgl) {
+      return sample_sculptgl(depsgraph, object, island, gather(1.0f));
     }
     const float3 delta = cache.location - state.location;
     const bool reset = !state.valid || math::length_squared(delta) > math::square(radius * 2);

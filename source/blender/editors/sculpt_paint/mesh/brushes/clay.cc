@@ -95,6 +95,40 @@ static void tip_distances(const Brush &brush,
   calc_brush_cube_distances<float2>(brush, positions, distances);
 }
 
+template<typename Position>
+static void tip_factors(const Brush &brush,
+                        const StrokeCache &cache,
+                        const Span<float2> xy_positions,
+                        const Span<float> z_positions,
+                        const Position &position,
+                        const MutableSpan<float> distances,
+                        const MutableSpan<float> factors)
+{
+  if (brush.sculpt_settings.profile == SCULPT_FORM_SCULPTGL_CLAY) {
+    /* SculptGL Flatten.flatten (MIT, tools/sculpt_dev/SculptGL-LICENSE.txt).
+     * Distance is spherical about the pick, not about the offset target plane. */
+    for (const int i : factors.index_range()) {
+      const float d = math::distance(position(i), cache.location_symm) / cache.radius;
+      if (d >= 1.0f || z_positions[i] <= 0.0f) {
+        factors[i] = 0.0f;
+        continue;
+      }
+      const float falloff = 1.0f + d * d * d * (3.0f * d - 4.0f);
+      factors[i] *= std::abs(cache.bstrength) * z_positions[i] * std::max(0.0f, falloff);
+    }
+    return;
+  }
+  apply_plane_trim_factors(brush, z_positions, factors);
+  tip_distances(brush, xy_positions, distances);
+  filter_distances_with_radius(1.0f, distances, factors);
+  apply_hardness_to_distances(1.0f, cache.hardness, distances);
+  BKE_brush_calc_curve_factors(eBrushCurvePreset(brush.curve_distance_falloff_preset),
+                               brush.curve_distance_falloff,
+                               distances,
+                               1.0f,
+                               factors);
+}
+
 /* The matrix expresses signed distance to the target in depth units, positive on the
  * depositing side for either stroke direction. Apply the exponential after mask,
  * texture and falloff so subdividing a step preserves the convergence rate. */
@@ -194,6 +228,10 @@ static void form_deposit(const Brush &brush,
                          MutableSpan<float3> translations)
 {
   const BrushSculptSettings &settings = brush.sculpt_settings;
+  if (settings.profile == SCULPT_FORM_SCULPTGL_CLAY) {
+    translations_from_offset_and_factors(offset, factors, translations);
+    return;
+  }
   if (settings.profile == SCULPT_FORM_STANDARD) {
     deposit(brush, cache, depths, factors);
     if (!orig_positions.is_empty()) {
@@ -297,17 +335,15 @@ static void calc_faces(const Depsgraph &depsgraph,
                        PAINT_FALLOFF_SHAPE_SPHERE,
                        xy_positions,
                        z_positions);
-  apply_plane_trim_factors(brush, z_positions, factors);
 
   Array<float, bke::pbvh::MESH_LEAF_LIMIT> distances(verts.size());
-  tip_distances(brush, xy_positions, distances);
-  filter_distances_with_radius(1.0f, distances, factors);
-  apply_hardness_to_distances(1.0f, cache.hardness, distances);
-  BKE_brush_calc_curve_factors(eBrushCurvePreset(brush.curve_distance_falloff_preset),
-                               brush.curve_distance_falloff,
-                               distances,
-                               1.0f,
-                               factors);
+  tip_factors(brush,
+              cache,
+              xy_positions,
+              z_positions,
+              [&](const int i) { return position_data.eval[verts[i]]; },
+              distances,
+              factors);
 
   auto_mask::calc_vert_factors(depsgraph, object, cache.automasking.get(), node, verts, factors);
 
@@ -367,18 +403,16 @@ static void calc_grids(const Depsgraph &depsgraph,
                        PAINT_FALLOFF_SHAPE_SPHERE,
                        xy_positions,
                        z_positions);
-  apply_plane_trim_factors(brush, z_positions, factors);
 
   tls.distances.resize(positions.size());
   const MutableSpan<float> distances = tls.distances;
-  tip_distances(brush, xy_positions, distances);
-  filter_distances_with_radius(1.0f, distances, factors);
-  apply_hardness_to_distances(1.0f, cache.hardness, distances);
-  BKE_brush_calc_curve_factors(eBrushCurvePreset(brush.curve_distance_falloff_preset),
-                               brush.curve_distance_falloff,
-                               distances,
-                               1.0f,
-                               factors);
+  tip_factors(brush,
+              cache,
+              xy_positions,
+              z_positions,
+              [&](const int i) { return positions[i]; },
+              distances,
+              factors);
 
   auto_mask::calc_grids_factors(depsgraph, object, cache.automasking.get(), node, grids, factors);
 
@@ -437,18 +471,16 @@ static void calc_bmesh(const Depsgraph &depsgraph,
                        PAINT_FALLOFF_SHAPE_SPHERE,
                        xy_positions,
                        z_positions);
-  apply_plane_trim_factors(brush, z_positions, factors);
 
   tls.distances.resize(positions.size());
   const MutableSpan<float> distances = tls.distances;
-  tip_distances(brush, xy_positions, distances);
-  filter_distances_with_radius(1.0f, distances, factors);
-  apply_hardness_to_distances(1.0f, cache.hardness, distances);
-  BKE_brush_calc_curve_factors(eBrushCurvePreset(brush.curve_distance_falloff_preset),
-                               brush.curve_distance_falloff,
-                               distances,
-                               1.0f,
-                               factors);
+  tip_factors(brush,
+              cache,
+              xy_positions,
+              z_positions,
+              [&](const int i) { return positions[i]; },
+              distances,
+              factors);
 
   auto_mask::calc_vert_factors(depsgraph, object, cache.automasking.get(), node, verts, factors);
 

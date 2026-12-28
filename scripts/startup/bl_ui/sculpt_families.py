@@ -8,6 +8,7 @@ from bpy.types import Menu, Operator
 PREFIX = "brushes/blendphys_sculpt.blend/Brush/"
 PRIMARY = {
     "Clay": ("Soft Clay", "Thumb Smear", "Fat Pad", "Muscle", "Hand Tendon"),
+    "SculptGL Clay": ("SculptGL Clay",),
     "Clay Buildup": ("Clay Buildup", "Crisp Strips"),
     "Draw": ("Round Draw", "Fine Incision", "Skin Pores", "Fine Grain"),
     "Crease": ("Sculpt Crease", "Carve", "Wrinkle", "Lid Fold", "Palm Crease", "Hair Groove", "Stylized Fold", "Fold"),

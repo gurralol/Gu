@@ -38,6 +38,7 @@ enum eBrushSculptProfile : int {
   SCULPT_FORM_CONTACT = 22,
   SCULPT_FORM_DIRECTIONAL = 23,
   SCULPT_FORM_RELAX = 24,
+  SCULPT_FORM_SCULPTGL_CLAY = 25,
 };
 
 enum eBrushSculptMaterial : int {

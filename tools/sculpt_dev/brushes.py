@@ -19,6 +19,7 @@ ASSETS = ROOT / "assets"
 OUTPUT = ASSETS / "brushes/blendphys_sculpt.blend"
 # Name, shelf, Essentials source, strength, spacing, native settings.
 BRUSHES = [
+    ("SculptGL Clay", "Clay", "Clay", .5, 8, dict(profile='SCULPTGL_CLAY')),
     ("Soft Clay", "Clay", "Clay", .13, 4, {}),
     ("Clay Buildup", "Clay", "Clay Strips", .52, 4, {}),
     ("Crisp Strips", "Clay", "Clay Strips", .39, 3, {}),
@@ -105,7 +106,22 @@ def configure(brush, preset):
     brush.strength = strength
     brush.spacing = spacing
     brush.mesh_automasking_settings.use_automasking_topology = True
-    if source in {'Clay', 'Clay Strips'}:
+    if name == "SculptGL Clay":
+        # SculptGL uses a 50 pixel radius. Gu stores diameter and a linear pressure curve.
+        brush.use_unified_size = False
+        brush.size = 100
+        brush.use_unified_input_samples = False
+        brush.input_samples = 1
+        brush.use_pressure_size = True
+        brush.curve_size.clip_max_y = 1.75
+        set_curve(brush.curve_size, [(0, .25), (1, 1.75)], 'VECTOR')
+        brush.use_pressure_strength = False
+        brush.use_frontface = False
+        brush.use_accumulate = True
+        brush.stroke_method = 'SPACE'
+        brush.use_smooth_stroke = False
+        brush.falloff_shape = 'SPHERE'
+    elif source in {'Clay', 'Clay Strips'}:
         brush.stabilize_normal = .56
         brush.stabilize_plane = .43
         brush.clay_pressure_smoothing = .23
@@ -270,7 +286,7 @@ def write():
     for brush in target.brushes:
         assert brush.preview.image_size[:] == (256, 256)
         assert brush.asset_data.catalog_id == catalog("BlendPhys")
-    print("Verified ten Gu assets", flush=True)
+    print("Verified", len(PRIMARY), "Gu assets", flush=True)
 
 
 if __name__ == "__main__":

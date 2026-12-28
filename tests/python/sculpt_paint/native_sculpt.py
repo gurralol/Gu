@@ -71,7 +71,7 @@ def test_library():
     with bpy.data.libraries.load(str(path), assets_only=True) as (source, target):
         names = list(source.brushes)
     from bl_ui.sculpt_families import PRIMARY
-    assert len(names) == 10 and set(names) == set(PRIMARY), names
+    assert len(names) == 11 and set(names) == set(PRIMARY), names
     _, _, legacy, _ = clay_compare.setup("Clay", "flat", 33)
     assert legacy.sculpt_settings.profile == 'STANDARD' and legacy.sculpt_settings.clay_stroke_limit == 0
     assert activate("Crisp Strips").sculpt_settings.clay_stroke_limit == 0
@@ -80,8 +80,101 @@ def test_library():
         brush = activate(name)
         assert brush.asset_data.catalog_id == "5bdb5b9e-37d1-5a66-b0bd-f176574f1f1b"
         previews.add(np.array(brush.preview.image_pixels_float[:], dtype=np.float32).tobytes())
-    assert len(previews) == 10
+    assert len(previews) == 11
     print("Activated all", len(names), flush=True)
+
+
+def test_sculptgl_clay():
+    # Replay supplies already sampled dabs. Modal threshold and subdivision are tested in the UI.
+    for surface, pressure, sign in (('flat', 0., 1), ('flat', .5, 1), ('flat', 1., -1),
+                                    ('relief', .5, 1), ('relief', .5, -1)):
+        mesh, basis, _, ctx = clay_compare.setup("Clay", surface, 129)
+        brush = activate("SculptGL Clay")
+        assert brush.sculpt_settings.profile == 'SCULPTGL_CLAY'
+        assert brush.size == 100 and brush.strength == .5 and brush.use_accumulate
+        assert brush.use_pressure_size and not brush.use_pressure_strength
+        p = basis.reshape(-1, 3)
+        normals = np.empty_like(p)
+        mesh.vertices.foreach_get("normal", normals.ravel())
+        weights = np.ones(len(p), dtype=np.float32)
+        if surface == 'relief':
+            weights[p[:, 0] < -.25] = 0
+            weights[p[:, 1] > .1] *= .35
+            mask = mesh.attributes.new('.sculpt_mask', 'FLOAT', 'POINT')
+            mask.data.foreach_set("value", 1 - weights)
+        with bpy.context.temp_override(**ctx):
+            view = bpy.context.region_data
+
+            def project(x):
+                return location_3d_to_region_2d(
+                    ctx['region'], view, bpy.context.object.matrix_world @ Vector((x, 0, 0)))
+
+            brush.size = round(2 * (project(.6) - project(0)).length)
+            dab = dict(name="dab", mouse_event=project(0), mouse=project(0), location=(0, 0, 0),
+                       is_start=True, pressure=pressure, size=brush.size, time=0, x_tilt=0, y_tilt=0)
+            assert bpy.ops.sculpt.brush_stroke(stroke=[dab], mode='NORMAL' if sign > 0 else 'INVERT',
+                                               override_location=False) == {'FINISHED'}
+        radius = .5 * brush.unprojected_size * (.25 + 1.5 * pressure)
+        d = np.linalg.norm(p, axis=1) / radius
+        front = (d < 1) & (normals[:, 2] >= 0)
+        center = np.average(p[front], axis=0, weights=weights[front])
+        normal = np.average(normals[front], axis=0, weights=weights[front])
+        normal /= np.linalg.norm(normal)
+        plane = center + sign * .1 * radius * normal
+        depth = sign * np.maximum(0, sign * ((plane - p) @ normal))
+        falloff = np.where(d < 1, 1 - 4*d**3 + 3*d**4, 0)
+        expected = p + (.5 * weights * depth * falloff)[:, None] * normal
+        np.testing.assert_allclose(positions(mesh), expected, atol=2e-6)
+    print("PASS SculptGL Clay signed plane, spherical falloff, mask and size pressure", flush=True)
+
+
+def test_sculptgl_texture():
+    for value in (0., 1.):
+        mesh, _, _, ctx = clay_compare.setup("Clay", "flat", 97)
+        # A local image cannot be assigned to a linked library brush.
+        brush = activate("SculptGL Clay").copy()
+        brush.name = "Textured Clay"
+        if not brush.asset_data:
+            brush.asset_mark()
+        bpy.ops.brush.asset_activate(asset_library_type='LOCAL', relative_asset_identifier="Brush/" + brush.name)
+        assert bpy.context.tool_settings.sculpt.brush == brush
+        texture = bpy.data.textures.new("Constant", type='IMAGE')
+        image = bpy.data.images.new("Constant", width=16, height=16, float_buffer=True)
+        image.pixels[:] = [value] * (16 * 16 * 4)
+        image.update()
+        texture.image = image
+        texture.use_alpha = True
+        brush.texture = texture
+        line(brush, ctx, scale=.27, spacing=.25)
+        peak = positions(mesh)[:, 2].max()
+        assert (peak > .01 if value else peak == 0)
+    print("PASS SculptGL Clay texture modulation", flush=True)
+
+
+def test_sculptgl_backends():
+    for backend in ('Multires', 'Dyntopo'):
+        _, _, _, ctx = clay_compare.setup("Clay", "flat", 65)
+        if backend == 'Multires':
+            subdivide_clay_fixture()
+        else:
+            bpy.ops.sculpt.dynamic_topology_toggle()
+            sculpt = bpy.context.tool_settings.sculpt
+            sculpt.detail_type_method = 'CONSTANT'
+            sculpt.constant_detail_resolution = 18
+        brush = activate("SculptGL Clay")
+        for sign in (-1, 1):
+            line(brush, ctx, scale=.23, spacing=.25, y=.7 * sign, invert=sign < 0)
+        if backend == 'Multires':
+            bpy.ops.sculpt.sculptmode_toggle()
+            bpy.ops.object.modifier_apply(modifier="Multires")
+        else:
+            bpy.ops.sculpt.dynamic_topology_toggle()
+        xyz = positions(bpy.context.object.data)
+        assert np.isfinite(xyz).all()
+        for sign in (-1, 1):
+            displacement = sign * xyz[abs(xyz[:, 1] - .7 * sign) < .15, 2]
+            assert displacement.max() > .001 and displacement.min() >= -1e-5, (backend, sign)
+        print("PASS SculptGL Clay addition and subtraction", backend, flush=True)
 
 
 def test_depth_independent_of_size():
@@ -439,7 +532,7 @@ def test_contact():
 
 
 def test_isolation():
-    for name in ('Ribbon', 'Soft Tissue'):
+    for name in ('Ribbon', 'Soft Tissue', 'SculptGL Clay'):
         mesh, basis, _, ctx = clay_compare.setup("Clay", "flat", 65)
         obj = bpy.context.object
         bpy.ops.sculpt.sculptmode_toggle()
@@ -466,17 +559,21 @@ def test_isolation():
 
 
 def test_symmetry():
-    mesh, basis, _, ctx = clay_compare.setup("Clay", "flat", 129)
-    bpy.context.object.use_mesh_mirror_y = True
-    line(activate("Ribbon"), ctx, scale=.24, y=.55)
-    relief = positions(mesh).reshape(129, 129, 3)[:, :, 2]
-    assert relief.max() > .001
-    np.testing.assert_allclose(relief, relief[::-1], atol=2e-5)
-    print("Mirrored ribbon passed", flush=True)
+    for name in ("Ribbon", "SculptGL Clay"):
+        mesh, basis, _, ctx = clay_compare.setup("Clay", "flat", 129)
+        bpy.context.object.use_mesh_mirror_y = True
+        line(activate(name), ctx, scale=.24, y=.55)
+        relief = positions(mesh).reshape(129, 129, 3)[:, :, 2]
+        assert relief.max() > .001
+        np.testing.assert_allclose(relief, relief[::-1], atol=2e-5)
+        print("Mirrored stroke passed", name, flush=True)
 
 
 if __name__ == '__main__':
     test_library()
+    test_sculptgl_clay()
+    test_sculptgl_texture()
+    test_sculptgl_backends()
     test_depth_independent_of_size()
     test_forms()
     test_backends()

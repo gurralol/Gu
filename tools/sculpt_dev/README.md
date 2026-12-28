@@ -4,13 +4,14 @@ Launch **Gu** with `~/Projects/build_gu/bin/blender`. The daily build includes n
 
 ## First stroke
 
-Choose the Sculpting workspace and select a dense mesh. A low-poly cube needs subdivision before small forms can appear. Open **Gu** in the regular brush shelf to see the ten primary brushes. They also appear in **All** alongside Blender Essentials and custom brushes. The catalog path is **Brushes → Mesh Sculpt → Gu**.
+Choose the Sculpting workspace and select a dense mesh. A low-poly cube needs subdivision before small forms can appear. Open **Gu** in the regular brush shelf to see the eleven primary brushes. They also appear in **All** alongside Blender Essentials and custom brushes. The catalog path is **Brushes → Mesh Sculpt → Gu**.
 
-**Picking a preset.** Select a thumbnail, then open **Preset** beside the brush picker or at the top of Brush Settings. For example, choose **Grab → Flesh Grab** to pull soft material. Each thumbnail remembers its last preset in the current workspace. For example, choose **Crease → Carve**, switch to Clay, then click Crease to resume carving. The curved arrow resets that brush and remembers the default. **Search Presets** finds all 52 presets. Saving the file keeps Gu preset adjustments including strength, size, spacing and sculpt profile settings.
+**Picking a preset.** Select a thumbnail, then open **Preset** beside the brush picker or at the top of Brush Settings. For example, choose **Grab → Flesh Grab** to pull soft material. Each thumbnail remembers its last preset in the current workspace. For example, choose **Crease → Carve**, switch to Clay, then click Crease to resume carving. The curved arrow resets that brush and remembers the default. **Search Presets** finds all 53 presets. Saving the file keeps Gu preset adjustments including strength, size, spacing and sculpt profile settings.
 
 | Primary | Starts with | Examples |
 | --- | --- | --- |
 | Clay | Soft Clay | Fat Pad, Muscle, Thumb Smear |
+| SculptGL Clay | SculptGL Clay | Round accumulating clay |
 | Clay Buildup | Clay Buildup | Crisp Strips |
 | Draw | Round Draw | Fine Incision, Skin Pores, Fine Grain |
 | Crease | Sculpt Crease | Carve (cut without pinching), Wrinkle, Hair Groove, Stylized Fold, simulated Fold |
@@ -23,6 +24,7 @@ Choose the Sculpting workspace and select a dense mesh. A low-poly cube needs su
 
 **Shared tools.** Choose **Preset → Smooth** to start with Edge Aware and use its menu for the other five filters. Set **Shift Smooth** in Brush Settings separately for each brush. Enable the brush icon beside Shift Smooth to share one choice across the scene. Turn it off to resume each preset’s own choice. While masking, Shift smooths mask weights. Choose **Preset → Mask** or press M with a Gu brush in the default keymap to toggle Soft Mask and return to your previous brush. With a stock brush, M uses the usual Essentials Mask. Ctrl inverts brushes that support it.
 
+- **SculptGL Clay** starts at a 50 px radius and 0.5 strength. Drag to add material or hold Ctrl to cut. A stationary click leaves no mark. The pen changes the radius from 25% to 175%, with half pressure matching the mouse. Drag farther than 15% of the base radius to place a dab. Each dab fits a new plane to the visible, front-facing vertices and uses a fixed spherical falloff. Reduce the radius to make shallower marks.
 - **Soft Clay**, **Crisp Strips** and **Clay Buildup** shape broad forms. The ordinary brush controls for radius, strength, pressure, symmetry, masks, face sets and falloff still apply.
 - **Chisel Cut**, **Ribbon**, **Hair Clump** and **Sculpt Crease** follow the stroke direction. Change width, depth, shoulder where available, heading smoothing and tilt response in Brush Settings. The moving ellipse shows working width and the cross ticks show the transverse axis. The larger falloff can still affect the surrounding surface.
 - Try **Edge Aware**, **Volume Smooth** and **Directional Smooth** across a sharp ridge. **Surface Relax** redistributes points tangentially. **Planar Polish** flattens relief locally.

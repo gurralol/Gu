@@ -4187,7 +4187,7 @@ class VIEW3D_MT_sculpt_form_profile(Menu):
     def draw(self, context):
         settings = context.tool_settings.sculpt.brush.sculpt_settings
         for item in settings.bl_rna.properties["profile"].enum_items:
-            if item.identifier not in {'DIRECTIONAL', 'RELAX'}:
+            if item.identifier not in {'DIRECTIONAL', 'RELAX', 'SCULPTGL_CLAY'}:
                 self.layout.prop_enum(settings, "profile", item.identifier)
 
 

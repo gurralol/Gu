@@ -2369,6 +2369,7 @@ static void rna_def_brush_sculpt_settings(BlenderRNA *brna)
       {SCULPT_FORM_PORES, "PORES", 0, "Pores", ""},
       {SCULPT_FORM_SCULPT_CREASE, "SCULPT_CREASE", 0, "Sculpt Crease", ""},
       {SCULPT_FORM_PLANAR_POLISH, "PLANAR_POLISH", 0, "Planar Polish", ""},
+      {SCULPT_FORM_SCULPTGL_CLAY, "SCULPTGL_CLAY", 0, "SculptGL Clay", ""},
       {SCULPT_FORM_TISSUE, "TISSUE", 0, "Tissue", ""},
       {SCULPT_FORM_FLESH_GRAB, "FLESH_GRAB", 0, "Flesh Grab", ""},
       {SCULPT_FORM_COMPRESS, "COMPRESS", 0, "Compress", ""},

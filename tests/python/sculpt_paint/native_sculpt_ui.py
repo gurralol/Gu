@@ -124,11 +124,81 @@ def influence_drag(ctx, name, *, grids=False):
     print("PASS live influence, cancel and undo/redo", "Multires" if grids else "mesh", flush=True)
 
 
+def sculptgl_motion(ctx):
+    """A mouse drag of 32 px at nominal radius 50 must place four dabs, with no press stamp."""
+    window, region = ctx['window'], ctx['region']
+    override = dict(window=window, area=ctx['area'], region=region)
+
+    def send(key, value, dx):
+        window.event_simulate(type=key, value=value, x=region.x + region.width//2 + dx,
+                              y=region.y + region.height//2)
+
+    with bpy.context.temp_override(**override):
+        bpy.ops.object.delete()
+        bpy.ops.mesh.primitive_grid_add(x_subdivisions=160, y_subdivisions=160, size=4)
+        obj = bpy.context.object
+        obj.rotation_mode = 'QUATERNION'
+        obj.rotation_quaternion = bpy.context.region_data.view_rotation
+        obj.use_mesh_mirror_x = False
+        bpy.ops.object.mode_set(mode='SCULPT')
+        activate("SculptGL Clay")
+        bpy.ops.view3d.view_selected()
+        bpy.ops.ed.undo_push(message="Before SculptGL Clay")
+    yield .6
+    send('ESC', 'PRESS', 0)
+    yield .3
+    original = positions(bpy.context.object.data)
+    for path in ((7, 8, 16, 24, 32), (32,)):
+        send('MOUSEMOVE', 'NOTHING', 0)
+        yield .2
+        send('LEFTMOUSE', 'PRESS', 0)
+        yield .2
+        np.testing.assert_array_equal(positions(bpy.context.object.data), original)
+        for dx in path:
+            send('MOUSEMOVE', 'NOTHING', dx)
+            yield .15
+            changed = np.any(positions(bpy.context.object.data) != original)
+            assert changed == (dx > 7), dx
+            if dx == 8:
+                # One mouse dab should raise the center by .5 * .1 * the nominal radius.
+                radius = bpy.context.tool_settings.sculpt.brush.unprojected_size * .5
+                peak = positions(bpy.context.object.data)[:, 2].max()
+                np.testing.assert_allclose(peak, .05 * radius, rtol=.03)
+        send('LEFTMOUSE', 'RELEASE', 32)
+        yield .2
+        result = positions(bpy.context.object.data)
+        if len(path) > 1:
+            reference = result
+        else:
+            np.testing.assert_allclose(result, reference, atol=2e-6)
+        with bpy.context.temp_override(**override):
+            assert bpy.ops.ed.undo() == {'FINISHED'}
+        yield .2
+        np.testing.assert_array_equal(positions(bpy.context.object.data), original)
+    send('MOUSEMOVE', 'NOTHING', 0)
+    yield .2
+    send('LEFTMOUSE', 'PRESS', 0)
+    yield .2
+    send('MOUSEMOVE', 'NOTHING', 32)
+    yield .2
+    assert np.any(positions(bpy.context.object.data) != original)
+    send('ESC', 'PRESS', 32)
+    yield .2
+    send('LEFTMOUSE', 'RELEASE', 32)
+    yield .2
+    np.testing.assert_array_equal(positions(bpy.context.object.data), original)
+    with bpy.context.temp_override(**override):
+        activate("Clay")
+        bpy.ops.object.mode_set(mode='OBJECT')
+    print("PASS SculptGL Clay mouse threshold, subdivision, undo and cancellation", flush=True)
+
+
 def test():
     ctx = bpy.context.copy()
     set_view3d_context_override(ctx)
     window = ctx['window']
     region = ctx['region']
+    yield from sculptgl_motion(ctx)
     keymap=bpy.context.window_manager.keyconfigs.default.keymaps["Sculpt"]
     assert any(k.idname=="sculpt.replay_form" and k.type=="R" and k.alt and k.shift for k in keymap.keymap_items)
     assert any(k.idname=="wm.call_panel" and k.type=="L" and k.ctrl and k.shift and

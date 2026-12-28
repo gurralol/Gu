@@ -5740,11 +5740,16 @@ static void stroke_cache_update(ViewContext &vc,
         BKE_curvemapping_evaluateF(brush.curve_strength, 0, cache.pressure), form.depth_pressure);
   }
 
-  /* Truly temporary data that isn't stored in properties. */
-  if (stroke_is_first_brush_step_of_symmetry_pass(*ss.cache)) {
+  const bool sculptgl = brush.sculpt_brush_type == SCULPT_BRUSH_TYPE_CLAY &&
+                        brush.sculpt_settings.profile == SCULPT_FORM_SCULPTGL_CLAY;
+  /* SculptGL unprojects the screen radius at the current hit depth for every dab. */
+  const bool first_step = stroke_is_first_brush_step_of_symmetry_pass(*ss.cache);
+  if (first_step || sculptgl) {
     cache.initial_radius = object_space_radius_get(*cache.vc, paint, brush, cache.location);
+  }
+  if (first_step) {
     const AssetWeakReference *asset = paint.brush_asset_reference;
-    if (asset && asset->asset_library_type == ASSET_LIBRARY_ESSENTIALS &&
+    if (!sculptgl && asset && asset->asset_library_type == ASSET_LIBRARY_ESSENTIALS &&
         asset->relative_asset_identifier && is_sculpt_family_brush(asset->relative_asset_identifier))
     {
       /* Match the former displacement of a 40 px tip, independent of size and size pressure. */

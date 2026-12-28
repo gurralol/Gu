@@ -48,7 +48,7 @@ def baseline(select=activate):
     with bpy.data.libraries.load(str(path), assets_only=True) as (source, _):
         assert set(source.brushes) == set(PRIMARY)
     names = sorted(BY_NAME)
-    assert len(names) == 52
+    assert len(names) == 53
     # Fingerprint the entire asset file, including inherited data, textures and previews.
     data = {'library': sha256(path.read_bytes()).hexdigest()}
     for name in names:
@@ -62,7 +62,7 @@ def compare(reference, actual):
     assert reference['library'] == actual['library']
     for name in actual.keys() - {'library'}:
         np.testing.assert_allclose(actual[name], reference[name], atol=1e-6, rtol=1e-5, err_msg=name)
-    print("PASS 52 sculpt variant stroke results", flush=True)
+    print("PASS 53 sculpt variant stroke results", flush=True)
 
 
 def choose(name):
@@ -74,9 +74,9 @@ def choose(name):
 
 def test_families():
     from bl_ui import sculpt_families as shelf
-    assert len(shelf.PRIMARY) == 10
-    assert sum(map(len, shelf.PRIMARY.values())) == 45
-    assert sum(map(len, shelf.FAMILIES.values())) == len(shelf.BY_NAME) == 52
+    assert len(shelf.PRIMARY) == 11
+    assert sum(map(len, shelf.PRIMARY.values())) == 46
+    assert sum(map(len, shelf.FAMILIES.values())) == len(shelf.BY_NAME) == 53
     clay_compare.setup("Clay", "flat", 33)
     ctx = bpy.context
     for family, variants in shelf.FAMILIES.items():
@@ -111,6 +111,7 @@ def test_shelf_recall():
         assert shelf.active(bpy.context) == expected
         return bpy.context.tool_settings.sculpt.brush
 
+    click("SculptGL Clay", "SculptGL Clay")
     click("Pinch", "Pinch Edge")
     click("Crease", "Sculpt Crease")
     carve = choose("Carve")
@@ -170,6 +171,7 @@ def test_file_settings():
     with tempfile.TemporaryDirectory() as directory:
         for i in (1, 2):
             clay_compare.setup("Clay", "flat", 33)
+            choose("SculptGL Clay").size = 80 * i
             choose("Thumb Smear").strength = .16 * i
             choose("Soft Clay").sculpt_settings.clay_stroke_limit = .5 * i
             choose("Clay Buildup").sculpt_settings.clay_stroke_limit = 0 if i == 1 else 2
@@ -194,6 +196,8 @@ def test_file_settings():
             assert brush.sculpt_settings.shift_mode == 'VOLUME'
             assert bpy.context.scene.use_unified_shift_smooth
             assert bpy.context.scene.unified_shift_smooth == 'EDGE'
+            clay = choose("SculptGL Clay")
+            assert clay.size == 80 * i and clay.sculpt_settings.profile == 'SCULPTGL_CLAY'
             assert abs(choose("Thumb Smear").strength - .16 * i) < 1e-5
             assert choose("Soft Clay").sculpt_settings.clay_stroke_limit == .5 * i
             assert choose("Clay Buildup").sculpt_settings.clay_stroke_limit == (0 if i == 1 else 2)

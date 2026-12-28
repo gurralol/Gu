@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Shaded relief illustrations for the ten sculpt brushes, in Blender preview coordinates."""
+"""Shaded relief illustrations for the sculpt brushes, in Blender preview coordinates."""
 import numpy as np
 
 
@@ -11,6 +11,9 @@ def relief(name, x, y):
     if name == "Clay":
         d = hypot(end, v + .12*np.sin(4*u))
         return .39*exp(-(d/.36)**3), (1., .56, .35)
+    if name == "SculptGL Clay":
+        d = clip(hypot(end, v - .14*np.sin(4*u)) / .47, 0, 1)
+        return .39*(1 - 4*d**3 + 3*d**4), (1., .77, .44)
     if name == "Clay Buildup":
         z = np.zeros_like(x)
         for i in (-1, 0, 1):

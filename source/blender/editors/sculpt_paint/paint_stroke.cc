@@ -235,6 +235,13 @@ static bool paint_brush_type_require_inbetween_mouse_events(const Brush &brush,
   return true;
 }
 
+static bool use_sculptgl_spacing(const Brush &brush, const PaintMode mode)
+{
+  return mode == PaintMode::Sculpt && brush.stroke_method == BRUSH_STROKE_SPACE &&
+         brush.sculpt_brush_type == SCULPT_BRUSH_TYPE_CLAY &&
+         brush.sculpt_settings.profile == SCULPT_FORM_SCULPTGL_CLAY;
+}
+
 static bool clay_strip_can_stamp_without_motion(const Brush &brush, const PaintMode mode)
 {
   return mode == PaintMode::Sculpt && brush.sculpt_brush_type == SCULPT_BRUSH_TYPE_CLAY_STRIPS &&
@@ -1075,6 +1082,26 @@ int PaintStroke::space_stroke(bContext *C,
   float2 mouse_delta = final_mouse - this->last_mouse_position;
   float length = normalize_v2(mouse_delta);
 
+  if (use_sculptgl_spacing(brush, mode)) {
+    /* SculptBase.sculptStroke uses the nominal screen radius. Short events accumulate
+     * from the last accepted endpoint. All substeps use the incoming pen pressure. */
+    const float threshold = 0.15f * BKE_brush_radius_get(&paint, &brush);
+    if (threshold <= 0.0f || length <= threshold) {
+      return 0;
+    }
+    const int count = int(length / threshold);
+    const float2 start = this->last_mouse_position;
+    for (int i = 1; i <= count; i++) {
+      stroke_distance_ += length / count;
+      this->add_step(C, op, math::interpolate(start, final_mouse, float(i) / count), final_pressure);
+      if (!paint_runtime->last_hit) {
+        this->last_mouse_position = final_mouse;
+        break;
+      }
+    }
+    return count;
+  }
+
   float3 world_space_position_delta;
   const bool use_scene_spacing = paint_stroke_use_scene_spacing(brush, mode);
   if (use_scene_spacing) {
@@ -1738,6 +1765,11 @@ wmOperatorStatus PaintStroke::modal(bContext *C, wmOperator *op, const wmEvent *
           1.0f :
           tablet_pressure;
 
+  if (use_sculptgl_spacing(*br, mode) && !WM_event_is_tablet(event)) {
+    /* SculptGL's neutral mouse pressure gives a radius multiplier of one. */
+    pressure = 0.5f;
+  }
+
   if (print_pressure_status_enabled() && WM_event_is_tablet(event)) {
     std::string msg = fmt::format("Tablet Pressure: {:.4f}", pressure);
     ED_workspace_status_text(C, msg.c_str());
@@ -1924,7 +1956,9 @@ wmOperatorStatus PaintStroke::modal(bContext *C, wmOperator *op, const wmEvent *
 
   /* we want the stroke to have the first daub at the start location
    * instead of waiting till we have moved the space distance */
-  if (first_dab && paint_space_stroke_enabled(*br, mode) && !(br->flag & BRUSH_SMOOTH_STROKE)) {
+  if (first_dab && paint_space_stroke_enabled(*br, mode) && !use_sculptgl_spacing(*br, mode) &&
+      !(br->flag & BRUSH_SMOOTH_STROKE))
+  {
     paint_runtime.overlap_factor = paint_stroke_integrate_overlap(*br, 1.0);
     this->add_step(C, op, sample_average.mouse, sample_average.pressure);
     needs_redraw = true;

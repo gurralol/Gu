@@ -702,8 +702,14 @@ def draw_sculpt_dynamics(layout, brush):
     layout.prop(settings, "tilt")
 
 
+def is_sculptgl_clay(brush):
+    return brush.sculpt_brush_type == 'CLAY' and brush.sculpt_settings.profile == 'SCULPTGL_CLAY'
+
+
 def has_sculpt_profile(brush):
-    return brush.sculpt_brush_type in {'CLAY', 'CLAY_STRIPS'} and brush.sculpt_settings.profile != 'STANDARD'
+    return brush.sculpt_brush_type in {'CLAY', 'CLAY_STRIPS'} and brush.sculpt_settings.profile not in {
+        'STANDARD', 'SCULPTGL_CLAY',
+    }
 
 
 class StrokePanel(BrushPanel):
@@ -731,7 +737,10 @@ class StrokePanel(BrushPanel):
         if brush.stroke_method == 'AIRBRUSH':
             col.prop(brush, "rate", text="Rate", slider=True)
 
-        if brush.stroke_method == 'SPACE':
+        sculptgl_spacing = mode == 'SCULPT' and is_sculptgl_clay(brush) and brush.stroke_method == 'SPACE'
+        if sculptgl_spacing:
+            col.label(text="Screen spacing uses 15% of the base radius")
+        elif brush.stroke_method == 'SPACE':
             row = col.row(align=True)
             row.prop(brush, "spacing", text="Spacing")
             row.prop(brush, "use_pressure_spacing", toggle=True, text="")
@@ -751,7 +760,8 @@ class StrokePanel(BrushPanel):
             row = col.row(align=True)
             row.prop(brush, "spacing", text="Spacing")
 
-        if mode == 'SCULPT' or (mode == 'PAINT_TEXTURE' and show_experimental_texture_paint(brush)):
+        if (mode == 'SCULPT' and not sculptgl_spacing) or (
+                mode == 'PAINT_TEXTURE' and show_experimental_texture_paint(brush)):
             col.row().prop(brush, "use_scene_spacing", text="Spacing Distance", expand=True)
 
         if mode in {'PAINT_TEXTURE', 'PAINT_2D', 'SCULPT'}:
@@ -901,6 +911,8 @@ class ShapePanel(BrushPanel):
         layout.use_property_split = True
         layout.use_property_decorate = False
         if mode == 'SCULPT':
+            if is_sculptgl_clay(brush):
+                return
             if brush.sculpt_capabilities.has_hardness:
                 row = layout.row(align=True)
                 row.prop(brush, "hardness", slider=True)
@@ -954,6 +966,10 @@ class ShapePanel(BrushPanel):
 
         layout.use_property_split = True
         layout.use_property_decorate = False
+
+        if mode == 'SCULPT' and is_sculptgl_clay(brush):
+            layout.label(text="SculptGL Clay uses a fixed spherical falloff")
+            return
 
         if self.is_popover or mode not in {'SCULPT', 'PAINT_TEXTURE'}:
             self.draw_tip(context)
@@ -1102,7 +1118,7 @@ def draw_brush_options(layout, context, brush, mode, popover=False):
         sculpt_brush_type = brush.sculpt_brush_type
 
         # normal_radius_factor
-        if capabilities.has_normal_radius:
+        if capabilities.has_normal_radius and not is_sculptgl_clay(brush):
             layout.prop(brush, "normal_radius_factor", slider=True)
 
         if popover and capabilities.has_tilt:
@@ -1153,7 +1169,7 @@ def draw_brush_options(layout, context, brush, mode, popover=False):
             layout.prop(brush, "rake_factor", slider=True)
 
         # plane_offset, use_offset_pressure, use_plane_trim, plane_trim
-        if capabilities.has_plane_offset:
+        if capabilities.has_plane_offset and not is_sculptgl_clay(brush):
             layout.separator()
             UnifiedPaintPanel.prop_unified(
                 layout,
@@ -1213,7 +1229,9 @@ def draw_brush_options(layout, context, brush, mode, popover=False):
                 row.prop(brush.sculpt_settings, "shift_mode")
             row.prop(context.scene, "use_unified_shift_smooth", text="", icon='BRUSHES_ALL', toggle=True)
 
-        if sculpt_brush_type in {'CLAY', 'CLAY_STRIPS'}:
+        if is_sculptgl_clay(brush):
+            layout.label(text="Drag to build clay, Ctrl to subtract")
+        elif sculpt_brush_type in {'CLAY', 'CLAY_STRIPS'}:
             layout.prop(brush, "area_radius_factor", text="Position Radius")
             layout.prop(brush, "clay_normal_limit")
             layout.prop(brush, "stabilize_normal")
