@@ -48,6 +48,25 @@ the controls under Brush Settings in Tip & Shape and Falloff.
 Ctrl reverses the target plane at the same strength. Cutting a ridge can move
 the surface farther than building on its crest. The reverse happens in a groove.
 
+**Optional SculptGL Clay stabilization.** In Sculpt Mode select SculptGL Clay
+and open **Brush** in the header or **Brush Settings → Brush Behavior** in
+the active tool properties. **Clay Buildup Stabilization** starts off. Turn it
+on to try these controls together.
+
+- **Stabilize Normal** (0.56) smooths changes in plane orientation.
+- **Stabilize Height** (0.43) smooths changes in plane height.
+- **Normal Limit** (1.14 radians, about 65.3°) reduces the contribution of
+  steeply tilted vertices to the surface sample. Zero disables the limit.
+- **Strength Pressure** starts on within this mode and uses the Clay Buildup
+  pen curve. Turn it off to test the plane filters at constant strength.
+- **Pressure Smoothing** (0.23) smooths strength over distance traveled.
+  It leaves the radius response alone.
+
+The strength pen icon follows the active mode. Turning the master off restores
+the original pressure choice and curve. The file remembers the filter values
+even with the master off. The tip shape, spacing and signed plane offset still
+come from SculptGL Clay.
+
 **Size and depth.** At the same zoom, resizing Gu Clay, Clay Buildup, Draw,
 Crease, Chisel or Inflate changes the footprint while keeping the same target
 depth. Strength still controls buildup and cutting. The depth scale matches

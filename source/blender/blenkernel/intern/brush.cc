@@ -357,6 +357,18 @@ static void brush_blend_read_data(BlendDataReader *reader, ID *id)
   if (brush->sculpt_settings.version == 0) {
     new (&brush->sculpt_settings) BrushSculptSettings();
   }
+  else if (brush->sculpt_settings.version == 1) {
+    /* Existing SculptGL assets retain their original unfiltered response. */
+    const BrushSculptSettings defaults;
+    BrushSculptSettings &settings = brush->sculpt_settings;
+    settings.use_sculptgl_stabilization = defaults.use_sculptgl_stabilization;
+    settings.use_sculptgl_strength_pressure = defaults.use_sculptgl_strength_pressure;
+    settings.sculptgl_stabilize_normal = defaults.sculptgl_stabilize_normal;
+    settings.sculptgl_stabilize_plane = defaults.sculptgl_stabilize_plane;
+    settings.sculptgl_pressure_smoothing = defaults.sculptgl_pressure_smoothing;
+    settings.sculptgl_normal_limit = defaults.sculptgl_normal_limit;
+    settings.version = defaults.version;
+  }
   /* Older brush libraries have no texture paint deposition settings. */
   if (brush->texture_paint_settings.version == 0) {
     brush->texture_paint_settings.flow = 1.0f;

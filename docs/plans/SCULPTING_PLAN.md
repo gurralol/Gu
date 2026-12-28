@@ -406,6 +406,7 @@ access in `tools/sculpt_dev/README.md`.
 - [x] 23.8 Remove inherited SculptGL Clay effects and verify size-only pressure, sphere selection and file-local overrides.
 - [x] 23.9 Measure SculptGL Clay inversion and add Tip Roundness, Hardness and editable falloff while preserving the original default.
 - [x] 23.10 Align non-round SculptGL Clay tips to the surface and stroke. Verify tilted planes, cylinders, live heading and unchanged round strokes.
+- [x] 23.11 Add optional Clay Buildup stabilization to SculptGL Clay. Verify pressure, Ctrl, persistence, mouse input and exact off-state strokes.
 
 Use the [capture guide](../../tools/sculpt_dev/CLAY_BENCHMARK.md),
 [baseline](../../tools/sculpt_dev/VALIDATION.md#231a-clay-reference-benchmark),

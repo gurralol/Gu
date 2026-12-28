@@ -2262,7 +2262,7 @@ static float brush_flip(const Brush &brush, const StrokeCache &cache)
  * values pull vertices, negative values push. Uses tablet pressure and a
  * special multiplier found experimentally to scale the strength factor.
  */
-static float brush_strength(const Sculpt &sd, const StrokeCache &cache)
+static float brush_strength(const Sculpt &sd, StrokeCache &cache, const bool mouse_input)
 {
   const Brush &brush = *BKE_paint_brush_for_read(&sd.paint);
   const bke::PaintRuntime &paint_runtime = *sd.paint.runtime;
@@ -2270,6 +2270,25 @@ static float brush_strength(const Sculpt &sd, const StrokeCache &cache)
   /* Primary strength input; square it to make lower values more sensitive. */
   const float root_alpha = BKE_brush_alpha_get(&sd.paint, &brush);
   const float alpha = root_alpha * root_alpha;
+  const BrushSculptSettings &settings = brush.sculpt_settings;
+  if (brush.sculpt_brush_type == SCULPT_BRUSH_TYPE_CLAY &&
+      settings.profile == SCULPT_FORM_SCULPTGL_CLAY && settings.use_sculptgl_stabilization)
+  {
+    float pressure = 1.0f;
+    /* Mouse pressure is 0.5 for SculptGL radius, but full strength for Clay Buildup. */
+    if (!mouse_input && settings.use_sculptgl_strength_pressure) {
+      /* Match the Clay Buildup asset's AUTO handles without touching the user's curve. */
+      CurveMapping *&curve = cache.clay.sculptgl_strength_curve;
+      if (!curve) {
+        curve = BKE_curvemapping_add(1, 0, 0, 1, 1);
+        BKE_curvemap_insert(&curve->cm[0], 0.33f, 0.43f);
+        BKE_curvemap_insert(&curve->cm[0], 0.60f, 0.67f);
+        BKE_curvemapping_init(curve);
+      }
+      pressure = BKE_curvemapping_evaluateF(curve, 0, cache.pressure);
+    }
+    return root_alpha * brush_flip(brush, cache) * pressure;
+  }
   const float pressure = BKE_brush_use_alpha_pressure(&brush) ?
                              BKE_curvemapping_evaluateF(brush.curve_strength, 0, cache.pressure) :
                              1.0f;
@@ -3889,6 +3908,9 @@ StrokeCache::StrokeCache() = default;
 
 StrokeCache::~StrokeCache()
 {
+  if (clay.sculptgl_strength_curve) {
+    BKE_curvemapping_free(clay.sculptgl_strength_curve);
+  }
   if (this->dial) {
     BLI_dial_free(this->dial);
   }
@@ -4963,6 +4985,7 @@ std::optional<float3> stroke_get_location_bvh(bContext *C,
 namespace undo {
 struct Recording {
   Vector<PaintStroke::StrokeStep> samples;
+  bool mouse_input = false;
   float4x4 projection, transform;
   unsigned int object_id, mesh_id, brush_id;
   int verts, profile, mode;
@@ -4997,6 +5020,7 @@ struct SculptPaintStroke final : public PaintStroke {
   std::shared_ptr<undo::Recording> capture_;
   std::shared_ptr<const undo::Recording> source_;
   int sample_index_ = 0;
+  bool mouse_input_ = false;
   float width_ = 1.0f;
   float strength_ = 1.0f;
   Main *bmain_;
@@ -5009,6 +5033,7 @@ struct SculptPaintStroke final : public PaintStroke {
   SculptPaintStroke(bContext *C, wmOperator *op, const wmEvent *event)
       : PaintStroke(C, op, event, PaintMode::Sculpt)
   {
+    mouse_input_ = event && !WM_event_is_tablet(event);
     bmain_ = CTX_data_main(C);
 
     ToolSettings *tool_settings = CTX_data_tool_settings(C);
@@ -5658,7 +5683,8 @@ bool SculptPaintStroke::test_start(wmOperator *op, const float2 mouse)
     if ((brush.sculpt_brush_type == SCULPT_BRUSH_TYPE_GRAB &&
          (brush.flag2 & BRUSH_GRAB_SILHOUETTE)) ||
         (brush.sculpt_brush_type == SCULPT_BRUSH_TYPE_CLAY &&
-         brush.sculpt_settings.profile == SCULPT_FORM_SCULPTGL_CLAY && brush.tip_roundness < 1.0f))
+         brush.sculpt_settings.profile == SCULPT_FORM_SCULPTGL_CLAY &&
+         (brush.tip_roundness < 1.0f || brush.sculpt_settings.use_sculptgl_stabilization)))
     {
       /* A replay or a first click need not have a previous hover sample. */
       SculptSession &ss = *this->object->runtime->sculpt_session;
@@ -5674,6 +5700,7 @@ bool SculptPaintStroke::test_start(wmOperator *op, const float2 mouse)
     {
       capture_ = std::make_shared<undo::Recording>();
       capture_->initialize(this->vc, *this->object, brush, op);
+      capture_->mouse_input = mouse_input_;
     }
     undo::push_begin_ex(*this->scene, *this->object, sculpt_brush_type_name(brush));
     Object &ob = *this->object;
@@ -5870,15 +5897,16 @@ void SculptPaintStroke::update_step(wmOperator * /*op*/, const StrokeStep &strok
     cache->clay.width *= width_;
     cache->clay.gain = source_->samples[sample_index_++].sculpt_gain;
   }
+  const bool mouse_input = source_ ? source_->mouse_input : mouse_input_;
   restore_from_undo_step_if_necessary(depsgraph, sd, ob);
 
   if (dyntopo::stroke_is_dyntopo(ob, brush)) {
-    cache->base_brush_strength = brush_strength(sd, *cache) * strength_;
+    cache->base_brush_strength = brush_strength(sd, *cache, mouse_input) * strength_;
     do_symmetrical_brush_actions_with_tiling_and_feathering(
         depsgraph, scene, sd.paint, ob, dynamic_topology_update, nullptr);
   }
 
-  cache->base_brush_strength = brush_strength(sd, *cache) * strength_;
+  cache->base_brush_strength = brush_strength(sd, *cache, mouse_input) * strength_;
   do_symmetrical_brush_actions_with_tiling_and_feathering(
       depsgraph, scene, sd.paint, ob, do_brush_action, nullptr);
 

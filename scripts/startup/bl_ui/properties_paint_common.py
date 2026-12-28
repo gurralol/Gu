@@ -430,7 +430,9 @@ class UnifiedPaintPanel:
             # NOTE: We don't draw UnifiedPaintSettings in the header to reduce clutter. D5928#136281
             row.prop(brush, unified_name, text="", icon='BRUSHES_ALL')
 
-        if pressure_name:
+        if pressure_name == "use_pressure_strength" and uses_sculptgl_stabilization(context, brush):
+            row.prop(brush.sculpt_settings, "use_sculptgl_strength_pressure", text="", icon='STYLUS_PRESSURE')
+        elif pressure_name:
             row.prop(brush, pressure_name, text="")
 
         return row
@@ -700,6 +702,10 @@ def draw_sculpt_dynamics(layout, brush):
     layout.prop(settings, "pressure_smoothing")
     layout.prop(settings, "heading_smoothing")
     layout.prop(settings, "tilt")
+
+
+def uses_sculptgl_stabilization(context, brush):
+    return context.mode == 'SCULPT' and is_sculptgl_clay(brush) and brush.sculpt_settings.use_sculptgl_stabilization
 
 
 def is_sculptgl_clay(brush):
@@ -1239,6 +1245,18 @@ def draw_brush_options(layout, context, brush, mode, popover=False):
 
         if is_sculptgl_clay(brush):
             layout.label(text="Drag to build clay, Ctrl to subtract")
+            settings = brush.sculpt_settings
+            filters = layout.column()
+            filters.use_property_split = False
+            filters.prop(settings, "use_sculptgl_stabilization", toggle=True)
+            if settings.use_sculptgl_stabilization:
+                filters.prop(settings, "sculptgl_stabilize_normal")
+                filters.prop(settings, "sculptgl_stabilize_plane")
+                filters.prop(settings, "sculptgl_normal_limit")
+                filters.prop(settings, "use_sculptgl_strength_pressure")
+                row = filters.row()
+                row.active = settings.use_sculptgl_strength_pressure
+                row.prop(settings, "sculptgl_pressure_smoothing")
         elif sculpt_brush_type in {'CLAY', 'CLAY_STRIPS'}:
             layout.prop(brush, "area_radius_factor", text="Position Radius")
             layout.prop(brush, "clay_normal_limit")
@@ -1632,7 +1650,7 @@ def brush_shared_settings(layout, context, brush, popover=False):
             pressure_name=pressure_name,
             slider=True,
         )
-        if not popover and strength_pressure and mode in {
+        if not popover and strength_pressure and not uses_sculptgl_stabilization(context, brush) and mode in {
             'PAINT_TEXTURE',
             'PAINT_2D',
             'SCULPT',

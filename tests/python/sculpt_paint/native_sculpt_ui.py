@@ -201,6 +201,23 @@ def sculptgl_motion(ctx):
     send('LEFTMOUSE', 'RELEASE', 32)
     yield .2
     np.testing.assert_array_equal(positions(bpy.context.object.data), original)
+    # Neutral mouse radius must not be interpreted as a half-pressure pen.
+    for enabled in (True, False):
+        brush = bpy.context.tool_settings.sculpt.brush
+        brush.sculpt_settings.use_sculptgl_stabilization = enabled
+        send('MOUSEMOVE', 'NOTHING', 0)
+        yield .2
+        send('LEFTMOUSE', 'PRESS', 0)
+        yield .2
+        send('MOUSEMOVE', 'NOTHING', 8)
+        yield .2
+        send('LEFTMOUSE', 'RELEASE', 8)
+        yield .2
+        np.testing.assert_allclose(positions(bpy.context.object.data) - original, first_dab, atol=2e-6)
+        with bpy.context.temp_override(**override):
+            assert bpy.ops.ed.undo() == {'FINISHED'}
+        yield .2
+    print("PASS SculptGL Clay stabilization mouse strength and radius", flush=True)
     # The first live stamp already has a direction from pen-down to the first sample.
     # A diagonal square spans about sqrt(2) times the screen width of an axis-aligned one.
     widths = []

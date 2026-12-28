@@ -31,7 +31,7 @@ def positions(mesh):
 
 
 def line(brush, ctx, scale=.38, spacing=.1, pen=False, y=0., invert=False, start=-.8, smooth=False,
-         backtrack=False):
+         backtrack=False, override_location=True):
     with bpy.context.temp_override(**ctx):
         view = bpy.context.region_data
         matrix = bpy.context.object.matrix_world
@@ -49,7 +49,8 @@ def line(brush, ctx, scale=.38, spacing=.1, pen=False, y=0., invert=False, start
                        is_start=i == 0, pressure=.12+.88*i/(len(points)-1) if pen else 1.,
                        size=brush.size, time=i/120, x_tilt=.35 if pen else 0., y_tilt=.05)
                   for i, p in enumerate(points)]
-        assert bpy.ops.sculpt.brush_stroke('EXEC_DEFAULT', True, stroke=stroke, override_location=True,
+        assert bpy.ops.sculpt.brush_stroke('EXEC_DEFAULT', True, stroke=stroke,
+                                           override_location=override_location,
                                            mode='INVERT' if invert else 'NORMAL',
                                            brush_toggle='SMOOTH' if smooth else 'None') == {'FINISHED'}
 
@@ -131,6 +132,60 @@ def sculptgl_dab(brush, ctx, pressure=.5, sign=1):
         assert bpy.ops.sculpt.brush_stroke(stroke=[dab], mode='NORMAL' if sign > 0 else 'INVERT',
                                            override_location=False) == {'FINISHED'}
     return .5 * brush.unprojected_size * (.25 + 1.5 * pressure)
+
+
+def test_sculptgl_stabilization():
+    def run(enabled, tip=.35, pressure=False, invert=False, surface='relief', **changes):
+        mesh, basis, _, ctx = clay_compare.setup("Clay", surface, 129)
+        brush = activate("SculptGL Clay")
+        brush.tip_roundness = tip
+        brush.hardness = .95
+        brush.use_pressure_strength = pressure
+        settings = brush.sculpt_settings
+        assert not settings.use_sculptgl_stabilization
+        assert settings.use_sculptgl_strength_pressure
+        np.testing.assert_allclose((settings.sculptgl_stabilize_normal, settings.sculptgl_stabilize_plane,
+                                    settings.sculptgl_pressure_smoothing, settings.sculptgl_normal_limit),
+                                   (.56, .43, .23, 1.14))
+        settings.use_sculptgl_stabilization = True
+        for key, value in changes.items():
+            setattr(settings, key, value)
+        settings.use_sculptgl_stabilization = enabled
+        assert brush.use_pressure_strength == pressure and brush.use_pressure_size
+        # Fix both radius and hit position for mirrored add/cut comparisons. Recasting
+        # through a perspective camera changes both as the surface moves.
+        if surface == 'flat':
+            brush.use_locked_size = 'SCENE'
+            brush.unprojected_size = .76
+        line(brush, ctx, pen=True, spacing=.15, invert=invert, override_location=surface != 'flat')
+        delta = positions(mesh) - basis.reshape(-1, 3)
+        assert np.isfinite(delta).all() and np.any(delta)
+        return delta
+
+    stabilized = run(True)
+    for key, value in (("sculptgl_stabilize_normal", 0), ("sculptgl_stabilize_plane", 0),
+                       ("sculptgl_normal_limit", .18), ("sculptgl_pressure_smoothing", 0),
+                       ("use_sculptgl_strength_pressure", False)):
+        assert np.max(np.abs(stabilized - run(True, **{key: value}))) > 1e-5, key
+    for tip in (0., .35, 1.):
+        ref = run(False, tip)
+        np.testing.assert_array_equal(ref, run(False, tip, sculptgl_stabilize_normal=1,
+                                                use_sculptgl_strength_pressure=False))
+        assert not np.array_equal(ref, run(False, tip, pressure=True))
+    add = run(True, surface='flat')
+    cut = run(True, surface='flat', invert=True)
+    np.testing.assert_allclose(add[:, 2], -cut[:, 2], atol=2e-6)
+    # The pen curve is the Clay Buildup asset's curve, independent of the radius curve.
+    for pressure in (.2, .5, .8):
+        mesh, _, _, ctx = clay_compare.setup("Clay", "flat", 129)
+        curve = activate("Clay Buildup").curve_strength
+        curve.initialize()
+        strength = curve.evaluate(curve.curves[0], pressure)
+        brush = activate("SculptGL Clay")
+        brush.sculpt_settings.use_sculptgl_stabilization = True
+        radius = sculptgl_dab(brush, ctx, pressure)
+        np.testing.assert_allclose(positions(mesh)[:, 2].max(), .05 * radius * strength, atol=2e-6)
+    print("PASS SculptGL Clay stabilization, pressure curve, inversion and bypass", flush=True)
 
 
 def test_sculptgl_tip():
@@ -707,6 +762,7 @@ if __name__ == '__main__':
     test_library()
     test_sculptgl_defaults()
     test_sculptgl_clay()
+    test_sculptgl_stabilization()
     test_sculptgl_tip()
     test_sculptgl_surface_alignment()
     test_sculptgl_texture()

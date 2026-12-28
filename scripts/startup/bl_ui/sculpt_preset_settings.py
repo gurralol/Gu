@@ -119,7 +119,15 @@ def _defaults(brush):
         data = json.loads(brush[DEFAULTS])
     except (ValueError, TypeError, RecursionError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    if brush.name == "SculptGL Clay":
+        # Older bundled libraries predate the optional filters. Include their DNA defaults
+        # so the first edit also round-trips before the library is regenerated.
+        for prop in brush.sculpt_settings.bl_rna.properties:
+            if prop.identifier.startswith(("sculptgl_", "use_sculptgl_")):
+                data.setdefault("sculpt_settings." + prop.identifier, prop.default)
+    return data
 
 
 def bundled(brush):

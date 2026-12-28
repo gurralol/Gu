@@ -122,7 +122,7 @@ static void tip_factors(const Brush &brush,
         continue;
       }
       const float falloff = use_curve ? 1.0f : 1.0f + d * d * d * (3.0f * d - 4.0f);
-      factors[i] *= std::abs(cache.bstrength) * z_positions[i] * std::max(0.0f, falloff);
+      factors[i] *= cache.clay.strength * z_positions[i] * std::max(0.0f, falloff);
     }
     if (!use_curve) {
       return;

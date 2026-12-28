@@ -245,6 +245,7 @@ struct StrokeCache {
     float depth = 1.0f;
     /* The exact footprint used to fit this symmetry pass's target plane. */
     brushes::clay::SculptGLTip sculptgl_tip;
+    CurveMapping *sculptgl_strength_curve = nullptr;
     bke::pbvh::BMeshStrokePositions bmesh_orig;
   } clay;
 
@@ -257,6 +258,15 @@ struct StrokeCache {
   };
   int frame_axis = 0;
   Map<int4, LocalPlane> form_frames;
+  /* Independent of the raw heading frame used by non-round tips. */
+  struct SculptGLPlane {
+    bool valid = false;
+    float3 location = float3(0);
+    float3 normal = float3(0);
+    float3 center = float3(0);
+    float strength = 0.0f;
+  };
+  Map<int4, SculptGLPlane> sculptgl_planes;
   Map<int, Vector<int3>> material_triangles;
 
   float3 last_location = float3(0);

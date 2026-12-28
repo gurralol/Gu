@@ -948,3 +948,36 @@ families, advanced, brushes, brush curve presets and automasking CTests passed.
 The comparison held the object-space radius and hits fixed. Live picking,
 perspective and front-facing selection can still vary with the view. Physical
 tablet hardware was not tested.
+
+## 23.11 Optional SculptGL Clay stabilization
+
+Compared the 23.10 executable to the daily build on a 129 × 129 relief grid.
+Replayed the same pen ramp at hardness 0.95 and roundness 0, 0.45 and 1, with
+both additive and inverted strokes, native strength pressure on and off, and
+custom falloff on the intermediate tip. All 12 outputs matched vertex for
+vertex after enabling, editing and disabling stabilization. An older project
+retained its edited tip and strength pressure with the master off.
+
+With stabilization on, changing each filter independently changed the measured
+stroke. The 0.35 roundness pen ramp produced the following maximum absolute
+coordinate changes compared with the starting settings, in object units.
+
+| Change | Maximum difference |
+| --- | ---: |
+| Stabilize Normal to 0 | 0.00996 |
+| Stabilize Height to 0 | 0.22848 |
+| Normal Limit to 0.18 rad | 0.16753 |
+| Pressure Smoothing to 0 | 0.01459 |
+| Strength Pressure off | 0.14144 |
+
+Normalized first-dab strengths at simulated pressures 0.2, 0.5 and 0.8 matched
+the Clay Buildup asset curve within 0.000001. Add and Ctrl heights on a flat
+grid mirrored within 0.000002 with identical hits and radius. Perspective
+recasting can produce different hits as each stroke alters the surface.
+Physical tablet hardware was not tested.
+
+Inspected the Brush popover with the switch off and on. Foreground mouse
+tests passed for neutral radius, strength, spacing, Ctrl, cancellation and
+undo. All six CTests passed (native, families, advanced, brushes, brush curve
+presets and automasking), including reopening alternating projects with
+different filter values and independent strength pressure choices.

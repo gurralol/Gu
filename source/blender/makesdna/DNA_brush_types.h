@@ -170,7 +170,7 @@ struct BrushCurvesSculptSettings {
 struct BrushSculptSettings {
   DNA_DEFINE_CXX_METHODS(BrushSculptSettings)
 
-  int version = 1;
+  int version = 2;
   int profile = 0;
   int material = 0;
   int seed = 0;
@@ -208,7 +208,13 @@ struct BrushSculptSettings {
   char use_clay_initial_dab = 0;
   /** Zero preserves SculptGL's analytic profile on existing brushes. */
   char use_sculptgl_brush_falloff = 0;
-  char _pad[2] = {};
+  char use_sculptgl_stabilization = 0;
+  char use_sculptgl_strength_pressure = 1;
+  /** Separate from the legacy Clay controls so switching profiles preserves both. */
+  float sculptgl_stabilize_normal = 0.56f;
+  float sculptgl_stabilize_plane = 0.43f;
+  float sculptgl_pressure_smoothing = 0.23f;
+  float sculptgl_normal_limit = 1.14f;
 };
 
 /** Opt-in deposition for texture draw brushes. Independent of sculpt paint flow. */

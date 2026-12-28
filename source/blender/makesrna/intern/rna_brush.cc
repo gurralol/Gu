@@ -2444,6 +2444,48 @@ static void rna_def_brush_sculpt_settings(BlenderRNA *brna)
                            "Replace the original SculptGL falloff with a preset or custom curve");
   RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
 
+  prop = RNA_def_property(srna, "use_sculptgl_stabilization", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_sdna(prop, nullptr, "use_sculptgl_stabilization", 1);
+  RNA_def_property_ui_text(prop,
+                           "Clay Buildup Stabilization",
+                           "Filter the SculptGL target plane and strength using Clay Buildup settings");
+  RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
+
+  prop = RNA_def_property(srna, "use_sculptgl_strength_pressure", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_sdna(prop, nullptr, "use_sculptgl_strength_pressure", 1);
+  RNA_def_property_ui_text(prop,
+                           "Strength Pressure",
+                           "Use the Clay Buildup pen strength curve while stabilization is on");
+  RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
+
+  prop = RNA_def_property(srna, "sculptgl_stabilize_normal", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_range(prop, 0.0f, 1.0f);
+  RNA_def_property_ui_text(prop,
+                           "Stabilize Normal",
+                           "Smooth changes in target plane orientation over the stroke");
+  RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
+
+  prop = RNA_def_property(srna, "sculptgl_stabilize_plane", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_range(prop, 0.0f, 1.0f);
+  RNA_def_property_ui_text(prop,
+                           "Stabilize Height",
+                           "Smooth changes in target plane height over the stroke");
+  RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
+
+  prop = RNA_def_property(srna, "sculptgl_pressure_smoothing", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_range(prop, 0.0f, 1.0f);
+  RNA_def_property_ui_text(prop,
+                           "Pressure Smoothing",
+                           "Smooth strength over up to half a brush radius of travel");
+  RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
+
+  prop = RNA_def_property(srna, "sculptgl_normal_limit", PROP_FLOAT, PROP_ANGLE);
+  RNA_def_property_range(prop, 0.0f, M_PI_2);
+  RNA_def_property_ui_text(prop,
+                           "Normal Limit",
+                           "Filter steep normals when sampling the plane (zero disables the limit)");
+  RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
+
   prop = RNA_def_property(srna, "use_clay_initial_dab", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_boolean_sdna(prop, nullptr, "use_clay_initial_dab", 1);
   RNA_def_property_ui_text(prop,

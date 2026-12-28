@@ -174,12 +174,24 @@ def test_file_settings():
             clay = choose("SculptGL Clay")
             assert not clay.use_smooth_pressure and clay.auto_smooth_factor == 0
             clay.size = 80 * i
+            if i == 1:
+                clay.sculpt_settings.use_sculptgl_stabilization = True
+                clay.sculpt_settings.sculptgl_stabilize_plane = .625
+                clay.sculpt_settings.use_sculptgl_stabilization = False
             if i == 2:
                 clay.use_smooth_pressure = True
                 clay.auto_smooth_factor = .25
                 clay.tip_roundness = .375
                 clay.hardness = .625
                 clay.sculpt_settings.use_sculptgl_brush_falloff = True
+                clay.use_pressure_strength = True
+                settings = clay.sculpt_settings
+                settings.use_sculptgl_stabilization = True
+                settings.use_sculptgl_strength_pressure = False
+                settings.sculptgl_stabilize_normal = .125
+                settings.sculptgl_stabilize_plane = .25
+                settings.sculptgl_pressure_smoothing = .375
+                settings.sculptgl_normal_limit = .5
                 clay.curve_distance_falloff_preset = 'CUSTOM'
                 curve = clay.curve_distance_falloff
                 curve.curves[0].points[2].location = (.5, .125)
@@ -209,6 +221,13 @@ def test_file_settings():
             assert bpy.context.scene.use_unified_shift_smooth
             assert bpy.context.scene.unified_shift_smooth == 'EDGE'
             clay = choose("SculptGL Clay")
+            settings = clay.sculpt_settings
+            assert settings.use_sculptgl_stabilization == (i == 2)
+            assert settings.use_sculptgl_strength_pressure == (i == 1)
+            assert clay.use_pressure_strength == (i == 2)
+            np.testing.assert_allclose((settings.sculptgl_stabilize_normal, settings.sculptgl_stabilize_plane,
+                                        settings.sculptgl_pressure_smoothing, settings.sculptgl_normal_limit),
+                                       (.125, .25, .375, .5) if i == 2 else (.56, .625, .23, 1.14))
             assert clay.use_smooth_pressure == (i == 2)
             assert clay.auto_smooth_factor == (.25 if i == 2 else 0)
             assert clay.tip_roundness == (.375 if i == 2 else 1)
