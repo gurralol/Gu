@@ -33,6 +33,8 @@
 
 #include "ED_view3d.hh"
 
+#include "brushes/sculptgl_tip.hh"
+
 namespace blender {
 
 namespace ed::sculpt_paint {
@@ -241,6 +243,8 @@ struct StrokeCache {
     float gain = 1.0f;
     float width = 1.0f;
     float depth = 1.0f;
+    /* The exact footprint used to fit this symmetry pass's target plane. */
+    brushes::clay::SculptGLTip sculptgl_tip;
     bke::pbvh::BMeshStrokePositions bmesh_orig;
   } clay;
 
@@ -249,6 +253,7 @@ struct StrokeCache {
     float3 location = float3(0);
     float3 normal = float3(0);
     float3 center = float3(0);
+    float3 heading = float3(0);
   };
   int frame_axis = 0;
   Map<int4, LocalPlane> form_frames;

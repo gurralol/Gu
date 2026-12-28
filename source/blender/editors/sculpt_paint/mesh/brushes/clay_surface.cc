@@ -144,20 +144,19 @@ static Sample reduce_samples(const IndexMask &mask, const SampleNode &sample_nod
 /* SculptGL Brush.stroke and SculptBase.areaNormal/areaCenter (MIT, see
  * tools/sculpt_dev/SculptGL-LICENSE.txt). Sample current vertices, with no radial or
  * texture weighting. Front-face culling applies only to the fitted plane. */
-static CursorSampleResult sample_sculptgl(const Depsgraph &depsgraph,
-                                          Object &object,
-                                          const bke::pbvh::IslandFilter &island,
-                                          const IndexMask &nodes,
-                                          const float roundness)
+static Sample sample_sculptgl_vertices(const Depsgraph &depsgraph,
+                                       Object &object,
+                                       const bke::pbvh::IslandFilter &island,
+                                       const IndexMask &nodes,
+                                       const SculptGLTip &tip,
+                                       const float radius)
 {
   SculptSession &ss = *object.runtime->sculpt_session;
   const StrokeCache &cache = *ss.cache;
   bke::pbvh::Tree &tree = *bke::object::pbvh_get(object);
-  bke::pbvh::update_normals(depsgraph, object, tree);
-  const SculptGLTip tip(roundness, cache.view_normal_symm, cache.tip_motion_normal_symm);
   const auto add = [&](Sample &sum, const int index, const float3 &p, const float3 &n, float w) {
     const float3 delta = p - cache.location_symm;
-    if (w > 0 && tip.distance_squared(delta) < math::square(cache.radius) &&
+    if (w > 0 && tip.distance_squared(delta) < math::square(radius) &&
         math::dot(n, cache.view_normal_symm) >= 0 && island.contains_vertex(index))
     {
       sum.offset += delta * w;
@@ -212,6 +211,66 @@ static CursorSampleResult sample_sculptgl(const Depsgraph &depsgraph,
       });
       break;
     }
+  }
+  return sample;
+}
+
+static CursorSampleResult sample_sculptgl(const Depsgraph &depsgraph,
+                                          Object &object,
+                                          const bke::pbvh::IslandFilter &island,
+                                          const IndexMask &nodes,
+                                          const float roundness,
+                                          const float gather_scale)
+{
+  StrokeCache &cache = *object.runtime->sculpt_session->cache;
+  bke::pbvh::update_normals(depsgraph, object, *bke::object::pbvh_get(object));
+
+  /* A circular sample gives an orientation independent of the corners we are about to
+   * place. The original round brush uses this sample directly, without a second pass. */
+  SculptGLTip &tip = cache.clay.sculptgl_tip;
+  tip = SculptGLTip();
+  Sample sample = sample_sculptgl_vertices(depsgraph, object, island, nodes, tip, cache.radius);
+  if (roundness < 1.0f) {
+    if (math::is_zero(sample.normal)) {
+      /* A coarse or masked surface may have only the corners available. The final
+       * sample below still restricts the target to the oriented footprint. */
+      sample = sample_sculptgl_vertices(
+          depsgraph, object, island, nodes, tip, cache.radius * gather_scale);
+    }
+    const int4 key(int(cache.mirror_symmetry_pass),
+                   cache.radial_symmetry_pass,
+                   cache.tile_pass,
+                   cache.frame_axis);
+    auto &frame = cache.form_frames.lookup_or_add_default(key);
+    if (math::is_zero(sample.normal)) {
+      frame.valid = false;
+      return {};
+    }
+    const float3 normal = math::normalize(sample.normal);
+    /* Mirror Clay Buildup's tangent heading, reversal handling and travel-based smoothing.
+     * Each symmetry pass follows its own surface. The first live dab can use motion from
+     * pen-down, while a single replay stamp starts at the resting cursor angle. */
+    const bool from_press = cache.first_time && cache.mouse != cache.initial_mouse;
+    const float3 delta = cache.location_symm -
+                         (from_press ? cache.initial_location_symm : frame.location);
+    const bool continuous = frame.valid && math::dot(normal, frame.normal) >= 0.35f &&
+                            math::length_squared(delta) <= math::square(2.0f * cache.radius);
+    float3 heading = continuous ? frame.heading : float3(0);
+    if (continuous || from_press) {
+      const float3 tangent = delta - normal * math::dot(delta, normal);
+      const float travel = math::length(tangent) / cache.radius;
+      if (travel > 1e-5f) {
+        float3 axis = math::normalize(tangent);
+        if (math::dot(axis, heading) < 0.0f) {
+          axis = -axis;
+        }
+        heading = math::normalize(math::interpolate(axis, heading, std::exp(-travel / 0.12f)));
+      }
+    }
+    frame = {true, cache.location_symm, normal, float3(0), heading};
+    const float3 axis = math::is_zero(heading) ? cache.tip_motion_normal_symm : heading;
+    tip = SculptGLTip(roundness, normal, axis);
+    sample = sample_sculptgl_vertices(depsgraph, object, island, nodes, tip, cache.radius);
   }
   if (sample.weight == 0 || math::is_zero(sample.normal)) {
     return {};
@@ -360,7 +419,7 @@ CursorSampleResult sample_surface(const Depsgraph &depsgraph,
     if (sculptgl) {
       /* The corners can reach beyond the circular cursor radius. */
       const float scale = math::interpolate(std::numbers::sqrt2_v<float>, 1.0f, brush.tip_roundness);
-      return sample_sculptgl(depsgraph, object, island, gather(scale), brush.tip_roundness);
+      return sample_sculptgl(depsgraph, object, island, gather(scale), brush.tip_roundness, scale);
     }
     const float3 delta = cache.location - state.location;
     const bool reset = !state.valid || math::length_squared(delta) > math::square(radius * 2);

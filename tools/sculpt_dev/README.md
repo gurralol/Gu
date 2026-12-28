@@ -37,6 +37,8 @@ Choose the Sculpting workspace and select a dense mesh. A low-poly cube needs su
 the controls under Brush Settings in Tip & Shape and Falloff.
 
 - **Tip Roundness** changes the footprint from square (0) through rounded corners to circular (1).
+  Square and rounded tips follow the local surface and the direction you drag.
+  A standalone replay dab without motion uses the cursor angle on the surface.
 - **Hardness** sets the fraction of the radius at full influence. A value of 0.5
   leaves the inner half at full strength and fits the falloff into the outer half.
 - **Use Brush Falloff** lets you select a preset or edit the Custom curve.

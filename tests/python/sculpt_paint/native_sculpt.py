@@ -7,7 +7,7 @@ import tempfile
 import bpy
 import numpy as np
 from bpy_extras.view3d_utils import location_3d_to_region_2d
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 
 sys.path.insert(0, str(Path(__file__).parent))
 import clay_compare
@@ -176,6 +176,51 @@ def test_sculptgl_tip():
     assert (square > 0).sum() > (rounded > 0).sum() > (original > 0).sum()
     assert square[d > 1.2].max() > .01 and rounded[d > 1.05].max() > .01
     print("PASS SculptGL roundness, hardness, presets, custom curve and inversion", flush=True)
+
+
+def sculptgl_surface(surface, roundness, tilt, roll, angle):
+    mesh, basis, _, ctx = clay_compare.setup("Clay", surface, 193)
+    brush = activate("SculptGL Clay")
+    brush.tip_roundness = roundness
+    brush.hardness = .98
+    brush.use_locked_size = 'SCENE'
+    brush.unprojected_size = 1.2
+    obj = bpy.context.object
+    obj.rotation_quaternion = (obj.rotation_quaternion @ Quaternion((0, 0, 1), roll)
+                               @ Quaternion((0, 1, 0), tilt))
+    bpy.context.view_layer.update()
+    # A small first dab establishes direction outside the measured footprint.
+    x, y = -1.12 * np.cos(angle), -1.12 * np.sin(angle)
+    z = np.sqrt(2.5**2 - x*x) - 2.5 if surface == 'cylinder' else 0
+    with bpy.context.temp_override(**ctx):
+        stroke = []
+        for i, p in enumerate(((x, y, z), (0, 0, 0))):
+            mouse = location_3d_to_region_2d(ctx['region'], bpy.context.region_data,
+                                             obj.matrix_world @ Vector(p))
+            stroke.append(dict(name="dab", mouse_event=mouse, mouse=mouse, location=p,
+                               is_start=i == 0, pressure=.5*i, size=brush.size, time=i/100,
+                               x_tilt=0, y_tilt=0))
+        assert bpy.ops.sculpt.brush_stroke(stroke=stroke, override_location=False) == {'FINISHED'}
+    delta = positions(mesh).reshape(basis.shape) - basis
+    delta[np.linalg.norm(basis, axis=2) > .87] = 0
+    return delta
+
+
+def test_sculptgl_surface_alignment():
+    # Rotate the surface relative to the camera, keeping object-space hits and radius fixed.
+    for surface in ('flat', 'cylinder'):
+        for roundness in (0., .45, 1.):
+            straight = sculptgl_surface(surface, roundness, 0, 0, 0)
+            diagonal = sculptgl_surface(surface, roundness, 0, 0, .55)
+            tilted = sculptgl_surface(surface, roundness, .97, .68, .55)
+            assert diagonal[:, :, 2].max() > .02
+            np.testing.assert_allclose(tilted, diagonal, atol=2e-6)
+            if roundness == 1:
+                np.testing.assert_allclose(diagonal, straight, atol=2e-6)
+            else:
+                # A rotated heading must rotate the corners, independently of camera roll.
+                assert np.max(abs(diagonal - straight)) > .01
+    print("PASS SculptGL Clay tangent heading and tilted plane and cylinder", flush=True)
 
 
 def test_sculptgl_clay():
@@ -663,6 +708,7 @@ if __name__ == '__main__':
     test_sculptgl_defaults()
     test_sculptgl_clay()
     test_sculptgl_tip()
+    test_sculptgl_surface_alignment()
     test_sculptgl_texture()
     test_sculptgl_backends()
     test_depth_independent_of_size()

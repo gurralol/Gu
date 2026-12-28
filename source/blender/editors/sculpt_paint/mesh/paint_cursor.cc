@@ -826,9 +826,7 @@ static void cursor_space_drawing_setup(const PaintCursorContext &pcontext)
     const float tip_rotation = pcontext.paint->runtime->brush_rotation;
     const float3 motion_normal = calc_motion_normal_from_angle(
         pcontext.vc, pcontext.location, tip_rotation);
-    const float3 axis = use_sculptgl_box_cursor(pcontext) ? pcontext.ss->cursor_view_normal :
-                                                           normal;
-    calc_brush_local_mat(axis, motion_normal, pcontext.location, 1.0f, local_mat, local_mat_inv);
+    calc_brush_local_mat(normal, motion_normal, pcontext.location, 1.0f, local_mat, local_mat_inv);
 
     GPU_matrix_mul(pcontext.vc.obact->object_to_world().ptr());
     GPU_matrix_mul(local_mat_inv);

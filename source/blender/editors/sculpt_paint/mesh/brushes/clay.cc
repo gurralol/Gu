@@ -108,7 +108,7 @@ static void tip_factors(const Brush &brush,
   if (brush.sculpt_settings.profile == SCULPT_FORM_SCULPTGL_CLAY) {
     /* SculptGL Flatten.flatten (MIT, tools/sculpt_dev/SculptGL-LICENSE.txt).
      * Measure from the pick, independently of the offset target plane. */
-    const SculptGLTip tip(brush.tip_roundness, cache.view_normal_symm, cache.tip_motion_normal_symm);
+    const SculptGLTip &tip = cache.clay.sculptgl_tip;
     for (const int i : distances.index_range()) {
       distances[i] = std::sqrt(tip.distance_squared(position(i) - cache.location_symm)) /
                      cache.radius;

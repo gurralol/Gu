@@ -919,3 +919,32 @@ plane offset are independent of hardness. Physical tablet input was not tested.
 The native, families, advanced, brushes, brush curve presets and automasking
 CTests passed, along with native_sculpt_ui.py. Alternating saved files restored
 the edited curve, preset, override switch, hardness and roundness independently.
+
+## 23.10 SculptGL Clay surface alignment
+
+For non-round tips, sample a mask-weighted local normal, project the stroke
+heading into the tangent plane and smooth changes of direction over travel as
+in Clay Buildup. Each symmetry pass keeps its own heading. Fit the target plane
+and calculate displacement with the same oriented footprint. A fully round tip
+still uses the original single spherical sample.
+
+Compared the 23.9 executable with the updated daily build using native strokes
+on a 193 × 193 plane and cylinder. The first small dab set the heading outside
+the measured region. Repeated the second dab at the same local hit and radius
+after tilting the object 0.97 radians and rolling it 0.68 radians relative to
+the camera. Hardness was 0.98. Tested stroke angles 0 and 0.55 radians.
+
+| Surface | Roundness | Previous maximum coordinate difference | Updated maximum |
+| --- | ---: | ---: | ---: |
+| Plane | 0 | 0.030000 | 3.73e-9 |
+| Plane | 0.45 | 0.030000 | 3.73e-9 |
+| Cylinder | 0 | 0.063284 | 1.50e-8 |
+| Cylinder | 0.45 | 0.060507 | 0 |
+
+All six fully round add and Ctrl passes from 23.9 matched vertex for vertex.
+The foreground simulated first square dab spanned 2.725 units horizontally
+and 3.75 on a diagonal drag. Ctrl, cancellation and undo passed. The native,
+families, advanced, brushes, brush curve presets and automasking CTests passed.
+The comparison held the object-space radius and hits fixed. Live picking,
+perspective and front-facing selection can still vary with the view. Physical
+tablet hardware was not tested.

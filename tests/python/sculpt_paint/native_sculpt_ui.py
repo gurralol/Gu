@@ -129,9 +129,9 @@ def sculptgl_motion(ctx):
     window, region = ctx['window'], ctx['region']
     override = dict(window=window, area=ctx['area'], region=region)
 
-    def send(key, value, dx, ctrl=False):
+    def send(key, value, dx, ctrl=False, dy=0):
         window.event_simulate(type=key, value=value, ctrl=ctrl, x=region.x + region.width//2 + dx,
-                              y=region.y + region.height//2)
+                              y=region.y + region.height//2 + dy)
 
     with bpy.context.temp_override(**override):
         bpy.ops.object.delete()
@@ -201,6 +201,28 @@ def sculptgl_motion(ctx):
     send('LEFTMOUSE', 'RELEASE', 32)
     yield .2
     np.testing.assert_array_equal(positions(bpy.context.object.data), original)
+    # The first live stamp already has a direction from pen-down to the first sample.
+    # A diagonal square spans about sqrt(2) times the screen width of an axis-aligned one.
+    widths = []
+    for dx, dy in ((8, 0), (6, 6)):
+        brush = bpy.context.tool_settings.sculpt.brush
+        brush.tip_roundness = 0
+        brush.hardness = .98
+        send('MOUSEMOVE', 'NOTHING', 0)
+        yield .2
+        send('LEFTMOUSE', 'PRESS', 0)
+        yield .2
+        send('MOUSEMOVE', 'NOTHING', dx, dy=dy)
+        yield .2
+        send('LEFTMOUSE', 'RELEASE', dx, dy=dy)
+        yield .2
+        moved = positions(bpy.context.object.data)[:, 2] > 0
+        widths.append(np.ptp(original[moved, 0]))
+        with bpy.context.temp_override(**override):
+            assert bpy.ops.ed.undo() == {'FINISHED'}
+        yield .2
+    assert 1.25 < widths[1] / widths[0] < 1.55, widths
+    print("PASS SculptGL Clay initial stroke heading", widths, flush=True)
     with bpy.context.temp_override(**override):
         activate("Clay")
         bpy.ops.object.mode_set(mode='OBJECT')

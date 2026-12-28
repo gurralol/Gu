@@ -5655,8 +5655,10 @@ bool SculptPaintStroke::test_start(wmOperator *op, const float2 mouse)
 
     cursor_geometry_info_update(*this->depsgraph, *paint, sculpt_, this->vc, base_, mouse, false);
 
-    if (brush.sculpt_brush_type == SCULPT_BRUSH_TYPE_GRAB &&
-        (brush.flag2 & BRUSH_GRAB_SILHOUETTE))
+    if ((brush.sculpt_brush_type == SCULPT_BRUSH_TYPE_GRAB &&
+         (brush.flag2 & BRUSH_GRAB_SILHOUETTE)) ||
+        (brush.sculpt_brush_type == SCULPT_BRUSH_TYPE_CLAY &&
+         brush.sculpt_settings.profile == SCULPT_FORM_SCULPTGL_CLAY && brush.tip_roundness < 1.0f))
     {
       /* A replay or a first click need not have a previous hover sample. */
       SculptSession &ss = *this->object->runtime->sculpt_session;
