@@ -348,9 +348,8 @@ class MeshBrushTests(unittest.TestCase):
                 h2, w2 = profile(firm)
                 self.assertGreater(h2, h1)
                 if name == "Clay":
-                    # Nomad flat reference, normalized by the visible brush radius.
-                    np.testing.assert_allclose(np.array([h1, w1, h2, w2]) / .32,
-                                               [.0318, .711, .0579, .973], rtol=.08)
+                    # Keep the Nomad width reference. Height now follows strength alone.
+                    np.testing.assert_allclose(np.array([w1, w2]) / .32, [.711, .973], rtol=.08)
                     # Check the base and crown independently of the half-height width.
                     widths = [profile(mark, fraction=f)[1] / .32
                               for mark in (medium, firm) for f in (.1, .75)]
@@ -376,6 +375,8 @@ class MeshBrushTests(unittest.TestCase):
                 self.assertLess(profile(fixed)[0], profile(full)[0])
                 size_only = replay(name, .332, strength_pressure=False)
                 self.assertGreater(profile(size_only)[0], h1)
+                np.testing.assert_allclose(profile(size_only)[0], profile(full)[0], rtol=.1)
+                np.testing.assert_allclose(profile(fixed)[0], h1, rtol=.1)
                 self.assertLess(profile(size_only)[1], profile(full)[1] * .8)
                 np.testing.assert_allclose(replay(name, .332, size_pressure=False, strength_pressure=False),
                                            full, atol=1e-5)

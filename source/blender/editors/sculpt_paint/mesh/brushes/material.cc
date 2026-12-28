@@ -346,6 +346,8 @@ struct Patch {
     const float sign = cache.bstrength < 0.0f ? -1.0f : 1.0f;
     const float travel = std::min(cache.clay.travel, 0.3f);
     const float response = sign * cache.clay.strength * (1.0f - 0.55f * material.stiffness);
+    /* The solver uses radius units. Keep lateral strain relative to the footprint. */
+    const float depth_scale = cache.depth_scale() / radius;
     const float3 motion = (cache.location_symm - cache.last_location_symm) / radius;
     const float3 direction = math::is_zero(cache.clay.direction_symm) ? math::orthogonal(normal) :
                                                                         cache.clay.direction_symm;
@@ -362,22 +364,23 @@ struct Patch {
       float3 push(0);
       switch (settings.profile) {
         case SCULPT_FORM_TISSUE:
-          push = -normal * (2.5f * w * w);
+          push = -normal * (2.5f * depth_scale * w * w);
           break;
         case SCULPT_FORM_COMPRESS:
-          push = tangent * 1.6f - normal * 1.3f;
+          push = tangent * 1.6f - normal * (1.3f * depth_scale);
           break;
         case SCULPT_FORM_GATHER:
           push = -tangent * 2.0f;
           break;
         case SCULPT_FORM_FOLD:
-          push = normal * std::exp(-22.0f * side * side) - across * (side * 3.0f);
+          push = normal * (depth_scale * std::exp(-22.0f * side * side)) -
+                 across * (side * 3.0f);
           break;
         case SCULPT_FORM_STRETCH:
           push = 2.0f * tangent;
           break;
         case SCULPT_FORM_SETTLE:
-          push = gravity;
+          push = gravity * depth_scale;
           break;
         case SCULPT_FORM_CONTACT:
           push = -normal * std::clamp(hits[i] / radius, -1.0f, 1.0f) * 4.0f;

@@ -31,6 +31,13 @@ Choose the Sculpting workspace and select a dense mesh. A low-poly cube needs su
 
 ## Stroke controls
 
+**Size and depth.** At the same zoom, resizing Gu Clay, Clay Buildup, Draw,
+Crease, Chisel or Inflate changes the footprint while keeping the same target
+depth. Strength still controls buildup and cutting. The depth scale matches
+the previous 40 px diameter tip. Surface shape, overlapping strokes and
+mesh resolution can still affect the final height. Essentials brushes keep
+their original behavior.
+
 **Clay and Clay Buildup.** Both presets use pressure for Size and Strength.
 Turn off the pen icon beside Size for a constant tip diameter. The resulting
 mark can still widen as the deposit gets taller. The pen icon beside Strength
@@ -53,7 +60,7 @@ With Form Profile set to Standard, Brush Settings includes these controls.
 - **Stroke Limit** starts at zero on both brushes. Keep the pen down and
   scrub to build up freely, or hold Ctrl to cut. For the gentler return
   passes from Step 3, try 1.25 on Clay and 1.50 on Clay Buildup. The value
-  multiplies radius and effective strength. Lift to start a new layer.
+  multiplies the fixed depth scale and effective strength. Lift to start a new layer.
   Reducing pressure leaves the previous deposit in place.
 - **Dab on Contact** lets Clay Buildup stamp at the cursor orientation
   as soon as the pen touches down. Turn it off to wait for the first

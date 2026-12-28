@@ -325,7 +325,7 @@ static void form_tip_draw(const PaintCursorContext &pcontext, const StrokeCache 
                             SCULPT_FORM_WRINKLE,
                             SCULPT_FORM_HAIR_GROOVE,
                             SCULPT_FORM_TISSUE);
-      const float depth = cache.radius * settings.depth * cache.clay.depth *
+      const float depth = cache.depth_scale() * settings.depth * cache.clay.depth *
                           ((cache.bstrength < 0) != cut ? -1.0f : 1.0f);
       immVertex3fv(pcontext.pos, symmetry_flip(center, ePaintSymmetryFlags(pass)));
       immVertex3fv(pcontext.pos,

@@ -145,7 +145,7 @@ void do_inflate_brush(const Depsgraph &depsgraph,
   bke::pbvh::Tree &pbvh = *bke::object::pbvh_get(object);
   const Brush &brush = *BKE_paint_brush_for_read(&sd.paint);
 
-  const float3 scale = ss.cache->scale * ss.cache->radius * ss.cache->bstrength;
+  const float3 scale = ss.cache->scale * ss.cache->depth_scale() * ss.cache->bstrength;
 
   threading::EnumerableThreadSpecific<LocalData> all_tls;
   switch (pbvh.type()) {

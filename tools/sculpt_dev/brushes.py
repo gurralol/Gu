@@ -115,8 +115,7 @@ def configure(brush, preset):
             brush.use_pressure_strength = True
             brush.use_offset_pressure = False
             brush.sculpt_settings.clay_stroke_limit = 0
-            # Radius scales the plane offset too. Compensate with an independent strength
-            # curve so light contact stays visible while zero pressure deposits nothing.
+            # Keep light contact visible while zero strength pressure deposits nothing.
             if name == "Soft Clay":
                 # The overlapping round dabs need a flatter center and shorter shoulder
                 # to match the measured widths at 10%, 50% and 75% of ridge height.

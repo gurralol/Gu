@@ -2415,7 +2415,7 @@ static void rna_def_brush_sculpt_settings(BlenderRNA *brna)
 
   prop = RNA_def_property(srna, "depth", PROP_FLOAT, PROP_FACTOR);
   RNA_def_property_range(prop, 0.000f, 1.000f);
-  RNA_def_property_ui_text(prop, "Depth", "Maximum relief as a fraction of the brush radius");
+  RNA_def_property_ui_text(prop, "Depth", "Scale the height or depth of the sculpted form");
   RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
 
   prop = RNA_def_property(srna, "shoulder", PROP_FLOAT, PROP_FACTOR);
@@ -2432,7 +2432,7 @@ static void rna_def_brush_sculpt_settings(BlenderRNA *brna)
   RNA_def_property_range(prop, 0.0f, 4.0f);
   RNA_def_property_ui_text(prop,
                            "Stroke Limit",
-                           "Limit buildup or cutting in one continuous stroke, in brush radii "
+                           "Limit buildup or cutting in one continuous stroke. The limit is "
                            "scaled by strength and pressure. Zero disables the limit");
   RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
 

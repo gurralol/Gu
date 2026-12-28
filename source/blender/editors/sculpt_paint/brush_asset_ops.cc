@@ -57,7 +57,7 @@ namespace blender::ed::sculpt_paint {
 
 /* Internal variants are still addressable by saved brush references, but are no longer
  * standalone assets in the shelf. Only resolve names inside this bundled brush file. */
-static bool is_sculpt_family_brush(const StringRef path)
+bool is_sculpt_family_brush(const StringRef path)
 {
   constexpr StringRef prefix = "brushes/blendphys_sculpt.blend/Brush/";
   if (!path.startswith(prefix)) {

@@ -433,7 +433,7 @@ CursorSampleResult sample_surface(const Depsgraph &depsgraph,
   const float3 normal = tilt_apply_to_normal(plane_normal, cache, brush.tilt_strength_factor);
   const float sign = cache.bstrength < 0.0f ? -1.0f : 1.0f;
   const float offset = form ? 0.0f : std::abs(brush_plane_offset_get(brush, ss));
-  const float3 center = plane_center + normal * cache.scale * (radius * offset * sign);
+  const float3 center = plane_center + normal * cache.scale * (cache.depth_scale() * offset * sign);
   const bool projected = brush.falloff_shape == PAINT_FALLOFF_SHAPE_TUBE;
   const float4x4 mat = calc_local_matrix(
       brush, cache, projected ? cache.view_normal_symm : normal, center, sign < 0);

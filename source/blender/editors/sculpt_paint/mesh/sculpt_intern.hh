@@ -195,6 +195,14 @@ struct StrokeToggleSettings {
 struct StrokeCache {
   /* Invariants */
   float initial_radius = 0.0f;
+  /* Gu deposits use a fixed screen-space depth at stroke start. Other brushes follow size. */
+  float fixed_depth = 0.0f;
+
+  float depth_scale() const
+  {
+    return fixed_depth > 0.0f ? fixed_depth : radius;
+  }
+
   float3 scale = float3(0);
   struct {
     uint8_t flag = 0;

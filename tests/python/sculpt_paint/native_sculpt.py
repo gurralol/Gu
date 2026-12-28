@@ -84,6 +84,26 @@ def test_library():
     print("Activated all", len(names), flush=True)
 
 
+def test_depth_independent_of_size():
+    for name in ("Soft Clay", "Clay Buildup", "Round Draw", "Fine Incision", "Form Inflate",
+                 "Sculpt Crease", "Ribbon"):
+        for invert in ((False, True) if name in {"Soft Clay", "Clay Buildup"} else (False,)):
+            peaks, widths = [], []
+            for scale in (.2, .6):
+                mesh, _, _, ctx = clay_compare.setup("Clay", "flat", 193)
+                line(activate(name), ctx, scale=scale, invert=invert)
+                z = positions(mesh)[:, 2].reshape(193, 193)
+                if invert:
+                    assert z.min() < 0 and abs(z.min()) > z.max()
+                # Compare peak displacement and the transverse footprint of the whole stroke.
+                profile = np.max(abs(z), axis=1)
+                peaks.append(profile.max())
+                widths.append(np.count_nonzero(profile > profile.max() * .1))
+            assert peaks[0] > 0 and widths[1] > widths[0], (name, widths)
+            np.testing.assert_allclose(peaks[0], peaks[1], rtol=.1, err_msg=name)
+            print(name, invert, "peak heights", peaks, "widths", widths, flush=True)
+
+
 def test_forms():
     for name in ("Soft Clay", "Sculpt Crease", "Hair Clump", "Wrinkle", "Skin Pores", "Soft Tissue",
                  "Flesh Grab", "Fold", "Compress", "Gather", "Stretch", "Settle", "Ribbon"):
@@ -325,12 +345,13 @@ def test_clay_backends():
             settings = brush.sculpt_settings
             assert settings.profile == 'STANDARD' and settings.clay_stroke_limit == 0, name
             settings.clay_stroke_limit = limit
-            limits[name] = .28 * brush.strength * .5
             for sign in (1, -1):
                 # The limit must also hold on split or collapsed edges.
                 if sign < 0:
                     settings.clay_stroke_limit = .5
                 line(brush, ctx, scale=.28, spacing=.25, y=sign * y, invert=sign < 0, backtrack=True)
+            # Convert the fixed 20 px depth to object space at the stroke location.
+            limits[name] = 20 * brush.unprojected_size / brush.size * brush.strength * .5
         # A reversal without a lift must undo in one step.
         line(brush, ctx, scale=.28, spacing=.25, backtrack=True)
         with bpy.context.temp_override(area=ctx["area"], region=ctx["region"]):
@@ -456,6 +477,7 @@ def test_symmetry():
 
 if __name__ == '__main__':
     test_library()
+    test_depth_independent_of_size()
     test_forms()
     test_backends()
     test_stack()

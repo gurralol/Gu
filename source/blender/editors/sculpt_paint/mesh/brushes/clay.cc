@@ -95,7 +95,7 @@ static void tip_distances(const Brush &brush,
   calc_brush_cube_distances<float2>(brush, positions, distances);
 }
 
-/* The matrix expresses signed distance to the target in radii, positive on the
+/* The matrix expresses signed distance to the target in depth units, positive on the
  * depositing side for either stroke direction. Apply the exponential after mask,
  * texture and falloff so subdividing a step preserves the convergence rate. */
 static void deposit(const Brush &brush,
@@ -199,9 +199,9 @@ static void form_deposit(const Brush &brush,
     if (!orig_positions.is_empty()) {
       /* Undo positions are shared by all dabs and symmetry passes until pen-up.
        * The signed offset points into the cut for Subtract. Measure only movement
-       * along this direction, in radii, preserving relief present at pen-down.
+       * along this direction, in depth units, preserving relief present at pen-down.
        * Feathering divides the deposit between overlapping tips, not their limit. */
-      const float3 axis = offset / cache.radius_squared;
+      const float3 axis = offset / math::square(cache.depth_scale());
       const float limit = settings.clay_stroke_limit * cache.clay.strength / cache.feather;
       for (const int i : factors.index_range()) {
         if (factors[i] > 0.0f) {
@@ -504,7 +504,8 @@ void preview_section(const Brush &brush,
                                distances,
                                1.0f,
                                influence);
-  const float3 offset = cache.clay.normal * (cache.bstrength < 0 ? -cache.radius : cache.radius);
+  const float3 offset = cache.clay.normal * cache.depth_scale() *
+                        (cache.bstrength < 0 ? -1.0f : 1.0f);
   form_deposit(
       brush, cache, xy, depths, [&](int i) { return points[i]; }, {}, offset, influence, delta);
   for (const int i : points.index_range()) {
@@ -533,7 +534,7 @@ void apply(const Depsgraph &depsgraph,
   if (brush.falloff_shape == PAINT_FALLOFF_SHAPE_TUBE) {
     /* The view-aligned matrix already projects XY. Keep the unprojected positions and
      * evaluate signed depth along the actual surface normal, even on a tilted plane. */
-    const float3 depth = plane_normal * ((flip ? 1.0f : -1.0f) / ss.cache->radius);
+    const float3 depth = plane_normal * ((flip ? 1.0f : -1.0f) / ss.cache->depth_scale());
     mat[0][2] = depth.x;
     mat[1][2] = depth.y;
     mat[2][2] = depth.z;
@@ -541,7 +542,7 @@ void apply(const Depsgraph &depsgraph,
   }
 
   const float strength = flip ? -1.0f : 1.0f;
-  const float3 offset = plane_normal * strength * ss.cache->radius;
+  const float3 offset = plane_normal * strength * ss.cache->depth_scale();
 
   threading::EnumerableThreadSpecific<LocalData> all_tls;
   switch (pbvh.type()) {
@@ -629,7 +630,8 @@ float4x4 calc_local_matrix(const Brush &brush,
   mat = math::normalize(mat);
 
   /* Scale brush local space matrix. */
-  const float4x4 scale = math::from_scale<float4x4>(float3(cache.radius));
+  const float4x4 scale = math::from_scale<float4x4>(
+      float3(cache.radius, cache.radius, cache.depth_scale()));
   float4x4 tmat = mat * scale;
   tmat.y_axis() *= brush.tip_scale_x;
   mat = math::invert(tmat);

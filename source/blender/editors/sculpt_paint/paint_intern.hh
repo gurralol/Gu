@@ -12,6 +12,7 @@
 #include "BLI_math_vector_types.hh"
 #include "BLI_rand.hh"
 #include "BLI_span.hh"
+#include "BLI_string_ref.hh"
 
 #include "BKE_paint_types.hh"
 
@@ -92,6 +93,8 @@ enum class BrushSwitchMode : int8_t {
 };
 
 namespace ed::sculpt_paint {
+
+bool is_sculpt_family_brush(StringRef path);
 
 /* stroke operator */
 #define PAINT_STROKE_MODAL_CANCEL 1

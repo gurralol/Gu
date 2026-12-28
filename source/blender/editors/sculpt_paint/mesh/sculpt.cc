@@ -35,6 +35,7 @@
 #include "BLI_task_c.hh"
 #include "BLI_vector.hh"
 
+#include "DNA_asset_types.h"
 #include "DNA_brush_types.h"
 #include "DNA_customdata_types.h"
 #include "DNA_key_types.h"
@@ -2616,6 +2617,15 @@ static IndexMask pbvh_gather_cursor_update(Object &ob, bool use_original, IndexM
   });
 }
 
+static bool use_fixed_depth_falloff(const StrokeCache &cache, const Brush &brush)
+{
+  return cache.fixed_depth > 0.0f && brush.falloff_shape == PAINT_FALLOFF_SHAPE_SPHERE &&
+         ELEM(brush.sculpt_brush_type,
+              SCULPT_BRUSH_TYPE_DRAW,
+              SCULPT_BRUSH_TYPE_DRAW_SHARP,
+              SCULPT_BRUSH_TYPE_INFLATE);
+}
+
 /** \return All nodes that are potentially within the cursor or brush's area of influence. */
 static IndexMask pbvh_gather_generic(Object &ob,
                                      const Brush &brush,
@@ -2627,7 +2637,10 @@ static IndexMask pbvh_gather_generic(Object &ob,
   const bke::pbvh::Tree &pbvh = *bke::object::pbvh_get(ob);
 
   const float3 center = ss.cache->location_symm;
-  const float radius_sq = math::square(ss.cache->radius * radius_scale);
+  const float radius = use_fixed_depth_falloff(*ss.cache, brush) ?
+                           std::max(ss.cache->radius, ss.cache->fixed_depth) :
+                           ss.cache->radius;
+  const float radius_sq = math::square(radius * radius_scale);
   const bool ignore_ineffective = brush.sculpt_brush_type != SCULPT_BRUSH_TYPE_MASK;
   switch (brush.falloff_shape) {
     case PAINT_FALLOFF_SHAPE_SPHERE: {
@@ -5730,6 +5743,13 @@ static void stroke_cache_update(ViewContext &vc,
   /* Truly temporary data that isn't stored in properties. */
   if (stroke_is_first_brush_step_of_symmetry_pass(*ss.cache)) {
     cache.initial_radius = object_space_radius_get(*cache.vc, paint, brush, cache.location);
+    const AssetWeakReference *asset = paint.brush_asset_reference;
+    if (asset && asset->asset_library_type == ASSET_LIBRARY_ESSENTIALS &&
+        asset->relative_asset_identifier && is_sculpt_family_brush(asset->relative_asset_identifier))
+    {
+      /* Match the former displacement of a 40 px tip, independent of size and size pressure. */
+      cache.fixed_depth = paint_calc_object_space_radius(*cache.vc, cache.location, 20.0f);
+    }
 
     if (!BKE_brush_use_locked_size(&paint, &brush)) {
       BKE_brush_unprojected_size_set(&paint, &brush, cache.initial_radius * 2.0f);
@@ -6977,6 +6997,34 @@ void calc_local_positions(const Span<float3> positions,
   }
 }
 
+/* Keep raised points inside the same falloff as the tip narrows. A spherical falloff
+ * would attenuate successive dabs sooner for a small tip, even at the stroke center. */
+static void calc_deposit_distances(const SculptSession &ss,
+                                   const Brush &brush,
+                                   const Span<float3> positions,
+                                   const Span<int> verts,
+                                   const MutableSpan<float> distances)
+{
+  const StrokeCache &cache = *ss.cache;
+  if (use_fixed_depth_falloff(cache, brush)) {
+    const float3 axis = cache.view_normal_symm;
+    const float scale = cache.radius / cache.fixed_depth;
+    for (const int i : distances.index_range()) {
+      const float3 delta = positions[verts.is_empty() ? i : verts[i]] - cache.location_symm;
+      const float z = math::dot(delta, axis);
+      distances[i] = math::length(delta + axis * (z * (scale - 1.0f)));
+    }
+    return;
+  }
+  const auto shape = eBrushFalloffShape(brush.falloff_shape);
+  if (verts.is_empty()) {
+    calc_brush_distances(ss, positions, shape, distances);
+  }
+  else {
+    calc_brush_distances(ss, positions, verts, shape, distances);
+  }
+}
+
 void calc_factors_common_mesh_indexed(const Depsgraph &depsgraph,
                                       const Brush &brush,
                                       const Object &object,
@@ -6999,8 +7047,7 @@ void calc_factors_common_mesh_indexed(const Depsgraph &depsgraph,
     calc_front_face(cache.view_normal_symm, vert_normals, verts, factors);
   }
 
-  calc_brush_distances(
-      ss, vert_positions, verts, eBrushFalloffShape(brush.falloff_shape), distances);
+  calc_deposit_distances(ss, brush, vert_positions, verts, distances);
   filter_distances_with_radius(cache.radius, distances, factors);
   apply_hardness_to_distances(cache, distances);
   calc_brush_strength_factors(cache, brush, distances, factors);
@@ -7032,7 +7079,7 @@ void calc_factors_common_mesh(const Depsgraph &depsgraph,
     calc_front_face(cache.view_normal_symm, vert_normals, verts, factors);
   }
 
-  calc_brush_distances(ss, positions, eBrushFalloffShape(brush.falloff_shape), distances);
+  calc_deposit_distances(ss, brush, positions, {}, distances);
   filter_distances_with_radius(cache.radius, distances, factors);
   apply_hardness_to_distances(cache, distances);
   calc_brush_strength_factors(cache, brush, distances, factors);
@@ -7066,7 +7113,7 @@ void calc_factors_common_grids(const Depsgraph &depsgraph,
 
   r_distances.resize(positions.size());
   const MutableSpan<float> distances = r_distances;
-  calc_brush_distances(ss, positions, eBrushFalloffShape(brush.falloff_shape), distances);
+  calc_deposit_distances(ss, brush, positions, {}, distances);
   filter_distances_with_radius(cache.radius, distances, factors);
   apply_hardness_to_distances(cache, distances);
   calc_brush_strength_factors(cache, brush, distances, factors);
@@ -7152,7 +7199,7 @@ void calc_factors_common_bmesh(const Depsgraph &depsgraph,
 
   r_distances.resize(verts.size());
   const MutableSpan<float> distances = r_distances;
-  calc_brush_distances(ss, positions, eBrushFalloffShape(brush.falloff_shape), distances);
+  calc_deposit_distances(ss, brush, positions, {}, distances);
   filter_distances_with_radius(cache.radius, distances, factors);
   apply_hardness_to_distances(cache, distances);
   calc_brush_strength_factors(cache, brush, distances, factors);
@@ -7236,7 +7283,7 @@ void calc_factors_common_from_orig_data_mesh(const Depsgraph &depsgraph,
     calc_front_face(cache.view_normal_symm, normals, factors);
   }
 
-  calc_brush_distances(ss, positions, eBrushFalloffShape(brush.falloff_shape), distances);
+  calc_deposit_distances(ss, brush, positions, {}, distances);
   filter_distances_with_radius(cache.radius, distances, factors);
   apply_hardness_to_distances(cache, distances);
   calc_brush_strength_factors(cache, brush, distances, factors);
@@ -7271,7 +7318,7 @@ void calc_factors_common_from_orig_data_grids(const Depsgraph &depsgraph,
 
   r_distances.resize(positions.size());
   const MutableSpan<float> distances = r_distances;
-  calc_brush_distances(ss, positions, eBrushFalloffShape(brush.falloff_shape), distances);
+  calc_deposit_distances(ss, brush, positions, {}, distances);
   filter_distances_with_radius(cache.radius, distances, factors);
   apply_hardness_to_distances(cache, distances);
   calc_brush_strength_factors(cache, brush, distances, factors);
@@ -7305,7 +7352,7 @@ void calc_factors_common_from_orig_data_bmesh(const Depsgraph &depsgraph,
 
   r_distances.resize(verts.size());
   const MutableSpan<float> distances = r_distances;
-  calc_brush_distances(ss, positions, eBrushFalloffShape(brush.falloff_shape), distances);
+  calc_deposit_distances(ss, brush, positions, {}, distances);
   filter_distances_with_radius(cache.radius, distances, factors);
   apply_hardness_to_distances(cache, distances);
   calc_brush_strength_factors(cache, brush, distances, factors);

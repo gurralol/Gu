@@ -195,7 +195,7 @@ void do_draw_brush(const Depsgraph &depsgraph,
 
   const float3 effective_normal = tilt_effective_normal_get(ss, brush);
 
-  const float3 offset = effective_normal * ss.cache->radius * ss.cache->scale *
+  const float3 offset = effective_normal * ss.cache->depth_scale() * ss.cache->scale *
                         ss.cache->bstrength;
 
   offset_positions(depsgraph, sd, object, offset, node_mask);
