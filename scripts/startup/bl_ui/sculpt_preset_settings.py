@@ -57,6 +57,10 @@ def values(brush):
 
 def _preset_curves(brush):
     # Clay is the public asset copied from the original Soft Clay preset.
+    if brush.name == "SculptGL Clay":
+        yield "curve_distance_falloff", brush.curve_distance_falloff
+        yield "curve_hardness", brush.curve_hardness
+        return
     if brush.name not in {"Clay", "Soft Clay", "Clay Buildup"}:
         return
     keys = ("curve_size", "curve_strength")

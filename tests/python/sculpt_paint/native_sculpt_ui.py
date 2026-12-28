@@ -129,8 +129,8 @@ def sculptgl_motion(ctx):
     window, region = ctx['window'], ctx['region']
     override = dict(window=window, area=ctx['area'], region=region)
 
-    def send(key, value, dx):
-        window.event_simulate(type=key, value=value, x=region.x + region.width//2 + dx,
+    def send(key, value, dx, ctrl=False):
+        window.event_simulate(type=key, value=value, ctrl=ctrl, x=region.x + region.width//2 + dx,
                               y=region.y + region.height//2)
 
     with bpy.context.temp_override(**override):
@@ -164,6 +164,7 @@ def sculptgl_motion(ctx):
                 radius = bpy.context.tool_settings.sculpt.brush.unprojected_size * .5
                 peak = positions(bpy.context.object.data)[:, 2].max()
                 np.testing.assert_allclose(peak, .05 * radius, rtol=.03)
+                first_dab = positions(bpy.context.object.data) - original
         send('LEFTMOUSE', 'RELEASE', 32)
         yield .2
         result = positions(bpy.context.object.data)
@@ -175,6 +176,19 @@ def sculptgl_motion(ctx):
             assert bpy.ops.ed.undo() == {'FINISHED'}
         yield .2
         np.testing.assert_array_equal(positions(bpy.context.object.data), original)
+    send('MOUSEMOVE', 'NOTHING', 0)
+    yield .2
+    send('LEFTMOUSE', 'PRESS', 0, ctrl=True)
+    yield .2
+    send('MOUSEMOVE', 'NOTHING', 8, ctrl=True)
+    yield .2
+    np.testing.assert_allclose(positions(bpy.context.object.data) - original, -first_dab, atol=2e-6)
+    send('LEFTMOUSE', 'RELEASE', 8, ctrl=True)
+    yield .2
+    with bpy.context.temp_override(**override):
+        assert bpy.ops.ed.undo() == {'FINISHED'}
+    yield .2
+    print("PASS SculptGL Clay Ctrl inversion", flush=True)
     send('MOUSEMOVE', 'NOTHING', 0)
     yield .2
     send('LEFTMOUSE', 'PRESS', 0)

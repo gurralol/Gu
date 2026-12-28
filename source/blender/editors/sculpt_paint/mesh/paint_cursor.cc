@@ -553,9 +553,23 @@ static void point_with_symmetry_draw(const PaintMode paint_mode,
   }
 }
 
+static bool use_sculptgl_box_cursor(const PaintCursorContext &pcontext)
+{
+  return pcontext.mode == PaintMode::Sculpt &&
+         pcontext.brush->sculpt_brush_type == SCULPT_BRUSH_TYPE_CLAY &&
+         pcontext.brush->sculpt_settings.profile == SCULPT_FORM_SCULPTGL_CLAY &&
+         pcontext.brush->tip_roundness < 1.0f;
+}
+
+static bool use_rounded_box_cursor(const PaintCursorContext &pcontext)
+{
+  return use_sculptgl_box_cursor(pcontext) ||
+         BKE_brush_has_cube_tip(pcontext.brush, pcontext.mode);
+}
+
 static void inactive_cursor_draw(PaintCursorContext &pcontext)
 {
-  const bool has_cube_tip = BKE_brush_has_cube_tip(pcontext.brush, pcontext.mode);
+  const bool has_cube_tip = use_rounded_box_cursor(pcontext);
   const float roundness = has_cube_tip ? pcontext.brush->tip_roundness : 1.0f;
   const float tip_scale_x = has_cube_tip ? pcontext.brush->tip_scale_x : 1.0f;
   const float alpha = std::clamp(BKE_brush_alpha_get(pcontext.paint, pcontext.brush), 0.0f, 1.0f);
@@ -802,7 +816,7 @@ static void cursor_space_drawing_setup(const PaintCursorContext &pcontext)
                                                  pcontext.brush->tilt_strength_factor) :
                             pcontext.normal;
 
-  if (BKE_brush_has_cube_tip(pcontext.brush, pcontext.mode)) {
+  if (use_rounded_box_cursor(pcontext)) {
     float local_mat[4][4];
     float local_mat_inv[4][4];
 
@@ -812,7 +826,9 @@ static void cursor_space_drawing_setup(const PaintCursorContext &pcontext)
     const float tip_rotation = pcontext.paint->runtime->brush_rotation;
     const float3 motion_normal = calc_motion_normal_from_angle(
         pcontext.vc, pcontext.location, tip_rotation);
-    calc_brush_local_mat(normal, motion_normal, pcontext.location, 1.0f, local_mat, local_mat_inv);
+    const float3 axis = use_sculptgl_box_cursor(pcontext) ? pcontext.ss->cursor_view_normal :
+                                                           normal;
+    calc_brush_local_mat(axis, motion_normal, pcontext.location, 1.0f, local_mat, local_mat_inv);
 
     GPU_matrix_mul(pcontext.vc.obact->object_to_world().ptr());
     GPU_matrix_mul(local_mat_inv);
@@ -833,7 +849,7 @@ static void cursor_space_drawing_setup(const PaintCursorContext &pcontext)
 
 static void main_inactive_cursor_draw(const PaintCursorContext &pcontext)
 {
-  bool has_cube_tip = BKE_brush_has_cube_tip(pcontext.brush, pcontext.mode);
+  bool has_cube_tip = use_rounded_box_cursor(pcontext);
   const float roundness = has_cube_tip ? pcontext.brush->tip_roundness : 1.0f;
   const float tip_scale_x = has_cube_tip ? pcontext.brush->tip_scale_x : 1.0f;
   const float alpha = std::clamp(BKE_brush_alpha_get(pcontext.paint, pcontext.brush), 0.0f, 1.0f);

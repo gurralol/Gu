@@ -117,6 +117,67 @@ def test_sculptgl_defaults():
     print("PASS SculptGL Clay size-only pressure and spherical selection", flush=True)
 
 
+def sculptgl_dab(brush, ctx, pressure=.5, sign=1):
+    with bpy.context.temp_override(**ctx):
+        view = bpy.context.region_data
+
+        def project(x):
+            return location_3d_to_region_2d(
+                ctx['region'], view, bpy.context.object.matrix_world @ Vector((x, 0, 0)))
+
+        brush.size = round(2 * (project(.6) - project(0)).length)
+        dab = dict(name="dab", mouse_event=project(0), mouse=project(0), location=(0, 0, 0),
+                   is_start=True, pressure=pressure, size=brush.size, time=0, x_tilt=0, y_tilt=0)
+        assert bpy.ops.sculpt.brush_stroke(stroke=[dab], mode='NORMAL' if sign > 0 else 'INVERT',
+                                           override_location=False) == {'FINISHED'}
+    return .5 * brush.unprojected_size * (.25 + 1.5 * pressure)
+
+
+def test_sculptgl_tip():
+    def stamp(roundness=1., hardness=0., preset=None, sign=1):
+        mesh, basis, _, ctx = clay_compare.setup("Clay", "flat", 193)
+        brush = activate("SculptGL Clay")
+        assert brush.tip_roundness == 1 and brush.hardness == 0
+        assert not brush.sculpt_settings.use_sculptgl_brush_falloff
+        brush.tip_roundness = roundness
+        brush.hardness = hardness
+        if preset:
+            brush.sculpt_settings.use_sculptgl_brush_falloff = True
+            brush.curve_distance_falloff_preset = preset
+            if preset == 'CUSTOM':
+                curve = brush.curve_distance_falloff
+                curve.curves[0].points[2].location = (.5, .15)
+                curve.update()
+        radius = sculptgl_dab(brush, ctx, sign=sign)
+        z = positions(mesh)[:, 2].reshape(193, 193) / (.05 * radius)
+        return basis[:, :, :2] / radius, z
+
+    xy, original = stamp()
+    d = np.linalg.norm(xy, axis=2)
+    _, square = stamp(0.)
+    _, rounded = stamp(.5)
+    _, hard = stamp(hardness=.5)
+    _, solid = stamp(hardness=1.)
+    _, linear = stamp(preset='LIN')
+    _, custom = stamp(preset='CUSTOM')
+    _, inverted = stamp(.5, .35, 'LIN', -1)
+    _, positive = stamp(.5, .35, 'LIN')
+    np.testing.assert_allclose(inverted, -positive, atol=1e-5)
+    np.testing.assert_allclose(linear, np.maximum(1 - d, 0), atol=1e-5)
+    np.testing.assert_allclose(solid, (d < 1).astype(float), atol=1e-5)
+    np.testing.assert_allclose(hard[d < .5], 1, atol=1e-5)
+    assert np.max(custom[abs(d - .5) < .01]) < .2
+    assert np.all(hard[d >= 1] == 0) and hard.sum() > original.sum()
+    # Corner radius changes the diagonal reach without widening the center on either axis.
+    np.testing.assert_allclose(square[96], rounded[96], atol=2e-5)
+    # The replay grid is aligned to the saved viewport quaternion. Its axes can differ
+    # slightly from screen axes in the background projection.
+    np.testing.assert_allclose(square[96], original[96], atol=2e-4)
+    assert (square > 0).sum() > (rounded > 0).sum() > (original > 0).sum()
+    assert square[d > 1.2].max() > .01 and rounded[d > 1.05].max() > .01
+    print("PASS SculptGL roundness, hardness, presets, custom curve and inversion", flush=True)
+
+
 def test_sculptgl_clay():
     # Replay supplies already sampled dabs. Modal threshold and subdivision are tested in the UI.
     for surface, pressure, sign in (('flat', 0., 1), ('flat', .5, 1), ('flat', 1., -1),
@@ -135,19 +196,7 @@ def test_sculptgl_clay():
             weights[p[:, 1] > .1] *= .35
             mask = mesh.attributes.new('.sculpt_mask', 'FLOAT', 'POINT')
             mask.data.foreach_set("value", 1 - weights)
-        with bpy.context.temp_override(**ctx):
-            view = bpy.context.region_data
-
-            def project(x):
-                return location_3d_to_region_2d(
-                    ctx['region'], view, bpy.context.object.matrix_world @ Vector((x, 0, 0)))
-
-            brush.size = round(2 * (project(.6) - project(0)).length)
-            dab = dict(name="dab", mouse_event=project(0), mouse=project(0), location=(0, 0, 0),
-                       is_start=True, pressure=pressure, size=brush.size, time=0, x_tilt=0, y_tilt=0)
-            assert bpy.ops.sculpt.brush_stroke(stroke=[dab], mode='NORMAL' if sign > 0 else 'INVERT',
-                                               override_location=False) == {'FINISHED'}
-        radius = .5 * brush.unprojected_size * (.25 + 1.5 * pressure)
+        radius = sculptgl_dab(brush, ctx, pressure, sign)
         d = np.linalg.norm(p, axis=1) / radius
         front = (d < 1) & (normals[:, 2] >= 0)
         center = np.average(p[front], axis=0, weights=weights[front])
@@ -196,6 +245,11 @@ def test_sculptgl_backends():
             sculpt.constant_detail_resolution = 18
         brush = activate("SculptGL Clay")
         for sign in (-1, 1):
+            if sign > 0:
+                brush.tip_roundness = .4
+                brush.hardness = .45
+                brush.sculpt_settings.use_sculptgl_brush_falloff = True
+                brush.curve_distance_falloff_preset = 'LIN'
             line(brush, ctx, scale=.23, spacing=.25, y=.7 * sign, invert=sign < 0)
         if backend == 'Multires':
             bpy.ops.sculpt.sculptmode_toggle()
@@ -608,6 +662,7 @@ if __name__ == '__main__':
     test_library()
     test_sculptgl_defaults()
     test_sculptgl_clay()
+    test_sculptgl_tip()
     test_sculptgl_texture()
     test_sculptgl_backends()
     test_depth_independent_of_size()

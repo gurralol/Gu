@@ -880,3 +880,42 @@ and native_sculpt_ui.py. Alternating between two saved projects restored the
 default and edited Auto Smooth settings independently. Compared all 61 Gu brush
 data blocks with 23.7. Only SculptGL Clay changed in the stored defaults and
 preset controls. Catalog IDs and preview pixels matched throughout.
+
+## 23.9 SculptGL Clay controls and Ctrl comparison
+
+Ctrl + left mouse selects INVERT. The stroke toggle passes that sign to
+brush_flip. Both directions use the same magnitude and a target offset of
+0.1 radius on opposite sides of the fitted plane. No balance change was made.
+
+On the daily build, replayed 33 equally spaced native dabs from x = −0.8 to
+0.8 at y = 0 on a 193 × 193 grid of width 4, nominal radius about 0.32,
+pressure 0.5 and strength 0.5. Each direction started from a fresh identical
+surface. The ridge and groove each used one previous pass on the same path.
+Height is the largest signed change from the starting surface of that pass.
+The integral sums vertical changes times the original grid cell area, a volume
+estimate that ignores lateral movement.
+
+| Initial surface | Add height | Ctrl height | Add integral | Ctrl integral |
+| --- | ---: | ---: | ---: | ---: |
+| Flat | +0.073996 | −0.074272 | +0.052383 | −0.053028 |
+| Ridge | +0.053074 | −0.103559 | +0.040699 | −0.065217 |
+| Groove | +0.103266 | −0.053943 | +0.065346 | −0.042058 |
+
+One flat dab gave ±0.015981. Successive hits sample the changing surface
+and unproject at its depth. The flat pass differed by 0.37% in peak and
+1.23% in integrated magnitude. The larger effect on relief reversed in the
+groove because the starting distance to the target plane reversed.
+
+With the new controls at their defaults, all six passes reproduced the
+pre-change vertex coordinates exactly. A pressure ramp in a 23.8 file also
+matched exactly after reloading. A foreground simulated Ctrl stroke matched
+the opposite of the additive dab within 0.000002. Inspected the original and
+Custom Shape popovers, including the rounded cursor. Roundness 0, 0.5 and 1
+affected 3273, 3089 and 2593 vertices on the flat tip fixture. Both plane
+sampling and deposition use the rounded footprint. Hardness remaps distance
+before the analytic or selected native curve. The radial boundary and the
+plane offset are independent of hardness. Physical tablet input was not tested.
+
+The native, families, advanced, brushes, brush curve presets and automasking
+CTests passed, along with native_sculpt_ui.py. Alternating saved files restored
+the edited curve, preset, override switch, hardness and roundness independently.

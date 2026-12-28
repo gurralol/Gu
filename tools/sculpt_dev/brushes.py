@@ -124,7 +124,14 @@ def configure(brush, preset):
         brush.use_offset_pressure = False
         brush.use_pressure_spacing = False
         brush.use_pressure_jitter = False
+        brush.tip_roundness = 1
+        brush.hardness = 0
         brush.use_hardness_pressure = False
+        brush.sculpt_settings.use_sculptgl_brush_falloff = False
+        brush.curve_distance_falloff_preset = 'SMOOTH'
+        # Start the editable curve close to the analytic profile, with a few useful handles.
+        set_curve(brush.curve_distance_falloff,
+                  [(d, 1 - 4*d**3 + 3*d**4) for d in (0, .25, .5, .75, 1)], 'AUTO_CLAMPED')
         brush.use_pressure_masking = 'NONE'
         brush.use_flow_pressure = False
         brush.use_wet_mix_pressure = False

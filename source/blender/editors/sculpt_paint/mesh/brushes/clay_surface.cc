@@ -8,6 +8,8 @@
 
 #include "editors/sculpt_paint/mesh/brushes/brushes.hh"
 
+#include <numbers>
+
 #include "DNA_brush_types.h"
 #include "DNA_mesh_types.h"
 #include "DNA_object_types.h"
@@ -31,6 +33,7 @@
 #include "editors/sculpt_paint/paint_intern.hh"
 
 #include "bmesh.hh"
+#include "sculptgl_tip.hh"
 
 namespace blender::ed::sculpt_paint::brushes::clay {
 
@@ -144,15 +147,17 @@ static Sample reduce_samples(const IndexMask &mask, const SampleNode &sample_nod
 static CursorSampleResult sample_sculptgl(const Depsgraph &depsgraph,
                                           Object &object,
                                           const bke::pbvh::IslandFilter &island,
-                                          const IndexMask &nodes)
+                                          const IndexMask &nodes,
+                                          const float roundness)
 {
   SculptSession &ss = *object.runtime->sculpt_session;
   const StrokeCache &cache = *ss.cache;
   bke::pbvh::Tree &tree = *bke::object::pbvh_get(object);
   bke::pbvh::update_normals(depsgraph, object, tree);
+  const SculptGLTip tip(roundness, cache.view_normal_symm, cache.tip_motion_normal_symm);
   const auto add = [&](Sample &sum, const int index, const float3 &p, const float3 &n, float w) {
     const float3 delta = p - cache.location_symm;
-    if (w > 0 && math::length_squared(delta) < math::square(cache.radius) &&
+    if (w > 0 && tip.distance_squared(delta) < math::square(cache.radius) &&
         math::dot(n, cache.view_normal_symm) >= 0 && island.contains_vertex(index))
     {
       sum.offset += delta * w;
@@ -353,7 +358,9 @@ CursorSampleResult sample_surface(const Depsgraph &depsgraph,
       island.ids = ss.topology_island_cache->vert_island_ids;
     }
     if (sculptgl) {
-      return sample_sculptgl(depsgraph, object, island, gather(1.0f));
+      /* The corners can reach beyond the circular cursor radius. */
+      const float scale = math::interpolate(std::numbers::sqrt2_v<float>, 1.0f, brush.tip_roundness);
+      return sample_sculptgl(depsgraph, object, island, gather(scale), brush.tip_roundness);
     }
     const float3 delta = cache.location - state.location;
     const bool reset = !state.valid || math::length_squared(delta) > math::square(radius * 2);

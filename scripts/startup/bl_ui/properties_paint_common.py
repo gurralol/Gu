@@ -911,8 +911,6 @@ class ShapePanel(BrushPanel):
         layout.use_property_split = True
         layout.use_property_decorate = False
         if mode == 'SCULPT':
-            if is_sculptgl_clay(brush):
-                return
             if brush.sculpt_capabilities.has_hardness:
                 row = layout.row(align=True)
                 row.prop(brush, "hardness", slider=True)
@@ -929,6 +927,9 @@ class ShapePanel(BrushPanel):
                             custom_curve_name="curve_hardness",
                         )
 
+            if is_sculptgl_clay(brush):
+                layout.prop(brush, "tip_roundness", slider=True)
+                return
             if brush.sculpt_capabilities.has_tip_roundness:
                 layout.row(align=True)
                 layout.prop(brush, "tip_roundness")
@@ -967,12 +968,15 @@ class ShapePanel(BrushPanel):
         layout.use_property_split = True
         layout.use_property_decorate = False
 
-        if mode == 'SCULPT' and is_sculptgl_clay(brush):
-            layout.label(text="SculptGL Clay uses a fixed spherical falloff")
-            return
-
         if self.is_popover or mode not in {'SCULPT', 'PAINT_TEXTURE'}:
             self.draw_tip(context)
+
+        sculptgl = mode == 'SCULPT' and is_sculptgl_clay(brush)
+        if sculptgl:
+            layout.prop(brush.sculpt_settings, "use_sculptgl_brush_falloff")
+            if not brush.sculpt_settings.use_sculptgl_brush_falloff:
+                layout.label(text="Original SculptGL falloff")
+                return
 
         layout.use_property_split = False
         col = layout.column(align=True)
@@ -991,6 +995,10 @@ class ShapePanel(BrushPanel):
             )
             col = layout.column(align=True)
             row = col.row(align=True)
+
+        if sculptgl:
+            # The sampled plane and radial influence always use the same footprint.
+            return
 
         show_falloff_shape = False
         if mode in {'SCULPT', 'PAINT_VERTEX', 'PAINT_WEIGHT'} and brush.sculpt_brush_type != 'POSE':

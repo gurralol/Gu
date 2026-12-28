@@ -177,6 +177,13 @@ def test_file_settings():
             if i == 2:
                 clay.use_smooth_pressure = True
                 clay.auto_smooth_factor = .25
+                clay.tip_roundness = .375
+                clay.hardness = .625
+                clay.sculpt_settings.use_sculptgl_brush_falloff = True
+                clay.curve_distance_falloff_preset = 'CUSTOM'
+                curve = clay.curve_distance_falloff
+                curve.curves[0].points[2].location = (.5, .125)
+                curve.update()
             choose("Thumb Smear").strength = .16 * i
             choose("Soft Clay").sculpt_settings.clay_stroke_limit = .5 * i
             choose("Clay Buildup").sculpt_settings.clay_stroke_limit = 0 if i == 1 else 2
@@ -204,6 +211,12 @@ def test_file_settings():
             clay = choose("SculptGL Clay")
             assert clay.use_smooth_pressure == (i == 2)
             assert clay.auto_smooth_factor == (.25 if i == 2 else 0)
+            assert clay.tip_roundness == (.375 if i == 2 else 1)
+            assert clay.hardness == (.625 if i == 2 else 0)
+            assert clay.sculpt_settings.use_sculptgl_brush_falloff == (i == 2)
+            assert clay.curve_distance_falloff_preset == ('CUSTOM' if i == 2 else 'SMOOTH')
+            point = clay.curve_distance_falloff.curves[0].points[2]
+            assert point.location.y == (.125 if i == 2 else .6875)
             assert clay.size == 80 * i and clay.sculpt_settings.profile == 'SCULPTGL_CLAY'
             assert abs(choose("Thumb Smear").strength - .16 * i) < 1e-5
             assert choose("Soft Clay").sculpt_settings.clay_stroke_limit == .5 * i

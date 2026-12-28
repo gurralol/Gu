@@ -24,7 +24,7 @@ Choose the Sculpting workspace and select a dense mesh. A low-poly cube needs su
 
 **Shared tools.** Choose **Preset → Smooth** to start with Edge Aware and use its menu for the other five filters. Set **Shift Smooth** in Brush Settings separately for each brush. Enable the brush icon beside Shift Smooth to share one choice across the scene. Turn it off to resume each preset’s own choice. While masking, Shift smooths mask weights. Choose **Preset → Mask** or press M with a Gu brush in the default keymap to toggle Soft Mask and return to your previous brush. With a stock brush, M uses the usual Essentials Mask. Ctrl inverts brushes that support it.
 
-- **SculptGL Clay** starts at a 50 px radius and 0.5 strength. Drag to add material or hold Ctrl to cut. A stationary click leaves no mark. The pen changes the radius from 25% to 175%, with half pressure matching the mouse. Drag farther than 15% of the base radius to place a dab. Each dab fits a new plane to the visible, front-facing vertices and uses a fixed spherical falloff. Reduce the radius to make shallower marks. Only Size uses pressure by default. Auto Smooth and its pen toggle are off. The sphere can reach disconnected parts of the same mesh. Enable Topology auto-masking to isolate the part under the cursor.
+- **SculptGL Clay** starts at a 50 px radius and 0.5 strength. Drag to add material or hold Ctrl to cut. A stationary click leaves no mark. The pen changes the radius from 25% to 175%, with half pressure matching the mouse. Drag farther than 15% of the base radius to place a dab. Each dab fits a new plane to the visible, front-facing vertices and starts with the original spherical falloff. Reduce the radius to make shallower marks. Only Size uses pressure by default. Auto Smooth and its pen toggle are off. The sphere can reach disconnected parts of the same mesh. Enable Topology auto-masking to isolate the part under the cursor.
 - **Soft Clay**, **Crisp Strips** and **Clay Buildup** shape broad forms. The ordinary brush controls for radius, strength, pressure, symmetry, masks, face sets and falloff still apply.
 - **Chisel Cut**, **Ribbon**, **Hair Clump** and **Sculpt Crease** follow the stroke direction. Change width, depth, shoulder where available, heading smoothing and tilt response in Brush Settings. The moving ellipse shows working width and the cross ticks show the transverse axis. The larger falloff can still affect the surrounding surface.
 - Try **Edge Aware**, **Volume Smooth** and **Directional Smooth** across a sharp ridge. **Surface Relax** redistributes points tangentially. **Planar Polish** flattens relief locally.
@@ -32,6 +32,19 @@ Choose the Sculpting workspace and select a dense mesh. A low-poly cube needs su
 - **Muscle**, **Fat Pad**, **Skin Tension**, **Wrinkle** and **Skin Pores** are detail brushes. Small pores need dense geometry. Adjust grain and seed for the pattern.
 
 ## Stroke controls
+
+**SculptGL Clay edges.** Open Shape in the Sculpt Mode header. You can also find
+the controls under Brush Settings in Tip & Shape and Falloff.
+
+- **Tip Roundness** changes the footprint from square (0) through rounded corners to circular (1).
+- **Hardness** sets the fraction of the radius at full influence. A value of 0.5
+  leaves the inner half at full strength and fits the falloff into the outer half.
+- **Use Brush Falloff** lets you select a preset or edit the Custom curve.
+  Turn it off to use the original SculptGL equation. Set Hardness to 0 and
+  Tip Roundness to 1 to restore the full original response.
+
+Ctrl reverses the target plane at the same strength. Cutting a ridge can move
+the surface farther than building on its crest. The reverse happens in a groove.
 
 **Size and depth.** At the same zoom, resizing Gu Clay, Clay Buildup, Draw,
 Crease, Chisel or Inflate changes the footprint while keeping the same target

@@ -37,6 +37,7 @@
 #include "bmesh.hh"
 
 #include "clay_preview.hh"
+#include "sculptgl_tip.hh"
 
 namespace blender::ed::sculpt_paint::brushes::clay {
 
@@ -106,22 +107,33 @@ static void tip_factors(const Brush &brush,
 {
   if (brush.sculpt_settings.profile == SCULPT_FORM_SCULPTGL_CLAY) {
     /* SculptGL Flatten.flatten (MIT, tools/sculpt_dev/SculptGL-LICENSE.txt).
-     * Distance is spherical about the pick, not about the offset target plane. */
+     * Measure from the pick, independently of the offset target plane. */
+    const SculptGLTip tip(brush.tip_roundness, cache.view_normal_symm, cache.tip_motion_normal_symm);
+    for (const int i : distances.index_range()) {
+      distances[i] = std::sqrt(tip.distance_squared(position(i) - cache.location_symm)) /
+                     cache.radius;
+    }
+    apply_hardness_to_distances(1.0f, cache.hardness, distances);
+    const bool use_curve = brush.sculpt_settings.use_sculptgl_brush_falloff;
     for (const int i : factors.index_range()) {
-      const float d = math::distance(position(i), cache.location_symm) / cache.radius;
+      const float d = distances[i];
       if (d >= 1.0f || z_positions[i] <= 0.0f) {
         factors[i] = 0.0f;
         continue;
       }
-      const float falloff = 1.0f + d * d * d * (3.0f * d - 4.0f);
+      const float falloff = use_curve ? 1.0f : 1.0f + d * d * d * (3.0f * d - 4.0f);
       factors[i] *= std::abs(cache.bstrength) * z_positions[i] * std::max(0.0f, falloff);
     }
-    return;
+    if (!use_curve) {
+      return;
+    }
   }
-  apply_plane_trim_factors(brush, z_positions, factors);
-  tip_distances(brush, xy_positions, distances);
-  filter_distances_with_radius(1.0f, distances, factors);
-  apply_hardness_to_distances(1.0f, cache.hardness, distances);
+  else {
+    apply_plane_trim_factors(brush, z_positions, factors);
+    tip_distances(brush, xy_positions, distances);
+    filter_distances_with_radius(1.0f, distances, factors);
+    apply_hardness_to_distances(1.0f, cache.hardness, distances);
+  }
   BKE_brush_calc_curve_factors(eBrushCurvePreset(brush.curve_distance_falloff_preset),
                                brush.curve_distance_falloff,
                                distances,

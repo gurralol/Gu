@@ -404,6 +404,7 @@ access in `tools/sculpt_dev/README.md`.
 - [x] 23.6 Separate Gu sculpt depth from tip size and verify peak displacement, width, pressure and inversion.
 - [x] 23.7 Add a separate native SculptGL Clay shelf brush and verify plane fitting, pressure, stroke sampling and selection.
 - [x] 23.8 Remove inherited SculptGL Clay effects and verify size-only pressure, sphere selection and file-local overrides.
+- [x] 23.9 Measure SculptGL Clay inversion and add Tip Roundness, Hardness and editable falloff while preserving the original default.
 
 Use the [capture guide](../../tools/sculpt_dev/CLAY_BENCHMARK.md),
 [baseline](../../tools/sculpt_dev/VALIDATION.md#231a-clay-reference-benchmark),

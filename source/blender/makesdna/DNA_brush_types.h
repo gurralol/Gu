@@ -206,7 +206,9 @@ struct BrushSculptSettings {
   float clay_stroke_limit = 0.0f;
   /** Allow a strip to use its resting orientation before motion establishes a direction. */
   char use_clay_initial_dab = 0;
-  char _pad[3] = {};
+  /** Zero preserves SculptGL's analytic profile on existing brushes. */
+  char use_sculptgl_brush_falloff = 0;
+  char _pad[2] = {};
 };
 
 /** Opt-in deposition for texture draw brushes. Independent of sculpt paint flow. */
