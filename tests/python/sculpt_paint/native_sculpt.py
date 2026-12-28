@@ -84,6 +84,39 @@ def test_library():
     print("Activated all", len(names), flush=True)
 
 
+def test_sculptgl_defaults():
+    clay_compare.setup("Clay", "flat", 33)
+    brush = activate("SculptGL Clay")
+    assert brush.auto_smooth_factor == 0 and not brush.use_smooth_pressure
+    pressure = {prop.identifier for prop in brush.bl_rna.properties
+                if prop.type == 'BOOLEAN' and prop.identifier.startswith('use_')
+                and 'pressure' in prop.identifier and getattr(brush, prop.identifier)}
+    assert pressure == {'use_pressure_size'}, pressure
+    assert brush.use_pressure_masking == 'NONE'
+    assert brush.direction == 'ADD' and brush.use_accumulate and not brush.use_frontface
+    assert brush.stroke_method == 'SPACE' and brush.use_scene_spacing == 'VIEW'
+    assert not brush.use_unified_input_samples and brush.input_samples == 1
+    assert not brush.texture and not brush.mask_texture
+    assert brush.falloff_shape == 'SPHERE'
+    for name in ('use_smooth_stroke', 'use_space_attenuation', 'use_adaptive_space', 'jitter',
+                 'stabilize_normal', 'stabilize_plane', 'clay_normal_limit', 'clay_pressure_smoothing',
+                 'use_plane_trim', 'use_original_plane', 'use_original_normal', 'tilt_strength_factor',
+                 'topology_rake_factor'):
+        assert not getattr(brush, name), name
+    for name in ('pressure_smoothing', 'heading_smoothing', 'position_smoothing', 'width_pressure',
+                 'depth_pressure', 'tilt_aspect', 'tilt', 'entry_taper', 'exit_taper',
+                 'speed_attenuation', 'clay_stroke_limit', 'use_clay_initial_dab'):
+        assert not getattr(brush.sculpt_settings, name), name
+    mask = brush.mesh_automasking_settings
+    assert not any(getattr(mask, prop.identifier) for prop in mask.bl_rna.properties
+                   if prop.identifier.startswith('use_automasking_'))
+    # The reference picks the full sphere. Gu topology protection remains opt-in.
+    result, _ = clay_compare.run("SculptGL Clay", "thin", "single", n=97, pressure=.5,
+                                 library="blendphys_sculpt.blend")
+    assert result["back_max"] > .001
+    print("PASS SculptGL Clay size-only pressure and spherical selection", flush=True)
+
+
 def test_sculptgl_clay():
     # Replay supplies already sampled dabs. Modal threshold and subdivision are tested in the UI.
     for surface, pressure, sign in (('flat', 0., 1), ('flat', .5, 1), ('flat', 1., -1),
@@ -551,6 +584,8 @@ def test_isolation():
         ctx = bpy.context.copy()
         set_view3d_context_override(ctx)
         brush = activate(name)
+        if name == 'SculptGL Clay':
+            brush.mesh_automasking_settings.use_automasking_topology = True
         line(brush, ctx, scale=.22)
         after = positions(mesh)
         assert np.any(after[~back] != before[~back])
@@ -571,6 +606,7 @@ def test_symmetry():
 
 if __name__ == '__main__':
     test_library()
+    test_sculptgl_defaults()
     test_sculptgl_clay()
     test_sculptgl_texture()
     test_sculptgl_backends()

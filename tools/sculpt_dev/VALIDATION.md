@@ -859,3 +859,24 @@ Gu uses its own picking, vertex normals, topology protection, symmetry, texture
 mapping and remeshing. A linked shelf asset needs a local copy for a file-local
 image. Physical pen hardware and side-by-side interactive comparisons with the
 SculptGL renderer were not tested.
+
+## 23.8 SculptGL Clay defaults
+
+The 23.7 asset inherited an enabled Auto Smooth pen toggle from Essentials Clay,
+even at zero smoothing. Only Size now uses pressure. The generator clears the
+dormant Clay filters, stabilization and extra pressure channels. It also disables
+the Gu topology mask because SculptBase.makeStroke calls Picking.pickVerticesInSphere.
+The disconnected sheet test checks both the default spherical reach and protection
+when Topology is enabled. Scene-level auto-masking still applies.
+
+The previous preset saver checked a nonexistent use_pressure_smooth property.
+The corrected SculptGL Clay controls include use_smooth_pressure. A saved override
+of the smoothing amount can still apply. New edits to the pen toggle also persist.
+Restart Gu to load the updated asset and scripts. In an edited file, set Auto
+Smooth to zero and turn off its pen icon to preserve other brush edits.
+
+On 28 December 2026 the daily build passed bl_sculpt_native, bl_sculpt_families
+and native_sculpt_ui.py. Alternating between two saved projects restored the
+default and edited Auto Smooth settings independently. Compared all 61 Gu brush
+data blocks with 23.7. Only SculptGL Clay changed in the stored defaults and
+preset controls. Catalog IDs and preview pixels matched throughout.

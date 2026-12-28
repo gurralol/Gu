@@ -105,7 +105,8 @@ def configure(brush, preset):
     brush.use_unified_strength = False
     brush.strength = strength
     brush.spacing = spacing
-    brush.mesh_automasking_settings.use_automasking_topology = True
+    # SculptGL uses pickVerticesInSphere, including disconnected vertices inside the tip.
+    brush.mesh_automasking_settings.use_automasking_topology = name != "SculptGL Clay"
     if name == "SculptGL Clay":
         # SculptGL uses a 50 pixel radius. Gu stores diameter and a linear pressure curve.
         brush.use_unified_size = False
@@ -115,12 +116,45 @@ def configure(brush, preset):
         brush.use_pressure_size = True
         brush.curve_size.clip_max_y = 1.75
         set_curve(brush.curve_size, [(0, .25), (1, 1.75)], 'VECTOR')
+        # Only size responds to pressure. Clear dormant Clay switches even at zero influence.
         brush.use_pressure_strength = False
+        brush.auto_smooth_factor = 0
+        brush.use_smooth_pressure = False
+        brush.use_pressure_area_radius = False
+        brush.use_offset_pressure = False
+        brush.use_pressure_spacing = False
+        brush.use_pressure_jitter = False
+        brush.use_hardness_pressure = False
+        brush.use_pressure_masking = 'NONE'
+        brush.use_flow_pressure = False
+        brush.use_wet_mix_pressure = False
+        brush.use_wet_persistence_pressure = False
+        brush.use_density_pressure = False
+        brush.direction = 'ADD'
         brush.use_frontface = False
         brush.use_accumulate = True
         brush.stroke_method = 'SPACE'
+        brush.use_scene_spacing = 'VIEW'
+        brush.use_space_attenuation = False
+        brush.use_adaptive_space = False
         brush.use_smooth_stroke = False
+        brush.jitter = 0
         brush.falloff_shape = 'SPHERE'
+        brush.use_plane_trim = False
+        brush.use_original_normal = False
+        brush.use_original_plane = False
+        brush.normal_radius_factor = brush.area_radius_factor = 1
+        brush.plane_offset = .1
+        brush.stabilize_normal = brush.stabilize_plane = 0
+        brush.clay_normal_limit = brush.clay_pressure_smoothing = 0
+        brush.tilt_strength_factor = brush.topology_rake_factor = 0
+        brush.texture = brush.mask_texture = None
+        form = brush.sculpt_settings
+        form.pressure_smoothing = form.position_smoothing = form.heading_smoothing = 0
+        form.width_pressure = form.depth_pressure = form.tilt_aspect = form.tilt = 0
+        form.entry_taper = form.exit_taper = form.speed_attenuation = 0
+        form.clay_stroke_limit = 0
+        form.use_clay_initial_dab = False
     elif source in {'Clay', 'Clay Strips'}:
         brush.stabilize_normal = .56
         brush.stabilize_plane = .43

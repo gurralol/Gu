@@ -15,7 +15,7 @@ CONTROLS = """
     use_pressure_size use_pressure_strength use_pressure_spacing spacing jitter jitter_absolute
     use_pressure_jitter use_smooth_stroke smooth_stroke_radius smooth_stroke_factor
     stroke_method input_samples falloff_shape curve_distance_falloff_preset hardness
-    auto_smooth_factor use_pressure_smooth normal_radius_factor area_radius_factor
+    auto_smooth_factor normal_radius_factor area_radius_factor
     tilt_strength_factor crease_pinch_factor plane_offset use_offset_pressure plane_trim use_plane_trim
     plane_depth plane_height normal_weight rake_factor pose_offset topology_rake_factor
     minimum_distance rate dash_ratio boundary_offset disconnected_distance_max
@@ -36,6 +36,11 @@ _pending = {}
 
 
 def controls(brush):
+    if brush.name == "SculptGL Clay":
+        # Explicit edits can override the preset's size-only pressure response.
+        for name in ("use_smooth_pressure", "use_pressure_area_radius", "use_hardness_pressure",
+                     "use_pressure_masking"):
+            yield name, brush, name
     for name in CONTROLS:
         if hasattr(brush, name):
             yield name, brush, name

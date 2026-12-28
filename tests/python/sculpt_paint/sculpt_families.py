@@ -171,7 +171,12 @@ def test_file_settings():
     with tempfile.TemporaryDirectory() as directory:
         for i in (1, 2):
             clay_compare.setup("Clay", "flat", 33)
-            choose("SculptGL Clay").size = 80 * i
+            clay = choose("SculptGL Clay")
+            assert not clay.use_smooth_pressure and clay.auto_smooth_factor == 0
+            clay.size = 80 * i
+            if i == 2:
+                clay.use_smooth_pressure = True
+                clay.auto_smooth_factor = .25
             choose("Thumb Smear").strength = .16 * i
             choose("Soft Clay").sculpt_settings.clay_stroke_limit = .5 * i
             choose("Clay Buildup").sculpt_settings.clay_stroke_limit = 0 if i == 1 else 2
@@ -197,6 +202,8 @@ def test_file_settings():
             assert bpy.context.scene.use_unified_shift_smooth
             assert bpy.context.scene.unified_shift_smooth == 'EDGE'
             clay = choose("SculptGL Clay")
+            assert clay.use_smooth_pressure == (i == 2)
+            assert clay.auto_smooth_factor == (.25 if i == 2 else 0)
             assert clay.size == 80 * i and clay.sculpt_settings.profile == 'SCULPTGL_CLAY'
             assert abs(choose("Thumb Smear").strength - .16 * i) < 1e-5
             assert choose("Soft Clay").sculpt_settings.clay_stroke_limit == .5 * i
