@@ -32,6 +32,32 @@ class TestReferences(unittest.TestCase):
         self.space = self.area.spaces.active
         self.assertIsInstance(self.space, bpy.types.SpaceReferences)
 
+    def test_layout_at_different_zooms(self):
+        ops = bpy.ops.references
+        space = self.space
+        with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
+            ops.new()
+            self.assertEqual((space.initial_width, space.pack_padding), (320, 8))
+            space.initial_width = 120
+            for zoom, dimensions in ((0.25, (16, 32)), (4, (128, 64))):
+                space.zoom = zoom
+                source = bpy.data.images.new("Reference", *dimensions)
+                ops.add(session_uid=source.session_uid, location=(25, 50))
+            images = space.board.images
+            self.assertEqual([tuple(i.size) for i in images], [(120, 240), (120, 60)])
+            for item in images:
+                self.assertEqual(tuple(item.position), (25, 50))
+                item.selected = True
+            for padding in (0, 13):
+                space.pack_padding = padding
+                for zoom in (0.25, 4):
+                    space.zoom = zoom
+                    self.assertEqual(ops.pack(), {'FINISHED'})
+                    a, b = images
+                    gaps = [abs(a.position[k] - b.position[k]) - (a.size[k] + b.size[k]) / 2
+                            for k in (0, 1)]
+                    self.assertAlmostEqual(max(gaps), padding)
+
     def test_import_and_pack(self):
         with TemporaryDirectory() as directory:
             with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
@@ -53,7 +79,7 @@ class TestReferences(unittest.TestCase):
                 self.assertEqual(texture.image, original)
                 self.assertIsNone(original.packed_file)
                 self.assertAlmostEqual(board.images[1].size[0] / board.images[1].size[1], 2)
-                self.assertEqual(len({i.size[1] for i in board.images}), 1)
+                self.assertEqual({i.size[0] for i in board.images}, {320})
                 self.assertEqual(len({tuple(i.position) for i in board.images}), 4)
 
                 board.images[1].rotation = 0.5
@@ -193,6 +219,9 @@ class TestReferences(unittest.TestCase):
                 ops.preset(preset='PRIMARY_FORMS')
                 ops.curves()
                 second.adjustments.false_color = True
+                ops.flip(axis='VERTICAL')
+                self.assertFalse(first.adjustments.flip_vertical)
+                self.assertTrue(second.adjustments.flip_vertical)
                 self.assertEqual(first.adjustments.exposure, -1)
                 self.assertEqual(second.adjustments.blur, 12)
                 self.assertTrue(self.space.board.adjustments.grayscale)
@@ -266,6 +295,8 @@ class TestReferences(unittest.TestCase):
             self.assertEqual((settings.gamma, settings.saturation, settings.midtones,
                               settings.white_point, settings.steps), (1, 1, 1, 1, 5))
         board.adjustments.grayscale = True
+        board.images[0].adjustments.flip_vertical = True
+        board.images[0].adjustments.flip = True
         board.images[0].adjustments.exposure = -1
         self.assertEqual(board.images[1].adjustments.exposure, 0)
         duplicate = board.copy()
@@ -286,10 +317,17 @@ class TestReferences(unittest.TestCase):
             self.assertFalse(space.show_original)
             self.assertTrue(space.board.adjustments.grayscale)
             self.assertEqual(space.board.images[0].adjustments.exposure, -1)
+            settings = space.board.images[0].adjustments
+            self.assertTrue(settings.flip)
+            self.assertTrue(settings.flip_vertical)
+            settings.flip = False
+            self.assertTrue(settings.flip_vertical)
 
     def test_save_active_editor(self):
         with bpy.context.temp_override(area=self.area, region=window_region(self.area)):
             bpy.ops.references.new(name="Anatomy")
+            self.space.initial_width = 450
+            self.space.pack_padding = 0
             self.space.zoom = 1.75
             self.space.center = (36, 18)
         with TemporaryDirectory() as directory:
@@ -300,6 +338,8 @@ class TestReferences(unittest.TestCase):
             self.assertEqual(area.spaces.active.board.name, "Anatomy")
             self.assertEqual(tuple(area.spaces.active.center), (36, 18))
             self.assertEqual(area.spaces.active.zoom, 1.75)
+            self.assertEqual(area.spaces.active.initial_width, 450)
+            self.assertEqual(area.spaces.active.pack_padding, 0)
 
     def test_boards_and_views(self):
         ops = bpy.ops.references

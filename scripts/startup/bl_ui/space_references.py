@@ -27,6 +27,25 @@ class REFERENCES_HT_header(Header):
         layout.operator("references.pack", text="", icon='PACKAGE')
 
 
+class REFERENCES_PT_layout(Panel):
+    bl_space_type = 'REFERENCES'
+    bl_region_type = 'UI'
+    bl_category = "Board"
+    bl_label = "Layout"
+
+    def draw(self, context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        space = context.space_data
+        layout.prop(space, "initial_width")
+        layout.prop(space, "pack_padding")
+        col = layout.column(align=True)
+        col.operator("references.equalize_size", text="Equalize Width").dimension = 'WIDTH'
+        col.operator("references.equalize_size", text="Equalize Height").dimension = 'HEIGHT'
+        layout.operator("references.pack", icon='PACKAGE')
+
+
 class REFERENCES_PT_adjustments(Panel):
     bl_space_type = 'REFERENCES'
     bl_region_type = 'HEADER'
@@ -102,6 +121,7 @@ class REFERENCES_PT_adjustments(Panel):
             field(study, "blur")
             field(study, "invert")
             field(study, "flip")
+            field(study, "flip_vertical")
             field(study, "false_color")
             if board.adjustments.enabled and board.adjustments.grayscale and settings.false_color:
                 tools.label(text="Board grayscale hides false color", icon='INFO')
@@ -141,6 +161,8 @@ class REFERENCES_MT_view(Menu):
     def draw(self, context):
         layout = self.layout
         layout.operator_context = 'INVOKE_REGION_WIN'
+        layout.prop(context.space_data, "show_region_ui")
+        layout.separator()
         if context.space_data.board:
             layout.operator("references.grayscale")
             layout.popover(panel="REFERENCES_PT_adjustments")
@@ -169,12 +191,15 @@ class REFERENCES_MT_image(Menu):
     def draw(self, context):
         layout = self.layout
         layout.operator_context = 'INVOKE_REGION_WIN'
+        layout.operator("references.select_box")
         layout.operator("references.select_all", text="Select All").deselect = False
         layout.operator("references.select_all", text="Deselect All").deselect = True
         layout.separator()
         layout.operator("references.transform", text="Move").mode = 'MOVE'
         layout.operator("references.transform", text="Scale").mode = 'SCALE'
         layout.operator("references.transform", text="Rotate").mode = 'ROTATE'
+        layout.operator("references.flip", text="Flip Horizontally").axis = 'HORIZONTAL'
+        layout.operator("references.flip", text="Flip Vertically").axis = 'VERTICAL'
         layout.separator()
         layout.operator("references.equalize_size", text="Equalize Width").dimension = 'WIDTH'
         layout.operator("references.equalize_size", text="Equalize Height").dimension = 'HEIGHT'
@@ -185,6 +210,7 @@ class REFERENCES_MT_image(Menu):
 
 classes = (
     REFERENCES_HT_header,
+    REFERENCES_PT_layout,
     REFERENCES_PT_adjustments,
     REFERENCES_MT_editor_menus,
     REFERENCES_MT_view,

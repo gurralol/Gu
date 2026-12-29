@@ -9906,7 +9906,15 @@ static void rna_def_space_references(BlenderRNA *brna)
   update(RNA_def_boolean(srna, "enabled", true, "Enable Adjustments", "Apply this set of corrections"));
   update(RNA_def_boolean(srna, "grayscale", false, "Black & White", "Display Rec.709 luminance"));
   update(RNA_def_boolean(srna, "invert", false, "Invert", "Invert the displayed colors"));
-  update(RNA_def_boolean(srna, "flip", false, "Horizontal Flip", "Mirror within the image bounds"));
+  /* Keep the original horizontal boolean as bit zero of the UV flip mask. */
+  PropertyRNA *flip = RNA_def_property(srna, "flip", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_sdna(flip, nullptr, "flip", 1);
+  RNA_def_property_ui_text(flip, "Horizontal Flip", "Mirror left to right within the image bounds");
+  update(flip);
+  flip = RNA_def_property(srna, "flip_vertical", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_sdna(flip, nullptr, "flip", 2);
+  RNA_def_property_ui_text(flip, "Vertical Flip", "Mirror top to bottom within the image bounds");
+  update(flip);
   update(RNA_def_boolean(srna, "false_color", false, "False Color", "Map brightness to color bands"));
   slider("brightness", "Brightness", -1, 1);
   slider("contrast", "Contrast", -1, 1);
@@ -9971,6 +9979,15 @@ static void rna_def_space_references(BlenderRNA *brna)
   RNA_def_property_float_funcs(bins, "rna_SpaceReferences_bins_get", nullptr, nullptr);
   RNA_def_property_clear_flag(bins, PROP_EDITABLE);
   RNA_def_property_ui_text(bins, "Histogram Bins", "Normalized sample counts from the last redraw");
+  rna_def_space_generic_show_region_toggles(srna, 1 << RGN_TYPE_UI);
+  PropertyRNA *width = RNA_def_property(srna, "initial_width", PROP_FLOAT, PROP_NONE);
+  RNA_def_property_range(width, 1, 1000000);
+  RNA_def_property_ui_range(width, 1, 2000, 100, 2);
+  RNA_def_property_ui_text(width, "Initial Width", "Width of new images in board units");
+  PropertyRNA *padding = RNA_def_property(srna, "pack_padding", PROP_FLOAT, PROP_NONE);
+  RNA_def_property_range(padding, 0, 1000000);
+  RNA_def_property_ui_range(padding, 0, 100, 100, 2);
+  RNA_def_property_ui_text(padding, "Padding", "Gap between packed images in board units");
   PropertyRNA *selection = RNA_def_boolean(
       srna, "edit_selection", false, "Selected Images", "Edit selected placements");
   RNA_def_property_update(selection, NC_SPACE, nullptr);

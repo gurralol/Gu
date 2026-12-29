@@ -58,6 +58,11 @@ static SpaceLink *create(const ScrArea *, const Scene *)
   header->regiontype = RGN_TYPE_HEADER;
   header->alignment = RGN_ALIGN_TOP;
   BLI_addtail(&space->regionbase, header);
+  ARegion *sidebar = BKE_area_region_new();
+  sidebar->regiontype = RGN_TYPE_UI;
+  sidebar->alignment = RGN_ALIGN_RIGHT;
+  sidebar->flag = RGN_FLAG_HIDDEN;
+  BLI_addtail(&space->regionbase, sidebar);
   ARegion *window = BKE_area_region_new();
   window->regiontype = RGN_TYPE_WINDOW;
   BLI_addtail(&space->regionbase, window);
@@ -326,11 +331,14 @@ static void draw_image(DrawData &data,
   else {
     immBindTexture("image", tex);
   }
-  const bool flip = !space.show_original &&
-                    ((local.enabled && local.flip) != (board.enabled && board.flip));
+  /* The low two bits of each corner index encode U and V respectively. */
+  const int local_flip = local.enabled ? local.flip : 0;
+  const int board_flip = board.enabled ? board.flip : 0;
+  const int flip = space.show_original ? 0 : (local_flip ^ board_flip);
   immBegin(GPU_PRIM_TRI_STRIP, 4);
   for (int i = 0; i < 4; i++) {
-    immAttr2f(uv, float((i & 1) ^ int(flip)), float(i >> 1));
+    const int corner = i ^ flip;
+    immAttr2f(uv, float(corner & 1), float(corner >> 1));
     immVertex3f(pos, (i & 1) ? w : -w, (i & 2) ? h : -h, 0);
   }
   immEnd();
@@ -567,6 +575,16 @@ void ED_spacetype_references()
   window->listener = refs::listen;
   window->keymapflag = ED_KEYMAP_UI;
   BLI_addhead(&st->regiontypes, window);
+
+  auto *sidebar = MEM_new_zeroed<ARegionType>(__func__);
+  sidebar->regionid = RGN_TYPE_UI;
+  sidebar->prefsizex = UI_COMPACT_PANEL_WIDTH;
+  sidebar->keymapflag = ED_KEYMAP_UI;
+  sidebar->init = ED_region_panels_init;
+  sidebar->draw = ED_region_panels;
+  sidebar->listener = refs::listen;
+  sidebar->snap_size = ED_region_generic_panel_region_snap_size;
+  BLI_addhead(&st->regiontypes, sidebar);
 
   auto *header = MEM_new_zeroed<ARegionType>(__func__);
   header->regionid = RGN_TYPE_HEADER;

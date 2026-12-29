@@ -254,13 +254,16 @@ class REFERENCES_OT_transform(Operator):
         self.initial = [(Vector(i.position), Vector(i.size), i.rotation, i.selected) for i in board.images]
         if self.mode == 'PICK':
             hit, self.action = _hit(context, self.start)
-            if event.shift and hit:
+            if not hit:
+                # Leave empty-space clicks and drags to the keymap.
+                return {'PASS_THROUGH'}
+            if event.shift:
                 hit.selected = not hit.selected
-            elif not hit or not hit.selected:
+            elif not hit.selected:
                 for item in board.images:
                     item.selected = item == hit
             _redraw(context, board)
-            if not hit or not hit.selected:
+            if not hit.selected:
                 return {'FINISHED'}
         selected = [item for item in board.images if item.selected]
         if not selected:

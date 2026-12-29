@@ -2196,9 +2196,12 @@ def km_pattern_editor(_params):
     return ("Pattern Editor", {"space_type": 'PATTERN', "region_type": 'WINDOW'}, {"items": items})
 
 
-def km_references(_params):
+def km_references(params):
     items = [
+        *_template_space_region_type_toggle(params, sidebar_key={"type": 'N', "value": 'PRESS'}),
         ("references.grayscale", {"type": 'B', "value": 'PRESS'}, None),
+        ("references.flip", {"type": 'H', "value": 'PRESS'}, {"properties": [("axis", 'HORIZONTAL')]}),
+        ("references.flip", {"type": 'V', "value": 'PRESS'}, {"properties": [("axis", 'VERTICAL')]}),
         ("references.add", {"type": 'V', "value": 'PRESS', "ctrl": True}, {"properties": [("clipboard", True)]}),
         ("references.add", {"type": 'O', "value": 'PRESS', "alt": True}, None),
         op_menu("REFERENCES_MT_add", {"type": 'A', "value": 'PRESS', "shift": True}),
@@ -2215,6 +2218,11 @@ def km_references(_params):
         ("references.pack", {"type": 'P', "value": 'PRESS'}, None),
         ("references.transform", {"type": 'LEFTMOUSE', "value": 'PRESS'}, None),
         ("references.transform", {"type": 'LEFTMOUSE', "value": 'PRESS', "shift": True}, None),
+        ("references.select_all", {"type": 'LEFTMOUSE', "value": 'CLICK'},
+         {"properties": [("deselect", True)]}),
+        ("references.select_box", {"type": 'LEFTMOUSE', "value": 'CLICK_DRAG'}, None),
+        ("references.select_box", {"type": 'LEFTMOUSE', "value": 'CLICK_DRAG', "shift": True},
+         {"properties": [("extend", True)]}),
     ]
     for key, mode in (('G', 'MOVE'), ('S', 'SCALE'), ('R', 'ROTATE')):
         items.append(("references.transform", {"type": key, "value": 'PRESS'}, {"properties": [("mode", mode)]}))

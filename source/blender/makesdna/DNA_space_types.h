@@ -1371,6 +1371,8 @@ struct SpaceReferences {
   ReferenceBoard *board = nullptr;
   float center[2] = {};
   float zoom = 1.0f;
+  float initial_width = 320.0f;
+  float pack_padding = 8.0f;
   char edit_selection = 0;
   char show_original = 0;
   char _pad1[2] = {};

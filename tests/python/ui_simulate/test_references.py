@@ -92,6 +92,58 @@ def handles_and_drop():
             t.assertTrue(all(i.image.packed_file for i in space.board.images))
 
 
+def flip_selection():
+    import bpy
+
+    e, t, window = ui.test_window()
+    area = ui.largest_area(window.screen)
+    area.type = 'REFERENCES'
+    yield
+    region = next(r for r in area.regions if r.type == 'WINDOW')
+    space = area.spaces.active
+    e.cursor_position_set(*ui.get_area_center(area), move=True)
+    yield
+    with bpy.context.temp_override(window=window, area=area, region=region):
+        source = bpy.data.images.new("Shared", 64, 32)
+        for index in range(3):
+            bpy.ops.references.add(session_uid=source.session_uid, link=True)
+            item = space.board.images[-1]
+            item.position = (index * 100, 0)
+            item.rotation = index * 0.25
+        space.edit_selection = False
+        space.show_original = True
+        bpy.ops.ed.undo_push(message="Add references")
+    yield
+
+    def flips():
+        return [(i.adjustments.flip, i.adjustments.flip_vertical) for i in space.board.images]
+
+    def layout():
+        return [(tuple(i.position), tuple(i.size), i.rotation) for i in space.board.images]
+
+    before = layout()
+    yield e.h()
+    yield
+    t.assertFalse(space.show_original)
+    t.assertEqual(flips(), [(False, False), (False, False), (True, False)])
+    space.board.images[0].selected = True
+    yield e.v()
+    yield
+    t.assertEqual(flips(), [(False, True), (False, False), (True, True)])
+    yield e.h()
+    yield
+    t.assertEqual(flips(), [(True, True), (False, False), (False, True)])
+    t.assertEqual(layout(), before)
+    t.assertFalse(space.board.adjustments.flip)
+    t.assertFalse(space.board.adjustments.flip_vertical)
+    yield e.ctrl.z()
+    yield
+    t.assertEqual(flips(), [(False, True), (False, False), (True, True)])
+    yield e.v()
+    yield
+    t.assertEqual(flips(), [(False, False), (False, False), (True, False)])
+
+
 def equalize_selection():
     import bpy
 
@@ -131,3 +183,45 @@ def equalize_selection():
     yield e.ctrl.z()
     yield
     t.assertEqual([tuple(i.size) for i in space.board.images], [(70, 35), (40, 80), (70, 70)])
+
+
+def box_selection():
+    import bpy
+    from math import pi
+
+    e, t, window = ui.test_window()
+    area = ui.largest_area(window.screen)
+    area.type = 'REFERENCES'
+    yield
+    region = next(r for r in area.regions if r.type == 'WINDOW')
+    space = area.spaces.active
+    x, y = region.x + region.width // 2, region.y + region.height // 2
+    with bpy.context.temp_override(window=window, area=area, region=region):
+        bpy.ops.references.new()
+        space.center = (20, 10)
+        space.zoom = 2
+        space.initial_width = 40
+        source = bpy.data.images.new("Square", 32, 32)
+        for offset in (-60, 0, 60):
+            bpy.ops.references.add(session_uid=source.session_uid, location=(20 + offset, 10))
+        images = space.board.images
+        images[1].rotation = pi / 4
+    yield
+
+    # Cross the first image and only the empty corner of the rotated middle image.
+    yield from e.leftmouse.cursor_motion([(x - 190, y + 75), (x - 160, y + 60), (x - 35, y + 30)])
+    t.assertEqual([i.selected for i in images], [True, False, False])
+    yield from e.shift.leftmouse.cursor_motion([(x + 180, y - 70), (x + 150, y - 50), (x + 90, y)])
+    t.assertEqual([i.selected for i in images], [True, False, True])
+    yield e.p()
+    yield
+    a, _, b = images
+    t.assertEqual(max(abs(a.position[k] - b.position[k]) for k in (0, 1)), 48)
+    e.cursor_position_set(x - 190, y + 75, move=True)
+    yield
+    yield e.leftmouse()
+    yield
+    t.assertFalse(any(i.selected for i in images))
+    yield e.n()
+    yield
+    t.assertTrue(space.show_region_ui)

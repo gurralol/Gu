@@ -725,6 +725,29 @@ void blo_do_versions_503(FileData * /*fd*/, Library * /*lib*/, Main *bmain)
     }
   }
 
+  if (!MAIN_VERSION_FILE_ATLEAST(bmain, 503, 34)) {
+    for (bScreen &screen : bmain->screens) {
+      for (ScrArea &area : screen.areabase) {
+        for (SpaceLink &space : area.spacedata) {
+          if (space.spacetype != SPACE_REFERENCES) {
+            continue;
+          }
+          auto &refs = reinterpret_cast<SpaceReferences &>(space);
+          refs.initial_width = SpaceReferences{}.initial_width;
+          refs.pack_padding = SpaceReferences{}.pack_padding;
+          ListBaseT<ARegion> *regions = (&space == area.spacedata.first_) ? &area.regionbase :
+                                                                            &space.regionbase;
+          if (ARegion *sidebar = do_versions_add_region_if_not_found(
+                  regions, RGN_TYPE_UI, "references sidebar", RGN_TYPE_HEADER))
+          {
+            sidebar->alignment = RGN_ALIGN_RIGHT;
+            sidebar->flag |= RGN_FLAG_HIDDEN;
+          }
+        }
+      }
+    }
+  }
+
   /**
    * Always bump subversion in BKE_blender_version.h when adding versioning
    * code here, and wrap it inside a MAIN_VERSION_FILE_ATLEAST check.
