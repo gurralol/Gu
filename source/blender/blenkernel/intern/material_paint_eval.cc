@@ -15,6 +15,7 @@
 
 #include "DNA_image_types.h"
 #include "IMB_imbuf_types.hh"
+#include "IMB_partial_update.hh"
 
 namespace blender::bke::material_paint {
 
@@ -175,12 +176,13 @@ static float4 composite_pixel(const Span<Pass> passes,
   return float4(rgb, alpha);
 }
 
-const char *evaluate(const MaterialPaintData &stack,
-                     const StringRef role,
-                     const int tile,
-                     const int block,
-                     const MutableSpan<float4> output,
-                     const float normal_strength)
+static const char *evaluate_impl(const MaterialPaintData &stack,
+                                 const StringRef role,
+                                 const int tile,
+                                 const int block,
+                                 const MutableSpan<float4> output,
+                                 const float normal_strength,
+                                 const Span<uint8_t> dirty)
 {
   if (const char *error = validate(stack)) {
     return error;
@@ -297,6 +299,9 @@ const char *evaluate(const MaterialPaintData &stack,
   const int side = (size + block - 1) / block;
   threading::parallel_for(IndexRange(int64_t(side) * side), 1, [&](const IndexRange tiles) {
     for (const int64_t index : tiles) {
+      if (!dirty.is_empty() && !dirty[index]) {
+        continue;
+      }
       const int x0 = (index % side) * block;
       const int y0 = (index / side) * block;
       for (int y = y0; y < std::min(y0 + block, size); y++) {
@@ -307,6 +312,164 @@ const char *evaluate(const MaterialPaintData &stack,
       }
     }
   });
+  return nullptr;
+}
+
+const char *evaluate(const MaterialPaintData &stack,
+                     const StringRef role,
+                     const int tile,
+                     const int block,
+                     const MutableSpan<float4> output,
+                     const float normal_strength)
+{
+  return evaluate_impl(stack, role, tile, block, output, normal_strength, {});
+}
+
+struct PreviewState {
+  std::string settings;
+  imbuf::ChangesetID revision = -1;
+};
+
+/* Compare the complete ordered settings rather than trusting a hash collision. No image
+ * addresses survive this call. Changes to source pixels use ImBuf's bounded change history. */
+static std::string settings_key(const MaterialPaintData &stack,
+                                const StringRef role,
+                                const int tile,
+                                const float strength)
+{
+  std::string key;
+  const auto add = [&](const auto &field) {
+    key.append(reinterpret_cast<const char *>(&field), sizeof(field));
+  };
+  add(stack.version);
+  add(stack.resolution);
+  add(tile);
+  add(strength);
+  key.append(role.data(), role.size());
+  key.push_back(0);
+  for (const PaintStackItem &item : stack.items) {
+    add(item.uid);
+    add(item.parent_uid);
+    add(item.source_uid);
+    add(item.role);
+    add(item.flags);
+    add(item.kind);
+    add(item.opacity);
+    add(item.blend);
+    add(item.value);
+    const uint32_t session = item.image ? item.image->id.session_uid : 0;
+    add(session);
+    if (item.image) {
+      add(item.image->alpha_mode);
+      add(item.image->colorspace_settings.name);
+    }
+  }
+  return key;
+}
+
+const char *refresh_preview(const MaterialPaintData &stack,
+                            const StringRef role,
+                            const int tile,
+                            const int block,
+                            const float strength,
+                            Image &image,
+                            ImBuf &buffer,
+                            const bool create,
+                            int &r_changed_blocks)
+{
+  using Kind = imbuf::partial_update::Changes::Kind;
+  const int size = stack.resolution;
+  r_changed_blocks = 0;
+  if (block < 1 || block > size || size > 8192 || buffer.x != size || buffer.y != size ||
+      !buffer.float_data() || buffer.channels != 4)
+  {
+    return "Invalid preview dimensions";
+  }
+  if (const char *error = validate(stack)) {
+    return error;
+  }
+  auto &state = image.runtime->paint_preview;
+  if (!create && (!state || image.id.us || BKE_image_is_dirty(&image) ||
+                  image.source != IMA_SRC_GENERATED))
+  {
+    return "Only unused, unedited native previews can be refreshed";
+  }
+  IMB_partial_update_flush(&buffer);
+  if (!create && IMB_partial_update_collect(&buffer, state->revision).kind != Kind::None) {
+    return "Preview was edited or replaced";
+  }
+  std::string key = settings_key(stack, role, tile, strength);
+  bool full = create || state->settings != key;
+  const int side = (size + block - 1) / block;
+  Array<uint8_t> dirty(int64_t(side) * side, 0);
+  ImageUser user{};
+  BKE_imageuser_default(&user);
+  user.tile = tile;
+  std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
+                                                                  BKE_image_pool_free);
+  for (const PaintStackItem &item : stack.items) {
+    if (!item.image) {
+      continue;
+    }
+    if (item.image == &image) {
+      return "Paint output cannot be its own input";
+    }
+    ImBuf *source = BKE_image_pool_acquire_ibuf(item.image, &user, pool.get());
+    if (!source || source->x != size || source->y != size) {
+      full = true;
+      continue;
+    }
+    IMB_partial_update_flush(source);
+    if (full) {
+      continue;
+    }
+    const auto changes = IMB_partial_update_collect(source, state->revision);
+    if (changes.kind == Kind::None) {
+      continue;
+    }
+    if (changes.kind != Kind::Partial || role == "normal" || role == "normal_dx") {
+      full = true;
+      continue;
+    }
+    for (const rcti &rect : changes.modified_regions()) {
+      for (int y = rect.ymin / block; y < (rect.ymax + block - 1) / block; y++) {
+        for (int x = rect.xmin / block; x < (rect.xmax + block - 1) / block; x++) {
+          dirty[int64_t(y) * side + x] = 1;
+        }
+      }
+    }
+  }
+  if (full) {
+    dirty.fill(1);
+  }
+  r_changed_blocks = std::count(dirty.begin(), dirty.end(), uint8_t(1));
+  if (r_changed_blocks == 0) {
+    return nullptr;
+  }
+  MutableSpan<float4> pixels(reinterpret_cast<float4 *>(buffer.float_data_for_write()),
+                             int64_t(size) * size);
+  if (const char *error = evaluate_impl(stack, role, tile, block, pixels, strength, dirty)) {
+    return error;
+  }
+  if (full) {
+    IMB_partial_update_mark_full(&buffer);
+  }
+  else {
+    for (const int64_t i : dirty.index_range()) {
+      if (dirty[i]) {
+        const int x = (i % side) * block;
+        const int y = (i / side) * block;
+        IMB_partial_update_mark_region(&buffer, {x, std::min(x + block, size),
+                                                 y, std::min(y + block, size)});
+      }
+    }
+  }
+  IMB_partial_update_flush(&buffer);
+  if (create) {
+    state = std::make_shared<PreviewState>();
+  }
+  state->settings = std::move(key);
+  state->revision = IMB_partial_update_changeset_id_current();
   return nullptr;
 }
 

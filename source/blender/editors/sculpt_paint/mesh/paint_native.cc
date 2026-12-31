@@ -33,41 +33,65 @@ static wmOperatorStatus native_evaluate_exec(bContext *C, wmOperator *op)
   const int tile = RNA_int_get(op->ptr, "tile");
   const std::string name = RNA_string_get(op->ptr, "output");
   const std::string role = RNA_string_get(op->ptr, "channel");
-  if (name.empty() || BKE_libblock_find_name(main, ID_IM, name.c_str()) || size < 1 ||
-      size > 8192)
-  {
+  const bool reuse = RNA_boolean_get(op->ptr, "reuse");
+  ID *existing = BKE_libblock_find_name(main, ID_IM, name.c_str());
+  if (name.empty() || (existing && !reuse) || size < 1 || size > 8192) {
     BKE_report(op->reports, RPT_ERROR, "Need an unused output name and resolution up to 8192");
     return OPERATOR_CANCELLED;
   }
 
-  const float clear[4] = {};
-  Image *image = BKE_image_add_generated(main,
-                                         size,
-                                         size,
-                                         name.c_str(),
-                                         32,
-                                         true,
-                                         IMA_GENTYPE_BLANK,
-                                         clear,
-                                         false,
-                                         role != "color",
-                                         false);
+  Image *image = existing ? id_cast<Image *>(existing) : nullptr;
+  if (image && !image->runtime->paint_preview) {
+    BKE_report(op->reports, RPT_ERROR, "Cannot overwrite an authored image");
+    return OPERATOR_CANCELLED;
+  }
+  if (!image) {
+    const float clear[4] = {};
+    image = BKE_image_add_generated(main,
+                                    size,
+                                    size,
+                                    name.c_str(),
+                                    32,
+                                    true,
+                                    IMA_GENTYPE_BLANK,
+                                    clear,
+                                    false,
+                                    role != "color",
+                                    false);
+  }
+  if (!image) {
+    return OPERATOR_CANCELLED;
+  }
   ImBuf *buf = BKE_image_acquire_ibuf(image, nullptr, nullptr);
   const char *error = "Cannot allocate output buffer";
   if (buf && buf->float_data()) {
-    MutableSpan<float4> output(reinterpret_cast<float4 *>(buf->float_data_for_write()),
-                               int64_t(size) * size);
     const float strength = RNA_float_get(op->ptr, "normal_strength");
-    error = bke::material_paint::evaluate(
-        stack, role, tile, block ? block : size, output, strength);
+    const int width = block ? block : size;
+    if (reuse) {
+      int changed;
+      error = bke::material_paint::refresh_preview(
+          stack, role, tile, width, strength, *image, *buf, !existing, changed);
+      if (!error && RNA_boolean_get(op->ptr, "report_blocks")) {
+        BKE_reportf(op->reports, RPT_INFO, "Updated %d blocks", changed);
+      }
+    }
+    else {
+      MutableSpan<float4> output(reinterpret_cast<float4 *>(buf->float_data_for_write()),
+                                 int64_t(size) * size);
+      error = bke::material_paint::evaluate(stack, role, tile, width, output, strength);
+    }
   }
   BKE_image_release_ibuf(image, buf, nullptr);
   if (error) {
-    BKE_id_free(main, image);
+    if (!existing) {
+      BKE_id_free(main, image);
+    }
     BKE_report(op->reports, RPT_ERROR, error);
     return OPERATOR_CANCELLED;
   }
-  id_us_min(&image->id);
+  if (!existing) {
+    id_us_min(&image->id);
+  }
   return OPERATOR_FINISHED;
 }
 
@@ -80,6 +104,8 @@ void PAINT_OT_native_evaluate(wmOperatorType *ot)
   ot->flag = OPTYPE_INTERNAL;
   RNA_def_string(ot->srna, "output", "Composite", 63, "Output", "New image name");
   RNA_def_string(ot->srna, "channel", "color", 32, "Channel", "Channel role");
+  RNA_def_boolean(ot->srna, "reuse", false, "Reuse", "Update an unused transient preview");
+  RNA_def_boolean(ot->srna, "report_blocks", false, "Report", "Report changed blocks");
   RNA_def_float(ot->srna, "normal_strength", 4, 0, 128, "Strength", "Height scale", 0, 128);
   RNA_def_int(ot->srna, "tile", 1001, 1001, 2000, "Tile", "Source UDIM", 1001, 2000);
   RNA_def_int(ot->srna, "block", 0, 0, 8192, "Block", "Zero evaluates a full frame", 0, 8192);

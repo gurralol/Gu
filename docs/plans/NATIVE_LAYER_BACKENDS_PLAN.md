@@ -73,8 +73,10 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.2a Evaluate nested and isolated groups, masks, clipping and blends in stack order. Test group boundaries and disabled masks.
 - [ ] 17.2b Complete linked patterns, anchors, adjustments, channel effects, sampling footprints and invalidation for global operations.
 - [ ] 17.3 Port procedural sources, mesh maps, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
-- [ ] 17.4 Replace whole-image polling with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
-- [ ] 17.5 Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
+- [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
+- [ ] 17.4b Connect dirty rectangles to production display, caches, dependent patterns and export once the remaining channel kernels are available.
+- [ ] 17.5a Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
+- [ ] 17.5b Connect job publication to visible production outputs. Measure end-to-end memory, including decoded image buffers and all active channels.
 - [ ] 17.6 Accelerate measured hotspots through Blender GPU APIs. Batch uploads and reuse resident tiles. Verify CPU/GPU parity, device loss, CPU-only rendering and fallback without losing a stroke. Keep committed source data recoverable without the GPU.
 
 ### 18. Connect the renderer and existing workflows
@@ -89,7 +91,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 19.1 Run the recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [ ] 19.2b Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
-- [ ] 19.3 Verify a continuous 30-minute edit and reload session with bounded memory. Compare save and reopen against 14.3 for both small strokes and dense rewrites. Profile unchanged tile reuse. Keep ordinary painting within 5% of baseline. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
+- [ ] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
+- [ ] 19.3b Compare save and reopen against 14.3 for both small strokes and dense rewrites. Profile unchanged tile reuse. Keep ordinary painting within 5% of baseline. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
 - [ ] 19.4 Make native painting the sole production path for supported stacks. Remove generated per-layer shader construction, Python compositing and duplicate runtime state. Retain isolated import and recovery tooling. Repeat the full suite with legacy evaluation unavailable. Document compatibility, backups, recovery and release measurements.
 
 14.2 — Created and cold-verified `work/native14/corpus2` on Gu Release with `materials/backend_corpus.py -- --save DIR` and `-- --verify DIR`. Keep this local corpus immutable. The generator is committed. Source hashes, layer state, V1 portable asset, masks, artist link, CPU maps and Cycles comparison passed. The broken link and missing UDIM produced the expected diagnostics. The mixed fixture checks sculpt stack presence. Full sculpt contributions are covered separately in Part II.
@@ -129,6 +132,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 16.2c — native_flatten.py compared every standard channel on merged and flattened material copies before and after reload, including partial coverage and signed height. Source edits stayed dirty, merged originals had independent images and flattened copies retained only one layer. The copies are unassigned and have fake users. Renderer publication is separate.
 
 16.3b — Foreground native_cancel.py reproduced Escape writing a deferred fill after undo restoration in both editors. Before the fix 27,620 components changed in 3D and all 65,536 changed in 2D. Suppress the final fill on cancel. Both modes passed exact cancellation, a completed fill and undo via simulated events in separate factory windows.
+
+17.4a — The opt-in native preview reads ImBuf change histories and compares ordered settings. native_incremental.py matched full evaluation after randomized pixels, reorder, opacity, visibility, projected strokes, undo, redo, eviction, reopen and packed reload. The unchanged request processed zero blocks. All 15 stroke, undo and redo requests processed 4 of 16 blocks. A reload without an external path retained the packed source. Normals conservatively refresh in full. Existing authored images and edited previews refused.
 
 ## Part II — Harden and optimize native sculpt layers
 

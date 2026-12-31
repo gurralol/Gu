@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 
 namespace blender {
@@ -57,7 +58,14 @@ enum eImbFileType : int8_t;
 
 namespace bke {
 
+namespace material_paint {
+struct PreviewState;
+}
+
 struct ImageRuntime {
+  /** Disposable native paint output. Absent for authored canvases and after a file read. */
+  std::shared_ptr<material_paint::PreviewState> paint_preview;
+
   /* Mutex used to guarantee thread-safe access to the cached ImBuf of the corresponding image ID.
    */
   Mutex cache_mutex;
