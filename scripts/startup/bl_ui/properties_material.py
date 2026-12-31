@@ -695,6 +695,9 @@ def draw_paint_output(layout, stack, *, style_open):
         for layer in stack.layers:
             if layer.uid in previews:
                 layout.label(text=iface_("Layer: %s") % layer.name, icon='BLANK1', translate=False)
+    if stack.version == 2:
+        layout.operator("wm.call_panel", text="Output Template", icon='PRESET').name = "MATERIAL_PT_export_template"
+        layout.operator("material.export_template", text="Export Textures", icon='EXPORT')
     header, panel = layout.panel("paint_stack_export", default_closed=True)
     header.label(text="Export")
     if panel:

@@ -12,7 +12,7 @@ from bpy.types import PropertyGroup
 from . import material_stack_v2 as v2
 from . import material_recipe, material_anchors, material_layers, material_effects
 from .material_output import MATERIAL_OT_paint_proof
-from . import surface_patterns, material_sets
+from . import surface_patterns, material_sets, material_delivery
 from .material_sources import channel_pattern
 from .paint_style import MATERIAL_OT_paint_style, MATERIAL_OT_paint_refine, MATERIAL_OT_paint_style_preset
 from .paint_export import MATERIAL_OT_paint_export
@@ -1441,6 +1441,7 @@ class MATERIAL_OT_paint_map_mask(bpy.types.Operator):
 
 class MaterialPaintStack(PropertyGroup):
     delivery: PointerProperty(type=material_sets.MaterialSetOptions)
+    template: PointerProperty(type=material_delivery.MaterialExportTemplate)
     search: StringProperty(name="Filter Layers", options={'SKIP_SAVE'})
     select_many: BoolProperty(name="Select Multiple")
     solo: StringProperty(name="Solo Layer", update=material_layers.resync)
@@ -2042,6 +2043,7 @@ class MATERIAL_OT_paint_sculpt_transfer(bpy.types.Operator):
 classes = (
     *surface_patterns.classes,
     *material_sets.classes,
+    *material_delivery.classes,
     MATERIAL_OT_paint_sculpt_transfer,
     PaintStyle,
     MATERIAL_OT_paint_style,

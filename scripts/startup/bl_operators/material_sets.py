@@ -163,6 +163,8 @@ class MATERIAL_OT_set_batch(bpy.types.Operator):
                         if bpy.ops.material.paint_stack_setup(editable=True) != {'FINISHED'}:
                             raise ValueError(f"{stack.id_data.name}: setup failed")
                 elif self.action == 'COPY':
+                    from .material_delivery import copy
+                    copy(source.template, stack.template)
                     for key in ('export_format', 'export_preset', 'normal_strength', 'normal_convention'):
                         setattr(stack, key, getattr(source, key))
                 else:

@@ -199,6 +199,7 @@ def check_steel():
             layout = LayerLayout()
             panel.draw(SimpleNamespace(layout=layout), bpy.context)
             assert {'Canvas', 'Scratches', 'Layer Coverage', 'Steel Settings'} <= set(layout.labels)
+            assert 'material.export_template' in {name for name, _, _ in layout.buttons}
             assert {'color', 'wear', 'dirt', 'scale', 'seed'} <= layout.controls
             buttons = {name for name, _, _ in layout.buttons}
             assert {'material.recipe_rebake', 'material.paint_reference', 'material.paint_export'} <= buttons

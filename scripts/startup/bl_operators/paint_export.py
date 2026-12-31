@@ -41,8 +41,8 @@ def tangent_normal(height, convention, strength):
     return normal*.5 + .5
 
 
-def save_png(path, channel, values, alpha):
-    """16-bit straight RGBA. Apply sRGB only to scene-linear color in standard Rec.709."""
+def save_png(path, channel, values, alpha, *, bits=16, srgb=False):
+    """8/16-bit straight RGBA. Apply sRGB only to scene-linear color in standard Rec.709."""
     import numpy as np
     import struct
     import zlib
@@ -61,10 +61,12 @@ def save_png(path, channel, values, alpha):
         file.write(data)
         file.write(struct.pack(">I", zlib.crc32(data, zlib.crc32(tag))))
 
+    if bits not in {8, 16}:
+        raise ValueError("Choose 8 or 16 bits for PNG")
     with path.open("xb") as file:
         file.write(b"\x89PNG\r\n\x1a\n")
-        chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 16, 6, 0, 0, 0))
-        if channel in {'color', 'emission'}:
+        chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, bits, 6, 0, 0, 0))
+        if srgb or channel in {'color', 'emission'}:
             chunk(b"sRGB", bytes([0]))
         else:
             chunk(b"gAMA", struct.pack(">I", 100000))
@@ -73,7 +75,7 @@ def save_png(path, channel, values, alpha):
         for row in reversed(range(h)):
             line[:, :3] = rgb[row]
             line[:, 3:] = alpha[row]
-            encoded = np.rint(np.clip(line, 0, 1)*65535).astype(">u2")
+            encoded = np.rint(np.clip(line, 0, 1)*((1 << bits)-1)).astype(">u2" if bits == 16 else "u1")
             data = stream.compress(b"\0"+encoded.tobytes())
             if data:
                 chunk(b"IDAT", data)
