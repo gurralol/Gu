@@ -204,6 +204,7 @@ struct Pass {
   bool inverted_mask;
   bool disabled;
   bool independent;
+  bool associated;
   bool vector;
 };
 
@@ -313,6 +314,9 @@ static float4 composite_pixel(const Span<Pass> passes,
       }
       else if (pass.independent) {
         value = float3(pass.source.scalar(pixel, height));
+      }
+      if (pass.associated && pass.source.floats && !color) {
+        value /= pass.source.alpha(pixel);
       }
     }
     weight = previous;
@@ -492,6 +496,7 @@ static const char *compile_passes(const MaterialPaintData &stack,
         const PaintStackItem *target = child(stack, *channel, PAINT_STACK_TARGET);
         pass.independent = target && role != "color";
         pass.vector = vector_channel(role);
+        pass.associated = target && (target->flags & Associated);
         if (!target && role != "color") {
           pass.flags &= ~PaintRGB;
         }

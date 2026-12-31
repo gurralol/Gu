@@ -27,6 +27,7 @@
 #include "BKE_colorband.hh"
 #include "BKE_context.hh"
 #include "BKE_image.hh"
+#include "BKE_material_paint.hh"
 #include "BKE_image_gpu.hh"
 #include "BKE_paint.hh"
 #include "BKE_paint_types.hh"
@@ -87,6 +88,7 @@ struct BrushPainterCache {
 };
 
 struct BrushPainter {
+  bke::material_paint::ScalarBrush scalar;
   Scene *scene;
   const Paint *paint;
   Brush *brush;
@@ -423,7 +425,11 @@ static ImBuf *brush_painter_imbuf_new(
     paint_brush_color_get(
         paint, brush, painter->initial_hsv_jitter, cache->invert, distance, pressure, brush_rgb);
 
-    if (cache->is_data && !cache->invert && paint_deposition_enabled(*brush)) {
+    if (painter->scalar != bke::material_paint::ScalarBrush::None) {
+      const float red = BKE_brush_color_get(paint, brush)[0];
+      copy_v3_fl(brush_rgb, bke::material_paint::brush_value(painter->scalar, red, cache->is_float));
+    }
+    else if (cache->is_data && !cache->invert && paint_deposition_enabled(*brush)) {
       copy_v3_v3(brush_rgb, BKE_brush_color_get(paint, brush));
     }
     if (cache->is_srgb) {
@@ -519,7 +525,11 @@ static void brush_painter_imbuf_update(BrushPainter *painter,
     paint_brush_color_get(
         paint, brush, painter->initial_hsv_jitter, cache->invert, 0.0f, 1.0f, brush_rgb);
 
-    if (cache->is_srgb) {
+    if (painter->scalar != bke::material_paint::ScalarBrush::None) {
+      const float red = BKE_brush_color_get(paint, brush)[0];
+      copy_v3_fl(brush_rgb, bke::material_paint::brush_value(painter->scalar, red, cache->is_float));
+    }
+    else if (cache->is_srgb) {
       IMB_colormanagement_scene_linear_to_srgb_v3(brush_rgb, brush_rgb);
     }
     else if (cache->byte_colorspace) {
@@ -1798,6 +1808,7 @@ void *paint_2d_new_stroke(bContext *C, wmOperator *op, const BrushStrokeMode mod
 
   /* create painter */
   s->painter = brush_painter_2d_new(scene, paint, s->brush, mode == BrushStrokeMode::Invert);
+  s->painter->scalar = bke::material_paint::scalar_brush(CTX_data_active_object(C), *s->image);
   s->painter->variation.seed = RNA_int_get(op->ptr, "stroke_seed");
 
   return s;
@@ -1994,7 +2005,12 @@ void paint_2d_bucket_fill(const bContext *C,
     *((reinterpret_cast<char *>(&color_b)) + 3) = strength * 255;
   }
   else {
-    copy_v3_v3(color_f, color);
+    if (s && s->painter->scalar != bke::material_paint::ScalarBrush::None) {
+      copy_v3_fl(color_f, bke::material_paint::brush_value(s->painter->scalar, color[0], true) * strength);
+    }
+    else {
+      copy_v3_v3(color_f, color);
+    }
     color_f[3] = strength;
   }
 

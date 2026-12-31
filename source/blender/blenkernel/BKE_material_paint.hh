@@ -7,6 +7,7 @@
 
 namespace blender {
 struct Main;
+struct Object;
 struct ReportList;
 }
 
@@ -21,7 +22,16 @@ enum ItemFlag : int {
   Clip = 1 << 3,
   Invert = 1 << 4,
   PaintRGB = 1 << 5,
+  /** A float brush deposits premultiplied samples. Imported data may instead be straight. */
+  Associated = 1 << 6,
 };
+
+enum class ScalarBrush { None, Data, Height };
+ScalarBrush scalar_brush(Object *object, const Image &image);
+inline float brush_value(const ScalarBrush mode, const float red, const bool floating)
+{
+  return mode == ScalarBrush::Height && floating ? red * 2.0f - 1.0f : red;
+}
 
 const char *initialize(Material &material, int size);
 /** After a successful single-view source transaction, clear resident dirty flags. */

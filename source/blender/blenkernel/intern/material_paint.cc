@@ -6,6 +6,9 @@
 #include "BKE_image.hh"
 #include "BKE_lib_id.hh"
 #include "BKE_main.hh"
+#include "BKE_material.hh"
+#include "BKE_material_paint_eval.hh"
+#include "DNA_object_types.h"
 #include "BKE_report.hh"
 #include "BLI_listbase.hh"
 #include "BLI_map.hh"
@@ -92,6 +95,28 @@ bool image_locked(const MaterialPaintData &stack, const Image &image)
     }
   }
   return false;
+}
+
+ScalarBrush scalar_brush(Object *object, const Image &image)
+{
+  for (int slot = 1; object && slot <= object->totcol; slot++) {
+    Material *mat = BKE_object_material_get(object, slot);
+    if (!mat || mat->native_paint.version != format_version) {
+      continue;
+    }
+    const MaterialPaintData &stack = mat->native_paint;
+    const PaintStackItem *item = find(stack, stack.active_uid);
+    if (!item || item->image != &image || item->kind != PAINT_STACK_TARGET) {
+      continue;
+    }
+    const PaintStackItem *channel = find(stack, item->parent_uid);
+    if (channel && channel->kind == PAINT_STACK_CHANNEL && !color_channel(channel->role) &&
+        !vector_channel(channel->role))
+    {
+      return STREQ(channel->role, "height") ? ScalarBrush::Height : ScalarBrush::Data;
+    }
+  }
+  return ScalarBrush::None;
 }
 
 static const char *validate_item(const PaintStackItem &item,

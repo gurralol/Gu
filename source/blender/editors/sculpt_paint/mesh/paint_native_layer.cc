@@ -399,6 +399,9 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
     const char *error = append(stack, kind, name.c_str(), owner->uid, nullptr, nullptr,
                                created, nullptr, selected);
     if (!error && action == AddCanvas) {
+      if (height) {
+        selected->flags |= Associated;
+      }
       owner->flags &= ~Locked;
     }
     return error;

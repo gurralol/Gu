@@ -76,6 +76,7 @@
 #include "BKE_main.hh"
 #include "BKE_main_invariants.hh"
 #include "BKE_material.hh"
+#include "BKE_material_paint.hh"
 #include "BKE_mesh.hh"
 #include "BKE_mesh_mapping.hh"
 #include "BKE_node.hh"
@@ -239,6 +240,7 @@ struct ProjPaintImage {
   bool touch;
   /** Paint color in the colorspace of this image, cached for performance. */
   float paint_color_byte[3];
+  bke::material_paint::ScalarBrush scalar;
   bool is_data;
   bool is_srgb;
   const ColorSpace *byte_colorspace;
@@ -4508,6 +4510,7 @@ static void project_paint_build_proj_ima(ProjPaintState *ps,
     projIma->iuser = entry->iuser;
     int size;
     projIma->ima = entry->ima;
+    projIma->scalar = bke::material_paint::scalar_brush(ps->ob, *entry->ima);
     projIma->touch = false;
     projIma->ibuf = BKE_image_acquire_ibuf(projIma->ima, &projIma->iuser, nullptr);
     if (projIma->ibuf == nullptr) {
@@ -5388,7 +5391,9 @@ static void do_projectpaint_draw(ProjPaintState *ps,
   uchar rgba_ub[4];
 
   if (ps->is_texbrush) {
-    mul_v3_v3v3(rgb, texrgb, ps->paint_color_linear);
+    const float *base = img->scalar != bke::material_paint::ScalarBrush::None ?
+                            img->paint_color_byte : ps->paint_color_linear;
+    mul_v3_v3v3(rgb, texrgb, base);
     if (img->is_srgb) {
       /* Fast-ish path for sRGB. */
       IMB_colormanagement_scene_linear_to_srgb_v3(rgb, rgb);
@@ -5427,7 +5432,8 @@ static void do_projectpaint_draw_f(ProjPaintState *ps,
   float rgba[4];
 
   const ProjPaintImage &image = ps->projImages[projPixel->image_index];
-  if (image.is_data && ps->deposition.enabled) {
+  if (image.scalar != bke::material_paint::ScalarBrush::None ||
+      (image.is_data && ps->deposition.enabled)) {
     copy_v3_v3(rgba, image.paint_color_byte);
   }
   else {
@@ -5665,7 +5671,13 @@ static void do_projectpaint_thread(TaskPool *__restrict /*pool*/, void *ph_v)
             if (is_floatbuf) {
               float newColor_f[4];
               newColor_f[3] = float(projPixel->mask) * (1.0f / 65535.0f) * brush_alpha;
-              copy_v3_v3(newColor_f, ps->paint_color_linear);
+              const ProjPaintImage &target = ps->projImages[projPixel->image_index];
+              if (target.scalar != bke::material_paint::ScalarBrush::None) {
+                mul_v3_v3fl(newColor_f, target.paint_color_byte, newColor_f[3]);
+              }
+              else {
+                copy_v3_v3(newColor_f, ps->paint_color_linear);
+              }
 
               IMB_blend_color_float(float_data + projPixel->pixel_offset,
                                     projPixel->origColor.f_pt,
@@ -6191,7 +6203,13 @@ static void paint_proj_stroke_ps(const bContext * /*C*/,
       img->is_data = false;
       img->is_srgb = false;
 
-      if (ibuf->colorspace_is_data()) {
+      if (img->scalar != bke::material_paint::ScalarBrush::None) {
+        img->is_data = true;
+        const float red = BKE_brush_color_get(paint, brush)[0];
+        copy_v3_fl(img->paint_color_byte,
+                   bke::material_paint::brush_value(img->scalar, red, ibuf->float_data() != nullptr));
+      }
+      else if (ibuf->colorspace_is_data()) {
         img->is_data = true;
         if (ps->deposition.enabled && ps->mode != BrushStrokeMode::Invert) {
           copy_v3_v3(img->paint_color_byte, BKE_brush_color_get(paint, brush));

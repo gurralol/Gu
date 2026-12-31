@@ -65,7 +65,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.2c Merge or flatten standard single-tile channels onto independent copies with round-trip comparison.
 - [x] 16.2d Extend merge and flatten to sparse tiles with rollback on missing inputs.
 - [x] 16.2e Evaluate, export, merge and flatten custom scalar and vector channels with preserved source comparisons.
-- [ ] 16.2f Finish calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
+- [x] 16.2f Finish calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
 - [x] 16.3a Verify one native projected gesture across material and tile boundaries, undo after saving, redo and a fresh history after reload.
 - [x] 16.3b Verify Escape cancels a pending fill in the Image Editor and 3D viewport. Check a subsequent completed fill and undo.
 - [ ] 16.3c Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on cancel or partial failure. Test replay, undo after a save, redo, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
@@ -184,6 +184,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 19.3c — [Full comparison](materials/NATIVE_BASELINE.md). The 2K single-channel median across all 15 warm strokes was 4.3% above baseline. Two individual run medians exceeded 5%. The other two cases stayed within 5%. Packed I/O checksums and all 91 regression tests passed.
 
 16.2e — Native channel enumeration now covers user scalars, emission/tints and vector data. native_custom.py passed analytic checks, EXR readback, both copy modes and reload, and refused path-like output names before writing. Native export, evaluation, layer and sparse flatten tests passed. Derived normal names are reserved.
+
+16.2f — Calibrated scalar brush samples per target in projection and the Image Editor. New signed float height canvases carry associated values through coverage and erase. native_scalar.py painted red 0.2 as −0.6 height and 0.2 roughness, compared 0.2 and 0.9 simulated pressure, restored the pre-erase revision exactly and verified redo after reload. Deposition, targeting, multi-material, export, flatten and incremental checks passed. Physical pen pressure remains unmeasured.
 
 ## Part II — Harden and optimize native sculpt layers
 
