@@ -704,12 +704,14 @@ def current(uid, parent):
     return root
 
 
-def remove(uid, parent):
+def remove(uid, parent, *, expected=None):
     """Deactivate a pack, retaining previous files and references in existing projects."""
     folder = _container(uid, parent)
     with _transaction(folder) as temp:
         old = _state(folder, uid)['active']
         _check(old, f"Pack {uid} is already inactive")
+        _check(expected is None or folder / old['folder'] == expected,
+               "The active revision changed. Refresh the material library")
         _publish(folder, temp, uid, old, None)
         return folder / old['folder']
 

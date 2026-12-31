@@ -273,14 +273,40 @@ class MATERIAL_OT_browser_enqueue(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def remove(context, index, token):
+    """Unregister the exact local revision the artist chose, retaining its data for old projects."""
+    from . import material_browser
+    entry = index.entries.get(token)
+    if not entry or not entry.installed:
+        raise ValueError("Choose an installed material pack")
+    root = entry.root
+    libraries = context.preferences.filepaths.asset_libraries
+    matches = [lib for lib in libraries if not lib.use_remote_url and lib.path and Path(lib.path) == root]
+    if len(matches) != 1 or matches[0].extension_id:
+        raise ValueError("Check this pack's registration in Preferences → File Paths → Asset Libraries")
+    packs.remove(entry.pack, root.parent.parent, expected=root)
+    libraries.remove(matches[0])
+    material_shelf._inspected.pop(root, None)
+    material_browser.clear_icons()
+    index.entries = {key: value for key, value in index.entries.items() if value.root != root}
+    index.rebuild()
+    state = context.window_manager.material_browser
+    if state.selected not in index.entries:
+        state.selected = ""
+        state.page = 0
+    # Replace any unfinished scan of the old libraries.
+    material_browser.refresh(context)
+
+
 class MATERIAL_OT_browser_storage(bpy.types.Operator):
     """Manage pending installs and removable copies of material previews"""
     bl_idname = "material.browser_storage"
     bl_label = "Material Storage"
     bl_options = {'INTERNAL'}
 
-    action: EnumProperty(items=[(v, v.title(), "") for v in ('INSTALL', 'CANCEL', 'CLEAR')])
+    action: EnumProperty(items=[(v, v.title(), "") for v in ('INSTALL', 'CANCEL', 'CLEAR', 'REMOVE')])
     index: bpy.props.IntProperty(default=0, min=0, options={'SKIP_SAVE'})
+    token: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
 
     @classmethod
     def description(cls, _context, properties):
@@ -288,7 +314,19 @@ class MATERIAL_OT_browser_storage(bpy.types.Operator):
             'INSTALL': "Validate and install this pack",
             'CANCEL': "Remove this file from the queue",
             'CLEAR': "Clear local preview copies. Keep libraries, favorites and project files",
+            'REMOVE': "Remove this installed pack from the browser and shelf. Keep files for existing projects",
         }[properties.action]
+
+    def invoke(self, context, event):
+        if self.action == 'REMOVE':
+            from .material_browser import catalog
+            entry = catalog().entries.get(self.token)
+            if not entry or not entry.installed:
+                return {'CANCELLED'}
+            return context.window_manager.invoke_confirm(
+                self, event, title=f"Remove {entry.pack}?", confirm_text="Remove Pack",
+                message="Keep the installed files for projects that use them.")
+        return self.execute(context)
 
     def execute(self, context):
         from . import material_browser
@@ -296,6 +334,8 @@ class MATERIAL_OT_browser_storage(bpy.types.Operator):
             if self.action == 'CLEAR':
                 clear_previews(material_browser.catalog())
                 material_browser.clear_icons()
+            elif self.action == 'REMOVE':
+                remove(context, material_browser.catalog(), self.token)
             else:
                 if self.index >= len(_queue):
                     return {'CANCELLED'}
@@ -331,10 +371,16 @@ def draw_storage(layout, state, index):
     roots, shared = footprint(index)
     layout.label(text=f"Active Libraries · {human_size(sum(roots.values()))}")
     box = layout.box().column(align=True)
+    installed = {entry.root: entry.token for entry in index.entries.values() if entry.installed}
     for root, size in roots.items():
         name = root.parent.name.removeprefix('.material-pack-') if root.parent.name.startswith(
             '.material-pack-') else root.name
-        box.label(text=f"{name} · {human_size(size)}", icon='ASSET_MANAGER', translate=False)
+        row = box.row(align=True)
+        row.label(text=f"{name} · {human_size(size)}", icon='ASSET_MANAGER', translate=False)
+        if root in installed:
+            row.operator_context = 'INVOKE_DEFAULT'
+            op = row.operator("material.browser_storage", text="Remove Pack", icon='X')
+            op.action, op.token = 'REMOVE', installed[root]
         op = box.operator("wm.path_open", text=str(root), icon='FILE_FOLDER', translate=False)
         op.filepath = str(root)
     box.label(text=f"Shared dependencies · {len(shared)}")

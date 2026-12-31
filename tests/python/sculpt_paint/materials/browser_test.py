@@ -231,6 +231,15 @@ def test_sources(folder):
     assert source.read_bytes() == content and (sys.platform == 'win32' or link.is_symlink())
     assert material_pack.current('shelf-test', parent) == second
     print("PASS used space, queue, cancellation and ownership-safe cache cleanup")
+    assert storage(action='REMOVE', token=installed.token) == {'CANCELLED'}
+    assert storage(action='REMOVE', token=str(relocated) + '/' + item['id']) == {'CANCELLED'}
+    token = str(second) + '/' + item['id']
+    assert storage(action='REMOVE', token=token) == {'FINISHED'}
+    assert material_pack.current('shelf-test', parent) is None
+    assert token not in index.entries and missing.key in index.favorites
+    assert second.exists() and material_pack.current('shelf-test', queued)
+    assert Path(library.path) == relocated
+    print("PASS remove one installed revision and retain favorites, local sources and other installations")
 
 
 def main():
