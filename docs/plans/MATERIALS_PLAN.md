@@ -332,9 +332,14 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 
 ### 14. Release qualification
 
+- [ ] **14.1a** Register all Stage 5 workflow checks in the installed build and exercise them offline.
+- [x] **14.1b** Fix endpoint rounding when exposing floating-point Designer parameters discovered during pack authoring.
 - [ ] **14.1** Run old-file migration and new-file round trips, linked data, append, duplication, undo, autosave recovery, cache deletion and interrupted jobs. Keep version 1 fixtures read-only.
+- [ ] **14.2a** Compare Linux CPU, Vulkan and OpenGL and exercise bounded cache fallback locally.
 - [ ] **14.2** Run CPU and available GPU backend comparisons on Linux and Windows, then other supported platforms where available. Record skipped devices explicitly. Test headless CPU-only operation and low-memory fallback.
+- [ ] **14.3a** Collect repeatable stress, input timing and endurance traces on Linux and inspect retained resources.
 - [ ] **14.3** Run performance and endurance scenarios below. Collect slow operations and memory growth with reproducible traces. Resolve data loss, visible tile seams, wrong exports and unbounded growth before release.
+- [ ] **14.4a** Measure scripted operator paths with factory settings and document mistakes and recovery separately from human timing.
 - [ ] **14.4** Complete three timed artist exercises with fresh preferences. Texture a prop from a recipe, build a procedural material, then reproject and export a character. Record time to first material, failed actions and recovery.
 - [ ] **14.5** Ship quick starts, node and map references, supported replay modes, library setup, migration and troubleshooting. Test examples from a clean install. Publish known limitations alongside measurements and the catalog report.
 
@@ -351,6 +356,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 
 - [ ] **16.1** Review artist task failures, slowest graph operations, export requests and catalog gaps. Rank the next work by observed impact. Keep optional projects independent of file compatibility.
 - [ ] **16.2** Evaluate additional graph math, OpenPBR channels, vector inputs, third-party interchange and advanced brush import in separate feasibility notes. Record format coverage, dependencies, redistribution constraints and test fixtures before selecting any implementation.
+- [ ] **16.3a** Archive reproducible release-candidate instructions, current checks and a reusable gate for later waves.
 - [ ] **16.3** Repeat L9 release reviews for each content wave. Archive reproducible build instructions and migration tests for earlier catalog versions.
 
 ## Verification and performance contract
@@ -667,3 +673,5 @@ measurements where relevant, limitations and the path to any external review fil
 **11.9** — history_test.py checked an enforced checkpoint cap, corrupted snapshot, manual compaction and recovery from the last saved file beside a simulated partial write. history_live.py verified undo restores stroke history. Limit per canvas is 2048 entries, eight checkpoints or 1 GiB of payload excluding the original. Replay only needs packed images and embedded samples. Recovery with an interrupted Blender process follows under 14.1.
 
 **15.4** — Five integration tests passed. A captured point attribute and imported samples covered mean contact, cumulative sliding, peak strain, invalid topology, gaps and reverse access. The frame observer saw exactly six requested frame changes and zero added by paint export. The foreground demo froze and undid, then a fresh profile reopened Recorded Slide.blend and reproduced masks at frames 1, 8, 2 and 1. Inputs are explicit cached fields. Native physics does not emit all three automatically.
+
+**14.1b** — The Industrial library prototype rejected a legal lower bound of 0.12 after RNA rounded the socket. designer_test.py passed all nine cases including lower and upper endpoints, invalid inputs and preserving exact authored overrides through migration.

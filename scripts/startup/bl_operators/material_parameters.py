@@ -1,11 +1,19 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Stable controls for one graph definition and its local instances."""
 import math
+from struct import Struct
 from uuid import uuid4
 
 import bpy
 from bpy.props import BoolProperty, FloatProperty, IntProperty, StringProperty
 from .material_nodes import OPERATIONS
+
+
+_rna_float = Struct('f')
+
+
+def single(value):
+    return _rna_float.unpack(_rna_float.pack(value))[0]
 
 
 def parameters(tree):
@@ -26,7 +34,9 @@ def checked(control, value):
     if control.kind == 'ENUM' and isinstance(value, str):
         value = control.choices.split('|').index(value)
     value = float(value)
-    if not math.isfinite(value) or not control.minimum <= value <= control.maximum:
+    # Compare bounds at RNA precision but preserve the exact value in saved overrides.
+    compare = single(value) if control.kind == 'FLOAT' else value
+    if not math.isfinite(compare) or not control.minimum <= compare <= control.maximum:
         raise ValueError(f"{control.name} must be between {control.minimum:g} and {control.maximum:g}")
     if control.kind in {'INT', 'BOOL', 'ENUM'}:
         return int(round(value))
@@ -99,6 +109,8 @@ def expose(node, key, *, name=None, minimum=None, maximum=None, group="", descri
     low = lo if minimum is None else max(lo, minimum)
     high = hi if maximum is None else min(hi, maximum)
     default = value if default is None else default
+    if kind == 'FLOAT':
+        low, high, value, default = (single(x) for x in (low, high, value, default))
     if not low <= value <= high or not low <= default <= high:
         raise ValueError("Include the current value and default in the control range")
     order = max((p.order for p in parameters(node.id_data)), default=-1)+1

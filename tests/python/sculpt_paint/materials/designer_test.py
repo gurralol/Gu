@@ -14,6 +14,16 @@ class DesignerTest(unittest.TestCase):
     def tearDown(self):
         bpy.data.node_groups.remove(self.tree)
 
+    def test_closed_float_interval(self):
+        from bl_operators.material_parameters import checked
+        node = md.add(self.tree, "COLOR", R=.12, G=.82)
+        endpoint = md.expose(node, "R", name="Peak Roughness", minimum=.12, maximum=.82)
+        self.assertAlmostEqual(checked(endpoint, .12), .12)
+        self.assertAlmostEqual(checked(endpoint, .82), .82)
+        for out in (.119, .821, float("nan")):
+            with self.assertRaises(ValueError):
+                checked(endpoint, out)
+
     def test_graph(self):
         t = self.tree
         md.activate(bpy.context, t)
