@@ -56,6 +56,8 @@ struct Plane {
 };
 
 struct Pass {
+  /* Nonzero for an isolated group, including this opening record. */
+  int64_t group_size;
   Plane source;
   Plane mask;
   float opacity;
@@ -131,9 +133,10 @@ static float4 composite_pixel(const Span<Pass> passes,
   float3 rgb(0.0f);
   float alpha = 0;
   float previous = 1;
-  for (const Pass &pass : passes) {
+  for (int64_t index = 0; index < passes.size(); index++) {
+    const Pass &pass = passes[index];
     float weight = pass.opacity;
-    if (!(pass.flags & Fill)) {
+    if (!pass.group_size && !(pass.flags & Fill)) {
       weight *= pass.source.alpha(pixel);
     }
     if (!pass.mask.empty()) {
@@ -142,6 +145,15 @@ static float4 composite_pixel(const Span<Pass> passes,
     }
     if (pass.flags & Clip) {
       weight *= previous;
+    }
+    if (pass.group_size) {
+      const Span<Pass> members = passes.slice(index + 1, pass.group_size - 1);
+      const float4 group = composite_pixel(members, pixel, color, height);
+      previous = group.w * weight;
+      rgb = rgb * (1 - previous) + group.xyz() * weight;
+      alpha += (1 - alpha) * previous;
+      index += pass.group_size - 1;
+      continue;
     }
     previous = std::clamp(weight, 0.0f, 1.0f);
     if (pass.disabled || previous == 0) {
@@ -219,42 +231,69 @@ const char *evaluate(const MaterialPaintData &stack,
   std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
                                                                   BKE_image_pool_free);
   Vector<Pass> passes;
-  for (const PaintStackItem &layer : stack.items) {
-    if (ELEM(layer.kind, PAINT_STACK_EFFECT, PAINT_STACK_REFERENCE, PAINT_STACK_GROUP)) {
+  for (const PaintStackItem &item : stack.items) {
+    if (ELEM(item.kind, PAINT_STACK_EFFECT, PAINT_STACK_REFERENCE)) {
       return "Unsupported paint operation";
     }
-    if (layer.kind != PAINT_STACK_LAYER) {
-      continue;
+  }
+  const auto compile = [&](auto &self, const char *parent, float opacity, int depth) -> const char * {
+    if (depth > 32) {
+      return "Paint groups nested too deeply";
     }
-    const PaintStackItem *channel = child(stack, layer, PAINT_STACK_CHANNEL, role);
-    if (!channel) {
-      continue;
-    }
-    Pass pass{};
-    pass.flags = layer.flags;
-    pass.opacity = layer.flags & Hidden ? 0 : layer.opacity;
-    pass.disabled = channel->flags & Locked;
-    pass.value = float3(channel->value);
-    pass.blend = channel->blend;
-    if (!(layer.flags & Fill)) {
-      const PaintStackItem *target = child(stack, *channel, PAINT_STACK_TARGET);
-      pass.independent = target && !color;
-      if (!target) {
-        const PaintStackItem *base = child(stack, layer, PAINT_STACK_CHANNEL, "color");
-        target = base ? child(stack, *base, PAINT_STACK_TARGET) : nullptr;
+    for (const PaintStackItem &layer : stack.items) {
+      if (!ELEM(layer.kind, PAINT_STACK_LAYER, PAINT_STACK_GROUP) ||
+          !STREQ(layer.parent_uid, parent))
+      {
+        continue;
       }
-      if (!target || !load_plane(pool.get(), *target->image, tile, size, pass.source)) {
-        return "Unavailable channel source or tile";
+      Pass pass{};
+      pass.flags = layer.flags;
+      pass.opacity = layer.flags & Hidden ? 0 : layer.opacity * opacity;
+      const PaintStackItem *mask = child(stack, layer, PAINT_STACK_MASK);
+      if (mask && !(mask->flags & Hidden)) {
+        pass.inverted_mask = mask->flags & Invert;
+        if (!load_plane(pool.get(), *mask->image, tile, size, pass.mask)) {
+          return "Unavailable layer mask or tile";
+        }
       }
-    }
-    const PaintStackItem *mask = child(stack, layer, PAINT_STACK_MASK);
-    if (mask && !(mask->flags & Hidden)) {
-      pass.inverted_mask = mask->flags & Invert;
-      if (!load_plane(pool.get(), *mask->image, tile, size, pass.mask)) {
-        return "Unavailable layer mask or tile";
+      if (layer.kind == PAINT_STACK_GROUP) {
+        const bool isolated = STREQ(layer.role, "isolated") || !pass.mask.empty();
+        const int64_t index = passes.size();
+        if (isolated) {
+          passes.append(pass);
+        }
+        if (const char *error = self(self, layer.uid, isolated ? 1.0f : pass.opacity, depth + 1)) {
+          return error;
+        }
+        if (isolated) {
+          passes[index].group_size = passes.size() - index;
+        }
+        continue;
       }
+      const PaintStackItem *channel = child(stack, layer, PAINT_STACK_CHANNEL, role);
+      if (!channel) {
+        continue;
+      }
+      pass.disabled = channel->flags & Locked;
+      pass.value = float3(channel->value);
+      pass.blend = channel->blend;
+      if (!(layer.flags & Fill)) {
+        const PaintStackItem *target = child(stack, *channel, PAINT_STACK_TARGET);
+        pass.independent = target && !color;
+        if (!target) {
+          const PaintStackItem *base = child(stack, layer, PAINT_STACK_CHANNEL, "color");
+          target = base ? child(stack, *base, PAINT_STACK_TARGET) : nullptr;
+        }
+        if (!target || !load_plane(pool.get(), *target->image, tile, size, pass.source)) {
+          return "Unavailable channel source or tile";
+        }
+      }
+      passes.append(pass);
     }
-    passes.append(pass);
+    return nullptr;
+  };
+  if (const char *error = compile(compile, "", 1.0f, 0)) {
+    return error;
   }
 
   const int side = (size + block - 1) / block;

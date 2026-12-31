@@ -65,7 +65,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 ### 17. Deliver one native evaluator
 
 - [x] 17.1 Implement deterministic tiled CPU evaluation with a full-frame reference path. Preserve straight sRGB source bytes, premultiplied scene-linear color during blending, linear data channels, HDR, signed values and normal conventions. Compare isolated operations and whole stacks with frozen fixtures.
-- [ ] 17.2a Evaluate nested and isolated groups, masks, clipping and blends in stack order. Test group boundaries and disabled masks.
+- [x] 17.2a Evaluate nested and isolated groups, masks, clipping and blends in stack order. Test group boundaries and disabled masks.
 - [ ] 17.2b Complete linked patterns, anchors, adjustments, channel effects, sampling footprints and invalidation for global operations.
 - [ ] 17.3 Port procedural sources, mesh maps, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [ ] 17.4 Replace whole-image polling with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
@@ -105,6 +105,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 17.1 — native_eval.py passed HDR and signed float pixels, missing input refusal, OpenGL and DirectX normals including block borders, and frozen color, roughness, metallic and height maps after clearing all nodes. Full frames matched blocks of 1, 7 and 16 exactly. The synchronous diagnostic output is disposable and limited to 8192 square. Both modes use the same pixel math, cross-checked against the independent frozen evaluator.
 
 16.2a — native_layer.py passed creation, selection, clipping, masking, signed height and custom canvas creation, reorder and rejected duplicate or locked edits without allocations left behind. Commands are internal, with stack initialization still explicit. Duplicate, merge, flatten, tablet calibration and full multichannel editing remain open.
+
+17.2a — native_groups.py and native_eval.py passed nested pass-through opacity, isolated group boundaries, inverted and disabled masks, all six blends, clipping and frozen map parity. The compiler rejects references and effects pending their implementation. Group recursion is limited to 32 levels.
 
 ## Part II — Harden and optimize native sculpt layers
 
