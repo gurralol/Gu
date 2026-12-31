@@ -276,7 +276,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.3a08** Character · generator 002–006 (5).
 - [x] **L7.3a09** Character · brush 002–009 (8).
 - [x] **L7.3a10** Character · brush 010–017 (8).
-- [ ] **L7.3a11** Character · brush 018–025 (8).
+- [x] **L7.3a11** Character · brush 018–025 (8).
 - [ ] **L7.3a12** Character · grunge 002–008 (7).
 - [ ] **L7.3a13** Character · grunge 009–016 (8).
 - [ ] **L7.3a14** Character · filter 002–006 (5).
@@ -584,3 +584,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.3a09** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 3.125 s · 2,582,310 bytes. Increased faint freckle coverage. Inspected pore edges, vessel strokes, scars and tapered marks. See `Stage5/Review/L7.3a09/report.json` and `sheet.png`.
 
 **L7.3a10** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 3.231 s · 2,837,034 bytes. Strengthened the undercoat dabs and compared fur combs, hair ribbons, whiskers and horn tips. See `Stage5/Review/L7.3a10/report.json` and `sheet.png`.
+
+**L7.3a11** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 3.272 s · 3,768,013 bytes. Reviewed radial iris tips and thread profiles alongside wool buildup, leather grain and powder spray. See `Stage5/Review/L7.3a11/report.json` and `sheet.png`.
