@@ -17,6 +17,42 @@ from .material_stack_v2 import CHANNELS
 TILE_SIZE = 256
 
 
+class Plane:
+    """Scalar image snapshot. Skip blank blocks and store solid blocks as a single number."""
+
+    def __init__(self, data, *, tile_size=TILE_SIZE, dtype=np.float32):
+        self.shape = data.shape
+        self.tile_size = tile_size
+        self.blocks = {}
+        self.nbytes = 0
+        for y in range(0, data.shape[0], tile_size):
+            for x in range(0, data.shape[1], tile_size):
+                block = data[y:y+tile_size, x:x+tile_size]
+                low, high = block.min(), block.max()
+                if low == high:
+                    if low == 0:
+                        continue
+                    saved = dtype(low)
+                else:
+                    saved = block.astype(dtype, copy=True)
+                self.blocks[y, x] = saved
+                self.nbytes += saved.nbytes
+
+    def __getitem__(self, region):
+        y, x = region
+        if y.stop-y.start > self.tile_size or x.stop-x.start > self.tile_size:
+            return self.dense()[region]
+        # Processing blocks are aligned to the same grid as the sparse planes.
+        data = np.asarray(self.blocks.get((y.start, x.start), 0), dtype=np.float32)
+        return np.broadcast_to(data, (y.stop-y.start, x.stop-x.start, 1))
+
+    def dense(self):
+        out = np.zeros(self.shape, np.float32)
+        for (y, x), block in self.blocks.items():
+            out[y:y+self.tile_size, x:x+self.tile_size] = block
+        return out
+
+
 @dataclass(frozen=True)
 class _Motif:
     pattern: str
@@ -96,7 +132,8 @@ class Cache:
             return previous[1:]
         values, alpha = _compose(layers, samples, shape, base)
         self.dirty.add(rect)
-        self.cpu.put(address, (key, values, alpha), values.nbytes + alpha.nbytes)
+        payload = sum(a.itemsize*a.shape[2] if a.strides[:2] == (0, 0) else a.nbytes for a in (values, alpha))
+        self.cpu.put(address, (key, values, alpha), payload)
         return values, alpha
 
 
@@ -130,6 +167,7 @@ class _Inputs:
         self.layers = list(stack.layers)
         self.index = {layer.uid: i for i, layer in enumerate(self.layers)}
         self.images = {}
+        self.planes = {}
         self.masks = {}
         self.references = {}
         self.surfaces = {}
@@ -174,6 +212,13 @@ class _Inputs:
             data = _read(image, self.size, self.tile)
             self.images[key] = (data[..., :3] if pigment else data[..., 3:]).copy()
         return self.images[key]
+
+    def plane(self, image, stride):
+        key = image.session_uid, stride
+        if key not in self.planes:
+            pixels = _read(image, self.size, self.tile)
+            self.planes[key] = Plane(pixels[::stride, ::stride, 3:], tile_size=TILE_SIZE)
+        return self.planes[key]
 
     def signal(self, layer, effect):
         """One enabled mesh-map, frozen image or layer reference."""
@@ -231,6 +276,7 @@ class _Inputs:
         role = 'height' if channel == 'coverage' else channel
         layers, samples = _extract(self, role, 1, [layer], coverage_only=channel == 'coverage')
         region = np.s_[0:self.size, 0:self.size]
+        samples = {key: pixels[region] for key, pixels in samples.items()}
         _sample_motifs(layers, samples, region, self.size, 1, self.tile)
         value = np.zeros((self.size, self.size, CHANNELS[role].components), np.float32)
         coverage = _blend(layers, samples, value, np.zeros_like(value[..., :1]), previous)
@@ -283,23 +329,33 @@ def _extract(inputs, channel, stride, selection=None, *, coverage_only=False):
             images[uid, "local"] = local[::stride, ::stride]
         else:
             if layer.baked_mask:
-                images[uid, "local"] = inputs.image(layer.baked_mask)[::stride, ::stride]
+                images[uid, "local"] = inputs.plane(layer.baked_mask, stride)
             if not layer.fill:
                 if not layer.coverage:
                     raise ValueError(f"{layer.name}: missing paint coverage")
-                images[uid, "coverage"] = inputs.image(layer.coverage)[::stride, ::stride]
+                images[uid, "coverage"] = inputs.plane(layer.coverage, stride)
         if layer.mask and layer.use_mask:
-            images[uid, "mask"] = inputs.image(layer.mask)[::stride, ::stride]
+            images[uid, "mask"] = inputs.plane(layer.mask, stride)
         if channel == 'color' and layer.pigment:
             images[uid, "pigment"] = inputs.image(layer.pigment, pigment=True)[::stride, ::stride]
         if (getattr(layer, 'raster', False) or getattr(layer, 'use_mapping', False) or
                 any(getattr(e, 'target', 'MASK') == 'LAYER' for e in layer.effects)):
             from .material_effects import channels
+            for key, data in images.items():
+                if key[0] == uid and isinstance(data, Plane):
+                    images[key] = data.dense()
             channels(inputs, layer, channel, images, stride)
     return tuple(layers), images
 
 
 def _compose(layers, images, shape, base, *, inner=False):
+    if (not inner and shape[:2] != (1, 1) and (base is None or base.strides[:2] == (0, 0))
+            and all(a.strides[:2] == (0, 0) for a in images.values())):
+        # Constant fills and unpainted regions only require a single texel's work.
+        constants = {key: a[:1, :1] for key, a in images.items()}
+        one = None if base is None else base[:1, :1]
+        pixel, alpha = _compose(layers, constants, (1, 1, shape[2]), one)
+        return np.broadcast_to(pixel, shape), np.broadcast_to(alpha, (*shape[:2], 1))
     values = np.zeros(shape, np.float32)
     alpha = np.zeros((*shape[:2], 1), np.float32)
     if base is not None:

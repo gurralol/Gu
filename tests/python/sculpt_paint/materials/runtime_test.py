@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """CPU material runtime contracts. Run under a disposable factory Blender."""
 import unittest
+from time import perf_counter
 
 import bpy
 import numpy as np
@@ -78,6 +79,59 @@ class CacheTest(unittest.TestCase):
         run(1, mip=1)
         run(0)
         run(1, base=.5)
+
+
+class StorageTest(unittest.TestCase):
+    def test_sparse_coverage(self):
+        pixels = np.zeros((513, 513, 1), np.float32)
+        mask = cpu.Plane(pixels)
+        self.assertEqual(mask.nbytes, 0)
+        pixels[:256, :256] = .25
+        pixels[258, 261] = .1
+        pixels[-1, -1] = 1
+        mask = cpu.Plane(pixels)
+        self.assertEqual(mask.nbytes, (2+256**2)*4)
+        self.assertEqual(len(mask.blocks), 3)
+        np.testing.assert_array_equal(mask.dense(), pixels)
+        for region, _, _ in cpu._regions((0, 0, 513, 513), 513):
+            np.testing.assert_array_equal(mask[region], pixels[region])
+
+    def test_blank_fill(self):
+        stack = setup(512)
+        stack.active.fill = True
+        cache = cpu.Cache()
+        color, alpha = cpu.evaluate(stack, 'color', cache=cache)
+        self.assertEqual(cache.cpu.used, 4*16)
+        self.assertEqual(color.shape, (512, 512, 3))
+        np.testing.assert_array_equal(alpha, 1)
+        stack.active.fill = False
+        color, alpha = cpu.evaluate(stack, 'color', cache=cache)
+        self.assertEqual(cache.cpu.used, 4*16)
+        np.testing.assert_array_equal(color, 0)
+        np.testing.assert_array_equal(alpha, 0)
+
+    def test_precision(self):
+        rng = np.random.default_rng(7633)
+        data = rng.random((1024, 1024, 1), dtype=np.float32)
+        measured = []
+        for dtype in (np.float32, np.float16):
+            times = []
+            for _ in range(4):
+                start = perf_counter()
+                plane = cpu.Plane(data, dtype=dtype)
+                restored = plane.dense()
+                times.append(1000*(perf_counter()-start))
+            error = np.max(np.abs(restored-data))
+            measured.append(plane.nbytes)
+            print(dtype, "1K encode/decode ms", np.median(times[1:]), "max absolute error", error)
+            self.assertLessEqual(error, 2e-3)
+        self.assertEqual(measured[0], 2*measured[1])
+        # Half storage can round a small signed feature away or accumulate visible drift.
+        height = np.array([-.005, -.0001, .2, .4], np.float32)
+        result = np.zeros_like(height)
+        for _ in range(40):
+            result = (result + height).astype(np.float16).astype(np.float32)
+        self.assertGreater(np.max(np.abs(result-40*height)), .002)
 
 
 if __name__ == "__main__":
