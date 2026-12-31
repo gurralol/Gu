@@ -167,7 +167,7 @@ control according to the checkout's existing content policy.
 
 ### L4. Browser and installation experience
 
-- [ ] **L4.1** Add All, Installed, Local, Favorites, Recent and Updates views. Filter by type, family, style, mapping, resolution, source, license and availability. Keep favorites stable on rename or upgrade.
+- [x] **L4.1** Add All, Installed, Local, Favorites, Recent and Updates views. Filter by type, family, style, mapping, resolution, source, license and availability. Keep favorites stable on rename or upgrade.
 - [ ] **L4.2** Show detail preview, physical size, maps, supported uses, editable inputs, required bakes, package size, installed size and provenance. Add one-click preview on the current object with explicit apply or cancel.
 - [ ] **L4.3** Add lazy thumbnail loading, incremental indexing and cancellable search. Benchmark 120, 970, 7600 and 25000 synthetic entries. Target warm search under 100 ms on the reference machine. Report cold time and memory separately.
 - [ ] **L4.4** Support local folders, removable media and offline pack archives. Show missing libraries without deleting catalog records. Offer relink and repair. Exercise case-sensitive paths, Unicode, spaces and unavailable drives.
@@ -299,3 +299,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L3.6** — Four `catalog_quality.py` tests passed. Exact bytes and recolors were rejected. A nonlinear contrast change entered a human review group while a transposed sample stayed distinct. Compared two seeds and tested graph stability under relabeling and sensitivity to a new operation. These are review checks, not automatic certification.
 
 **L3.7a** — `core_actions.py` on 38a79b89215c verified fixed color, roughness and height inserts at the selected resolution, a separate filter result, a live pattern, mask, generator, smart preset and anchored decal undo and redo. Stage 2 `shelf.py` and `shelf_apply.py` still passed. Filters produce a snapshot above the visible stack.
+
+**L4.1** — `browser_test.py` and `shelf.py` passed with a clean Blender profile. Covered six views, all eight filters, rename across a new version, retained favorites, successful-use history and empty search. `browser_live.py` checked the 114-item working pack in a 1024 × 768 window at 100% and 125%. Examined `Stage3/browser-library.png` and `browser-filters.png` for readable names, actions and reset controls.

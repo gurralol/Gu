@@ -38,6 +38,7 @@ _modules = [
     "object_randomize_transform",
     "paint_stack",
     "material_shelf",
+    "material_browser",
     "material_bake",
     "material_workspace",
     "presets",
@@ -74,6 +75,7 @@ def register():
     from . import (
         bone_selection_sets,
         copy_global_transform,
+        material_browser,
         material_shelf,
         material_bake,
         material_workspace,
@@ -88,6 +90,7 @@ def register():
     copy_global_transform.register()
     paint_stack.register()
     material_shelf.register(True)
+    material_browser.register(True)
     material_bake.register()
     material_workspace.listen(True)
 
@@ -97,6 +100,7 @@ def unregister():
     from . import (
         bone_selection_sets,
         copy_global_transform,
+        material_browser,
         material_shelf,
         material_bake,
         material_workspace,
@@ -107,6 +111,7 @@ def unregister():
     copy_global_transform.unregister()
     material_workspace.listen(False)
     material_bake.unregister()
+    material_browser.register(False)
     material_shelf.register(False)
     paint_stack.unregister()
 

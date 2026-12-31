@@ -125,6 +125,7 @@ def checked_pack(root, *, refresh=False):
 
 def register_library(context, root):
     """Register a locally built or installed pack without rewriting preferences on disk."""
+    from . import material_browser
     root = Path(root).resolve()
     data = checked_pack(root, refresh=True)
     libraries = context.preferences.filepaths.asset_libraries
@@ -132,12 +133,14 @@ def register_library(context, root):
         if not library.use_remote_url and library.path and Path(library.path).resolve() == root:
             if not library.enabled:
                 raise ValueError(f"Enable {library.name} in Preferences → File Paths → Asset Libraries")
+            material_browser.catalog().add(root, data)
             return library
     name = "Material Paint - " + data['id'].replace('-', ' ').title()
     bpy.ops.preferences.asset_library_add(directory=str(root), name=name[:60])
     library = next((lib for lib in libraries if lib.path and Path(lib.path).resolve() == root), None)
     if library is None:
         raise ValueError("Check the path and existing asset libraries in Preferences")
+    material_browser.catalog().add(root, data)
     return library
 
 
@@ -319,6 +322,11 @@ class MATERIAL_OT_paint_asset(AssetReference, bpy.types.Operator):
                 apply_wear_mask(context, **values)
             else:
                 raise ValueError("Preview the lighting in a 3D Viewport")
+            from . import material_browser
+            index = material_browser.catalog()
+            entry = index.entries.get(str(path.parents[2]) + '/' + item['id'])
+            if entry:
+                index.used(entry.key)
         except (RuntimeError, ValueError, OSError) as exc:
             self.report({'WARNING'}, str(exc))
             return {'CANCELLED'}
@@ -484,6 +492,8 @@ def draw_material_shelf(layout, context):
     row = layout.row(align=True)
     picker = row.operator("wm.call_asset_shelf_popover", text="Material Assets", icon='ASSET_MANAGER')
     picker.name = "VIEW3D_AST_material_paint"
+    if hasattr(context.window_manager, 'material_browser'):
+        row.popover(panel="VIEW3D_PT_material_browser", text="", icon='FILEBROWSER')
     row.operator("material.paint_library_add", text="", icon='FILE_FOLDER')
     obj = getattr(context, 'image_paint_object', None)
     mat = obj and obj.active_material
