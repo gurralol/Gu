@@ -163,6 +163,9 @@ class Plan:
             if not node.child:
                 raise ValueError(f"Choose a graph in {node.name}")
             child = self.groups[node] = Plan(node.child, names, (*parents, tree))
+            for name in names:
+                if node.outputs[name].kind != child.sinks[name].kind:
+                    raise ValueError(f"{node.name} · Reconnect changed output {name}")
             self.roles.update(child.roles)
             self.dependencies.update(child.dependencies)
 
@@ -205,7 +208,12 @@ class Plan:
                     value = None
                 data[socket.name] = value
             try:
-                if node in self.groups:
+                if node.bl_idname == "MaterialDesignerInput":
+                    if not external or external.get(node.port) is None:
+                        raise ValueError(f"Connect group input {node.port} in the parent graph")
+                    port = node.outputs[0]
+                    result = {port.name: resize(external[node.port], w, h, ctx.wrap, port.kind == 'ID')}
+                elif node in self.groups:
                     child = replace(ctx, seed=(ctx.seed + node.child.seed) & 0x7fffffff)
                     result = self.groups[node].run(child, local_settings(node, overrides), stats,
                                                    profile, cancel, data)

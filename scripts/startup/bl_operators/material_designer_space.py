@@ -43,7 +43,9 @@ def signature(plan):
              tree.width_px, tree.height_px, tree.budget_mib]
     for node, sockets in plan.steps.items():
         state.append((node.name, node.bl_idname))
-        if node in plan.groups:
+        if node.bl_idname == "MaterialDesignerInput":
+            state.append(node.port)
+        elif node in plan.groups:
             state.append((signature(plan.groups[node]), graph.local_settings(node, {})))
         else:
             state.extend(getattr(node, 'p_' + key) for key in OPERATIONS[node.op].params)
@@ -166,7 +168,8 @@ def tick():
         area = next((a for a in win.screen.areas if a.ui_type == "MaterialDesignerTree"), None)
         if area:
             with ctx.temp_override(window=win, area=area):
-                refresh(ctx, area.spaces.active.edit_tree)
+                # Keep the complete parent context while editing a group with external inputs.
+                refresh(ctx, area.spaces.active.node_tree)
     return .15
 
 
@@ -284,7 +287,7 @@ class MATERIAL_OT_graph_preview(bpy.types.Operator):
         if not state.paused:
             if self.action == 'REFRESH':
                 state.profile.cache.clear()
-            refresh(context, active(context), force=True)
+            refresh(context, preview_tree(context), force=True)
         return {'FINISHED'}
 
 
@@ -320,8 +323,7 @@ class MATERIAL_OT_inspect_graph(bpy.types.Operator):
     channel: StringProperty()
 
     def execute(self, context):
-        from .material_designer import active
-        tree = active(context)
+        tree = preview_tree(context)
         if not tree:
             return {'CANCELLED'}
         view(context).paused = False
@@ -436,11 +438,15 @@ class SCENE_PT_designer(bpy.types.Panel):
                 panel.draw(SimpleNamespace(layout=content), context)
 
 
+def preview_tree(context):
+    return next((area.spaces.active.node_tree for area in context.screen.areas
+                 if area.ui_type == "MaterialDesignerTree"), None)
+
+
 def header(self, context):
     if not enabled(context):
         return
-    from .material_designer import active
-    tree = active(context)
+    tree = preview_tree(context)
     if not tree:
         return
     row = self.layout.row(align=True)

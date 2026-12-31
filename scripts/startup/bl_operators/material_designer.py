@@ -8,6 +8,8 @@ from bpy.props import (
 from .material_graph import connection, outputs, validate, evaluate, snapshot, required_maps
 from .material_nodes import OPERATIONS, COMPONENTS
 from . import material_designer_space as workspace, material_templates
+from . import material_groups
+from .material_groups import extract
 from . import material_graph_paint, material_parameters as controls
 from .material_graph_paint import apply
 from .material_parameters import expose, parameters, migrate, set_local, set_overrides
@@ -53,7 +55,7 @@ def active(context):
     if context.screen:
         for area in context.screen.areas:
             if area.type == 'NODE_EDITOR' and area.ui_type == TREE:
-                return area.spaces.active.node_tree
+                return area.spaces.active.edit_tree or area.spaces.active.node_tree
     return context.scene.material_designer
 
 
@@ -187,7 +189,13 @@ class MaterialDesignerGroup(_Node, bpy.types.Node):
     child: PointerProperty(type=bpy.types.NodeTree, poll=lambda self, tree: tree.bl_idname == TREE)
 
     def draw_buttons(self, context, layout):
-        layout.label(text=self.child.name if self.child else "Missing graph", icon='NODETREE')
+        if not self.child:
+            layout.label(text="Missing graph", icon='ERROR')
+            return
+        layout.operator("material.graph_group", text=self.child.name, icon='NODETREE').node = self.name
+        for p in parameters(self.child):
+            if p.uid in self and controls.visible(self.child, p, self):
+                layout.prop(self, '["' + p.uid + '"]', text=p.name)
 
 
 def group(tree, child, *, x=0, y=0):
@@ -195,6 +203,11 @@ def group(tree, child, *, x=0, y=0):
     node = tree.nodes.new("MaterialDesignerGroup")
     node.location = (x, y)
     node.child = child
+    for port in child.nodes:
+        if port.bl_idname == "MaterialDesignerInput":
+            node.inputs.new(socket_id(port.outputs[0].kind), port.port)
+    for p in parameters(child):
+        set_local(node, p.uid, p.value)
     for name, kind in fields.items():
         node.outputs.new(socket_id(kind), name)
     return node
@@ -261,6 +274,7 @@ def draw_add(menu):
     for category in _menus:
         menu.layout.menu(category.__name__)
     menu.layout.separator()
+    menu.layout.menu("NODE_MT_material_group")
     menu.node_operator(menu.layout, OUTPUT)
     menu.node_operator(menu.layout, 'NodeFrame')
     menu.node_operator(menu.layout, 'NodeReroute')
@@ -287,7 +301,7 @@ def register(enable):
 
 
 classes = (
-    *workspace.classes, *material_templates.classes, *controls.classes, *material_graph_paint.classes,
+    *material_groups.classes, *workspace.classes, *material_templates.classes, *controls.classes, *material_graph_paint.classes,
     MaterialDesignerTree,
     *(_socket_class(k, rgb) for k, rgb in SOCKETS.items()),
     MaterialDesignerOutput, MaterialDesignerGroup,

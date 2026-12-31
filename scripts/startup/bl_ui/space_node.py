@@ -487,7 +487,12 @@ class NODE_MT_node(Menu):
         layout.operator("node.links_detach")
         layout.operator("node.links_mute")
 
-        if not group or group.bl_use_group_interface:
+        if snode.tree_type == 'MaterialDesignerTree':
+            layout.separator()
+            layout.operator("material.graph_extract", icon='NODETREE')
+            if group and group.nodes.active and getattr(group.nodes.active, 'child', None):
+                layout.operator("material.graph_group", text="Edit Group").node = group.nodes.active.name
+        elif not group or group.bl_use_group_interface:
             layout.separator()
             layout.operator("node.group_make", icon='NODETREE')
             layout.operator("node.group_insert", text="Insert Into Group")
@@ -780,7 +785,12 @@ class NODE_MT_context_menu(Menu):
 
         layout.separator()
 
-        if group and group.bl_use_group_interface:
+        if snode.tree_type == 'MaterialDesignerTree':
+            layout.operator("material.graph_extract", icon='NODETREE')
+            if active_node and getattr(active_node, 'child', None):
+                layout.operator("material.graph_group", text="Edit Group").node = active_node.name
+            layout.separator()
+        elif group and group.bl_use_group_interface:
             layout.operator("node.group_make", text="Make Group", icon='NODETREE')
             layout.operator("node.group_insert", text="Insert Into Group")
 

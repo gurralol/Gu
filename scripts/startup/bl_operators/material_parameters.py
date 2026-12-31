@@ -255,6 +255,7 @@ class NODE_PT_material_controls(bpy.types.Panel):
         return space.tree_type == 'MaterialDesignerTree' and space.edit_tree
 
     def draw(self, context):
+        from .material_groups import draw_presets
         layout = self.layout
         from .material_designer import active
         tree = active(context)
@@ -268,8 +269,18 @@ class NODE_PT_material_controls(bpy.types.Panel):
                     row.label(text="", icon='CHECKMARK')
                 else:
                     row.operator("material.expose_input", text="", icon='ADD').key = key
+        elif node and getattr(node, 'child', None):
+            layout.label(text=node.child.name, icon='NODETREE')
+            for control in parameters(node.child):
+                if control.uid in node and visible(node.child, control, node):
+                    row = layout.row(align=True)
+                    row.prop(node, '["' + control.uid + '"]', text=control.name)
+                    if not any(p.key == control.uid for p in node.controls):
+                        op = row.operator("material.expose_group_parameter", text="", icon='ADD')
+                        op.uid = control.uid
         else:
             layout.label(text="Select a node to expose settings", icon='INFO')
+        draw_presets(layout, tree)
         previous = None
         for control in parameters(tree):
             if control.group != previous:
@@ -285,6 +296,8 @@ class NODE_PT_material_controls(bpy.types.Panel):
                 owner = _node(control)
                 if hasattr(owner, 'op'):
                     box.prop(owner, 'p_' + control.key, text=control.unit or 'Value')
+                elif control.key in owner:
+                    box.prop(owner, '["' + control.key + '"]', text=control.unit or 'Value')
             else:
                 box.label(text="Hidden by condition", icon='HIDE_ON')
 
