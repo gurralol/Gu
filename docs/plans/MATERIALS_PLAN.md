@@ -187,7 +187,7 @@ adding more generator types.
 
 - [x] **4.1** Add a byte-accounted cache with separate CPU, GPU and disk budgets. Key by operation version, input revisions, effective parameters, tile, resolution, color config and quality. Test forced eviction and cache-disabled equivalence.
 - [x] **4.2** Allocate sparse coverage and single-channel buffers. Use constant representations for unpainted fills. Benchmark half precision against float reference. Keep full precision where height, coordinates or repeated blends exceed tolerance.
-- [ ] **4.3** Define local, neighborhood and whole-image operations. Propagate halo widths backwards through filters. Test a blur crossing four tile corners and wraparound across opposite edges. Schedule global passes explicitly.
+- [x] **4.3** Define local, neighborhood and whole-image operations. Propagate halo widths backwards through filters. Test a blur crossing four tile corners and wraparound across opposite edges. Schedule global passes explicitly.
 - [ ] **4.4** Introduce cancellable jobs, priority for the brush and visible regions, reduced-resolution interaction and idle refinement. Simulate rapid slider scrubbing, switching objects and undo mid-job. Reject stale generations.
 - [ ] **4.5** Add GPU kernels for the measured dominant blends, levels, masks and pattern sampling through Blender GPU APIs. Batch dispatches and dirty uploads. Compare each kernel with CPU before enabling it by default.
 - [ ] **4.6** Recover from unavailable compute, allocation failure and device loss. Retry smaller batches or CPU. Avoid partial publication. Exercise the failure path in foreground tests with a simulated device fault.
@@ -449,3 +449,5 @@ measurements where relevant, limitations and the path to any external review fil
 **6.2** — `bake_test.py` passed 3 tests on Release 994d26fe574c including an ambiguous duplicate, unmatched suffix, nested transform with collection offset and separate AO geometry. `bake_live.py` showed the low → high preview at both scales and recovered from an unmatched suffix. See [Painter matching by name](https://experienceleague.adobe.com/en/docs/substance-3d/bakers/features/matching-by-name). Geometry Nodes procedural instances must be realized before baking.
 
 **7.3** — `generators_test.py -- Stage3` captured 128 px UV color previews of Tarnished Brass at strengths 0, .45 and 1. Analytic concave and convex fields ordered correctly. Increasing metal exposure left the recess mask unchanged. Fixed refreshing a material before its first layer existed.
+
+**4.3** — Release 994d26fe574c, `runtime_test.py` passed 8/8. Two blur radii with a nonlinear pass between them matched a full sliding-window reference at 1e-6 across four tile corners, opposite edges and partial blocks for clamp and wrap. Global normalization ran once between local passes. Routed the live scratch edge through tiled neighborhoods. `evaluation_test.py` and `steel_test.py` passed.

@@ -5,7 +5,7 @@ from time import perf_counter
 
 import bpy
 import numpy as np
-from bl_operators import material_cache, material_eval as cpu
+from bl_operators import material_cache, material_eval as cpu, material_filters as filters
 
 
 def setup(size):
@@ -132,6 +132,51 @@ class StorageTest(unittest.TestCase):
         for _ in range(40):
             result = (result + height).astype(np.float16).astype(np.float32)
         self.assertGreater(np.max(np.abs(result-40*height)), .002)
+
+
+class FilterTest(unittest.TestCase):
+    def test_corner_and_wrap(self):
+        source = np.zeros((29, 33, 3), np.float32)
+        source[15:17, 15:17] = (.1, .6, .9)
+        source[0, 0] = 1
+        source[0, -1] = -.1
+        operations = [
+            filters.Op(lambda a: filters.box_blur(a, 2), 2),
+            filters.Op(lambda a: a*a),
+            filters.Op(lambda a: filters.box_blur(a, 4), 4),
+        ]
+        step, = filters.plan(operations)
+        self.assertEqual(step.halos, (6, 4, 4, 0))
+        for wrap in (True, False):
+            def reference(data, radius):
+                padded = np.pad(data, [(radius, radius)]*2+[(0, 0)], mode='wrap' if wrap else 'edge')
+                size = radius*2+1
+                window = np.lib.stride_tricks.sliding_window_view(padded, (size, size), axis=(0, 1))
+                return window.mean(axis=(-1, -2))
+
+            expected = reference(reference(source, 2)**2, 4)
+            for block in (3, 16, 512):
+                actual = filters.apply(source, operations, wrap=wrap, tile_size=block)
+                np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-6)
+                self.assertEqual(bool(actual[-1, -1, 0] > 0), wrap)
+
+    def test_whole_image(self):
+        data = np.arange(21*17, dtype=np.float32).reshape(21, 17)
+        sizes = []
+
+        def normalize(a):
+            sizes.append(a.shape)
+            return a/a.max()
+
+        operations = [filters.Op(lambda a: a+1), filters.Op(normalize, global_pass=True), filters.Op(np.sqrt)]
+        self.assertEqual([p.global_pass for p in filters.plan(operations)], [False, True, False])
+        result = filters.apply(data, operations, tile_size=7)
+        self.assertEqual(sizes, [data.shape])
+        np.testing.assert_array_equal(result, np.sqrt((data+1)/data.size))
+        with self.assertRaises(ValueError):
+            filters.apply(data, [filters.Op(lambda a: a[1:])])
+        with self.assertRaises(ValueError):
+            filters.Op(np.sqrt, -1)
 
 
 if __name__ == "__main__":
