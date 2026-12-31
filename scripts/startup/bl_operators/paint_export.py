@@ -117,7 +117,7 @@ def export_tile(stack, directory, number):
         return composite(stack, role, tile=number, base=base)
 
     def write(channel, values, alpha):
-        if stack.tile_count > 1:
+        if stack.tile_count > 1 or number != 1001:
             channel_name = channel + "." + str(number)
         else:
             channel_name = channel
@@ -137,7 +137,7 @@ def export_tile(stack, directory, number):
             tile_buffer(entry.image, number).pixels.foreach_get(rgba.ravel())
             label = entry.name.lower().replace(" ", "_")
             # Preserve signed relief in full precision regardless of color export format.
-            filename = label + (("." + str(number)) if stack.tile_count > 1 else "") + ".exr"
+            filename = label + (("." + str(number)) if stack.tile_count > 1 or number != 1001 else "") + ".exr"
             save_exr(directory / filename, rgba[:, :, :3], rgba[:, :, 3:])
     if stack.export_preset == 'ORM':
         import numpy as np

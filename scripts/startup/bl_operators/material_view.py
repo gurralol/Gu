@@ -48,7 +48,7 @@ def target(obj):
     if not layer or stack.version != 2 or v2.binding_error(stack, obj):
         return None
     image = layer_canvas(layer)
-    tile = image.tiles.active.number if image and image.source == 'TILED' else 1001
+    tile = image.tiles.active.number if image and image.source == 'TILED' else stack.tiles[0].number
     return (obj.session_uid, obj.data.session_uid, obj.active_material_index, mat.session_uid, layer.uid, tile)
 
 

@@ -125,7 +125,7 @@ def refresh(ctx, tree, force=False):
         mat = getattr(obj, 'active_material', None)
         stack = mat.paint_stack if mat and mat.paint_stack.version else None
         stamp = (signature(plan), tree.preview_shape, tree.repeats, name, tree.preview_size,
-                 obj.session_uid if obj else None, mat.session_uid if mat else None,
+                 obj.session_uid if obj else None, mat.session_uid if mat else None, paint.active_tile(stack),
                  tuple((m.name, m.image.session_uid if m.image else 0, m.stale) for m in stack.maps) if stack else ())
         if not force and state.stamp == stamp:
             state.pending = None

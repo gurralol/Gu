@@ -13,22 +13,38 @@ KINDS = [('material', "Material", "Insert all channels above the active layer"),
 AUTO_MAPS = {'AO', 'POSITION', 'NORMAL', 'CURVATURE', 'CAVITY', 'COVERAGE'}
 
 
-def maps_for(context, stack, roles, *, bake=False):
+def active_tile(stack):
+    from .paint_stack import layer_canvas, tile_numbers
+    if not stack:
+        return 1001
+    image = layer_canvas(stack.active) if stack.active else None
+    if image and image.source == 'TILED':
+        return image.tiles.active.number
+    return next(iter(tile_numbers(stack)), 1001)
+
+
+def maps_for(context, stack, roles, *, bake=False, tile=None):
     from . import material_recipe, paint_maps
     if not roles:
         return {}
     if not stack:
         raise ValueError("Select a painted mesh for " + ", ".join(sorted(roles)))
     if bake and roles & AUTO_MAPS:
-        material_recipe.bind_maps(context, stack, sorted(roles & AUTO_MAPS))
-    return {role: paint_maps.map_values(stack, role) for role in roles}
+        from .paint_stack import tile_numbers
+        if tuple(tile_numbers(stack)) == (1001,):
+            material_recipe.bind_maps(context, stack, sorted(roles & AUTO_MAPS))
+        else:
+            from .material_bake import bake_roles
+            bake_roles(context, sorted(roles & AUTO_MAPS))
+    tile = tile or active_tile(stack)
+    return {role: paint_maps.map_values(stack, role, tile) for role in roles}
 
 
-def source_image(stack, index):
+def source_image(stack, index, tile=None):
     from . import material_eval as ev
     if not stack or index < 1:
         raise ValueError("Add a base color layer below the filter")
-    data = ev._Inputs(stack, stack.source_object, 1001)
+    data = ev._Inputs(stack, stack.source_object, tile or active_tile(stack))
     data.layers = data.layers[:index]
     color, alpha = ev._evaluate(data, 'color', None, 0, None)
     if not np.any(alpha):
@@ -66,19 +82,28 @@ def _brush(context, name, mask):
     return context.tool_settings.image_paint.brush
 
 
-def _image(stack, role, data, alpha):
-    from . import material_flatten as flat, paint_stack as paint
-    image = paint.new_canvas(stack, "Graph · " + role.title(), floating=True)
-    image.alpha_mode = 'CHANNEL_PACKED'
-    flat.write(stack, image, 1001, data, alpha, premultiplied=False)
-    image.update()
-    image.pack()
-    return image
+def _write(stack, images, tile, fields, kind, channel):
+    from . import material_channels, material_flatten as flat, material_stack_v2 as v2, paint_stack
 
+    def write(role, data, alpha):
+        if role not in images:
+            image = paint_stack.new_canvas(stack, "Graph · " + role.title(), floating=True)
+            image.alpha_mode = 'CHANNEL_PACKED'
+            images[role] = image
+        flat.write(stack, images[role], tile, data, alpha, premultiplied=False)
 
-def _write(layer, fields, create):
-    from . import material_channels, material_flatten as flat, material_stack_v2 as v2
-    stack = layer.id_data.paint_stack
+    if kind == 'mask':
+        write('mask', 1., _mask(fields, channel))
+        return
+    if kind == 'filter':
+        if 'color' not in fields:
+            raise ValueError("Filters need a color output")
+        fields = {'color': fields['color']}
+    if kind == 'fill':
+        key = channel or next((k for k in v2.ROLES if k in fields), None)
+        if key not in fields:
+            raise ValueError("Choose the channel to fill")
+        fields = {key: fields[key]}
     available = {**v2.CHANNELS, **material_channels.BUILTIN}
     fields = {k: v for k, v in fields.items() if k in available}
     if not fields:
@@ -87,9 +112,21 @@ def _write(layer, fields, create):
         if field.shape[2] not in ((3, 4) if available[role].components == 3 else (1,)):
             raise ValueError(f"{role} needs {available[role].components} component(s)")
     alpha = fields['color'][..., 3:] if 'color' in fields and fields['color'].shape[-1] == 4 else 1.
-    images = {key: _image(stack, key, fields[key][..., :3] if key in fields else 0.,
-                          alpha if key == 'color' else float(key in fields)) for key in v2.ROLES}
-    images['signal'] = _image(stack, "signal", alpha, alpha)
+    for key in v2.ROLES:
+        write(key, fields[key][..., :3] if key in fields else 0., alpha if key == 'color' else float(key in fields))
+    write("signal", alpha, alpha)
+    for role in material_channels.BUILTIN:
+        if role in fields:
+            write(role, fields[role][..., :3], 1.)
+
+
+def _connect(layer, images, create):
+    from . import material_channels, material_flatten as flat
+    for role in material_channels.BUILTIN:
+        if role in images:
+            item = layer.material_outputs.get(role) or material_channels.add_output(layer, role)
+            item.source = 'IMAGE'
+            item.image = images.pop(role)
     if create:
         flat.connect(layer, images)
     else:
@@ -97,49 +134,48 @@ def _write(layer, fields, create):
             role = node.get('paint_role', '')
             if node.get('paint_uid') == layer.uid and role.startswith("raster_") and role[7:] in images:
                 node.image = images[role[7:]]
-    for role in material_channels.BUILTIN:
-        if role in fields:
-            item = layer.material_outputs.get(role) or material_channels.add_output(layer, role)
-            item.source = 'IMAGE'
-            item.image = _image(stack, role, fields[role][..., :3], 1.)
 
 
 def _install(context, stack, tree, kind, overrides, channel, layer=None, mask_effect=None):
-    from . import material_recipe as recipe, material_stack_v2 as v2
-    maps = maps_for(context, stack, graph.required_maps(tree), bake=True)
-    source = None
-    if kind == 'filter':
-        index = stack.layers[:].index(layer) if layer else stack.active_index + 1
-        source = source_image(stack, index)
+    from . import material_recipe as recipe, material_stack_v2 as v2, paint_stack
     size = stack.resolution
-    fields = channels(graph.evaluate(tree, size, size, maps=maps, overrides=overrides, source=source))
+    roles = graph.required_maps(tree)
     if kind == 'mask':
         layer = layer or stack.active
         if not layer or layer.locked:
             raise ValueError("Select an unlocked paint layer to mask")
-        mask = _mask(fields, channel)
-        effect = mask_effect or v2.add_effect(layer, tree.name, kind="GRAPH")
-        effect.frozen = _image(stack, "mask", 1., mask)
+    index = stack.layers[:].index(layer) if layer else stack.active_index + 1
+    # Stage each physical tile in the same Blender image. Never bind a partially evaluated graph.
+    images = {}
+    try:
+        for i, tile in enumerate(paint_stack.tile_numbers(stack)):
+            maps = maps_for(context, stack, roles, bake=i == 0, tile=tile)
+            source = source_image(stack, index, tile) if kind == 'filter' else None
+            fields = channels(graph.evaluate(tree, size, size, maps=maps, overrides=overrides, source=source))
+            _write(stack, images, tile, fields, kind, channel)
+            del fields
+        for image in images.values():
+            image.update()
+            image.pack()
+    except Exception:
+        for image in images.values():
+            if not image.users:
+                bpy.data.images.remove(image)
+        raise
+    if kind == 'mask':
+        owner = mask_effect or v2.add_effect(layer, tree.name, kind="GRAPH")
+        owner.frozen = images['mask']
         recipe.sync_effects(layer)
-        owner = effect
     else:
-        if kind == 'filter':
-            if 'color' not in fields:
-                raise ValueError("Filters need a color output")
-            fields = {'color': fields['color']}
-        if kind == 'fill':
-            key = channel or next((k for k in v2.ROLES if k in fields), None)
-            if key not in fields:
-                raise ValueError("Choose the channel to fill")
-            fields = {key: fields[key]}
         create = layer is None
         if create:
             layer = recipe.insert_layer(stack.id_data, tree.name, fill=False)
             pixels = np.ones(size*size*4, np.float32)
-            layer.coverage.pixels.foreach_set(pixels)
+            for tile in paint_stack.tile_numbers(stack):
+                paint_stack.tile_buffer(layer.coverage, tile).pixels.foreach_set(pixels)
             layer.coverage.update()
             layer.coverage.pack()
-        _write(layer, fields, create)
+        _connect(layer, images, create)
         owner = layer
     if 'graph_source' not in owner:
         owner['graph_source'] = tree
@@ -164,7 +200,7 @@ def apply(context, tree, *, kind='material', insert=True, resolution=1024, overr
         maps = maps_for(context, mat.paint_stack if mat else None, graph.required_maps(tree))
         fields = channels(graph.evaluate(tree, resolution, resolution, overrides=overrides, maps=maps))
         return _brush(context, tree.name, _mask(fields, channel))
-    with recipe.destination(context, tree.name, insert, resolution) as mat:
+    with recipe.destination(context, tree.name, insert, resolution, tiled=True) as mat:
         layer = _install(context, mat.paint_stack, tree, kind, overrides or {}, channel)
     return layer
 

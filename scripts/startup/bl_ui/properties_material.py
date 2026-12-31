@@ -783,8 +783,9 @@ def draw_material_layers(layout, context, material, *, viewport=False):
             layout.label(text=issue, icon='ERROR', translate=False)
         tiles = "1 tile" if len(stack.tiles) == 1 else f"{len(stack.tiles)} tiles"
         layout.label(text=f"{stack.uv_map}  ·  {stack.resolution} px  ·  {tiles}", icon='GROUP_UVS')
-        if len(stack.tiles) > 1:
-            layout.operator_menu_enum("material.paint_udim", "tile", text="Select UDIM")
+        if len(stack.tiles) > 1 or stack.tiles[0].number != 1001:
+            from bl_operators.material_graph_paint import active_tile
+            layout.operator_menu_enum("material.paint_udim", "tile", text=f"UDIM {active_tile(stack)}")
     layout.enabled = material.is_editable
     if not stack.version:
         draw_paint_setup(layout, stack)

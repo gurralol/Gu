@@ -160,8 +160,8 @@ def tile_ids(stack):
             numbers = tuple(sorted(int(v.strip()) for v in stack.tile_list.split(',')))
         except ValueError:
             raise ValueError("Use comma-separated UDIM numbers, e.g. 1001, 1002, 1011") from None
-        if numbers[0] != 1001 or numbers[-1] > 2000 or len(set(numbers)) != len(numbers) or len(numbers) > 100:
-            raise ValueError("Start at 1001 and choose up to 100 distinct tiles through 2000")
+        if numbers[0] < 1001 or numbers[-1] > 2000 or len(set(numbers)) != len(numbers) or len(numbers) > 100:
+            raise ValueError("Choose up to 100 distinct UDIMs from 1001 through 2000")
         return numbers
     return tuple(range(1001, 1001 + stack.tile_count))
 
@@ -188,7 +188,7 @@ def binding_error(stack, obj):
     if not uv or uv.name != stack.uv_map:
         return "Restore the active UV map: " + stack.uv_map
     numbers = [t.number for t in stack.tiles]
-    if (len(numbers) != stack.tile_count or numbers != sorted(set(numbers)) or numbers[0] != 1001 or
+    if (len(numbers) != stack.tile_count or numbers != sorted(set(numbers)) or not numbers or numbers[-1] > 2000 or
             any(t.size != stack.resolution for t in stack.tiles)):
         return "Tile settings differ from the bound images"
     return ""
@@ -397,12 +397,13 @@ def copy_surface_controls(material, mesh, ids):
 
 def issues(stack):
     """Report unresolved data without removing links or touching the last published output."""
-    from .paint_stack import PATTERN_SOURCES, pattern_chain
+    from .paint_stack import PATTERN_SOURCES, pattern_chain, image_issues
     if stack.version != 2:
         yield "Unsupported paint stack version"
         return
     if not stack.active or not stack.uid:
         yield "Restore the active paint layer and texture set"
+    yield from image_issues(stack)
     ids = set()
     below = set()
     tree = stack.id_data.node_tree
@@ -445,9 +446,12 @@ def issues(stack):
                                       effect.anchor_channel not in ('coverage', *ROLES)):
                 yield f"{layer.name}: relink {effect.name} to a layer below"
             if effect.map_role and effect.enabled:
-                entry = stack.maps.get(effect.map_role)
-                if not entry or not entry.image or entry.stale:
-                    yield f"{layer.name}: rebake {effect.map_role}"
+                from .material_bake import map_key
+                for tile in tile_ids(stack):
+                    entry = stack.maps.get(map_key(effect.map_role, tile))
+                    if not entry or not entry.image or entry.stale:
+                        yield f"{layer.name}: rebake {effect.map_role} on {tile}"
+
             if (effect.kind == 'FILL' and effect.mapping == 'UV' and effect.uv_map and stack.source_object and
                     effect.uv_map not in stack.source_object.data.uv_layers):
                 yield f"{layer.name}: select an existing UV map"

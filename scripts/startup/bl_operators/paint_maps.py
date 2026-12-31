@@ -168,6 +168,8 @@ def map_values(stack, kind, tile=1001):
     entry = stack.maps.get(kind if tile == 1001 else f"{kind}.{tile}")
     if not entry or entry.stale or not entry.image:
         raise ValueError("Bake a current " + kind.title() + " map first")
+    if tuple(entry.image.size) != (stack.resolution, stack.resolution) or entry.image.channels != 4:
+        raise ValueError(f"Rebake {kind} for tile {tile} at {stack.resolution} px")
     values = np.empty(len(entry.image.pixels), dtype=np.float32)
     entry.image.pixels.foreach_get(values)
     return values.reshape(stack.resolution, stack.resolution, 4)
@@ -223,7 +225,10 @@ def sculpt_signature(mesh, slots, stack):
     import numpy as np
     sig = blake2b(digest_size=24)
     sig.update(fingerprint(mesh, slots, stack.resolution).encode())
-    sig.update(str((stack.tile_count, stack.normal_convention, stack.sculpt_padding)).encode())
+    from .paint_stack import tile_numbers
+    numbers = tuple(tile_numbers(stack))
+    identity = stack.tile_count if numbers == tuple(range(1001, 1001+stack.tile_count)) else numbers
+    sig.update(str((identity, stack.normal_convention, stack.sculpt_padding)).encode())
     sig.update(np.asarray(mesh.get("_bp_sculpt_layers", {}).get("basis", ()), dtype=np.float32).tobytes())
     return sig.hexdigest()
 
@@ -271,7 +276,8 @@ def sculpt_bake(mesh, slots, stack, mode):
     key = "Sculpt " + mode.title()
     entry = stack.sculpt_maps.get(key)
     image = entry.image if entry else None
-    if image and (image.size[0] != n or len(image.tiles) != stack.tile_count):
+    if image and (image.size[:] != (n, n) or
+                  tuple(sorted(t.number for t in image.tiles)) != tuple(tile_numbers(stack))):
         raise ValueError("Resolution or tile count changed. Restore the original paint stack layout")
     # Keep one tile in memory. An invalid refresh must never be marked as current.
     if entry:

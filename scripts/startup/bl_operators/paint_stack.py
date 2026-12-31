@@ -25,12 +25,12 @@ CHANNELS = {role: descriptor.label for role, descriptor in v2.CHANNELS.items()}
 def tile_buffer(image, number):
     if image.source != 'TILED':
         if number != 1001:
-            raise ValueError("Missing tile %d" % number)
+            raise ValueError(f"{image.name}: missing tile {number}")
         return image
     for tile in image.tiles:
         if tile.number == number:
             return tile
-    raise ValueError("Missing tile %d" % number)
+    raise ValueError(f"{image.name}: missing tile {number}")
 
 
 def tile_numbers(stack):
@@ -39,9 +39,53 @@ def tile_numbers(stack):
     return range(1001, 1001 + stack.tile_count)
 
 
+def tile_size(stack, tile):
+    if tile not in tile_numbers(stack):
+        raise ValueError(f"Unbound UDIM {tile}")
+    return stack.resolution, stack.resolution
+
+
+def image_tiles(image):
+    return tuple(sorted(t.number for t in image.tiles)) if image.source == 'TILED' else (1001,)
+
+
+def layer_images(layer):
+    """Managed writable fields only. An external texture may have its own dimensions."""
+    yield from (layer.coverage, layer.mask, layer.pigment, layer.baked_mask)
+    for role in CHANNELS:
+        yield getattr(layer, role + "_settings").baked
+    for effect in layer.effects:
+        if effect.kind in {'GRAPH', 'PAINT'}:
+            yield effect.frozen
+    if layer.raster:
+        from .material_flatten import stored
+        yield from stored(layer).values()
+
+
+def image_issues(stack):
+    numbers = tuple(tile_numbers(stack))
+    seen = set()
+    for layer in stack.layers:
+        for image in layer_images(layer):
+            if not image or image in seen:
+                continue
+            seen.add(image)
+            actual = image_tiles(image)
+            if actual != numbers:
+                missing = sorted(set(numbers) - set(actual))
+                problem = f"missing tile {missing[0]}" if missing else "unexpected extra tiles"
+                yield f"{layer.name} · {image.name}: {problem}"
+                continue
+            for number in numbers:
+                data = tile_buffer(image, number)
+                if data.size[:] != (stack.resolution, stack.resolution) or data.channels != 4:
+                    yield f"{image.name} · {number}: restore a {stack.resolution} × {stack.resolution} RGBA tile"
+
+
 def new_canvas(stack, name, white=False, floating=False, color=False):
     size = stack.resolution
-    tiled = stack.tile_count > 1
+    numbers = tuple(tile_numbers(stack))
+    tiled = numbers != (1001,)
     image = bpy.data.images.new(name, size, size, alpha=True, float_buffer=floating, tiled=tiled)
     background = (float(white),)*4
     if not color:
@@ -50,10 +94,18 @@ def new_canvas(stack, name, white=False, floating=False, color=False):
     if tiled:
         image.filepath_raw = "//" + bpy.path.clean_name(image.name) + ".<UDIM>." + ("exr" if floating else "png")
         with bpy.context.temp_override(edit_image=image):
-            for number in tuple(tile_numbers(stack))[1:]:
-                bpy.ops.image.tile_add(number=number, count=1, width=size, height=size,
+            for number in numbers[1:]:
+                bpy.ops.image.tile_add('EXEC_DEFAULT', False, number=number, count=1, width=size, height=size,
                                        fill=True, alpha=True, float=floating, color=background)
-    image.pixels[0] = float(white)
+        image.pixels[0] = float(white)
+        # Blender's tile-add operator expects a temporary first tile numbered 1001.
+        if numbers[0] != 1001:
+            image.tiles[0].number = numbers[0]
+        previous = next((l.coverage for l in stack.layers if l.coverage and l.coverage.source == 'TILED'), None)
+        current = previous.tiles.active.number if previous else numbers[0]
+        image.tiles.active_index = numbers.index(current) if current in numbers else 0
+    else:
+        image.pixels[0] = float(white)
     image.update()
     return image
 
@@ -1107,6 +1159,11 @@ class MATERIAL_OT_paint_stack_pack(bpy.types.Operator):
         stack = mat.paint_stack
         tree = mat.node_tree
         nodes = {(n.get("paint_uid"), n.get("paint_role")): n for n in tree.nodes if n.get("paint_uid")}
+        if stack.version == 2:
+            issue = next(image_issues(stack), None)
+            if issue:
+                self.report({'WARNING'}, issue)
+                return {'CANCELLED'}
         jobs = []
         for layer in stack.layers:
             if layer.pattern.kind != 'NONE' or layer.baked_mask:
@@ -1125,8 +1182,9 @@ class MATERIAL_OT_paint_stack_pack(bpy.types.Operator):
                     return {'CANCELLED'}
                 jobs.append((layer, role, image, dest, node))
         for layer in stack.layers:
-            if layer.pigment and layer.pigment.is_dirty:
-                layer.pigment.pack()
+            for image in layer_images(layer):
+                if image and image.is_editable and (image.is_dirty or not image.packed_file):
+                    image.pack()
         for layer, role, image, dest, node in jobs:
             if image.is_dirty or not image.packed_file:
                 image.pack()

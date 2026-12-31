@@ -20,7 +20,7 @@ def target(context):
 
 
 @contextmanager
-def destination(context, name, insert, resolution):
+def destination(context, name, insert, resolution, *, tiled=False):
     """Build on a separate material so failed bakes never replace the previous stack."""
     from .paint_stack import select_canvas, principled
     obj = target(context)
@@ -28,7 +28,7 @@ def destination(context, name, insert, resolution):
     count = len(obj.material_slots)
     old_link = obj.material_slots[obj.active_material_index].link if count else None
     existing = insert and old and old.paint_stack.version
-    if existing and old.paint_stack.tile_count != 1:
+    if existing and not tiled and v2.tile_ids(old.paint_stack) != (1001,):
         raise ValueError("Mesh-aware materials currently require a single UV tile")
     if not 32 <= resolution <= 8192:
         raise ValueError("Choose a resolution from 32 to 8192")
@@ -187,9 +187,13 @@ def sync_effects(layer, *, alpha=None, preview=False):
             tree.nodes.remove(weight)
             tree.nodes.remove(texture)
         return
-    if stack.tile_count != 1:
-        raise ValueError("Live effect masks currently require a single tile")
-    if alpha is None:
+    from .paint_stack import new_canvas, tile_numbers, tile_buffer
+    numbers = tuple(tile_numbers(stack))
+    tiled = numbers != (1001,)
+    if tiled:
+        preview = False
+        alpha = effective_mask(stack, layer, obj=stack.source_object, tile=numbers[0])
+    elif alpha is None:
         alpha = effective_mask(stack, layer, obj=stack.source_object)
     size = len(alpha)
     if not preview and size != stack.resolution:
@@ -213,15 +217,17 @@ def sync_effects(layer, *, alpha=None, preview=False):
         if preview and "material_full_image" not in texture:
             texture["material_full_image"] = image
         suffix = " · Preview" if preview else " · Effects"
-        image = bpy.data.images.new(layer.name + suffix, size, size, alpha=True, float_buffer=True)
+        image = (new_canvas(stack, layer.name + suffix, floating=True) if tiled else
+                 bpy.data.images.new(layer.name + suffix, size, size, alpha=True, float_buffer=True))
         if preview:
             image["material_draft"] = True
         image.colorspace_settings.name = 'Non-Color'
         image.alpha_mode = 'CHANNEL_PACKED'
         texture.image = image
     rgba = np.zeros((size, size, 4), dtype=np.float32)
-    rgba[:, :, 3] = alpha
-    image.pixels.foreach_set(rgba.ravel())
+    for i, tile in enumerate(numbers):
+        rgba[:, :, 3] = effective_mask(stack, layer, obj=stack.source_object, tile=tile) if i else alpha
+        tile_buffer(image, tile).pixels.foreach_set(rgba.ravel())
     image.update()
     if not preview:
         image.pack()

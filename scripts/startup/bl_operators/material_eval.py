@@ -253,10 +253,11 @@ class _Inputs:
                 raise ValueError(f"{layer.name}: reference must target a layer below")
             signal = self.reference(self.layers[index], effect.anchor_channel)
         elif effect.map_role in {'CURVATURE', 'CAVITY', 'AO'}:
-            entry = self.stack.maps.get(effect.map_role)
+            from .material_bake import map_key
+            entry = self.stack.maps.get(map_key(effect.map_role, self.tile))
             if not entry or not entry.image or entry.stale:
                 raise ValueError(f"Bake a current {effect.map_role} map for {layer.name}")
-            data = _read(entry.image, self.size, self.tile)[::self.mask_stride, ::self.mask_stride]
+            data = _read(entry.image, self.size, 1001)[::self.mask_stride, ::self.mask_stride]
             signal, validity = data[..., 0], data[..., 3]
         else:
             raise ValueError(f"{effect.name}: choose a map or reference")

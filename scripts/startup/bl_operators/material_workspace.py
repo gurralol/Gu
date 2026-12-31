@@ -310,12 +310,15 @@ class MATERIAL_OT_paint_udim(bpy.types.Operator):
         if not mat or not image or not self.tile:
             self.report({'WARNING'}, label)
             return {'CANCELLED'}
+        from .paint_stack import layer_images, image_issues
+        issue = next(image_issues(mat.paint_stack), None)
+        if issue:
+            self.report({'WARNING'}, issue)
+            return {'CANCELLED'}
         for layer in mat.paint_stack.layers:
-            for data in (layer.coverage, layer.mask, layer.pigment):
+            for data in layer_images(layer):
                 if data and data.source == 'TILED':
-                    for i, tile in enumerate(data.tiles):
-                        if str(tile.number) == self.tile:
-                            data.tiles.active_index = i
+                    data.tiles.active_index = next(i for i, t in enumerate(data.tiles) if str(t.number) == self.tile)
         follow(mat, image)
         return {'FINISHED'}
 

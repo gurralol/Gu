@@ -16,9 +16,13 @@ def validate_output(stack, context):
         validate_maps(context)
     v2.validate(stack, context.object)
     if stack.export_preset == 'ORM':
-        ao = stack.maps.get('AO')
-        if ao and (ao.stale or not ao.image):
-            raise ValueError("Rebake Ambient Occlusion before exporting ORM")
+        from .material_bake import map_key
+        from .paint_stack import tile_numbers
+        if any(m.name.split('.')[0] == 'AO' for m in stack.maps):
+            for number in tile_numbers(stack):
+                ao = stack.maps.get(map_key('AO', number))
+                if not ao or ao.stale or not ao.image:
+                    raise ValueError(f"Rebake Ambient Occlusion on tile {number} before exporting ORM")
 
 
 def evaluate_tile(stack, number, *, packed=False):

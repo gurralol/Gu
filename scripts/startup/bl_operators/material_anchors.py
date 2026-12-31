@@ -204,7 +204,10 @@ def _step(*, force=False):
     mip = job.mip if not force and active == job.owner else 0
     try:
         # Keep the new field private until its generation and target have been rechecked.
-        alpha = material_eval.effective_mask(stack, layer, obj=stack.source_object, mip=mip)
+        if v2.tile_ids(stack) != (1001,):
+            alpha, mip = None, 0  # sync_effects updates every bound tile, including a leading gap.
+        else:
+            alpha = material_eval.effective_mask(stack, layer, obj=stack.source_object, mip=mip)
         if _jobs.current(job) and material_runtime.resolve(job) == layer:
             material_recipe.sync_effects(layer, alpha=alpha, preview=bool(mip))
         _jobs.complete(job, preview=bool(mip))
