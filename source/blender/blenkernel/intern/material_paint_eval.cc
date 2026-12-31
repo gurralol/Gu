@@ -41,6 +41,8 @@
 #include "IMB_imbuf_types.hh"
 #include "IMB_partial_update.hh"
 
+#include "material_paint_filter.hh"
+
 namespace blender::bke::material_paint {
 
 bool color_channel(const StringRef role)
@@ -195,6 +197,7 @@ struct Pass {
   int64_t group_size;
   Pattern pattern;
   MaskField effects;
+  std::shared_ptr<Array<float3>> filtered;
   Plane source;
   Plane mask;
   float opacity;
@@ -264,6 +267,33 @@ static float3 blend(const int mode, const float3 base, const float3 value)
   }
 }
 
+static float3 pigment(const Pass &pass, const int64_t pixel, const bool color, const bool height)
+{
+  float3 value = pass.value;
+  if (!(pass.flags & Fill)) {
+    if (color && ((pass.flags & PaintRGB) || pass.independent)) {
+      value = pass.source.color(pixel);
+    }
+    else if (pass.vector && pass.independent) {
+      const Plane &src = pass.source;
+      value = src.floats ? float3(src.floats + pixel * 4) :
+                          float3(src.bytes[pixel * 4], src.bytes[pixel * 4 + 1],
+                                 src.bytes[pixel * 4 + 2]) / 255.0f;
+    }
+    else if (pass.independent) {
+      value = float3(pass.source.scalar(pixel, height));
+    }
+    if (pass.associated && pass.source.floats && !color) {
+      const float alpha = pass.source.alpha(pixel);
+      value = alpha > 0 ? value / alpha : float3(0);
+    }
+  }
+  if (pass.pattern.kind != Motif::None && !pass.pattern.as_mask) {
+    value = pass.pattern.low + pass.pattern.sample(pixel) * (value - pass.pattern.low);
+  }
+  return value;
+}
+
 static float4 composite_pixel(const Span<Pass> passes,
                               const int64_t pixel,
                               const bool color,
@@ -301,33 +331,10 @@ static float4 composite_pixel(const Span<Pass> passes,
     if (pass.disabled || previous == 0) {
       continue;
     }
-    float3 value = pass.value;
-    if (!(pass.flags & Fill)) {
-      if (color && ((pass.flags & PaintRGB) || pass.independent)) {
-        value = pass.source.color(pixel);
-      }
-      else if (pass.vector && pass.independent) {
-        const Plane &src = pass.source;
-        value = src.floats ? float3(src.floats + pixel * 4) :
-                            float3(src.bytes[pixel * 4], src.bytes[pixel * 4 + 1],
-                                   src.bytes[pixel * 4 + 2]) / 255.0f;
-      }
-      else if (pass.independent) {
-        value = float3(pass.source.scalar(pixel, height));
-      }
-      if (pass.associated && pass.source.floats && !color) {
-        value /= pass.source.alpha(pixel);
-      }
-    }
+    float3 value = pass.filtered ? (*pass.filtered)[pixel] : pigment(pass, pixel, color, height);
     weight = previous;
-    if (pass.pattern.kind != Motif::None) {
-      const float factor = pass.pattern.sample(pixel);
-      if (pass.pattern.as_mask) {
-        weight *= factor;
-      }
-      else {
-        value = pass.pattern.low + factor * (value - pass.pattern.low);
-      }
+    if (pass.pattern.kind != Motif::None && pass.pattern.as_mask) {
+      weight *= pass.pattern.sample(pixel);
     }
     if (pass.blend && alpha > 0) {
       value = value * (1 - alpha) + blend(pass.blend, rgb / alpha, value) * alpha;
@@ -471,6 +478,62 @@ struct EffectCompiler {
     return nullptr;
   }
 
+  const char *channel_filters(const PaintStackItem &layer, const StringRef role, Pass &pass)
+  {
+    const std::string prefix = std::string(role) + ".";
+    const bool color = color_channel(role);
+    const bool height = role == "height";
+    for (const PaintStackItem &item : stack.items) {
+      if (filter::kind(item) == filter::Kind::None || !STREQ(item.parent_uid, layer.uid) ||
+          item.flags & Hidden || !item.opacity || !StringRef(item.role).startswith(prefix))
+      {
+        continue;
+      }
+      if (!pass.filtered) {
+        const int64_t count = int64_t(stack.resolution) * stack.resolution;
+        remaining -= count * int64_t(sizeof(float3));
+        if (remaining < 0) {
+          return "Paint channels exceed the memory budget";
+        }
+        pass.filtered = std::make_shared<Array<float3>>(count);
+        threading::parallel_for(IndexRange(count), 4096, [&](const IndexRange range) {
+          for (const int64_t i : range) {
+            (*pass.filtered)[i] = pigment(pass, i, color, height);
+          }
+        });
+      }
+      if (const char *error = filter::apply(
+              item, *pass.filtered, stack.resolution, color, height, remaining))
+      {
+        return error;
+      }
+    }
+    return nullptr;
+  }
+
+  const char *mask_filter(const PaintStackItem &item, MaskField &result)
+  {
+    const bool first = !result;
+    if (first) {
+      result = allocate();
+      if (!result) {
+        return "Paint mask exceeds the memory budget";
+      }
+      result->fill(1);
+    }
+    if (filter::kind(item) == filter::Kind::Fill) {
+      if (!std::isfinite(item.value[0]) || item.blend < 0 || item.blend > 4) {
+        return "Invalid mask fill";
+      }
+      for (float &previous : *result) {
+        const float value = first ? item.value[0] : combine_mask(item.blend, previous, item.value[0]);
+        previous += item.opacity * (value - previous);
+      }
+      return nullptr;
+    }
+    return filter::apply(item, *result, stack.resolution, false, false, remaining);
+  }
+
   const char *mask(const PaintStackItem &layer, MaskField &result)
   {
     if (const MaskField *cached = masks.lookup_ptr(layer.uid)) {
@@ -478,7 +541,18 @@ struct EffectCompiler {
       return nullptr;
     }
     for (const PaintStackItem &item : stack.items) {
-      if (!is_anchor(item) || !STREQ(item.parent_uid, layer.uid) || item.flags & Hidden) {
+      if (!STREQ(item.parent_uid, layer.uid) || item.flags & Hidden) {
+        continue;
+      }
+      if (filter::kind(item) != filter::Kind::None && StringRef(item.role).startswith("MASK.")) {
+        if (item.opacity) {
+          if (const char *error = mask_filter(item, result)) {
+            return error;
+          }
+        }
+        continue;
+      }
+      if (!is_anchor(item)) {
         continue;
       }
       const bool legacy = STREQ(item.role, "coverage");
@@ -544,7 +618,7 @@ const char *EffectCompiler::compile(const StringRef role,
   }
   for (const PaintStackItem &item : stack.items) {
     if (item.kind == PAINT_STACK_EFFECT && !STREQ(item.role, "ADJUST") &&
-        motif_kind(item.role) == Motif::None)
+        motif_kind(item.role) == Motif::None && filter::kind(item) == filter::Kind::None)
     {
       return "Unsupported paint operation";
     }
@@ -648,6 +722,9 @@ const char *EffectCompiler::compile(const StringRef role,
           return "Unavailable channel source or tile";
         }
       }
+      if (const char *error = channel_filters(layer, role, pass)) {
+        return error;
+      }
       passes.append(pass);
     }
     return nullptr;
@@ -690,7 +767,7 @@ bool evaluate_gpu(const MaterialPaintData &stack,
   for (const Pass &pass : passes) {
     if (pass.group_size || pass.disabled || pass.opacity != 1.0f || pass.blend ||
         !(pass.flags & PaintRGB) || (pass.flags & (Fill | Clip)) || !pass.source.bytes ||
-        pass.source.floats || !pass.mask.empty() || pass.effects ||
+        pass.source.floats || !pass.mask.empty() || pass.effects || pass.filtered ||
         pass.pattern.kind != Motif::None)
     {
       return false;
@@ -946,6 +1023,12 @@ static const char *refresh_tile(const MaterialPaintData &stack,
   bool full = create || !state || state->settings != key;
   int halo = 0;
   for (const PaintStackItem &item : stack.items) {
+    if (filter::neighborhood(filter::kind(item)) && std::isfinite(item.value[0])) {
+      /* A wrapped footprint can also change the opposite edge. */
+      halo = filter::wrap(item) ?
+                 size :
+                 std::min(size, halo + int(std::clamp(item.value[0], 0.0f, 512.0f)));
+    }
     if (is_anchor(item) && std::isfinite(item.value[2]))
     {
       halo = std::min(size, halo + int(std::clamp(item.value[2], 0.0f, 32.0f)));

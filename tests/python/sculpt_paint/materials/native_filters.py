@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Compare ordered mask and channel filters including signed values and wrap boundaries."""
+from pathlib import Path
+import sys
+import tempfile
+
+import bpy
+import numpy as np
+from bl_operators.material_stack_v2 import add_effect
+
+sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools/painting'))
+from backend_corpus import maps
+from native_eval import evaluate
+import native_import
+
+obj = bpy.context.object
+mat = obj.active_material
+mat.use_fake_user = True
+stack = mat.paint_stack
+stack.resolution = 128
+assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+bottom = stack.active
+source = np.zeros((128, 128, 4), dtype=np.float32)
+source[:6, :, 3] = 1
+source[60:75, 58:65, 3] = .64
+source[:, :4, 3] = .75
+bottom.coverage.pixels.foreach_set(source.ravel())
+bottom.coverage.update()
+bottom.coverage.pack()
+assert bpy.ops.material.paint_layer_add() == {'FINISHED'}
+layer = stack.active
+layer.fill = True
+layer.color = (.9, .18, .64)
+layer.low_color = (.3, .04, .1)
+layer.roughness = .4
+layer.height = -.8
+layer.low_height = .63
+layer.color_settings.pattern = 'STRIPES'
+layer.color_settings.scale = 5.3
+layer.height_settings.pattern_source = 'color'
+layer.height_settings.use_pattern_as_mask = False
+layer.lock_roughness = layer.lock_height = False
+add_effect(layer, 'Source', anchor_uid=bottom.uid)
+add_effect(layer, 'Base mask', kind='FILL', value=.15, operation='ADD', mix=.8)
+for channel in ('MASK', 'color', 'roughness', 'height'):
+    def add(kind, **kwargs):
+        if channel != 'MASK':
+            kwargs.update(channel=channel, target='LAYER')
+        return add_effect(layer, kind, kind=kind, **kwargs)
+
+    if channel != 'MASK':
+        add('FILL', value=.5, tint=(.26, .78, .35), mix=.23)
+    add('LEVELS', black=.14, white=.86, gamma=1.4, mix=.38)
+    add('COLOR', contrast=1.35, exposure=.14, saturation=.7, mix=.71)
+    add('BLUR', radius=5, mix=.68)
+    add('SHARPEN', radius=2, amount=1.4, mix=.62)
+previous = None
+for wrap in (False, True):
+    for effect in layer.effects:
+        effect.wrap = wrap
+    expected = dict(maps(mat))
+    copy = native_import.convert_copy(mat, detach=True)
+    obj.active_material = copy
+    for role, value in expected.items():
+        full = evaluate(role)
+        np.testing.assert_array_equal(evaluate(role, 31), full)
+        if value.shape[-1] == 2:
+            full = full[..., (0, 3)]
+        np.testing.assert_allclose(full, value, atol=1e-5, rtol=0, err_msg=role)
+    if previous is not None:
+        assert np.any(previous != evaluate('color'))
+    previous = evaluate('color')
+    obj.active_material = mat
+
+obj.active_material = copy
+effect = next(e for e in copy.native_paint.entries if e.role == 'MASK.BLUR')
+effect.hidden = True
+assert np.any(evaluate('color') != previous)
+effect.hidden = False
+with tempfile.TemporaryDirectory() as folder:
+    path = str(Path(folder) / 'filters.blend')
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    np.testing.assert_array_equal(evaluate('color'), previous)
+print("PASS ordered mask and channel filters, linked motifs, signed height, wrapping and reload")

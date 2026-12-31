@@ -108,6 +108,20 @@ def detach_outputs(material):
         tree.nodes.remove(node)
 
 
+def filter_parameters(effect):
+    if effect.kind == 'FILL':
+        if effect.mapping != 'NONE':
+            return None
+        return tuple(effect.tint) if effect.target == 'LAYER' and effect.channel == 'color' else (effect.value,) * 3
+    if effect.kind == 'LEVELS':
+        return effect.black, effect.white, effect.gamma
+    if effect.kind == 'COLOR':
+        return effect.exposure, effect.contrast, effect.saturation
+    if effect.kind in {'BLUR', 'SHARPEN'}:
+        return effect.radius, effect.amount, float(effect.wrap)
+    return None
+
+
 def issues(material):
     """Report unsupported features before allocating IDs or changing any source."""
     if material.native_paint.version:
@@ -149,6 +163,8 @@ def issues(material):
             yield f"{layer.name} has a missing or duplicate identity"
         ids.add(layer.uid)
         for effect in layer.effects:
+            if effect.version == 1 and not effect.mask_group and filter_parameters(effect) is not None:
+                continue
             source = next((e for e in stack.layers if e.uid == effect.anchor_uid), None)
             if (not source or effect.kind != 'SOURCE' or effect.mask_group or effect.frozen or
                     effect.anchor_channel not in ('coverage', *paint_stack.CHANNELS) or
@@ -230,6 +246,16 @@ def convert_copy(material, *, detach=True):
                     if layer == legacy.active and image == paint_stack.layer_canvas(layer):
                         native.select(target.uid)
             for effect in layer.effects:
+                params = filter_parameters(effect)
+                if params is not None:
+                    prefix = 'MASK' if effect.target == 'MASK' else effect.channel
+                    op = native.add('EFFECT', name=effect.name, parent_uid=item.uid,
+                                    role=prefix + '.' + effect.kind, uid=effect.uid)
+                    op.value = (*params, 0)
+                    op.opacity = effect.mix
+                    op.mask_operation = effect.operation
+                    op.hidden = not effect.enabled
+                    continue
                 anchor = native.add('REFERENCE', name=effect.name, parent_uid=item.uid,
                                     role="anchor." + effect.anchor_channel, uid=effect.uid,
                                     source_uid=effect.anchor_uid)

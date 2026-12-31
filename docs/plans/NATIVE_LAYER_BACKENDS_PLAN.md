@@ -78,7 +78,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.2b Port linked periodic UV patterns, layer adjustments and direct coverage anchors with edge sampling across blocks.
 - [x] 17.2c Compile ordered, chained coverage and channel anchors, including clipped sources, edge bands and mixed operations.
 - [ ] 17.2d Finish channel effects, transformed sampling footprints and invalidation for global operations.
-- [ ] 17.3a Port uniform fills, levels, color, blur and sharpen on ordered masks and channel values. Compare edge clamping and wrapping against the original evaluator.
+- [x] 17.3a Port uniform fills, levels, color, blur and sharpen on ordered masks and channel values. Compare edge clamping and wrapping against the original evaluator.
 - [ ] 17.3b Port procedural sources, mesh maps, generators, remaining filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
@@ -221,6 +221,15 @@ native_storage, native_patterns, native_eval, native_incremental and native_gpu
 passed. Reference fields are bounded full-tile intermediates. Recompiling them
 for each dirty update is still costly. The reader rejects breakup noise and
 groups with unsupported layouts.
+
+17.3a — native_filters matched the original CPU evaluator to 1e-5 and full
+frames exactly at 31-pixel block size. Tested mixed fills, levels, color,
+blur, sharpen, clipped ranges, periodic sampling, preserved signed height,
+linked stripe inputs, disabling and save/reopen. Also passed native_anchor,
+native_patterns, native_eval, native_incremental, native_custom and
+native_flatten. Filtered layers still allocate tile-sized temporary planes.
+Wrapped neighborhood changes conservatively invalidate the entire tile.
+Curve mappings, projected fills and effect folders remain separate work.
 
 ## Part II — Harden and optimize native sculpt layers
 
