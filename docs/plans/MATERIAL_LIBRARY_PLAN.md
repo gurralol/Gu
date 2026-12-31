@@ -245,7 +245,7 @@ template. External assets must be cleared for the actual distribution method.
 - [ ] **L7.2a17** Nature · pattern 002–010 (9).
 - [ ] **L7.2a18** Nature · pattern 011–020 (10).
 - [ ] **L7.2 Nature · 213.** Cover wood, bark, sandstone, granite, gravel, mud, moss, snow, wet surfaces, roots, leaves and runoff. Demonstrate slope-dependent accumulation, water staining and tiling at three distances.
-- [ ] **L7.3a01** Character · review one prototype for each of the ten source types (10).
+- [x] **L7.3a01** Character · review one prototype for each of the ten source types (10).
 - [ ] **L7.3a02** Character · base 002–008 (7).
 - [ ] **L7.3a03** Character · base 009–015 (7).
 - [ ] **L7.3a04** Character · base 016–020, environment 002–004 (8).
@@ -410,3 +410,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.1a01** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 11.777 s · 13,380,208 bytes. Corrected elongated rivets to round heads before scaling. Verified the distinct perforation and hex profiles. See `Stage5/Review/L7.1a01/report.json` and `sheet.png`.
 
 **L7.2a01** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 12.128 s · 12,539,922 bytes. Softened the moss breakup and increased tuft size for visibility at shelf scale. Snow responds to upward faces. See `Stage5/Review/L7.2a01/report.json` and `sheet.png`.
+
+**L7.3a01** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 12.372 s · 12,808,588 bytes. Reduced freckle size and contrast. The three portrait studies preserve distinct pores, pigmentation and broad skin tone. See `Stage5/Review/L7.3a01/report.json` and `sheet.png`.
