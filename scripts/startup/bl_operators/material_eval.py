@@ -4,14 +4,13 @@
 Values are scene-linear premultiplied RGB or linear scalars with separate coverage.
 No intermediate result is written back to a source image or node.
 """
-from collections import OrderedDict
 from dataclasses import dataclass
 from hashlib import blake2b
 from itertools import groupby
 
 import numpy as np
 
-from . import material_eval_masks, paint_stack as paint
+from . import material_cache, material_eval_masks, paint_stack as paint
 from .material_stack_v2 import CHANNELS
 
 
@@ -60,45 +59,48 @@ class Cache:
     settings are immutable. Re-read image data because is_dirty cannot distinguish
     two successive strokes in an unsaved file.
     """
-    def __init__(self):
-        self._tiles = OrderedDict()
-        self._bytes = 0
+    def __init__(self, *, cpu_bytes=None, gpu_bytes=None, disk_bytes=None):
+        self.cpu = material_cache.Budget()
+        self.gpu = material_cache.Budget()
+        self.disk = material_cache.Budget()
+        self._limits = (cpu_bytes, gpu_bytes, disk_bytes)
         self.dirty = set()
 
+    @property
+    def _tiles(self):
+        return self.cpu.items
+
     def clear(self):
-        self._tiles.clear()
-        self._bytes = 0
+        self.cpu.clear()
+        self.gpu.clear()
+        self.disk.clear()
         self.dirty.clear()
 
-    def _begin(self, budget_mib):
+    def _begin(self, stack):
         self.dirty.clear()
-        self._budget = budget_mib * 1024**2
-        self._trim()
-
-    def _trim(self):
-        while self._bytes > self._budget:
-            _, (_, values, alpha) = self._tiles.popitem(last=False)
-            self._bytes -= values.nbytes + alpha.nbytes
+        limits = (stack.cache_mib, getattr(stack, 'cache_gpu_mib', 128), getattr(stack, 'cache_disk_mib', 0))
+        for store, override, mib in zip((self.cpu, self.gpu, self.disk), self._limits, limits):
+            store.resize(mib * material_cache.MIB if override is None else override)
 
     def _update(self, address, rect, stamp, layers, samples, shape, base):
-        hasher = blake2b(digest_size=16)
+        hasher = blake2b(digest_size=24)
+        hasher.update(repr((material_cache.VERSION, stamp, layers, tuple(samples), shape, base is not None)).encode())
         for data in samples.values():
+            hasher.update(repr((data.dtype.str, data.shape)).encode())
             hasher.update(np.ascontiguousarray(data))
         if base is not None:
             hasher.update(np.ascontiguousarray(base))
-        key = (stamp, layers, tuple(samples), base is not None, hasher.digest())
-        previous = self._tiles.pop(address, None)
+        key = hasher.digest()
+        previous = self.cpu.get(address, stamp=key)
         if previous is not None:
-            if key == previous[0]:
-                self._tiles[address] = previous
-                return previous[1:]
-            self._bytes -= previous[1].nbytes + previous[2].nbytes
+            return previous[1:]
         values, alpha = _compose(layers, samples, shape, base)
         self.dirty.add(rect)
-        self._tiles[address] = (key, values, alpha)
-        self._bytes += values.nbytes + alpha.nbytes
-        self._trim()
+        self.cpu.put(address, (key, values, alpha), values.nbytes + alpha.nbytes)
         return values, alpha
+
+
+preview_cache = Cache()
 
 
 def _read(image, size, tile):
@@ -114,7 +116,13 @@ def _read(image, size, tile):
 
 class _Inputs:
     """One synchronous evaluation. Share map, anchor and image reads across channels."""
-    def __init__(self, stack, obj, tile):
+    def __init__(self, stack, obj, tile, *, quality="FINAL", cache=None):
+        self.quality = quality
+        if quality not in {"PREVIEW", "FINAL"}:
+            raise ValueError("Choose preview or final quality")
+        self.cache = preview_cache if quality == "PREVIEW" and cache is None else cache
+        if self.cache is not None:
+            self.cache._begin(stack)
         self.stack = stack
         self.obj = obj or stack.source_object
         self.tile = tile
@@ -167,32 +175,42 @@ class _Inputs:
             self.images[key] = (data[..., :3] if pigment else data[..., 3:]).copy()
         return self.images[key]
 
+    def signal(self, layer, effect):
+        """One enabled mesh-map, frozen image or layer reference."""
+        if effect.version != 1:
+            raise ValueError(f"{effect.name}: unsupported effect version")
+        validity = None
+        if effect.frozen:
+            signal = self.image(effect.frozen)[..., 0]
+        elif effect.anchor_uid:
+            index = self.index.get(effect.anchor_uid)
+            if index is None or index >= self.index[layer.uid]:
+                raise ValueError(f"{layer.name}: reference must target a layer below")
+            signal = self.reference(self.layers[index], effect.anchor_channel)
+        elif effect.map_role in {'CURVATURE', 'CAVITY', 'AO'}:
+            entry = self.stack.maps.get(effect.map_role)
+            if not entry or not entry.image or entry.stale:
+                raise ValueError(f"Bake a current {effect.map_role} map for {layer.name}")
+            data = _read(entry.image, self.size, self.tile)
+            signal, validity = data[..., 0], data[..., 3]
+        else:
+            raise ValueError(f"{effect.name}: choose a map or reference")
+        return material_eval_masks.mask(effect, signal, self.tile, validity)
+
     def effects(self, layer):
         if layer.uid in self.masks:
             return self.masks[layer.uid]
+        if any(getattr(e, 'kind', 'SOURCE') != 'SOURCE' or e.get('mix') is not None
+               for e in layer.effects):
+            from .material_effects import masks
+            result = masks(self, layer)
+            self.masks[layer.uid] = result
+            return result
         result = None
         for effect in layer.effects:
             if not effect.enabled:
                 continue
-            if effect.version != 1:
-                raise ValueError(f"{effect.name}: unsupported effect version")
-            validity = None
-            if effect.frozen:
-                signal = self.image(effect.frozen)[..., 0]
-            elif effect.anchor_uid:
-                index = self.index.get(effect.anchor_uid)
-                if index is None or index >= self.index[layer.uid]:
-                    raise ValueError(f"{layer.name}: reference must target a layer below")
-                signal = self.reference(self.layers[index], effect.anchor_channel)
-            elif effect.map_role in {'CURVATURE', 'CAVITY', 'AO'}:
-                entry = self.stack.maps.get(effect.map_role)
-                if not entry or not entry.image or entry.stale:
-                    raise ValueError(f"Bake a current {effect.map_role} map for {layer.name}")
-                data = _read(entry.image, self.size, self.tile)
-                signal, validity = data[..., 0], data[..., 3]
-            else:
-                raise ValueError(f"{effect.name}: choose a map or reference")
-            mask = material_eval_masks.mask(effect, signal, self.tile, validity)
+            mask = self.signal(layer, effect)
             if result is None:
                 result = mask
             else:
@@ -274,6 +292,10 @@ def _extract(inputs, channel, stride, selection=None, *, coverage_only=False):
             images[uid, "mask"] = inputs.image(layer.mask)[::stride, ::stride]
         if channel == 'color' and layer.pigment:
             images[uid, "pigment"] = inputs.image(layer.pigment, pigment=True)[::stride, ::stride]
+        if (getattr(layer, 'raster', False) or getattr(layer, 'use_mapping', False) or
+                any(getattr(e, 'target', 'MASK') == 'LAYER' for e in layer.effects)):
+            from .material_effects import channels
+            channels(inputs, layer, channel, images, stride)
     return tuple(layers), images
 
 
@@ -373,23 +395,24 @@ def reference_values(stack, source_layer, channel, *, obj=None, tile=1001):
     return _Inputs(stack, obj, tile).reference(source_layer, channel)
 
 
-def evaluate_all(stack, *, obj=None, tile=1001, mip=0, rect=None, bases=None, cache=None):
+def evaluate_all(stack, *, obj=None, tile=1001, mip=0, rect=None, bases=None, cache=None, quality="FINAL"):
     """Compute all material channels in one pass over source data."""
-    inputs = _Inputs(stack, obj, tile)
+    inputs = _Inputs(stack, obj, tile, quality=quality, cache=cache)
     bases = bases or {}
-    return {role: _evaluate(inputs, role, bases.get(role), mip, rect, cache) for role in CHANNELS}
+    return {role: _evaluate(inputs, role, bases.get(role), mip, rect) for role in CHANNELS}
 
 
-def evaluate(stack, channel, *, obj=None, tile=1001, base=None, mip=0, rect=None, cache=None):
+def evaluate(stack, channel, *, obj=None, tile=1001, base=None, mip=0, rect=None, cache=None, quality="FINAL"):
     """Composite a half-open (x0,y0,x1,y1) rectangle of one UDIM in mip pixels.
 
     Base may be a constant or full mip-sized image. Mips follow the v1 preview's
     decimation rule, sampling full-resolution texel centers including odd edges.
     """
-    return _evaluate(_Inputs(stack, obj, tile), channel, base, mip, rect, cache)
+    inputs = _Inputs(stack, obj, tile, quality=quality, cache=cache)
+    return _evaluate(inputs, channel, base, mip, rect)
 
 
-def _evaluate(inputs, channel, base, mip, rect, cache):
+def _evaluate(inputs, channel, base, mip, rect):
     stack, tile = inputs.stack, inputs.tile
     if channel not in CHANNELS:
         raise ValueError(f"Unknown paint channel {channel}")
@@ -410,16 +433,16 @@ def _evaluate(inputs, channel, base, mip, rect, cache):
     alpha = np.empty((y1-y0, x1-x0, 1), dtype=np.float32)
     if base is not None:
         base = np.broadcast_to(np.asarray(base, np.float32), (size, size, n))
-    if cache is not None:
-        cache._begin(stack.cache_mib)
-        if not stack.cache_mib:
-            cache = None
+    cache = inputs.cache
+    if cache is not None and not (cache.cpu.limit or cache.disk.limit):
+        cache = None
     if cache is not None:
         obj = inputs.obj
         geometry = _geometry_key(stack, obj) if obj else None
         bindings = tuple((entry.name, entry.signature, entry.stale, entry.image.session_uid if entry.image else 0)
                          for entry in stack.maps)
-        stamp = (stack.uid, stack.resolution, stack.uv_map, geometry, bindings)
+        stamp = (stack.uid, stack.resolution, stack.uv_map, geometry, bindings,
+                 material_cache.color_config(), inputs.quality)
     for region, src, dest in _regions(rect, size):
         samples = {key: pixels[region] for key, pixels in images.items()}
         _sample_motifs(layers, samples, region, stack.resolution, stride, tile)
