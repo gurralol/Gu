@@ -189,10 +189,11 @@ def prepare(source, *, uid='local-graph', kind='procedural', title=None, version
     kept = set(bpy.data.user_map())
     try:
         block = detached(source, kind, title, freeze)
+        probes = []
         if block.id_type == 'NODETREE':
             graphs.configure(block, controls, presets, seed, size)
             metadata = describe(block, kind, freeze)
-            graphs.evaluate(block, 64)
+            probes = graphs.check_controls(block)
         if block.library or not block.is_editable:
             raise ValueError("Choose a local editable asset")
         refs = pack.dependencies(block)
@@ -200,7 +201,8 @@ def prepare(source, *, uid='local-graph', kind='procedural', title=None, version
                         acquired=None, license=license or None, credit=None, permissions=[], evidence=None))
         local = metadata.pop('local', [])
         warnings = [('Freeze ' if freeze else 'Exclude ') + item for item in local]
-        report = dict(errors=[], warnings=warnings, outputs=metadata['outputs'], inputs=metadata.get('inputs', {}),
+        report = dict(errors=[], warnings=warnings, probes=probes, outputs=metadata['outputs'],
+                      inputs=metadata.get('inputs', {}),
                       required_maps=metadata.get('required_maps', []), images=refs['images'], title=title,
                       kind=kind, id=uid, version=version)
         if preview:

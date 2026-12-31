@@ -179,7 +179,7 @@ control according to the checkout's existing content policy.
 ### L5. Graph and community authoring
 
 - [x] **L5.1** Add publish actions for graph, material group, mask, brush, stamp, filter, environment and export template. Require type-specific fields and provide a validation report before writing.
-- [ ] **L5.2** Implement portable input roles and graph defaults. Bundle a preview asset for missing external geometry. Validate graph instances with default, minimum, maximum and randomized valid controls on a clean profile.
+- [x] **L5.2** Implement portable input roles and graph defaults. Bundle a preview asset for missing external geometry. Validate graph instances with default, minimum, maximum and randomized valid controls on a clean profile.
 - [ ] **L5.3** Offer independent local copies by default and explicit version tracking. Update on a copy, show changed inputs and unresolved overrides, preview and allow rollback. Old projects retain pinned dependencies.
 - [ ] **L5.4** Provide an author kit with example pack, submission checklist, metadata editor, preview rig, offline validator and migration guide. Test a pack built from the guide by a second author.
 - [ ] **L5.5** Certify the offline 120. Verify exact category counts, startup without network, catalog paths, first use, clean uninstall and offline reopen. Publish compressed and installed sizes. If too large, reduce source resolution or change the proposed split explicitly.
@@ -318,3 +318,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L3.8a** — 43afb19dc828 with checkout scripts passed `core_actions.py` and `shelf_apply.py`. Stamps now use anchored view-plane masks on a separate local brush. Switching from decal to stamp clears the previous pigment, switching to grunge restores the pre-placement stroke method, and Undo reselects the stamp. The original Draw brush is unchanged.
 
 **L5.1** — Factory d36aa08f6e1a with checkout scripts. `library_publish.py` validated all eight asset kinds, checked native icons, catalog metadata, standalone packed copies, retained dirty source images and export template reuse. Invalid filter wiring, mismatched source types, duplicate tags and unsafe paths were rejected. `browser_test.py` passed. The Material Library publish action writes a new local revision only after validation. External distribution remains outside these local authoring tools.
+
+**L5.2** — Factory d36aa08f6e1a passed `library_graph.py` and `library_publish.py`. Embedded an edited image without the private source path. Reopened the nested graph on a factory reset. Presets, current and default settings, minimum, maximum and three seeded combinations evaluated successfully. An unresolved control and invalid physical scale were blocked. A missing curvature bake required binding. The separately labeled reference-geometry preview never became production data.

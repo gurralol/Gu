@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Portable Material Designer inputs, inspection and swatches for the local pack format."""
 import json
+import math
 import re
 
 import numpy as np
@@ -34,10 +35,12 @@ def clone(tree, image_copy, seen=None):
 def inputs(tree):
     from . import material_designer as md
     fields = {}
-    for i, p in enumerate(md.parameters(tree) if hasattr(md, 'parameters') else ()):
+    for i, p in enumerate(md.parameters(tree)):
         key = re.sub('[^a-z0-9]+', '_', p.name.lower()).strip('_')[:64]
-        if not key or key in fields:
+        if not key or key in fields or key in {'con', 'prn', 'aux', 'nul'}:
             key = 'control_' + str(i+1)
+            while key in fields:
+                key += '_'
         fields[key] = dict(min=p.minimum, default=p.value, max=p.maximum, unit=p.unit or 'value')
     return fields
 
@@ -59,8 +62,8 @@ def metadata(tree, kind):
     if kind == 'mask' and not ({'mask', 'height'} & roles.keys()):
         raise ValueError("A mask must provide mask or height")
     return dict(features=[FEATURE], required_maps=sorted(md.required_maps(tree)),
-                inputs=inputs(tree), outputs=list(roles), dimensions_m=[float(getattr(tree, 'size', 1.))]*2,
-                tiling='XY' if getattr(tree, 'wrap', True) else 'NONE')
+                inputs=inputs(tree), outputs=list(roles), dimensions_m=[float(tree.size)]*2,
+                tiling='XY' if tree.wrap else 'NONE')
 
 
 def configure(tree, controls, presets, seed, size):
@@ -68,8 +71,12 @@ def configure(tree, controls, presets, seed, size):
     if controls:
         md.set_overrides(tree, controls)
     if size is not None:
+        if not math.isfinite(size) or size <= 0:
+            raise ValueError("Use a positive tile width in meters")
         tree.size = size
     if seed is not None:
+        if type(seed) is not int or not 0 <= seed <= 2147483647:
+            raise ValueError("Choose a nonnegative 32-bit seed")
         tree.seed = seed
     for name, values in (presets or {}).items():
         if not name.strip() or tree.presets.get(name):
@@ -77,6 +84,70 @@ def configure(tree, controls, presets, seed, size):
         preset = tree.presets.add()
         preset.name = name
         preset.values_json = json.dumps(values, allow_nan=False)
+
+
+def fixture(width, roles):
+    """Portable reference maps for catalog previews only. Never bind these to a painted object."""
+    y, x = (np.indices((width, width), dtype=np.float32)+.5)/width
+    r = np.hypot(x-.5, y-.5)
+    rim = np.exp(-((r-.365)*52)**2)
+    groove = np.exp(-((r-.278)*32)**2)
+    dome = np.sqrt(np.maximum(0., 1.-((r/.4)**2)))
+    height = .55*dome + .17*rim - .2*groove
+    dy, dx = np.gradient(height*width/3)
+    ones = np.ones_like(x)
+    normal = np.stack((-dx, -dy, ones), axis=2)
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    directions = .5 + .5*normal
+    light = np.clip(normal @ np.array([-.52, .48, .7], np.float32), 0, 1)
+    source = np.stack((.07+.8*x, .06+.6*y, .36-.25*x, ones), axis=2)
+    data = dict(AO=1-.86*groove, CURVATURE=.5+.5*rim-.5*groove, CAVITY=groove,
+                COVERAGE=np.float32(r < .4), POSITION=np.stack((x, y, height), axis=2),
+                NORMAL=directions, WORLD_NORMAL=directions, BENT_NORMAL=directions,
+                THICKNESS=dome, HEIGHT=height, DISPLACEMENT=height,
+                MATERIAL_ID=np.float32(r < .35), OBJECT_ID=np.float32(r < .4),
+                ATTRIBUTE=x, SCULPT_MASK=rim, SCULPT_RELIEF=height, SCULPT_COLOR=source, LIGHT=light)
+    maps = {}
+    for role in roles:
+        if role not in data:
+            raise ValueError(f"Unknown mesh input role {role}")
+        values = data[role]
+        result = np.ones((width, width, 4), np.float32)
+        result[..., :3] = values[..., :3] if values.ndim == 3 else values[..., None]
+        maps[role] = result
+    return maps, source
+
+
+def probes(tree):
+    """Exercise all controls together so invalid combinations surface before the artist writes a file."""
+    from . import material_designer as md
+    params = md.parameters(tree)
+    yield 'Current settings', {}
+    if params:
+        yield 'Default', {p.uid: p.default for p in params}
+        yield 'Minimum', {p.uid: p.minimum for p in params}
+        yield 'Maximum', {p.uid: p.maximum for p in params}
+        rng = np.random.default_rng(1287)
+        for sample in range(3):
+            yield 'Random ' + str(sample+1), {
+                p.uid: (float(rng.uniform(p.minimum, p.maximum)) if p.kind == 'FLOAT' else
+                        int(rng.integers(math.ceil(p.minimum), math.floor(p.maximum)+1))) for p in params}
+    for preset in tree.presets:
+        values = json.loads(preset.values_json)
+        if not isinstance(values, dict):
+            raise ValueError(f"{preset.name}: expected parameter overrides")
+        yield preset.name, values
+
+
+def check_controls(tree):
+    checked = []
+    for label, overrides in probes(tree):
+        try:
+            evaluate(tree, 64, overrides=overrides)
+        except (ValueError, KeyError, TypeError, ArithmeticError) as error:
+            raise ValueError(f"{label} · {error}") from error
+        checked.append(label)
+    return checked
 
 
 def flat_map(values):
@@ -117,11 +188,9 @@ def render(result):
 
 def evaluate(tree, width, *, overrides=None):
     from . import material_designer as md
-    y, x = np.indices((width, width), dtype=np.float32)/width
-    source = np.stack((.07+.8*x, .06+.6*y, .36-.25*x, np.ones_like(x)), axis=2)
+    maps, source = fixture(min(256, width), md.required_maps(tree))
     result = md.evaluate(tree, width=width, height=width, overrides=overrides,
-                         seed=getattr(tree, 'seed', 0), size=getattr(tree, 'size', 1.),
-                         wrap=getattr(tree, 'wrap', True), source=source)
+                         seed=tree.seed, size=tree.size, wrap=tree.wrap, source=source, maps=maps)
     if result.keys() != md.outputs(tree).keys():
         raise ValueError("Graph evaluation returned an incomplete output set")
     for role, value in result.items():
@@ -133,6 +202,14 @@ def evaluate(tree, width, *, overrides=None):
 
 
 def preview(tree):
+    from . import material_designer as md
     rgb = render(evaluate(tree, 1024))
-    return views.catalog_views(tree, rgb, 'Evaluated tile', seed=getattr(tree, 'seed', 0), width=getattr(tree, 'size', 1.),
-                               transform='Studio approximation')
+    roles = md.required_maps(tree)
+    example = None
+    if roles:
+        # A separate reference image explains what geometry was substituted.
+        maps, _ = fixture(1024, ['LIGHT'])
+        example = np.sqrt(maps['LIGHT'][..., :3])
+        example[:, 512:] = rgb[:, 512:]
+    return views.catalog_views(tree, rgb, 'Reference geometry' if roles else 'Evaluated tile',
+                               seed=tree.seed, width=tree.size, transform='Studio approximation', example=example)
