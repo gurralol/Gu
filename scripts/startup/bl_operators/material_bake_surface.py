@@ -148,6 +148,11 @@ def project(low, high, cage, options, overlay, tri, weights, y, x):
 
 def shade(hits, low, tri, role, options, stack):
     source = hits.source
+    if role in {'HEIGHT', 'DISPLACEMENT'}:
+        delta = (hits.position - hits.base) @ low.inverse.T
+        if role == 'DISPLACEMENT':
+            return delta
+        return np.sum(delta * unit(hits.axis @ low.linear), axis=1, keepdims=True)
     if role == 'OBJECT_ID':
         return source.obj.pass_index
     if role == 'MATERIAL_ID':
@@ -220,6 +225,84 @@ def thickness(hits, tree, limit):
     return values[:, None]
 
 
+def crease_field(source, low):
+    """Signed dihedrals and distances to their opposite edge in low object space."""
+    local = (source.world - low.translation) @ low.inverse.T
+    points = local[source.verts]
+    cross = np.cross(points[:, 1]-points[:, 0], points[:, 2]-points[:, 0])
+    normal = unit(cross)
+    centers = points.mean(axis=1)
+    doubled = np.linalg.norm(cross, axis=1)
+    bends = np.zeros_like(points[:, :, 0])
+    altitudes = np.zeros_like(bends)
+    adjacency = {}
+    for face, vertices in enumerate(source.verts):
+        for i in range(3):
+            a, b = vertices[i-1], vertices[i-2]
+            altitudes[face, i] = doubled[face] / max(1e-12, np.linalg.norm(local[b]-local[a]))
+            key = min(a, b), max(a, b)
+            if key in adjacency:
+                other, corner = adjacency[key]
+                angle = normal[face]-normal[other]
+                value = .5*np.linalg.norm(angle)*np.sign(angle @ (centers[face]-centers[other]))
+                bends[other, corner] = bends[face, i] = value
+            else:
+                adjacency[key] = face, i
+    return bends, altitudes
+
+
+def texel_size(low, tri, size):
+    uv = low.mesh.uv_layers.active
+    a, b, c = (uv.uv[i].vector for i in tri.loops)
+    area = abs((b-a).cross(c-a))*.5
+    return np.sqrt(tri.area/max(area, 1e-12)) / size
+
+
+def geometry_bend(hits, low, tri, options, size):
+    source = hits.source
+    if not hasattr(source, 'creases'):
+        source.creases = crease_field(source, low)
+    bends, heights = source.creases
+    radius = options.radius
+    if options.radius_space == 'TEXEL':
+        radius *= texel_size(low, tri, size)
+    fade = 1 - np.clip(hits.weights * heights[hits.faces] / radius, 0, 1)
+    values = bends[hits.faces] * fade
+    return np.take_along_axis(values, np.abs(values).argmax(axis=1)[:, None], axis=1)
+
+
+def normal_bend(normals, position, step, options):
+    """Follow changes of surface orientation. Ignore borders and distant UV neighbors."""
+    size = len(normals)
+    field = np.zeros((size, size), np.float32)
+    for dy, dx in ((0, 1), (1, 0)):
+        a = np.s_[:size-dy, :size-dx]
+        b = np.s_[dy:, dx:]
+        spacing = (step[a] + step[b])*.5
+        delta = position[b]-position[a]
+        distance = np.linalg.norm(delta, axis=2)
+        change = normals[b][..., :3] - normals[a][..., :3]
+        valid = (normals[a][..., 3] > 0) & (normals[b][..., 3] > 0) & (distance < 4*spacing)
+        bend = np.sum(change * unit(delta), axis=2) * valid
+        for region in (a, b):
+            np.copyto(field[region], bend, where=np.abs(bend) > np.abs(field[region]))
+    radius = (options.radius if options.radius_space == 'TEXEL' else
+              options.radius / np.maximum(step, 1e-8))
+    # Spread the strongest local response inside valid UV coverage only.
+    for i in range(1, min(64, int(np.max(np.where(step > 0, radius, 0))))):
+        expanded = field.copy()
+        for dy, dx in ((0, 1), (1, 0)):
+            a = np.s_[:size-dy, :size-dx]
+            b = np.s_[dy:, dx:]
+            for dst, src in ((a, b), (b, a)):
+                reach = (step[dst] > 0) & (normals[dst][..., 3] > 0)
+                if options.radius_space == 'OBJECT':
+                    reach &= radius[dst] > i
+                np.copyto(expanded[dst], field[src], where=reach & (np.abs(field[src]) > np.abs(expanded[dst])))
+        field = expanded
+    return np.clip(field, -1, 1)
+
+
 def render(context, target, options, selected, tile=1001):
     from .material_bake import Source, evaluated, instances, sources
     size = target.size
@@ -238,7 +321,11 @@ def render(context, target, options, selected, tile=1001):
         if 'TANGENT_NORMAL' in selected:
             low.tangent_frame(target.uv)
         outputs = {}
-        legacy = {'CURVATURE', 'CAVITY'}
+        bends = set(selected) & {'CURVATURE', 'CAVITY'}
+        from_normals = bool(bends and options.curvature_source == 'NORMAL')
+        if from_normals:
+            position = np.zeros((size, size, 3), np.float32)
+            step = np.zeros((size, size), np.float32)
         casts = bool({'AO', 'BENT_NORMAL'}.intersection(selected))
         scene = high or (Tree([low]) if casts or 'THICKNESS' in selected else None)
         ao_tree = scene if options.self_occlusion else None
@@ -247,10 +334,7 @@ def render(context, target, options, selected, tile=1001):
             if extra:
                 ao_tree = Tree((ao_tree.surfaces if ao_tree else []) + extra)
         for role in selected:
-            if role not in legacy:
-                outputs[role] = np.zeros((size, size, 4), np.float32)
-            else:
-                outputs[role] = paint_maps.rasterize(low.mesh, target.slots, size, role)
+            outputs[role] = np.zeros((size, size, 4), np.float32)
         overlay = np.zeros((size, size, 4), np.float32) if high else None
         for y, x, tri, weights in paint_maps.fragments(low.mesh, target.slots, size, tile):
             if 'COVERAGE' in outputs:
@@ -258,19 +342,34 @@ def render(context, target, options, selected, tile=1001):
             for hits in project(low, high, cage, options, overlay, tri, weights, y, x):
                 if casts:
                     ao, bent = visibility(hits, ao_tree, options, low)
+                if from_normals:
+                    position[hits.pixels] = (hits.base - low.translation) @ low.inverse.T
+                    step[hits.pixels] = texel_size(low, tri, size)
+                elif bends:
+                    bend = geometry_bend(hits, low, tri, options, size)
                 for role in selected:
-                    if role not in legacy and role != 'COVERAGE':
+                    if role != 'COVERAGE' and not (from_normals and role in bends):
                         valid = 1
                         if role == 'THICKNESS':
                             data = thickness(hits, scene, options.distance)
                             valid = data[:, 0] > 0
                         elif role in {'AO', 'BENT_NORMAL'}:
                             data = ao if role == 'AO' else bent
+                        elif role in bends:
+                            data = .5 + .5*bend if role == 'CURVATURE' else np.maximum(-bend, 0)
                         else:
                             data = shade(hits, low, tri, role, options, target.mat.paint_stack)
                         py, px = hits.pixels
                         outputs[role][py, px, :3] = data
                         outputs[role][py, px, 3] = valid
+        if from_normals:
+            normals = outputs.get('NORMAL')
+            if normals is None:
+                normals = paint_maps.map_values(target.mat.paint_stack, 'NORMAL', tile)
+            bend = normal_bend(normals, position, step, options)
+            for role in bends:
+                outputs[role][..., :3] = (.5 + .5*bend if role == 'CURVATURE' else np.maximum(-bend, 0))[..., None]
+                outputs[role][..., 3] = (step > 0)*normals[..., 3]
         if high:
             outputs['RAY_ERRORS'] = overlay
         return outputs, paint_maps.fingerprint(low.mesh, target.slots, size)

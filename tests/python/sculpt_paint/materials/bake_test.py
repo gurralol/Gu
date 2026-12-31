@@ -222,6 +222,55 @@ class BakeTest(unittest.TestCase):
         bake.bake(self.context)
         np.testing.assert_array_equal(self.image('THICKNESS'), 0)
 
+    def test_relief(self):
+        self.choose('HEIGHT', 'DISPLACEMENT', 'CURVATURE', 'CAVITY')
+        self.options.high = plane('Offset', .035)
+        bake.bake(self.context)
+        np.testing.assert_allclose(self.image('HEIGHT')[..., 0], .035, atol=1e-6)
+        np.testing.assert_allclose(self.image('DISPLACEMENT')[..., 2], .035, atol=1e-6)
+        np.testing.assert_array_equal(self.image('CURVATURE')[..., 0], .5)
+        self.options.high.location.z = -.05
+        bake.bake(self.context)
+        np.testing.assert_allclose(self.image('HEIGHT')[..., 0], -.015, atol=1e-6)
+
+    def test_curvature(self):
+        vertices = [(x, y, -abs(x)) for y in (-1, 1) for x in (-1, 0, 1)]
+        low = mesh("Fold", vertices, [(0, 1, 4, 3), (1, 2, 5, 4)],
+                   [(0, 0), (.5, 0), (.5, 1), (0, 1), (.5, 0), (1, 0), (1, 1), (.5, 1)])
+        select(low)
+        self.stack = material_recipe.apply_base(self.context, resolution=32).paint_stack
+        self.choose('CURVATURE', 'CAVITY', 'NORMAL')
+        bake.bake(self.context)
+        crease = self.image('CURVATURE')
+        self.assertGreater(crease[16, 15, 0], .75)
+        self.assertEqual(crease[16, 4, 0], .5)
+        self.options.curvature_source = 'NORMAL'
+        self.choose('CURVATURE')
+        bake.bake(self.context)
+        self.assertGreater(self.image('CURVATURE')[16, 16, 0], .7)
+        for face in low.data.polygons:
+            face.use_smooth = True
+        low.data.update()
+        self.choose('CURVATURE', 'NORMAL')
+        bake.bake(self.context)
+        self.assertGreater(self.image('CURVATURE')[16, 16, 0], .5)
+        self.options.curvature_source = 'GEOMETRY'
+        self.options.radius_space = 'OBJECT'
+        self.options.radius = .2
+        for data in low.data.uv_layers.active.uv:
+            data.vector.x *= .75
+        for i in range(4, 8):
+            low.data.uv_layers.active.uv[i].vector.x += .25
+        for v in low.data.vertices:
+            v.co.z *= -1
+        low.data.update()
+        self.choose('CAVITY', 'CURVATURE')
+        bake.bake(self.context)
+        cavity = self.image('CAVITY')
+        self.assertGreater(cavity[16, 11, 0], .3)
+        self.assertGreater(cavity[16, 20, 0], .3)
+        self.assertFalse(cavity[:, 12:20, 3].any())
+
 
 if __name__ == "__main__":
     if not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(BakeTest)).wasSuccessful():

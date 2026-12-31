@@ -16,6 +16,7 @@ MAPS = {
     'WORLD_NORMAL': "World Normal", 'OBJECT_ID': "Object ID", 'MATERIAL_ID': "Material ID",
     'ATTRIBUTE': "Named Attribute",
     'BENT_NORMAL': "Bent Normal", 'THICKNESS': "Thickness",
+    'HEIGHT': "Signed Height", 'DISPLACEMENT': "Displacement",
     'CURVATURE': "Curvature", 'CAVITY': "Cavity", 'AO': "Ambient Occlusion",
 }
 DEFAULTS = {'NORMAL', 'CURVATURE', 'AO'}
@@ -26,6 +27,13 @@ def mesh_only(_self, obj):
 
 
 class MaterialBakeSettings(PropertyGroup):
+    curvature_source: EnumProperty(name="Curvature From", items=[
+        ('GEOMETRY', "Geometry", "Measure bends along connected edges, including UV seams"),
+        ('NORMAL', "Object Normal Map", "Measure variation in the baked object-space normal map")])
+    radius_space: EnumProperty(name="Radius In", items=[
+        ('TEXEL', "Texels", "Width in texture pixels"),
+        ('OBJECT', "Object Units", "Width in the low mesh's local coordinates")])
+    radius: FloatProperty(name="Radius", min=.00001, default=3, soft_max=32)
     samples: IntProperty(name="AO Samples", min=1, max=512, default=8)
     distance: FloatProperty(name="Ray Limit", subtype='DISTANCE', min=.00001, default=1)
     self_occlusion: BoolProperty(name="Self Occlusion", default=True,
@@ -394,6 +402,10 @@ def draw_settings(layout, context):
             layout.prop(options, "distance")
         if options.use_thickness:
             layout.label(text="Open surfaces have zero thickness and alpha")
+        if options.use_curvature or options.use_cavity:
+            layout.prop(options, "curvature_source")
+            layout.prop(options, "radius_space")
+            layout.prop(options, "radius")
     count = len(roles(options))
     size = estimate(sets, roles(options)) / 1024**2
     layout.label(text=f"Texture sets: {len(sets)} · Maps: {count} · {size:.1f} MiB output", translate=False)
