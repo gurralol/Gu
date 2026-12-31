@@ -94,6 +94,22 @@ def more(stack):
     ops.paint_effect_remove(uid=e.uid)
     print("PASS Levels")
 
+    ops.paint_effect(kind='CURVE')
+    e = layer.effects[-1]
+    uid = e.uid
+    curve = material_effects.curve_node(e).mapping
+    curve.curves[0].points.new(.5, .15)
+    curve.update()
+    e.target = 'LAYER'
+    assert abs(ev.evaluate(stack, 'color')[0][0, 0, 2] - .15) < .005
+    edit(action='COPY', uid=uid)
+    assert layer.effects[-2].curve_tree != layer.effects[-1].curve_tree
+    ops.paint_effect_remove(uid=layer.effects[-1].uid)
+    edit(action='RESET', uid=uid)
+    assert abs(ev.evaluate(stack, 'color')[0][0, 0, 2] - .5) < .005
+    ops.paint_effect_remove(uid=uid)
+    print("PASS Curves")
+
 
 def live():
     try:

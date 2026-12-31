@@ -204,7 +204,7 @@ adding more generator types.
   - [x] **5.4b** Fill and channel routing.
   - [x] **5.4c** Generator picker and controls.
   - [x] **5.4d** Levels.
-  - [ ] **5.4e** Curves.
+  - [x] **5.4e** Curves.
   - [ ] **5.4f** Blur.
   - [ ] **5.4g** Sharpen.
 - [ ] **5.5** Expose anchor creation, named output selection, source inspection and consumer navigation. Combine channels from multiple sources. Test a stitched seam producing shadow, highlight and dirt from one painted height source.
@@ -500,3 +500,5 @@ measurements where relevant, limitations and the path to any external review fil
 **5.4c** — Added Convex Wear from a clean stack in the foreground and in background. The required curvature baked on demand, reset restored its authored threshold and the independent brush slot remained available.
 
 **5.4d** — Foreground and background tests cover equal endpoints, RGB gamma adjustment, evaluation order and removal. Equal black and white points give a hard threshold.
+
+**5.4e** — Native Blender Float Curve mapping with a sampled response table. Checked midpoint editing, separate copied curve data and reset in both Blender test modes.

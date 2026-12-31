@@ -229,6 +229,14 @@ def flush():
 
 @bpy.app.handlers.persistent
 def painted(_scene, graph):
+    if graph.id_type_updated('NODETREE'):
+        trees = {u.id.original for u in graph.updates if isinstance(u.id, bpy.types.NodeTree)}
+        for mat in bpy.data.materials:
+            if mat.paint_stack.version == 2:
+                for layer in mat.paint_stack.layers:
+                    for effect in layer.effects:
+                        if effect.curve_tree in trees:
+                            queue(mat, effect_uid=effect.uid)
     if not (graph.id_type_updated('IMAGE') or graph.id_type_updated('OBJECT')):
         return
     images, transforms = set(), set()

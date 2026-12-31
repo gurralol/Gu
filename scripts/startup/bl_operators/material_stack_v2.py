@@ -39,6 +39,7 @@ class MaterialPaintEffect(PropertyGroup):
     black: FloatProperty(name="Black Point", min=0, max=1, update=update_effect)
     white: FloatProperty(name="White Point", default=1, min=0, max=1, update=update_effect)
     gamma: FloatProperty(name="Gamma", default=1, min=.01, soft_max=4, update=update_effect)
+    curve_tree: PointerProperty(type=bpy.types.NodeTree, options={'HIDDEN'})
     expanded: BoolProperty(default=True)
     target: EnumProperty(name="Affect", items=[('MASK', "Mask", ""), ('LAYER', "Layer", "")], update=update_effect)
     operation: EnumProperty(name="Combine", items=[
@@ -304,6 +305,8 @@ def copy_paint_images(material):
             duplicate(getattr(layer, role + "_settings"), "baked")
         for effect in layer.effects:
             duplicate(effect, "frozen")
+            if effect.curve_tree:
+                effect.curve_tree = effect.curve_tree.copy()
         if layer.locked:
             from .material_layers import lock
             lock(layer, None)

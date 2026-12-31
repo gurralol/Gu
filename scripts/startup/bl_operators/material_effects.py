@@ -8,6 +8,7 @@ from . import material_stack_v2 as v2, material_generators
 
 
 KINDS = [
+    ('CURVE', "Curves", "Adjust the accumulated mask or a layer channel"),
     ('LEVELS', "Levels", "Adjust the accumulated mask or a layer channel"),
     ('FILL', "Fill", "Supply a uniform value or color"),
     ('PAINT', "Paint", "Paint a separate mask image using Draw and Erase Alpha"),
@@ -15,8 +16,22 @@ KINDS = [
 
 
 FILTERS = {
+    'CURVE': (),
     'LEVELS': ("black", "white", "gamma"),
 }
+
+
+def curve_node(effect):
+    if not effect.curve_tree or not effect.curve_tree.nodes.get("Response"):
+        raise ValueError(f"{effect.name}: reset the missing curve")
+    return effect.curve_tree.nodes["Response"]
+
+
+def new_curve(effect):
+    effect.curve_tree = bpy.data.node_groups.new("Paint · Response Curve", "ShaderNodeTree")
+    node = effect.curve_tree.nodes.new('ShaderNodeFloatCurve')
+    node.name = "Response"
+    node.mapping.initialize()
 
 
 def filter_image(effect, pixels):
@@ -26,6 +41,13 @@ def filter_image(effect, pixels):
         if abs(span) < 1e-7:
             return (pixels >= effect.black).astype(np.float32)
         return np.clip((pixels - effect.black) / span, 0, 1) ** (1 / effect.gamma)
+    if effect.kind == 'CURVE':
+        node = curve_node(effect)
+        curve = node.mapping
+        curve.initialize()
+        axis = np.linspace(0, 1, 1025)
+        lut = [curve.evaluate(curve.curves[0], float(x)) for x in axis]
+        return np.interp(pixels, axis, lut).clip(0, 1).astype(np.float32)
     raise ValueError("Unsupported filter")
 
 
@@ -105,6 +127,8 @@ def copy_settings(src, dst):
     for key in src.keys():
         if key not in {"uid", "name"}:
             dst[key] = src[key]
+    if src.kind == 'CURVE' and src.curve_tree:
+        dst.curve_tree = src.curve_tree.copy()
     if src.kind == 'PAINT' and src.frozen:
         from .paint_stack import new_canvas, copy_pixels
         stack = dst.id_data.paint_stack
@@ -182,6 +206,8 @@ class MATERIAL_OT_add_effect(bpy.types.Operator):
             v2.validate(stack, context.object)
             label = next(name for kind, name, _ in KINDS if self.kind == kind)
             effect = v2.add_effect(layer, label, kind=self.kind)
+            if self.kind == 'CURVE':
+                new_curve(effect)
             if self.kind == 'PAINT':
                 effect.frozen = new_canvas(stack, layer.name + " · Paint Mask", white=True)
                 effect.frozen.pack()
@@ -234,6 +260,8 @@ class MATERIAL_OT_edit_effect(bpy.types.Operator):
                     if key not in {'uid', 'name', 'kind', 'version', 'generator', 'target', 'channel', 'control',
                                    'map_role', 'anchor_uid', 'anchor_channel', 'frozen'}:
                         effect.property_unset(key)
+                if effect.kind == 'CURVE':
+                    new_curve(effect)
                 if effect.kind == 'GENERATOR':
                     spec = material_generators.GENERATORS[effect.generator]
                     effect.threshold, effect.width, effect.noise = spec.threshold, spec.width, spec.noise
@@ -279,6 +307,8 @@ def draw(layout, stack):
             box.prop(e, "target", expand=True)
             if e.target == 'LAYER':
                 box.prop(e, "channel")
+            if e.kind == 'CURVE' and e.curve_tree and e.curve_tree.nodes.get("Response"):
+                box.template_curve_mapping(curve_node(e), "mapping", type='NONE')
             for prop in FILTERS[e.kind]:
                 box.prop(e, prop)
             continue
