@@ -231,11 +231,9 @@ struct PaintBlendSettings {
   PaintBlendSettings() = default;
   PaintBlendSettings(const Paint &paint, const Brush &brush, const bool invert)
   {
-    brush_color = float4(invert ? BKE_brush_secondary_color_get(&paint, &brush) :
-                                  BKE_brush_color_get(&paint, &brush),
-                         1.0f);
+    brush_color = float4(BKE_brush_color_get(&paint, &brush), 1.0f);
     brush_alpha = brush.alpha;
-    blend_mode = IMB_BlendMode(brush.blend);
+    blend_mode = invert ? IMB_BLEND_ERASE_ALPHA : IMB_BlendMode(brush.blend);
   }
 
   float4 brush_color;

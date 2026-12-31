@@ -1618,7 +1618,7 @@ void paint_2d_stroke(void *ps,
 
   painter->variation.advance(s->paint, s->brush, painter->initial_hsv_jitter);
   s->blend = s->brush->blend;
-  if (eraser) {
+  if (eraser || (s->brush_type == IMAGE_PAINT_BRUSH_TYPE_DRAW && painter->cache_invert)) {
     s->blend = IMB_BLEND_ERASE_ALPHA;
   }
 

@@ -42,3 +42,22 @@ for projected in (False, True):
     assert np.count_nonzero(mouse != pressure) > 100
     assert np.count_nonzero(tilt != pressure) > 100
     np.testing.assert_array_equal(tilt, trace(projected, 'tilt'))
+
+
+def check_erase(projected, floating):
+    ctx, image, transform = setup(256, floating, projected, 64)
+    events = samples(transform, 'line', 64)
+    with bpy.context.temp_override(**ctx):
+        brush = bpy.context.tool_settings.image_paint.brush
+        blend = brush.blend
+        assert bpy.ops.paint.image_paint(stroke=events, mode='INVERT') == {'FINISHED'}
+        erased = pixels(image)[3::4]
+        assert np.count_nonzero(erased < 1) > 50
+        assert brush.blend == blend
+        assert bpy.ops.paint.image_paint(stroke=events) == {'FINISHED'}
+        assert np.count_nonzero(pixels(image)[3::4] > erased) > 50
+
+
+for projected in (False, True):
+    for floating in (False, True):
+        check_erase(projected, floating)

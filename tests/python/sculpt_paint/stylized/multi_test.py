@@ -50,10 +50,28 @@ def read():
 
 bpy.ops.ed.undo_push(message="Panels")
 before = read()
-paint(ctx, samples(lambda x, y: (region.width*x, region.height*y), 'line', 96))
+events = samples(lambda x, y: (region.width*x, region.height*y), 'line', 96)
+paint(ctx, events)
 after = read()
 for orig, result in zip(before, after):
     assert np.count_nonzero(result[3::4] != orig[3::4]) > 50
+
+# Ctrl uses the same Gouache brush to remove coverage from the active layers.
+blend = brush.blend
+with bpy.context.temp_override(**ctx):
+    assert bpy.ops.paint.image_paint(stroke=events, mode='INVERT') == {'FINISHED'}
+    assert bpy.context.tool_settings.image_paint.brush == brush and brush.blend == blend
+erased = read()
+for painted, result in zip(after, erased):
+    assert np.count_nonzero(result[3::4] < painted[3::4]) > 50
+    assert np.all(result[3::4] <= painted[3::4])
+paint(ctx, events)
+for orig, result in zip(erased, read()):
+    assert np.count_nonzero(result[3::4] > orig[3::4]) > 50
+bpy.ops.ed.undo()
+np.testing.assert_array_equal(erased, read())
+bpy.ops.ed.undo()
+np.testing.assert_array_equal(after, read())
 bpy.ops.ed.undo()
 np.testing.assert_array_equal(before, read())
 bpy.ops.ed.redo()

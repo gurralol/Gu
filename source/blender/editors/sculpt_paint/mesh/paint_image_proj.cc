@@ -5543,9 +5543,8 @@ static void do_projectpaint_thread(TaskPool *__restrict /*pool*/, void *ph_v)
   /* avoid a square root with every dist comparison */
   const float brush_radius_sq = brush_radius * brush_radius;
 
-  const bool lock_alpha = ELEM(brush->blend, IMB_BLEND_ERASE_ALPHA, IMB_BLEND_ADD_ALPHA) ?
-                              false :
-                              (brush->flag & BRUSH_LOCK_ALPHA) != 0;
+  const bool lock_alpha = !ELEM(ps->blend, IMB_BLEND_ERASE_ALPHA, IMB_BLEND_ADD_ALPHA) &&
+                          (brush->flag & BRUSH_LOCK_ALPHA);
 
   LinkNode *softenPixels = nullptr;
   LinkNode *softenPixels_f = nullptr;
@@ -6166,7 +6165,9 @@ static void paint_proj_stroke_ps(const bContext * /*C*/,
       *brush, pressure, len_v2v2(pos, prev_pos), size, paint->runtime->texture_flow_factor);
   ps->deposition.enabled &= ps->brush_type == IMAGE_PAINT_BRUSH_TYPE_DRAW;
   ps->blend = brush->blend;
-  if (eraser) {
+  if (eraser ||
+      (ps->brush_type == IMAGE_PAINT_BRUSH_TYPE_DRAW && ps->mode == BrushStrokeMode::Invert))
+  {
     ps->blend = IMB_BLEND_ERASE_ALPHA;
   }
 

@@ -151,6 +151,10 @@ Compare legacy timings within 5%. Profile CPU before GPU work.
 - [x] 12.5 Link pattern signals across material channels with independent ranges
 - [x] 12.6 Invert a channel pattern independently of its source
 
+## 13. Layer painting
+
+- [x] 13.1 Ctrl-drag to erase alpha with the active Draw brush
+
 ## Findings
 
 0.1 — Release build 2c93a80ac37e, both bl_texture_paint tests passed (11.56 s total).
