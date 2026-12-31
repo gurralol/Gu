@@ -1,0 +1,5 @@
+Crease Softening | source R 32 | fractal 16 | union .41 1.14 | .14 .84 .78 3 .87 | gaussian_blur 5
+Iris Contrast | fan 1 1 .043 | source G | union .35 1.2 | .09 1.65 1.3 13 .95 | sharpen 2 2.3
+Scale Tip Glaze | scale 13 19 .18 .5 | source B | multiply .43 .83 | .96 .91 1.3 5 .78
+Fabric Nap | grain 28 11 vertical | source R | multiply .68 .69 .12 .44 | .38 .76 .51 8 .67 | directional_blur 3 65
+Worn Dye | !source G | grunge 16 3.8 | difference .86 .8 | .46 .81 .55 19 .78

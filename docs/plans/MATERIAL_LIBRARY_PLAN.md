@@ -279,7 +279,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.3a11** Character · brush 018–025 (8).
 - [x] **L7.3a12** Character · grunge 002–008 (7).
 - [x] **L7.3a13** Character · grunge 009–016 (8).
-- [ ] **L7.3a14** Character · filter 002–006 (5).
+- [x] **L7.3a14** Character · filter 002–006 (5).
 - [ ] **L7.3a15** Character · pattern 002–008 (7).
 - [ ] **L7.3a16** Character · pattern 009–016 (8).
 - [ ] **L7.3a17** Character · pattern 017–024 (8).
@@ -590,3 +590,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.3a12** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 3.485 s · 4,378,931 bytes. Checked mottling, lip striations, sparse stubble and scale loss. Reviewed low-density marks at shelf size. See `Stage5/Review/L7.3a12/report.json` and `sheet.png`.
 
 **L7.3a13** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 4.135 s · 5,290,365 bytes. Inspected woven breakup, sweat rings, dye borders, directional fibers and crazing. See `Stage5/Review/L7.3a13/report.json` and `sheet.png`.
+
+**L7.3a14** — f50030167c5e · ledger 1 · 5 local candidates, 0 release approvals · 5.14 s · 4,347,934 bytes. Compared low-pass smoothing, focused iris contrast, spot glaze, directional nap and wear with alpha preserved. See `Stage5/Review/L7.3a14/report.json` and `sheet.png`.
