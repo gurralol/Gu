@@ -241,7 +241,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.2a01** Nature · review one prototype for each of the ten source types (10).
 - [x] **L7.2a02** Nature · base 002–008 (7).
 - [x] **L7.2a03** Nature · base 009–016 (8).
-- [ ] **L7.2a04** Nature · base 017–024 (8).
+- [x] **L7.2a04** Nature · base 017–024 (8).
 - [ ] **L7.2a05** Nature · base 025–028, environment 002–005 (8).
 - [ ] **L7.2a06** Nature · procedural 002–006 (5).
 - [ ] **L7.2a07** Nature · procedural 007–012 (6).
@@ -520,3 +520,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.2a02** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 6.319 s · 31,638,333 bytes. Reviewed the grain and cavities of salt, granite, chalk, gravel, basalt, slate and travertine. See `Stage5/Review/L7.2a02/report.json` and `sheet.png`.
 
 **L7.2a03** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 7.071 s · 42,076,212 bytes. Verified contrast in dark glass and soil. Inspected silt fissures against ash and packed snow. See `Stage5/Review/L7.2a03/report.json` and `sheet.png`.
+
+**L7.2a04** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 6.765 s · 37,637,691 bytes. Added grid warp and replaced the regular palm bumps. Checked birch streaks, cedar joins, cane rings and moss. See `Stage5/Review/L7.2a04/report.json` and `sheet.png`.

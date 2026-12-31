@@ -50,8 +50,15 @@ class Studio(material_examples._Surface):
             c, r = map(int, data[:2])
             width, stagger, bend, twist = [*map(float, data[2:6]), 0., 0., 0.][:4]
             direction = data[6].upper() if len(data) >= 7 else 'HORIZONTAL'
+            warp = 0.
+            if len(data) == 8:
+                noise = self.node('NOISE', name+" Warp", -2, y, Scale=max(2, min(c, r)//2), Seed=35)
+                wave = self.node('REMAP', name+" Distortion", -1, y, Value=(noise, 'Height'),
+                                 ToMin=0., ToMax=float(data[7]))
+                self.control(wave, 'ToMax', name+" Distortion", 0., 4., name, "Warp the grid in repeat units")
+                warp = wave, 'Value'
             node = self.node('MOTIF', name, 0, y, Profile=kind, Columns=c, Rows=r, Width=width,
-                             Stagger=stagger, Bend=bend, Twist=twist, Direction=direction)
+                             Stagger=stagger, Bend=bend, Twist=twist, Direction=direction, Warp=warp)
             for key, count in (('Columns', c), ('Rows', r)):
                 self.control(node, key, name+' '+key, max(1, count//2), min(256, count*3), name,
                              "Repeats across the surface")
