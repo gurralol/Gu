@@ -789,7 +789,9 @@ def draw_material_layers(layout, context, material, *, viewport=False):
         if issue:
             layout.label(text=issue, icon='ERROR', translate=False)
         tiles = "1 tile" if len(stack.tiles) == 1 else f"{len(stack.tiles)} tiles"
-        layout.label(text=f"{stack.uv_map}  ·  {stack.resolution} px  ·  {tiles}", icon='GROUP_UVS')
+        row = layout.row(align=True)
+        row.label(text=f"{stack.uv_map} · {tiles}", icon='GROUP_UVS', translate=False)
+        row.operator("material.paint_resolution", text=f"{stack.resolution} px", icon='IMAGE_DATA')
         if len(stack.tiles) > 1 or stack.tiles[0].number != 1001:
             from bl_operators.material_graph_paint import active_tile
             layout.operator_menu_enum("material.paint_udim", "tile", text=f"UDIM {active_tile(stack)}")

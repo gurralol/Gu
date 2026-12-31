@@ -124,4 +124,5 @@ def edited():
     bpy.ops.wm.quit_blender()
 
 
-later(start, .65)
+if __name__ == "__main__":
+    later(start, .65)

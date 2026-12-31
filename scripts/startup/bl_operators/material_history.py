@@ -144,6 +144,13 @@ def target(layer, image):
     raise ValueError("Restore the active canvas")
 
 
+def attach(image, history):
+    image[KEY] = history
+    if history["count"]:
+        image["gu_stroke_end"] = history["count"]
+        image.id_properties_ui("gu_stroke_end").update(min=1, max=history["count"])
+
+
 def publish(stack, layer, image, history, render):
     """Render into a fresh buffer. Swapping the image pointer gives Blender a normal undo step."""
     from .paint_stack import select_canvas
@@ -163,10 +170,7 @@ def publish(stack, layer, image, history, render):
         copy.update()
         copy.pack()
         history["result"] = signature(copy)
-        copy[KEY] = history
-        if history["count"]:
-            copy["gu_stroke_end"] = history["count"]
-            copy.id_properties_ui("gu_stroke_end").update(min=1, max=history["count"])
+        attach(copy, history)
         if copy.source == 'TILED':
             copy.tiles.active_index = image.tiles.active_index
     except Exception:
@@ -212,13 +216,14 @@ def commit(stack, layer, image, tx):
     return publish(stack, layer, image, history, render)
 
 
-def replay(history, number, floating=False):
-    data = pixels(history["base"], number)
-    for index in range(history["count"]):
+def replay(history, number, floating=False, *, size=None):
+    from .material_channels import read_texture
+    last = last_checkpoint(history)
+    source = checkpoint(history[entry(last)]) if last >= 0 else history["base"]
+    data = read_texture(source, size, number) if size else pixels(source, number)
+    for index in range(last+1, history["count"]):
         record = history[entry(index)]
-        if "checkpoint" in record:
-            data = pixels(checkpoint(record), number)
-        elif record["enabled"]:
+        if record["enabled"]:
             strokes.apply(strokes.decode(record), data, number, floating=floating)
     return data
 
@@ -334,7 +339,7 @@ classes += (MATERIAL_OT_record_draw,)
 
 
 def rebuild(stack, layer, image, history):
-    return publish(stack, layer, image, history, lambda n: (replay(history, n, image.is_float), True))
+    return publish(stack, layer, image, history, lambda n: (replay(history, n, image.is_float, size=stack.resolution), True))
 
 
 class MATERIAL_OT_stroke_edit(bpy.types.Operator):
@@ -464,13 +469,13 @@ class MATERIAL_OT_stroke_checkpoint(bpy.types.Operator):
                 tool=brush.name_full if brush else "External", resolution=stack.resolution)
             history["count"] += 1
             history["result"] = stamp
-            image[KEY] = history
-            image["gu_stroke_end"] = history["count"]
-            image.id_properties_ui("gu_stroke_end").update(min=1, max=history["count"])
+            attach(image, history)
             return {'FINISHED'}
         except (RuntimeError, ValueError, KeyError) as error:
             self.report({'WARNING'}, str(error))
             return {'CANCELLED'}
 
 
-classes += (MATERIAL_OT_stroke_checkpoint,)
+from . import material_resolution
+
+classes += (MATERIAL_OT_stroke_checkpoint,) + material_resolution.classes
