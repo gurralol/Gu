@@ -160,7 +160,7 @@ control according to the checkout's existing content policy.
 - [x] **L3.3** Build a map importer that recognizes common role suffixes and packed channels. Request confirmation for ambiguous roles. Preserve originals. Convert color through the selected color configuration once, interpret data linearly and normalize normal orientation.
 - [x] **L3.4** Check dimensions, empty channels, nonfinite values, invalid alpha, flat normals, missing UDIM tiles and accidental clipping. Flag unusual roughness or metallic distributions for visual review. Allow documented artistic exceptions.
 - [x] **L3.5** Compare repeated edge strips with interior gradients and inspect a 3 × 3 tiling render under grazing light. Test small, real-world and exaggerated scale. Classify deliberately nonrepeating decals correctly.
-- [ ] **L3.6** Detect exact duplicate payloads and generate perceptual similarity groups for human review. Compare graph structure and multiple rendered seeds. Reject recolors or trivial parameter changes counted as separate assets.
+- [x] **L3.6** Detect exact duplicate payloads and generate perceptual similarity groups for human review. Compare graph structure and multiple rendered seeds. Reject recolors or trivial parameter changes counted as separate assets.
 - [ ] **L3.7** Run the per-type tests below. Record review images, failures, fixes and final version. Revalidate dependents when a shared graph or image changes.
 - [ ] **L3.8** Assemble the 120-item collection using working native asset types. Where full graph support depends on Stage 4, use a clearly labeled interim preview or defer that asset. Do not count placeholders. Certify the full offline target at L5.5.
 
@@ -294,3 +294,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L3.4** — `catalog_quality.py` passed two tests. Invalid alpha, nonfinite values, empty shapes, inconsistent dimensions and missing tile 1011 block import. Clipping, mostly partial metals, extreme roughness, flat normals and blank channels prompt review. An explicit artistic reason waives a named advisory only. `sources.json` records review results.
 
 **L3.5** — Three `catalog_quality.py` tests passed. A ramp was flagged across X, a periodic relief passed, and nonrepeating data skipped seam scoring. The 3 × 3 reconstruction matched a repeated reference within 1e-6. Inspected `Stage3/Scenes/grazing-3.png` for uninterrupted highlights. The same 20 cm reference was rendered at 0.5 and 9 repeats.
+
+**L3.6** — Four `catalog_quality.py` tests passed. Exact bytes and recolors were rejected. A nonlinear contrast change entered a human review group while a transposed sample stayed distinct. Compared two seeds and tested graph stability under relabeling and sensitivity to a new operation. These are review checks, not automatic certification.

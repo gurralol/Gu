@@ -112,3 +112,74 @@ def grazing(height, count=3., *, size=1024, tile_width=.2, relief=.002):
     strength = (light[2]-dx*light[0]-dy*light[1])/np.sqrt(dx*dx+dy*dy+1)
     pixels = np.sqrt(np.clip(.038 + np.maximum(0, strength), 0, 1))
     return np.repeat(pixels[:, :, None], 3, axis=2)
+
+
+def graph_signature(tree):
+    """Fingerprint operations, grouped subgraphs and linked sockets independent of labels and positions."""
+    import hashlib
+
+    def digest(value):
+        return hashlib.sha256(repr(value).encode('utf-8')).hexdigest()
+    if not tree:
+        return None
+    signals = {
+        n: digest((n.bl_idname, getattr(n, 'operation', ''), getattr(n, 'blend_type', ''),
+                   graph_signature(getattr(n, 'node_tree', None))))
+        for n in tree.nodes
+    }
+    incoming = {n: [] for n in signals}
+    for link in tree.links:
+        incoming[link.to_node].append((link.to_socket.identifier, link.from_socket.identifier, link.from_node))
+    # Bound iterations even for graphs that contain feedback.
+    for _ in range(min(32, len(signals))):
+        signals = {n: digest((signature, sorted((to, src, signals[other]) for to, src, other in incoming[n])))
+                   for n, signature in signals.items()}
+    return digest(sorted(signals.values()))
+
+
+def impression(image):
+    """Exposure-independent spatial signature from area averages and gradients."""
+    image = np.asarray(image, dtype=np.float32)
+    if image.ndim == 3:
+        image = image[:, :, :3] @ np.array([.2126, .7152, .0722], dtype=np.float32)
+    h, w = image.shape
+    if h < 32 or w < 32 or not np.isfinite(image).all():
+        raise ValueError("Provide a finite review image of at least 32 px")
+    data = image[:h//32*32, :w//32*32].reshape(32, h//32, 32, w//32).mean(axis=(1, 3))
+    data -= data.mean()
+    grad = np.hypot(*np.gradient(data))
+    return np.concatenate([field.ravel()/max(np.linalg.norm(field), 1e-6) for field in (data, grad)])
+
+
+def comparisons(samples):
+    """Report exact duplicates, trivial variants and similarity groups. Never auto-approve a pair."""
+    import itertools
+    rejections, edges = [], []
+    parent = {uid: uid for uid in samples}
+
+    def cluster(uid):
+        while parent[uid] != uid:
+            uid = parent[uid]
+        return uid
+
+    for left, right in itertools.combinations(sorted(samples), 2):
+        a, b = samples[left], samples[right]
+        if a['digest'] == b['digest']:
+            rejections.append((left, right, 'identical payload'))
+            continue
+        if a['kind'] != b['kind']:
+            continue
+        common = set(a['seeds']) & set(b['seeds'])
+        if not common:
+            continue
+        distances = [float(np.linalg.norm(a['seeds'][s]-b['seeds'][s])) for s in common]
+        graph = a['graph'] is not None and a['graph'] == b['graph']
+        if max(distances) < .006 and (len(common) >= 2 or graph):
+            rejections.append((left, right, 'same structure after color normalization'))
+        elif max(distances) < (.27 if graph else .16):
+            edges.append(dict(pair=[left, right], score=max(distances), same_graph=graph))
+            parent[cluster(left)] = cluster(right)
+    groups = {}
+    for uid in sorted(samples):
+        groups.setdefault(cluster(uid), []).append(uid)
+    return dict(rejected=rejections, comparisons=edges, review=[v for v in groups.values() if len(v) > 1])

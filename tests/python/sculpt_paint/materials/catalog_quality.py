@@ -16,6 +16,28 @@ import quality
 
 
 class CatalogQuality(unittest.TestCase):
+    def test_duplicates(self):
+        mat = bpy.data.materials.new("Sample")
+        copy = mat.copy()
+        original = quality.graph_signature(mat.node_tree)
+        copy.node_tree.nodes['Principled BSDF'].label = "Changed"
+        self.assertEqual(original, quality.graph_signature(copy.node_tree))
+        copy.node_tree.nodes.new('ShaderNodeMath')
+        self.assertNotEqual(original, quality.graph_signature(copy.node_tree))
+        bpy.data.materials.remove(mat)
+        bpy.data.materials.remove(copy)
+        seeds = {s: np.random.default_rng(s).random((128, 128)) for s in (7, 9)}
+        samples = {}
+        for uid, fn in [('a', lambda x: x), ('b', lambda x: .3+.2*x),
+                        ('c', lambda x: x**1.25), ('d', lambda x: x.T), ('e', lambda x: x)]:
+            samples[uid] = dict(digest='a' if uid == 'e' else uid, graph=original, kind='surface',
+                                seeds={s: quality.impression(fn(v)) for s, v in seeds.items()})
+        report = quality.comparisons(samples)
+        self.assertIn(('a', 'e', 'identical payload'), report['rejected'])
+        self.assertTrue(any(pair[:2] == ('a', 'b') for pair in report['rejected']))
+        self.assertIn('c', report['review'][0])
+        self.assertNotIn('d', report['review'][0])
+
     def test_tiling(self):
         y, x = np.mgrid[0:128, 0:128]/128.
         relief = .5 + .21*np.sin(6*x*np.pi+.8*np.sin(16*y*np.pi)) + .2*np.cos(8*y*np.pi)
