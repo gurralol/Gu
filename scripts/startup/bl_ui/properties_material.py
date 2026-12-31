@@ -894,6 +894,7 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
 
     def draw(self, context):
         self.layout.operator("material.paint_workspace", icon='TPAINT_HLT')
+        self.layout.operator("material.designer_workspace", icon='NODETREE')
         draw_material_layers(self.layout, context, context.material)
 
 

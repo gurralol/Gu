@@ -182,7 +182,8 @@ class MATERIAL_OT_expose_input(bpy.types.Operator):
     equals: FloatProperty(name="Equals", default=1.)
 
     def invoke(self, context, event):
-        node = context.space_data.edit_tree.nodes.active
+        from .material_designer import active
+        node = active(context).nodes.active
         spec = OPERATIONS[node.op].params[self.key]
         self.name = node.bl_label + " " + self.key
         self.minimum, self.maximum = spec.minimum, spec.maximum
@@ -197,7 +198,8 @@ class MATERIAL_OT_expose_input(bpy.types.Operator):
             self.layout.prop(self, 'equals')
 
     def execute(self, context):
-        tree = context.space_data.edit_tree
+        from .material_designer import active
+        tree = active(context)
         try:
             driver = None
             if self.conditional:
@@ -223,7 +225,8 @@ class MATERIAL_OT_control_action(bpy.types.Operator):
     action: StringProperty()
 
     def execute(self, context):
-        tree = context.space_data.edit_tree
+        from .material_designer import active
+        tree = active(context)
         items = parameters(tree)
         for i, p in enumerate(items):
             if p.uid == self.uid:
@@ -253,7 +256,8 @@ class NODE_PT_material_controls(bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
-        tree = context.space_data.edit_tree
+        from .material_designer import active
+        tree = active(context)
         node = tree.nodes.active
         if node and hasattr(node, 'op'):
             layout.label(text=node.label or node.name, icon='NODE')

@@ -7,6 +7,7 @@ from bpy.props import (
 )
 from .material_graph import connection, outputs, validate, evaluate, snapshot, required_maps
 from .material_nodes import OPERATIONS, COMPONENTS
+from . import material_designer_space as workspace
 from . import material_graph_paint, material_parameters as controls
 from .material_graph_paint import apply
 from .material_parameters import expose, parameters, migrate, set_local, set_overrides
@@ -107,6 +108,14 @@ class MaterialDesignerTree(bpy.types.NodeTree):
     """Author reusable texture graphs for Material Paint"""
     bl_label = "Material Designer"
     bl_icon = 'NODETREE'
+    pinned: BoolProperty(name="Pin 2D Output")
+    inspect: StringProperty()
+    preview_shape: EnumProperty(name="Preview Mesh", items=[
+        (k, k.title() if k != 'SELECTED' else "Selected Mesh", "")
+        for k in ('SPHERE', 'PLANE', 'CYLINDER', 'CUBE', 'SELECTED')])
+    preview_size: EnumProperty(name="Preview", default='256',
+                               items=[(s, s + " px", "") for s in ('128', '256', '512', '1024')])
+    repeats: IntProperty(name="Tiles", min=1, max=16, default=1)
     presets: CollectionProperty(type=controls.MaterialGraphPreset)
     seed: IntProperty(name="Seed", min=0, description="Seed offset inherited by nested graphs")
     size: FloatProperty(name="Tile Width", subtype='DISTANCE', min=.00001, default=1.)
@@ -269,6 +278,7 @@ class MATERIAL_OT_designer_new(bpy.types.Operator):
 
 
 def register(enable):
+    workspace.listen(enable)
     if enable:
         bpy.types.Scene.material_designer = PointerProperty(
             type=bpy.types.NodeTree, poll=lambda self, tree: tree.bl_idname == TREE)
@@ -277,7 +287,7 @@ def register(enable):
 
 
 classes = (
-    *controls.classes, *material_graph_paint.classes,
+    *workspace.classes, *controls.classes, *material_graph_paint.classes,
     MaterialDesignerTree,
     *(_socket_class(k, rgb) for k, rgb in SOCKETS.items()),
     MaterialDesignerOutput, MaterialDesignerGroup,

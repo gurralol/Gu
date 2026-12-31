@@ -194,7 +194,11 @@ class MATERIAL_OT_use_graph(bpy.types.Operator):
         try:
             if not tree:
                 raise ValueError("Select a material graph")
-            apply(context, tree, kind=self.kind, resolution=self.resolution, channel=self.channel)
+            if context.area and context.area.type == 'PROPERTIES':
+                with context.temp_override(object=context.view_layer.objects.active):
+                    apply(context, tree, kind=self.kind, resolution=self.resolution, channel=self.channel)
+            else:
+                apply(context, tree, kind=self.kind, resolution=self.resolution, channel=self.channel)
         except (RuntimeError, ValueError, MemoryError) as error:
             self.report({'WARNING'}, str(error))
             return {'CANCELLED'}
@@ -248,13 +252,14 @@ class NODE_PT_material_paint(bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
-        tree = context.space_data.edit_tree
+        from .material_designer import active
+        tree = active(context)
         try:
             fields = graph.outputs(tree)
         except ValueError as error:
             layout.label(text=str(error), icon='ERROR')
             return
-        obj = context.object
+        obj = context.view_layer.objects.active
         if not obj or obj.type != 'MESH' or not obj.data.uv_layers.active:
             layout.label(text="Select a mesh with UVs", icon='INFO')
             return

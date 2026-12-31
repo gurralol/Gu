@@ -770,6 +770,7 @@ class TOPBAR_MT_workspace_menu(Menu):
         layout = self.layout
 
         layout.operator("material.paint_workspace", icon='TPAINT_HLT')
+        layout.operator("material.designer_workspace", icon='NODETREE')
         layout.operator("workspace.duplicate", text="Duplicate", icon='DUPLICATE')
         if len(bpy.data.workspaces) <= 1:
             return

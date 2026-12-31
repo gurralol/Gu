@@ -1,0 +1,426 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Optional graph workspace. Uses the user's normal Image Editor and a read-only 3D preview."""
+from dataclasses import dataclass
+from types import SimpleNamespace
+
+import bpy
+import numpy as np
+from bpy.props import StringProperty
+from . import material_graph as graph, material_graph_paint as paint, material_studio
+from .material_workspace import area_of
+from .material_nodes import OPERATIONS
+
+
+@dataclass
+class Preview:
+    stamp: object = None
+    studio: object = None
+    error: str = ""
+    output: str = ""
+    image: str = ""
+    updates: int = 0
+
+
+_views = {}
+_handle = None
+
+
+def enabled(context):
+    return context.workspace and context.workspace.get("gu_material_designer")
+
+
+def view(context):
+    return _views.setdefault(context.window.as_pointer(), Preview())
+
+
+def signature(plan):
+    tree = plan.tree
+    state = [tree.session_uid, tree.size, tree.wrap, tree.seed, tree.sizing, tree.scale,
+             tree.width_px, tree.height_px, tree.budget_mib]
+    for node, sockets in plan.steps.items():
+        state.append((node.name, node.bl_idname))
+        if node in plan.groups:
+            state.append((signature(plan.groups[node]), graph.local_settings(node, {})))
+        else:
+            state.extend(getattr(node, 'p_' + key) for key in OPERATIONS[node.op].params)
+        if getattr(node, 'image', None):
+            state.append((node.image.session_uid, node.image.is_dirty))
+        for port, source in sockets.items():
+            state.append((source.node.name, source.name) if source else
+                         tuple(np.atleast_1d(port.default_value)) if port.has_default else None)
+    state.extend((key, port.node.name, port.name) for key, port in plan.sinks.items())
+    return tuple(state)
+
+
+def selected(tree, fields):
+    if tree.pinned and tree.inspect:
+        if tree.inspect not in fields:
+            raise ValueError("Pinned output removed. Unpin or choose another output")
+        return tree.inspect
+    node = tree.nodes.active
+    if node and node.bl_idname == "MaterialDesignerOutput" and node.channel.lower() in fields:
+        return node.channel.lower()
+    return "color" if "color" in fields else next(iter(fields))
+
+
+def rgba(value):
+    out = np.ones((*value.shape[:2], 4), np.float32)
+    if value.dtype == np.uint32:
+        for i in range(3):
+            out[..., i] = ((value[..., 0] * (37 + 64*i)) % 251)/250.
+    else:
+        out[..., :min(4, value.shape[-1])] = value
+        if value.shape[-1] == 1:
+            out[..., 1:3] = value
+    return out
+
+
+def _region(area):
+    return next(r for r in area.regions if r.type == 'WINDOW')
+
+
+def display(ctx, state, value):
+    size = value.shape[1::-1]
+    area = area_of(ctx.screen, 'IMAGE_EDITOR')
+    if not area:
+        return
+    image = bpy.data.images.get(state.image)
+    if not image or not image.get("designer_preview"):
+        image = bpy.data.images.new(".Designer Preview", *size, float_buffer=True, alpha=True)
+        image["designer_preview"] = True
+        state.image = image.name
+    elif image.size[:] != size:
+        image.scale(*size)
+    image.pixels.foreach_set(rgba(value).ravel())
+    image.update()
+    editor = area.spaces.active
+    if editor.image != image:
+        editor.image = image
+        with ctx.temp_override(area=area, region=_region(area)):
+            bpy.ops.image.view_all(fit_view=True)
+    area.tag_redraw()
+
+
+def refresh(ctx, tree, force=False):
+    state = view(ctx)
+    try:
+        if not tree:
+            raise ValueError("Create or open a material graph")
+        plan = graph.Plan(tree)
+        name = selected(tree, plan.sinks)
+        obj = ctx.object
+        mat = getattr(obj, 'active_material', None)
+        stack = mat.paint_stack if mat and mat.paint_stack.version else None
+        stamp = (signature(plan), tree.preview_shape, tree.repeats, name, tree.preview_size,
+                 obj.session_uid if obj else None, mat.session_uid if mat else None,
+                 tuple((m.name, m.image.session_uid if m.image else 0, m.stale) for m in stack.maps) if stack else ())
+        if not force and state.stamp == stamp:
+            return
+        maps = paint.maps_for(ctx, stack, plan.roles)
+        source = None
+        if any(getattr(n, 'op', '') == 'SOURCE' for n in plan.steps):
+            source = paint.source_image(stack, stack.active_index+1 if stack else 0)
+        size = int(tree.preview_size)
+        fields = graph.evaluate(tree, size, size, maps=maps, source=source)
+        state.output = name
+        field = fields[name]
+        if isinstance(field, dict):
+            field = field.get("color", next(iter(field.values())))
+        display(ctx, state, field)
+        state.studio = material_studio.Studio(tree, paint.channels(fields), obj)
+        state.updates += 1
+        state.error, state.stamp = "", stamp
+    except (RuntimeError, ValueError, MemoryError, KeyError) as error:
+        if not force and state.error == str(error):
+            return
+        state.error = str(error) or "Reduce preview resolution"
+        state.stamp = state.studio = None
+    for area in ctx.screen.areas:
+        area.tag_redraw()
+
+
+def tick():
+    ctx = bpy.context
+    for win in ctx.window_manager.windows:
+        if not win.workspace.get("gu_material_designer"):
+            continue
+        area = next((a for a in win.screen.areas if a.ui_type == "MaterialDesignerTree"), None)
+        if area:
+            with ctx.temp_override(window=win, area=area):
+                refresh(ctx, area.spaces.active.edit_tree)
+    return .28
+
+
+def draw():
+    ctx = bpy.context
+    if enabled(ctx):
+        studio = view(ctx).studio
+        if studio:
+            studio.draw(ctx)
+
+
+def show_params(ctx, area):
+    with ctx.temp_override(area=area, region=_region(area)):
+        if area.spaces.active.node_tree and area.spaces.active.node_tree.nodes:
+            bpy.ops.node.view_all()
+        panel = next((r for r in area.regions if r.type == 'UI'), None)
+        if panel and area.spaces.active.show_region_ui:
+            panel.active_panel_category = 'Designer'
+
+
+def setup(win, uid, configure):
+    from . import material_designer as md, material_examples
+    ctx = bpy.context
+    if win not in ctx.window_manager.windows[:] or win.workspace.session_uid != uid:
+        return
+    with ctx.temp_override(window=win):
+        screen = win.screen
+        node = area_of(screen, 'NODE_EDITOR')
+        viewport = area_of(screen, 'VIEW_3D')
+        if not node or not viewport:
+            return
+        if configure:
+            image = area_of(screen, 'SPREADSHEET')
+            if not image:
+                with ctx.temp_override(area=viewport):
+                    bpy.ops.screen.area_split(direction='VERTICAL', factor=.45)
+                image = next(a for a in screen.areas if a.type == 'VIEW_3D' and a != viewport)
+            image.type = 'IMAGE_EDITOR'
+            image.spaces.active.mode = 'VIEW'
+            image.spaces.active.show_region_ui = False
+            node.ui_type = md.TREE
+            props = area_of(screen, 'PROPERTIES')
+            node.spaces.active.show_region_ui = not props
+            if props:
+                props.spaces.active.context = 'SCENE'
+                if props.width < 294 and bpy.ops.screen.area_move.poll():
+                    with ctx.temp_override(area=props):
+                        bpy.ops.screen.area_move(x=props.x-1, y=props.y+props.height//2,
+                                                 delta=props.width-294, snap=False)
+            space = viewport.spaces.active
+            space.overlay.show_overlays = False
+            space.show_gizmo = False
+            space.show_region_ui = space.show_region_toolbar = False
+            for key in space.bl_rna.properties.keys():
+                if key.startswith("show_object_viewport_"):
+                    setattr(space, key, False)
+            space.region_3d.view_distance = 3.25
+            space.region_3d.view_location = (0, 0, 0)
+            space.region_3d.view_rotation = (.86, .48, .1, .17)
+            space.shading.type = 'SOLID'
+        tree = ctx.scene.material_designer or node.spaces.active.node_tree
+        if not tree:
+            tree = material_examples.tiny("Color")
+            tree.nodes.active = next(n for n in tree.nodes if getattr(n, 'op', '') == "FRACTAL")
+        with ctx.temp_override(area=node):
+            md.activate(ctx, tree)
+            refresh(ctx, tree, force=True)
+        if configure:
+            def fit():
+                if win in ctx.window_manager.windows[:] and win.workspace.session_uid == uid:
+                    with ctx.temp_override(window=win):
+                        show_params(ctx, area_of(win.screen, 'NODE_EDITOR'))
+            bpy.app.timers.register(fit, first_interval=.28)
+
+
+class MATERIAL_OT_designer_workspace(bpy.types.Operator):
+    """Open Material Designer with a graph, 2D inspection and a shaded turntable"""
+    bl_idname = "material.designer_workspace"
+    bl_label = "Material Designer Workspace"
+    graph: StringProperty()
+
+    def execute(self, context):
+        win = context.window
+        if self.graph:
+            context.scene.material_designer = bpy.data.node_groups.get(self.graph)
+        space = next((w for w in bpy.data.workspaces if w.get("gu_material_designer")), None)
+        configure = not space
+        if configure:
+            candidates = sorted(bpy.data.workspaces, key=lambda w: w.name != "Geometry Nodes")
+            source = next((w for w in candidates if any(area_of(s, 'NODE_EDITOR') and
+                           area_of(s, 'VIEW_3D') for s in w.screens)), None)
+            if not source:
+                self.report({'WARNING'}, "Open a workspace containing a node editor and a 3D Viewport")
+                return {'CANCELLED'}
+            space = source.copy()
+            space.name = "Material Designer"
+            space["gu_material_designer"] = True
+        uid = space.session_uid
+        win.workspace = space
+        bpy.app.timers.register(lambda: setup(win, uid, configure), first_interval=.18)
+        return {'FINISHED'}
+
+
+class MATERIAL_OT_graph_scopes(bpy.types.Operator):
+    """Show the Image Editor histogram. Hold the sample tool over a pixel to read its values"""
+    bl_idname = "material.graph_scopes"
+    bl_label = "Histogram and Samples"
+
+    def execute(self, context):
+        space = context.space_data
+        panel = next(r for r in context.area.regions if r.type == 'UI')
+        if space.show_region_ui and panel.active_panel_category == 'Scopes':
+            space.show_region_ui = False
+        else:
+            space.show_region_ui = True
+            area = context.area
+            win = context.window
+
+            def scopes():
+                if win in bpy.context.window_manager.windows[:] and area in win.screen.areas[:]:
+                    region = next((r for r in area.regions if r.type == 'UI'), None)
+                    if region and not region.is_property_readonly("active_panel_category"):
+                        region.active_panel_category = 'Scopes'
+                        area.tag_redraw()
+            bpy.app.timers.register(scopes, first_interval=.2)
+        return {'FINISHED'}
+
+
+class MATERIAL_OT_inspect_graph(bpy.types.Operator):
+    """Pin this output in the Image Editor while editing other nodes, or unpin to follow selection"""
+    bl_idname = "material.inspect_graph"
+    bl_label = "Pin 2D Output"
+    channel: StringProperty()
+
+    def execute(self, context):
+        from .material_designer import active
+        tree = active(context)
+        if not tree:
+            return {'CANCELLED'}
+        tree.pinned = bool(self.channel)
+        tree.inspect = self.channel
+        refresh(context, tree, force=True)
+        return {'FINISHED'}
+
+
+class NODE_PT_designer_graph(bpy.types.Panel):
+    bl_label = "Graph"
+    bl_category = 'Designer'
+    bl_space_type = 'NODE_EDITOR'
+    bl_region_type = 'UI'
+    bl_order = 4
+
+    @classmethod
+    def poll(cls, context):
+        return context.space_data.tree_type == 'MaterialDesignerTree' and context.space_data.edit_tree
+
+    def draw(self, context):
+        from .material_designer import active
+        tree = active(context)
+        layout = self.layout
+        if enabled(context):
+            state = view(context)
+            error = state.error or (state.studio.error if state.studio else "")
+            if error:
+                layout.label(text=error, icon='ERROR')
+            layout.prop(tree, 'preview_size')
+            layout.prop(tree, 'preview_shape')
+            layout.prop(tree, 'repeats')
+        else:
+            layout.operator("material.designer_workspace", icon='NODETREE').graph = tree.name
+        layout.prop(tree, 'size')
+        layout.prop(tree, 'seed')
+        layout.prop(tree, 'wrap')
+        layout.prop(tree, 'sizing')
+        if tree.sizing == 'RELATIVE':
+            layout.prop(tree, 'scale')
+        else:
+            row = layout.row(align=True)
+            row.prop(tree, 'width_px')
+            row.prop(tree, 'height_px')
+        layout.prop(tree, 'budget_mib')
+
+
+class NODE_PT_designer_publish(bpy.types.Panel):
+    bl_category = 'Designer'
+    bl_space_type = 'NODE_EDITOR'
+    bl_region_type = 'UI'
+
+    @classmethod
+    def poll(cls, context):
+        return NODE_PT_designer_graph.poll(context)
+
+    bl_label = "Publish"
+    bl_order = 20
+
+    def draw(self, context):
+        from . import material_publish, material_exchange
+        from .material_designer import active
+        tree = active(context)
+        material_publish.draw_publish(self.layout, tree)
+        material_exchange.draw_exchange(self.layout, tree)
+
+
+class SCENE_PT_designer(bpy.types.Panel):
+    bl_label = "Material Designer"
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = 'scene'
+
+    @classmethod
+    def poll(cls, context):
+        return enabled(context)
+
+    def draw(self, context):
+        from .material_designer import active
+        from .material_parameters import NODE_PT_material_controls
+        from .material_graph_paint import NODE_PT_material_paint
+        layout = self.layout
+        tree = active(context)
+        if not tree:
+            layout.operator("material.designer_new", icon='ADD')
+            return
+        layout.label(text=tree.name, icon='NODETREE')
+        for panel in (NODE_PT_material_controls, NODE_PT_designer_graph, NODE_PT_material_paint,
+                      NODE_PT_designer_publish):
+            heading, content = layout.panel(panel.__name__, default_closed=panel == NODE_PT_designer_graph)
+            heading.label(text=panel.bl_label)
+            if content:
+                panel.draw(SimpleNamespace(layout=content), context)
+
+
+def header(self, context):
+    if not enabled(context):
+        return
+    from .material_designer import active
+    tree = active(context)
+    if not tree:
+        return
+    row = self.layout.row(align=True)
+    if context.area.type == 'VIEW_3D':
+        row.prop(tree, "preview_shape", text="")
+        row.prop(tree, "repeats", text="Tiles")
+        return
+    row.operator("material.graph_scopes", text="", icon='FCURVE')
+    row.operator("material.inspect_graph", text="", icon='PINNED' if tree.pinned else 'UNPINNED',
+                 depress=tree.pinned).channel = "" if tree.pinned else view(context).output
+    for node in tree.nodes:
+        if node.bl_idname == 'MaterialDesignerOutput':
+            name = node.channel.strip().lower()
+            row.operator("material.inspect_graph", text=name.title(), depress=view(context).output == name).channel = name
+
+
+@bpy.app.handlers.persistent
+def clear(*args):
+    _views.clear()
+
+
+def listen(enable):
+    global _handle
+    if bpy.app.background:
+        return
+    if enable:
+        bpy.app.handlers.load_pre.append(clear)
+        bpy.app.timers.register(tick, first_interval=.8, persistent=True)
+        _handle = bpy.types.SpaceView3D.draw_handler_add(draw, (), 'WINDOW', 'POST_VIEW')
+    else:
+        bpy.app.handlers.load_pre.remove(clear)
+        if bpy.app.timers.is_registered(tick):
+            bpy.app.timers.unregister(tick)
+        if _handle:
+            bpy.types.SpaceView3D.draw_handler_remove(_handle, 'WINDOW')
+            _handle = None
+        clear()
+
+
+classes = (MATERIAL_OT_graph_scopes, SCENE_PT_designer, MATERIAL_OT_designer_workspace, MATERIAL_OT_inspect_graph, NODE_PT_designer_graph, NODE_PT_designer_publish)

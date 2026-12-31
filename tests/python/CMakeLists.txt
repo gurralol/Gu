@@ -2447,6 +2447,36 @@ if(TEST_SRC_DIR_EXISTS)
   )
 
   add_blender_test(
+    bl_material_library_publish
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/library_publish.py
+  )
+
+  add_blender_test(
+    bl_material_library_graph
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/library_graph.py
+  )
+
+  add_blender_test(
+    bl_material_library_versions
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/library_versions.py
+  )
+
+  add_blender_test(
+    bl_material_library_editable
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/library_editable.py
+  )
+
+  add_blender_test(
+    bl_material_designer_exchange
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/designer_exchange.py
+  )
+
+  add_blender_test(
+    bl_material_designer_batch
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/designer_batch.py
+  )
+
+  add_blender_test(
     bl_paint_stack_udim
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/stylized/udim_test.py
   )
