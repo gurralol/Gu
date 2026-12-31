@@ -124,6 +124,41 @@ class _Inputs:
         self.images = {}
         self.masks = {}
         self.references = {}
+        self.surfaces = {}
+
+    def surface(self, layer, role, settings):
+        """Use the shader's own generator in the existing isolated CPU bake scene.
+
+        Preserve editable graph inputs and paint targets. Linked channels share one
+        temporary evaluation. A live layer also needs the local control attribute.
+        """
+        from . import surface_patterns
+        import bpy
+
+        key = layer.uid, role
+        if key in self.surfaces:
+            return self.surfaces[key]
+        if not self.obj or self.obj.type != 'MESH' or not self.obj.data.uv_layers.active:
+            raise ValueError(f"{layer.name}: select an unwrapped mesh for this live pattern")
+        if settings.mapping == 'UV' and settings.uv_map and settings.uv_map not in self.obj.data.uv_layers:
+            raise ValueError(f"{layer.name}: restore UV map {settings.uv_map}")
+        if surface_patterns.SurfacePattern.missing(settings):
+            raise ValueError(f"{layer.name}: relink the surface image")
+        tree = self.stack.id_data.node_tree
+        group = next((node.node_tree for node in tree.nodes if node.type == 'GROUP'
+                      and node.get("paint_uid") == layer.uid and node.get("paint_role") == role), None)
+        if not group:
+            raise ValueError(f"{layer.name}: restore the live pattern group")
+        image = paint.new_canvas(self.stack, "Material Evaluation", floating=True)
+        try:
+            surface_patterns.bake_signals(bpy.context, self.obj, layer, group, image)
+            pixels = _read(image, self.size, self.tile)
+            signal = np.clip(pixels[..., 0:1], 0, 1)
+            local = np.clip(pixels[..., 1:2], 0, 1) if role == "pattern" else None
+            self.surfaces[key] = signal, local
+            return signal, local
+        finally:
+            bpy.data.images.remove(image)
 
     def image(self, image, *, pigment=False):
         key = image.session_uid, pigment
@@ -219,15 +254,22 @@ def _extract(inputs, channel, stride, selection=None, *, coverage_only=False):
         if mask is not None:
             images[uid, "effects"] = mask[::stride, ::stride, None]
         if source.pattern in paint.SURFACE_KINDS and not layers[-1].locked:
-            if not source.baked:
-                raise ValueError(f"{layer.name}: live surface needs a target object")
-            images[uid, "pattern"] = inputs.image(source.baked)[::stride, ::stride]
-        if layer.baked_mask:
-            images[uid, "local"] = inputs.image(layer.baked_mask)[::stride, ::stride]
-        if not layer.fill:
-            if not layer.coverage:
-                raise ValueError(f"{layer.name}: missing paint coverage")
-            images[uid, "coverage"] = inputs.image(layer.coverage)[::stride, ::stride]
+            if source.baked:
+                signal = inputs.image(source.baked)
+            else:
+                signal, _ = inputs.surface(layer, "uv_" + owner + "_surface", source)
+            images[uid, "pattern"] = signal[::stride, ::stride]
+        if layer.pattern.kind != 'NONE':
+            signal, local = inputs.surface(layer, "pattern", layer.pattern)
+            images[uid, "coverage"] = signal[::stride, ::stride]
+            images[uid, "local"] = local[::stride, ::stride]
+        else:
+            if layer.baked_mask:
+                images[uid, "local"] = inputs.image(layer.baked_mask)[::stride, ::stride]
+            if not layer.fill:
+                if not layer.coverage:
+                    raise ValueError(f"{layer.name}: missing paint coverage")
+                images[uid, "coverage"] = inputs.image(layer.coverage)[::stride, ::stride]
         if layer.mask and layer.use_mask:
             images[uid, "mask"] = inputs.image(layer.mask)[::stride, ::stride]
         if channel == 'color' and layer.pigment:

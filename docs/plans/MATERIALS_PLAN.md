@@ -164,7 +164,7 @@ context ownership. Discard results from jobs whose input generation changed.
 - [x] **2.3** Implement rectangular evaluation with provisional 256 × 256 processing tiles independent of UDIMs. Test nonmultiples, single-pixel extents, negative mapping coordinates and image boundaries against full-frame evaluation.
 - [x] **2.4** Build dependency tracking for revisions of sources, links, settings, transforms, UVs and map bindings. Invalidate downstream rectangles only. Compare every incremental result to a clean evaluation after editing and undo.
 - [x] **2.5** Wrap existing curvature, cavity and AO images as named graph inputs. Implement live levels, invert, multiply and noise breakup. Changing the threshold updates the mask without rewriting painted pixels.
-- [ ] **2.6** Resolve the shared Surface Patterns generators through an evaluation adapter. Compare UV, object and triplanar projections including seed, scale, inversion and linked ranges. Allow temporary evaluation for export with no source mutation.
+- [x] **2.6** Resolve the shared Surface Patterns generators through an evaluation adapter. Compare UV, object and triplanar projections including seed, scale, inversion and linked ranges. Allow temporary evaluation for export with no source mutation.
 - [ ] **2.7** Connect evaluated channels to an owned Principled group, channel inspector and export. Keep the last complete generation visible while refining. Compare an unlit inspector sample to the exported linear pixels.
 
 ### 3. Prove the complete workflow early
@@ -395,6 +395,8 @@ measurements where relevant, limitations and the path to any external review fil
 **0.4** — Factory Release 629a77eb5e2b `image_compare_test.py` passed four tests including a flipped normal green channel (73.7°), single-pixel offsets in both axes, alpha mismatch and invalid input. Failure maps use red for color or normal error and green for alpha.
 
 ### Evaluation evidence
+
+**2.6** — Factory 629a77eb5e2b with Cycles, `evaluation_pattern_test.py` passed 4/4. Sampled 21 procedural generators and a grayscale image. Object, negative named UV and triplanar projections matched explicit bakes at 1e-5, including linked ranges, inverse, seed, size and local controls. Checked temporary ID cleanup after failure. The synchronous adapter evaluates full scratch images for live patterns.
 
 **2.5** — Factory 629a77eb5e2b `evaluation_test.py` passed 10/10. AO, curvature and cavity drove combined masks with smooth or hard levels, inverse, seeded breakup, zero strength and stale-map diagnostics. Checked anchored and frozen references including an outer-only edge band. Source pixels remained unchanged. Effects operate on complete masks before tile composition.
 
