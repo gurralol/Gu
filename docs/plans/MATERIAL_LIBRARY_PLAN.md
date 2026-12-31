@@ -148,7 +148,7 @@ control according to the checkout's existing content policy.
 
 - [x] **L2.1** Register the local catalog with Blender's Asset Browser and show a contextual shelf in Paint. Reuse existing brush activation. Filter unsupported item types without hiding them from the full browser.
 - [x] **L2.2** Implement drop targets. A material offers replace or insert, a smart group inserts above the selection, a mask attaches to the target, an alpha equips the brush and an environment affects preview only. One undo restores the old state.
-- [ ] **L2.3** Assemble the six-item Stage 2 pack alongside Materials 3. Capture a neutral sphere, beveled box and helmet. Verify a recipe from one object adapts to the second and survives deletion of the source library.
+- [x] **L2.3** Assemble the six-item Stage 2 pack alongside Materials 3. Capture a neutral sphere, beveled box and helmet. Verify a recipe from one object adapts to the second and survives deletion of the source library.
 - [ ] **L2.4** Measure time and bytes per pilot item including cleanup, dependency repair, previews and review. Use actuals to forecast the next pack. Record missing tools before commissioning more source material.
 
 ## Stage 3 · Everyday painting and baking
@@ -280,3 +280,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L1.4a** — `python3 -m unittest discover -s tools/painting/library` passed 24 tests. Dangling output links, extra files, excessive nesting and numbers outside finite floating-point range were rejected. Offline Release 629a77eb5e2b passed `pack_export.py`, `pack_dependencies.py` and `pack_install.py` again.
 
 **L2.2** — Release 629a77eb5e2b with checkout scripts. `shelf_apply.py` verified insert, replace, hidden and locked mask rejection, brush alpha undo and redo, viewport lighting restoration, new bake inputs and one-step undo to the original layer and paint image. `shelf_window.py -- <pilot>` filtered for weather, dragged the preview, canceled, reused the same result and checked the drop and undo. The 1280 × 940 context menu and 1040 × 840 replace dialog are captured in Stage2/Review. The six assets fit one row, so long-list scrolling remains untested. Use the contextual shelf for recipe actions. The full Asset Browser retains its native drop behavior.
+
+**L2.3** — `pilot.py` built Steel, Fine Dust, Edge Band, Convex Wear, Gouache and Weathered Painted Steel in `~/Documents/ChatGPT/BlendPhys/Materials/Stage2/Pilot`. `pilot_review.py` checked all six stored previews and dependencies. A box recipe transferred to a helmet with identical controls and different curvature. All three projects reopened with no linked libraries after deleting the temporary source packs. Cycles CPU renders and editable files are in sibling `Review`. First-pass broad patches prompted tuning the default wear to 0.39 and scale to 48. Five original candidates and one existing brush remain local only. No release decisions were made.
