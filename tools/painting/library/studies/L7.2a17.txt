@@ -1,0 +1,9 @@
+Leaf Venation | fern 4 3 .064 .5 .03 .05 vertical .28 | rib 1 3 .046 | union .65 .84 | 3c6629 89a544 b5ca7a
+Lichen Cells | island 27 | edge 27 | multiply .94 1.84 .02 .21 | 363724 777b32 99ac51
+Pine Needles | needle 8 9 .061 .5 .05 0 horizontal 1.26 | frond 6 4 .117 .63 .09 .01 horizontal 1.2 | max .94 1.12 | 4d341c 8b6030 c09348
+Palm Scars | scale 5 13 .18 .5 .018 .02 horizontal .33 | arch 5 13 .052 .5 | union .6 1.3 | 493222 926032 c69655
+Bamboo Joints | !rib 1 5 .18 | grain 6 22 vertical | multiply .61 .82 | 56562c 98a237 dfc65e
+Mushroom Gills | sunburst 2 2 .12 | fan 2 2 .13 | union .72 .96 | 744626 b18769 ebcdad
+Seed Pods | drop 9 10 .137 .5 .012 0 horizontal .41 | stud 9 10 .062 .5 | max .9 .91 | 614127 a88148 e1c083
+Tree Rings | concentric 2 2 .21 .5 0 0 horizontal .34 | sine 1 12 .11 | multiply .24 1.68 | 59351c c18956 e3c497
+Roots | tendril 6 4 .11 .5 .04 .13 horizontal 2.71 | !edge 12 | subtract .27 1.24 | 3a251d 79573a c69962

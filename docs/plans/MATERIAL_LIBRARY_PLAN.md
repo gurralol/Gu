@@ -254,7 +254,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.2a14** Nature · grunge 011–019 (9).
 - [x] **L7.2a15** Nature · grunge 020–028 (9).
 - [x] **L7.2a16** Nature · filter 002–006 (5).
-- [ ] **L7.2a17** Nature · pattern 002–010 (9).
+- [x] **L7.2a17** Nature · pattern 002–010 (9).
 - [ ] **L7.2a18** Nature · pattern 011–020 (10).
 - [x] **L7.2d01** Nature · Maple Leaf to Fallen Twig (7).
 - [ ] **L7.2d02** Nature · Clover Sprig to Dandelion Head (8).
@@ -546,3 +546,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.2a15** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 4.596 s · 6,418,057 bytes. Checked foam, rain grooves, algal streaks, tide line, scorched grain, blisters, snow and frost. See `Stage5/Review/L7.2a15/report.json` and `sheet.png`.
 
 **L7.2a16** — f50030167c5e · ledger 1 · 5 local candidates, 0 release approvals · 6.693 s · 4,004,180 bytes. Verified directional erosion and bark blur against the original alpha. Compared wetting, frost and mineral tint. See `Stage5/Review/L7.2a16/report.json` and `sheet.png`.
+
+**L7.2a17** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 7.467 s · 8,123,925 bytes. Inspected veining, lichen cells, needle tips, scars, joints, gills, seeds and tree profiles. See `Stage5/Review/L7.2a17/report.json` and `sheet.png`.
