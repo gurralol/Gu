@@ -8,6 +8,7 @@ from . import material_stack_v2 as v2
 
 
 KINDS = [
+    ('FILL', "Fill", "Supply a uniform value or color"),
     ('PAINT', "Paint", "Paint a separate mask image using Draw and Erase Alpha"),
 ]
 
@@ -22,6 +23,8 @@ def masks(inputs, layer):
             raise ValueError(f"{effect.name}: unsupported effect version")
         if effect.kind == 'GENERATOR':
             value = material_generators.evaluate(inputs, effect)
+        elif effect.kind == 'FILL':
+            value = np.full((inputs.size, inputs.size), effect.value, np.float32)
         elif effect.kind == 'PAINT':
             if not effect.frozen:
                 raise ValueError(f"{effect.name}: restore the paint image")
@@ -215,8 +218,17 @@ def draw(layout, stack):
         row.prop(e, "mix", slider=True)
         button(row, 'COPY', 'DUPLICATE')
         button(row, 'RESET', 'LOOP_BACK')
+        if e.kind == 'FILL':
+            box.prop(e, "target", expand=True)
+            if e.target == 'LAYER':
+                box.prop(e, "channel")
+                box.prop(e, "tint" if e.channel == 'color' else "value")
+                continue
         if index:
             box.prop(e, "operation")
+        if e.kind == 'FILL':
+            box.prop(e, "value")
+            continue
         if e.kind == 'PAINT':
             button(box, 'PAINT', 'BRUSH_DATA', "Paint Mask", depress=layer.edit_effect == e.uid)
             if layer.edit_effect == e.uid:
@@ -239,3 +251,91 @@ def draw(layout, stack):
 
 
 classes = (MATERIAL_OT_add_effect, MATERIAL_OT_edit_effect)
+
+
+def channels(inputs, layer, channel, images, stride):
+    """Filter the resolved channel before layer blending. Mask response remains separate."""
+    from . import paint_stack as paint
+    uid = layer.uid
+    settings = getattr(layer, channel + "_settings")
+    if getattr(layer, 'raster', False):
+        from . import material_flatten
+        material_flatten.channels(inputs, layer, channel, images, stride)
+    operations = [e for e in layer.effects if e.enabled and e.target == 'LAYER' and
+                  e.channel == channel and e.mix]
+    if not operations:
+        return False
+    size = (inputs.size + stride - 1) // stride
+    value = images.get((uid, "pigment"))
+    if value is None:
+        value = np.broadcast_to(np.asarray(paint.adjusted_value(layer, channel), np.float32),
+                                (size, size, v2.CHANNELS[channel].components))
+    source = getattr(layer, paint.pattern_owner(layer, channel) + "_settings")
+    if source.pattern != 'NONE' and not settings.use_pattern_as_mask:
+        signal = images.pop((uid, "pattern"), None)
+        if signal is None:
+            signal = paint.pattern_pixels(source, np.s_[:size, :size], inputs.size, stride, inputs.tile)
+        scale, offset = paint.pattern_response(settings)
+        low = np.asarray(paint.adjusted_value(layer, channel, low=True), np.float32)
+        value = low + (offset + scale * signal) * (value - low)
+    for effect in operations:
+        if effect.kind == 'FILL':
+            high = np.asarray(effect.tint if channel == 'color' else effect.value, np.float32)
+        else:
+            raise ValueError(f"{effect.name}: select a mask target")
+        value = value + effect.mix * (high - value)
+    images[uid, "pigment"] = value
+    return not settings.use_pattern_as_mask
+
+
+def sync_channels(layer, nodes):
+    """Publish derived fields in the live shader, preserving incoming pigment and ramp links."""
+    from . import material_eval as ev, paint_stack as paint
+    stack = layer.id_data.paint_stack
+    tree = layer.id_data.node_tree
+    wanted = {e.channel for e in layer.effects if e.enabled and e.target == 'LAYER' and e.mix}
+    if wanted:
+        inputs = ev._Inputs(stack, stack.source_object, 1001)
+    for role in v2.ROLES:
+        mix = nodes.get(role)
+        if not mix:
+            continue
+        texture = nodes.get("filtered_" + role)
+        gate = nodes.get("filter_gate_" + role)
+        socket = mix.inputs[7 if mix.data_type == 'RGBA' else 3]
+        if role not in wanted:
+            if gate:
+                if socket.is_linked and socket.links[0].from_node == gate and gate.inputs[6].is_linked:
+                    tree.links.new(gate.inputs[6].links[0].from_socket, socket)
+                tree.nodes.remove(gate)
+            if texture:
+                image = texture.image
+                tree.nodes.remove(texture)
+                if image and not image.users and image.get("material_derived"):
+                    bpy.data.images.remove(image)
+            continue
+        _, images = ev._extract(inputs, role, 1, [layer])
+        field = images[layer.uid, "pigment"]
+        if not texture:
+            x, y = mix.location
+            texture = paint.layer_node(tree, layer, "ShaderNodeTexImage", "filtered_" + role, (x-680, y-1950))
+            gate = paint.layer_node(tree, layer, "ShaderNodeMix", "filter_gate_" + role, (x-330, y-1950))
+            gate.data_type = 'RGBA'
+            gate.inputs[0].default_value = 1
+            tree.links.new(texture.outputs[0], gate.inputs[7])
+        if not socket.is_linked or socket.links[0].from_node != gate:
+            if socket.is_linked:
+                tree.links.new(socket.links[0].from_socket, gate.inputs[6])
+            tree.links.new(gate.outputs[2], socket)
+        image = texture.image
+        size = stack.resolution
+        if not image or image.users > 1 or tuple(image.size) != (size, size):
+            image = bpy.data.images.new(layer.name + " · " + role, size, size, alpha=True, float_buffer=True)
+            image.colorspace_settings.name = 'Non-Color'
+            image["material_derived"] = True
+            texture.image = image
+        data = np.ones((size, size, 4), np.float32)
+        data[..., :3] = field
+        image.pixels.foreach_set(data.ravel())
+        image.update()
+        image.pack()

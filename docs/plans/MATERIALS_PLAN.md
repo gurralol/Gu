@@ -201,7 +201,7 @@ adding more generator types.
 - [x] **5.3** Add nested folders, thumbnails, visibility isolation, locks, multiselect, drag reorder, duplicate and search. Treat a grouped move as one undo. Validate anchors and clipping after reparenting.
 - [ ] **5.4** Implement ordered mask and layer effects. Add paint, fill, generator, levels, curves, blur, sharpen and color correction one family per commit. Support bypass, reorder, reset, copy and independent opacity. Define bottom-to-top evaluation.
   - [x] **5.4a** Paint masks and common stack controls.
-  - [ ] **5.4b** Fill and channel routing.
+  - [x] **5.4b** Fill and channel routing.
   - [ ] **5.4c** Generator picker and controls.
   - [ ] **5.4d** Levels.
   - [ ] **5.4e** Curves.
@@ -494,3 +494,5 @@ measurements where relevant, limitations and the path to any external review fil
 **5.4a** — Factory foreground at 1280 × 940 and 125% scale selected the new paint image, restored the layer canvas and verified Blender’s active brush slot. Background tests check half opacity, bypass, reset, invalid moves and an independent duplicate. Each effect uses a packed image. The ordinary painted layer mask remains a separate final override. Live effects currently use one tile.
 
 **6.10** — Release cdb024ffe34e passed `bake_test.py` 15/15, including saving a named preset, reopening an unbaked project in a clean background session, applying it and regenerating bit-identical maps via `bpy.ops.material.bake_setup()`. Foreground `bake_live.py` inspected RAY_ERRORS in an unpinned Image Editor, restored the previous image and mode, undid a bake, cancelled a 128-sample run mid-job with Escape, and completed a retry. See `~/Documents/ChatGPT/BlendPhys/Materials/Stage3/Bake/bake-progress.png`. Progress is estimated. Geometry validation, filtering and image packing run on the main thread and can delay cancellation.
+
+**5.4b** — Headless and foreground effect tests distinguish Add before and after a paint mask, compare the live float texture with the evaluated tint, switch to roughness and remove the effect. Layer effects operate on the selected channel before compositing.

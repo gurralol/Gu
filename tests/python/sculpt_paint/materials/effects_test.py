@@ -46,7 +46,31 @@ def check():
 
 
 def more(stack):
-    pass
+    layer = stack.active
+    ops = bpy.ops.material
+    assert ops.paint_effect(kind='FILL') == {'FINISHED'}
+    fill = layer.effects[-1]
+    fill.value = .25
+    fill.operation = 'ADD'
+    alpha = ev.effective_mask(stack, layer)
+    assert alpha.min() == .25 and alpha.max() == 1
+    uid = fill.uid
+    ops.paint_effect_edit(uid=uid, action='DOWN')
+    alpha = ev.effective_mask(stack, layer)
+    assert alpha.min() == 0 and alpha.max() == .25
+    ops.paint_effect_edit(uid=uid, action='UP')
+    fill = layer.effects[-1]
+    fill.target = 'LAYER'
+    fill.tint = (.21, .22, .23)
+    material_anchors.flush()
+    np.testing.assert_allclose(ev.evaluate(stack, 'color')[0][0, 0], fill.tint, atol=1e-6)
+    texture = next(n for n in stack.id_data.node_tree.nodes if n.get("paint_role") == "filtered_color")
+    np.testing.assert_allclose(texture.image.pixels[:3], fill.tint, atol=1e-6)
+    fill.channel = 'roughness'
+    np.testing.assert_allclose(ev.evaluate(stack, 'roughness')[0][0, 0], .25)
+    ops.paint_effect_remove(uid=uid)
+    assert not any(n.get("paint_role", "").startswith("filtered_") for n in stack.id_data.node_tree.nodes)
+    print("PASS mask and layer fill, live texture, reordering and restoration")
 
 
 def live():

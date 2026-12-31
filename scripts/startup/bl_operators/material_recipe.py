@@ -176,7 +176,9 @@ def sync_effects(layer, *, alpha=None, preview=False):
     clip = nodes.get("clip")
     if not clip:
         raise ValueError(f"{layer.name}: restore layer nodes before refreshing masks")
-    from .material_effects import sync_paint
+    from .material_effects import sync_channels, sync_paint
+    if not preview:
+        sync_channels(layer, nodes)
     if not layer.effects:
         sync_paint(layer, nodes)
         if weight and texture:

@@ -32,6 +32,10 @@ def update_effect(effect, _context):
 
 
 class MaterialPaintEffect(PropertyGroup):
+    channel: EnumProperty(name="Channel", items=[(k, v.label, "") for k, v in CHANNELS.items()], update=update_effect)
+    value: FloatProperty(name="Value", default=.5, min=0, max=1, update=update_effect)
+    tint: FloatVectorProperty(name="Color", subtype='COLOR', default=(.5, .5, .5), min=0, soft_max=1,
+                              update=update_effect)
     expanded: BoolProperty(default=True)
     target: EnumProperty(name="Affect", items=[('MASK', "Mask", ""), ('LAYER', "Layer", "")], update=update_effect)
     operation: EnumProperty(name="Combine", items=[

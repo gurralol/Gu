@@ -4,7 +4,7 @@
 Values are scene-linear premultiplied RGB or linear scalars with separate coverage.
 No intermediate result is written back to a source image or node.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import blake2b
 from itertools import groupby
 
@@ -364,7 +364,8 @@ def _extract(inputs, channel, stride, selection=None, *, coverage_only=False):
             for key, data in images.items():
                 if key[0] == uid and isinstance(data, Plane):
                     images[key] = data.dense()
-            channels(inputs, layer, channel, images, stride)
+            if channels(inputs, layer, channel, images, stride):
+                layers[-1] = replace(layers[-1], motif=None)
     return tuple(layers), images
 
 
