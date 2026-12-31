@@ -104,7 +104,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 19.2b Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [x] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
 - [x] 19.3b Compare sparse edits and dense rewrites across save and reopen, reusing clean packed tiles.
-- [ ] 19.3c Compare ordinary painting and I/O to 14.3. Keep ordinary painting within 5% of baseline. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
+- [x] 19.3c Compare ordinary painting and I/O to 14.3. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
+- [ ] 19.3d Resolve the run-to-run variation at 2K and verify ordinary painting consistently stays within 5% of baseline.
 - [ ] 19.4 Make native painting the sole production path for supported stacks. Remove generated per-layer shader construction, Python compositing and duplicate runtime state. Retain isolated import and recovery tooling. Repeat the full suite with legacy evaluation unavailable. Document compatibility, backups, recovery and release measurements.
 
 14.2 — Created and cold-verified `work/native14/corpus2` on Gu Release with `materials/backend_corpus.py -- --save DIR` and `-- --verify DIR`. Keep this local corpus immutable. The generator is committed. Source hashes, layer state, V1 portable asset, masks, artist link, CPU maps and Cycles comparison passed. The broken link and missing UDIM produced the expected diagnostics. The mixed fixture checks sculpt stack presence. Full sculpt contributions are covered separately in Part II.
@@ -178,6 +179,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 18.3b — Added [experimental workflow and recovery notes](materials/NATIVE_PREVIEW.md). Verified native_ui.py in a factory window, native_independent.py and native_export.py in background, detached migration against the frozen fixtures and all 91 painting and adjacent CTest cases. Publication remains manual and native setup remains opt-in.
 
 19.3a — native_endurance.py passed 1803.07 seconds on Gu 8f650acf8940, with 3720 projected edits, roughness checks and undos, plus 372 redos and 372 reloads alternating between two files. All 372 checkpoints held five images. RSS went from 334776 to a peak of 339184 KiB and stayed within 164 KiB over the final 60 checkpoints. This checks 256 px scripted work with pauses, not high-resolution throughput. Later UDIM and recovery fixes were verified separately on the newer build.
+
+19.3c — [Full comparison](materials/NATIVE_BASELINE.md). The 2K single-channel median across all 15 warm strokes was 4.3% above baseline. Two individual run medians exceeded 5%. The other two cases stayed within 5%. Packed I/O checksums and all 91 regression tests passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -84,3 +84,30 @@ frozen maps passed the existing 1e-5 tolerance. Four sampled pixels differed
 by at most 2.39e-7 across the two binaries. The expensive full-frame path still
 needs dirty regions for interactive use. The earlier legacy 4K test includes
 effects and different source content, so its timings cannot establish a speedup here.
+
+## Ordinary paint regression check (19.3c)
+
+Repeated the existing interactive workload with the Gu Release build reporting
+aeb2bd5fb277, including the clean-tile optimization committed as 5d9ba35f200.
+Used the same 1024 × 768 factory window, four threads and Vulkan device. These
+are scripted 65-sample strokes through a forced swap on the existing workflow.
+The 2K single-channel result exceeded 5% on the initial run, so two additional
+factory processes repeated that case. All three runs are included.
+
+| Stroke through swap | Baseline median ms | Updated median ms | Change |
+| --- | ---: | ---: | ---: |
+| 2K single channel, 15 warm strokes | 86.35 | 90.06 | +4.3% |
+| 2K four channels, 5 warm strokes | 84.59 | 87.33 | +3.2% |
+| 4K single channel, 5 warm strokes | 301.74 | 301.81 | +0.02% |
+
+The three 2K single-channel run medians were 91.70, 91.04 and 88.61 ms.
+Two were above the 5% threshold. The pooled median is within the target, but
+there is too little margin to claim a consistent pass. Repeat paired trials
+against a frozen executable on the same idle machine before switching defaults.
+
+The original 2K I/O script verified every pixel checksum. Warm medians in ms
+were 572.9 for noisy PNG packing, 12.2 and 12.8 for plain and compressed save,
+and 39.4 and 44.9 for reopening. The temporary filesystem and unrelated machine
+load can affect these measurements. The 91-test painting and adjacent CTest
+selection passed in 168.54 seconds. The mixed timed recovery test passed again
+at 60.15 seconds with a fresh verification process.
