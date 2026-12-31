@@ -558,6 +558,122 @@ def stage_pack(source, parent):
         yield root, report
 
 
+# Each pack contains its entire dependency closure. Keep immutable revisions outside
+# active browser roots, so retiring a pack can never remove another pack's inputs.
+def _container(uid, parent, create=False):
+    import os
+    parent = Path(parent)
+    path = parent / ('.material-pack-' + _identifier(uid))
+    if create and not path.exists():
+        path.mkdir(mode=0o700)
+    _check(path.is_dir() and not path.is_symlink() and
+           not getattr(os.path, 'isjunction', lambda p: False)(path), "Missing or unsafe install directory")
+    return path
+
+
+def _state(folder, uid):
+    path = folder / 'state.json'
+    if not path.exists() and not path.is_symlink():
+        return dict(id=uid, schema=SCHEMA, active=None, previous=None)
+    _check(path.is_file() and not path.is_symlink(), "Invalid installation state")
+    state = _load(path)
+    _keys(state, "id schema active previous")
+    _check(state['id'] == uid and state['schema'] == SCHEMA, "Unknown installation state")
+    for entry in (state['active'], state['previous']):
+        if entry is None:
+            continue
+        _keys(entry, "folder version sha256")
+        _check(_positive(entry['version']) and _digest(entry['sha256']) and
+               isinstance(entry['folder'], str) and re.fullmatch('rev-[a-f0-9]{32}', entry['folder']),
+               "Unexpected revision record")
+    return state
+
+
+@contextmanager
+def _transaction(folder):
+    """Serialize local writers. A process crash releases the advisory lock."""
+    import os
+    import tempfile
+    lock_path = folder / '.lock'
+    _check(not lock_path.is_symlink(), "Invalid lock file")
+    with lock_path.open('a+b') as lock:
+        if os.name == 'nt':
+            import msvcrt
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with tempfile.TemporaryDirectory(dir=folder) as temp:
+            yield Path(temp)
+
+
+def _publish(folder, temp, uid, old, revision):
+    """The single same-volume replacement is the commit point."""
+    import os
+    path = temp / "next.json"
+    _write_json(path, dict(id=uid, schema=SCHEMA, active=revision, previous=old))
+    os.replace(path, folder / 'state.json')
+
+
+def _activate(source, parent, repair):
+    import shutil
+    with stage_pack(source, parent) as (stage, report):
+        uid = report['id']
+        folder = _container(uid, parent, create=not repair)
+        with _transaction(folder) as temp:
+            state = _state(folder, uid)
+            old = state['active']
+            digest = file_digest(stage / 'pack.json')
+            version = report['version']
+            if repair:
+                _check(old and digest == old['sha256'], "Repair requires the exact installed pack")
+            elif old:
+                _check(version > old['version'], "Install a newer revision or use Repair")
+            entry = dict(folder='rev-' + uuid.uuid4().hex, version=version, sha256=digest)
+            revision = folder / entry['folder']
+            stage.rename(revision)
+            try:
+                _publish(folder, temp, uid, old or state['previous'], entry)
+            except OSError:
+                # The revision is ours and was never published. Leave all prior files alone.
+                shutil.rmtree(revision)
+                raise
+            return revision
+
+
+def install(source, parent):
+    """Install or upgrade from an offline directory. Register the returned path in Blender."""
+    return _activate(source, parent, False)
+
+
+def repair(source, parent):
+    """Restore a broken installation from the same content without replacing user edits."""
+    return _activate(source, parent, True)
+
+
+def current(uid, parent):
+    """Resolve and verify the active revision. Return None for a retired pack."""
+    folder = _container(uid, parent)
+    record = _state(folder, uid)['active']
+    if not record:
+        return None
+    root = folder / record['folder']
+    report = validate_pack(root)
+    _check(report['id'] == uid and file_digest(root / 'pack.json') == record['sha256'],
+           f"Use Repair to restore {uid}")
+    return root
+
+
+def remove(uid, parent):
+    """Deactivate a pack, retaining previous files and references in existing projects."""
+    folder = _container(uid, parent)
+    with _transaction(folder) as temp:
+        old = _state(folder, uid)['active']
+        _check(old, f"Pack {uid} is already inactive")
+        _publish(folder, temp, uid, old, None)
+        return folder / old['folder']
+
+
 if __name__ == '__main__':
     import sys
     _inspect_blends(Path(sys.argv[sys.argv.index('--') + 1]))

@@ -141,7 +141,7 @@ control according to the checkout's existing content policy.
 - [x] **L1.3** Extend dependency collection to masks, pattern images, channel bakes, linked graphs, stroke tips, fonts where applicable and nested groups. Separate reusable dependencies from mesh-specific bindings. Detect absolute author paths.
 - [x] **L1.4** Implement a deterministic pack builder. Sort the index, normalize paths, hash final payloads and produce an inventory and size report. Compare semantic content across two builds even if Blender file metadata changes.
 - [x] **L1.5** Add safe local import. Stage under a fresh directory, enforce byte and file limits, disallow escaping paths, links and duplicate case-folded names. Never run pack scripts, drivers or arbitrary install hooks. Reject unsupported executable dependencies.
-- [ ] **L1.6** Add an atomic install, remove and repair transaction with dependency checks. Simulate an interrupted write and a read-only destination. Preserve the previous working revision and user-created files.
+- [x] **L1.6** Add an atomic install, remove and repair transaction with dependency checks. Simulate an interrupted write and a read-only destination. Preserve the previous working revision and user-created files.
 
 ### L2. Pilot shelf and proof of reuse
 
@@ -273,3 +273,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L1.5** — Six `test_pack.py` tests and background `pack_install.py` passed. Checked fresh staging, path and byte limits, unexpected payloads, links, case collisions and rejection of a driver even after repacking with updated checksums. Native inspection appends data in a separate offline, factory process with automatic scripts disabled. The local directory format excludes loose files and install hooks. This is not an OS sandbox for hostile binary files.
 
 **L2.1** — Factory Release 629a77eb5e2b with checkout scripts. `shelf.py` checked idempotent registration, custom reference handling, filtering, native brush activation and a rejected outside path. `shelf_window.py` clicked the first brush in the actual popover at 1280 × 940 with `--enable-event-simulate`. An unsupported filter remained available in the full library. Use Layers → Material Assets in Texture Paint. Use the adjacent folder to add an installed pack.
+
+**L1.6** — `pack_install.py` passed in offline factory Blender with both successful and interrupted updates, simulated read-only publication, mismatched repairs, exact repair and removal. Prior revisions and user files survived. The [local pack API](../../tools/painting/library/README.md#stage-2-local-packs) publishes a single revision pointer. Removal deactivates the pack and retains files. Asset Browser preference changes remain explicit. Windows locking is untested.

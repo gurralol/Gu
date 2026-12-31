@@ -50,7 +50,60 @@ def test_rejection(parent):
         assert 'drivers' in str(ex), ex
 
 
+def test_transaction(parent):
+    from unittest.mock import patch
+    import shutil
+    source = parent / 'new'
+    store = parent / 'installed'
+    store.mkdir()
+    original = pack.install(source, store)
+    assert pack.current('pilot', store) == original
+    assert source.exists()
+
+    # Build an update with identical payloads, different release number.
+    update = parent / 'update'
+    shutil.copytree(source, update)
+    data = pack._load(update / 'pack.json')
+    data['version'] += 1
+    pack._write_json(update / 'pack.json', data)
+    with patch('os.replace', side_effect=OSError("interrupted write")):
+        try:
+            pack.install(update, store)
+            raise AssertionError("Failed update accepted")
+        except OSError as ex:
+            assert 'interrupted write' in str(ex)
+    assert pack.current('pilot', store) == original
+    with patch.object(pack, '_write_json', side_effect=PermissionError("read-only")):
+        try:
+            pack.remove('pilot', store)
+            raise AssertionError("Unexpected removal")
+        except PermissionError:
+            pass
+    assert pack.current('pilot', store) == original
+    new = pack.install(update, store)
+    assert pack.current('pilot', store) == new and original.is_dir()
+    hand = new / 'my-local-file'
+    hand.write_text("Personal edits", encoding='utf-8')
+    (new / 'assets/grunge/asset.blend').unlink()
+    try:
+        pack.current('pilot', store)
+        raise AssertionError("Damaged install accepted")
+    except ValueError:
+        pass
+    try:
+        pack.repair(source, store)
+        raise AssertionError("Wrong repair accepted")
+    except ValueError as ex:
+        assert 'exact installed pack' in str(ex)
+    fixed = pack.repair(update, store)
+    assert fixed == pack.current('pilot', store)
+    assert fixed != new and hand.read_text(encoding='utf-8') == "Personal edits"
+    assert pack.remove('pilot', store) == fixed and pack.current('pilot', store) is None
+    assert hand.exists() and original.exists() and fixed.exists()
+
+
 with tempfile.TemporaryDirectory() as folder:
     test_stage(Path(folder))
     test_rejection(Path(folder))
+    test_transaction(Path(folder))
 print("PASS isolated pack staging and content inspection")

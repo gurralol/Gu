@@ -44,3 +44,42 @@ review, cleared blockers, provenance and all four permissions for every source.
 The two initial Gu records are pending review. Local inventory and release eligibility
 are separate. The later dependency collector must also check this list against the
 actual contents of each file.
+
+## Stage 2 local packs
+
+The pilot uses self-contained pack directories. Each item lives under
+`assets/<id>/` as `asset.blend` plus `manifest.json`. The top level holds
+`pack.json` and Blender's native catalog. All dependencies referenced by ID
+must be pinned to a version and digest in the same pack. Build in an empty
+working directory. Use a separate, existing directory for installed revisions.
+
+Inside Blender's Python console, with a local material active, a minimal test is
+
+```python
+from pathlib import Path
+import tempfile
+from bl_operators import material_pack
+store = Path(tempfile.mkdtemp())
+source = store / "working"
+item = material_pack.write_asset(source, "steel", "base", bpy.context.object.active_material, "Studio/Steel")
+report = material_pack.build_pack(source, uid="studio", version=1)
+active = material_pack.install(source, store)
+print(active, report["counts"], report["payload_bytes"])
+```
+
+Register the returned revision directory through the folder beside Material
+Assets. Material Paint inspects contents before registering a pack. Use
+`material_pack.current("studio", store)` to check the active revision.
+`repair(source, store)` requires the original pack digest and returns a fresh
+directory. To upgrade, build a higher version with the same pack ID and install
+it. Update the path in Blender's Asset Libraries after changing revisions.
+`remove("studio", store)` deactivates the installation and returns its previous
+path. It retains files needed by older projects. Remove the matching preference
+separately. These transactions never rewrite the user's saved preferences.
+
+Inspection checks a private copy during installation. A separate offline
+Blender process checks the native IDs with automatic scripts disabled. The
+pilot rejects loose files, links, unsupported data types, script nodes and
+drivers. It only supports local directories. The current caps are 10,000
+items, 4 GiB per pack and 8 MiB per metadata file. Use trusted sources.
+Checksums detect file changes and do not establish authorship.
