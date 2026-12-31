@@ -489,10 +489,11 @@ def _attempt(inputs, compute):
         return compute(retry)
 
 
-def effective_mask(stack, layer, *, obj=None, tile=1001, mip=0, backend='CPU', pad_creases=False, live_shader=False):
+def effective_mask(stack, layer, *, obj=None, tile=1001, mip=0, backend='CPU', pad_creases=False,
+                   live_shader=False, coverage=None):
     """Return only the product of live effects, excluding layer coverage and the painted mask."""
     inputs = _Inputs(stack, obj, tile, backend=backend)
-    inputs.pad_creases = pad_creases
+    inputs.pad_creases = pad_creases or coverage is not None
     inputs.live_shader_layer = layer.uid if live_shader else None
     if mip:
         from .material_runtime import preview_mip
@@ -504,7 +505,10 @@ def effective_mask(stack, layer, *, obj=None, tile=1001, mip=0, backend='CPU', p
         # Pad the shader texture only. Sampling across an empty UV gutter can
         # otherwise cut a hairline through the center of the generated band.
         from .material_bake_tiles import extend_islands
-        extend_islands(result, inputs.crease_coverage)
+        if coverage is not None:
+            coverage.append(inputs.crease_coverage)
+        if pad_creases:
+            extend_islands(result, inputs.crease_coverage)
     size = (stack.resolution + inputs.mask_stride - 1) // inputs.mask_stride
     return result if result is not None else np.ones((size, size), np.float32)
 

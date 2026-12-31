@@ -110,7 +110,7 @@ class Samples:
                 return fallback
             if self.effect.generator in CREASE_GENERATORS and role in paint_maps.CREASE_ROLES:
                 data = crease_map(self.inputs, self.effect, role, entry)
-                if self.inputs.pad_creases and not baked_source(entry, self.effect):
+                if self.inputs.pad_creases:
                     self.inputs.crease_coverage = data[..., 3] > 0
             else:
                 data = map_values(self.inputs.stack, key)

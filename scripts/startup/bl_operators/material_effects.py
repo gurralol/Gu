@@ -101,6 +101,8 @@ def masks(inputs, layer, items=None):
         elif effect.kind == 'MAP':
             from .paint_maps import map_values
             data = map_values(inputs.stack, effect.map_role, inputs.tile)
+            if inputs.pad_creases:
+                inputs.crease_coverage = data[..., 3] > 0
             gray = data[..., 0].clip(0, 1)
             value = data[..., 3] * (1 - gray if effect.invert else gray)
         elif effect.kind == 'GENERATOR':

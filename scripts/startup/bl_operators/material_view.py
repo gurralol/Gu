@@ -54,7 +54,7 @@ def target(obj):
     return (obj.session_uid, obj.data.session_uid, obj.active_material_index, mat.session_uid, layer.uid, tile)
 
 
-def preview(stack, channel, tile, *, full=False):
+def preview(stack, channel, tile, *, full=False, coverage=None):
     """Evaluate the requested channel and its inputs, keeping one texture of at most 1024² per view."""
     import numpy as np
     from . import material_eval
@@ -92,7 +92,11 @@ def preview(stack, channel, tile, *, full=False):
         effect = next((e for e in stack.active.effects if e.uid == channel[7:]), None)
         if not effect or effect.target != 'MASK':
             raise ValueError("Select an existing mask")
-        data = masks(material_eval._Inputs(stack, obj, tile), stack.active, [effect])
+        inputs = material_eval._Inputs(stack, obj, tile)
+        inputs.pad_creases = coverage is not None
+        data = masks(inputs, stack.active, [effect])
+        if coverage is not None and inputs.crease_coverage is not None:
+            coverage.append(inputs.crease_coverage)
         rgba = np.ones((stack.resolution, stack.resolution, 4), np.float32)
         if data is not None:
             rgba[..., :3] = data[..., None]
@@ -103,7 +107,7 @@ def preview(stack, channel, tile, *, full=False):
         if not painted and not any(e.enabled and e.target == 'MASK' for e in layer.effects):
             raise ValueError("Enable a mask on the selected layer")
         step = 1 << mip
-        mask = material_eval.effective_mask(stack, layer, obj=obj, tile=tile)[::step, ::step]
+        mask = material_eval.effective_mask(stack, layer, obj=obj, tile=tile, coverage=coverage)[::step, ::step]
         if painted:
             data = np.empty((stack.resolution, stack.resolution, 4), np.float32)
             tile_buffer(layer.mask, tile).pixels.foreach_get(data.ravel())
@@ -175,6 +179,7 @@ def shader_create():
     info = gpu.types.GPUShaderCreateInfo()
     info.push_constant('MAT4', "transform")
     info.push_constant('VEC2', "tile_offset")
+    info.push_constant('VEC2', "sample_offset")
     info.push_constant('FLOAT', "frequency")
     info.push_constant('INT', "mode")
     info.sampler(0, 'FLOAT_2D', "paint_channel")
@@ -186,6 +191,7 @@ def shader_create():
         void main() {
             paint_uv = uv - tile_offset;
             gl_Position = transform * vec4(pos, 1.0);
+            gl_Position.xy += sample_offset * gl_Position.w;
             gl_Position.z -= 0.000002 * gl_Position.w;
         }
     """)
@@ -243,6 +249,14 @@ def draw():
         state.depth_test_set('LESS_EQUAL')
         state.depth_mask_set(False)
         state.blend_set('ALPHA' if view.channel == 'OVERLAY' else 'NONE')
+        if view.channel.startswith(('bake:', 'crease:', 'effect:')) or view.channel == 'MASK':
+            # Material Preview antialiases the base surface before POST_VIEW.
+            # Cover the remaining subpixel fringe, then draw exact interior samples last.
+            _, _, width, height = state.viewport_get()
+            for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                shader.uniform_float("sample_offset", (dx / width, dy / height))
+                view.batch.draw(shader)
+        shader.uniform_float("sample_offset", (0., 0.))
         view.batch.draw(shader)
     except (ValueError, RuntimeError, TypeError, MemoryError) as ex:
         view.error = str(ex) or "Viewport inspection unavailable"
@@ -328,20 +342,32 @@ def pair(view, stack, channel, data):
     area.tag_redraw()
 
 
+def viewport_pixels(data, channel, coverage):
+    """Filter a private copy across UV borders. Keep the editor and export pixels exact."""
+    from .material_bake_tiles import extend_islands
+    step = 1 << max(0, (len(data)-1).bit_length()-10)
+    pixels = data[::step, ::step].copy()
+    if channel.startswith(('crease:', 'bake:')):
+        extend_islands(pixels, pixels[..., 3] > 0)
+        # The unlit 3D inspector already has the mesh silhouette. Alpha tracks UV
+        # occupancy here and must not mix in the transparency checkerboard.
+        pixels[..., 3] = 1
+    elif coverage:
+        extend_islands(pixels, coverage[0][::step, ::step])
+    return pixels
+
+
 def update(view, obj, channel):
     key = target(obj)
     if not key:
         raise ValueError("Select an editable paint stack and its bound UV map")
     stack = obj.active_material.paint_stack
     paired = channel.startswith(('crease:', 'bake:', 'effect:')) or channel == 'MASK'
-    data = preview(stack, channel, key[-1], full=paired)
+    coverage = [] if paired else None
+    data = preview(stack, channel, key[-1], full=paired, coverage=coverage)
     if paired:
         pair(view, stack, channel, data)
-        step = 1 << max(0, (len(data)-1).bit_length()-10)
-        data = data[::step, ::step].copy()
-        if channel.startswith('crease:'):
-            from .material_bake_tiles import extend_islands
-            extend_islands(data, data[..., 3] > 0, 1)
+        data = viewport_pixels(data, channel, coverage)
     else:
         unpair(view)
     view.channel, view.target = channel, key

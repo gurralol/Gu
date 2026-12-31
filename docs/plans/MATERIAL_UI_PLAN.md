@@ -276,7 +276,7 @@ response separately. Curvature still reports the signed bend.
   uses 6 texels for creases. Repeat the last successful settings for each
   map, preserve unrelated maps, and check that the Cavity pixels match
   before and after rebaking an unchanged tray, including after reopening.
-- [ ] **UI.7b** Investigate thin light outlines in the 3D Cavity preview.
+- [x] **UI.7b** Investigate thin light outlines in the 3D Cavity preview.
   Both screenshots show lines across the black rim at coplanar joins
   and along exterior edges. Compare raw texels, UV borders, the combined
   mask and viewport sampling before attributing the lines to the bake.

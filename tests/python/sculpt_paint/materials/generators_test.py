@@ -204,6 +204,13 @@ def test_crease_masks():
     effect = layer.effects[0]
     assert effect.crease_radius == 6 and list(stack.maps.keys()) == ['CAVITY']
     raw = paint_maps.map_values(stack, 'CAVITY')
+    # A white island beside a gutter should stay white under bilinear filtering.
+    island = np.zeros((16, 16, 4), np.float32)
+    island[3:12, 3:12] = 1
+    for channel in ('bake:CAVITY', 'crease:test', 'effect:test', 'MASK'):
+        pixels = material_view.viewport_pixels(island, channel, [island[..., 3] > 0])
+        assert pixels[2:13, 2:13].min() == 1
+        assert not island[2].any()
     small = signal(stack)
     assert small[63].min() == 1 and small[66].min() == 1
     assert not small[:58].any() and not small[70:].any()
