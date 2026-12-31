@@ -1,0 +1,7 @@
+Crease Shadow | @cavity | grain 8 6 | max .34 1.13 .16 .65
+Pore Variation | !cells 73 | @normal.B | multiply .51 .79 .38 .71
+Scale Ridges | !edge 16 | @curvature | multiply .76 .51 .22 .68
+Frayed Hems | thread 3 39 .056 | @curvature | multiply .94 1.56 .27 .66
+Fabric Stress | !@ao | grain 4 9 rising | difference .83 .49 .26 .72
+Polished Elbows | @curvature | !fractal 16 | min .82 1.05 .38 .63
+Boot Mud | !@position.B | noise 13 | multiply .43 .63 .49 .76

@@ -272,7 +272,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.3a04** Character · base 016–020, environment 002–004 (8).
 - [x] **L7.3a05** Character · procedural 002–010 (9).
 - [x] **L7.3a06** Character · smart 002–010 (9).
-- [ ] **L7.3a07** Character · mask 002–008 (7).
+- [x] **L7.3a07** Character · mask 002–008 (7).
 - [ ] **L7.3a08** Character · generator 002–006 (5).
 - [ ] **L7.3a09** Character · brush 002–009 (8).
 - [ ] **L7.3a10** Character · brush 010–017 (8).
@@ -576,3 +576,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.3a05** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 9.642 s · 12,255,892 bytes. Replaced broad iris bands, sparse feather rows and uniform fur spacing. Checked the resulting maps at multiple scales. See `Stage5/Review/L7.3a05/report.json` and `sheet.png`.
 
 **L7.3a06** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 43.841 s · 5,684,826 bytes. Inspected nine editable surface responses including raised hide ridges, denim fray, wool snags and leather polish. See `Stage5/Review/L7.3a06/report.json` and `sheet.png`.
+
+**L7.3a07** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 6.22 s · 6,867,707 bytes. Compared crease response, pores, scale edges, seam stress, abrasion and mud accumulation. See `Stage5/Review/L7.3a07/report.json` and `sheet.png`.
