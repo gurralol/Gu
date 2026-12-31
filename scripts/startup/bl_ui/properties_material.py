@@ -496,7 +496,10 @@ def draw_paint_canvas(layout, context, stack):
         canvas = target.name
     elif target == layer.mask:
         painting = "Layer Mask"
-    elif layer.paint_rgb or target == layer.pigment:
+    elif layer.paint_rgb:
+        from bl_operators.material_channel_paint import label
+        painting = label(layer, layer.paint_target)
+    elif target == layer.pigment:
         painting = "Image Color"
     else:
         painting = "Layer Coverage"
@@ -541,7 +544,7 @@ def draw_paint_canvas(layout, context, stack):
 
 def draw_paint_settings(layout, stack, context):
     from bl_operators import surface_patterns
-    from bl_operators.paint_stack import CHANNELS, SURFACE_KINDS, pattern_owner
+    from bl_operators.paint_stack import CHANNELS, SURFACE_KINDS, pattern_owner, targets
 
     layer = stack.active
     if layer.raster:
@@ -554,6 +557,8 @@ def draw_paint_settings(layout, stack, context):
             row.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
         return
     layout.operator_menu_enum("material.paint_stack_preset", "preset", text="Material Presets")
+    if layer.paint_rgb:
+        layout.label(text="Select a brush icon to paint one channel", icon='BRUSH_DATA')
     if not layer.paint_rgb and layer.pattern.kind == 'NONE' and not layer.baked_mask:
         layout.prop(layer, "fill")
     for prop, label in CHANNELS.items():
@@ -575,20 +580,16 @@ def draw_paint_settings(layout, stack, context):
         name = top.row()
         name.ui_units_x = 5.0 if not wide else 4.2
         name.label(text=label)
+        if layer.paint_rgb:
+            targets.draw_target(top, layer, prop)
         interpolate = source.pattern != 'NONE' and not settings.use_pattern_as_mask
         if not interpolate:
             value = top.row()
             if wide:
                 value.ui_units_x = 4.2
             value.enabled = not locked and not (prop == "color" and layer.pigment)
-            if prop == "color" and layer.paint_rgb:
-                paint = context.tool_settings.image_paint
-                brush = paint.brush
-                if brush and context.mode == 'PAINT_TEXTURE':
-                    owner = paint.unified_paint_settings if brush.use_unified_color else brush
-                    value.prop(owner, "color", text="")
-                else:
-                    value.label(text="Painted", icon='BRUSH_DATA')
+            if layer.paint_rgb and (prop == "color" or prop in layer.canvases):
+                targets.draw_value(value, context, layer, prop)
             else:
                 value.prop(layer, prop, text="", slider=prop != "color")
         if not locked:
@@ -613,8 +614,11 @@ def draw_paint_settings(layout, stack, context):
         if interpolate:
             endpoints = box.row(align=True)
             endpoints.prop(layer, "low_" + prop, text="Low")
-            if prop == "color" and (layer.paint_rgb or layer.pigment):
-                endpoints.label(text="High: Image", icon='IMAGE_DATA')
+            if prop in layer.canvases or (prop == "color" and (layer.paint_rgb or layer.pigment)):
+                if layer.paint_rgb:
+                    targets.draw_value(endpoints, context, layer, prop)
+                else:
+                    endpoints.label(text="High: Image", icon='IMAGE_DATA')
             else:
                 endpoints.prop(layer, prop, text="High")
         if source.pattern != 'NONE':

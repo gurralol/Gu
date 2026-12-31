@@ -336,6 +336,8 @@ def copy_paint_images(material):
     for layer in stack.layers:
         for key in ('coverage', 'mask', 'baked_mask', 'pigment', 'preview'):
             duplicate(layer, key)
+        for item in layer.canvases:
+            duplicate(item, "image")
         for role in ROLES:
             duplicate(getattr(layer, role + "_settings"), "baked")
         for effect in layer.effects:
@@ -443,6 +445,10 @@ def issues(stack):
             if (image or node or required) and (not image or not node or not node.image or image.is_missing or
                                                (node.image != image and node.image != layer.preview)):
                 yield f"{layer.name}: restore the {key} image and connection"
+        for item in layer.canvases:
+            node = nodes.get((layer.uid, "channel_" + item.name))
+            if not node or not item.image or node.image != item.image:
+                yield f"{layer.name}: restore the {item.name} canvas"
         if layer.pattern.kind == 'IMAGE' and not layer.pattern.image:
             yield f"{layer.name}: relink the surface image"
         for role in ROLES:
@@ -575,6 +581,7 @@ def snapshot(job, *, bases=None, cache=None):
         deps.append(layer.uid)
         deps.extend(e.uid for e in layer.effects)
         deps.extend(getattr(layer, role + "_settings").uid for role in ROLES)
+        deps.extend(item.image.session_uid for item in layer.canvases if item.image)
         deps.extend(img.session_uid for img in (layer.coverage, layer.mask, layer.pigment, layer.baked_mask) if img)
     deps.extend(m.image.session_uid for m in stack.maps if m.image)
     warnings = tuple(f"{m.name} needs a rebake" for m in stack.maps if m.stale)

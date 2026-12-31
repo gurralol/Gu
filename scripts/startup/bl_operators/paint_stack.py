@@ -9,7 +9,7 @@ from bpy.props import (
     PointerProperty, StringProperty,
 )
 from bpy.types import PropertyGroup
-from . import material_stack_v2 as v2
+from . import material_stack_v2 as v2, material_channel_paint as targets
 from . import material_recipe, material_anchors, material_layers, material_effects
 from .material_output import MATERIAL_OT_paint_proof
 from . import surface_patterns, material_sets, material_delivery
@@ -51,6 +51,7 @@ def image_tiles(image):
 
 def layer_images(layer):
     """Managed writable fields only. An external texture may have its own dimensions."""
+    yield from (item.image for item in layer.canvases)
     yield from (layer.coverage, layer.mask, layer.pigment, layer.baked_mask)
     for role in CHANNELS:
         yield getattr(layer, role + "_settings").baked
@@ -299,7 +300,15 @@ class CompositeCache:
                     owner = pattern_owner(layer, channel)
                     raise ValueError(f"Bake the {CHANNELS[owner]} pattern on {layer.name} before compositing")
                 sources[layer.uid, "surface"] = coverage_alpha(settings.baked, full, tile, stride)
-            if channel == "color" and layer.paint_rgb:
+            independent = targets.canvas(layer, channel)
+            if independent:
+                data = np.empty((full, full, 4), dtype=np.float32)
+                tile_buffer(independent, tile).pixels.foreach_get(data.ravel())
+                samples = data[::stride, ::stride]
+                source = samples[..., :1].copy()
+                sources[layer.uid, "pigment"] = 2*source-1 if channel == 'height' else source
+                sources[layer.uid, "paint"] = samples[..., 3].copy()
+            elif channel == "color" and layer.paint_rgb:
                 data = np.empty((full, full, 4), dtype=np.float32)
                 tile_buffer(layer.coverage, tile).pixels.foreach_get(data.ravel())
                 samples = data[::stride, ::stride]
@@ -446,6 +455,14 @@ def sync_layer(layer, _context):
                 node.inputs[3].default_value = value
 
 
+    if layer.canvases:
+        targets.sync_weights(layer)
+        nodes = {n.get("paint_role"): n for n in owned}
+        for item in layer.canvases:
+            if item.name in CHANNELS and 'weight_' + item.name in nodes:
+                targets.sync_core(tree, layer, nodes, item.name)
+
+
 def sync_clips(stack):
     tree = stack.id_data.node_tree
     nodes = {(n.get("paint_uid"), n.get("paint_role")): n for n in tree.nodes if n.get("paint_uid")}
@@ -459,6 +476,7 @@ def sync_clips(stack):
             socket.default_value = 1
             if layer.clip and previous:
                 tree.links.new(previous.outputs[0], socket)
+        targets.sync_weights(layer)
         previous = nodes.get((layer.uid, "pattern_alpha")) or nodes.get((layer.uid, "coverage"))
 
 
@@ -1083,6 +1101,8 @@ class MaterialPaintLayer(PropertyGroup):
     edit_mask: BoolProperty(name="Paint Mask", update=select_layer_target)
     invert_mask: BoolProperty(name="Invert Mask", update=sync_layer)
     uid: StringProperty(options={'HIDDEN'})
+    canvases: CollectionProperty(type=targets.MaterialChannelCanvas)
+    paint_target: StringProperty(default="color", options={'HIDDEN'})
     paint_rgb: BoolProperty(description="Use the coverage canvas RGB for Base Color", options={'HIDDEN'})
     coverage: PointerProperty(type=bpy.types.Image)
     color: FloatVectorProperty(name="Base Color", subtype='COLOR', size=3, min=0, max=1,
@@ -1554,6 +1574,8 @@ def layer_canvas(layer):
                 return effect.frozen
     if layer.edit_mask and layer.mask:
         return layer.mask
+    if layer.paint_rgb and layer.paint_target != 'color':
+        return targets.canvas(layer, layer.paint_target)
     if layer.edit_color and layer.pigment and not layer.is_filter:
         return layer.pigment
     return layer.coverage
@@ -1697,6 +1719,7 @@ def reorder_layers(mat, index, destination, *, order_override=None):
                              tuple(target.default_value) if role == "color" else
                              target.default_value[0] if node.data_type == 'RGBA' else target.default_value)
 
+    targets.detach_outputs(mat)
     order.pop(index)
     if order_override is not None:
         order = order_override
@@ -1733,6 +1756,7 @@ def reorder_layers(mat, index, destination, *, order_override=None):
         target = shader.inputs[name] if role != "height" else shader.inputs["Normal"].links[0].from_node.inputs["Height"]
         tree.links.new(source, target)
     sync_clips(stack)
+    targets.sync_outputs(mat)
     stack.active_index = destination if destination is not None else min(index, len(order)-1)
     return True
 
@@ -1814,6 +1838,10 @@ class MATERIAL_OT_paint_layer_edit(bpy.types.Operator):
             for key in (*CHANNELS, "group", "clip", "opacity", "visible", "fill", "exposure", "saturation", "roughness_offset", *("lock_" + key for key in CHANNELS)):
                 setattr(layer, key, getattr(source, key))
             copy_channels(source, layer)
+            for item in source.canvases:
+                targets.add_canvas(layer, item.name, item.image)
+            layer.paint_target = source.paint_target
+            targets.sync_outputs(mat)
             copy_pixels(stack, source.coverage, layer.coverage)
             layer.coverage.pack()
             if source.pigment:
@@ -2137,6 +2165,7 @@ classes = (
     MaterialPaintGroup,
     MaterialPaintChannel,
     MATERIAL_OT_channel_pattern_bake,
+    targets.MaterialChannelCanvas,
     MaterialPaintLayer,
     PaintStencilState,
     MATERIAL_OT_paint_map_restrict,
@@ -2151,6 +2180,7 @@ classes = (
     MATERIAL_OT_paint_stack_setup,
     MATERIAL_OT_paint_all_slots,
     MATERIAL_OT_paint_stack_select,
+    targets.MATERIAL_OT_paint_channel_select,
     MATERIAL_MT_paint_layer_add,
     MATERIAL_OT_paint_layer_add,
     MATERIAL_OT_paint_layer_mask,

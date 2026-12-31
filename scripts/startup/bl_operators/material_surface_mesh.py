@@ -95,6 +95,8 @@ def region_image(stack):
         raise ValueError("Choose layer coverage or its paint mask")
     if layer.edit_mask and layer.mask:
         return layer, 'mask', 'mask'
+    if layer.paint_rgb and layer.paint_target != 'color':
+        return layer.canvases[layer.paint_target], 'image', 'channel_' + layer.paint_target
     if layer.get('gu_input'):
         raise ValueError("Paint a mask or freeze the linked input")
     if layer.fill or not layer.coverage:
@@ -151,14 +153,15 @@ def fill(obj, mesh, seed, uv, *, mode='FACE', action='ADD', sets=False, role='MA
             if not node:
                 raise ValueError(f"{mat.name} has a missing canvas link")
             slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == mat}
-            painted = key == 'coverage' and layer.paint_rgb
+            painted = key in {'coverage', 'image'} and layer.paint_rgb
             if painted and action != 'SUBTRACT':
                 paint = bpy.context.tool_settings.image_paint
                 brush = paint.brush
                 if not brush:
                     raise ValueError("Select a texture paint brush")
                 color = np.asarray((paint.unified_paint_settings if brush.use_unified_color else brush).color)
-            result = paint_stack.new_canvas(stack, image.name + " Fill", floating=image.is_float, color=painted)
+            result = paint_stack.new_canvas(stack, image.name + " Fill", floating=image.is_float,
+                                            color=painted and not image.colorspace_settings.is_data)
             pending.append((owner, key, node, result))
             for tile in paint_stack.tile_numbers(stack):
                 rgba = pixels(image, tile)

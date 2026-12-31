@@ -7,7 +7,8 @@ from . import material_recipe, material_runtime, material_stack_v2 as v2
 
 
 def paint_images(layer):
-    return (e.frozen for e in layer.effects if e.kind == 'PAINT')
+    yield from (item.image for item in layer.canvases)
+    yield from (e.frozen for e in layer.effects if e.kind == 'PAINT')
 
 
 def consumers(stack, uid):

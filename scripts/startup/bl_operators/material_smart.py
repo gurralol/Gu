@@ -211,6 +211,9 @@ def capture(block, stack, kind, freeze, *, template=False):
             layer.group_uid = source.group_uid
             if freeze:
                 layer.coverage = image_copy(source.coverage) if not source.fill else None
+                for item in source.canvases:
+                    saved = layer.canvases.add()
+                    saved.name, saved.image = item.name, image_copy(item.image)
                 layer.mask = image_copy(source.mask)
                 layer.pigment = image_copy(source.pigment)
         for e in source.effects:
@@ -408,6 +411,12 @@ def initialize(layer, src, ids, key, *, mask=False):
             paint.copy_pixels(stack, restored, layer.coverage)
             bpy.data.images.remove(restored)
             layer.coverage.pack()
+        from . import material_channel_paint as targets
+        for item in src.canvases:
+            restored = image_copy(item.image, size)
+            targets.add_canvas(layer, item.name, restored)
+            bpy.data.images.remove(restored)
+        targets.sync_outputs(layer.id_data)
         if src.mask:
             restored = image_copy(src.mask, size)
             paint.add_mask(layer, restored)

@@ -10,6 +10,8 @@ def layers(stack):
     for layer in stack.layers:
         for key in ('coverage', 'mask', 'pigment', 'baked_mask', 'preview'):
             yield layer, key
+        for item in layer.canvases:
+            yield item, "image"
         for role in ps.CHANNELS:
             yield getattr(layer, role+'_settings'), "baked"
         for effect in layer.effects:

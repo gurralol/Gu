@@ -313,6 +313,8 @@ def _paint_images(stack):
     for layer in stack.layers:
         for role in ('mask', 'coverage', 'pigment', 'preview', 'baked_mask'):
             yield getattr(layer, role), role
+        for item in layer.canvases:
+            yield item.image, "channel_" + item.name
         yield layer.pattern.image, 'pattern'
         for channel in ('color', 'roughness', 'metallic', 'height'):
             settings = getattr(layer, channel + '_settings')

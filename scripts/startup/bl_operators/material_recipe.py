@@ -169,6 +169,7 @@ def sync_effects(layer, *, alpha=None, preview=False):
     """Materialize only derived mask data. The live shader still reads the original paint."""
     from .paint_stack import layer_node
     from .material_eval import effective_mask
+    from .material_channel_paint import sync_weights
     import numpy as np
     mat = layer.id_data
     stack = mat.paint_stack
@@ -189,6 +190,7 @@ def sync_effects(layer, *, alpha=None, preview=False):
             tree.links.new(weight.inputs[0].links[0].from_socket, clip.inputs[0])
             tree.nodes.remove(weight)
             tree.nodes.remove(texture)
+        sync_weights(layer)
         return
     from .paint_stack import new_canvas, tile_numbers, tile_buffer
     numbers = tuple(tile_numbers(stack))
@@ -211,6 +213,7 @@ def sync_effects(layer, *, alpha=None, preview=False):
         tree.links.new(weight.outputs[0], clip.inputs[0])
     nodes.update(effect_weight=weight, effect_texture=texture)
     sync_paint(layer, nodes)
+    sync_weights(layer)
     if not preview:
         _restore_texture(texture)
     image = texture.image

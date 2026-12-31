@@ -143,6 +143,9 @@ def draw(layout, layer):
 classes = (MATERIAL_OT_paint_record,)
 
 def target(layer, image):
+    for item in layer.canvases:
+        if item.image == image:
+            return item, "image"
     for key in ("coverage", "pigment", "mask"):
         if getattr(layer, key) == image:
             return layer, key

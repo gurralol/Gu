@@ -146,6 +146,15 @@ def show_preview(stack, role):
         if 'emission' in outputs:
             tree.links.new(maps.outputs["Emission"], shader.inputs["Emission Color"])
             shader.inputs["Emission Strength"].default_value = 1.
+        from .material_channels import PRINCIPLED
+        for key, (name, _) in PRINCIPLED.items():
+            if key in outputs:
+                source = maps.outputs[outputs[key].label]
+                if key == 'coat_normal':
+                    normal = add("ShaderNodeNormalMap", -570, -520)
+                    tree.links.new(source, normal.inputs['Color'])
+                    source = normal.outputs[0]
+                tree.links.new(source, shader.inputs[name])
         if 'ao' in outputs:
             tint = add("ShaderNodeMixRGB", -570, 230)
             tint.blend_type = 'MULTIPLY'

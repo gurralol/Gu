@@ -112,3 +112,65 @@ def normals():
 
 normals()
 test()
+
+
+def independent():
+    from bl_operators import material_eval, paint_stack
+    bpy.ops.wm.read_factory_settings()
+    mat = bpy.context.object.active_material
+    stack = mat.paint_stack
+    stack.resolution = 32
+    ops = bpy.ops.material
+    assert ops.paint_stack_setup(editable=True, paint_rgb=True) == {'FINISHED'}
+    layer = stack.active
+    shader = paint_stack.principled(mat)
+    tree = mat.node_tree
+    original = tree.nodes.new("ShaderNodeValue")
+    tree.links.new(original.outputs[0], shader.inputs['Specular IOR Level'])
+    for role in ('roughness', 'metallic', 'height'):
+        assert ops.paint_channel_select(role=role) == {'FINISHED'}
+        image = paint_stack.layer_canvas(layer)
+        assert image != layer.coverage and image.colorspace_settings.is_data
+        image.pixels[:4] = (.8, .2, .4, 1)
+        rgb, alpha = material_eval.evaluate(stack, role)
+        assert alpha[0, 0, 0] == 1 and alpha[0, 1, 0] == 0
+        np.testing.assert_allclose(rgb[0, 0], .6 if role == 'height' else .8, atol=1e-6)
+        np.testing.assert_allclose(paint_stack.composite(stack, role)[0], rgb)
+    assert not material_eval.evaluate(stack, 'color')[1].any()
+    assert len({target.image for target in layer.canvases}) == 3
+    for role in ('specular', 'subsurface', 'transmission', 'coat_tint', 'ior'):
+        assert ops.paint_output_add(role=role) == {'FINISHED'}
+        assert layer.paint_target == role
+        assert shader.inputs[material_channels.SOCKETS[role]].links[0].from_node['paint_role'] == 'output_' + role
+        paint_stack.layer_canvas(layer).pixels[:4] = (.8, .2, .4, 1)
+    result = evaluated(stack)
+    np.testing.assert_allclose(result['specular'][0][0, 0], .8)
+    np.testing.assert_allclose(result['ior'][0][0, 0], 2.4)
+    assert result['subsurface'][0][0, 1] == 0
+    np.testing.assert_allclose(result['coat_tint'][0][0, 0], (.603827, .033105, .132868), atol=1e-5)
+    assert ops.paint_layer_mask() == {'FINISHED'}
+    assert paint_stack.layer_canvas(layer) == layer.mask
+    layer.mask.pixels[3] = 0
+    assert evaluated(stack)['subsurface'][0][0, 0] == 0
+    assert not material_eval.evaluate(stack, 'roughness')[1].any()
+    assert ops.paint_channel_select(role='roughness') == {'FINISHED'}
+    assert paint_stack.layer_canvas(layer) == layer.canvases['roughness'].image
+    assert ops.paint_layer_edit(action='COPY') == {'FINISHED'}
+    assert stack.active.canvases['roughness'].image != stack.layers[0].canvases['roughness'].image
+    assert ops.paint_layer_edit(action='DOWN') == {'FINISHED'}
+    assert ops.paint_layer_edit(action='REMOVE') == {'FINISHED'}
+    assert ops.paint_output_remove(role='specular') == {'FINISHED'}
+    assert shader.inputs['Specular IOR Level'].links[0].from_node == original
+    assert ops.paint_stack_pack() == {'FINISHED'}
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'channels.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        layer = bpy.context.object.active_material.paint_stack.active
+        assert layer.paint_target == 'roughness'
+        assert paint_stack.layer_canvas(layer).packed_file
+        np.testing.assert_allclose(paint_stack.layer_canvas(layer).pixels[0], .8)
+    print("PASS independent channel canvases, masks, shader links and save/reload")
+
+
+independent()

@@ -49,7 +49,9 @@ def save_png(path, channel, values, alpha, *, bits=16, srgb=False):
     from .paint_stack import CHANNELS
     h, w = values.shape[:2]
     rgb = np.divide(values, alpha, out=np.zeros_like(values), where=alpha > 0) if channel in CHANNELS else values
-    if channel in {'color', 'emission'}:
+    from .material_channels import BUILTIN
+    is_color = channel == 'color' or channel in BUILTIN and BUILTIN[channel].encoding == 'SCENE_LINEAR'
+    if is_color:
         rgb = np.maximum(0, rgb)
         rgb = np.where(rgb <= .0031308, 12.92*rgb, 1.055*rgb**(1/2.4)-.055)
     elif channel == 'height':
@@ -66,7 +68,7 @@ def save_png(path, channel, values, alpha, *, bits=16, srgb=False):
     with path.open("xb") as file:
         file.write(b"\x89PNG\r\n\x1a\n")
         chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, bits, 6, 0, 0, 0))
-        if srgb or channel in {'color', 'emission'}:
+        if srgb or is_color:
             chunk(b"sRGB", bytes([0]))
         else:
             chunk(b"gAMA", struct.pack(">I", 100000))

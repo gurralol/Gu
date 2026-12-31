@@ -416,6 +416,60 @@ def check_paint_targets():
         assert np.any(pixels(image) != before), label
         np.testing.assert_array_equal(pixels(other), untouched)
 
+    # Keep drawing past the unlocked Base Color picker with a real, active brush.
+    from bl_ui.space_view3d_toolbar import VIEW3D_PT_paint_layers
+    bpy.ops.wm.read_factory_settings()
+    mat = bpy.context.object.active_material
+    stack = mat.paint_stack
+    stack.resolution = 128
+    bpy.ops.material.paint_stack_setup(editable=True, paint_rgb=True)
+    ctx = bpy.context.copy()
+    set_view3d_context_override(ctx)
+    with bpy.context.temp_override(**ctx):
+        bpy.ops.view3d.view_axis(type='FRONT')
+        bpy.ops.view3d.view_selected()
+    bpy.ops.paint.texture_paint_toggle()
+    ctx = bpy.context.copy()
+    set_view3d_context_override(ctx)
+    brush = activate(ctx, 'Gouache')
+    brush.use_alpha = True
+    layer = stack.active
+    layer.coverage.pixels[:4] = (1, 0, 0, 1)
+    base = pixels(layer.coverage)
+    brush.use_unified_color = False
+    brush.color = (.9, .3, .1)
+    for role in ('color', 'roughness', 'metallic', 'height'):
+        assert bpy.ops.material.paint_channel_select(role=role) == {'FINISHED'}
+        layout = LayerLayout()
+        VIEW3D_PT_paint_layers.draw(SimpleNamespace(layout=layout), bpy.context)
+        assert [op.role for name, _, op in layout.buttons if name == 'material.paint_channel_select'] == [
+            'color', 'roughness', 'metallic', 'height']
+        assert 'Mask & Effects' in layout.labels
+        if role == 'color':
+            continue
+        target = layer.canvases[role]
+        assert mat.texture_paint_images[mat.paint_active_slot] == target.image
+        if role == 'height':
+            target.height = .6  # Signed -1..1 maps to 0..1 on the canvas.
+        else:
+            target.value = .8
+        np.testing.assert_allclose(brush.color[:], (.8,)*3, atol=1e-6)
+        region = ctx['region']
+        paint(ctx, samples(lambda x, y: (region.width*x, region.height*y), 'line', 72))
+        assert np.any(pixels(target.image)[3::4] > 0)
+        np.testing.assert_array_equal(pixels(layer.coverage), base)
+    assert bpy.ops.material.paint_channel_select(role='color') == {'FINISHED'}
+    np.testing.assert_allclose(brush.color[:], (.9, .3, .1), atol=1e-6)
+    assert bpy.ops.material.paint_output_add(role='specular') == {'FINISHED'}
+    layout = LayerLayout()
+    VIEW3D_PT_paint_layers.draw(SimpleNamespace(layout=layout), bpy.context)
+    assert 'Specular IOR Level' in layout.labels and 'Mask & Effects' in layout.labels
+    roughness = pixels(layer.canvases['roughness'].image)
+    paint(ctx, samples(lambda x, y: (region.width*x, region.height*y), 'line', 72))
+    assert np.any(pixels(layer.canvases['specular'].image)[3::4] > 0)
+    np.testing.assert_array_equal(pixels(layer.canvases['roughness'].image), roughness)
+    np.testing.assert_array_equal(pixels(layer.coverage), base)
+
 
 def check_designer_actions():
     from bl_operators import material_designer as md, material_templates, material_graph_paint

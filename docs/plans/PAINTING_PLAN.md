@@ -155,6 +155,7 @@ Compare legacy timings within 5%. Profile CPU before GPU work.
 
 - [x] 13.1 Ctrl-drag to erase alpha with the active Draw brush
 - [x] 13.2 Add transparent multicolor Paint Layers and uniform Fill Layers from a split button
+- [x] 13.3 Paint material channels independently, expose Principled inputs and keep the channel panel visible
 
 ## Findings
 
@@ -251,3 +252,15 @@ Layers. Paint layers use the brush color and store straight sRGB and coverage in
 one RGBA image. Roughness, metallic and height start locked. Existing layers and
 calls to paint_layer_add() without a kind retain their previous coverage behavior.
 Use kind='PAINT' or kind='FILL' to request either new toolbar action from Python.
+
+13.3 — On a Paint Layer, click the brush next to a channel to select it and unlock
+it. Each target has its own image and alpha. Scalar channels read red as data,
+with a grayscale brush control and signed remapping for Height. Shared layer
+opacity, masks and clipping still apply. The padlock alone retains the existing
+shared coverage behavior until an independent canvas is selected.
+
+In an editable stack, Add Channel offers Principled inputs, AO and custom maps.
+New outputs on Paint Layers select an independent canvas. Fill Layers retain
+value and image sources. Transmission Weight and Thin Wall use the corresponding
+Principled inputs. Use EXR for values outside the unit interval. The Base Color
+picker no longer replaces the pattern owner while drawing the panel.
