@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Material Designer CPU checks. Append -- DIR to retain per-family timings and thumbnails."""
+from dataclasses import replace
+from pathlib import Path
+import json
+import sys
+import time
+import tracemalloc
+
+import numpy as np
+from bl_operators.material_nodes import Context, OPERATIONS
+from bl_operators import material_filters_nodes as nodes
+
+
+def run(key, ctx, data, **values):
+    op = OPERATIONS[key]
+    defaults = {k: v.default for k, v in op.params.items()}
+    assert set(values) <= defaults.keys()
+    result = op.fn(ctx, data, defaults | values)
+    assert result.keys() == op.outputs.keys(), key
+    for field in result.values():
+        for array in (field.values() if isinstance(field, dict) else (field,)):
+            assert array.shape[:2] == (ctx.height, ctx.width)
+            assert array.dtype in (np.float32, np.uint32) and np.isfinite(array).all(), key
+    return result
+
+
+def compare_tiles(key, ctx, data, **values):
+    tile = nodes.TILE
+    try:
+        nodes.TILE = max(ctx.width, ctx.height)
+        full = run(key, ctx, data, **values)
+        nodes.TILE = tile
+        tiled = run(key, ctx, data, **values)
+        for channel in full:
+            np.testing.assert_allclose(full[channel], tiled[channel], atol=2e-6, rtol=0, err_msg=key)
+    finally:
+        nodes.TILE = tile
+    return tiled
+
+
+def low_memory(fn):
+    try:
+        fn()
+    except ValueError as ex:
+        assert 'budget' in str(ex)
+    else:
+        raise AssertionError("Expected an actionable budget error")
+
+
+def test_filters():
+    ctx = Context(137, 131)
+    uv = ctx.uv()
+    src = np.sin(uv[..., :1]*15.) * np.cos(uv[..., 1:]*31.)
+    for wrap in (True, False):
+        ctx = replace(ctx, wrap=wrap)
+        for name in ('GAUSSIAN_BLUR', 'DIRECTIONAL_BLUR', 'SLOPE_BLUR', 'SHARPEN', 'HIGH_PASS'):
+            data = {'Value': src}
+            args = {'Radius': 32}
+            if name == 'DIRECTIONAL_BLUR':
+                args['Angle'] = 27.
+            if name == 'SLOPE_BLUR':
+                data['Slope'] = uv[..., 1:]
+            blurred = compare_tiles(name, ctx, data, **args)['Value']
+            if name == 'GAUSSIAN_BLUR':
+                kernel = np.exp(-.5 * (np.arange(-32, 33) * 3 / 32)**2)
+                kernel /= kernel.sum()
+                padded = np.pad(src[..., 0], 32, mode='wrap' if wrap else 'edge')
+                for i, j in ((0, 0), (127, 128), (128, 127), (130, 136)):
+                    expected = kernel @ padded[i:i+65, j:j+65] @ kernel
+                    np.testing.assert_allclose(blurred[i, j, 0], expected, atol=1e-6)
+        for key, name in (('EDGE_DETECT', 'Value'), ('RELIEF', 'Height')):
+            compare_tiles(key, ctx, {name: src})
+    rgba = np.concatenate((uv, src, 2+src), axis=2)
+    result = run('SHARPEN_COLOR', ctx, {'Color': rgba})['Color']
+    np.testing.assert_array_equal(result[..., 3], rgba[..., 3])
+    assert np.min(result) < 0
+    limited = replace(ctx, budget=480000)
+    out = run('GAUSSIAN_BLUR', limited, {'Value': src})
+    np.testing.assert_allclose(out['Value'], run('GAUSSIAN_BLUR', ctx, {'Value': src})['Value'], atol=1e-6)
+    low_memory(lambda: run('GAUSSIAN_BLUR', replace(ctx, budget=4), {'Value': src}))
+    print("PASS 9.7 neighborhood filters, maximum-radius halos and reduced tile fallback")
+
+
+def examples():
+    # Build small direct operation chains independently of node editor state.
+    ctx = Context(256, 256)
+    x, y = np.moveaxis(ctx.uv(), -1, 0)
+    radial = np.hypot(x-.5, y-.5)
+    mask = ((radial < .3+.11*np.cos(5*np.arctan2(y-.5, x-.5))) & (radial > .095))[..., None].astype(np.float32)
+    yield '9.7', lambda: run('GAUSSIAN_BLUR', ctx, {'Value': mask}, Radius=14)['Value']
+
+
+def review(folder):
+    from bl_operators.material_shelf_preview import encode_png
+    folder.mkdir(exist_ok=True, parents=True)
+    for step, example in examples():
+        tracemalloc.start()
+        begin = time.perf_counter()
+        values = example()
+        end = time.perf_counter()
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        report = dict(seconds=round(end-begin, 6), peak_bytes=peak,
+                      dimensions=list(values.shape), node_family=step)
+        rgb = np.broadcast_to(values[..., :3], (256, 256, 3))
+        (folder / (step + '.png')).write_bytes(encode_png(rgb))
+        (folder / (step + '.json')).write_text(json.dumps(report, indent=2)+'\n')
+        print(step, report)
+
+
+if __name__ == '__main__':
+    test_filters()
+    if '--' in sys.argv and len(sys.argv) > sys.argv.index('--')+1:
+        review(Path(sys.argv[sys.argv.index('--')+1]))

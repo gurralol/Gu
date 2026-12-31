@@ -1,0 +1,32 @@
+# Material Designer image filters
+
+In Material Designer use Add or Search to select a node by name. Connect its input,
+then inspect the output in 2D before routing it to a material channel. The graph
+controls edge addressing. Wrap repeats the texture across every edge. With Wrap
+off, reads beyond an edge repeat the last pixel. Angle zero points right and
+positive angles turn toward the top of the image. Operations use linear float32
+samples. Color variants treat RGB and coverage alpha as independent channels.
+
+The examples in `tests/python/sculpt_paint/materials/designer_filters_graph.py`
+create editable node trees. In factory Blender, run `designer_filters.py` with
+`-- <review-folder>` for 256² thumbnails and one measured CPU pass per family.
+The peak in each JSON report counts Python and NumPy allocations during that pass.
+It excludes Blender, existing inputs and allocator overhead. The evaluation budget
+limits additional filter workspace. Local filters first reduce their 128-pixel
+tile size. If even the smallest tile and the output cannot fit, lower resolution
+or raise the budget. No GPU backend is used here.
+
+## Neighborhood filters
+
+Connect **Shape** → **Gaussian Blur** → Height. Try Radius 14 on a star. Radius
+is the furthest tap, from 0 to 32 pixels. Gaussian Blur uses a separable kernel
+with standard deviation one third of that radius and a half-pixel minimum.
+Directional Blur takes equally spaced samples on a line. Slope Blur travels up
+the Slope height field. Choose Mean to soften, Min to shrink highlights or Max
+to extend them. This separate source and slope follows the familiar
+[Designer slope blur controls](https://experienceleague.adobe.com/en/docs/substance-3d-designer/using/substance-graphs/nodes-reference-for-substance-graphs/node-library/filters/blurs/slope-blur).
+
+High Pass returns the signed difference from Gaussian Blur. Sharpen adds that
+detail back to the source with a Strength multiplier. Both preserve color alpha.
+Edge Detect clamps local slope magnitude into a mask. Relief returns a signed
+directional derivative. These two nodes reach one pixel beyond the output.
