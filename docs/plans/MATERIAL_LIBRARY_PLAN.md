@@ -162,7 +162,7 @@ control according to the checkout's existing content policy.
 - [x] **L3.5** Compare repeated edge strips with interior gradients and inspect a 3 × 3 tiling render under grazing light. Test small, real-world and exaggerated scale. Classify deliberately nonrepeating decals correctly.
 - [x] **L3.6** Detect exact duplicate payloads and generate perceptual similarity groups for human review. Compare graph structure and multiple rendered seeds. Reject recolors or trivial parameter changes counted as separate assets.
 - [x] **L3.7a** Exercise native insert, attach, texture and filter actions before checking authored assets.
-- [ ] **L3.7** Run the per-type tests below. Record review images, failures, fixes and final version. Revalidate dependents when a shared graph or image changes.
+- [x] **L3.7** Run the per-type tests below. Record review images, failures, fixes and final version. Revalidate dependents when a shared graph or image changes.
 - [ ] **L3.8** Assemble the 120-item collection using working native asset types. Where full graph support depends on Stage 4, use a clearly labeled interim preview or defer that asset. Do not count placeholders. Certify the full offline target at L5.5.
 
 ### L4. Browser and installation experience
@@ -301,3 +301,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L3.7a** — `core_actions.py` on 38a79b89215c verified fixed color, roughness and height inserts at the selected resolution, a separate filter result, a live pattern, mask, generator, smart preset and anchored decal undo and redo. Stage 2 `shelf.py` and `shelf_apply.py` still passed. Filters produce a snapshot above the visible stack.
 
 **L4.1** — `browser_test.py` and `shelf.py` passed with a clean Blender profile. Covered six views, all eight filters, rename across a new version, retained favorites, successful-use history and empty search. `browser_live.py` checked the 114-item working pack in a 1024 × 768 window at 100% and 125%. Examined `Stage3/browser-library.png` and `browser-filters.png` for readable names, actions and reset controls.
+
+**L3.7** — Factory cdb024ffe34e. `core_review.py` reopened all 114 local items, verified embedded thumbnails, map and tip round trips, analytic projection on a sphere, masks, rebakes on two meshes, filters and isolated lighting. Checks took 52.56 s within the item loop. `core_brush_replay.py` exercised 40 pressure traces plus exact undo on packed brushes. `stylized/seam_test.py` confirmed byte and float pigment transfer on split UVs. Recess tests now use a pocket with a floor. A second sampling frequency resolved the Weave versus Checker alias. Zero rejected pairs. Mixer, filter and two pattern similarities remain flagged for artist review. Contact sheets and JSON are in `~/Documents/ChatGPT/BlendPhys/Materials/Stage3/CoreReview/`. Six procedural items remain deferred.

@@ -37,6 +37,9 @@ class CatalogQuality(unittest.TestCase):
         self.assertTrue(any(pair[:2] == ('a', 'b') for pair in report['rejected']))
         self.assertIn('c', report['review'][0])
         self.assertNotIn('d', report['review'][0])
+        y, x = (np.mgrid[0:128, 0:128]+.5)*(8*np.pi*2/128.)
+        weave = np.sin(x)*np.sin(y)
+        self.assertGreater(np.linalg.norm(quality.impression(weave)-quality.impression(weave > 0)), .16)
 
     def test_tiling(self):
         y, x = np.mgrid[0:128, 0:128]/128.

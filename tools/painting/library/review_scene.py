@@ -71,12 +71,14 @@ def sheet(name, mat, *, cloth=False, x=0., size=2.):
     return assign(name, mat, smooth=cloth)
 
 
-def hard_surface(mat):
+def hard_surface(mat, *, recess=False):
     bpy.ops.mesh.primitive_cube_add(size=1.5)
     obj = assign("Beveled block", mat)
     obj.scale = (1., .63, 1.)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=.36, depth=2., rotation=(pi/2, 0., 0.))
+    # A shallow blind bore adds a concave floor for recess-driven effects.
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=.36, depth=2.,
+                                       location=(0., -1.14 if recess else 0., 0.), rotation=(pi/2, 0., 0.))
     hole = bpy.context.object
     bpy.context.view_layer.objects.active = obj
     cut = obj.modifiers.new("Bore", 'BOOLEAN')
@@ -113,7 +115,7 @@ def traces(mat):
     return obj
 
 
-def create(stage, *, grazing=False):
+def create(stage, *, grazing=False, recess=False):
     if stage not in STAGES or not bpy.app.background:
         raise ValueError("Select a review stage in background Blender")
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -140,7 +142,7 @@ def create(stage, *, grazing=False):
         sheet("Scale reference", mat, x=.54, size=.96)
         obj = sphere("Swatch", -.54, .49, mat)
     elif stage == 'wear':
-        obj = hard_surface(mat)
+        obj = hard_surface(mat, recess=recess)
         eye, width = (3.4, -7, 3.1), 2.45
     elif stage == 'textile':
         obj = sheet("Drape", mat, cloth=True)

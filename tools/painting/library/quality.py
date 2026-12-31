@@ -145,10 +145,17 @@ def impression(image):
     h, w = image.shape
     if h < 32 or w < 32 or not np.isfinite(image).all():
         raise ValueError("Provide a finite review image of at least 32 px")
-    data = image[:h//32*32, :w//32*32].reshape(32, h//32, 32, w//32).mean(axis=(1, 3))
-    data -= data.mean()
-    grad = np.hypot(*np.gradient(data))
-    return np.concatenate([field.ravel()/max(np.linalg.norm(field), 1e-6) for field in (data, grad)])
+    # A single level can alias an 8-repeat weave to the same averages as a checker.
+    levels = []
+    for n in (32, 64):
+        if min(h, w) < n:
+            data = repeat(image, 1, n)
+        else:
+            data = image[:h//n*n, :w//n*n].reshape(n, h//n, n, w//n).mean(axis=(1, 3))
+        data -= data.mean()
+        grad = np.hypot(*np.gradient(data))
+        levels.extend(field.ravel()/max(np.linalg.norm(field), 1e-6) for field in (data, grad))
+    return np.concatenate(levels)/np.float32(np.sqrt(2))
 
 
 def comparisons(samples):
