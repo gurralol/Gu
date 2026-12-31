@@ -16,6 +16,22 @@ import quality
 
 
 class CatalogQuality(unittest.TestCase):
+    def test_tiling(self):
+        y, x = np.mgrid[0:128, 0:128]/128.
+        relief = .5 + .21*np.sin(6*x*np.pi+.8*np.sin(16*y*np.pi)) + .2*np.cos(8*y*np.pi)
+        self.assertFalse(any(axis['review'] for axis in quality.seams(relief).values()))
+        self.assertTrue(quality.seams(x)['X']['review'])
+        self.assertFalse(quality.seams(x, 'NONE'))
+        self.assertEqual(list(quality.seams(x, 'Y')), ['Y'])
+        np.testing.assert_allclose(quality.repeat(relief, 3, 384), np.tile(relief, (3, 3)), atol=1e-6)
+        for count in (.5, 3, 9):
+            image = quality.grazing(relief, count)
+            self.assertGreater(image.std(), .015)
+            if '--' in sys.argv:
+                root = Path(sys.argv[-1])
+                with (root / f'grazing-{count}.png').open('xb') as file:
+                    file.write(encode_png(image))
+
     def test_map_audit(self):
         tile = np.full((16, 16), .5)
         normal = np.full((16, 16, 3), (.5, .5, 1.))

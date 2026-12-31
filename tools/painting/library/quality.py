@@ -63,3 +63,52 @@ def audit(maps, *, tiles=None, exceptions=None):
         if not np.any(values):
             flag('empty')
     return dict(errors=errors, review=flags, exceptions=accepted)
+
+
+def seams(channel, tiling='XY'):
+    """Contrast the gradient crossing each repeated edge with gradients inside the tile."""
+    if tiling not in {'X', 'Y', 'XY', 'NONE'}:
+        raise ValueError("Choose X, Y, XY or NONE")
+    array = np.asarray(channel, dtype=np.float32)
+    if min(array.shape[:2]) < 4 or not np.isfinite(array).all():
+        raise ValueError("Need at least four finite texels per axis")
+    result = {}
+    for axis, key in enumerate('YX'):
+        if key not in tiling:
+            continue
+        moved = np.moveaxis(array, axis, 0)
+        diffs = np.diff(moved, axis=0)
+        strips = np.sqrt(np.mean(diffs.reshape(len(diffs), -1)**2, axis=1))
+        interior = float(np.quantile(strips, .95))
+        edge = float(np.sqrt(np.mean((moved[-1]-moved[0])**2)))
+        result[key] = dict(edge=edge, interior=interior, review=edge > max(1/255, 1.65*interior))
+    return result
+
+
+def repeat(array, count, size):
+    """Repeat about the tile center with wrap-aware bilinear filtering."""
+    source = np.asarray(array)
+    def axis(n):
+        pos = (((np.arange(size)+.5)/size-.5)*count+.5)*n-.5
+        index = np.floor(pos).astype(int)
+        return index % n, (index+1) % n, (pos-index).astype(np.float32)
+    a, b, fy = axis(source.shape[0])
+    c, d, fx = axis(source.shape[1])
+    fy = fy[:, None]
+    if source.ndim == 3:
+        fy, fx = fy[..., None], fx[..., None]
+    return ((source[a[:, None], c]*(1-fx) + source[a[:, None], d]*fx)*(1-fy) +
+            (source[b[:, None], c]*(1-fx) + source[b[:, None], d]*fx)*fy)
+
+
+def grazing(height, count=3., *, size=1024, tile_width=.2, relief=.002):
+    """Orthographic height-field render, linear Lambertian + fill. Distances are in meters."""
+    if height.ndim != 2 or min(tile_width, count, size) <= 0:
+        raise ValueError("Select positive dimensions and one height channel")
+    tiled = repeat(height, count, size)
+    dy, dx = np.gradient(tiled*(relief*size/(tile_width*count)))
+    light = np.array([-.91, .33, .24])
+    light /= np.linalg.norm(light)
+    strength = (light[2]-dx*light[0]-dy*light[1])/np.sqrt(dx*dx+dy*dy+1)
+    pixels = np.sqrt(np.clip(.038 + np.maximum(0, strength), 0, 1))
+    return np.repeat(pixels[:, :, None], 3, axis=2)
