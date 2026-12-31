@@ -226,7 +226,7 @@ template. External assets must be cleared for the actual distribution method.
 - [ ] **L7.1a17** Industrial · pattern 002–010 (9).
 - [ ] **L7.1a18** Industrial · pattern 011–020 (10).
 - [x] **L7.0d** Allocate and test the original vector stamp and cutout production line.
-- [ ] **L7.1d01** Industrial · Phillips Screw to Arrow Pair (7).
+- [x] **L7.1d01** Industrial · Phillips Screw to Arrow Pair (7).
 - [ ] **L7.1d02** Industrial · Castle Nut to Eye Bolt (8).
 - [ ] **L7.1d03** Industrial · Blind Plug to Raised Boss (9).
 - [ ] **L7.1d04** Industrial · Grommet to Wire Clip (9).
@@ -470,3 +470,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.1a08** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 37.87 s · 3,823,626 bytes. Inspected upper dust, corner exposure and lower pooling. The amber stair coating remained visible underneath the wear. See `Stage5/Review/L7.1a08/report.json` and `sheet.png`.
 
 **L7.1a09** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 7.827 s · 10,015,129 bytes. Inspected raw directional, cavity, curvature and height responses with their complements. See `Stage5/Review/L7.1a09/report.json` and `sheet.png`.
+
+**L7.1d01** — Reviewed 7 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.1d01/report.json.
