@@ -76,7 +76,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 17.3 Port procedural sources, mesh maps, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [ ] 17.4b Connect dirty rectangles to production display, caches, dependent patterns and export once the remaining channel kernels are available.
-- [ ] 17.5a Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
+- [x] 17.5a Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
 - [ ] 17.5b Connect job publication to visible production outputs. Measure end-to-end memory, including decoded image buffers and all active channels.
 - [ ] 17.6 Accelerate measured hotspots through Blender GPU APIs. Batch uploads and reuse resident tiles. Verify CPU/GPU parity, device loss, CPU-only rendering and fallback without losing a stroke. Keep committed source data recoverable without the GPU.
 
@@ -138,6 +138,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 17.4a — The opt-in native preview reads ImBuf change histories and compares ordered settings. native_incremental.py matched full evaluation after randomized pixels, reorder, opacity, visibility, projected strokes, undo, redo, eviction, reopen and packed reload. The unchanged request processed zero blocks. All 15 stroke, undo and redo requests processed 4 of 16 blocks. A reload without an external path retained the packed source. Normals conservatively refresh in full. Existing authored images and edited previews refused.
 
 15.4c — Both entry points now reject a competing stack. native_import_test.py reproduced protected legacy setup, copied data, checked the reverse operator poll, then reloaded the converted result. Conversion clears only the unassigned duplicate before initializing it.
+
+17.5a — Foreground native_jobs.py passed low-budget refusal, cancellation, supersession, stale pixel and metadata rejection, exact comparison to synchronous output, save during work, and two file switches. One WM job at a time processes 128 px blocks nearest the requested point first. Its pixel budget covers owned copies and result buffers. Snapshot acquisition and publication run on the main thread. The diagnostic scheduler currently handles standard source channels only.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -85,6 +85,7 @@ set(SRC
   mesh/paint_image.cc
   mesh/paint_native.cc
   mesh/paint_native_layer.cc
+  mesh/paint_native_job.cc
   mesh/paint_image_2d.cc
   mesh/paint_image_2d_curve_mask.cc
   mesh/paint_image_3d.cc

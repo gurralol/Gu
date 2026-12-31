@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include <memory>
+
+#include "BLI_function_ref.hh"
 #include "BLI_math_vector_types.hh"
 #include "BLI_span.hh"
 #include "BLI_string_ref.hh"
@@ -30,6 +33,18 @@ const char *refresh_preview(const MaterialPaintData &stack,
                             ImBuf &buffer,
                             bool create,
                             int &r_changed_blocks);
+
+struct Snapshot;
+
+/** Only render_snapshot runs off the main thread. No Blender IDs are retained by a snapshot. */
+const char *snapshot_create(const MaterialPaintData &stack,
+                            StringRef role,
+                            int tile,
+                            int64_t budget,
+                            std::shared_ptr<Snapshot> &snapshot);
+bool render_snapshot(Snapshot &snapshot, int2 focus, FunctionRef<bool()> stop);
+bool snapshot_current(const Snapshot &snapshot, const MaterialPaintData &stack);
+Span<float4> snapshot_pixels(const Snapshot &snapshot);
 
 }  // namespace bke::material_paint
 }  // namespace blender
