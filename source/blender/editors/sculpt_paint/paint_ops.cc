@@ -586,6 +586,7 @@ void ED_operatortypes_paint()
   WM_operatortype_append(PAINT_OT_native_evaluate);
   WM_operatortype_append(PAINT_OT_native_layer);
   WM_operatortype_append(PAINT_OT_native_schedule);
+  WM_operatortype_append(PAINT_OT_native_publish);
   WM_operatortype_append(PAINT_OT_texture_brush_preview);
   WM_operatortype_append(PAINT_OT_sample_color);
   WM_operatortype_append(PAINT_OT_grab_clone);

@@ -83,7 +83,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 
 ### 18. Connect the renderer and existing workflows
 
-- [ ] 18.1a Publish packed single-tile color, roughness and metallic outputs with a reversible Principled connection. Verify constant node count, Cycles and EEVEE.
+- [x] 18.1a Publish packed single-tile color, roughness and metallic outputs with a reversible Principled connection. Verify constant node count, Cycles and EEVEE.
 - [ ] 18.1b Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
 - [ ] 18.2a Export standard and sparse tiled EXR maps from native data to a new directory without a shader.
 - [ ] 18.2b Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
@@ -145,6 +145,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 17.5a — Foreground native_jobs.py passed low-budget refusal, cancellation, supersession, stale pixel and metadata rejection, exact comparison to synchronous output, save during work, and two file switches. One WM job at a time processes 128 px blocks nearest the requested point first. Its pixel budget covers owned copies and result buffers. Snapshot acquisition and publication run on the main thread. The diagnostic scheduler currently handles standard source channels only.
 
 17.2b — native_patterns.py matched the independent reference for stripes, dots, weave and checker with linked roughness and height, opacity, inversion, masks, exposure, saturation and roughness offset. native_anchor.py passed three threshold, edge and inversion configurations, including a band crossing 127 px blocks and rejected order changes. Direct coverage anchors currently support a single earlier ungrouped, unclipped source without chained effects or noise.
+
+18.1a — native_publish.py -- --eevee passed Cycles and EEVEE renders with the paint snapshot and restored artist socket. Six nodes served three outputs as the stack grew from one to nine layers. Repeated publication reused the connections. A deleted texture node blocked destructive repair while source evaluation still worked. Requires one Principled shader and explicit refresh. No automatic render-time or multi-tile publication yet.
 
 ## Part II — Harden and optimize native sculpt layers
 
