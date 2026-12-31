@@ -258,6 +258,43 @@ class Projection(unittest.TestCase):
         self.assertEqual(alpha(obj)[:, 32:].max(), 0.)
 
 
+    def test_project(self):
+        from bl_operators import material_surface_projection as proj, material_surface_source as source
+        obj = setup()
+        surface = surf.Surface(obj, obj.data)
+        image = bpy.data.images.new("Swatches", 2, 1, alpha=True)
+        image.pixels[:] = (.5, .25, 0., 1., 1., .07, .01, 1.)
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            image.filepath_raw = str(Path(folder)/"swatches.png")
+            image.file_format = 'PNG'
+            image.save()
+            image = bpy.data.images.load(image.filepath_raw, check_existing=False)
+            image.pack()
+        data = proj.linear(image)
+        self.assertAlmostEqual(data[0, 0, 0], .216, delta=.003)
+        opt = bpy.context.scene.material_surface
+        opt.tool, opt.image = 'PROJECTION', image
+        args = source.settings(opt)
+        view = dict(size=(400, 200), center=(.5, .5),
+                    matrix=[[.5, 0, 0, -1.], [0, 2., 0, -1.], [0, 0, -1., 0], [0, 0, 0, 1.]])
+        layer = source.create(obj, surface, [view], args, 'PROJECTION', image=image)
+        pixels = surf.pixels(layer.pigment, 1001)
+        self.assertAlmostEqual(pixels[20, 18, 0], .216, delta=.003)
+        self.assertAlmostEqual(pixels[20, 44, 0], 1., delta=.003)
+        args.update(flip_x=True, flip_y=True)
+        source.create(obj, surface, [view], args, 'PROJECTION', layer, image=image)
+        np.testing.assert_allclose(surf.pixels(layer.pigment, 1001), pixels[::-1, ::-1], atol=1e-6)
+        args.update(stencil=True, rotation=1.57079633)
+        source.create(obj, surface, [view], args, 'PROJECTION', layer, image=image)
+        self.assertIsNone(layer.pigment)
+        self.assertGreater(alpha(obj)[4, 32], alpha(obj)[61, 32])
+        args.update(invert=True)
+        source.create(obj, surface, [view], args, 'PROJECTION', layer, image=image)
+        self.assertLess(alpha(obj)[4, 32], alpha(obj)[61, 32])
+
+
 if __name__ == '__main__':
     if not unittest.main(argv=[__file__], exit=False).result.wasSuccessful():
         raise AssertionError("Surface tool checks failed")

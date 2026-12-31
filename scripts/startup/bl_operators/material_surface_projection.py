@@ -74,3 +74,59 @@ def paint_decal(surface, stack, tile, handles, options):
         row, col = y[select][use], x[select][use]
         result[row, col] = values
     return {'coverage': result[..., 3], 'pigment': result[..., :3]}
+
+
+def projection_plane(image_size, view, opts):
+    width, height = view['size']
+    x, y = image_size
+    scale = min(width, height)*opts['scale']/max(x, y)
+    c, s = math.cos(opts['rotation']), math.sin(opts['rotation'])
+    axes = np.array(((c, -s), (s, c))) @ np.diag((x*scale, y*scale))
+    if opts['flip_x']:
+        axes[:, 0] *= -1
+    if opts['flip_y']:
+        axes[:, 1] *= -1
+    return np.asarray(view['center'])*view['size'], axes
+
+
+def paint_projection(surface, stack, tile, handles, options):
+    from mathutils import Vector
+    if len(handles) != 1 or 'matrix' not in handles[0]:
+        raise ValueError("Position the projector in a 3D View")
+    view = handles[0]
+    matrix = np.asarray(view['matrix'])
+    inverse = np.linalg.inv(matrix)
+    image = options['_pixels']
+    center, axes = projection_plane((image.shape[1], image.shape[0]), view, options)
+    transform = np.linalg.inv(axes).T
+    output = np.zeros((stack.resolution, stack.resolution, 4), np.float32)
+    for y, x, pos, face, tri in paths.fragments(surface, stack, tile):
+        clip = pos @ matrix[:, :3].T + matrix[:, 3]
+        valid = (clip[:, 3] > 1e-8) & (np.abs(clip[:, :3]) <= clip[:, 3:]).all(axis=1)
+        if not valid.any():
+            continue
+        ndc = clip[valid, :3]/clip[valid, 3:]
+        screen = (ndc[:, :2]+1.)*np.asarray(view['size'])*.5
+        use, values = sample(image, (screen-center) @ transform+.5)
+        if not len(values):
+            continue
+        # Reject backfaces and texels occluded by this same texture set.
+        origins = ndc[use, :2] @ inverse[:, :2].T - inverse[:, 2] + inverse[:, 3]
+        origins = origins[:, :3] / origins[:, 3:]
+        rays = origins - pos[valid][use]
+        front = rays @ face > 0
+        for i in np.flatnonzero(front):
+            ray = Vector(rays[i])
+            distance = ray.length
+            ray.normalize()
+            offset = max(distance*1e-6, 1e-6)
+            point = Vector(origins[i]) - ray*(distance-offset)
+            if surface.bvh.ray_cast(point, ray, distance)[0] is not None:
+                front[i] = False
+        output[y[valid][use][front], x[valid][use][front]] = values[front]
+    if options['stencil']:
+        alpha = np.clip(output[..., :3] @ np.array((.2126, .7152, .0722), np.float32), 0., 1.)
+        if options['invert']:
+            alpha = 1-alpha
+        return {'coverage': output[..., 3]*alpha}
+    return {'coverage': output[..., 3], 'pigment': output[..., :3]}

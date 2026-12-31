@@ -310,7 +310,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [x] **12.2** Add editable surface paths with handles, spacing, twist, taper, closed loops and repeatable stitch stamps. Recompute normals at bends and preserve path position on a deforming mesh with stable topology.
 - [x] **12.3** Add continuous ribbon strokes with width profiles and texture phase. Test tight corners, seams, joins and end caps. Save editable paths as independent layer sources.
 - [x] **12.4** Add decal placement, surface wrapping, projection depth, backface limits, handles, opacity and channel selection. Test a curved helmet, a thin wall and multiple UV tiles.
-- [ ] **12.5** Add projected reference images and stencils with lockable camera, flip, scale and rotation. Restore viewport state on cancel. Verify color handling against imported swatches.
+- [x] **12.5** Add projected reference images and stencils with lockable camera, flip, scale and rotation. Restore viewport state on cancel. Verify color handling against imported swatches.
 - [ ] **12.6** Add aligned multi-channel clone with source-layer selection, fixed offset and a snapshot to prevent feedback. Test copying normal details across tangent changes.
 - [ ] **12.7** Add correlated material stamps for bolts, scars, seams and panels. Rotate tangent normals with the stamp. Support pressure-controlled height separately from opacity.
 - [ ] **12.8** Introduce deterministic particle trails for rain, drips, cracks and impact scatter. Limit step count, respect boundaries and save seed and field settings. Compare interactive and replay paths.
@@ -628,3 +628,5 @@ measurements where relevant, limitations and the path to any external review fil
 **12.4** — Nine surface_tools_test.py cases passed after constraining the test decal to the region where depth separates both halves of a folded wall. Tested wrapped versus planar coverage on a curved helmet dome, opacity and straight linear pigment on tiles 1001 and 1002, hidden channels and empty selection. DECAL passed placement, outline, cancel and undo at normal and larger scale. Curvature uses local arc approximation, not an occlusion bake.
 
 **11.6** — history_test and history_live verified dirty image rejection, checkpoint locking, repeat protection, tamper detection and exact pixels. Capture Raster Edits snapshots the complete visible result at source resolution, independent of the original clone source, stencil or tip. It does not reconstruct sampling dynamics.
+
+**12.5** — Ten surface_tools_test.py cases passed. Compared imported sRGB PNG patches to linear expected values, both flips, a quarter turn and inverted luminance. The foreground PROJECTION check caught an invalid camera offset copy. Fixed it and verified view restoration, overlay, placement and undo at 100% and 125%. Visibility rays run against the active texture set.

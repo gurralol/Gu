@@ -118,3 +118,55 @@ def restore(surface, points):
         point.update(paths.anchor(surface, point))
         if 'tangent' in point:
             point['tangent'].update(paths.anchor(surface, point['tangent']))
+
+
+class Projector:
+    def __init__(self, context, region, points):
+        if context.area.type != 'VIEW_3D':
+            raise ValueError("Open the 3D View to position an image projection")
+        self.region = region
+        self.rv = context.space_data.region_3d
+        self.saved = (self.rv.view_location.copy(), self.rv.view_rotation.copy(), self.rv.view_distance,
+                      self.rv.view_perspective, self.rv.view_camera_offset[:], self.rv.view_camera_zoom)
+        self.center = points[0]['center'] if points else [.5, .5]
+        self.drag = False
+        self.callback = bpy.types.SpaceView3D.draw_handler_add(self.overlay, (), 'WINDOW', 'POST_PIXEL')
+
+    @property
+    def points(self):
+        return [dict(size=(self.region.width, self.region.height), center=self.center,
+                     matrix=[list(row) for row in self.rv.perspective_matrix])]
+
+    def close(self):
+        bpy.types.SpaceView3D.draw_handler_remove(self.callback, 'WINDOW')
+        (self.rv.view_location, self.rv.view_rotation, self.rv.view_distance, self.rv.view_perspective,
+         self.rv.view_camera_offset, self.rv.view_camera_zoom) = self.saved
+        self.rv.update()
+
+    def overlay(self):
+        if bpy.context.region != self.region:
+            return
+        from . import material_surface_projection as projection, material_surface_source as source
+        opt = bpy.context.scene.material_surface
+        center, axes = projection.projection_plane(opt.image.size, self.points[0], source.settings(opt))
+        uv = ((0, 0), (1, 0), (1, 1), (0, 1))
+        corners = [center + axes @ (x-.5, y-.5) for x, y in uv]
+        shader = gpu.shader.from_builtin('IMAGE_COLOR_SCENE_LINEAR_TO_REC709_SRGB')
+        batch = batch_for_shader(shader, 'TRIS', {'pos': corners, 'texCoord': uv},
+                                 indices=((0, 1, 2), (2, 3, 0)))
+        old = gpu.state.blend_get()
+        try:
+            gpu.state.blend_set('ALPHA')
+            shader.uniform_sampler("image", gpu.texture.from_image(opt.image))
+            shader.uniform_float("color", (1., 1., 1., opt.reference_opacity))
+            batch.draw(shader)
+            draw('LINE_LOOP', corners, (.2, .72, 1., 1.))
+        finally:
+            gpu.state.blend_set(old)
+
+    def motion(self, context, event):
+        if event.type == 'LEFTMOUSE':
+            self.drag = event.value == 'PRESS'
+        if self.drag:
+            self.center = [(event.mouse_x-self.region.x)/self.region.width,
+                           (event.mouse_y-self.region.y)/self.region.height]

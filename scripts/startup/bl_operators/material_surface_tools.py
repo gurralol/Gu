@@ -14,6 +14,7 @@ TOOLS = [
     ('STITCHES', "Stitches", "Place editable stitches along a path on the surface"),
     ('RIBBON', "Ribbon", "Sweep a continuous strip along surface handles"),
     ('DECAL', "Decal", "Place an image over a curved surface across UV seams"),
+    ('PROJECTION', "Projection", "Project an image or its luminance from the 3D View"),
 ]
 MODES = [
     ('FACE', "Face", "The clicked polygon"),
@@ -50,6 +51,12 @@ class MaterialSurfaceSettings(PropertyGroup):
     use_roughness: BoolProperty(name="Roughness")
     use_metallic: BoolProperty(name="Metallic")
     use_height: BoolProperty(name="Height")
+    flip_x: BoolProperty(name="Flip Horizontal")
+    flip_y: BoolProperty(name="Flip Vertical")
+    lock_view: BoolProperty(name="Lock View", default=True)
+    reference_opacity: FloatProperty(name="Overlay Opacity", subtype='FACTOR', min=0, max=1, default=.45)
+    stencil: BoolProperty(name="Use as Stencil")
+    invert: BoolProperty(name="Invert Stencil")
     mode: EnumProperty(name="Region", items=MODES)
     action: EnumProperty(name="Coverage", items=[
         ('ADD', "Add", "Reveal the chosen area"), ('SUBTRACT', "Subtract", "Erase the chosen area"),
@@ -129,8 +136,11 @@ class MATERIAL_OT_surface_draw(Operator):
                 if self._tool != 'FILL':
                     from . import material_surface_edit
                     points = source.description(stack.active)['handles'] if self.edit else []
-                    material_surface_edit.restore(self._surface, points)
-                    self._handles = material_surface_edit.Handles(context, self._surface, self._region, points)
+                    if self._tool == 'PROJECTION':
+                        self._handles = material_surface_edit.Projector(context, self._region, points)
+                    else:
+                        material_surface_edit.restore(self._surface, points)
+                        self._handles = material_surface_edit.Handles(context, self._surface, self._region, points)
             except Exception:
                 self._geometry.__exit__(None, None, None)
                 raise
@@ -141,6 +151,8 @@ class MATERIAL_OT_surface_draw(Operator):
         context.workspace.status_text_set(
             "Click or drag a point   •   Shift drag tangent   •   Backspace remove   •   Enter apply   •   Esc cancel"
             if self._handles else "Left click to fill   •   Ctrl click to erase   •   Esc to cancel")
+        if self._tool == 'PROJECTION':
+            context.workspace.status_text_set("Drag image   •   Enter project   •   Esc cancel and restore view")
         if self._tool == 'DECAL':
             context.workspace.status_text_set(
                 "Pick center   •   Optional second point sets right edge   •   Enter apply   •   Esc cancel")
@@ -152,6 +164,8 @@ class MATERIAL_OT_surface_draw(Operator):
             self._finish(context)
             return {'CANCELLED'}
         if event.type in {'MIDDLEMOUSE', 'WHEELUPMOUSE', 'WHEELDOWNMOUSE'}:
+            if self._tool == 'PROJECTION' and settings(context).lock_view:
+                return {'RUNNING_MODAL'}
             return {'PASS_THROUGH'}
         if self._handles:
             apply = event.type in {'RET', 'NUMPAD_ENTER'} and event.value == 'PRESS'
@@ -240,6 +254,8 @@ def draw_tools(layout, context):
         if opt.tool in source.IMAGE_TOOLS:
             layout.template_ID(opt, "image", open="image.open")
         for key in source.FIELDS[opt.tool]:
+            if key == 'invert' and not opt.stencil:
+                continue
             if key in source.CHANNELS:
                 if key == 'use_color':
                     row = layout.grid_flow(columns=2, align=True)

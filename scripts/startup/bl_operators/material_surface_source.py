@@ -12,12 +12,18 @@ from . import material_surface_projection as projection
 
 
 LABELS = {'STITCHES': "Stitches", 'RIBBON': "Ribbon", 'DECAL': "Decal"}
-IMAGE_TOOLS = {'DECAL'}
+IMAGE_TOOLS = {'DECAL', 'PROJECTION'}
 CHANNELS = ('use_color', 'use_roughness', 'use_metallic', 'use_height')
 FIELDS = {'STITCHES': ('width', 'spacing', 'twist', 'taper', 'closed', 'smooth')}
 FIELDS['RIBBON'] = ('width', 'profile', 'taper', 'cap', 'closed', 'smooth', 'stripe', 'spacing', 'phase')
 FIELDS['DECAL'] = ('width', 'scale', 'rotation', 'depth', 'angle', 'wrap', 'opacity', *CHANNELS)
 RENDER = {'STITCHES': paths.paint_stitches, 'RIBBON': paths.paint_ribbon, 'DECAL': projection.paint_decal}
+
+
+LABELS['PROJECTION'] = "Projection"
+FIELDS['PROJECTION'] = ('scale', 'rotation', 'flip_x', 'flip_y', 'lock_view', 'reference_opacity',
+                        'stencil', 'invert', 'opacity')
+RENDER['PROJECTION'] = projection.paint_projection
 
 
 def description(layer):
@@ -88,6 +94,11 @@ def create(obj, surface, handles, options, tool, layer=None, *, image=None):
     layer.coverage = canvas.image = images.pop('coverage')
     if tool in IMAGE_TOOLS:
         layer.surface_image = source_image
+    if tool == 'PROJECTION' and options['stencil'] and layer.pigment:
+        node = next(n for n in mat.node_tree.nodes if n.get('paint_uid') == layer.uid and
+                    n.get('paint_role') == 'pigment')
+        mat.node_tree.nodes.remove(node)
+        layer.pigment = None
     if 'pigment' in images:
         tree = mat.node_tree
         owned = {n.get('paint_role'): n for n in tree.nodes if n.get('paint_uid') == layer.uid}

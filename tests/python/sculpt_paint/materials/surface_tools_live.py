@@ -50,7 +50,7 @@ def run():
     opt.tool = tool
     opt.width = .26
     opt.spacing = .33
-    if tool == 'DECAL':
+    if tool in {'DECAL', 'PROJECTION'}:
         opt.image = bpy.data.images.new("Registration", 12, 12, alpha=True)
         opt.image.generated_color = (.8, .25, .1, 1.)
         opt.image.pixels[3] = 1.
@@ -61,9 +61,13 @@ def run():
     begin()
     yield .35
     shot('pick')
+    saved = space.region_3d.view_distance
+    if tool == 'PROJECTION':
+        space.region_3d.view_distance = saved*.6
     event('ESC')
     yield .35
     assert surf.pixels(target().coverage, 1001).max() == 0.
+    assert abs(space.region_3d.view_distance-saved) < .001
     ctx.preferences.view.ui_scale = 1.25
     yield .55
     begin()

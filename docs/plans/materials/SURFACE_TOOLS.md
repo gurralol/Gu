@@ -25,3 +25,9 @@ Use **Ribbon** for continuous trim. Width Profile can stay constant, swell in th
 Select a single source image with alpha. Choose the material channels to affect. **Base Color** uses the image RGB. Set roughness, metallic and signed height values on the resulting paint layer. **New Decal** starts placement. Click the center. A second handle can set the right edge, overriding Width. Scale and Rotation adjust either placement. The blue outline in the viewport is the local projection plane. Enter commits. Use **Load Settings** and **Edit Points** to reposition it.
 
 **Depth** limits distance from the local plane on either side. **Facing Limit** rejects faces whose normals point away from the decal. Keep it below 90° for thin objects. **Wrap over Curves** approximates the arc along bends using face normals. It works best on smoothly tessellated surfaces. It does not unwrap folds or perform an occlusion bake. A single placement can cross UV tiles in the active set. Pack the source image before sharing an editable file.
+
+## Project an image or stencil
+
+Choose **Projection** in the 3D View, select an image and set Scale, Rotation and flips. Overlay Opacity controls the reference while placing. Opacity controls the painted layer. Drag the reference to move it. Lock View suppresses zoom and orbit. Esc exits with the previous view and paint intact. Enter uses the view projection to place color through the source alpha. Only forward-facing, unoccluded texels of the visible active set receive paint. Other objects do not block this projector.
+
+**Use as Stencil** projects linear luminance through the same alpha and uses the layer's color. Apply Settings reuses the saved projection. Edit Points starts a fresh placement from the current view.
