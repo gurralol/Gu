@@ -50,6 +50,9 @@ def run():
     opt.tool = tool
     opt.width = .26
     opt.spacing = .33
+    if tool == 'TRAILS':
+        opt.trail = 'DRIP'
+        opt.travel = .44
     if tool == 'CLONE':
         target().fill = True
         target().name = "Source"
@@ -86,6 +89,12 @@ def run():
     yield .5
     shot('result')
     assert surf.pixels(target().coverage, 1001)[..., 3].max() > .5
+    if tool == 'TRAILS':
+        import numpy as np
+        from bl_operators import material_surface_source as source
+        before = surf.pixels(target().coverage, 1001)
+        source.rebuild(ctx.object, target())
+        np.testing.assert_array_equal(before, surf.pixels(target().coverage, 1001))
     bpy.ops.ed.undo()
     yield .55
     assert len(ctx.object.active_material.paint_stack.layers) == 1

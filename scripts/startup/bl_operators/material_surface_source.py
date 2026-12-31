@@ -9,7 +9,7 @@ from . import material_recipe, paint_stack, material_surface_mesh as surf, mater
 
 
 from . import material_surface_projection as projection, material_surface_clone as clone
-from . import material_surface_stamps as stamps
+from . import material_surface_stamps as stamps, material_surface_trails as trails
 
 
 LABELS = {'STITCHES': "Stitches", 'RIBBON': "Ribbon", 'DECAL': "Decal"}
@@ -35,6 +35,11 @@ RENDER['CLONE'] = clone.paint_clone
 LABELS['STAMP'] = "Material Stamp"
 FIELDS['STAMP'] = ('mark', 'width', 'rotation', 'tint', 'relief', 'pressure_height', 'opacity')
 RENDER['STAMP'] = stamps.paint
+
+
+LABELS['TRAILS'] = "Particle Trails"
+FIELDS['TRAILS'] = ('trail', 'particles', 'steps', 'seed', 'field', 'travel', 'turbulence', 'width', 'opacity')
+RENDER['TRAILS'] = trails.paint
 
 
 def bind_raster(layer, images):
@@ -68,7 +73,8 @@ def description(layer):
 
 
 def settings(opt):
-    return {key: list(opt.tint) if key == 'tint' else getattr(opt, key) for key in FIELDS[opt.tool]}
+    return {key: list(getattr(opt, key)) if key in {'tint', 'field'} else getattr(opt, key)
+            for key in FIELDS[opt.tool]}
 
 
 def create(obj, surface, handles, options, tool, layer=None, *, image=None):
@@ -128,6 +134,11 @@ def create(obj, surface, handles, options, tool, layer=None, *, image=None):
         layer = material_recipe.insert_layer(mat, label, fill=False)
         layer.color = (.76, .47, .12)
         layer.height = .045
+        if tool == 'TRAILS':
+            if options['trail'] in {'CRACK', 'IMPACT'}:
+                layer.color, layer.height = (.06, .038, .025), -.075
+            else:
+                layer.color, layer.height, layer.roughness = (.17, .24, .27), .012, .1
     canvas = next(n for n in mat.node_tree.nodes if n.get('paint_uid') == layer.uid and
                   n.get('paint_role') == 'canvas')
     layer.coverage = canvas.image = images.pop('coverage')

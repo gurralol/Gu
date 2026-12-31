@@ -313,7 +313,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [x] **12.5** Add projected reference images and stencils with lockable camera, flip, scale and rotation. Restore viewport state on cancel. Verify color handling against imported swatches.
 - [x] **12.6** Add aligned multi-channel clone with source-layer selection, fixed offset and a snapshot to prevent feedback. Test copying normal details across tangent changes.
 - [x] **12.7** Add correlated material stamps for bolts, scars, seams and panels. Rotate tangent normals with the stamp. Support pressure-controlled height separately from opacity.
-- [ ] **12.8** Introduce deterministic particle trails for rain, drips, cracks and impact scatter. Limit step count, respect boundaries and save seed and field settings. Compare interactive and replay paths.
+- [x] **12.8** Introduce deterministic particle trails for rain, drips, cracks and impact scatter. Limit step count, respect boundaries and save seed and field settings. Compare interactive and replay paths.
 - [ ] **12.9** Run a practical painting review with mouse and physical tablet, quick tool switching and 2D/3D interchange. Check pressure calibration, hover cursor, Ctrl erase, keyboard navigation and legacy shortcuts.
 
 ### 13. Production delivery
@@ -638,3 +638,5 @@ measurements where relevant, limitations and the path to any external review fil
 **12.7** — Twelve surface checks passed. Verified four stamp profiles and exact quarter-turn normal components at matching world positions despite different UV axis scales. An injected pressure value of 0.25 quartered height while preserving coverage. STAMP foreground checked two placements, cancel, undo and larger controls. Physical pen pressure remains unverified.
 
 **13.4** — Release f50030167c5e with checkout scripts, factory offline. delivery_presets.py passed all 17 decoded files for six target layouts including real green inversion, constant channels, calibrated roughness and smoothness, opacity and signed displacement. delivery_live.py -- presets Stage5/Delivery passed replacing outputs from Layout, cancelling confirmation, undo and 1×/1.25× screenshots. docs/plans/materials/DELIVERY.md records exact target connections. External apps untested.
+
+**12.8** — Thirteen surface checks passed. Verified four patterns against repeated seeds, an alternate seed, a hidden boundary, excessive step count and saved field settings. TRAILS foreground checked two emitters, Esc, preview, Enter, exact regenerated pixels and undo. Split the clipped field vector into labeled axes for larger UI. The integrator follows the visible active mesh and limits traversal at sharp folds.

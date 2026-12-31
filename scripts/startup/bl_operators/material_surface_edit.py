@@ -66,7 +66,16 @@ class Handles:
                         draw('LINE_LOOP', border, (.25, .75, 1., 1.))
                 except ValueError:
                     pass
-            if len(coords) > 1 and opt.tool != 'STAMP':
+            if opt.tool == 'TRAILS' and not self.editor:
+                from . import material_surface_source as source
+                try:
+                    for trail in source.trails.integrate(self.surface, self.points, source.settings(opt)):
+                        projected = [self.screen({'point': p}) for p in trail]
+                        if all(p is not None for p in projected):
+                            draw('LINE_STRIP', projected, (.14, .8, 1., 1.))
+                except ValueError:
+                    pass
+            if len(coords) > 1 and opt.tool not in {'STAMP', 'TRAILS'}:
                 closed = bpy.context.scene.material_surface.closed
                 draw('LINE_LOOP' if closed else 'LINE_STRIP', coords, (1., .49, .08, 1.))
             for center in coords:

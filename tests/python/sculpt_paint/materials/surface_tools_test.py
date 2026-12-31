@@ -370,6 +370,37 @@ class Stamps(unittest.TestCase):
         self.assertTrue(layer.material_outputs['normal'].image.packed_file)
 
 
+class Trails(unittest.TestCase):
+    def test_simulation(self):
+        from bl_operators import material_surface_source as source, material_surface_trails as trails
+        obj = setup()
+        obj.data.polygons[2].hide = True
+        surface = surf.Surface(obj, obj.data)
+        pts = [handle(surface, 1.43, .5)]
+        opt = bpy.context.scene.material_surface
+        opt.tool, opt.travel, opt.field = 'TRAILS', 1., (1., 0., 0.)
+        stack = obj.active_material.paint_stack
+        for key, *_ in trails.KINDS:
+            opt.trail = key
+            opts = source.settings(opt)
+            samples = trails.integrate(surface, pts, opts)
+            repeat = trails.integrate(surface, pts, opts)
+            self.assertTrue(all(np.array_equal(a, b) for a, b in zip(samples, repeat, strict=True)))
+            self.assertLessEqual(max(line[:, 0].max() for line in samples), 2.)
+            self.assertLessEqual(max(len(line) for line in samples), opt.steps+1)
+            data = trails.paint(surface, stack, 1001, pts, opts)['coverage']
+            variant = trails.paint(surface, stack, 1001, pts, dict(opts, seed=163))['coverage']
+            self.assertFalse(np.array_equal(data, variant))
+            self.assertEqual(data[:, 32:].max(), 0.)
+        with self.assertRaisesRegex(ValueError, "8,192"):
+            trails.integrate(surface, pts*2, dict(opts, particles=48, steps=128))
+        layer = source.create(obj, surface, pts, opts, 'TRAILS')
+        original = alpha(obj)
+        opt.seed = 364
+        source.rebuild(obj, layer)
+        np.testing.assert_array_equal(original, alpha(obj))
+
+
 if __name__ == '__main__':
     if not unittest.main(argv=[__file__], exit=False).result.wasSuccessful():
         raise AssertionError("Surface tool checks failed")

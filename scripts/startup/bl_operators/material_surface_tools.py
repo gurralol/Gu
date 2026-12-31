@@ -2,7 +2,7 @@
 """Interactive surface tools for editable Material Paint stacks."""
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, PointerProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty
 from bpy.types import Operator, Panel, PropertyGroup
 
 from . import material_surface_mesh as surf, material_surface_source as source, paint_stack
@@ -17,6 +17,7 @@ TOOLS = [
     ('PROJECTION', "Projection", "Project an image or its luminance from the 3D View"),
     ('CLONE', "Aligned Clone", "Copy surface channels with a fixed offset from one frozen source"),
     ('STAMP', "Material Stamp", "Stamp coordinated color, roughness, metallic, height and normals"),
+    ('TRAILS', "Particle Trails", "Draw repeatable rain, runoff, cracks or impacts"),
 ]
 MODES = [
     ('FACE', "Face", "The clicked polygon"),
@@ -65,6 +66,13 @@ class MaterialSurfaceSettings(PropertyGroup):
     relief: FloatProperty(name="Relief", min=-1., max=1., default=.12, precision=3)
     pressure_height: BoolProperty(name="Pressure for Height", default=True,
                                   description="Modulate height and the normal slope independently of opacity")
+    trail: EnumProperty(name="Pattern", items=source.trails.KINDS)
+    particles: IntProperty(name="Particles", min=1, max=48, default=5)
+    steps: IntProperty(name="Steps", min=2, max=128, default=18)
+    seed: IntProperty(name="Seed", min=0, default=11)
+    field: FloatVectorProperty(name="World Field", size=3, default=(0., 0., -1.), min=-1., max=1.)
+    travel: FloatProperty(name="Travel", min=.0001, default=.65, subtype='DISTANCE')
+    turbulence: FloatProperty(name="Turbulence", subtype='FACTOR', min=0., max=1., default=.46)
     mode: EnumProperty(name="Region", items=MODES)
     action: EnumProperty(name="Coverage", items=[
         ('ADD', "Add", "Reveal the chosen area"), ('SUBTRACT', "Subtract", "Erase the chosen area"),
@@ -161,6 +169,8 @@ class MATERIAL_OT_surface_draw(Operator):
             if self._handles else "Left click to fill   •   Ctrl click to erase   •   Esc to cancel")
         if self._tool == 'PROJECTION':
             context.workspace.status_text_set("Drag image   •   Enter project   •   Esc cancel and restore view")
+        if self._tool == 'TRAILS':
+            context.workspace.status_text_set("Click to place emitters   •   Drag to adjust   •   Enter apply   •   Esc cancel")
         if self._tool == 'STAMP':
             context.workspace.status_text_set("Click to place stamps   •   Drag to adjust   •   Enter apply   •   Esc cancel")
         if self._tool == 'CLONE':
@@ -267,6 +277,12 @@ def draw_tools(layout, context):
         if opt.tool in source.IMAGE_TOOLS:
             layout.template_ID(opt, "image", open="image.open")
         for key in source.FIELDS[opt.tool]:
+            if key == 'field':
+                layout.label(text="World Field")
+                row = layout.row(align=True)
+                for i, axis in enumerate("XYZ"):
+                    row.prop(opt, key, index=i, text=axis)
+                continue
             if key == 'source_layer':
                 layout.prop_search(opt, key, stack_for(context), "layers")
                 if existing == 'CLONE' and opt.source_layer == layer.get("gu_clone_name"):

@@ -41,3 +41,7 @@ The tool takes a packed snapshot of the isolated layer's color, roughness, metal
 ## Material Stamp
 
 Choose Bolt, Scar, Seam or Panel. Set Tint, Width, Rotation and signed Relief. Place several marks on one layer with repeated clicks. Drag a handle to move it. **Pressure for Height** scales relief and tangent slope from the pen pressure at contact while coverage and layer opacity stay separate. A mouse applies full pressure. Height, roughness, metallic and color use the same local mark coordinates. Authored normal images are available to export and channel inspection.
+
+## Particle Trails
+
+Select Rain or Drips for runoff, Cracks for radial fractures or Impact Scatter for short traces and impact marks. Click to add emitters. The blue viewport lines show the paths for the current seed. Set the World Field direction for gravity or the radial reference axis. Travel is measured in world units. Turbulence increases random turning. Traces stop at hidden areas and sharp folds. A placement may contain at most 8,192 particle steps.
