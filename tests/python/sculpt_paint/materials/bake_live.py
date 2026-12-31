@@ -32,6 +32,8 @@ def start():
     settings.high.name = "Cube_high"
     bpy.context.collection.objects.link(settings.high)
     settings.match = 'NAME'
+    settings.page = 'RAYS'
+    settings.use_tangent_normal = True
     step(dialog)
 
 
@@ -65,6 +67,11 @@ def check():
     assert bpy.ops.material.check_bake() == {'CANCELLED'}
     settings.high_suffix = "_high"
     assert bpy.ops.material.check_bake() == {'FINISHED'}
+    bpy.ops.ed.undo_push(message="Before Bake")
+    assert bpy.ops.material.bake_setup('EXEC_DEFAULT', True) == {'FINISHED'}
+    assert bpy.context.object.active_material.paint_stack.maps['TANGENT_NORMAL'].image.packed_file
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    assert not bpy.context.object.active_material.paint_stack.maps
     print("PASS mesh map dialog, cancel, UV recovery")
     bpy.ops.wm.quit_blender()
 

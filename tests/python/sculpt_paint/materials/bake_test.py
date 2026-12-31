@@ -54,6 +54,7 @@ class BakeTest(unittest.TestCase):
         settings.resolution = 64
         self.assertEqual({'CANCELLED'}, bpy.ops.material.check_bake())
         settings.resolution = 0
+        settings.high = plane("Source")
         settings.cage = mesh("Cage", [(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 1, 2)])
         with self.assertRaisesRegex(ValueError, "cage topology"):
             bake.prepare(self.context, settings)
@@ -113,6 +114,57 @@ class BakeTest(unittest.TestCase):
         options.sources = parent
         source, = bake.sources(t, options)
         self.assertEqual(source.matrix.translation.x, 3)
+
+    def image(self, role):
+        image = self.stack.maps[role].image
+        self.assertTrue(image.packed_file)
+        values = np.empty(len(image.pixels), np.float32)
+        image.pixels.foreach_get(values)
+        return values.reshape(image.size[1], image.size[0], 4)
+
+    def test_projection(self):
+        bpy.ops.mesh.primitive_cube_add(size=2)
+        high = self.context.object
+        high.location.z = -.96
+        high.scale.x = high.scale.y = 1.03
+        bevel = high.modifiers.new("Rounded", 'BEVEL')
+        bevel.width = .15
+        bevel.segments = 4
+        select(self.low)
+        high.select_set(True)
+        self.options.use_selected = True
+        self.choose('TANGENT_NORMAL')
+        self.options.front = .001
+        result = bake.bake(self.context)
+        self.assertGreater(result['misses'], 300)
+        self.assertEqual(self.image("RAY_ERRORS")[16, 16, 0], 1)
+        self.options.extrusion = .12
+        self.options.rear = .18
+        self.assertEqual(bake.bake(self.context)['misses'], 0)
+        normal = self.image('TANGENT_NORMAL')
+        np.testing.assert_allclose(normal[16, 16], [.5, .5, 1, 1], atol=1e-5)
+        self.assertGreater(normal[16, -1, 0], .6)
+        for loop in self.low.data.uv_layers.active.uv:
+            loop.vector.x = 1 - loop.vector.x
+        self.low.data.update()
+        self.options.cage = plane("Cage", .2)
+        self.assertEqual(bake.bake(self.context)['misses'], 0)
+        mirrored = self.image('TANGENT_NORMAL')
+        np.testing.assert_allclose(mirrored[..., 0], 1-normal[:, ::-1, 0], atol=1e-4)
+        self.stack.normal_convention = 'DIRECTX'
+        bake.bake(self.context)
+        np.testing.assert_allclose(self.image('TANGENT_NORMAL')[..., 1], 1-mirrored[..., 1], atol=1e-4)
+        high.select_set(False)
+        wrong = plane("Backface", .05)
+        wrong.data.flip_normals()
+        wrong.select_set(True)
+        self.assertEqual(bake.bake(self.context)['wrong'], 32**2)
+
+    def test_generator_defaults(self):
+        self.options.match = 'NAME'
+        self.assertEqual(bake.bake_roles(self.context, ['NORMAL'])['maps'], 1)
+        self.assertEqual(bake.bake_roles(self.context, ['NORMAL'])['maps'], 0)
+        self.assertEqual(self.options.match, 'NAME')
 
 
 if __name__ == "__main__":

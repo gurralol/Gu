@@ -210,7 +210,7 @@ adding more generator types.
 
 - [x] **6.1** Add a bake panel with target sets, high sources, cage, UVs, resolution, map list and estimated memory. Validate degenerate triangles, missing UVs, overlaps, inconsistent normals and invalid cage topology before starting.
 - [x] **6.2** Support explicit source collections and suffix matching. Preview matched and unmatched pairs. Isolate pairs for exploded baking while allowing separately selected AO occluders. Test duplicate names and transformed instances.
-- [ ] **6.3** Integrate selected-to-active ray projection and tangent normals. Add cage extrusion, custom cages, front and rear distances, ray miss and wrong-hit overlays. Test a beveled source over a low mesh with mirrored UVs.
+- [x] **6.3** Integrate selected-to-active ray projection and tangent normals. Add cage extrusion, custom cages, front and rear distances, ray miss and wrong-hit overlays. Test a beveled source over a low mesh with mirrored UVs.
 - [ ] **6.4** Add object and world normals, normalized position, UV coverage, material ID, object ID and named attributes. Preserve discrete values through filtering. Test exact ID selection and transformed objects.
 - [ ] **6.5** Add per-texel AO, bent normals and thickness with deterministic samples, distance limits and self-occlusion controls. Define open-surface miss behavior. Compare an isolated plane, enclosed corner and slab of known thickness.
 - [ ] **6.6** Generate signed height, displacement, curvature and cavity from selected geometry or baked normals. Expose radius in object units or texels. Test smooth faces, hard creases and UV seams independently.
@@ -455,3 +455,5 @@ measurements where relevant, limitations and the path to any external review fil
 **7.4** — `generators_test.py` compared five generated masks before and after a 90° rotation. All changed in world space and matched the original in object space. Tested AO fallback and attached AO. Fixed an attempted in-place edit to a read-only direction.
 
 **7.5** — `generators_test.py` checked all six smart presets and six mask presets on a 64 px texture set. The shared Surface Pattern size, angle and seed were copied independently. A later scene seed edit left the mask untouched and a local angle edit changed the pixels. These UV detail masks are independent implementations, separate from the exact live Surface Patterns shaders.
+
+**6.3** — Release 994d26fe574c `bake_test.py` passed 5 tests. A beveled high mesh over mirrored UVs verified front/rear limits, extrusion, custom cage and DirectX inversion. Checked missing rays and reversed hits in the packed red/green RAY_ERRORS image. `bake_live.py` verified projection setup, cancel and one-step undo at 64 px. Uses evaluated meshes, Blender BVH and MikkTSpace, independent of renderer selection. Backfaces are flagged as likely wrong hits. The overlay records no automatic judgment of two front-facing candidates.

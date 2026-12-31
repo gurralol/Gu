@@ -4,13 +4,14 @@ from contextlib import contextmanager
 from typing import NamedTuple
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, IntProperty, PointerProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
 from bpy.types import Operator, PropertyGroup
 
 from . import paint_maps
 
 classes = ()  # Registered explicitly, after paint_stack.
 MAPS = {
+    'TANGENT_NORMAL': "Tangent Normal",
     'NORMAL': "Object Normal", 'POSITION': "Position", 'COVERAGE': "UV Coverage",
     'CURVATURE': "Curvature", 'CAVITY': "Cavity", 'AO': "Ambient Occlusion",
 }
@@ -22,11 +23,15 @@ def mesh_only(_self, obj):
 
 
 class MaterialBakeSettings(PropertyGroup):
+    page: EnumProperty(items=[('COMMON', "Texture Sets", ""), ('RAYS', "Projection", ""),
+                              ('MAPS', "Maps", "")])
     scope: EnumProperty(name="Texture Sets", items=[
         ('ACTIVE', "Active Material", "Use the active object's active material"),
         ('OBJECT', "All on Object", "Use each paint material on the active object"),
         ('SELECTED', "Selected Objects", "Use each paint material on selected meshes")])
     high: PointerProperty(name="High Mesh", type=bpy.types.Object, poll=mesh_only)
+    use_selected: BoolProperty(name="Selected to Active",
+                               description="Use other selected meshes as high sources")
     sources: PointerProperty(name="High Collection", type=bpy.types.Collection)
     occluders: PointerProperty(name="AO Occluders", type=bpy.types.Collection,
                                description="Extra geometry used only for ambient and bent-normal rays")
@@ -36,6 +41,9 @@ class MaterialBakeSettings(PropertyGroup):
     low_suffix: StringProperty(name="Low Suffix", default="_low")
     high_suffix: StringProperty(name="High Suffix", default="_high")
     cage: PointerProperty(name="Cage", type=bpy.types.Object, poll=mesh_only)
+    front: FloatProperty(name="Front", subtype='DISTANCE', min=0, default=.05)
+    rear: FloatProperty(name="Rear", subtype='DISTANCE', min=0, default=.05)
+    extrusion: FloatProperty(name="Cage Extrusion", subtype='DISTANCE', min=0)
     uv: StringProperty(name="UV Map", description="Leave empty to use each texture set's UV map")
     resolution: IntProperty(name="Resolution", min=0, max=8192, subtype='PIXEL',
                             description="Zero uses each texture set's resolution")
@@ -93,6 +101,13 @@ def sources(target, options):
     if options.high:
         high = options.high
         items = [Source(high, high.matrix_world.copy(), high.name)]
+    elif options.use_selected:
+        if options.scope != 'ACTIVE' or options.sources:
+            raise ValueError("Selected to Active requires Active Material without a source collection")
+        items = [Source(o, o.matrix_world.copy(), o.name) for o in bpy.context.selected_objects
+                 if o.type == 'MESH' and o not in (target.obj, options.cage)]
+        if not items:
+            raise ValueError("Select high meshes first, then the active paint mesh")
     elif options.sources:
         items = list(instances(options.sources))
     else:
@@ -214,7 +229,12 @@ def check_mesh(mesh, name, *, slots=None, allow_overlap=False):
 
 
 def check_target(context, target, options):
-    for source in sources(target, options):
+    pairs = sources(target, options)
+    if options.cage and not pairs:
+        raise ValueError("Choose high sources before using a cage")
+    if pairs and not options.cage and options.front + options.extrusion + options.rear <= 0:
+        raise ValueError("Increase the front or rear ray distance")
+    for source in pairs:
         with evaluated(context, source.obj) as high:
             check_mesh(high, source.label)
     with evaluated(context, target.obj, target.uv) as mesh:
@@ -247,6 +267,72 @@ def estimate(sets, selected):
     return sum(t.size**2 for t in sets) * len(selected) * 16
 
 
+def configuration(context, requested=None):
+    from types import SimpleNamespace
+    settings = context.scene.material_bake
+    props = MaterialBakeSettings.__annotations__
+    params = {name: getattr(settings, name) for name in props}
+    if requested is not None:
+        unknown = set(requested) - MAPS.keys()
+        if unknown:
+            raise ValueError(f"Unknown map roles: {sorted(unknown)}")
+        for name in props:
+            params[name] = settings.bl_rna.properties[name].default if name not in {
+                'high', 'cage', 'sources', 'occluders'} else None
+        params.update({switch(key): key in requested for key in MAPS})
+    return SimpleNamespace(**params)
+
+
+def map_key(role, tile=1001):
+    return role if tile == 1001 else f"{role}.{tile}"
+
+
+def bake(context, *, cancel=None, progress=None, requested=None):
+    """Run on Blender's main thread. Stage every image before updating paint bindings."""
+    from .material_bake_surface import render
+    context.view_layer.update()
+    options = configuration(context, requested)
+    selected = roles(options)
+    sets = prepare(context, options)
+    result = {'maps': 0, 'misses': 0, 'wrong': 0}
+    staged = []
+    try:
+        for target in sets:
+            stack = target.mat.paint_stack
+            todo = selected
+            if requested is not None:
+                paint_maps.validate_maps(context)
+                todo = [r for r in selected if not stack.maps.get(r) or stack.maps[r].stale]
+            if not todo:
+                continue
+            outputs, signature = render(context, target, options, todo)
+            for role, pixels in outputs.items():
+                image = paint_maps.packed_map(target.mat.name + " " + role.title(), pixels)
+                staged.append((stack, role, image, signature))
+                if role == 'RAY_ERRORS':
+                    result['misses'] += int(pixels[..., 0].sum())
+                    result['wrong'] += int(pixels[..., 1].sum())
+                else:
+                    result['maps'] += 1
+    except Exception:
+        for _, _, image, _ in staged:
+            bpy.data.images.remove(image)
+        raise
+    for stack, role, image, signature in staged:
+        item = stack.maps.get(role) or stack.maps.add()
+        previous = item.image
+        item.name, item.image, item.signature, item.stale = role, image, signature, False
+        image['material_bake'] = True
+        if previous and previous.get('material_bake') and not previous.users:
+            bpy.data.images.remove(previous)
+    return result
+
+
+def bake_roles(context, roles):
+    """Fill missing generator inputs on the active set using independent defaults."""
+    return bake(context, requested=tuple(roles))
+
+
 class MATERIAL_OT_check_bake(Operator):
     """Check selected geometry, UV overlaps, normals and cage topology before baking"""
     bl_idname = "material.check_bake"
@@ -265,25 +351,44 @@ class MATERIAL_OT_check_bake(Operator):
 def draw_settings(layout, context):
     options = context.scene.material_bake
     obj = context.object
-    layout.use_property_split = True
     layout.use_property_decorate = False
-    layout.prop(options, "scope")
-    if obj and obj.type == 'MESH':
-        layout.prop_search(options, "uv", obj.data, "uv_layers", text="UV Map")
-    layout.prop(options, "resolution")
-    layout.label(text="0 uses the texture set size", icon='INFO')
+    layout.prop(options, "page", expand=True)
+    layout.use_property_split = True
     try:
         sets = list(targets(context, options))
     except ValueError as ex:
         layout.label(text=str(ex), icon='ERROR', translate=False)
         sets = []
-    for t in sets:
-        layout.label(text=f"{t.obj.name} · {t.mat.name} · {t.uv} · {t.size}px", translate=False)
-    if not options.sources:
+    if options.page == 'COMMON':
+        layout.prop(options, "scope")
+        if obj and obj.type == 'MESH':
+            layout.prop_search(options, "uv", obj.data, "uv_layers", text="UV Map")
+        layout.prop(options, "resolution")
+        layout.label(text="0 uses the texture set size", icon='INFO')
+        for t in sets:
+            layout.label(text=f"{t.obj.name} · {t.mat.name} · {t.uv} · {t.size}px", translate=False)
+        layout.prop(options, "overlap")
+    elif options.page == 'RAYS':
+        draw_projection(layout, options, sets)
+    else:
+        grid = layout.grid_flow(row_major=True, columns=2, even_columns=True)
+        grid.use_property_split = False
+        for role in MAPS:
+            grid.prop(options, switch(role))
+    count = len(roles(options))
+    size = estimate(sets, roles(options)) / 1024**2
+    layout.label(text=f"Texture sets: {len(sets)} · Maps: {count} · {size:.1f} MiB output", translate=False)
+    layout.operator("material.check_bake", icon='CHECKMARK')
+
+
+def draw_projection(layout, options, sets):
+    if not options.sources and not options.high:
+        layout.prop(options, "use_selected")
+    if not options.sources and not options.use_selected:
         layout.prop(options, "high")
-    if not options.high:
+    if not options.high and not options.use_selected:
         layout.prop(options, "sources")
-    if options.sources or options.high or options.match == 'NAME':
+    if options.sources or options.high or options.use_selected or options.match == 'NAME':
         layout.prop(options, "match")
         if options.match == 'NAME':
             layout.prop(options, "low_suffix")
@@ -294,33 +399,36 @@ def draw_settings(layout, context):
                 layout.label(text=f"{t.obj.name} → {', '.join(names)}", icon='LINKED', translate=False)
             except ValueError as ex:
                 layout.label(text=str(ex), icon='ERROR', translate=False)
-    layout.prop(options, "cage")
+        layout.prop(options, "cage")
+        if not options.cage:
+            layout.prop(options, "extrusion")
+            layout.prop(options, "front")
+        layout.prop(options, "rear")
+        layout.label(text="Ray errors: red misses, green backfaces")
     if options.use_ao:
         layout.prop(options, "occluders")
-    layout.label(text="Mesh Maps")
-    grid = layout.grid_flow(row_major=True, columns=0, even_columns=True)
-    grid.use_property_split = False
-    for role in MAPS:
-        grid.prop(options, switch(role))
-    layout.prop(options, "overlap")
-    count = len(roles(options))
-    size = estimate(sets, roles(options)) / 1024**2
-    layout.label(text=f"{len(sets)} sets · {count} maps · {size:.1f} MiB output", translate=False)
 
 
 class MATERIAL_OT_bake_setup(Operator):
     """Configure and validate mesh maps without leaving the paint workspace"""
     bl_idname = "material.bake_setup"
     bl_label = "Bake Mesh Maps"
+    bl_options = {'UNDO'}
 
     def invoke(self, context, _event):
-        return context.window_manager.invoke_props_dialog(self, width=425, confirm_text="Check Meshes")
+        return context.window_manager.invoke_props_dialog(self, width=440, confirm_text="Bake Mesh Maps")
 
     def draw(self, context):
         draw_settings(self.layout, context)
 
     def execute(self, context):
-        return bpy.ops.material.check_bake()
+        try:
+            result = bake(context)
+        except (ValueError, RuntimeError, MemoryError) as ex:
+            self.report({'WARNING'}, str(ex))
+            return {'CANCELLED'}
+        self.report({'INFO'}, f"Baked {result['maps']} maps, {result['misses']} misses, {result['wrong']} backfaces")
+        return {'FINISHED'}
 
 
 def draw_bake(layout, context):
