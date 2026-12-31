@@ -165,6 +165,30 @@ the reach of each mask and see its source directly on the object.
   take seconds on dense geometry. Repeated radii use a bounded cache.
   Other platforms and very large production meshes remain untested.
 
+## 04 · Wide Recess Depth on shallow walls
+
+- [x] **UI.4** Measure inward creases independently of the outward rim.
+
+On the artist's recessed cube, a wide radius reached across the floor but
+stopped halfway up the wall. The strongest signed bend switched from the
+inside corner to the outside lip. Cavity now keeps the strongest inward
+response separately. Curvature still reports the signed bend.
+
+### Results
+
+- The previous baker returned zero near the rim on a 16-texel wall at
+  radius 24. With equal UV scale, the new profile matches the corresponding
+  floor samples all the way up the wall. The top surface stays clear.
+  The generator also passed a 64-pixel radius test on a 32-texel wall.
+- In the installed workspace, checked the raw map at radius 64 and 6 on
+  the 1024-pixel tray, including undo, redo and returning to the canvas.
+  Review images are in `~/Documents/ChatGPT/Gu/Materials/UI/04/`.
+- All 77 tests from the UI.3 selection passed on the installed build.
+- The radius is in texture pixels. Unequal UV scale can still produce
+  different physical distances. Switch off **Use Baked Cavity** or rebake
+  a manually saved map to replace its old profile. The thin viewport
+  outline, adjustable bleed and surface blur remain separate follow-ups.
+
 ## Next walkthrough notes
 
 - Discuss whether **Apply Material** in Designer should offer paint canvas

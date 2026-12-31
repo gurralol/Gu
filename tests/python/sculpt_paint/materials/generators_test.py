@@ -207,6 +207,10 @@ def test_crease_masks():
     small = signal(stack)
     assert small[63].min() == 1 and small[66].min() == 1
     assert not small[:58].any() and not small[70:].any()
+    effect.crease_radius = 64
+    wide_wall = signal(stack)
+    np.testing.assert_allclose(wide_wall[64:96], wide_wall[32:64][::-1], atol=1e-6)
+    assert wide_wall[95].min() == 1 and not wide_wall[96:].any()
     effect.crease_radius = 14
     wide = signal(stack)
     assert wide[74].min() == 1 and not wide[78:].any()

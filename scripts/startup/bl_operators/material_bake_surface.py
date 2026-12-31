@@ -318,21 +318,24 @@ class Creases:
         self.offset = np.r_[0, np.cumsum(np.bincount(regions, minlength=len(triangles)))]
 
     def sample(self, region, points, radius):
-        """Strongest signed response within a finite segment's radius."""
-        result = np.zeros(len(points))
+        """Keep signed curvature and inward-only cavity independent at overlapping rims."""
+        result = np.zeros((len(points), 2))
         edges = self.edges[self.offset[region]:self.offset[region+1]]
         if not len(edges) or radius <= 0:
             return result
         # Cull whole segments outside this raster block before computing distances.
         lo, hi = points.min(axis=0)-radius, points.max(axis=0)+radius
         near = np.all((self.lower[edges] <= hi) & (self.upper[edges] >= lo), axis=1)
+        signed, cavity = result.T
         for i in edges[near]:
             delta = points - self.origin[i]
             t = np.clip((delta @ self.delta[i]) * self.inverse[i], 0, 1)
             delta -= t[:, None] * self.delta[i]
             distance = np.sqrt(np.einsum('ij,ij->i', delta, delta))
             value = self.bend[i] * np.maximum(1 - distance/radius, 0)
-            np.copyto(result, value, where=np.abs(value) > np.abs(result))
+            np.copyto(signed, value, where=np.abs(value) > np.abs(signed))
+            if self.bend[i] < 0:
+                np.maximum(cavity, -value, out=cavity)
         return result
 
 
@@ -374,13 +377,13 @@ def geometry_bend(hits, low, tri, options, size):
         radius *= low.texel_sizes[tri.polygon_index]
     points = (hits.position-low.translation) @ low.inverse.T
     if source is low:
-        return creases.sample(creases.region[tri.index], points, radius)[:, None]
+        return creases.sample(creases.region[tri.index], points, radius)
     # A single block of projected samples can land on several high-mesh regions.
     regions = creases.region[hits.faces]
     order = np.argsort(regions)
-    result = np.empty((len(points), 1))
+    result = np.empty((len(points), 2))
     for group in np.split(order, np.flatnonzero(np.diff(regions[order])) + 1):
-        result[group, 0] = creases.sample(regions[group[0]], points[group], radius)
+        result[group] = creases.sample(regions[group[0]], points[group], radius)
     return result
 
 
@@ -400,7 +403,7 @@ def geometry_map(mesh, slots, size, mode, radius=paint_maps.CREASE_RADIUS, tile=
     for y, x, tri, weights in paint_maps.fragments(mesh, slots, size, tile, rows=rows):
         points = weights @ local[triangles[tri.index]]
         bend = creases.sample(creases.region[tri.index], points, radii[tri.polygon_index])
-        value = .5 + .5*bend if mode == 'CURVATURE' else np.maximum(-bend, 0)
+        value = .5 + .5*bend[:, 0] if mode == 'CURVATURE' else bend[:, 1]
         rgba[y, x, :3] = value[:, None]
         rgba[y, x, 3] = 1
     if not rgba[..., 3].any():
@@ -408,7 +411,7 @@ def geometry_map(mesh, slots, size, mode, radius=paint_maps.CREASE_RADIUS, tile=
     return rgba
 
 
-def normal_bend(normals, position, step, options):
+def normal_bend(normals, position, step, options, *, inward=False):
     """Follow changes of surface orientation. Ignore borders and distant UV neighbors."""
     size = len(normals)
     field = np.zeros((size, size), np.float32)
@@ -421,6 +424,8 @@ def normal_bend(normals, position, step, options):
         change = normals[b][..., :3] - normals[a][..., :3]
         valid = (normals[a][..., 3] > 0) & (normals[b][..., 3] > 0) & (distance < 4*spacing)
         bend = np.sum(change * unit(delta), axis=2) * valid
+        if inward:
+            np.minimum(bend, 0, out=bend)
         for region in (a, b):
             np.copyto(field[region], bend, where=np.abs(bend) > np.abs(field[region]))
     radius = (options.radius*int(options.supersample) if options.radius_space == 'TEXEL' else
@@ -502,7 +507,7 @@ def render(context, target, options, selected, tile=1001):
                         elif role in {'AO', 'BENT_NORMAL'}:
                             data = ao if role == 'AO' else bent
                         elif role in bends:
-                            data = .5 + .5*bend if role == 'CURVATURE' else np.maximum(-bend, 0)
+                            data = .5 + .5*bend[:, :1] if role == 'CURVATURE' else bend[:, 1:]
                         else:
                             data = shade(hits, low, tri, role, options, target.mat.paint_stack)
                         py, px = hits.pixels
@@ -514,8 +519,8 @@ def render(context, target, options, selected, tile=1001):
                 normals = paint_maps.map_values(target.mat.paint_stack, 'NORMAL', tile)
                 if factor != 1:
                     normals = np.repeat(np.repeat(normals, factor, axis=0), factor, axis=1)
-            bend = normal_bend(normals, position, step, options)
             for role in bends:
+                bend = normal_bend(normals, position, step, options, inward=role == 'CAVITY')
                 outputs[role][..., :3] = (.5 + .5*bend if role == 'CURVATURE' else np.maximum(-bend, 0))[..., None]
                 outputs[role][..., 3] = (step > 0)*normals[..., 3]
         if high:

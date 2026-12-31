@@ -23,7 +23,7 @@ def crease_map(inputs, effect, role, entry):
     """Keep local radii independent of other layers, the inspector and explicit high-poly bakes."""
     if baked_source(entry, effect):
         return paint_maps.map_values(inputs.stack, role, inputs.tile)
-    if (entry and not entry.stale and entry.signature.startswith(('EDGE1/', 'GEN3/')) and
+    if (entry and not entry.stale and entry.signature.startswith(paint_maps.CREASE_SIGNATURES[role]) and
             effect.crease_radius == paint_maps.CREASE_RADIUS):
         return paint_maps.map_values(inputs.stack, role, inputs.tile)
 

@@ -105,7 +105,7 @@ def new_group(stack, name, *, color=DEFAULT_COLOR, wear=.39, dirt=.35, scale=48.
 
 def bind_maps(context, stack, roles=MAPS, *, force=False):
     """Evaluate target once. Install maps together only after the last requested bake succeeds."""
-    from .paint_maps import CREASE_ROLES, fingerprint, packed_map, rasterize
+    from .paint_maps import CREASE_SIGNATURES, fingerprint, packed_map, rasterize
     obj = target(context)
     problem = v2.binding_error(stack, obj)
     if problem:
@@ -126,7 +126,7 @@ def bind_maps(context, stack, roles=MAPS, *, force=False):
         for role in roles:
             entry = stack.maps.get(role)
             # A matching mesh fingerprint alone can still identify a legacy vertex bake.
-            signature = 'EDGE1/' + key if role in CREASE_ROLES else key
+            signature = CREASE_SIGNATURES.get(role, '') + key
             if not force and entry and entry.image and not entry.stale and (
                     entry.signature == signature or entry.signature.startswith(('MB3/', 'GEN3/'))):
                 continue

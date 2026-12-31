@@ -77,6 +77,8 @@ def signatures(context, target, options, selected, *, automatic=False, tile=1001
             _tag(digest, options.curvature_source, options.radius_space, options.radius)
             if options.curvature_source == 'GEOMETRY':
                 _tag(digest, 'connected-creases-v1')
+            if role == 'CAVITY':
+                _tag(digest, 'inward-only-v1')
         if role == 'ATTRIBUTE':
             _tag(digest, options.attribute)
         if role == 'SCULPT_MASK':
@@ -97,7 +99,8 @@ def validate(context, stack, legacy):
     groups = {}
     for entry in stack.maps:
         if not entry.image or not entry.signature.startswith(('GEN3/', 'MB3/')):
-            entry.stale = not entry.image or entry.signature.removeprefix('EDGE1/') != legacy
+            prefix = paint_maps.CREASE_SIGNATURES.get(entry.name, '')
+            entry.stale = not entry.image or entry.signature not in {legacy, prefix + legacy}
             continue
         role, _, suffix = entry.name.partition('.')
         try:

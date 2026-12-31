@@ -319,6 +319,24 @@ class BakeTest(unittest.TestCase):
                     np.testing.assert_array_equal(curvature[flat], .5)
                     np.testing.assert_array_equal(cavity[flat], 0)
 
+    def test_cavity_past_rim_midpoint(self):
+        # UV distance equals object distance. The outside lip is closer than
+        # the floor crease for the upper half of the 16-texel wall.
+        profile = [(0, 0), (32, 0), (32, 16), (48, 16)]
+        vertices = [(x, y, z) for y, z in profile for x in (0, 64)]
+        faces = [(i, i+1, i+3, i+2) for i in (0, 2, 4)]
+        uv = [(i % 2, sum(profile[i//2])/64) for face in faces for i in face]
+        select(mesh("Low Rim", vertices, faces, uv))
+        self.stack = material_recipe.apply_base(self.context, resolution=64).paint_stack
+        self.choose('CURVATURE', 'CAVITY')
+        self.options.radius = 24
+        bake.bake(self.context)
+        cavity = self.image('CAVITY')[..., 0]
+        self.assertGreater(cavity[47].min(), .2)
+        np.testing.assert_allclose(cavity[32:48], cavity[16:32][::-1], atol=1e-6)
+        np.testing.assert_array_equal(cavity[48:], 0)
+        self.assertGreater(self.image('CURVATURE')[47, :, 0].min(), .8)
+
     def test_projected_crease_endpoint(self):
         # A wall spans only the left half of the source plane's far edge.
         vertices = [(x, y, .01) for y in (-1, 1) for x in (-1, 0, 1)]
