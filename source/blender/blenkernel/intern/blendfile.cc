@@ -962,6 +962,18 @@ static void setup_app_data(bContext *C,
   }
   else {
     mode = LOAD_UI;
+    /* Files saved from zero-user workspace copies can contain a valid scene and screen but
+     * no owning layout for the active window. Keep the current UI in that case, just as when
+     * loading a library file. Do this before swapping the old window manager out. */
+    if (wmWindowManager *wm = bfd->main->wm.first(); wm && bmain->wm.first()) {
+      for (wmWindow &window : wm->windows) {
+        if (!window.workspace_hook || !BKE_workspace_active_layout_get(window.workspace_hook)) {
+          BKE_report(reports->reports, RPT_WARNING, "Missing workspace layout, keeping current UI");
+          mode = LOAD_UI_OFF;
+          break;
+        }
+      }
+    }
   }
 
   /* Free all render results and interactive compositor renders, without this stale data gets

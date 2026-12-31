@@ -116,6 +116,8 @@ class MATERIAL_OT_workspace(bpy.types.Operator):
                 self.report({'WARNING'}, "Open a workspace containing a 3D Viewport and Properties")
                 return {'CANCELLED'}
             space = source.copy()
+            # RNA copies start with zero users. A window's active workspace is a weak link.
+            space.use_fake_user = True
             space.name = "Material Paint"
             space["gu_material_paint"] = True
         uid = space.session_uid

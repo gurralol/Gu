@@ -265,6 +265,8 @@ class MATERIAL_OT_designer_workspace(bpy.types.Operator):
                 self.report({'WARNING'}, "Open a workspace containing a node editor and a 3D Viewport")
                 return {'CANCELLED'}
             space = source.copy()
+            # RNA copies start with zero users. A window's active workspace is a weak link.
+            space.use_fake_user = True
             space.name = "Material Designer"
             space["gu_material_designer"] = True
         uid = space.session_uid

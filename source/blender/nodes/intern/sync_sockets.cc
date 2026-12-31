@@ -800,13 +800,22 @@ void node_can_sync_cache_clear(Main &bmain)
 {
   if (wmWindowManager *wm = bmain.wm.first()) {
     for (wmWindow &window : wm->windows) {
+      /* New node trees can update during file loading, before workspace layouts and editor
+       * runtimes are restored. There is no socket synchronization cache to invalidate yet. */
+      if (!window.workspace_hook || !BKE_workspace_active_layout_get(window.workspace_hook)) {
+        continue;
+      }
       bScreen *screen = BKE_workspace_active_screen_get(window.workspace_hook);
+      if (!screen) {
+        continue;
+      }
       for (ScrArea &area : screen->areabase) {
         SpaceLink *sl = area.spacedata.first_as<SpaceLink>();
-        if (sl->spacetype == SPACE_NODE) {
+        if (sl && sl->spacetype == SPACE_NODE) {
           SpaceNode *snode = reinterpret_cast<SpaceNode *>(sl);
-          Map<int, bool> &cache = ed::space_node::node_can_sync_cache_get(*snode);
-          cache.clear();
+          if (snode->runtime) {
+            ed::space_node::node_can_sync_cache_get(*snode).clear();
+          }
         }
       }
     }

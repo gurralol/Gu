@@ -285,6 +285,9 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [x] **10.4** Provide documented Python operators for evaluate, bake, validate, publish and batch export. Accept explicit data arguments for headless use. Emit machine-readable per-output errors and a failing process result on incomplete jobs.
 - [x] **10.5** Run an independent authoring exercise. Build a clay tile material from an empty graph, expose glaze and crack density, publish, paint a mask and export without modifying code. Record confusing steps and fix the top blockers.
 
+- [x] **10.5a** Reopen a Designer file with its saved workspace. Verify node cache invalidation during native file loading, preview restoration and undo.
+- [ ] **10.5b** Review graph actions in context, install the combined build and check the painting, graph and library suites and both showcase projects.
+
 ## Stage 5 · Production, release and expansion
 
 ### 11. Stroke history and resolution changes
@@ -593,3 +596,5 @@ measurements where relevant, limitations and the path to any external review fil
 **10.1** — Factory Blender passed all template, graph publication and editable library checks. From Layout, tested the empty graph, selected mesh, missing base paint, missing UV, 125% scale and untouched original material. A second inspection corrected overly close framing and made decal opacity the first 2D view. Stage4/templates-menu.png and templates-large.png show the workflow. Publication checks now enforce channel and source compatibility and carry the declared source origin.
 
 **10.2** — designer_groups.py preserved a shared external input and two outputs exactly at 113 × 69 before extraction, after applying a preset and on reopening. Rejected a discontinuous selection that would create a cycle. designer_groups_live.py tested invalid selection, Make Material Group, named preset, entering and leaving the child and undo at 125% (graph_group.png). Extraction accepts operation nodes. Keep output nodes, layout frames and reroutes outside the selection. The parent supplies external inputs when previewing nested work.
+
+**10.5a** — Opening Brick and Smart with saved UI originally crashed because RNA copies had zero users and Blender omitted the active workspace. Retain both optional workspaces on save. Guard cache invalidation before screen initialization and retain the current UI if a file lacks an active layout. designer_load_ui.py passed headless and foreground with undo, restored pin, rendered preview and a deliberately omitted workspace. The original failing Ceramic file also reopened with its graph intact. Regenerated the three review files and checked each in a fresh window.
