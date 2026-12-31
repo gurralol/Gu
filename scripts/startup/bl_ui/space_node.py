@@ -227,7 +227,8 @@ class NODE_HT_header(Header):
 
             layout.separator_spacer()
 
-            layout.template_ID(snode, "node_tree", new="node.new_node_tree")
+            layout.template_ID(snode, "node_tree", new=(
+                "material.designer_new" if snode.tree_type == 'MaterialDesignerTree' else "node.new_node_tree"))
 
         # Put pin next to ID block
         if display_pin:
@@ -333,6 +334,9 @@ class NODE_MT_add(node_add_menu.AddNodeMenu):
             layout.menu_contents("NODE_MT_shader_node_add_all")
         elif snode.tree_type == 'TextureNodeTree':
             layout.menu_contents("NODE_MT_texture_node_add_all")
+        elif snode.tree_type == 'MaterialDesignerTree':
+            from bl_operators.material_designer import draw_add
+            draw_add(self)
         elif nodeitems_utils.has_node_categories(context):
             # Actual node sub-menus are defined by draw functions from node categories.
             nodeitems_utils.draw_node_categories_menu(self, context)

@@ -43,6 +43,7 @@ _modules = [
     "material_browser",
     "material_bake",
     "material_workspace",
+    "material_designer",
     "presets",
     "references",
     "render",
@@ -81,6 +82,7 @@ def register():
         material_shelf,
         material_bake,
         material_workspace,
+        material_designer,
         material_channels,
         paint_stack,
     )
@@ -96,6 +98,7 @@ def register():
     material_shelf.register(True)
     material_browser.register(True)
     material_bake.register()
+    material_designer.register(True)
     material_workspace.listen(True)
 
 
@@ -108,12 +111,14 @@ def unregister():
         material_shelf,
         material_bake,
         material_workspace,
+        material_designer,
         material_channels,
         paint_stack,
     )
 
     bone_selection_sets.unregister()
     copy_global_transform.unregister()
+    material_designer.register(False)
     material_workspace.listen(False)
     material_bake.unregister()
     material_browser.register(False)
