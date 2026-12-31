@@ -201,3 +201,4 @@ def switch(ctx, inputs, params):
 # Register related operation families after the shared helpers above are defined.
 from . import material_shapes  # noqa: E402, F401
 from .material_transforms import sample  # noqa: E402, F401
+from .material_noise import channel_pattern  # noqa: E402, F401

@@ -208,6 +208,48 @@ class TestTransforms(unittest.TestCase):
         np.testing.assert_array_equal(hdr['Color'][0, 0], (3., 3., 3., 1.))
 
 
+class TestNoise(unittest.TestCase):
+    def test_seed_and_stripes(self):
+        for op in ('NOISE', 'FRACTAL', 'CLOUDS', 'DIRECTIONAL', 'GRUNGE', 'CELLS', 'PATTERN'):
+            a = apply(Context(113, 73), op, Seed=19)
+            small = apply(Context(113, 73, budget=180000, seed=10), op, Seed=9)
+            for key, data in a.items():
+                np.testing.assert_array_equal(data, small[key])
+            b = apply(Context(113, 73, seed=20), op)
+            self.assertGreater(np.abs(a['Height']-b['Height']).mean(), .01, op)
+        with self.assertRaisesRegex(ValueError, "budget"):
+            apply(Context(256, 256, budget=2000), 'CELLS')
+
+    def test_three_repeats(self):
+        from bl_operators.material_noise import gradient, _cells
+        coords = Context(128, 128).uv()
+        u, v = coords[..., 0], coords[..., 1]
+        for func in (lambda x, y: (gradient(x, y, 7, 7, 161),),
+                     lambda x, y: _cells(x, y, 7, 161, .9)):
+            reference = func(u, v)
+            for j in range(-1, 2):
+                for i in range(-1, 2):
+                    for original, repeated in zip(reference, func(u+i, v+j)):
+                        np.testing.assert_array_equal(original, repeated)
+        for op in ('NOISE', 'FRACTAL', 'CLOUDS', 'DIRECTIONAL', 'GRUNGE'):
+            field = apply(Context(256, 256, seed=17), op)['Height']
+            seam = np.abs(field[:, 0]-field[:, -1]).mean()
+            interior = np.abs(np.diff(field, axis=1)).mean()
+            self.assertLess(seam, 2.5*interior, op)
+        cell = apply(Context(32, 32), 'CELLS', Scale=4, Jitter=0.)
+        np.testing.assert_array_equal(np.unique(cell['ID']), np.arange(1, 17))
+        self.assertAlmostEqual(cell['Height'][4, 4, 0], np.hypot(.0625, .0625), places=5)
+
+    @unittest.skipUnless('bpy' in sys.modules, "Paint layer adapter")
+    def test_existing_motifs(self):
+        from bl_operators.paint_stack import pattern_pixels
+        for kind in ('STRIPES', 'WEAVE', 'DOTS', 'CHECKER'):
+            settings = types.SimpleNamespace(pattern=kind, scale=7)
+            expected = pattern_pixels(settings, (slice(0, 64), slice(0, 64)), 64, 1, 1001)
+            actual = apply(Context(64, 64), 'PATTERN', Pattern=kind, Scale=7)['Height']
+            np.testing.assert_allclose(actual, np.broadcast_to(expected, actual.shape), atol=1e-6)
+
+
 if __name__ == '__main__':
     if not unittest.main(argv=[__file__], exit=False).result.wasSuccessful():
         raise AssertionError("Material Designer source tests failed")

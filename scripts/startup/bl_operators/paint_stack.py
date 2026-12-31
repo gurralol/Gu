@@ -13,6 +13,7 @@ from . import material_stack_v2 as v2
 from . import material_recipe, material_anchors, material_layers, material_effects
 from .material_output import MATERIAL_OT_paint_proof
 from . import surface_patterns
+from .material_sources import channel_pattern
 from .paint_style import MATERIAL_OT_paint_style, MATERIAL_OT_paint_refine, MATERIAL_OT_paint_style_preset
 from .paint_export import MATERIAL_OT_paint_export
 from .paint_library import MATERIAL_OT_paint_write_asset, MATERIAL_OT_paint_audit, MATERIAL_OT_paint_refresh
@@ -98,22 +99,6 @@ def effective_opacity(layer):
 
 
 SURFACE_KINDS = {key for key, _, _ in surface_patterns.KINDS if key != 'NONE'}
-
-
-def channel_pattern(kind, u, v, scale, op):
-    """Build the same periodic UV signal for shader nodes and image compositing."""
-    from math import tau
-    x = op('SINE', op('MULTIPLY', u, scale * tau))
-    if kind == 'STRIPES':
-        signal = x
-    else:
-        y = op('SINE', op('MULTIPLY', v, scale * tau))
-        if kind == 'DOTS':
-            return op('GREATER_THAN', op('ADD', x, y), 1)
-        signal = op('MULTIPLY', x, y)
-        if kind == 'CHECKER':
-            return op('GREATER_THAN', signal, 0)
-    return op('ADD', op('MULTIPLY', signal, .5), .5)
 
 
 # Persistent enum numbers must stay stable even when the menu excludes cyclic links.

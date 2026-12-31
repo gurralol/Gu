@@ -16,6 +16,12 @@ TINY = {
         ('TRANSFORM', dict(Rotation=45.), {'Color': (1, 'Color')}),
         ('REPEAT', dict(Columns=5, Rows=5), {'Color': (2, 'Color')}),
     ),
+    'Noise': (
+        ('Value', 'height'),
+        ('CLOUDS', dict(Scale=5, Octaves=5), {}),
+        ('CELLS', dict(Scale=7, Jitter=.7), {}),
+        ('MATH', dict(Operation='MULTIPLY'), {'A': (0, 'Height'), 'B': (1, 'Height')}),
+    ),
     'Math': (
         ('Value', 'height'),
         ('COORDINATES', dict(Space='CENTERED'), {}),

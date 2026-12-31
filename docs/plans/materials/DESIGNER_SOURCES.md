@@ -28,6 +28,14 @@ The Shapes example cuts a circle out of a five-point star. Shift the star across
 
 Try the Transform example to rotate a colored capsule before repeating it. Image, mesh-map and filter inputs resample to the requested dimensions. Object and Material ID bakes always use nearest sampling.
 
+## Noise
+
+**Gradient Noise** uses an integer number of seamless lattice periods. **Fractal Noise** adds octaves, doubling detail frequency each time. **Clouds** distorts that field with two broader signals. **Directional Noise** lengthens grain along an axis or diagonal. **Grunge** adds ridges and fine scratches. **Cells** outputs distance to the nearest point, an Edge field that falls to zero on borders, and a stable point ID. Increase Jitter to scatter cell centers. **Paint Pattern** shares Material Paint's Stripes, Weave, Dots and Checker signals.
+
+Node Seed adds to the graph seed. For Paint Pattern, combined seed zero preserves the original phase. For the other generators, each lattice coordinate has an independent deterministic value. Varying memory budgets can change the batch size without changing the result.
+
+The Noise example multiplies distorted clouds by cell distance. Try reducing cell jitter while keeping the cloud seed unchanged.
+
 ## Checking the examples
 
 Call `material_examples.tiny('Math')` from the startup operator package for an editable graph. Run `tests/python/sculpt_paint/materials/designer_sources.py` in factory Blender. For each family, run `designer_sources_benchmark.py Math OUTPUT_DIR` with the build's bundled Python, replacing Math with its example name. The script runs the CPU kernels directly at 512², saves the result as a PNG and records first-pass time, three repeat timings and Linux process peak RSS. The reproducible results are in the Stage4 work folder. Measurements include input expansion and result checks and exclude UI, shader compilation and thumbnail encoding.
@@ -37,3 +45,4 @@ Call `material_examples.tiny('Math')` from the startup operator package for an e
 | Math | 15.65 | 9.80 | 37,164 |
 | Shapes | 108.50 | 87.20 | 37,172 |
 | Transform | 101.71 | 56.22 | 55,236 |
+| Noise | 271.58 | 155.47 | 38,288 |
