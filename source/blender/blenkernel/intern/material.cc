@@ -131,6 +131,8 @@ static void material_copy_data(Main *bmain,
     material_dst->preview = nullptr;
   }
 
+  BLI_duplicatelist(&material_dst->native_paint.items, &material_src->native_paint.items);
+
   if (material_src->texpaintslot != nullptr) {
     /* TODO: Think we can also skip copying this data in the more generic `NO_MAIN` case? */
     material_dst->texpaintslot = is_localized ? nullptr :
@@ -167,6 +169,7 @@ static void material_free_data(ID *id)
     material->nodetree = nullptr;
   }
 
+  material->native_paint.items.free_no_destruct();
   MEM_SAFE_DELETE(material->texpaintslot);
 
   if (material->gp_style) {
@@ -187,6 +190,9 @@ static void material_foreach_id(ID *id, LibraryForeachIDData *data)
   /* Node-trees **are owned by IDs**, treat them as mere sub-data and not real ID! */
   BKE_LIB_FOREACHID_PROCESS_FUNCTION_CALL(
       data, BKE_library_foreach_ID_embedded(data, (ID **)&material->nodetree));
+  for (PaintStackItem &item : material->native_paint.items) {
+    BKE_LIB_FOREACHID_PROCESS_IDSUPER(data, item.image, IDWALK_CB_USER);
+  }
   if (material->texpaintslot != nullptr) {
     BKE_LIB_FOREACHID_PROCESS_IDSUPER(data, material->texpaintslot->ima, IDWALK_CB_NOP);
   }
@@ -228,6 +234,7 @@ static void material_blend_write(BlendWriter *writer, ID *id, const void *id_add
   /* write LibData */
   writer->write_id_struct(id_address, ma);
   BKE_id_blend_write(writer, &ma->id);
+  writer->write_struct_list(&ma->native_paint.items);
 
   /* nodetree is integral part of material, no libdata */
   if (ma->nodetree) {
@@ -255,6 +262,7 @@ static void material_blend_read_data(BlendDataReader *reader, ID *id)
 
   ma->texpaintslot = nullptr;
 
+  BLO_read_struct_list(reader, PaintStackItem, &ma->native_paint.items);
   BLO_read_struct(reader, PreviewImage, &ma->preview);
   BKE_previewimg_blend_read(reader, ma->preview);
 

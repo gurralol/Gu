@@ -372,6 +372,45 @@ struct MaterialLineArt {
   char _pad = {};
 };
 
+/** Stable identifiers are local to the owning material and survive list reordering. */
+enum ePaintStackItemKind : int {
+  PAINT_STACK_GROUP = 1,
+  PAINT_STACK_LAYER = 2,
+  PAINT_STACK_CHANNEL = 3,
+  PAINT_STACK_MASK = 4,
+  PAINT_STACK_EFFECT = 5,
+  PAINT_STACK_REFERENCE = 6,
+  PAINT_STACK_TARGET = 7,
+};
+
+struct PaintStackItem {
+  DNA_DEFINE_CXX_METHODS(PaintStackItem)
+
+  struct PaintStackItem *next = nullptr, *prev = nullptr;
+  /** A source is an ordinary user-counted Image, independent of the shader tree. */
+  struct Image *image = nullptr;
+  char uid[64] = {};
+  char parent_uid[64] = {};
+  char source_uid[64] = {};
+  char name[128] = {};
+  char role[64] = {};
+  ePaintStackItemKind kind = PAINT_STACK_LAYER;
+  int flags = 0;
+  float opacity = 1.0f;
+  float value[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+  int blend = 0;
+};
+
+struct MaterialPaintData {
+  DNA_DEFINE_CXX_METHODS(MaterialPaintData)
+
+  /** Zero leaves ordinary materials and existing Python stacks untouched. */
+  int version = 0;
+  int resolution = 0;
+  char active_uid[64] = {};
+  ListBaseT<PaintStackItem> items = {nullptr, nullptr};
+};
+
 struct Material {
 #ifdef __cplusplus
   DNA_DEFINE_CXX_METHODS(Material)
@@ -454,6 +493,8 @@ struct Material {
    * BKE_texpaint_slot_refresh_cache before using.
    */
   struct TexPaintSlot *texpaintslot = nullptr;
+
+  MaterialPaintData native_paint;
 
   /** Runtime cache for GLSL materials. */
   ListBaseT<LinkData> gpumaterial = {nullptr, nullptr};

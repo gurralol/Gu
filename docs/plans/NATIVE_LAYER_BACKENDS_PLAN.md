@@ -45,7 +45,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 
 ### 15. Own the editable data and file format
 
-- [ ] 15.1 Define a versioned Material-owned DNA stack and typed RNA API. Give layers, groups, channels, masks, effects, references and targets stable identities. Validate ordering, ownership, cycles and dimensions. Cover creation, duplication, deletion, ID remapping, overrides, linking and append.
+- [x] 15.1 Define a versioned Material-owned DNA stack and typed RNA API. Give layers, groups, channels, masks, effects, references and targets stable identities. Validate ordering, ownership, cycles and dimensions. Cover creation, duplication, deletion, ID remapping, overrides, linking and append.
 - [ ] 15.2 Keep authored pixels in referenced Blender Image data with explicit tile, encoding, precision and alpha semantics. Pack new internal canvases by default. Track external dependencies and unsaved changes explicitly. Keep derived previews, worker state and GPU resources disposable. Verify a cache-free reopen.
 - [ ] 15.3a Stage all packed views and tiles before replacing a prior image revision. Test rollback and retry after a late missing tile.
 - [ ] 15.3b Implement native read/write and validation. Save one consistent committed revision across all channels. Flush pending edits before save, autosave and Save As. On failure retain dirty data and the last good file, report affected sources and offer a portable copy. Never replace a missing image with an empty saved canvas.
@@ -84,6 +84,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 14.2 — Created and cold-verified `work/native14/corpus2` on Gu Release with `materials/backend_corpus.py -- --save DIR` and `-- --verify DIR`. Keep this local corpus immutable. The generator is committed. Source hashes, layer state, V1 portable asset, masks, artist link, CPU maps and Cycles comparison passed. The broken link and missing UDIM produced the expected diagnostics. The mixed fixture checks sculpt stack presence. Full sculpt contributions are covered separately in Part II.
 
 14.3a — [Runtime and I/O results](materials/NATIVE_BASELINE.md). All interactive, dense block, 4K, sparse 8K, transfer, I/O and 13.4 runs passed. GPU memory is sampled device-wide, and draw timing uses synthetic input. Physical presentation and isolated GPU peaks remain unverified.
+
+15.1 — `materials/native_storage.py` passed on the rebuilt Gu binary. Tested typed native entries on a material with an empty shader tree, rejected missing or cyclic parents, stable identities, wrong dimensions, user counts, deletion, copy, remap, save, reopen, append, link and override. Linked and overridden stacks are read-only for structural operations. No default change.
 
 ## Part II — Harden and optimize native sculpt layers
 

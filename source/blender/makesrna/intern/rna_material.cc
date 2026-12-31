@@ -78,8 +78,10 @@ const EnumPropertyItem rna_enum_ramp_blend_items[] = {
 #  include "BKE_editmesh.hh"
 #  include "BKE_grease_pencil.hh"
 #  include "BKE_lib_id.hh"
+#  include "BKE_library.hh"
 #  include "BKE_main.hh"
 #  include "BKE_material.hh"
+#  include "BKE_material_paint.hh"
 #  include "BKE_mesh.hh"
 #  include "BKE_mesh_types.hh"
 #  include "BKE_node.hh"
@@ -95,6 +97,98 @@ const EnumPropertyItem rna_enum_ramp_blend_items[] = {
 #  include "ED_image.hh"
 #  include "ED_node.hh"
 #  include "ED_screen.hh"
+
+namespace blender {
+
+static bool rna_native_paint_editable(ID *id, ReportList *reports)
+{
+  if (!ID_IS_EDITABLE(id) || ID_IS_OVERRIDE_LIBRARY(id)) {
+    BKE_report(reports, RPT_ERROR, "Make the material local before editing its paint stack");
+    return false;
+  }
+  return true;
+}
+
+static void rna_native_paint_init(ID *id, MaterialPaintData *stack, ReportList *reports, int size)
+{
+  if (!rna_native_paint_editable(id, reports)) {
+    return;
+  }
+  if (stack->version || !stack->items.is_empty()) {
+    BKE_report(reports, RPT_ERROR, "Material already has a native paint stack");
+    return;
+  }
+  stack->version = bke::material_paint::format_version;
+  stack->resolution = size;
+  DEG_id_tag_update(id, ID_RECALC_SHADING);
+}
+
+static PaintStackItem *rna_native_paint_add(ID *id,
+                                            MaterialPaintData *stack,
+                                            ReportList *reports,
+                                            int kind,
+                                            const char *name,
+                                            const char *parent,
+                                            const char *source,
+                                            const char *role,
+                                            Image *image,
+                                            const char *uid)
+{
+  if (!rna_native_paint_editable(id, reports)) {
+    return nullptr;
+  }
+  PaintStackItem *item;
+  if (const char *error = bke::material_paint::append(
+          *stack, ePaintStackItemKind(kind), name, parent, source, role, image, uid, item))
+  {
+    BKE_report(reports, RPT_ERROR, error);
+    return nullptr;
+  }
+  DEG_id_tag_update(id, ID_RECALC_SHADING);
+  return item;
+}
+
+static void rna_native_paint_remove(ID *id,
+                                    MaterialPaintData *stack,
+                                    ReportList *reports,
+                                    PointerRNA *ptr)
+{
+  if (!rna_native_paint_editable(id, reports)) {
+    return;
+  }
+  auto &item = *static_cast<PaintStackItem *>(ptr->data);
+  if (const char *error = bke::material_paint::remove(*stack, item)) {
+    BKE_report(reports, RPT_ERROR, error);
+    return;
+  }
+  ptr->invalidate();
+  DEG_id_tag_update(id, ID_RECALC_SHADING);
+}
+
+static void rna_native_paint_select(ID *id,
+                                    MaterialPaintData *stack,
+                                    ReportList *reports,
+                                    const char *uid)
+{
+  if (!rna_native_paint_editable(id, reports)) {
+    return;
+  }
+  if (stack->version != bke::material_paint::format_version ||
+      !bke::material_paint::find(*stack, uid))
+  {
+    BKE_report(reports, RPT_ERROR, "Invalid paint selection");
+    return;
+  }
+  STRNCPY_UTF8(stack->active_uid, uid);
+  DEG_id_tag_update(id, ID_RECALC_SHADING);
+}
+
+static bool rna_native_paint_valid_get(PointerRNA *ptr)
+{
+  return !bke::material_paint::validate(*static_cast<MaterialPaintData *>(ptr->data));
+}
+
+}  // namespace blender
 
 /* Stroke and Fill - Alpha Visibility Threshold */
 #  define GPENCIL_ALPHA_OPACITY_THRESH 0.001f
@@ -1006,6 +1100,83 @@ static void rna_def_material_lineart(BlenderRNA *brna)
   RNA_def_property_update(prop, NC_GPENCIL | ND_SHADING, "rna_MaterialLineArt_update");
 }
 
+static void rna_def_native_paint(BlenderRNA *brna)
+{
+  static const EnumPropertyItem kinds[] = {
+      {PAINT_STACK_GROUP, "GROUP", 0, "Group", ""},
+      {PAINT_STACK_LAYER, "LAYER", 0, "Layer", ""},
+      {PAINT_STACK_CHANNEL, "CHANNEL", 0, "Channel", ""},
+      {PAINT_STACK_MASK, "MASK", 0, "Mask", ""},
+      {PAINT_STACK_EFFECT, "EFFECT", 0, "Effect", ""},
+      {PAINT_STACK_REFERENCE, "REFERENCE", 0, "Reference", ""},
+      {PAINT_STACK_TARGET, "TARGET", 0, "Target", ""},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+
+  StructRNA *srna = RNA_def_struct(brna, "PaintStackItem", nullptr);
+  RNA_def_struct_ui_text(srna, "Paint Stack Item", "Material-local paint record");
+  PropertyRNA *prop;
+  for (const char *field : {"uid", "parent_uid", "source_uid", "name", "role"}) {
+    prop = RNA_def_property(srna, field, PROP_STRING, PROP_NONE);
+    RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+    if (STREQ(field, "uid")) {
+      RNA_def_struct_name_property(srna, prop);
+    }
+  }
+  prop = RNA_def_property(srna, "kind", PROP_ENUM, PROP_NONE);
+  RNA_def_property_enum_items(prop, kinds);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  prop = RNA_def_property(srna, "image", PROP_POINTER, PROP_NONE);
+  RNA_def_property_struct_type(prop, "Image");
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  prop = RNA_def_property(srna, "opacity", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_range(prop, 0, 1);
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_Material_draw_update");
+
+  srna = RNA_def_struct(brna, "MaterialPaintData", nullptr);
+  RNA_def_struct_ui_text(srna, "Native Paint", "Material-owned paint sources");
+  for (const char *field : {"version", "resolution"}) {
+    prop = RNA_def_property(srna, field, PROP_INT, PROP_NONE);
+    RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  }
+  prop = RNA_def_property(srna, "active_uid", PROP_STRING, PROP_NONE);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  prop = RNA_def_property(srna, "is_valid", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_funcs(prop, "rna_native_paint_valid_get", nullptr);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  prop = RNA_def_property(srna, "entries", PROP_COLLECTION, PROP_NONE);
+  RNA_def_property_collection_sdna(prop, nullptr, "items", nullptr);
+  RNA_def_property_struct_type(prop, "PaintStackItem");
+
+  FunctionRNA *func = RNA_def_function(srna, "initialize", "rna_native_paint_init");
+  RNA_def_function_flag(func, FUNC_USE_SELF_ID | FUNC_USE_REPORTS);
+  RNA_def_int(func, "resolution", 2048, 1, 32768, "Resolution", "Canvas side", 1, 8192);
+
+  func = RNA_def_function(srna, "add", "rna_native_paint_add");
+  RNA_def_function_flag(func, FUNC_USE_SELF_ID | FUNC_USE_REPORTS);
+  prop = RNA_def_enum(func, "kind", kinds, PAINT_STACK_LAYER, "Kind", "Paint item type");
+  RNA_def_parameter_flags(prop, PropertyFlag(0), PARM_REQUIRED);
+  RNA_def_string(func, "name", nullptr, 0, "Name", "Display name");
+  RNA_def_string(func, "parent_uid", nullptr, 0, "Parent", "Owning item");
+  RNA_def_string(func, "source_uid", nullptr, 0, "Source", "Reference to an earlier item");
+  RNA_def_string(func, "role", nullptr, 0, "Role", "Channel or effect role");
+  RNA_def_pointer(func, "image", "Image", "Image", "Authored image");
+  RNA_def_string(func, "uid", nullptr, 0, "Identifier", "Existing identifier to preserve on import");
+  prop = RNA_def_pointer(func, "item", "PaintStackItem", "", "New item");
+  RNA_def_function_return(func, prop);
+
+  func = RNA_def_function(srna, "remove", "rna_native_paint_remove");
+  RNA_def_function_flag(func, FUNC_USE_SELF_ID | FUNC_USE_REPORTS);
+  prop = RNA_def_pointer(func, "item", "PaintStackItem", "", "Item to remove");
+  RNA_def_parameter_flags(prop, PROP_NEVER_NULL, PARM_REQUIRED | PARM_RNAPTR);
+  RNA_def_parameter_clear_flags(prop, PROP_THICK_WRAP, ParameterFlag(0));
+
+  func = RNA_def_function(srna, "select", "rna_native_paint_select");
+  RNA_def_function_flag(func, FUNC_USE_SELF_ID | FUNC_USE_REPORTS);
+  prop = RNA_def_string(func, "uid", nullptr, 0, "Identifier", "Item to select");
+  RNA_def_parameter_flags(prop, PropertyFlag(0), PARM_REQUIRED);
+}
+
 void RNA_def_material(BlenderRNA *brna)
 {
   StructRNA *srna;
@@ -1335,6 +1506,11 @@ void RNA_def_material(BlenderRNA *brna)
   RNA_def_property_pointer_sdna(prop, nullptr, "lineart");
   RNA_def_property_ui_text(prop, "Line Art Settings", "Line Art settings for material");
 
+  prop = RNA_def_property(srna, "native_paint", PROP_POINTER, PROP_NONE);
+  RNA_def_property_struct_type(prop, "MaterialPaintData");
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  RNA_def_property_ui_text(prop, "Native Paint", "Persistent material paint stack");
+  rna_def_native_paint(brna);
   rna_def_material_greasepencil(brna);
   rna_def_material_lineart(brna);
 
