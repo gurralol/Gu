@@ -1,0 +1,7 @@
+Stubble | needle 15 13 .068 .5 .01 .04 rising .47 | clouds 4 .5 | multiply .52 .81 | be8f6c 784432 2a1711
+Fur Clumps | fur 8 6 .24 .5 .04 .06 vertical 1.3 | !grain 12 9 rising | union .51 .87 | 442214 a76c39 f2cc87
+Fur Strands | grain 16 26 vertical | grain 8 5 rising | max .75 1.4 .24 .71 | 342116 75402a cc875c
+Feather Vanes | feather 7 5 .061 .5 | grain 5 17 falling | union .58 .83 | 132434 367692 92bece
+Horn Bands | sine 1 9 .09 .03 .02 .16 | grain 17 12 vertical | difference .48 .74 | 1f1712 927148 e1ba85
+Iris Rays | sunburst 1 1 .154 | concentric 1 1 .12 | multiply .49 1.25 | 0e1c21 276d65 91ad51
+Paw Pads | paw 4 4 .073 .5 | fractal 37 | multiply .32 1.27 | 432437 823d54 ca8379
