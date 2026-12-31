@@ -255,6 +255,12 @@ def painted(_scene, graph):
         if images and any(image in images for layer in stack.layers
                           for image in (layer.coverage, layer.mask, layer.pigment, *paint_images(layer))):
             queue(mat)
+        if transforms or images:
+            for layer in stack.layers:
+                for effect in layer.effects:
+                    if effect.kind == 'FILL' and effect.mapping != 'NONE' and (
+                            effect.texture in images or stack.source_object in transforms):
+                        queue(mat, effect_uid=effect.uid)
         if stack.source_object in transforms:
             for layer in stack.layers:
                 for effect in layer.effects:

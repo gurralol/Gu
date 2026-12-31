@@ -122,5 +122,5 @@ def unregister():
 
     for mod in reversed(_modules_loaded):
         for cls in reversed(mod.classes):
-            if cls.is_registered:
+            if getattr(cls, "is_registered", "bl_rna" in cls.__dict__):
                 unregister_class(cls)

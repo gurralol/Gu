@@ -46,6 +46,17 @@ class MaterialPaintEffect(PropertyGroup):
     exposure: FloatProperty(name="Exposure", subtype='NONE', min=-16, max=16, default=0, update=update_effect)
     contrast: FloatProperty(name="Contrast", min=0, max=4, default=1, update=update_effect)
     saturation: FloatProperty(name="Saturation", min=0, max=4, default=1, update=update_effect)
+    mapping: EnumProperty(name="Projection", items=[
+        ('NONE', "Uniform", ""), ('UV', "UV", ""), ('OBJECT', "Object", "Project along local Z"),
+        ('TRIPLANAR', "Triplanar", "Blend three local planes")], update=update_effect)
+    address: EnumProperty(name="Extension", items=[(k, k.title(), "") for k in ('REPEAT', 'MIRROR', 'CLAMP')],
+                          update=update_effect)
+    uv_map: StringProperty(name="UV Map", update=update_effect)
+    texture: PointerProperty(type=bpy.types.Image, update=update_effect)
+    offset: FloatVectorProperty(name="Offset", size=3, update=update_effect)
+    tiling: FloatVectorProperty(name="Tiling", size=2, default=(1., 1.), update=update_effect)
+    sharpness: FloatProperty(name="Blend Sharpness", min=.1, max=16, default=3, update=update_effect)
+    gizmo: BoolProperty(name="Projection Gizmo", options={'SKIP_SAVE'})
     expanded: BoolProperty(default=True)
     target: EnumProperty(name="Affect", items=[('MASK', "Mask", ""), ('LAYER', "Layer", "")], update=update_effect)
     operation: EnumProperty(name="Combine", items=[
@@ -434,6 +445,9 @@ def issues(stack):
                 entry = stack.maps.get(effect.map_role)
                 if not entry or not entry.image or entry.stale:
                     yield f"{layer.name}: rebake {effect.map_role}"
+            if (effect.kind == 'FILL' and effect.mapping == 'UV' and effect.uv_map and stack.source_object and
+                    effect.uv_map not in stack.source_object.data.uv_layers):
+                yield f"{layer.name}: select an existing UV map"
             if effect.kind == 'PAINT' and (not effect.frozen or effect.frozen.is_missing):
                 yield f"{layer.name}: restore the paint image"
             if effect.kind == 'GENERATOR':

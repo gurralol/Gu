@@ -4,7 +4,7 @@ import bpy
 import numpy as np
 from bpy.props import EnumProperty, StringProperty
 
-from . import material_stack_v2 as v2, material_generators
+from . import material_stack_v2 as v2, material_generators, material_mapping
 
 
 KINDS = [
@@ -92,7 +92,8 @@ def masks(inputs, layer):
         if effect.kind == 'GENERATOR':
             value = material_generators.evaluate(inputs, effect)
         elif effect.kind == 'FILL':
-            value = np.full((inputs.size, inputs.size), effect.value, np.float32)
+            value = (material_mapping.project(inputs, effect)[..., 0] if effect.mapping != 'NONE'
+                     else np.full((inputs.size, inputs.size), effect.value, np.float32))
         elif effect.kind == 'PAINT':
             if not effect.frozen:
                 raise ValueError(f"{effect.name}: restore the paint image")
@@ -345,12 +346,16 @@ def draw(layout, stack):
             box.prop(e, "target", expand=True)
             if e.target == 'LAYER':
                 box.prop(e, "channel")
-                box.prop(e, "tint" if e.channel == 'color' else "value")
+                material_mapping.draw(box, bpy.context, e)
+                if e.mapping == 'NONE':
+                    box.prop(e, "tint" if e.channel == 'color' else "value")
                 continue
         if index:
             box.prop(e, "operation")
         if e.kind == 'FILL':
-            box.prop(e, "value")
+            material_mapping.draw(box, bpy.context, e)
+            if e.mapping == 'NONE':
+                box.prop(e, "value")
             continue
         if e.kind == 'PAINT':
             button(box, 'PAINT', 'BRUSH_DATA', "Paint Mask", depress=layer.edit_effect == e.uid)
@@ -395,7 +400,7 @@ def draw(layout, stack):
                 box.prop(e, "seed")
 
 
-classes = (MATERIAL_OT_add_generator, MATERIAL_OT_add_effect, MATERIAL_OT_edit_effect)
+classes = (material_mapping.MATERIAL_GGT_projection, MATERIAL_OT_add_generator, MATERIAL_OT_add_effect, MATERIAL_OT_edit_effect)
 
 
 def channels(inputs, layer, channel, images, stride):
@@ -427,7 +432,10 @@ def channels(inputs, layer, channel, images, stride):
         if effect.kind in FILTERS:
             high = filter_image(effect, value)
         elif effect.kind == 'FILL':
-            high = np.asarray(effect.tint if channel == 'color' else effect.value, np.float32)
+            if effect.mapping != 'NONE':
+                high = material_mapping.project(inputs, effect, rgb=channel == 'color')[::stride, ::stride]
+            else:
+                high = np.asarray(effect.tint if channel == 'color' else effect.value, np.float32)
         else:
             raise ValueError(f"{effect.name}: select a mask target")
         value = value + effect.mix * (high - value)
