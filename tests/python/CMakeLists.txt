@@ -2241,6 +2241,11 @@ if(TEST_SRC_DIR_EXISTS)
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/scenes.py
   )
 
+  add_python_test(
+    bl_material_library_ledger
+    -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/painting/library
+  )
+
   add_blender_test(
     bl_material_library_inventory
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/inventory.py

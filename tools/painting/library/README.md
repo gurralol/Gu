@@ -26,3 +26,21 @@ order and retain earlier reviews. Use the reporting command to validate the chan
    to `sourced`, then repeat authoring and both checks. This includes changed dependencies.
 5. Use `rejected` before release or `retired` after release to end work on an ID.
    Give a replacement its own ID and retain the history of the old one.
+
+## Provenance and release eligibility
+
+Add a row to `sources.tsv` per source revision. Use `original`, `existing`,
+`third_party` or `community` as the origin. Enter a repository path, upstream URL
+or submission record, creator, ISO acquisition date, license, credit line and
+reviewed evidence location. Keep uncertain fields empty. Set each permission
+independently to `allowed`, `denied` or `pending`. Never infer a grant from the
+origin. Review the evidence manually before setting a permission to allowed.
+
+List every source ID in the ledger's source field, separated by a vertical bar.
+Include embedded resources and preview inputs. Run `python3 tools/painting/library/ledger.py
+--check offline-brush-001` to see why an item is held. A nonzero exit means blocked.
+Use `sources.approved_assets` for the editable pack input list. It requires completed
+review, cleared blockers, provenance and all four permissions for every source.
+The two initial Gu records are pending review. Local inventory and release eligibility
+are separate. The later dependency collector must also check this list against the
+actual contents of each file.

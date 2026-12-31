@@ -130,7 +130,7 @@ control according to the checkout's existing content policy.
 - [x] **L0.2** Create a production ledger with one row per intended asset. Track brief, type, pack, owner, status, blockers, source, estimates, actual authoring and review time, file sizes and revision. Generate remaining counts from approved IDs.
 - [x] **L0.3** Establish naming and tags. Use artist-facing nouns, controlled material families and synonyms such as metal/steel and cloth/fabric. Test search with alternate spellings and non-ASCII names.
 - [x] **L0.4** Define status transitions from proposed through sourced, authored, validated, visually reviewed and released. Add rejected, needs revision and retired states. Require reasons and keep prior version records.
-- [ ] **L0.5** Build a source register for original work, existing assets, third-party maps and community submissions. Record rights separately for local use, modification, redistribution and previews. Quarantine uncertain items from release builds.
+- [x] **L0.5** Build a source register for original work, existing assets, third-party maps and community submissions. Record rights separately for local use, modification, redistribution and previews. Quarantine uncertain items from release builds.
 
 ## Stage 2 · First editable material
 
@@ -259,3 +259,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L0.3** — [Naming conventions](../../tools/painting/library/NAMING.md). Seven Python tests passed, including accented and non-Latin titles. `python3 tools/painting/library/ledger.py --search 'weathered metal'` finds Weathered Painted Steel. These tags are suggestions for artist review.
 
 **L0.4** — [Review workflow](../../tools/painting/library/README.md) and `python3 -m unittest discover -s tools/painting/library` passed 11 tests. Checked invalid shortcuts, missing reviewers, evidence, rejection, retirement and re-review with a new revision. History starts empty for 970 proposals.
+
+**L0.5** — [Source register](../../tools/painting/library/sources.tsv) and release checks cover original, existing, third-party and community inputs. Existing Gu sources remain pending. A blocked brush and missing dependencies were excluded. No third-party material acquired. `python3 -m unittest discover -s tools/painting/library` passed 16 tests. Stage 1 CTest selection in `../build_gu` passed 25/25 in 34.69 s including all five new tests. The six [test scenes](../../tests/python/sculpt_paint/materials/scenes.py) have a rendered overview at `~/Documents/ChatGPT/BlendPhys/Materials/Review/Scenes.png`.

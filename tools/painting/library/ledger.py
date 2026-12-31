@@ -7,6 +7,7 @@ from math import isfinite
 from pathlib import Path
 
 from review import validate_history
+from sources import approved_assets, register, release_blockers
 from vocabulary import matches
 
 HERE = Path(__file__).resolve().parent
@@ -61,17 +62,28 @@ def progress(assets, approved):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--search', help='Match title, type or family tags')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--check', metavar='ID', help='Check one item for release')
+    mode.add_argument('--search', help='Match title, type or family tags')
     args = parser.parse_args()
     assets = load_assets()
     validate_history(assets, read_rows(HERE / "history.tsv", delimiter="\t"))
+    sources = register(read_rows(HERE / 'sources.tsv', delimiter='\t'))
+    if args.check is not None:
+        if args.check not in assets:
+            parser.error(f"Unknown asset {args.check}")
+        blockers = list(release_blockers(assets[args.check], sources))
+        if blockers:
+            raise SystemExit("\n".join(blockers))
+        print(args.check, "eligible")
+        return
     if args.search is not None:
         for uid, row in assets.items():
             if matches(row['kind'], row['brief'], args.search):
                 print(uid, row['brief'], row['status'], sep='\t')
         return
     print(f"{'Group':16}{'Plan':>10}{'Approved':>10}{'Remaining':>12}")
-    reviewed = {uid for uid, a in assets.items() if a['status'] in {'reviewed', 'released'}}
+    reviewed = approved_assets(assets, sources)
     for name, count, approved, remaining in progress(active_assets(assets), reviewed):
         print(f"{name:16}{count:10}{approved:10}{remaining:12}")
 
