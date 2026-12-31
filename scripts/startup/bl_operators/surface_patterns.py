@@ -466,6 +466,9 @@ class MATERIAL_OT_pattern_layer(bpy.types.Operator):
     def poll(cls, context):
         from .paint_stack import principled
         mat = getattr(context.object, 'active_material', None)
+        if mat and mat.paint_stack.version == 2:
+            from .paint_stack import MATERIAL_OT_paint_layer_add
+            return MATERIAL_OT_paint_layer_add.poll(context)
         return bool(mat and mat.is_editable and mat.paint_stack.version in {0, 1} and
                     mat.paint_stack.inspection == 'MATERIAL' and principled(mat))
 
@@ -479,8 +482,15 @@ class MATERIAL_OT_pattern_layer(bpy.types.Operator):
         if source.mapping == 'UV' and source.uv_map not in context.object.data.uv_layers:
             self.report({'WARNING'}, "Select a UV map or use surface mapping")
             return {'CANCELLED'}
+        stack = mat.paint_stack
+        index = stack.active_index + 1
         append_layer(mat, principled(mat), source)
-        mat.paint_stack.version = 1
+        if stack.version == 2:
+            from .paint_stack import reorder_layers
+            if index < stack.active_index:
+                reorder_layers(mat, stack.active_index, index)
+        else:
+            stack.version = 1
         context.view_layer.update()
         return {'FINISHED'}
 

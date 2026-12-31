@@ -499,6 +499,10 @@ def draw_paint_canvas(layout, context, stack):
         layout.label(text="Select the layer canvas", icon='INFO')
     elif painting == "Layer Coverage" and layer.fill:
         layout.label(text="Fill overrides painted coverage", icon='INFO')
+    elif painting == "Layer Coverage" and layer.recipe_role == 'scratch' and layer.visible and (
+            layer.group not in stack.groups or stack.groups[layer.group].visible):
+        layout.label(text="Paint scratches · Ctrl to erase" if context.image_paint_object else
+                     "Paint scratches in Texture Paint", icon='BRUSH_DATA')
     if not layer.visible or (layer.group in stack.groups and not stack.groups[layer.group].visible):
         layout.label(text="Active layer hidden", icon='HIDE_ON')
     if stack.inspection != 'MATERIAL':
@@ -685,7 +689,11 @@ def draw_paint_output(layout, stack, *, style_open):
         if stack.version == 2:
             panel.operator_menu_enum("material.paint_proof", "channel", text="Preview Export")
         panel.operator("material.paint_export", icon='EXPORT')
-        panel.operator("material.paint_write_asset")
+        if stack.version == 1:
+            panel.operator("material.paint_write_asset")
+    if stack.version == 2:
+        layout.operator("material.paint_stack_pack", icon='PACKAGE')
+        return
     header, panel = layout.panel("paint_stack_results", default_closed=True)
     header.label(text="Merge & Flatten")
     if panel:
@@ -696,6 +704,27 @@ def draw_paint_output(layout, stack, *, style_open):
         if stack.results:
             panel.label(text=stack.results[-1].name, icon='IMAGE_DATA')
     layout.operator("material.paint_stack_pack", icon='PACKAGE')
+
+
+def draw_steel_action(layout, obj, stack):
+    if not obj.data.uv_layers.active:
+        layout.label(text="Unwrap the mesh to apply steel", icon='INFO')
+    elif stack.tile_count != 1:
+        layout.label(text="Steel requires one UV tile", icon='INFO')
+    layout.operator("material.apply_steel", icon='MATERIAL')
+
+
+def draw_steel_controls(layout, group):
+    header, panel = layout.panel("paint_steel", default_closed=False)
+    header.label(text="Steel Settings")
+    if panel:
+        panel.use_property_split = True
+        panel.use_property_decorate = False
+        for key in ("color", "wear", "dirt", "scale", "seed"):
+            panel.prop(group, key)
+        panel.operator("material.recipe_rebake", icon='FILE_REFRESH')
+        if hasattr(bpy.types, "MATERIAL_OT_paint_save_recipe"):
+            panel.operator("material.paint_save_recipe", icon='ASSET_MANAGER')
 
 
 def draw_material_layers(layout, context, material, *, viewport=False):
@@ -709,7 +738,7 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     if context.scene.paint_stencil.generated:
         layout.operator("material.paint_map_restrict", text="Restore Previous Stencil")
     if stack.version == 1 and obj.is_editable:
-        layout.operator("material.paint_convert_copy", icon='DUPLICATE')
+        layout.operator("material.paint_convert_copy", icon='COPY_ID')
     if stack.version == 2:
         from bl_operators.material_stack_v2 import binding_error, issues
         problem = binding_error(stack, obj)
@@ -730,10 +759,12 @@ def draw_material_layers(layout, context, material, *, viewport=False):
         issue = next(issues(stack), None)
         if issue:
             layout.label(text=issue, icon='ERROR', translate=False)
-        layout.label(text=f"{stack.uv_map}  ·  {stack.resolution} px  ·  {len(stack.tiles)} tile(s)", icon='GROUP_UVS')
+        tiles = "1 tile" if len(stack.tiles) == 1 else f"{len(stack.tiles)} tiles"
+        layout.label(text=f"{stack.uv_map}  ·  {stack.resolution} px  ·  {tiles}", icon='GROUP_UVS')
     layout.enabled = material.is_editable
     if not stack.version:
         draw_paint_setup(layout, stack)
+        draw_steel_action(layout, obj, stack)
         if viewport:
             draw_brush_stencil(layout, context)
         return
@@ -752,7 +783,11 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     else:
         draw_paint_canvas(layout, context, stack)
 
-    header, channels = layout.panel("paint_layer_channels", default_closed=False)
+    group = stack.groups.get(layer.group)
+    steel = group and group.recipe == 'STEEL'
+    if steel:
+        draw_steel_controls(layout, group)
+    header, channels = layout.panel("paint_layer_channels", default_closed=bool(steel))
     header.label(text="Material Channels")
     if channels:
         draw_paint_settings(channels, stack, context)
@@ -771,6 +806,7 @@ def draw_material_layers(layout, context, material, *, viewport=False):
             draw_effects(panel, stack)
     panel = layer_section(layout, "operations", "Layer Operations")
     if panel:
+        draw_steel_action(panel, obj, stack)
         if len(obj.material_slots) > 1:
             panel.operator("material.paint_all_slots")
         for prop in (("roughness_offset",) if layer.pigment else ("exposure", "saturation", "roughness_offset")):
@@ -784,16 +820,18 @@ def draw_material_layers(layout, context, material, *, viewport=False):
             else:
                 panel.label(text="Transfer requires a UV map", icon='INFO')
 
-    style = layer_section(layout, "stylization", "Stylization")
+    style = layer_section(layout, "stylization", "Stylization") if stack.version == 1 else None
     if style:
         draw_paint_style(style, stack)
     panel = layer_section(layout, "mesh_maps", "Mesh Maps")
     if panel:
+        if stack.version == 2 and stack.tile_count == 1:
+            panel.operator("material.recipe_rebake")
         draw_mesh_maps(panel, context, stack)
     panel = layer_section(layout, "output", "Output")
     if panel:
         draw_paint_output(panel, stack, style_open=bool(style))
-    panel = layer_section(layout, "maintenance", "Maintenance")
+    panel = layer_section(layout, "maintenance", "Maintenance") if stack.version == 1 else None
     if panel:
         panel.prop(stack, "cache_mib")
         panel.operator("material.paint_audit")

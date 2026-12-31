@@ -429,11 +429,11 @@ def rename_group(group, context):
 class MaterialPaintGroup(PropertyGroup):
     recipe: StringProperty(options={'HIDDEN'})
     color: FloatVectorProperty(name="Paint Color", subtype='COLOR', size=3, min=0, max=1,
-                               default=material_recipe.DEFAULT_COLOR, update=material_recipe.update_group)
-    wear: FloatProperty(name="Edge Wear", min=0, max=1, default=.6, update=material_recipe.update_group)
-    dirt: FloatProperty(name="Dirt", min=0, max=1, default=.35, update=material_recipe.update_group)
-    scale: FloatProperty(name="Scale", min=.01, max=100, default=8, update=material_recipe.update_group)
-    seed: IntProperty(name="Seed", min=0, max=16777215, default=7, update=material_recipe.update_group)
+                               default=material_recipe.DEFAULT_COLOR, update=material_recipe.control('color'))
+    wear: FloatProperty(name="Edge Wear", min=0, max=1, default=.39, update=material_recipe.control('wear'))
+    dirt: FloatProperty(name="Dirt", min=0, max=1, default=.35, update=material_recipe.control('dirt'))
+    scale: FloatProperty(name="Scale", min=.01, max=100, default=48, update=material_recipe.control('scale'))
+    seed: IntProperty(name="Seed", min=0, max=16777215, default=7, update=material_recipe.control('seed'))
     name: StringProperty(name="Group", update=rename_group)
     uid: StringProperty(options={'HIDDEN'})
     isolate: BoolProperty(name="Isolate Group")
@@ -1171,7 +1171,7 @@ class MATERIAL_OT_paint_stack_merge(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return MATERIAL_OT_paint_layer_edit.poll(context)
+        return MATERIAL_OT_paint_layer_edit.poll(context) and context.object.active_material.paint_stack.version == 1
 
     def execute(self, context):
         import numpy as np
@@ -1957,6 +1957,7 @@ classes = (
     material_anchors.MATERIAL_OT_paint_reference,
     material_anchors.MATERIAL_OT_paint_effect_remove,
     material_recipe.MATERIAL_OT_recipe_rebake,
+    material_recipe.MATERIAL_OT_apply_steel,
     MATERIAL_OT_paint_proof,
     v2.MaterialTile,
     v2.MATERIAL_OT_paint_local_copy,

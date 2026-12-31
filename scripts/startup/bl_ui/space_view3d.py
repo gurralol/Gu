@@ -121,6 +121,7 @@ class VIEW3D_HT_tool_header(Header):
             if is_valid_context:
                 draw_3d_brush_settings(layout, tool_mode)
         elif tool_mode == 'PAINT_TEXTURE':
+            layout.popover(panel="VIEW3D_PT_paint_layers", text="Layers", icon='RENDERLAYERS')
             if is_valid_context:
                 draw_3d_brush_settings(layout, tool_mode)
         elif tool_mode == 'EDIT_ARMATURE':

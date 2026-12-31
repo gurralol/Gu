@@ -1280,8 +1280,10 @@ class VIEW3D_PT_sculpt_layers(Panel, View3DPaintPanel):
 
 
 class VIEW3D_PT_paint_layers(Panel, View3DPaintPanel):
-    bl_context = ".imagepaint"
+    # Draw once next to Patterns, outside the trailing image paint popover group.
+    bl_context = ".imagepaint_layers"
     bl_label = "Layers"
+    bl_ui_units_x = 16
 
     @classmethod
     def poll(cls, context):

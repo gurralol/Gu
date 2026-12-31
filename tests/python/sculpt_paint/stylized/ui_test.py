@@ -178,6 +178,36 @@ def check_layers():
         bpy.ops.object.mode_set(mode='OBJECT')
 
 
+def check_steel():
+    from bl_ui.properties_material import MATERIAL_PT_paint_stack
+    from bl_ui.space_view3d_toolbar import VIEW3D_PT_paint_layers
+    bpy.ops.wm.read_factory_settings()
+    bpy.context.object.active_material.paint_stack.resolution = 64
+    bpy.ops.object.mode_set(mode='TEXTURE_PAINT')
+    setup = LayerLayout()
+    VIEW3D_PT_paint_layers.draw(SimpleNamespace(layout=setup), bpy.context)
+    assert 'material.apply_steel' in {name for name, _, _ in setup.buttons}
+    assert bpy.ops.material.apply_steel() == {'FINISHED'}
+    mat = bpy.context.object.active_material
+    with bpy.context.temp_override(material=mat):
+        for panel in (VIEW3D_PT_paint_layers, MATERIAL_PT_paint_stack):
+            layout = LayerLayout()
+            panel.draw(SimpleNamespace(layout=layout), bpy.context)
+            assert {'Canvas', 'Scratches', 'Layer Coverage', 'Steel Settings'} <= set(layout.labels)
+            assert {'color', 'wear', 'dirt', 'scale', 'seed'} <= layout.controls
+            buttons = {name for name, _, _ in layout.buttons}
+            assert {'material.recipe_rebake', 'material.paint_reference', 'material.paint_export'} <= buttons
+            assert not {'material.paint_style', 'material.paint_stack_merge'} & buttons
+    assert bpy.ops.material.paint_proof(channel='roughness') == {'FINISHED'}
+    preview = LayerLayout()
+    VIEW3D_PT_paint_layers.draw(SimpleNamespace(layout=preview), bpy.context)
+    assert 'Steel Settings' not in preview.labels
+    assert any(op.channel == 'CLOSE' for name, _, op in preview.buttons if name == 'material.paint_proof')
+    assert bpy.ops.material.paint_proof(channel='CLOSE') == {'FINISHED'}
+    assert mat.node_tree.nodes.active.image == mat.paint_stack.active.coverage
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+
 def check_paint_targets():
     import numpy as np
     from bl_ui.properties_material import draw_paint_canvas
@@ -269,4 +299,5 @@ if __name__ == '__main__':
                 assert 'jitter' not in BrushPanel().controls(Dynamics.draw, bpy.context)
 
     check_layers()
+    check_steel()
     check_paint_targets()

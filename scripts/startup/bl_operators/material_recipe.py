@@ -35,6 +35,8 @@ def destination(context, name, insert, resolution):
     if old and old.node_tree and any(n.get("material_preview") for n in old.node_tree.nodes):
         raise ValueError("Return to Live Material before applying a recipe")
     mat = None
+    originals = {item.session_uid for collection in (bpy.data.node_groups, bpy.data.images)
+                 for item in collection}
     try:
         if existing:
             mat = v2.local_copy(context, old)
@@ -43,6 +45,7 @@ def destination(context, name, insert, resolution):
             v2.assign_material(obj, mat)
             context.view_layer.update()
             stack = mat.paint_stack
+            stack.original = old
             stack.resolution = resolution
             v2.bind(stack, obj)
             stack.uid = uuid4().hex
@@ -63,6 +66,10 @@ def destination(context, name, insert, resolution):
             obj.data.materials.pop(index=0)
         if mat and not mat.users:
             bpy.data.materials.remove(mat)
+        for collection in (bpy.data.node_groups, bpy.data.images):
+            for item in list(collection):
+                if item.session_uid not in originals and not item.users:
+                    collection.remove(item)
         raise
 
 
@@ -75,13 +82,14 @@ def insert_layer(mat, name, *, group='', role='', fill=True):
         raise ValueError("Restore the managed paint links before inserting a layer")
     layer = stack.active
     layer.name = name
+    layer.coverage.name = name + " Coverage"
     layer.recipe_role = role
     layer.fill = fill
     layer.group = group
     return layer
 
 
-def new_group(stack, name, *, color=DEFAULT_COLOR, wear=.6, dirt=.35, scale=8., seed=7):
+def new_group(stack, name, *, color=DEFAULT_COLOR, wear=.39, dirt=.35, scale=48., seed=7):
     title = name
     number = 1
     while title in stack.groups:
@@ -130,6 +138,7 @@ def bind_maps(context, stack, roles=MAPS, *, force=False):
         if old and not old.users and old.get("recipe_bake"):
             bpy.data.images.remove(old)
         image["recipe_bake"] = True
+    return bool(staged)
 
 
 def sync_effects(layer):
@@ -185,27 +194,39 @@ def refresh(stack):
     select_canvas(stack.id_data)
 
 
-def update_group(group, context):
-    """Update exposed controls, leaving artist-painted coverage and additional effects alone."""
+def update_group(group, context, changed=None):
+    """Update only the edited control so unrelated artist overrides survive."""
+    from .material_anchors import queue
     if not group.recipe:
         return
-    for layer in group.id_data.paint_stack.layers:
+    stack = group.id_data.paint_stack
+    for layer in stack.layers:
         if layer.group_uid != group.uid:
             continue
-        if layer.recipe_role == 'coat':
+        if layer.recipe_role == 'coat' and changed in {None, 'color'}:
             layer.color = group.color
         for effect in layer.effects:
-            if effect.control == 'wear':
+            if effect.control not in {'wear', 'dirt'} or changed not in {None, effect.control, 'scale', 'seed'}:
+                continue
+            if changed in {None, 'wear'} and effect.control == 'wear':
                 effect['threshold'] = .61 - .125*group.wear
                 effect['strength'] = min(1., group.wear*2.)
-            elif effect.control == 'dirt':
+            elif changed in {None, 'dirt'} and effect.control == 'dirt':
                 effect['strength'] = group.dirt
-            else:
-                continue
-            effect['scale'] = group.scale
-            effect['seed'] = group.seed
-            if not any(m.stale or not m.image for m in group.id_data.paint_stack.maps):
+            if changed in {None, 'scale'}:
+                effect['scale'] = group.scale
+            if changed in {None, 'seed'}:
+                effect['seed'] = group.seed
+            if changed and not bpy.app.background:
+                queue(group.id_data, effect_uid=effect.uid)
+            elif not any(m.stale or not m.image for m in stack.maps):
                 sync_effects(layer)
+
+
+def control(key):
+    def update(group, context):
+        update_group(group, context, key)
+    return update
 
 
 def apply_base(context, *, color=(.36, .42, .48), roughness=.26, metallic=.95, height=0.,
@@ -222,7 +243,8 @@ def apply_wear_mask(context, *, wear=.6, scale=8., seed=7, noise=.16):
         raise ValueError("Select a paint layer before adding wear")
     with destination(context, mat.name, True, mat.paint_stack.resolution) as mat:
         stack = mat.paint_stack
-        bind_maps(context, stack, ('CURVATURE',))
+        if bind_maps(context, stack, ('CURVATURE',)):
+            refresh(stack)
         v2.add_effect(stack.active, "Convex Wear", map_role='CURVATURE', threshold=.61-.125*wear,
                       width=.055, strength=min(1., wear*2.), scale=scale, seed=seed, noise=noise)
         sync_effects(stack.active)
@@ -235,12 +257,107 @@ class MATERIAL_OT_recipe_rebake(bpy.types.Operator):
     bl_label = "Rebake Material Maps"
     bl_options = {'UNDO'}
 
+    @classmethod
+    def poll(cls, context):
+        from .paint_stack import MATERIAL_OT_paint_layer_edit
+        mat = getattr(context.object, 'active_material', None)
+        return bool(MATERIAL_OT_paint_layer_edit.poll(context) and mat.paint_stack.version == 2 and
+                    mat.paint_stack.tile_count == 1)
+
     def execute(self, context):
         try:
             stack = target(context).active_material.paint_stack
             bind_maps(context, stack, force=True)
             refresh(stack)
         except (ValueError, RuntimeError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+STEEL = "Weathered Painted Steel"
+
+
+def read_steel(stack):
+    if not stack.active:
+        return None
+    group = stack.groups.get(stack.active.group)
+    if not group or group.recipe != 'STEEL':
+        group = next((g for g in reversed(list(stack.groups)) if g.recipe == 'STEEL'), None)
+    if group:
+        return dict(color=tuple(group.color), wear=group.wear, dirt=group.dirt, seed=group.seed, scale=group.scale)
+    return None
+
+
+def apply_steel(context, *, color=DEFAULT_COLOR, wear=.39, dirt=.35, scale=48., seed=7,
+                resolution=1024, insert=False):
+    with destination(context, STEEL, insert, resolution) as mat:
+        stack = mat.paint_stack
+        if bind_maps(context, stack) and stack.layers:
+            refresh(stack)
+        group = new_group(stack, STEEL, color=color, wear=wear, dirt=dirt, scale=scale, seed=seed)
+
+        def finish(role, name, rgb, roughness, metallic, height, *, fill=True):
+            layer = insert_layer(mat, name, group=group.name, role=role, fill=fill)
+            layer.color = rgb
+            layer.roughness, layer.metallic, layer.height = roughness, metallic, height
+            return layer
+
+        metal = (.36, .42, .48)
+        finish('base', "Brushed steel", metal, .36, 1, 0)
+        finish('coat', "Enamel", color, .31, 0, .04)
+        edges = finish('wear', "Worn edges", metal, .48, 1, -.02)
+        v2.add_effect(edges, "Convex Wear", map_role='CURVATURE', control='wear', noise=.19, width=.042)
+        dirt_layer = finish('dirt', "Cavity dirt", (.06, .026, .009), .87, .04, .06)
+        v2.add_effect(dirt_layer, "Cavities", map_role='CAVITY', control='dirt', noise=.28,
+                      threshold=.036, width=.13)
+        scratch = finish('scratch', "Scratches", (.47, .51, .55), .25, 1, -.13, fill=False)
+        index, uid = stack.active_index, scratch.uid
+        edge = finish('rim', "Scratch edges", metal, .76, 1, 0)
+        edge.lock_color = edge.lock_height = edge.lock_metallic = True
+        v2.add_effect(edge, "Scratch border", anchor_uid=uid, edge_width=2, threshold=.22, width=.4)
+        group.recipe = 'STEEL'
+        update_group(group, context)
+        sync_effects(edge)
+        stack.active_index = index
+        mat.diffuse_color = (*color, 1.)
+    return mat
+
+
+class MATERIAL_OT_apply_steel(bpy.types.Operator):
+    """Create editable steel on this slot or insert it on a copy above the selected paint layer.
+    Bake curvature, cavities and ambient occlusion from the active UV map"""
+    bl_idname = "material.apply_steel"
+    bl_label = STEEL
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.object
+        if not obj or obj.type != 'MESH' or not obj.is_editable:
+            cls.poll_message_set("Select an editable mesh")
+            return False
+        if not obj.data.uv_layers.active:
+            cls.poll_message_set("Unwrap the mesh first")
+            return False
+        mat = obj.active_material
+        if mat:
+            stack = mat.paint_stack
+            if stack.tile_count != 1:
+                cls.poll_message_set("Steel requires one UV tile")
+                return False
+            if stack.version and (stack.version not in {1, 2} or stack.inspection != 'MATERIAL' or
+                                  not mat.node_tree or any(n.get("material_preview") for n in mat.node_tree.nodes)):
+                cls.poll_message_set("Return to the live paint material first")
+                return False
+        return True
+
+    def execute(self, context):
+        previous = context.object.active_material
+        size = previous.paint_stack.resolution if previous else 1024
+        try:
+            apply_steel(context, resolution=size, insert=True)
+        except (RuntimeError, ValueError, MemoryError) as error:
             self.report({'WARNING'}, str(error))
             return {'CANCELLED'}
         return {'FINISHED'}

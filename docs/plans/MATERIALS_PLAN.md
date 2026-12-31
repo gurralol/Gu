@@ -171,7 +171,7 @@ context ownership. Discard results from jobs whose input generation changed.
 
 - [x] **3.1** Introduce a reusable group recipe with inputs for base color, wear, dirt, scale and seed. Bind map roles at insertion. Prompt for missing maps and preserve manual overrides after rebake.
 - [x] **3.2** Add a named reference to coverage or a channel below the consuming layer. Prevent self-reference and indirect cycles on insertion and move. Show affected consumers before delete, with relink, freeze or cancel.
-- [ ] **3.3** Build Weathered Painted Steel with base steel, colored coat, broken curvature wear, cavity dirt and a painted scratch mask. Let the scratch expose metal and change adjacent roughness. Test erasing and undo.
+- [x] **3.3** Build Weathered Painted Steel with base steel, colored coat, broken curvature wear, cavity dirt and a painted scratch mask. Let the scratch expose metal and change adjacent roughness. Test erasing and undo.
 - [ ] **3.4** Save via L2, append to the helmet and box with independent overrides and different curvature maps. Verify the source object, old UV layout and scratch pixels do not leak into a reusable recipe.
 - [ ] **3.5** Export color, ORM, height and normal at 1K and 2K, then reopen offline on a clean profile. Compare with the preview. Document the complete artist workflow, clicks, unexpected waits and missing controls.
 
@@ -425,3 +425,5 @@ measurements where relevant, limitations and the path to any external review fil
 **3.1** — `recipe_test.py` passed a missing curvature input, live control adjustment and three-map rebake with the original painted coverage and local seed intact. Bindings are limited to a single tile.
 
 **3.2** — `anchor_test.py` checked coverage and roughness, propagation to shader masks, ordered dependencies and both recovery choices. `anchor_live.py` ran in Layout at 100% and 125%. The remove dialog named the consumer and effect. Esc kept Scratches selected, and Freeze retained its packed signal. Screenshots are in Stage2/references-*.png. Version 2 additions and duplicates insert above the active layer. Reference masks currently require a single tile.
+
+**3.3** — `steel_test.py` passed a projected Gouache stroke, Ctrl erase, repeated undo/redo, map rebake, packed reload, layer insertion and manual threshold preservation. `stylized/ui_test.py` checks the same controls and targets in both editors. `steel_live.py` used the header in a 1280 × 940 factory window at 100% and 125%. Moved Layers beside Patterns when the original position was offscreen. Verified UV guard, scratch target, snapshot and return to live paint. See Stage2/steel-*.png. Version 1 style and flatten operators stay on legacy stacks. The steel recipe defaults to .39 wear and scale 48 after comparing box and helmet renders.
