@@ -13,6 +13,7 @@ TOOLS = [
     ('FILL', "Polygon Fill", "Paint the chosen region on the active coverage or mask"),
     ('STITCHES', "Stitches", "Place editable stitches along a path on the surface"),
     ('RIBBON', "Ribbon", "Sweep a continuous strip along surface handles"),
+    ('DECAL', "Decal", "Place an image over a curved surface across UV seams"),
 ]
 MODES = [
     ('FACE', "Face", "The clicked polygon"),
@@ -38,6 +39,17 @@ class MaterialSurfaceSettings(PropertyGroup):
         ('ROUND', "Round", ""), ('FLAT', "Flat", ""), ('SQUARE', "Square", "")])
     stripe: BoolProperty(name="Stripe Texture")
     phase: FloatProperty(name="Texture Phase", min=0, max=1)
+    image: PointerProperty(name="Image", type=bpy.types.Image)
+    scale: FloatProperty(name="Scale", min=.001, default=1.)
+    rotation: FloatProperty(name="Rotation", subtype='ANGLE')
+    depth: FloatProperty(name="Depth", subtype='DISTANCE', min=.00001, default=.1)
+    angle: FloatProperty(name="Facing Limit", subtype='ANGLE', min=0, max=3.141593, default=1.396263)
+    wrap: BoolProperty(name="Wrap over Curves", default=True)
+    opacity: FloatProperty(name="Opacity", min=0, max=1, default=1., subtype='FACTOR')
+    use_color: BoolProperty(name="Base Color", default=True)
+    use_roughness: BoolProperty(name="Roughness")
+    use_metallic: BoolProperty(name="Metallic")
+    use_height: BoolProperty(name="Height")
     mode: EnumProperty(name="Region", items=MODES)
     action: EnumProperty(name="Coverage", items=[
         ('ADD', "Add", "Reveal the chosen area"), ('SUBTRACT', "Subtract", "Erase the chosen area"),
@@ -104,6 +116,8 @@ class MATERIAL_OT_surface_draw(Operator):
             stack = surf.target(obj, obj.active_material)
             self._tool = settings(context).tool
             self._handles = None
+            if self._tool in source.IMAGE_TOOLS and not settings(context).image:
+                raise ValueError("Choose an image first")
             self._edit = stack.active.uid if self.edit else ""
             if self._tool == 'FILL':
                 surf.region_image(stack)
@@ -127,6 +141,9 @@ class MATERIAL_OT_surface_draw(Operator):
         context.workspace.status_text_set(
             "Click or drag a point   •   Shift drag tangent   •   Backspace remove   •   Enter apply   •   Esc cancel"
             if self._handles else "Left click to fill   •   Ctrl click to erase   •   Esc to cancel")
+        if self._tool == 'DECAL':
+            context.workspace.status_text_set(
+                "Pick center   •   Optional second point sets right edge   •   Enter apply   •   Esc cancel")
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
 
@@ -147,7 +164,7 @@ class MATERIAL_OT_surface_draw(Operator):
                 if not stack or self._edit and stack.active.uid != self._edit:
                     raise ValueError("Restore the active layer")
                 source.create(context.object, self._surface, self._handles.points, source.settings(settings(context)),
-                              self._tool, stack.active if self._edit else None)
+                              self._tool, stack.active if self._edit else None, image=settings(context).image)
                 context.view_layer.update()
                 paint_stack.select_canvas(context.object.active_material)
             except (RuntimeError, ValueError) as error:
@@ -190,6 +207,8 @@ class MATERIAL_OT_surface_settings(Operator):
             data = source.description(stack.active if stack else None)
             if self.load:
                 opt.tool = data['tool']
+                if opt.tool in source.IMAGE_TOOLS:
+                    opt.image = stack.active.surface_image
                 for key, value in data['options'].items():
                     setattr(opt, key, value)
             else:
@@ -197,7 +216,7 @@ class MATERIAL_OT_surface_settings(Operator):
                     raise ValueError("Load settings for this layer first")
                 with surf.geometry(context.object, context.evaluated_depsgraph_get()) as mesh:
                     source.create(context.object, surf.Surface(context.object, mesh), data['handles'],
-                                  source.settings(opt), opt.tool, stack.active)
+                                  source.settings(opt), opt.tool, stack.active, image=opt.image)
                 context.view_layer.update()
                 paint_stack.select_canvas(context.object.active_material)
         except (RuntimeError, ValueError) as error:
@@ -218,7 +237,14 @@ def draw_tools(layout, context):
         row.label(text=layer.name, icon='CURVE_DATA')
         row.operator("material.surface_settings", text="Load Settings").load = True
     if opt.tool != 'FILL':
+        if opt.tool in source.IMAGE_TOOLS:
+            layout.template_ID(opt, "image", open="image.open")
         for key in source.FIELDS[opt.tool]:
+            if key in source.CHANNELS:
+                if key == 'use_color':
+                    row = layout.grid_flow(columns=2, align=True)
+                row.prop(opt, key)
+                continue
             if key in {'cap', 'taper'} and opt.closed:
                 continue
             if opt.tool == 'RIBBON' and key in {'spacing', 'phase'} and not opt.stripe:
@@ -276,5 +302,7 @@ classes = (MaterialSurfaceSettings, MATERIAL_OT_surface_draw, MATERIAL_OT_surfac
 def register(enable):
     if enable:
         bpy.types.Scene.material_surface = PointerProperty(type=MaterialSurfaceSettings)
+        paint_stack.MaterialPaintLayer.surface_image = PointerProperty(type=bpy.types.Image)
     else:
+        del paint_stack.MaterialPaintLayer.surface_image
         del bpy.types.Scene.material_surface

@@ -185,6 +185,79 @@ class Paths(unittest.TestCase):
             np.testing.assert_array_equal(expected, alpha(obj))
 
 
+class Projection(unittest.TestCase):
+    def decal(self):
+        from bl_operators import material_surface_source as source
+        image = bpy.data.images.new("Ink", 16, 16, alpha=True, float_buffer=True)
+        image.pixels.foreach_set(np.tile(np.array([.78, .31, .07, .8], np.float32), 256))
+        image.pack()
+        opt = bpy.context.scene.material_surface
+        opt.tool, opt.image = 'DECAL', image
+        opt.width, opt.opacity, opt.depth = 1.8, .65, .25
+        return image, source.settings(opt)
+
+    def test_tiles(self):
+        from bl_operators import material_surface_source as source, material_eval
+        obj = setup(tiles='1001,1002')
+        for loop in obj.data.loops:
+            obj.data.uv_layers.active.uv[loop.index].vector.x *= 2
+        image, options = self.decal()
+        surface = surf.Surface(obj, obj.data)
+        layer = source.create(obj, surface, [handle(surface, 2., .5)], options, 'DECAL', image=image)
+        for tile in (1001, 1002):
+            self.assertGreater(alpha(obj, tile=tile).max(), .75)
+            _, weight = material_eval.evaluate(layer.id_data.paint_stack, 'color', tile=tile)
+            self.assertAlmostEqual(weight.max(), .52, places=2)
+            self.assertAlmostEqual(surf.pixels(layer.pigment, tile)[..., 0].max(), .78, places=5)
+        self.assertTrue(layer.lock_height)
+        self.assertFalse(layer.lock_color)
+        options['use_color'] = False
+        with self.assertRaisesRegex(ValueError, "channel"):
+            source.create(obj, surface, [], options, 'DECAL', image=image)
+
+    def test_helmet(self):
+        from mathutils import Vector
+        from bl_operators import material_surface_source as source, material_surface_projection as proj
+        obj = setup()
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12)
+        helm = bpy.context.object
+        helm.data.materials.append(obj.active_material)
+        stack = obj.active_material.paint_stack
+        stack.source_object = helm
+        image, options = self.decal()
+        options['width'], options['depth'], options['angle'] = 1.55, 3., 1.5
+        surface = surf.Surface(helm, helm.data)
+        handle = surface.anchor(surface.bvh.ray_cast(Vector((.18, .07, 2.)), Vector((0., 0., -1.))))
+        args = (surface, stack, 1001, [handle])
+        options['_pixels'] = proj.linear(image)
+        wrapped = proj.paint_decal(*args, options)['coverage']
+        planar = proj.paint_decal(*args, dict(options, wrap=False))['coverage']
+        shallow = proj.paint_decal(*args, dict(options, depth=.1))['coverage']
+        self.assertGreater(wrapped.sum(), shallow.sum())
+        self.assertGreater(planar.sum(), wrapped.sum())
+
+    def test_thin_wall(self):
+        from bl_operators import material_surface_source as source
+        obj = setup()
+        # Fold the second half around the center so the reverse face lies behind the front.
+        for v in obj.data.vertices:
+            if v.co.x > 2:
+                v.co.x = 4-v.co.x
+                v.co.z = -.02
+        obj.data.update()
+        surface = surf.Surface(obj, obj.data)
+        image, options = self.decal()
+        options['width'] = 1.25
+        layer = source.create(obj, surface, [handle(surface, 1., .5)], options, 'DECAL', image=image)
+        self.assertEqual(alpha(obj)[:, 32:].max(), 0.)
+        options['angle'] = 3.141593
+        source.create(obj, surface, [handle(surface, 1., .5)], options, 'DECAL', layer, image=image)
+        self.assertGreater(alpha(obj)[:, 32:].max(), .5)
+        options['depth'] = .005
+        source.create(obj, surface, [handle(surface, 1., .5)], options, 'DECAL', layer, image=image)
+        self.assertEqual(alpha(obj)[:, 32:].max(), 0.)
+
+
 if __name__ == '__main__':
     if not unittest.main(argv=[__file__], exit=False).result.wasSuccessful():
         raise AssertionError("Surface tool checks failed")

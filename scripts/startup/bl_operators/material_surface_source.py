@@ -8,10 +8,16 @@ import numpy as np
 from . import material_recipe, paint_stack, material_surface_mesh as surf, material_surface_paths as paths
 
 
-LABELS = {'STITCHES': "Stitches", 'RIBBON': "Ribbon"}
+from . import material_surface_projection as projection
+
+
+LABELS = {'STITCHES': "Stitches", 'RIBBON': "Ribbon", 'DECAL': "Decal"}
+IMAGE_TOOLS = {'DECAL'}
+CHANNELS = ('use_color', 'use_roughness', 'use_metallic', 'use_height')
 FIELDS = {'STITCHES': ('width', 'spacing', 'twist', 'taper', 'closed', 'smooth')}
 FIELDS['RIBBON'] = ('width', 'profile', 'taper', 'cap', 'closed', 'smooth', 'stripe', 'spacing', 'phase')
-RENDER = {'STITCHES': paths.paint_stitches, 'RIBBON': paths.paint_ribbon}
+FIELDS['DECAL'] = ('width', 'scale', 'rotation', 'depth', 'angle', 'wrap', 'opacity', *CHANNELS)
+RENDER = {'STITCHES': paths.paint_stitches, 'RIBBON': paths.paint_ribbon, 'DECAL': projection.paint_decal}
 
 
 def description(layer):
@@ -30,7 +36,7 @@ def settings(opt):
     return {key: getattr(opt, key) for key in FIELDS[opt.tool]}
 
 
-def create(obj, surface, handles, options, tool, layer=None):
+def create(obj, surface, handles, options, tool, layer=None, *, image=None):
     """Render into detached images before inserting or changing the layer."""
     stack = obj.active_material.paint_stack if layer is None else layer.id_data.paint_stack
     mat = stack.id_data
@@ -41,6 +47,11 @@ def create(obj, surface, handles, options, tool, layer=None):
         raise ValueError("Unlock the target and use an unrecorded surface source")
     label = LABELS[tool]
     data = json.dumps(dict(version=1, handles=handles, options=options, tool=tool), allow_nan=False)
+    if 'use_color' in options and not any(options[name] for name in CHANNELS):
+        raise ValueError("Enable at least one material channel")
+    source_image = image
+    if tool in IMAGE_TOOLS:
+        options = dict(options, _pixels=projection.linear(image))
     images = {}
     seen = False
     try:
@@ -75,6 +86,23 @@ def create(obj, surface, handles, options, tool, layer=None):
     canvas = next(n for n in mat.node_tree.nodes if n.get('paint_uid') == layer.uid and
                   n.get('paint_role') == 'canvas')
     layer.coverage = canvas.image = images.pop('coverage')
+    if tool in IMAGE_TOOLS:
+        layer.surface_image = source_image
+    if 'pigment' in images:
+        tree = mat.node_tree
+        owned = {n.get('paint_role'): n for n in tree.nodes if n.get('paint_uid') == layer.uid}
+        node = owned.get('pigment')
+        if not node:
+            mix = owned['color']
+            node = paint_stack.layer_node(tree, layer, "ShaderNodeTexImage", "pigment",
+                                          (mix.location.x-620, mix.location.y+400))
+            tree.links.new(node.outputs['Color'], mix.inputs[7])
+        layer.pigment = node.image = images.pop('pigment')
+    if 'opacity' in options:
+        layer.opacity = options['opacity']
+    if 'use_color' in options:
+        for role in paint_stack.CHANNELS:
+            setattr(layer, 'lock_'+role, not options['use_'+role])
     layer['gu_surface_tool'] = tool
     layer['gu_surface_data'] = data
     mat.update_tag()
@@ -84,4 +112,5 @@ def create(obj, surface, handles, options, tool, layer=None):
 def rebuild(obj, layer):
     data = description(layer)
     with surf.geometry(obj, bpy.context.evaluated_depsgraph_get()) as mesh:
-        return create(obj, surf.Surface(obj, mesh), data['handles'], data['options'], data['tool'], layer)
+        return create(obj, surf.Surface(obj, mesh), data['handles'], data['options'], data['tool'], layer,
+                      image=layer.surface_image)

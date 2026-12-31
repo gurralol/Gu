@@ -54,6 +54,18 @@ class Handles:
         old_width = gpu.state.line_width_get()
         try:
             gpu.state.line_width_set(2.)
+            opt = bpy.context.scene.material_surface
+            if opt.tool == 'DECAL' and not self.editor and opt.image:
+                from . import material_surface_projection as projection, material_surface_source as source
+                try:
+                    origin, u, v, _, size = projection.axes(self.surface, self.points, source.settings(opt))
+                    aspect = opt.image.size[1]/max(1, opt.image.size[0])
+                    border = [self.screen({'point': origin + (u*x + v*y*aspect)*(size*opt.scale*.5)})
+                              for x, y in ((-1, -1), (-1, 1), (1, 1), (1, -1))]
+                    if all(p is not None for p in border):
+                        draw('LINE_LOOP', border, (.25, .75, 1., 1.))
+                except ValueError:
+                    pass
             if len(coords) > 1:
                 closed = bpy.context.scene.material_surface.closed
                 draw('LINE_LOOP' if closed else 'LINE_STRIP', coords, (1., .49, .08, 1.))
@@ -87,6 +99,8 @@ class Handles:
                     if co is not None and (mouse-co).length <= 10:
                         self.drag = (index, key or ('tangent' if event.shift else ''))
                         return
+            if context.scene.material_surface.tool == 'DECAL' and len(points) == 2:
+                points.pop()
             points.append(self.surface.pick(context, region, mouse))
             points[-1]['pressure'] = float(event.pressure) if event.is_tablet else 1.
             self.drag = (len(points)-1, 'tangent' if event.shift else '')

@@ -19,3 +19,9 @@ Select an existing path layer and choose **Load Settings** before trying differe
 ## Ribbon
 
 Use **Ribbon** for continuous trim. Width Profile can stay constant, swell in the middle or pulse three times. Corners are rounded. Open ends can be Round, Flat or Square. Turn on Stripe Texture and set Spacing in scene units. Texture Phase advances the stripe by a fraction of one period. Closed loops round to a whole number of periods. Paths are saved independently on each generated layer.
+
+## Decal
+
+Select a single source image with alpha. Choose the material channels to affect. **Base Color** uses the image RGB. Set roughness, metallic and signed height values on the resulting paint layer. **New Decal** starts placement. Click the center. A second handle can set the right edge, overriding Width. Scale and Rotation adjust either placement. The blue outline in the viewport is the local projection plane. Enter commits. Use **Load Settings** and **Edit Points** to reposition it.
+
+**Depth** limits distance from the local plane on either side. **Facing Limit** rejects faces whose normals point away from the decal. Keep it below 90° for thin objects. **Wrap over Curves** approximates the arc along bends using face normals. It works best on smoothly tessellated surfaces. It does not unwrap folds or perform an occlusion bake. A single placement can cross UV tiles in the active set. Pack the source image before sharing an editable file.

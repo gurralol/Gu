@@ -50,6 +50,10 @@ def run():
     opt.tool = tool
     opt.width = .26
     opt.spacing = .33
+    if tool == 'DECAL':
+        opt.image = bpy.data.images.new("Registration", 12, 12, alpha=True)
+        opt.image.generated_color = (.8, .25, .1, 1.)
+        opt.image.pixels[3] = 1.
     yield .55
     next(r for r in area.regions if r.type == 'UI').active_panel_category = 'Tool'
     bpy.ops.ed.undo_push(message="Empty canvas")
