@@ -13,9 +13,11 @@ from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 from . import material_pack as pack, material_publish_graph as graphs, material_shelf_preview as views
 from . import material_publish_versions as revisions
 
-CATALOGS = dict(procedural='Graphs', smart='Smart Materials', mask='Masks', brush='Brushes',
+CATALOGS = dict(procedural='Graphs', pattern='Patterns', generator='Generators',
+                smart='Smart Materials', mask='Masks', brush='Brushes',
                 stamp='Stamps', filter='Filters', environment='Lighting', template='Export Templates')
-GRAPH_TYPES = dict(procedural='procedural', filter='filter', mask_graph='mask', brush_graph='brush')
+GRAPH_TYPES = dict(procedural='procedural', pattern='pattern', generator='generator',
+                   filter='filter', mask_graph='mask', brush_graph='brush')
 COLLECTION = dict(NODETREE='node_groups', MATERIAL='materials', IMAGE='images', WORLD='worlds', BRUSH='brushes')
 EXPORT = 'material-paint-template-v1'
 TEMPLATE = ('export_preset', 'export_format', 'normal_convention', 'normal_strength')
@@ -106,7 +108,7 @@ def detached(source, kind, title, freeze):
 
     if source.id_type == 'NODETREE':
         block = graphs.clone(source, image_copy)
-        if kind in {'mask', 'brush', 'filter'}:
+        if kind in {'mask', 'brush', 'filter', 'pattern', 'generator'}:
             block["designer_use"] = kind
     elif kind == 'stamp':
         block = image_copy(source)
@@ -331,7 +333,8 @@ def apply_graph(context, path, item, resolution, *, insert):
     kept = set(bpy.data.user_map())
     try:
         tree = load(path.parents[2], item['id'])
-        kind = {'procedural': 'material', 'mask': 'mask', 'filter': 'filter'}[item['kind']]
+        kind = {'procedural': 'material', 'pattern': 'material', 'generator': 'mask',
+                'mask': 'mask', 'filter': 'filter'}[item['kind']]
         return md.apply(context, tree, kind=kind, resolution=resolution, insert=insert)
     except Exception:
         created = {b for b in set(bpy.data.user_map())-kept if b.id_type in {'NODETREE', 'IMAGE'}}
@@ -377,6 +380,8 @@ class MATERIAL_OT_publish_asset(bpy.types.Operator):
 
     kind: EnumProperty(name="Type", options={'SKIP_SAVE'}, items=[
         ('procedural', "Material Graph", ""), ('filter', "Filter Graph", ""),
+        ('pattern', "Pattern Graph", "Insert a repeating color or height signal"),
+        ('generator', "Generator Graph", "Generate a reusable mask on the active layer"),
         ('mask_graph', "Mask Graph", "Apply an editable graph to a paint layer as a mask"),
         ('brush_graph', "Brush Alpha Graph", "Evaluate a brush tip for the active Draw brush"),
         ('smart', "Material Folder", ""), ('mask', "Smart Mask", ""),
@@ -500,7 +505,7 @@ def draw_publish(layout, tree):
         op.source = tree.name
         from .material_templates import validate_outputs
         try:
-            validate_outputs(tree, GRAPH_TYPES[op.kind])
+            validate_outputs(tree, 'mask' if op.kind == 'generator' else GRAPH_TYPES[op.kind])
         except (ValueError, KeyError) as error:
             layout.label(text=str(error), icon='ERROR', translate=False)
     revisions.draw_versions(layout, tree)

@@ -22,7 +22,7 @@ _GROUPS = {'MATERIAL': 'Material', 'IMAGE': 'Image', 'BRUSH': 'Brush', 'WORLD': 
 
 def accepts(kind, id_type):
     return (_TYPES.get(kind) == id_type or
-            (kind in {'mask', 'filter', 'brush'} and id_type == 'NODETREE'))
+            (kind in {'mask', 'filter', 'brush', 'generator', 'pattern'} and id_type == 'NODETREE'))
 
 
 _inspected = {}
@@ -257,7 +257,7 @@ def apply_material(context, path, item, *, insert, resolution):
         return apply_template(context, path, item)
     if item['features'] == [material_smart.FEATURE]:
         return material_smart.apply(context, path, item, insert=insert, resolution=resolution)
-    if item['features'] == ['material-paint-core-v1']:
+    if item['features'] in (['material-paint-core-v1'], ['material-paint-maps-v1']):
         from .material_shelf_core import apply
         apply(context, path, item, insert=insert, resolution=resolution)
     elif kind == 'smart':

@@ -65,7 +65,9 @@ def metadata(tree, kind):
     if tree.bl_idname != TREE:
         raise ValueError("Choose a Material Designer graph")
     md.validate(tree)
-    roles = material_templates.validate_outputs(tree, kind)
+    roles = material_templates.validate_outputs(tree, 'mask' if kind == 'generator' else kind)
+    if kind == 'pattern' and not {'color', 'height'}.intersection(roles):
+        raise ValueError("Connect a height or color output to use a repeating pattern")
     return dict(features=[FEATURE], required_maps=sorted(md.required_maps(tree)),
                 inputs=inputs(tree), outputs=list(roles), dimensions_m=[float(tree.size)]*2,
                 tiling='XY' if tree.wrap else 'NONE')

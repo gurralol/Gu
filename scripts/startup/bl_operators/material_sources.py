@@ -204,3 +204,4 @@ from .material_transforms import sample  # noqa: E402, F401
 from .material_noise import channel_pattern  # noqa: E402, F401
 from . import material_distribution  # noqa: E402, F401
 from . import material_tone  # noqa: E402, F401
+from . import material_motifs  # noqa: E402, F401

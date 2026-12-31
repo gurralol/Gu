@@ -6,6 +6,7 @@ import numpy as np
 from . import material_recipe as recipe, material_shelf_io as io, paint_style
 
 FEATURE = 'material-paint-core-v1'
+MAPSET = 'material-paint-maps-v1'
 PATTERNS = ('PORES', 'FUR', 'WRINKLE', 'FISH', 'REPTILE', 'HEX', 'VEINS', 'CRACKS',
             'CELLS', 'BARK', 'ROCK', 'WOOD', 'WEAVE', 'DOTS', 'STRIPES', 'CHECKER')
 
@@ -89,13 +90,18 @@ def apply(context, path, item, *, insert, resolution):
     from . import material_generators, material_eval
     kind, uid = item['kind'], item['id']
     prefix = 'offline-' + kind + '-'
-    if (item['features'] != [FEATURE] or not uid.startswith(prefix) or
-            not uid[len(prefix):].isdigit() or len(uid) != len(prefix)+3):
+    if item['features'] == [MAPSET] and kind == 'base':
+        # The shader graph is never run. Only read the embedded, labeled map set.
+        i = None
+    elif (item['features'] == [FEATURE] and uid.startswith(prefix) and
+          uid[len(prefix):].isdigit() and len(uid) == len(prefix)+3):
+        i = int(uid[-3:])
+    else:
         raise ValueError("Unsupported core asset revision")
-    i = int(uid[-3:])
     if kind in {'mask', 'generator', 'smart'} and 1 <= i <= 6:
         return material_generators.make(context, kind, uid, insert=insert, resolution=resolution)
-    if kind not in {'base', 'pattern', 'filter'} or not 1 <= i <= {'base': 12, 'pattern': 16, 'filter': 6}[kind]:
+    if i is not None and (kind not in {'base', 'pattern', 'filter'} or
+                          not 1 <= i <= {'base': 12, 'pattern': 16, 'filter': 6}[kind]):
         raise ValueError("Choose an available core material, pattern or filter")
     old = context.object.active_material
     if kind == 'filter' and not (insert and old and old.paint_stack.active):
