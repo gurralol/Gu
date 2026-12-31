@@ -1,0 +1,9 @@
+Faceted Gem | cells 8 | island 8 | difference .89 .78 | 230f56 8c2faf 66e8f4 | .21 .008 .29 .14 1
+Carved Planks | panel 2 5 .033 .5 .015 0 horizontal .27 | grain 5 13 | multiply .78 1.09 | 50231c a75836 de9b49 | .9 .004 .87 .56 0
+Hand-Laid Shingles | scale 7 8 .16 .5 .05 0 horizontal .17 | scallop 7 8 .145 .5 | union .83 1.33 | 571b2b c65131 f69443 | 1.2 .009 .64 .44 0
+Storybook Bark | sine 2 12 .148 .02 .045 .09 vertical 1.7 | grain 6 9 vertical | union .47 1.3 | 331233 924130 f7a748 | .82 .009 .79 .52 0
+Patchwork Cloth | panel 6 6 .043 | island 6 .15 | multiply .92 .86 | 331d50 a93f60 e9b658 | .52 .0012 .82 .59 0
+Swirled Marble | clouds 7 3.8 | spiral 2 2 .12 0 .03 .02 horizontal .46 | difference .51 .81 | 032b34 1a9d8e f1d984 | .43 .00076 .38 .16 0
+Glitter Lacquer | !cells 77 | island 42 | multiply .94 .49 .27 .84 | 361353 962796 f5e23d | .19 .00016 .41 .16 1
+Comic Halftone | disc 23 23 .13 .5 | noise 4 | multiply .97 .74 | f8df99 e57451 331839 | .16 .00005 .77 .65 0
+Mosaic Glass | edge 11 | island 11 | union .47 1.12 | 26222f 1aa4b6 eddc8c | .48 .0034 .49 .15 0
