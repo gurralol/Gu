@@ -67,3 +67,50 @@ def preview(kind, block, settings=None):
         native.image_pixels_float[:] = np.clip(rgba, 0., 1.).ravel()
     digest = hashlib.sha256(np.asarray(native.image_pixels[:], dtype='<i4').tobytes()).hexdigest()
     return dict(camera=camera, rig='Local swatch', settings='256 px', seed=7, sha256=digest)
+
+
+def encode_png(display):
+    """Deterministic 8-bit RGB PNG from a Blender bottom-up, display-referred buffer."""
+    import struct
+    import zlib
+
+    def chunk(name, data):
+        return struct.pack('>I', len(data)) + name + data + struct.pack('>I', zlib.crc32(name + data))
+
+    height, width, channels = display.shape
+    if channels != 3 or not np.isfinite(display).all():
+        raise ValueError("Provide a finite RGB preview")
+    rgb = np.rint(np.clip(display[::-1], 0, 1) * 255).astype(np.uint8)
+    # Sub filter reduces the size of smooth gradients without changing the sample transform.
+    rgb[:, 1:] -= rgb[:, :-1]
+    filtered = np.empty((height, width*3+1), dtype=np.uint8)
+    filtered[:, 0] = 1
+    filtered[:, 1:] = rgb.reshape(height, -1)
+    header = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'sRGB', b'\x00') +
+            chunk(b'IDAT', zlib.compress(filtered.tobytes(), 4)) + chunk(b'IEND', b''))
+
+
+def composite(rgb, alpha):
+    """Contrast the artwork with a quiet neutral checker, keeping its original pixels untouched."""
+    average = np.mean(rgb[alpha > .1]) if np.any(alpha > .1) else 0
+    background = .63 if average < .42 else .19
+    y, x = np.indices(alpha.shape)
+    checker = background + ((x//64 + y//64) % 2)*.045
+    return rgb*alpha[..., None] + checker[..., None]*(1-alpha[..., None])
+
+
+def catalog_views(block, display, camera, *, example=None, seed=8173, transform='sRGB', width=.2):
+    """Native 256 px thumbnail, exact detail and optionally a separate usage demonstration."""
+    if display.shape != (1024, 1024, 3):
+        raise ValueError("Provide a 1024 px square RGB view")
+    card = np.ones((256, 256, 4), dtype=np.float32)
+    card[:, :, :3] = display.reshape(256, 4, 256, 4, 3).mean(axis=(1, 3))
+    native = block.preview_ensure()
+    native.image_size = (256, 256)
+    native.image_pixels_float[:] = np.clip(card, 0, 1).ravel()
+    digest = hashlib.sha256(np.asarray(native.image_pixels[:], dtype='<i4').tobytes()).hexdigest()
+    info = dict(camera=camera, rig='Material Paint review v1', seed=seed, sha256=digest,
+                settings=f'{transform}, EV 0, {width:g} m reference, 1024 detail, 256 shelf')
+    return dict(preview=info, detail=encode_png(display),
+                example=encode_png(example) if example is not None else None)

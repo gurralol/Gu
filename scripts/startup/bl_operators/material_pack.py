@@ -18,7 +18,8 @@ KINDS = {'base', 'procedural', 'smart', 'mask', 'generator', 'brush',
 ID_TYPES = {'MATERIAL', 'BRUSH', 'NODETREE', 'IMAGE', 'WORLD'}
 CATALOG = "blender_assets.cats.txt"
 MAX_ITEMS = 10000
-MAX_FILES = MAX_ITEMS * 2 + 2
+MAX_FILES = MAX_ITEMS * 4 + 2
+VIEWS = ('detail', 'example')
 MAX_BYTES = 4 * 1024**3
 MAX_METADATA = 8 * 1024 * 1024
 
@@ -127,7 +128,13 @@ def validate_item(item, app_version=None):
            all(review[k] is None or _text(review[k]) for k in ('reviewer', 'evidence')),
            f"{uid}: pilot packs are local only")
     preview = item['preview']
-    _keys(preview, "camera rig settings seed sha256")
+    _check(isinstance(preview, dict), f"{uid}: expected preview dictionary")
+    _keys({k: v for k, v in preview.items() if k not in VIEWS}, "camera rig settings seed sha256")
+    for key in VIEWS:
+        if key in preview:
+            _keys(preview[key], "sha256 bytes")
+            _check(_digest(preview[key]['sha256']) and _positive(preview[key]['bytes']) and
+                   preview[key]['bytes'] <= MAX_METADATA, f"{uid}: invalid {key} image")
     _check(all(preview[k] is None or _text(preview[k]) for k in ('camera', 'rig', 'settings')) and
            type(preview['seed']) is int and (preview['sha256'] is None or _digest(preview['sha256'])),
            f"{uid}: invalid preview")
@@ -243,7 +250,7 @@ def _export(path, block, uid, kind, catalog_id, tags):
         block.use_fake_user = fake_user
 
 
-def write_asset(root, uid, kind, datablock, catalog, *, tags=(), version=1, **metadata):
+def write_asset(root, uid, kind, datablock, catalog, *, tags=(), version=1, detail=None, example=None, **metadata):
     """Export a local ID into a new standalone directory in a private working pack."""
     import bpy
     import tempfile
@@ -265,6 +272,11 @@ def write_asset(root, uid, kind, datablock, catalog, *, tags=(), version=1, **me
                     preview=dict(camera=None, rig=None, settings=None, seed=0, sha256=None))
     _check(metadata.keys() <= defaults.keys(), f"Unsupported metadata {metadata.keys() - defaults.keys()}")
     defaults.update(metadata)
+    supplemental = {k: v for k, v in zip(VIEWS, (detail, example)) if v is not None}
+    defaults['preview'] = dict(defaults['preview'])
+    for key, pixels in supplemental.items():
+        _check(_preview_header(pixels), "Provide 1024 px RGB PNG previews")
+        defaults['preview'][key] = dict(sha256=hashlib.sha256(pixels).hexdigest(), bytes=len(pixels))
     item = dict(schema=SCHEMA, id=uid, kind=kind, version=version, type=datablock.id_type,
                 title=datablock.name, catalog=catalog, catalog_id=catalog_id, tags=tags,
                 path=f"assets/{uid}/asset.blend", images=[],
@@ -281,6 +293,8 @@ def write_asset(root, uid, kind, datablock, catalog, *, tags=(), version=1, **me
         payload = folder / 'asset.blend'
         _export(payload, datablock, uid, kind, catalog_id, tags)
         item.update(bytes=payload.stat().st_size, sha256=file_digest(payload))
+        for key, pixels in supplemental.items():
+            (folder / (key + '.png')).write_bytes(pixels)
         _write_json(folder / 'manifest.json', validate_item(item))
         folder.rename(dest)
     return item
@@ -384,12 +398,26 @@ def _catalog(items):
     return ("VERSION 1\n" + ''.join(entries)).encode('utf-8')
 
 
+def _preview_header(data):
+    return data.startswith(b'\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x04\0\0\0\x04\0\x08\x02')
+
+
 def _record(root, item):
     payload = root / item['path']
     manifest = payload.with_name('manifest.json')
     _check(not payload.is_symlink() and payload.is_file(), f"Missing or invalid asset {payload.name}")
     _check(payload.stat().st_size == item['bytes'] and file_digest(payload) == item['sha256'],
            f"Payload changed for {item['id']}")
+    for key in VIEWS:
+        path = payload.with_name(key + '.png')
+        expected = item['preview'].get(key)
+        if expected is None:
+            _check(not path.exists(), f"Undeclared {key} in {item['id']}")
+            continue
+        _check(path.is_file() and not path.is_symlink() and path.stat().st_size == expected['bytes'] and
+               file_digest(path) == expected['sha256'], f"Missing or changed {key} in {item['id']}")
+        with path.open('rb') as image:
+            _check(_preview_header(image.read(32)), f"Invalid {key} in {item['id']}")
     return dict(id=item['id'], version=item['version'], bytes=item['bytes'], sha256=item['sha256'],
                 manifest_sha256=file_digest(manifest))
 
@@ -438,9 +466,10 @@ def validate_pack(root, *, app_version=None, inspect=False):
     index = _load(root / 'pack.json')
     validate_index(index)
     ids = [entry['id'] for entry in index['items']]
-    _check(len(files) == 2 * len(ids) + 2, "Unexpected files or missing pack contents")
     _check(ids == sorted(ids), "Unsorted pack")
     items = _read_items(root, ids, app_version)
+    views = sum(k in i['preview'] for i in items for k in VIEWS)
+    _check(len(files) == 2 * len(ids) + 2 + views, "Unexpected files or missing pack contents")
     _check(index['items'] == [_record(root, item) for item in items], "Pack item or manifest changed")
     catalog = _catalog(items)
     _check(len(catalog) == (root / CATALOG).stat().st_size and (root / CATALOG).read_bytes() == catalog and
@@ -482,7 +511,8 @@ def _inventory(root):
             _check(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, f"Invalid file or link {rel}")
             _check(rel.parts in {('pack.json',), (CATALOG,)} or
                    (len(rel.parts) == 3 and rel.parts[0] == 'assets' and
-                    rel.name in {'asset.blend', 'manifest.json'}), f"Unexpected file {rel}")
+                    rel.name in {'asset.blend', 'manifest.json', 'detail.png', 'example.png'}),
+                   f"Unexpected file {rel}")
             total += info.st_size
             _check(len(files) < MAX_FILES and total <= MAX_BYTES, "Pack exceeds file or byte limit")
             if rel.name != 'asset.blend':
