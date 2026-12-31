@@ -1,0 +1,8 @@
+Flat Wash | panel 1 1 .22 0 | .95 .83 .41 .14 .03 | 156 11 .54 rake .035
+Color Block | hexagon 1 1 .23 0 | .95 .95 .13 .07 .01 | 141 8 .97 fixed .005
+Sponge Dab | pebble 6 6 .17 0 | .93 .87 .53 .58 .28 | 146 41 .71 random .24
+Gilding Flick | feather 1 2 .12 19 | .84 .96 .27 .23 .057 | 116 57 .96 rake .13
+Glitter Trail | burst 3 4 .074 34 | .91 .95 .39 .34 .27 | 115 65 .93 random .24
+Broken Contour | stitch 2 1 .14 0 | .97 .77 .37 .24 .048 | 91 66 .92 rake .029
+Bristle Drag | thread 3 11 .14 0 | .91 .92 .25 .34 .025 | 133 16 .71 rake .038
+Ink Bleed | flower 1 1 .17 -6 | .91 .94 .52 .54 .09 | 126 15 .88 random .13
