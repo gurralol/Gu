@@ -105,6 +105,17 @@ def export_maps(material, parent):
 def export_tile(stack, directory, number):
     from .paint_stack import CHANNELS, composite
 
+    if stack.version == 2:
+        from .material_output import evaluate_tile
+        channels = evaluate_tile(stack, number, packed=stack.export_preset == 'ORM')
+    else:
+        channels = None
+
+    def read(role, base=None):
+        if channels is not None:
+            return channels[role]
+        return composite(stack, role, tile=number, base=base)
+
     def write(channel, values, alpha):
         if stack.tile_count > 1:
             channel_name = channel + "." + str(number)
@@ -135,15 +146,15 @@ def export_tile(stack, directory, number):
         if stack.maps.get('AO'):
             ao = map_values(stack, 'AO')
             orm[:, :, 0] = 1 - ao[:, :, 3]*(1-ao[:, :, 0])
-        orm[:, :, 1:2] = composite(stack, 'roughness', base=.5, tile=number)[0]
-        orm[:, :, 2:] = composite(stack, 'metallic', base=0, tile=number)[0]
+        orm[:, :, 1:2] = read('roughness', base=.5)[0]
+        orm[:, :, 2:] = read('metallic', base=0)[0]
         write("orm", orm, np.ones_like(orm[:, :, :1]))
     for channel in CHANNELS:
         if stack.export_preset == 'UNLIT' and channel != 'color':
             continue
         if stack.export_preset == 'ORM' and channel in {'roughness', 'metallic'}:
             continue
-        values, alpha = composite(stack, channel, tile=number)
+        values, alpha = read(channel)
         write(channel, values, alpha)
         if channel == "height":
             normal = tangent_normal(values, stack.normal_convention, stack.normal_strength)
@@ -160,7 +171,7 @@ class MATERIAL_OT_paint_export(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         mat = getattr(context.object, "active_material", None)
-        return bool(mat and mat.paint_stack.version == 1 and mat.paint_stack.layers)
+        return bool(mat and mat.paint_stack.version in {1, 2} and mat.paint_stack.layers)
 
     def invoke(self, context, _event):
         context.window_manager.fileselect_add(self)

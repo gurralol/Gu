@@ -682,6 +682,8 @@ def draw_paint_output(layout, stack, *, style_open):
         if stack.export_preset != 'UNLIT':
             panel.prop(stack, "normal_convention")
             panel.prop(stack, "normal_strength")
+        if stack.version == 2:
+            panel.operator_menu_enum("material.paint_proof", "channel", text="Preview Export")
         panel.operator("material.paint_export", icon='EXPORT')
         panel.operator("material.paint_write_asset")
     header, panel = layout.panel("paint_stack_results", default_closed=True)
@@ -717,6 +719,13 @@ def draw_material_layers(layout, context, material, *, viewport=False):
                 layout.label(text="Add a UV map first", icon='INFO')
             else:
                 layout.operator("material.paint_local_copy", icon='DUPLICATE')
+            return
+        output = material.node_tree.get_output_node('ALL') if material.node_tree else None
+        if output and output.get("material_preview"):
+            layout.label(text="Export preview · static snapshot", icon='INFO')
+            layout.operator("material.paint_proof", text="Return to Live Material").channel = 'CLOSE'
+            layout.operator_menu_enum("material.paint_proof", "channel", text="Inspect Export")
+            layout.operator("material.paint_export", icon='EXPORT')
             return
         issue = next(issues(stack), None)
         if issue:

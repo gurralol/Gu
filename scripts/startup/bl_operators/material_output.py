@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Material Paint outputs. Keep the paintable shader and its original links intact."""
+import bpy
+
+from . import material_stack_v2 as v2
+
+
+def evaluate_tile(stack, number, *, packed=False):
+    bases = {'roughness': .5, 'metallic': 0.} if packed else None
+    result = v2.snapshot(v2.request(stack, tile=number), bases=bases)
+    if not result:
+        raise ValueError("Material changed during evaluation. Retry the export")
+    return result.channels
+
+
+def build_preview(stack):
+    """Build privately. A failed tile never replaces the last complete preview."""
+    import numpy as np
+    from .paint_stack import new_canvas, tile_buffer, tile_numbers
+    tree = bpy.data.node_groups.new("Paint · Evaluated Maps", 'ShaderNodeTree')
+    created = []
+    try:
+        for index, (role, channel) in enumerate(v2.CHANNELS.items()):
+            tree.interface.new_socket(name=channel.label, in_out='OUTPUT',
+                                      socket_type='NodeSocketColor' if role == 'color' else 'NodeSocketFloat')
+            node = tree.nodes.new("ShaderNodeTexImage")
+            node.name = role
+            node.location = -360, -310 * index
+            image = new_canvas(stack, "Preview · " + channel.label, floating=True)
+            created.append(image)
+            image.alpha_mode = 'CHANNEL_PACKED'
+            node.image = image
+        out = tree.nodes.new("NodeGroupOutput")
+        for role, channel in v2.CHANNELS.items():
+            tree.links.new(tree.nodes[role].outputs['Color'], out.inputs[channel.label])
+        size = stack.resolution
+        rgba = np.empty((size, size, 4), dtype=np.float32)
+        for number in tile_numbers(stack):
+            channels = evaluate_tile(stack, number, packed=stack.export_preset == 'ORM')
+            for role, (values, alpha) in channels.items():
+                rgba[:, :, :3] = values
+                rgba[:, :, 3:] = alpha
+                tile_buffer(tree.nodes[role].image, number).pixels.foreach_set(rgba.ravel())
+        for image in created:
+            image.update()
+            image.pack()
+        return tree
+    except Exception:
+        bpy.data.node_groups.remove(tree)
+        for image in created:
+            if not image.users:
+                bpy.data.images.remove(image)
+        raise
+
+
+def close_preview(mat):
+    tree = mat.node_tree
+    groups = []
+    for node in list(tree.nodes):
+        if node.get("material_preview_original"):
+            node.is_active_output = True
+            del node["material_preview_original"]
+        elif node.get("material_preview"):
+            if node.type == 'GROUP' and node.node_tree:
+                groups.append(node.node_tree)
+            tree.nodes.remove(node)
+    for group in groups:
+        if not group.users:
+            images = [n.image for n in group.nodes if n.type == 'TEX_IMAGE' and n.image]
+            bpy.data.node_groups.remove(group)
+            for image in images:
+                if not image.users:
+                    bpy.data.images.remove(image)
+
+
+def show_preview(stack, role):
+    from .paint_stack import select_canvas
+    mat = stack.id_data
+    tree = mat.node_tree
+    group = build_preview(stack)
+    close_preview(mat)
+    if stack.inspection != 'MATERIAL':
+        stack.inspection = 'MATERIAL'
+    original = tree.get_output_node('ALL')
+    original["material_preview_original"] = True
+
+    def add(kind, dx, dy=0):
+        node = tree.nodes.new(kind)
+        node["material_preview"] = True
+        node.location = original.location.x + dx, original.location.y - 1150 + dy
+        return node
+
+    maps = add("ShaderNodeGroup", -800)
+    maps["material_output_version"] = 1
+    maps.node_tree = group
+    if role == 'MATERIAL':
+        shader = add("ShaderNodeBsdfPrincipled", -340)
+        for name in ('Base Color', 'Roughness', 'Metallic'):
+            tree.links.new(maps.outputs[name], shader.inputs[name])
+        bump = add("ShaderNodeBump", -570, -240)
+        bump.inputs["Distance"].default_value = .02
+        tree.links.new(maps.outputs["Height"], bump.inputs["Height"])
+        tree.links.new(bump.outputs["Normal"], shader.inputs["Normal"])
+    else:
+        shader = add("ShaderNodeEmission", -340)
+        value = maps.outputs[v2.CHANNELS[role].label]
+        if role == 'height':
+            center = add("ShaderNodeMath", -570)
+            center.operation = 'MULTIPLY_ADD'
+            center.inputs[1].default_value = center.inputs[2].default_value = .5
+            tree.links.new(value, center.inputs[0])
+            value = center.outputs[0]
+        tree.links.new(value, shader.inputs['Color'])
+    output = add("ShaderNodeOutputMaterial", 0)
+    tree.links.new(shader.outputs[0], output.inputs["Surface"])
+    output.is_active_output = True
+    select_canvas(mat)
+    return group
+
+
+class MATERIAL_OT_paint_proof(bpy.types.Operator):
+    """Preview a snapshot of the evaluated paint contribution or return to the editable shader"""
+    bl_idname = "material.paint_proof"
+    bl_label = "Preview Export"
+    bl_options = {'UNDO'}
+
+    channel: bpy.props.EnumProperty(items=[
+        ('MATERIAL', "Material", "Shaded paint contribution"),
+        *((role, desc.label, "Inspect evaluated values") for role, desc in v2.CHANNELS.items()),
+        ('CLOSE', "Return to Live Material", "Restore the editable shader"),
+    ])
+
+    def execute(self, context):
+        mat = getattr(context.object, "active_material", None)
+        if not mat or mat.paint_stack.version != 2 or not mat.is_editable:
+            return {'CANCELLED'}
+        try:
+            if self.channel == 'CLOSE':
+                close_preview(mat)
+            else:
+                show_preview(mat.paint_stack, self.channel)
+        except (ValueError, RuntimeError, MemoryError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}

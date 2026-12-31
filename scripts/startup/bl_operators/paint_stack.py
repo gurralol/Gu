@@ -10,6 +10,7 @@ from bpy.props import (
 )
 from bpy.types import PropertyGroup
 from . import material_stack_v2 as v2
+from .material_output import MATERIAL_OT_paint_proof
 from . import surface_patterns
 from .paint_style import MATERIAL_OT_paint_style, MATERIAL_OT_paint_refine, MATERIAL_OT_paint_style_preset
 from .paint_export import MATERIAL_OT_paint_export
@@ -1488,7 +1489,8 @@ class MATERIAL_OT_paint_layer_add(bpy.types.Operator):
         mat = getattr(context.object, "active_material", None)
         return bool(mat and mat.is_editable and mat.paint_stack.version in {1, 2} and
                     mat.paint_stack.inspection == 'MATERIAL' and principled(mat) and
-                    (mat.paint_stack.version == 1 or not v2.binding_error(mat.paint_stack, context.object)))
+                    (mat.paint_stack.version == 1 or (not v2.binding_error(mat.paint_stack, context.object)
+                     and not mat.node_tree.get_output_node('ALL').get("material_preview"))))
 
     def execute(self, context):
         mat = context.object.active_material
@@ -1885,6 +1887,7 @@ classes = (
     MATERIAL_OT_paint_style_convert,
     MATERIAL_OT_paint_style_preset,
     v2.MATERIAL_OT_paint_convert_copy,
+    MATERIAL_OT_paint_proof,
     v2.MaterialTile,
     v2.MATERIAL_OT_paint_local_copy,
     v2.MaterialPaintEffect,
