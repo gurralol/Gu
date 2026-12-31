@@ -171,6 +171,7 @@ class _Inputs:
         self.masks = {}
         self.references = {}
         self.surfaces = {}
+        self.mask_stride = 1
 
     def surface(self, layer, role, settings):
         """Use the shader's own generator in the existing isolated CPU bake scene.
@@ -236,7 +237,7 @@ class _Inputs:
             entry = self.stack.maps.get(effect.map_role)
             if not entry or not entry.image or entry.stale:
                 raise ValueError(f"Bake a current {effect.map_role} map for {layer.name}")
-            data = _read(entry.image, self.size, self.tile)
+            data = _read(entry.image, self.size, self.tile)[::self.mask_stride, ::self.mask_stride]
             signal, validity = data[..., 0], data[..., 3]
         else:
             raise ValueError(f"{effect.name}: choose a map or reference")
@@ -440,10 +441,17 @@ def _sample_motifs(layers, samples, region, full, stride, tile):
             samples[layer.uid, "pattern"] = paint.pattern_pixels(layer.motif, region, full, stride, tile)
 
 
-def effective_mask(stack, layer, *, obj=None, tile=1001):
+def effective_mask(stack, layer, *, obj=None, tile=1001, mip=0):
     """Return only the product of live effects, excluding layer coverage and the painted mask."""
-    result = _Inputs(stack, obj, tile).effects(layer)
-    return result if result is not None else np.ones((stack.resolution, stack.resolution), np.float32)
+    inputs = _Inputs(stack, obj, tile)
+    if mip:
+        from .material_runtime import preview_mip
+        if not 0 <= mip <= preview_mip(stack, layer):
+            raise ValueError("This effect requires full resolution")
+        inputs.mask_stride = 1 << mip
+    result = inputs.effects(layer)
+    size = (stack.resolution + inputs.mask_stride - 1) // inputs.mask_stride
+    return result if result is not None else np.ones((size, size), np.float32)
 
 
 def reference_values(stack, source_layer, channel, *, obj=None, tile=1001):

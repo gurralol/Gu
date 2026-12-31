@@ -6,6 +6,7 @@ from time import perf_counter
 import bpy
 import numpy as np
 from bl_operators import material_cache, material_eval as cpu, material_filters as filters
+from bl_operators import material_anchors, material_recipe, material_runtime
 
 
 def setup(size):
@@ -177,6 +178,66 @@ class FilterTest(unittest.TestCase):
             filters.apply(data, [filters.Op(lambda a: a[1:])])
         with self.assertRaises(ValueError):
             filters.Op(np.sqrt, -1)
+
+
+class RuntimeTest(unittest.TestCase):
+    def test_priority_and_cancellation(self):
+        scheduler = material_runtime.Scheduler()
+        hidden = scheduler.submit(1, 2, "one", "a", brush=True, now=0)
+        first = scheduler.submit(2, 1, "two", "b", mip=2, now=0)
+        brush = scheduler.submit(2, 1, "two", "c", brush=True, now=0)
+        self.assertEqual(scheduler.next(1, now=0), brush)
+        scheduler.cancel(brush)
+        self.assertEqual(scheduler.next(1, now=0), first)
+        self.assertEqual(scheduler.next(2, now=0), hidden)
+        scheduler.complete(first, now=0, preview=True)
+        self.assertEqual(scheduler.next(1, now=.05), hidden)
+        refinement = scheduler.next(1, now=.2)
+        self.assertEqual(refinement.mip, 0)
+        for i in range(100):
+            last = scheduler.submit(2, 1, "two", "b", mip=2, now=.2+i*.001)
+        scheduler.complete(refinement, preview=False)
+        self.assertFalse(scheduler.current(refinement))
+        self.assertEqual(scheduler.next(1, now=1), last)
+        self.assertEqual(len(scheduler.pending), 2)
+        scheduler.reset()
+        self.assertFalse(scheduler.current(last))
+        self.assertFalse(scheduler.pending)
+
+    def test_idle_refinement(self):
+        stack = setup(513)
+        mat = stack.id_data
+        mat = material_recipe.apply_wear_mask(bpy.context)
+        stack = mat.paint_stack
+        layer = stack.active
+        effect = layer.effects[0]
+        texture = next(n for n in mat.node_tree.nodes if n.get("paint_role") == "effect_texture")
+        previous = texture.image
+        for value in (.3, .47, .62):
+            effect.threshold = value
+        self.assertEqual(len(material_anchors._jobs.pending), 1)
+        self.assertTrue(material_anchors._step())
+        self.assertEqual(tuple(texture.image.size), (257, 257))
+        self.assertEqual(texture["material_full_image"], previous)
+        # A fresh edit supersedes the queued refinement and retains this draft until publication.
+        effect.threshold = .4
+        material_anchors.flush()
+        self.assertEqual(texture.image, previous)
+        self.assertNotIn("material_full_image", texture)
+        self.assertFalse(any(im.get("material_draft") for im in bpy.data.images))
+        alpha = np.empty(len(previous.pixels), np.float32)
+        previous.pixels.foreach_get(alpha)
+        np.testing.assert_array_equal(alpha[3::4], cpu.effective_mask(stack, layer).ravel())
+        # Simulate undo dispatch after queueing an edit and before its final publication.
+        bpy.ops.ed.undo_push(message="Original")
+        effect.threshold = .9
+        stale = next(iter(material_anchors._jobs.pending.values()))
+        bpy.ops.ed.undo_push(message="Changed")
+        self.assertEqual(bpy.ops.ed.undo(), {'FINISHED'})
+        self.assertFalse(material_anchors._jobs.current(stale))
+        material_anchors.flush()
+        active = bpy.context.object.active_material.paint_stack.active
+        self.assertAlmostEqual(active.effects[0].threshold, .4)
 
 
 if __name__ == "__main__":

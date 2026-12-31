@@ -141,7 +141,24 @@ def bind_maps(context, stack, roles=MAPS, *, force=False):
     return bool(staged)
 
 
-def sync_effects(layer):
+def _restore_texture(texture):
+    if texture and "material_full_image" in texture:
+        draft = texture.image
+        texture.image = texture["material_full_image"]
+        del texture["material_full_image"]
+        if draft and draft.get("material_draft") and not draft.users:
+            bpy.data.images.remove(draft)
+
+
+def restore_effects(layer):
+    tree = layer.id_data.node_tree
+    if tree:
+        for node in tree.nodes:
+            if node.get("paint_uid") == layer.uid and node.get("paint_role") == "effect_texture":
+                _restore_texture(node)
+
+
+def sync_effects(layer, *, alpha=None, preview=False):
     """Materialize only derived mask data. The live shader still reads the original paint."""
     from .paint_stack import layer_node
     from .material_eval import effective_mask
@@ -157,14 +174,18 @@ def sync_effects(layer):
         raise ValueError(f"{layer.name}: restore layer nodes before refreshing masks")
     if not layer.effects:
         if weight and texture:
+            _restore_texture(texture)
             tree.links.new(weight.inputs[0].links[0].from_socket, clip.inputs[0])
             tree.nodes.remove(weight)
             tree.nodes.remove(texture)
         return
     if stack.tile_count != 1:
         raise ValueError("Live effect masks currently require a single tile")
-    alpha = effective_mask(stack, layer, obj=stack.source_object)
-    size = stack.resolution
+    if alpha is None:
+        alpha = effective_mask(stack, layer, obj=stack.source_object)
+    size = len(alpha)
+    if not preview and size != stack.resolution:
+        raise ValueError("A draft mask cannot replace a full-resolution mask")
     if not weight:
         x, y = clip.location
         texture = layer_node(tree, layer, "ShaderNodeTexImage", "effect_texture", (x-680, y+370))
@@ -173,9 +194,18 @@ def sync_effects(layer):
         tree.links.new(clip.inputs[0].links[0].from_socket, weight.inputs[0])
         tree.links.new(texture.outputs["Alpha"], weight.inputs[1])
         tree.links.new(weight.outputs[0], clip.inputs[0])
+    if not preview:
+        _restore_texture(texture)
     image = texture.image
-    if not image or image.users > 1:
-        image = bpy.data.images.new(layer.name + " · Effects", size, size, alpha=True, float_buffer=True)
+    if preview and not image:
+        raise ValueError("Create the full-resolution mask before refining")
+    if not image or image.users > 1 or tuple(image.size) != (size, size):
+        if preview and "material_full_image" not in texture:
+            texture["material_full_image"] = image
+        suffix = " · Preview" if preview else " · Effects"
+        image = bpy.data.images.new(layer.name + suffix, size, size, alpha=True, float_buffer=True)
+        if preview:
+            image["material_draft"] = True
         image.colorspace_settings.name = 'Non-Color'
         image.alpha_mode = 'CHANNEL_PACKED'
         texture.image = image
@@ -183,7 +213,8 @@ def sync_effects(layer):
     rgba[:, :, 3] = alpha
     image.pixels.foreach_set(rgba.ravel())
     image.update()
-    image.pack()
+    if not preview:
+        image.pack()
 
 
 def refresh(stack):

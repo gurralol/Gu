@@ -3,7 +3,7 @@
 import bpy
 from bpy.props import EnumProperty, StringProperty
 
-from . import material_recipe, material_stack_v2 as v2
+from . import material_recipe, material_runtime, material_stack_v2 as v2
 
 
 def consumers(stack, uid):
@@ -183,57 +183,99 @@ def draw_effects(layout, stack):
     layout.operator("material.paint_reference", icon='LINKED')
 
 
-# Queue only IDs. No RNA references survive undo, deletion or a file change.
-_pending = {}
+_jobs = material_runtime.Scheduler()
 
 
 def queue(mat, *, effect_uid=None):
     if not mat.is_editable or mat.paint_stack.version != 2:
         return
-    if not effect_uid and not any(e.anchor_uid for l in mat.paint_stack.layers for e in l.effects):
+    stack = mat.paint_stack
+    if not stack.source_object:
         return
-    _pending.setdefault(mat.session_uid, set()).add(effect_uid)
-    if not bpy.app.background and not bpy.app.timers.is_registered(flush):
-        bpy.app.timers.register(flush, first_interval=.08)
+    changed = set()
+    for layer in stack.layers:
+        if not any((effect_uid and e.uid == effect_uid) or
+                   (e.anchor_uid and (not effect_uid or e.anchor_uid in changed)) for e in layer.effects):
+            continue
+        changed.add(layer.uid)
+        _jobs.submit(mat.session_uid, stack.source_object.session_uid, stack.uid, layer.uid,
+                     brush=not effect_uid, mip=material_runtime.preview_mip(stack, layer))
+    if _jobs.pending and not bpy.app.background and not bpy.app.timers.is_registered(_tick):
+        bpy.app.timers.register(_tick, first_interval=.01)
+
+
+def _step(*, force=False):
+    from . import material_eval
+    obj = getattr(bpy.context, "object", None)
+    active = obj.session_uid if obj else None
+    job = _jobs.next(active, force=force)
+    if not job:
+        return False
+    layer = material_runtime.resolve(job)
+    if not layer or next(v2.issues(layer.id_data.paint_stack), None):
+        if layer:
+            material_recipe.restore_effects(layer)
+        _jobs.cancel(job)
+        return True
+    stack = layer.id_data.paint_stack
+    mip = job.mip if not force and active == job.owner else 0
+    try:
+        # Keep the new field private until its generation and target have been rechecked.
+        alpha = material_eval.effective_mask(stack, layer, obj=stack.source_object, mip=mip)
+        if _jobs.current(job) and material_runtime.resolve(job) == layer:
+            material_recipe.sync_effects(layer, alpha=alpha, preview=bool(mip))
+        _jobs.complete(job, preview=bool(mip))
+    except (ValueError, RuntimeError, MemoryError) as ex:
+        _jobs.cancel(job)
+        material_recipe.restore_effects(layer)
+        print(f"Material Paint · {layer.id_data.name} · {ex}")
+    return True
+
+
+def _tick():
+    # One layer per callback. Allow the window to repaint between jobs.
+    if _step():
+        return .001 if _jobs.pending else None
+    return .02 if _jobs.pending else None
 
 
 def flush():
-    """Publish after the dependency graph has finished updating. Include transitive consumers."""
-    if not _pending:
-        return
-    work = _pending.copy()
-    _pending.clear()
-    for mat in bpy.data.materials:
-        if mat.session_uid not in work or not mat.is_editable or mat.paint_stack.version != 2:
-            continue
-        targets = work[mat.session_uid]
-        stack = mat.paint_stack
-        if next(v2.issues(stack), None):
-            continue
-        for layer in stack.layers:
-            if any(e.anchor_uid or e.uid in targets for e in layer.effects):
-                try:
-                    material_recipe.sync_effects(layer)
-                except (ValueError, RuntimeError) as ex:
-                    print(f"Material Paint · {mat.name} · {ex}")
+    """Publish all final results before saving or explicit synchronous evaluation."""
+    while _step(force=True):
+        pass
 
 
 @bpy.app.handlers.persistent
 def painted(_scene, graph):
-    if not graph.id_type_updated('IMAGE'):
+    if not (graph.id_type_updated('IMAGE') or graph.id_type_updated('OBJECT')):
         return
-    images = {u.id.original for u in graph.updates if isinstance(u.id, bpy.types.Image)}
-    if images:
-        for mat in bpy.data.materials:
-            if mat.paint_stack.version == 2 and any(
-                    image in images for layer in mat.paint_stack.layers
-                    for image in (layer.coverage, layer.mask, layer.pigment)):
-                queue(mat)
+    images, transforms = set(), set()
+    for update in graph.updates:
+        if isinstance(update.id, bpy.types.Image):
+            images.add(update.id.original)
+        elif update.is_updated_transform and isinstance(update.id, bpy.types.Object):
+            transforms.add(update.id.original)
+    if not (images or transforms):
+        return
+    for mat in bpy.data.materials:
+        stack = mat.paint_stack
+        if stack.version != 2:
+            continue
+        if images and any(image in images for layer in stack.layers
+                          for image in (layer.coverage, layer.mask, layer.pigment)):
+            queue(mat)
+        if stack.source_object in transforms:
+            for layer in stack.layers:
+                for effect in layer.effects:
+                    if getattr(effect, 'kind', 'SOURCE') == 'GENERATOR' and effect.world:
+                        queue(mat, effect_uid=effect.uid)
 
 
 @bpy.app.handlers.persistent
 def reset(_unused):
-    _pending.clear()
+    _jobs.reset()
+    from . import material_eval
+    material_eval.preview_cache.clear()
 
 
 @bpy.app.handlers.persistent
@@ -269,5 +311,5 @@ def register(enable):
             collection.remove(callback)
     if not enable:
         reset(None)
-        if bpy.app.timers.is_registered(flush):
-            bpy.app.timers.unregister(flush)
+        if bpy.app.timers.is_registered(_tick):
+            bpy.app.timers.unregister(_tick)
