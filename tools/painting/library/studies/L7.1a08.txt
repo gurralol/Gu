@@ -1,0 +1,7 @@
+Polished Stair Rail | Oak 855926 .46 0 - 0 | Rings b67e38 .5 0 WOOD .007 | Patina 684125 .68 0 DIRT .005 | Hand_oil c2854a .15 0 SLOPE -.01
+Worn Factory Floor | Concrete 5b5e5d .79 0 - 0 | Gray_paint 82878c .5 0 EXPOSE -.03 | Tracks 282527 .78 0 STREAKS .007 | Pit_grime 393536 .87 0 DIRT .01
+Sooted Furnace Lining | Kiln_tile bc582b .82 0 - 0 | Scorch 602e23 .74 0 ELEVATION .008 | Soot 191613 .92 0 DUST .019 | Ash 8c8375 .95 0 SNOW .04
+Oil-Soaked Concrete | Slab 9e9387 .77 0 - 0 | Wet_margin 644735 .51 0 MOSS .002 | Oil 29241d .18 0 MUD .003 | Pools 120f11 .08 0 RECESS .034
+Faded Safety Paint | Primer 963f16 .85 0 - 0 | Safety_yellow eaae22 .62 0 SLOPE .01 | Bleach ffd780 .8 0 DUST .004 | Bare_metal 999997 .41 1 EXPOSE -.02
+Oxidized Aluminum Case | Aluminum b2b4b4 .27 1 - 0 | Bloom d6d5ca .83 .1 OXIDE .017 | Channel_dust 78736c .8 0 DIRT .009 | Reflector d9dce2 .13 1 HIGHLIGHT -.009
+Dusty Control Panel | Bakelite 1e262b .32 0 - 0 | Finger_oil 17181c .22 0 EDGE .01 | Dry_dust 967f6d .86 0 DUST .011 | Vent_soil 4d4942 .89 0 RECESS .016
