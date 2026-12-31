@@ -38,7 +38,8 @@ def _write(path, manifest):
 
 
 def _fields(tree, result):
-    types = md.outputs(tree)
+    from .material_graph import Plan
+    types = {key: socket.kind for key, socket in Plan(tree, list(result)).sinks.items()}
     channels = {key.lower(): kind for key, (kind, _) in _CHANNELS.items()}
     yielded = set()
     for name, value in result.items():
@@ -60,10 +61,10 @@ def _fields(tree, result):
         raise ValueError("Publish at least one populated channel")
 
 
-def _freeze(tree, root, width, height, normal, options):
+def _freeze(tree, root, width, height, normal, options, prepared):
     if normal not in {'OPENGL', 'DIRECTX'}:
         raise ValueError("Declare the graph's normal orientation")
-    result = md.evaluate(tree, width=width, height=height, **options)
+    result = prepared if prepared is not None else md.evaluate(tree, width=width, height=height, **options)
     wanted = options.get('outputs')
     selected = {wanted} if isinstance(wanted, str) else set(wanted or md.outputs(tree))
     if set(result) != selected:
@@ -86,27 +87,32 @@ def _freeze(tree, root, width, height, normal, options):
                               sha256=pack.file_digest(path))
     metadata = dict(schema=1, title=tree.name, width=width, height=height, meters=[size, size*height/width],
                     normal=normal, format='OPEN_EXR_32', wrap=wrap, seed=seed, channels=channels,
-                    required_maps=sorted(md.required_maps(tree)))
+                    required_maps=sorted(_required_maps(tree, result)))
     _write(root/'images.json', metadata)
     return metadata
 
 
-def bake(tree, directory, *, width=1024, height=1024, normal='OPENGL', **options):
+def _required_maps(tree, result):
+    from .material_graph import Plan
+    return Plan(tree, list(result)).roles
+
+
+def bake(tree, directory, *, width=1024, height=1024, normal='OPENGL', _prepared=None, **options):
     """Freeze a graph in a new directory without publishing its editable source."""
     with _destination(directory) as staged:
-        _freeze(tree, staged, width, height, normal, options)
+        _freeze(tree, staged, width, height, normal, options, _prepared)
     return Path(directory).expanduser().absolute()
 
 
 def publish(tree, directory, *, uid='local-graph', version=1, width=1024, height=1024, normal='OPENGL',
-            kind='procedural', presets=None, **options):
+            kind='procedural', presets=None, _prepared=None, **options):
     """Publish a validated local graph pack and a matching full-precision frozen set."""
     if options.get('wrap') is not None and options['wrap'] != tree.wrap:
         raise ValueError("Set Repeat Edges on the editable graph before publishing")
     with _destination(directory) as staged:
         frozen = staged/'Frozen'
         frozen.mkdir()
-        metadata = _freeze(tree, frozen, width, height, normal, options)
+        metadata = _freeze(tree, frozen, width, height, normal, options, _prepared)
         material_publish.publish(staged/'Source', tree, uid=uid, version=version, kind=kind,
                                  controls=options.get('overrides'), seed=metadata['seed'],
                                  size=metadata['meters'][0], presets=presets)
@@ -329,3 +335,155 @@ def draw_exchange(layout, tree):
 
 
 classes = (MATERIAL_OT_publish_set, MATERIAL_OT_import_material)
+
+
+def _job_inputs(options):
+    """JSON names resolve only in the open file. No dependency on selection or editors."""
+    from .material_graph import pixels
+
+    def read(name):
+        image = bpy.data.images.get(name) if isinstance(name, str) else None
+        if not image or image.is_missing:
+            raise ValueError(f"Load a readable image named {name!r}")
+        return pixels(image)
+
+    if 'maps' in options:
+        names = options['maps']
+        if not isinstance(names, dict):
+            raise ValueError("Supply a map from mesh roles to image names")
+        options['maps'] = {key: read(value) for key, value in names.items()}
+    if 'source' in options:
+        options['source'] = read(options['source'])
+    return options
+
+
+def _evaluate_output(tree, options, report):
+    """Evaluate jointly first. A failed branch must not lose diagnostics on its siblings."""
+    selected = options.get('outputs')
+    if selected is not None and (not isinstance(selected, list) or not selected or
+                                 not all(isinstance(s, str) and s for s in selected)
+                                 or len(set(selected)) != len(selected)):
+        raise ValueError("Choose distinct output names")
+    keys = selected or [n.channel.strip().lower() for n in tree.nodes if n.bl_idname == md.OUTPUT]
+    if not keys:
+        raise ValueError("Add at least one Material Output")
+
+    def record(role, field):
+        fields = field if isinstance(field, dict) else {role: field}
+        report['outputs'][role] = dict(ok=True, shapes={k: list(v.shape) for k, v in fields.items()})
+
+    try:
+        values = md.evaluate(tree, **options)
+        for key in keys:
+            record(key, values[key])
+        return values
+    except ERRORS:
+        for key in keys:
+            try:
+                record(key, md.evaluate(tree, **(options | {'outputs': [key]}))[key])
+            except ERRORS as ex:
+                message = str(ex) or type(ex).__name__
+                report['outputs'][key] = dict(ok=False, error=message)
+                report['errors'][key] = message
+        if not report['errors']:
+            raise
+
+
+def run_job(job):
+    """Return a JSON-ready result for one explicit graph request."""
+    report = dict(ok=False, errors={}, outputs={})
+    try:
+        if not isinstance(job, dict):
+            raise ValueError("Each job must be a JSON object")
+        options = dict(job)
+        task = report['task'] = options.pop('task', 'bake')
+        graph = report['graph'] = options.pop('graph', '')
+        if task not in {'validate', 'evaluate', 'bake', 'publish'}:
+            raise ValueError("Choose validate, evaluate, bake or publish")
+        if not isinstance(graph, str) or not graph:
+            raise ValueError("Specify the graph name")
+        tree = _tree(None, graph)
+        directory = options.pop('directory', '')
+        publication = {key: options.pop(key) for key in ('uid', 'kind', 'version', 'presets') if key in options}
+        normal = options.pop('normal', 'OPENGL')
+        if publication and task != 'publish':
+            raise ValueError("Use publication settings only for publish requests")
+        if task in {'bake', 'publish'} and (not isinstance(directory, str) or not directory):
+            raise ValueError("Specify a new output directory")
+        extra = options.keys() - {'width', 'height', 'seed', 'size', 'wrap', 'budget', 'outputs',
+                                  'overrides', 'maps', 'source'}
+        if extra:
+            raise ValueError("Unknown job fields " + ", ".join(sorted(extra)))
+        if 'overrides' in options and not isinstance(options['overrides'], dict):
+            raise ValueError("Pass parameter overrides as a JSON object")
+        options.setdefault('width', 1024 if task in {'bake', 'publish'} else 64 if task == 'validate' else 256)
+        options.setdefault('height', options['width'])
+        _job_inputs(options)
+        values = _evaluate_output(tree, options, report)
+        if report['errors']:
+            return report
+        if task == 'validate':
+            report['required_maps'] = sorted(_required_maps(tree, values))
+        if task in {'bake', 'publish'}:
+            write = bake if task == 'bake' else publish
+            root = write(tree, bpy.path.abspath(directory), normal=normal, _prepared=values,
+                         **publication, **options)
+            report['directory'] = str(root)
+        report['ok'] = True
+    except ERRORS as ex:
+        report['errors']['*'] = str(ex) or type(ex).__name__
+    return report
+
+
+def batch_export(jobs):
+    """Run every job, returning independent errors and a single completion flag."""
+    if not isinstance(jobs, list) or not jobs:
+        return dict(ok=False, errors={'*': 'Supply a nonempty job list'}, jobs=[])
+    reports = [run_job(job) for job in jobs]
+    return dict(ok=all(r['ok'] for r in reports), jobs=reports)
+
+
+def _report(operator, data):
+    text = json.dumps(data, sort_keys=True, allow_nan=False)
+    print("MATERIAL_DESIGNER_REPORT=" + text, flush=True)
+    if operator.report_file:
+        try:
+            with Path(bpy.path.abspath(operator.report_file)).open('x', encoding='utf8') as file:
+                file.write(text+'\n')
+        except OSError as ex:
+            operator.report({'WARNING'}, str(ex))
+            return {'CANCELLED'}
+    return {'FINISHED'} if data['ok'] else {'CANCELLED'}
+
+
+def _job_operator(task):
+    """Explicit named graphs keep the Python API independent of active editor selection."""
+    def execute(self, context):
+        try:
+            fields = json.loads(self.options)
+            if task == 'batch_export':
+                result = batch_export(fields)
+            else:
+                if not isinstance(fields, dict):
+                    raise ValueError("Supply a JSON object")
+                fields.update(task=task, graph=self.graph)
+                for key in ('width', 'height', 'directory'):
+                    if self.properties.is_property_set(key):
+                        fields[key] = getattr(self, key)
+                result = run_job(fields)
+        except ERRORS as ex:
+            result = dict(ok=False, errors={'*': str(ex)})
+        return _report(self, result)
+
+    props = {'report_file': StringProperty(subtype='FILE_PATH'),
+             'options': StringProperty(default='[]' if task == 'batch_export' else '{}')}
+    if task != 'batch_export':
+        props.update(graph=StringProperty(), width=IntProperty(min=1, max=8192),
+                     height=IntProperty(min=1, max=8192), directory=StringProperty(subtype='DIR_PATH'))
+    return type('MATERIAL_OT_designer_' + task, (bpy.types.Operator,), {
+        '__module__': __name__, 'bl_idname': 'material.designer_' + task,
+        'bl_label': task.title().replace('_', ' ') + ' Material Graph',
+        'bl_options': {'INTERNAL'}, 'execute': execute, '__annotations__': props})
+
+
+classes += tuple(_job_operator(task) for task in ('evaluate', 'validate', 'bake', 'publish', 'batch_export'))
