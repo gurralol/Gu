@@ -126,6 +126,7 @@
 #include "BKE_library.hh"
 #include "BKE_main.hh"
 #include "BKE_main_namemap.hh"
+#include "BKE_material_paint.hh"
 #include "BKE_node.hh"
 #include "BKE_packedFile.hh"
 #include "BKE_preferences.h"
@@ -2179,14 +2180,15 @@ bool BLO_write_file(Main *mainvar,
                     const BlendFileWriteParams *params,
                     ReportList *reports)
 {
-  RawWriteWrap raw_wrap;
-
-  if (write_flags & G_FILE_COMPRESS) {
-    ZstdWriteWrap zstd_wrap(raw_wrap);
-    return BLO_write_file_impl(mainvar, filepath, write_flags, params, reports, zstd_wrap);
-  }
-
-  return BLO_write_file_impl(mainvar, filepath, write_flags, params, reports, raw_wrap);
+  const bool keep_dirty = params->use_save_as_copy || (write_flags & G_FILE_RECOVER_WRITE);
+  return bke::material_paint::write_with_sources(*mainvar, reports, keep_dirty, [&]() {
+    RawWriteWrap raw_wrap;
+    if (write_flags & G_FILE_COMPRESS) {
+      ZstdWriteWrap zstd_wrap(raw_wrap);
+      return BLO_write_file_impl(mainvar, filepath, write_flags, params, reports, zstd_wrap);
+    }
+    return BLO_write_file_impl(mainvar, filepath, write_flags, params, reports, raw_wrap);
+  });
 }
 
 bool BLO_write_file_mem(Main *mainvar, MemFile *compare, MemFile *current, const int write_flags)

@@ -2,7 +2,13 @@
 
 #pragma once
 
+#include "BLI_function_ref.hh"
 #include "DNA_material_types.h"
+
+namespace blender {
+struct Main;
+struct ReportList;
+}
 
 namespace blender::bke::material_paint {
 
@@ -21,4 +27,10 @@ const char *append(MaterialPaintData &stack,
                    const char *uid,
                    PaintStackItem *&r_item);
 const char *remove(MaterialPaintData &stack, PaintStackItem &item);
+
+/** Stage a consistent revision across materials. Memfile undo uses a separate path. */
+bool write_with_sources(Main &bmain,
+                        ReportList *reports,
+                        bool keep_dirty,
+                        FunctionRef<bool()> write);
 }  // namespace blender::bke::material_paint

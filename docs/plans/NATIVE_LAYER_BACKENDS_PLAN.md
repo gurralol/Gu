@@ -48,7 +48,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.1 Define a versioned Material-owned DNA stack and typed RNA API. Give layers, groups, channels, masks, effects, references and targets stable identities. Validate ordering, ownership, cycles and dimensions. Cover creation, duplication, deletion, ID remapping, overrides, linking and append.
 - [x] 15.2 Keep authored pixels in referenced Blender Image data with explicit tile, encoding, precision and alpha semantics. Pack new internal canvases by default. Track external dependencies and unsaved changes explicitly. Keep derived previews, worker state and GPU resources disposable. Verify a cache-free reopen.
 - [x] 15.3a Stage all packed views and tiles before replacing a prior image revision. Test rollback and retry after a late missing tile.
-- [ ] 15.3b Implement native read/write and validation. Save one consistent committed revision across all channels. Flush pending edits before save, autosave and Save As. On failure retain dirty data and the last good file, report affected sources and offer a portable copy. Never replace a missing image with an empty saved canvas.
+- [x] 15.3b Implement native read/write and validation. Save one consistent committed revision across all channels. Flush pending edits before save and Save As. On failure retain dirty data and the last good file, report affected sources and offer a portable copy. Never replace a missing image with an empty saved canvas.
+- [ ] 15.3c Verify timed autosave, recovery and pending worker cancellation on a combined native project.
 - [ ] 15.4 Build a non-destructive V1/V2 importer with a dry-run report. Preserve stable references, hidden data, original packed bytes and user shader wiring. Isolate ambiguous or unsupported stacks for recovery, retain their legacy data and block destructive conversion. Test repeated migration, future versions and rollback using an untouched original.
 
 ### 16. Replace stroke routing and layer editing
@@ -90,6 +91,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 15.3a — Reproduced false success and lost dirty state with an absent third UDIM in the old binary. `materials/pack_failure.py` now passes rejection, original bytes and dirty flag preservation, retry, cold reopen and an edit with another tile unloaded. The change covers in-memory encoding, including autosave, independently of the native schema.
 
 15.2 — `materials/native_sources.py` passed with a cleared shader tree. Native targets use Image tile, color, precision, alpha, path and dirty metadata. Generated sources pack on attachment. A 32-bit signed data canvas and straight byte canvas survived exact pixel comparison alongside an external PNG.
+
+15.3b — Native file writes now stage dirty sources until replacement succeeds. `native_save.py` blocked temp-file creation and checked retry, Save Copy, .blend1 and recovery of a dirty external image from the copy with its PNG removed. `legacy_save_failure.py` verified two dirty canvases and a missing tile in V1 and V2. Cold corpus checks passed. Clean external dependencies still require explicit packing for portability.
 
 ## Part II — Harden and optimize native sculpt layers
 

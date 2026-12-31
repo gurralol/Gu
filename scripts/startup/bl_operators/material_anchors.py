@@ -351,7 +351,10 @@ def before_save(_unused):
             for layer in mat.paint_stack.layers:
                 for image in (layer.coverage, layer.pigment, layer.mask, *paint_images(layer)):
                     if image and image.is_editable and image.is_dirty and image.packed_file:
-                        image.pack()
+                        # The native writer stages all sources together and only clears dirty
+                        # flags after a successful file replacement. Retain older build support.
+                        if not hasattr(mat, "native_paint"):
+                            image.pack()
                         queue(mat)
     flush()
 

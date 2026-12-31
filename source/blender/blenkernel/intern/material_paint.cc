@@ -2,10 +2,14 @@
 
 #include "BKE_material_paint.hh"
 
+#include "BKE_idprop.hh"
 #include "BKE_image.hh"
 #include "BKE_lib_id.hh"
+#include "BKE_main.hh"
+#include "BKE_report.hh"
 #include "BLI_listbase.hh"
 #include "BLI_map.hh"
+#include "BLI_set.hh"
 #include "BLI_string_utf8.hh"
 #include "BLI_uuid.hh"
 #include "DNA_image_types.h"
@@ -205,6 +209,112 @@ const char *remove(MaterialPaintData &stack, PaintStackItem &item)
   BLI_remlink(&stack.items, &item);
   MEM_delete(&item);
   return nullptr;
+}
+
+/** Use the autosave encoder to keep dirty flags until the file has been replaced.
+ * Only the packed list is swapped for serialization. No transient resources enter DNA. */
+struct PendingImage {
+  Image *image;
+  ListBaseT<ImagePackedFile> previous;
+};
+
+static void finish_write(PendingImage &pending, const bool commit)
+{
+  Image &image = *pending.image;
+  if (commit) {
+    std::swap(image.packedfiles, pending.previous);
+  }
+  BKE_image_free_packedfiles(&image);
+  image.packedfiles = pending.previous;
+  if (commit) {
+    ImageUser user{};
+    BKE_imageuser_default(&user);
+    for (const ImageTile &tile : image.tiles) {
+      user.tile = tile.tile_number;
+      void *lock;
+      ImBuf *buffer = BKE_image_acquire_ibuf(&image, &user, &lock);
+      if (buffer) {
+        buffer->userflags &= ~IB_BITMAPDIRTY;
+      }
+      BKE_image_release_ibuf(&image, buffer, lock);
+    }
+  }
+}
+
+bool write_with_sources(Main &bmain,
+                        ReportList *reports,
+                        const bool keep_dirty,
+                        const FunctionRef<bool()> write)
+{
+  Set<Image *> sources;
+  for (Material &material : bmain.materials) {
+    MaterialPaintData &stack = material.native_paint;
+    if (ID_IS_LINKED(&material) || material.id.us == 0) {
+      continue;
+    }
+    if (stack.version == 0) {
+      /* A Python save_pre callback cannot veto a file write. Catch dirty packed
+       * images left behind by a failed legacy callback, including V1 canvases. */
+      IDProperty *props = IDP_ID_system_properties_get(&material.id);
+      IDProperty *legacy = IDP_GetPropertyFromGroup_null(props, "paint_stack");
+      if (legacy && legacy->type == IDP_GROUP) {
+        IDProperty *layers = IDP_GetPropertyFromGroup(legacy, "layers");
+        if (layers) {
+          IDP_foreach_property(layers, IDP_TYPE_FILTER_ID, [&](IDProperty *prop) {
+            ID *id = IDP_ID_get(prop);
+            if (id && GS(id->name) == ID_IM && !ID_IS_LINKED(id) && !ID_IS_OVERRIDE_LIBRARY(id)) {
+              Image *image = id_cast<Image *>(id);
+              if (BKE_image_has_packedfile(image)) {
+                sources.add(image);
+              }
+            }
+          });
+        }
+      }
+      continue;
+    }
+    if (stack.version != format_version) {
+      continue;
+    }
+    if (const char *error = validate(stack)) {
+      BKE_reportf(reports, RPT_ERROR, "%s: %s", material.id.name + 2, error);
+      return false;
+    }
+    for (PaintStackItem &item : stack.items) {
+      if (item.image && !ID_IS_LINKED(item.image) && !ID_IS_OVERRIDE_LIBRARY(item.image)) {
+        sources.add(item.image);
+      }
+    }
+  }
+  Vector<PendingImage> pending;
+  bool ready = true;
+  for (Image *image : sources) {
+    if (!BKE_image_is_dirty(image)) {
+      continue;
+    }
+    if (!BKE_image_has_packedfile(image) && !keep_dirty) {
+      BKE_reportf(reports,
+                  RPT_ERROR,
+                  "Save or pack external paint image '%s' before saving the project",
+                  image->id.name + 2);
+      ready = false;
+      break;
+    }
+    if (BKE_image_is_multiview(image) || !BKE_image_autosave_memorypack(image)) {
+      BKE_reportf(reports, RPT_ERROR, "Cannot stage paint image '%s'", image->id.name + 2);
+      ready = false;
+      break;
+    }
+    pending.append({image, image->packedfiles});
+    image->packedfiles = image->autosave_packedfiles;
+    image->autosave_packedfiles.clear_no_delete();
+    image->flag &= ~IMA_AUTOSAVE_TEMPPACK;
+  }
+  const bool saved = ready && write();
+  for (PendingImage &entry : pending) {
+    finish_write(entry, saved && !keep_dirty);
+  }
+  return saved;
 }
 
 }  // namespace blender::bke::material_paint
