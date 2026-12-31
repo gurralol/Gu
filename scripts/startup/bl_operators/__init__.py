@@ -39,6 +39,7 @@ _modules = [
     "paint_stack",
     "material_shelf",
     "material_bake",
+    "material_workspace",
     "presets",
     "references",
     "render",

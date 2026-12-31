@@ -196,7 +196,7 @@ adding more generator types.
 
 ### 5. Material Paint workspace and layer operations
 
-- [ ] **5.1** Add an optional workspace through existing workspace mechanisms. Provide 3D, UV and split layouts, a shelf, texture sets, layer list and properties. Keep current startup workspaces and Sculpt/Texture Paint shortcuts intact.
+- [x] **5.1** Add an optional workspace through existing workspace mechanisms. Provide 3D, UV and split layouts, a shelf, texture sets, layer list and properties. Keep current startup workspaces and Sculpt/Texture Paint shortcuts intact.
 - [ ] **5.2** Synchronize selection between material slots, visible sets, UV tiles and canvas. Indicate the active paint target, mask or channel in both editors. Test switching while no object or no UV is selected.
 - [ ] **5.3** Add nested folders, thumbnails, visibility isolation, locks, multiselect, drag reorder, duplicate and search. Treat a grouped move as one undo. Validate anchors and clipping after reparenting.
 - [ ] **5.4** Implement ordered mask and layer effects. Add paint, fill, generator, levels, curves, blur, sharpen and color correction one family per commit. Support bypass, reorder, reset, copy and independent opacity. Define bottom-to-top evaluation.
@@ -461,3 +461,5 @@ measurements where relevant, limitations and the path to any external review fil
 **4.4** — Release 994d26fe574c, `runtime_test.py` passed 10/10 including one hundred superseding edits, brush and object priorities, 513→257 preview, idle refinement and undo cancellation. Passed `evaluation_test.py`, `anchor_test.py`, `steel_test.py`, `steel_delivery.py` and `generators_test.py`. Timers yield between layers and always flush before saving. Only eligible mesh-mask fields reduce their resolution. Complex layers still occupy the main thread for one evaluation.
 
 **6.4** — `bake_test.py` passed 6 tests at 32² on 994d26fe574c, including rotated nonuniform scale, object-space normalized position, object and world normals, raw Material and Object Pass Index values, and nearest-corner integer attributes. Missing attributes did not replace previous images. `bake_live.py` verified map checkboxes, bake and undo at two UI scales. The independent workspace header under development reported a startup error during this run.
+
+**5.1** — `workspace_live.py` ran in factory Layout at 1280 × 940, 100% and 125%. Opened a copy of the Texture Paint workspace with UV and Material Preview editors, brush shelf, material slots and editable layer properties. Maximized UV and 3D and restored split. Removed a duplicate material selector and widened the inspector. Existing workspaces and keymaps remain untouched. Screenshots in Stage3/split*.png.

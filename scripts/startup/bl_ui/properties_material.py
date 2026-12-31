@@ -848,9 +848,11 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
     @classmethod
     def poll(cls, context):
         obj = context.object
-        return obj and obj.type == 'MESH' and context.material and context.material == obj.active_material
+        from bl_operators.material_workspace import active
+        return obj and obj.type == 'MESH' and context.material and context.material == obj.active_material and not active(context)
 
     def draw(self, context):
+        self.layout.operator("material.paint_workspace", icon='TPAINT_HLT')
         draw_material_layers(self.layout, context, context.material)
 
 

@@ -1007,6 +1007,8 @@ class VIEW3D_HT_header(Header):
         shading = view.shading
 
         layout.row(align=True).template_header()
+        from bl_operators.material_workspace import draw_header
+        draw_header(self, context)
 
         row = layout.row(align=True)
         obj = context.active_object

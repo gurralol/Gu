@@ -868,6 +868,8 @@ class IMAGE_HT_header(Header):
         show_maskedit = sima.show_maskedit
 
         layout.template_header()
+        from bl_operators.material_workspace import draw_header
+        draw_header(self, context)
 
         if sima.mode != 'UV':
             layout.prop(sima, "ui_mode", text="")
