@@ -18,6 +18,28 @@
 
 namespace blender::bke::material_paint {
 
+const char *initialize(Material &material, const int size)
+{
+  MaterialPaintData &stack = material.native_paint;
+  if (stack.version || !stack.items.is_empty() || stack.active_uid[0]) {
+    return "Material already has a native paint stack";
+  }
+  if (size < 1 || size > 8192) {
+    return "Invalid native paint resolution";
+  }
+  IDProperty *props = IDP_ID_system_properties_get(&material.id);
+  const IDProperty *legacy = IDP_GetPropertyFromGroup_null(props, "paint_stack");
+  if (legacy && legacy->type == IDP_GROUP) {
+    const IDProperty *layers = IDP_GetPropertyFromGroup(legacy, "layers");
+    if (IDP_group_lookup_int(*legacy, "version").value_or(0) || (layers && layers->len)) {
+      return "Import existing paint layers onto a separate material";
+    }
+  }
+  stack.version = format_version;
+  stack.resolution = size;
+  return nullptr;
+}
+
 PaintStackItem *find(const MaterialPaintData &stack, const char *uid)
 {
   for (PaintStackItem &item : stack.items) {

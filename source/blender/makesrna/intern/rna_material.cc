@@ -18,7 +18,6 @@
 
 #include "BKE_customdata.hh"
 #include "BKE_material_paint.hh"
-#include "BKE_idprop.hh"
 
 #include "RNA_define.hh"
 #include "RNA_enum_types.hh"
@@ -110,26 +109,15 @@ static bool rna_native_paint_editable(ID *id, ReportList *reports)
   return true;
 }
 
-static void rna_native_paint_init(ID *id, MaterialPaintData *stack, ReportList *reports, int size)
+static void rna_native_paint_init(ID *id, MaterialPaintData * /*stack*/, ReportList *reports, int size)
 {
   if (!rna_native_paint_editable(id, reports)) {
     return;
   }
-  if (stack->version || !stack->items.is_empty()) {
-    BKE_report(reports, RPT_ERROR, "Material already has a native paint stack");
+  if (const char *error = bke::material_paint::initialize(*id_cast<Material *>(id), size)) {
+    BKE_report(reports, RPT_ERROR, error);
     return;
   }
-  IDProperty *props = IDP_ID_system_properties_get(id);
-  const IDProperty *legacy = IDP_GetPropertyFromGroup_null(props, "paint_stack");
-  if (legacy && legacy->type == IDP_GROUP) {
-    const IDProperty *layers = IDP_GetPropertyFromGroup(legacy, "layers");
-    if (IDP_group_lookup_int(*legacy, "version").value_or(0) || (layers && layers->len)) {
-      BKE_report(reports, RPT_ERROR, "Import existing paint layers onto a separate material");
-      return;
-    }
-  }
-  stack->version = bke::material_paint::format_version;
-  stack->resolution = size;
   DEG_id_tag_update(id, ID_RECALC_SHADING);
 }
 

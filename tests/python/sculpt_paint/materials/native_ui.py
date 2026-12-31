@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Foreground Material Properties checks on a native-only material."""
+import traceback
+import bpy
+
+
+def exercise():
+    ctx = bpy.context
+    ctx.preferences.view.show_developer_ui = True
+    area = next(a for a in ctx.screen.areas if a.type == 'PROPERTIES')
+    area.spaces.active.context = 'MATERIAL'
+    mat = ctx.object.active_material
+    mat.node_tree.nodes.clear()
+    stack = mat.native_paint
+    assert bpy.ops.paint.native_layer(action='START', resolution=64) == {'FINISHED'}
+    assert stack.resolution == 64 and stack.version == 1
+    assert not bpy.ops.material.paint_stack_setup.poll()
+    target = stack.entries[stack.active_uid]
+    layer = stack.entries[stack.entries[target.parent_uid].parent_uid]
+    from bl_ui.properties_material import draw_native_paint
+    drawn = []
+
+    def draw(self, context):
+        draw_native_paint(self.layout, context, mat)
+        drawn.append(stack.active_uid)
+
+    bpy.types.MATERIAL_PT_preview.prepend(draw)
+    try:
+        # Force the panel content through actual UILayout instances, independent of panel collapse.
+        def popup(self, context):
+            draw_native_paint(self.layout, context, mat)
+            drawn.append(stack.active_uid)
+
+        for action in ('PAINT', 'MASK', 'FILL', 'GROUP'):
+            if action == 'MASK':
+                assert bpy.ops.paint.native_layer(action=action, uid=layer.uid) == {'FINISHED'}
+            elif action != 'PAINT':
+                assert bpy.ops.paint.native_layer(action=action) == {'FINISHED'}
+            drawn.clear()
+            ctx.window_manager.popup_menu(popup, title="Native Paint")
+            yield .3
+            assert stack.active_uid in drawn
+            for value in ('PRESS', 'RELEASE'):
+                ctx.window.event_simulate(type='ESC', value=value)
+            yield .2
+        assert bpy.ops.paint.native_layer(action='SELECT', uid=layer.uid) == {'FINISHED'}
+        assert stack.active_uid == target.uid
+        assert not mat.node_tree.nodes
+        print("PASS native setup without a shader and drawing paint, mask, fill and group controls", flush=True)
+    finally:
+        bpy.types.MATERIAL_PT_preview.remove(draw)
+
+
+def poll():
+    try:
+        return next(test)
+    except StopIteration:
+        pass
+    except Exception:
+        traceback.print_exc()
+    bpy.ops.wm.quit_blender()
+
+
+bpy.context.preferences.view.show_splash = False
+test = exercise()
+bpy.app.timers.register(poll, first_interval=1)

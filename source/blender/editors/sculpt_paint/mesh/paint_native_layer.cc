@@ -45,6 +45,7 @@ enum LayerAction {
   Duplicate,
   MergeVisible,
   Flatten,
+  Start,
 };
 
 static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, bool up)
@@ -303,7 +304,10 @@ static const char *flatten_copy(
 
 static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &op)
 {
-  const auto action = LayerAction(RNA_enum_get(op.ptr, "action"));
+  auto action = LayerAction(RNA_enum_get(op.ptr, "action"));
+  if (action == Start) {
+    action = AddPaint;
+  }
   const std::string uid = RNA_string_get(op.ptr, "uid");
   const std::string name = RNA_string_get(op.ptr, "name");
   const std::string role = RNA_string_get(op.ptr, "channel");
@@ -315,6 +319,17 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
     return duplicate_layer(main, stack, *owner);
   }
   if (action == Select) {
+    if (owner->kind == PAINT_STACK_LAYER && !(owner->flags & Fill)) {
+      for (PaintStackItem &item : stack.items) {
+        if (item.kind == PAINT_STACK_TARGET) {
+          const PaintStackItem *channel = find(stack, item.parent_uid);
+          if (STREQ(channel->parent_uid, owner->uid) && STREQ(channel->role, "color")) {
+            owner = &item;
+            break;
+          }
+        }
+      }
+    }
     STRNCPY_UTF8(stack.active_uid, owner->uid);
     return nullptr;
   }
@@ -434,12 +449,18 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
   if (!mat || !ID_IS_EDITABLE(mat) || ID_IS_OVERRIDE_LIBRARY(mat)) {
     return OPERATOR_CANCELLED;
   }
+  const auto action = LayerAction(RNA_enum_get(op->ptr, "action"));
   MaterialPaintData &stack = mat->native_paint;
+  if (action == Start) {
+    if (const char *error = initialize(*mat, RNA_int_get(op->ptr, "resolution"))) {
+      BKE_report(op->reports, RPT_ERROR, error);
+      return OPERATOR_CANCELLED;
+    }
+  }
   if (stack.version != format_version || stack.resolution > 8192 || validate(stack)) {
     BKE_report(op->reports, RPT_ERROR, "Initialize a valid native stack up to 8192 square");
     return OPERATOR_CANCELLED;
   }
-  const auto action = LayerAction(RNA_enum_get(op->ptr, "action"));
   if (ELEM(action, MergeVisible, Flatten)) {
     const std::string name = RNA_string_get(op->ptr, "name");
     if (const char *error = flatten_copy(
@@ -452,6 +473,10 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
     return OPERATOR_FINISHED;
   }
   if (const char *error = edit_layer(*CTX_data_main(C), stack, *op)) {
+    if (action == Start) {
+      stack.version = 0;
+      stack.resolution = 0;
+    }
     BKE_report(op->reports, RPT_ERROR, error);
     return OPERATOR_CANCELLED;
   }
@@ -469,6 +494,7 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
 void PAINT_OT_native_layer(wmOperatorType *ot)
 {
   static const EnumPropertyItem actions[] = {
+      {Start, "START", 0, "Start Native Paint", "Initialize a new stack and add a paint canvas"},
       {AddPaint, "PAINT", 0, "Add Paint Layer", ""},
       {AddFill, "FILL", 0, "Add Fill Layer", ""},
       {AddGroup, "GROUP", 0, "Add Group", ""},
@@ -491,6 +517,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   ot->exec = native_layer_exec;
   ot->flag = OPTYPE_UNDO | OPTYPE_INTERNAL;
   RNA_def_enum(ot->srna, "action", actions, AddPaint, "Action", "Layer command");
+  RNA_def_int(ot->srna, "resolution", 2048, 32, 8192, "Resolution", "Canvas size", 32, 8192);
   RNA_def_string(ot->srna, "uid", nullptr, 64, "Item", "Edited item or parent identifier");
   RNA_def_string(ot->srna, "name", "Paint", 64, "Name", "New item name");
   RNA_def_string(ot->srna, "channel", "color", 64, "Channel", "Canvas role");

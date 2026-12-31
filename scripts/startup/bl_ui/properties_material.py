@@ -437,6 +437,89 @@ class MATERIAL_PT_animation(MaterialButtonsPanel, Panel, PropertiesAnimationMixi
             self.draw_action_and_slot_selector(context, col, node_tree)
 
 
+def draw_native_paint(layout, context, material):
+    """Thin panel for native stacks. All edits, evaluation and publication run in C++."""
+    stack = material.native_paint
+    if stack.version != 1 or not stack.is_valid:
+        layout.label(text="Unrecognized paint data. Keep the original file.", icon='ERROR')
+        return
+    if not material.is_editable or material.override_library:
+        layout.label(text="Make the material local before editing", icon='INFO')
+        return
+    layout.label(text=f"Native Paint · {stack.resolution} px", icon='TPAINT_HLT')
+
+    def command(row, action, text, uid="", icon='NONE', **settings):
+        op = row.operator('paint.native_layer', text=text, icon=icon)
+        op.action = action
+        op.uid = uid
+        for key, value in settings.items():
+            setattr(op, key, value)
+
+    active = stack.entries.get(stack.active_uid)
+    selected = active
+    while selected and selected.kind not in {'LAYER', 'GROUP'}:
+        selected = stack.entries.get(selected.parent_uid)
+    parent = selected.uid if selected and selected.kind == 'GROUP' else ""
+    row = layout.row(align=True)
+    command(row, 'PAINT', "Paint", parent, 'ADD', name="Paint")
+    command(row, 'FILL', "Fill", parent, name="Fill")
+    command(row, 'GROUP', "Group", parent, 'FILE_FOLDER', name="Group")
+    for item in reversed(list(stack.entries)):
+        if item.kind not in {'LAYER', 'GROUP'}:
+            continue
+        row = layout.row(align=True)
+        if item.parent_uid:
+            row.separator()
+        row.prop(item, "hidden", text="", icon='HIDE_ON' if item.hidden else 'HIDE_OFF', emboss=False)
+        row.prop(item, "locked", text="", icon='LOCKED' if item.locked else 'UNLOCKED', emboss=False)
+        op = row.operator('paint.native_layer', text=item.name or "Layer", depress=item == selected,
+                          icon='FILE_FOLDER' if item.kind == 'GROUP' else 'IMAGE_DATA')
+        op.action = 'SELECT'
+        op.uid = item.uid
+    if selected:
+        layout.prop(selected, 'opacity', text="Opacity", slider=True)
+        if selected.kind == 'LAYER':
+            row = layout.row(align=True)
+            command(row, "DOWN", "", selected.uid, 'TRIA_DOWN')
+            command(row, "UP", "", selected.uid, 'TRIA_UP')
+            command(row, "DUPLICATE", "", selected.uid, 'DUPLICATE')
+            row.prop(selected, 'clip', text="Clip", toggle=True)
+            mask = next((e for e in stack.entries if e.kind == 'MASK' and e.parent_uid == selected.uid), None)
+            if mask:
+                command(row, 'SELECT', "Mask", mask.uid)
+                row.prop(mask, "invert", text="Invert", toggle=True)
+            else:
+                command(row, 'MASK', "Mask", selected.uid, 'ADD', name="Layer Mask")
+            for channel in stack.entries:
+                if channel.kind != 'CHANNEL' or channel.parent_uid != selected.uid:
+                    continue
+                target = next((e for e in stack.entries if e.kind == 'TARGET' and e.parent_uid == channel.uid), None)
+                row = layout.row(align=True)
+                enabled = not channel.locked
+                row.prop(channel, 'locked', text="", icon='CHECKBOX_HLT' if enabled else 'CHECKBOX_DEHLT')
+                if target:
+                    command(row, 'SELECT', channel.role.title(), target.uid, 'BRUSH_DATA')
+                elif not selected.fill:
+                    command(row, 'CANVAS', channel.role.title(), selected.uid, 'ADD',
+                            channel=channel.role, name=channel.role.title())
+                else:
+                    row.label(text=channel.role.title())
+                row.prop(channel, 'blend', text="")
+                if selected.fill or not target:
+                    row = layout.row(align=True)
+                    for index in range(3 if channel.role == 'color' else 1):
+                        row.prop(channel, 'value', index=index, text="" if channel.role == 'color' else "Value")
+    if active and active.image:
+        layout.label(text=active.image.name, icon='IMAGE_DATA', translate=False)
+    layout.label_multiline(text="Publish again after editing to update the shader snapshot.", icon='INFO')
+    row = layout.row(align=True)
+    row.operator("paint.native_publish", text="Publish")
+    row.operator("paint.native_publish", text="Disconnect").disconnect = True
+    row = layout.row(align=True)
+    command(row, 'MERGE', "Merge to Copy", name="Merged")
+    command(row, 'FLATTEN', "Flatten to Copy", name="Flattened")
+
+
 def draw_paint_setup(layout, context, stack):
     """Keep the first canvas decision separate from choosing a workspace."""
     from bl_operators.material_stack_v2 import tile_ids
@@ -447,6 +530,11 @@ def draw_paint_setup(layout, context, stack):
     if not obj.data.uv_layers.active:
         layout.label_multiline(text="Unwrap the mesh before painting", icon='INFO')
         return
+    if (context.preferences.view.show_developer_ui and hasattr(stack.id_data, "native_paint") and
+            not stack.custom_tiles and stack.tile_count == 1 and not stack.layers):
+        op = layout.operator("paint.native_layer", text="Start Native Paint (Experimental)")
+        op.action = 'START'
+        op.resolution = stack.resolution
     if not bpy.ops.material.paint_stack_setup.poll():
         layout.label_multiline(text="Connect a Principled BSDF to Surface", icon='INFO')
         return
@@ -797,6 +885,9 @@ def draw_material_layers(layout, context, material, *, viewport=False):
 
     obj = context.object
     stack = material.paint_stack
+    if getattr(getattr(material, "native_paint", None), "version", 0):
+        draw_native_paint(layout, context, material)
+        return
     if context.scene.paint_stencil.generated:
         layout.operator("material.paint_map_restrict", text="Restore Previous Stencil")
     if not stack.version:
@@ -971,7 +1062,9 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
     def draw(self, context):
         self.layout.operator("material.paint_workspace", icon='TPAINT_HLT')
         self.layout.operator("material.designer_workspace", icon='NODETREE')
-        if context.material.paint_stack.version:
+        if (context.material.paint_stack.version or
+                getattr(getattr(context.material, "native_paint", None), "version", 0) or
+                context.preferences.view.show_developer_ui):
             draw_material_layers(self.layout, context, context.material)
 
 

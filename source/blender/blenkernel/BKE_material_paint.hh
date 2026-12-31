@@ -23,6 +23,7 @@ enum ItemFlag : int {
   PaintRGB = 1 << 5,
 };
 
+const char *initialize(Material &material, int size);
 Image *active_image(const MaterialPaintData &stack);
 bool image_locked(const MaterialPaintData &stack, const Image &image);
 
