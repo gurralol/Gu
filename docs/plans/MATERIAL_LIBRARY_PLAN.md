@@ -297,7 +297,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.4a02** Stylized · base 002–010 (9).
 - [x] **L7.4a03** Stylized · base 011–016, environment 002–004 (9).
 - [x] **L7.4a04** Stylized · procedural 002–010 (9).
-- [ ] **L7.4a05** Stylized · smart 002–010 (9).
+- [x] **L7.4a05** Stylized · smart 002–010 (9).
 - [ ] **L7.4a06** Stylized · mask 002–008 (7).
 - [ ] **L7.4a07** Stylized · generator 002–006 (5).
 - [ ] **L7.4a08** Stylized · brush 002–009 (8).
@@ -634,3 +634,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.4a03** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 6.999 s · 37,041,119 bytes. Checked faceted foil, mottled dye, enamel flow and all three environment reflection strips. See `Stage5/Review/L7.4a03/report.json` and `sheet.png`.
 
 **L7.4a04** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 10.623 s · 8,540,759 bytes. Reviewed broken facets, board grain, shingles, cloth checks and fine print dots at shelf scale. See `Stage5/Review/L7.4a04/report.json` and `sheet.png`.
+
+**L7.4a05** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 46.66 s · 5,824,647 bytes. Inspected rendered corners, recesses, crackle and worn gilding on the drilled prop. See `Stage5/Review/L7.4a05/report.json` and `sheet.png`.

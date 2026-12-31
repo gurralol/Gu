@@ -1,0 +1,9 @@
+Carved Tavern Door | Oak 894321 .62 0 - 0 | Carving 50251b .75 0 WOOD -.027 | Iron 33242a .38 1 DIRT .015 | Gilding d79246 .5 .95 CHIPS .011
+Enchanted Gemstone | Amethyst 35115d .19 1 - 0 | Core e327a6 .33 .61 SKIN .016 | Flare 38dbd3 .24 .83 DIRECTIONAL .013 | Edge facf6e .17 .9 EDGE_BREAK .017
+Painted Roof Tiles | Fired_clay a5342c .84 0 - 0 | Tiles e87634 .74 0 RIDGES .03 | Shadow 571a40 .85 0 RECESS -.02 | Bleach ffaf45 .78 0 SLOPE .005
+Sunlit Cartoon Cloth | Purple 6b318c .87 0 - 0 | Weave 944fb8 .74 0 WEAVE .008 | Sun f7be4f .51 0 SLOPE .001 | Rim ffedb6 .58 0 HIGHLIGHT .003
+Illustrated Castle Wall | Slate 646594 .74 0 - 0 | Ink 282a48 .79 0 DIRT -.01 | Light 95a5c9 .84 0 DUST .01 | Chips e4cfbd .81 0 EDGE_BREAK -.03
+Gilded Picture Frame | Wood 683137 .73 0 - 0 | Foil da8627 .38 1 OXIDE .017 | Gilt f5b834 .26 1 SLOPE .008 | Spark fbe9b4 .16 1 WEAR .002
+Cracked Doll Porcelain | China fdebd6 .31 0 - 0 | Rose e99f83 .39 0 SKIN .006 | Hairlines 3e2032 .78 0 VEINS -.021 | Repairs e5a84c .45 1 CHIPS .003
+Ink-Washed Terrain | Ink 392e67 .75 0 - 0 | Green 1c8371 .84 0 ELEVATION .015 | Wash e89143 .73 0 RUNOFF .012 | Outlines 261d43 .78 0 WEAR .003
+Cel-Shaded Gauntlet | Indigo 181944 .5 1 - 0 | Cobalt 256ab4 .53 1 SLOPE .021 | Accent 66d9df .34 .9 HIGHLIGHT .007 | Edge f7dd94 .2 1 EDGE .01
