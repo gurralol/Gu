@@ -316,7 +316,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.4d06** Stylized · Spiral Tile to Speech Bubble (9).
 - [x] **L7.4d07** Stylized · Laurel Wreath to Dragon Sigil (8).
 - [x] **L7.4d08** Stylized · Gem Inlay to Glowing Rune Circle (9).
-- [ ] **L7.4 Stylized · 191.** Cover hand-painted wood and metal, graphic edge accents, broken color, ink, watercolor, gouache, fantasy surfaces, handmade ornaments and stylized foliage. Demonstrate control of baked lighting in unlit and lit views.
+- [x] **L7.4 Stylized · 191.** Cover hand-painted wood and metal, graphic edge accents, broken color, ink, watercolor, gouache, fantasy surfaces, handmade ornaments and stylized foliage. Demonstrate control of baked lighting in unlit and lit views.
 - [x] **L7.5a** Replay pressure strokes with each additional brush in both paint editors and verify undo and pack integrity.
 - [x] **L7.5b** Assemble verified themed packs and offline archives from ledger-matched work orders.
 - [x] **L7.5** Run cross-pack review. Merge duplicate sources, update dependency pins and replace rejected items. Verify each pack installs alone with declared dependencies and in arbitrary order. Count shared items once.
@@ -699,3 +699,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.2** — All 213 Nature candidates and both demonstration renders verified. Reopened the wall and slate stacks. Disabling growth or water changed peak color by 0.138 and 0.125 respectively. Inspected sandstone at one, three and eight repeats in perspective from 7, 11 and 17 units, including fine distant bands. See `Stage5/Probes/nature.json` and the three distance renders.
 
 **L7.3** — Reopened the 209-candidate Character example in an offline profile, verified six source IDs and both renderer outputs. The two stitched pouch tiles 1001 and 1003 retained the same 288 painted pixels with correct gap at the UV wrap. Checked surface variation on the satchel and creature, inspected the raised pose, measured the head at frames 1, 24 and 48 and confirmed a return to rest. See `Stage5/Probes/character.json`.
+
+**L7.4** — Verified the 191 Stylized candidates, both example renders and seven referenced assets. Reopened the corrected UVs and inspected the flask lit, unlit with baked directional and edge accents, and unlit with those layers hidden. The changes measured 0.0188 and 0.0125 mean absolute RGB. The moon retained its separate emission input. See `Stage5/Probes/stylized-{lit,baked,neutral}.png`.

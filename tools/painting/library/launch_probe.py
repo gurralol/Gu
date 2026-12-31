@@ -140,6 +140,41 @@ def character(scene, out):
     return dict(tiles=numbers, pose_heights=measures, painted_pixels=int(np.count_nonzero(samples[0])))
 
 
+def stylized(scene, out):
+    obj = scene.objects['Night elixir']
+    mat = obj.active_material
+    stack = mat.paint_stack
+    accent = scene.objects['Moon Medallion'].active_material.node_tree.nodes['Principled BSDF']
+    assert accent.inputs['Emission Color'].is_linked and accent.inputs['Emission Strength'].default_value > 0
+    lit = frame(scene, out, 'stylized-lit')
+    glow = signal(obj)
+    for layer in stack.layers:
+        if layer.name in {'Flare', 'Edge'}:
+            layer.visible = False
+    neutral = signal(obj)
+    assert np.max(np.abs(neutral-glow)) > .1
+    # Compare the evaluated color directly, independent of physical highlights on the flask.
+    flat = bpy.data.materials.new("Unlit proof")
+    tree = flat.node_tree
+    lamp = tree.nodes.new('ShaderNodeEmission')
+    tex = tree.nodes.new('ShaderNodeTexImage')
+    tree.links.new(tex.outputs['Color'], lamp.inputs['Color'])
+    tree.links.new(lamp.outputs[0], tree.get_output_node('ALL').inputs['Surface'])
+    obj.active_material = flat
+    views = []
+    for title, field in (('stylized-baked', glow), ('stylized-neutral', neutral)):
+        image = bpy.data.images.new(title, field.shape[1], field.shape[0], float_buffer=True)
+        rgba = np.ones((*field.shape[:2], 4), np.float32)
+        rgba[:, :, :3] = field[:, :, :3]
+        image.pixels.foreach_set(rgba.ravel())
+        image.update()
+        tex.image = image
+        views.append(frame(scene, out, title))
+    changes = [float(np.mean(np.abs(a-b))) for a, b in ((lit, views[0]), tuple(views))]
+    assert min(changes) > .0005, changes
+    return dict(lighting_difference=changes[0], baked_difference=changes[1])
+
+
 if __name__ == '__main__':
     args = sys.argv[sys.argv.index('--') + 1:]
     scene_check(Path(args[0]), args[1])
