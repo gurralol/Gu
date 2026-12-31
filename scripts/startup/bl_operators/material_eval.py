@@ -11,7 +11,8 @@ from itertools import groupby
 
 import numpy as np
 
-from . import paint_stack as paint
+from . import material_eval_masks, paint_stack as paint
+from .material_stack_v2 import CHANNELS
 
 
 TILE_SIZE = 256
@@ -111,9 +112,91 @@ def _read(image, size, tile):
     return pixels
 
 
-def _extract(stack, channel, tile, stride):
+class _Inputs:
+    """One synchronous evaluation. Share map, anchor and image reads across channels."""
+    def __init__(self, stack, obj, tile):
+        self.stack = stack
+        self.obj = obj or stack.source_object
+        self.tile = tile
+        self.size = stack.resolution
+        self.layers = list(stack.layers)
+        self.index = {layer.uid: i for i, layer in enumerate(self.layers)}
+        self.images = {}
+        self.masks = {}
+        self.references = {}
+
+    def image(self, image, *, pigment=False):
+        key = image.session_uid, pigment
+        if key not in self.images:
+            data = _read(image, self.size, self.tile)
+            self.images[key] = (data[..., :3] if pigment else data[..., 3:]).copy()
+        return self.images[key]
+
+    def effects(self, layer):
+        if layer.uid in self.masks:
+            return self.masks[layer.uid]
+        result = None
+        for effect in layer.effects:
+            if not effect.enabled:
+                continue
+            if effect.version != 1:
+                raise ValueError(f"{effect.name}: unsupported effect version")
+            validity = None
+            if effect.frozen:
+                signal = self.image(effect.frozen)[..., 0]
+            elif effect.anchor_uid:
+                index = self.index.get(effect.anchor_uid)
+                if index is None or index >= self.index[layer.uid]:
+                    raise ValueError(f"{layer.name}: reference must target a layer below")
+                signal = self.reference(self.layers[index], effect.anchor_channel)
+            elif effect.map_role in {'CURVATURE', 'CAVITY', 'AO'}:
+                entry = self.stack.maps.get(effect.map_role)
+                if not entry or not entry.image or entry.stale:
+                    raise ValueError(f"Bake a current {effect.map_role} map for {layer.name}")
+                data = _read(entry.image, self.size, self.tile)
+                signal, validity = data[..., 0], data[..., 3]
+            else:
+                raise ValueError(f"{effect.name}: choose a map or reference")
+            mask = material_eval_masks.mask(effect, signal, self.tile, validity)
+            if result is None:
+                result = mask
+            else:
+                result *= mask
+        self.masks[layer.uid] = result
+        return result
+
+    def reference(self, layer, channel):
+        key = layer.uid, channel
+        if key in self.references:
+            return self.references[key]
+        if channel != "coverage" and channel not in CHANNELS:
+            raise ValueError(f"Unknown reference channel {channel}")
+        index = self.index[layer.uid]
+        previous = None
+        if index and layer.clip:
+            previous = self.reference(self.layers[index - 1], "coverage")[..., None]
+        role = 'height' if channel == 'coverage' else channel
+        layers, samples = _extract(self, role, 1, [layer], coverage_only=channel == 'coverage')
+        region = np.s_[0:self.size, 0:self.size]
+        _sample_motifs(layers, samples, region, self.size, 1, self.tile)
+        value = np.zeros((self.size, self.size, CHANNELS[role].components), np.float32)
+        coverage = _blend(layers, samples, value, np.zeros_like(value[..., :1]), previous)
+        if channel == 'coverage':
+            result = coverage[..., 0]
+        elif channel == 'color':
+            result = value @ np.array((.2126, .7152, .0722), np.float32)
+        else:
+            result = value[..., 0]
+        if layers[0].isolated:
+            result = result * layers[0].group_opacity
+        self.references[key] = result
+        return result
+
+
+def _extract(inputs, channel, stride, selection=None, *, coverage_only=False):
+    stack = inputs.stack
     layers, images = [], {}
-    for layer in stack.layers:
+    for layer in inputs.layers if selection is None else selection:
         uid = layer.uid
         settings = getattr(layer, channel + "_settings")
         owner = paint.pattern_owner(layer, channel)
@@ -125,27 +208,30 @@ def _extract(stack, channel, tile, stride):
             motif = _Motif(source.pattern, source.scale)
         layers.append(_Layer(
             uid=uid, opacity=(layer.opacity if layer.visible else 0) if isolated else paint.effective_opacity(layer),
-            clip=layer.clip, locked=getattr(layer, "lock_" + channel),
+            clip=layer.clip, locked=coverage_only or getattr(layer, "lock_" + channel),
             value=tuple(np.atleast_1d(paint.adjusted_value(layer, channel))), invert_mask=layer.invert_mask,
             isolated=layer.group if isolated else "", group_opacity=group.opacity if isolated and group.visible else 0,
             blend=settings.blend, low=tuple(np.atleast_1d(paint.adjusted_value(layer, channel, low=True))),
             amount=getattr(layer, "amount_" + channel), inverse=getattr(layer, "invert_" + channel),
             as_mask=settings.use_pattern_as_mask, response=paint.pattern_response(settings), motif=motif,
             pattern_owner=owner))
+        mask = inputs.effects(layer)
+        if mask is not None:
+            images[uid, "effects"] = mask[::stride, ::stride, None]
         if source.pattern in paint.SURFACE_KINDS and not layers[-1].locked:
             if not source.baked:
                 raise ValueError(f"{layer.name}: live surface needs a target object")
-            images[uid, "pattern"] = _read(source.baked, stack.resolution, tile)[::stride, ::stride, 3:].copy()
+            images[uid, "pattern"] = inputs.image(source.baked)[::stride, ::stride]
         if layer.baked_mask:
-            images[uid, "local"] = _read(layer.baked_mask, stack.resolution, tile)[::stride, ::stride, 3:].copy()
+            images[uid, "local"] = inputs.image(layer.baked_mask)[::stride, ::stride]
         if not layer.fill:
             if not layer.coverage:
                 raise ValueError(f"{layer.name}: missing paint coverage")
-            images[uid, "coverage"] = _read(layer.coverage, stack.resolution, tile)[::stride, ::stride, 3:].copy()
+            images[uid, "coverage"] = inputs.image(layer.coverage)[::stride, ::stride]
         if layer.mask and layer.use_mask:
-            images[uid, "mask"] = _read(layer.mask, stack.resolution, tile)[::stride, ::stride, 3:].copy()
+            images[uid, "mask"] = inputs.image(layer.mask)[::stride, ::stride]
         if channel == 'color' and layer.pigment:
-            images[uid, "pigment"] = _read(layer.pigment, stack.resolution, tile)[::stride, ::stride, :3].copy()
+            images[uid, "pigment"] = inputs.image(layer.pigment, pigment=True)[::stride, ::stride]
     return tuple(layers), images
 
 
@@ -182,6 +268,9 @@ def _blend(layers, images, values, alpha, previous):
         mask = images.get((layer.uid, "mask"))
         if mask is not None:
             weight *= 1 - mask if layer.invert_mask else mask
+        effects = images.get((layer.uid, "effects"))
+        if effects is not None:
+            weight *= effects
         if layer.clip and previous is not None:
             weight *= previous
         np.clip(weight, 0, 1, out=weight)
@@ -225,13 +314,42 @@ def _regions(rect, size):
                    np.s_[bottom-y0:top-y0, left-x0:right-x0])
 
 
+def _sample_motifs(layers, samples, region, full, stride, tile):
+    for layer in layers:
+        if layer.motif and not layer.locked:
+            samples[layer.uid, "pattern"] = paint.pattern_pixels(layer.motif, region, full, stride, tile)
+
+
+def effective_mask(stack, layer, *, obj=None, tile=1001):
+    """Return only the product of live effects, excluding layer coverage and the painted mask."""
+    result = _Inputs(stack, obj, tile).effects(layer)
+    return result if result is not None else np.ones((stack.resolution, stack.resolution), np.float32)
+
+
+def reference_values(stack, source_layer, channel, *, obj=None, tile=1001):
+    """Return coverage or an isolated premultiplied channel, using luminance for color."""
+    return _Inputs(stack, obj, tile).reference(source_layer, channel)
+
+
+def evaluate_all(stack, *, obj=None, tile=1001, mip=0, rect=None, bases=None, cache=None):
+    """Compute all material channels in one pass over source data."""
+    inputs = _Inputs(stack, obj, tile)
+    bases = bases or {}
+    return {role: _evaluate(inputs, role, bases.get(role), mip, rect, cache) for role in CHANNELS}
+
+
 def evaluate(stack, channel, *, obj=None, tile=1001, base=None, mip=0, rect=None, cache=None):
     """Composite a half-open (x0,y0,x1,y1) rectangle of one UDIM in mip pixels.
 
     Base may be a constant or full mip-sized image. Mips follow the v1 preview's
     decimation rule, sampling full-resolution texel centers including odd edges.
     """
-    if channel not in paint.CHANNELS:
+    return _evaluate(_Inputs(stack, obj, tile), channel, base, mip, rect, cache)
+
+
+def _evaluate(inputs, channel, base, mip, rect, cache):
+    stack, tile = inputs.stack, inputs.tile
+    if channel not in CHANNELS:
         raise ValueError(f"Unknown paint channel {channel}")
     if not isinstance(mip, int) or not 0 <= mip <= (stack.resolution - 1).bit_length():
         raise ValueError(f"Invalid mip {mip}")
@@ -244,8 +362,8 @@ def evaluate(stack, channel, *, obj=None, tile=1001, base=None, mip=0, rect=None
     x0, y0, x1, y1 = rect
     if not (0 <= x0 < x1 <= size and 0 <= y0 < y1 <= size):
         raise ValueError(f"Rectangle {rect} outside {size} × {size} image")
-    layers, images = _extract(stack, channel, tile, stride)
-    n = 3 if channel == 'color' else 1
+    layers, images = _extract(inputs, channel, stride)
+    n = CHANNELS[channel].components
     values = np.empty((y1-y0, x1-x0, n), dtype=np.float32)
     alpha = np.empty((y1-y0, x1-x0, 1), dtype=np.float32)
     if base is not None:
@@ -255,17 +373,14 @@ def evaluate(stack, channel, *, obj=None, tile=1001, base=None, mip=0, rect=None
         if not stack.cache_mib:
             cache = None
     if cache is not None:
-        if obj is None:
-            obj = stack.source_object
+        obj = inputs.obj
         geometry = _geometry_key(stack, obj) if obj else None
         bindings = tuple((entry.name, entry.signature, entry.stale, entry.image.session_uid if entry.image else 0)
                          for entry in stack.maps)
         stamp = (stack.uid, stack.resolution, stack.uv_map, geometry, bindings)
     for region, src, dest in _regions(rect, size):
         samples = {key: pixels[region] for key, pixels in images.items()}
-        for layer in layers:
-            if layer.motif and not layer.locked:
-                samples[layer.uid, "pattern"] = paint.pattern_pixels(layer.motif, region, stack.resolution, stride, tile)
+        _sample_motifs(layers, samples, region, stack.resolution, stride, tile)
         shape = (*(axis.stop - axis.start for axis in region), n)
         backdrop = None if base is None else base[region]
         if cache is None:

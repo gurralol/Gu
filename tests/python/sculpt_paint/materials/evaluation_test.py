@@ -5,7 +5,8 @@ import unittest
 import bpy
 import numpy as np
 
-from bl_operators import material_eval as cpu, paint_stack as v1
+from bl_operators import material_eval as cpu, material_stack_v2 as v2, paint_stack as v1
+from bl_operators.paint_maps import packed_map
 
 
 def write_alpha(image, alpha):
@@ -200,6 +201,78 @@ class Evaluation(unittest.TestCase):
         bpy.context.object.active_material.paint_stack.cache_mib = 0
         compare()
         self.assertFalse(cache._tiles)
+
+    def test_live_masks(self):
+        stack = self.stack
+        layer = stack.active
+        write_alpha(layer.coverage, 1)
+        self.assertEqual(bpy.ops.material.paint_layer_mask(), {'FINISHED'})
+        write_alpha(layer.mask, np.arange(32) % 2)
+        original = layer.mask.pixels[:]
+        for role in ('AO', 'CURVATURE', 'CAVITY'):
+            data = np.ones((32, 32, 4), np.float32)
+            data[0, :, 3] = 0
+            data[..., 0] = np.arange(32) / 32
+            entry = stack.maps.add()
+            entry.name = role
+            entry.image = packed_map(role, data)
+            entry.stale = False
+        wear = v2.add_effect(layer, "Wear", map_role='CURVATURE', threshold=.5, width=.5)
+        np.testing.assert_array_equal(cpu.effective_mask(stack, layer)[1, [7, 16, 25]], (0., .5, 1.))
+        wear.threshold = .25
+        self.assertEqual(cpu.effective_mask(stack, layer)[1, 16], 1)
+        wear.strength = 0
+        np.testing.assert_array_equal(cpu.evaluate(stack, 'height')[1], 0)
+        wear.strength = 1
+        dirt = v2.add_effect(layer, "Dirt", map_role='AO', width=0, invert=True)
+        np.testing.assert_array_equal(cpu.effective_mask(stack, layer)[1, [0, 8, 16]], (0., .5, 0.))
+        dirt.map_role = 'CAVITY'
+        dirt.noise = .8
+        values = cpu.effective_mask(stack, layer)
+        np.testing.assert_array_equal(values[0], 0)
+        np.testing.assert_array_equal(values, cpu.effective_mask(stack, layer))
+        alpha = cpu.evaluate_all(stack)['color'][1]
+        np.testing.assert_allclose(alpha[1, 1::2, 0], values[1, 1::2])
+        np.testing.assert_array_equal(alpha[:, ::2], 0)
+        dirt.seed += 1
+        self.assertFalse(np.array_equal(values, cpu.effective_mask(stack, layer)))
+        self.assertEqual(original, layer.mask.pixels[:])
+        stack.maps['CAVITY'].stale = True
+        with self.assertRaisesRegex(ValueError, 'CAVITY'):
+            cpu.evaluate(stack, 'color')
+        dirt.enabled = False
+        self.assertEqual(cpu.effective_mask(stack, layer)[1, 8], .5)
+
+    def test_references(self):
+        source = self.stack.active
+        source.roughness = .6
+        source.color = (.5, .5, .5)
+        source.height = -.2
+        origin = np.zeros((32, 32), np.float32)
+        origin[0, 0] = 1
+        write_alpha(source.coverage, origin)
+        for channel, expected in (('coverage', 1.), ('color', .5), ('roughness', .6), ('height', -.2)):
+            np.testing.assert_allclose(cpu.reference_values(self.stack, source, channel), origin * expected)
+        self.assertEqual(bpy.ops.material.paint_layer_add(), {'FINISHED'})
+        layer = self.stack.active
+        layer.fill, layer.metallic = True, 1
+        edge = v2.add_effect(layer, "Edge", anchor_uid=source.uid, edge_width=3)
+        cache = cpu.Cache()
+        reference = np.zeros((32, 32), np.float32)
+        reference[:4, :4] = 1
+        reference[0, 0] = 0
+        np.testing.assert_array_equal(cpu.evaluate(self.stack, 'metallic', cache=cache)[0][..., 0], reference)
+        edge.frozen = v1.new_canvas(self.stack, "Frozen")
+        write_alpha(edge.frozen, origin)
+        edge.anchor_uid = ""
+        write_alpha(source.coverage, 0)
+        np.testing.assert_array_equal(cpu.evaluate(self.stack, 'metallic', cache=cache)[0][..., 0], reference)
+        edge.frozen = None
+        edge.anchor_uid = source.uid
+        np.testing.assert_array_equal(cpu.evaluate(self.stack, 'metallic', cache=cache)[0], 0)
+        edge.anchor_uid = layer.uid
+        with self.assertRaisesRegex(ValueError, "layer below"):
+            cpu.evaluate(self.stack, 'color')
 
     def test_pigment(self):
         layer = self.stack.active
