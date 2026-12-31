@@ -26,6 +26,10 @@ class Studio(material_examples._Surface):
                 value = node, 'Value'
         elif kind == 'SOURCE':
             value = self.node('SPLIT', "Paint levels", 1, y, Color=self.source), data[0].upper()
+            if len(data) == 2:
+                edge = self.node('EDGE_DETECT', "Edge response", 2, y, Value=value, Strength=float(data[1]))
+                self.control(edge, 'Strength', "Edge Gain", .1, 64., "Edges", "Sensitivity to small changes")
+                value = edge, 'Mask'
         elif kind in {'NOISE', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'EDGE', 'ISLAND', 'GRAIN'}:
             key = {'EDGE': 'CELLS', 'ISLAND': 'CELLS', 'GRAIN': 'DIRECTIONAL'}.get(kind, kind)
             args = {}
@@ -74,9 +78,19 @@ class Studio(material_examples._Surface):
         self.control(ramp, 'Midpoint', "Midpoint", .1, .9, "Pigment", "Position of the center swatch")
         return ramp
 
-    def finish_filter(self, value, grade):
+    def finish_filter(self, value, grade, operation=None):
         ev, contrast, saturation, hue, opacity = map(float, grade.split())
-        adjusted = self.node('COLOR_ADJUST', "Grade", 4, 450, Color=self.source, Exposure=ev, Contrast=contrast,
+        surface = self.source
+        if operation:
+            op, radius, *modifiers = operation.split()
+            kwargs = {}
+            if modifiers:
+                kwargs['Strength' if op == 'sharpen' else 'Angle'] = float(modifiers[0])
+            blur = self.node(op.upper()+'_COLOR', op.replace('_', ' ').title(), 3, 620, Color=surface,
+                             Radius=int(radius), **kwargs)
+            self.control(blur, 'Radius', "Radius", 0, 12, "Filter", "Pixel radius of the sampled neighborhood")
+            surface = blur, 'Color'
+        adjusted = self.node('COLOR_ADJUST', "Grade", 4, 450, Color=surface, Exposure=ev, Contrast=contrast,
                              Saturation=saturation, Hue=hue, Clamp=True)
         self.control(adjusted, 'Exposure', "Exposure", -2., 2., "Grade", "Shift the filtered image in stops")
         mask = self.node('MATH', "Effect mask", 5, -50, A=value, B=self.alpha, Operation='MULTIPLY')

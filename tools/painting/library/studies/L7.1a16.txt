@@ -1,0 +1,5 @@
+Brushing Direction | grain 13 16 rising | source G | multiply .39 1.5 .18 .61 | -.53 .94 .61 -7 .93
+Anodized Tint | source R | clouds 5 .6 | union .77 1.11 .24 .59 | .11 1.31 1.54 -88 .78
+Edge Deburr | source G 40 | grain 41 2 | multiply .38 1.82 .01 .36 | .12 .91 .83 0 .83 | gaussian_blur 3
+Heat Temper Gradient | source G | source R | difference .74 .8 .12 .59 | -.27 1.2 1.38 128 .93
+Primer Exposure | !source B | island 36 | multiply .84 .71 .37 .78 | -.86 1.4 1.38 -33 .88

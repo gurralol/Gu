@@ -222,7 +222,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.1a13** Industrial · grunge 002–010 (9).
 - [x] **L7.1a14** Industrial · grunge 011–019 (9).
 - [x] **L7.1a15** Industrial · grunge 020–028 (9).
-- [ ] **L7.1a16** Industrial · filter 002–006 (5).
+- [x] **L7.1a16** Industrial · filter 002–006 (5).
 - [ ] **L7.1a17** Industrial · pattern 002–010 (9).
 - [ ] **L7.1a18** Industrial · pattern 011–020 (10).
 - [x] **L7.0d** Allocate and test the original vector stamp and cutout production line.
@@ -490,3 +490,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.1a14** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 4.177 s · 5,596,924 bytes. Compared high-frequency pinholes against wider tire contact bands and soot. See `Stage5/Review/L7.1a14/report.json` and `sheet.png`.
 
 **L7.1a15** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 4.167 s · 5,834,713 bytes. Checked diagonal wire wear, concentric scoring and the distinct edge networks of crazing. See `Stage5/Review/L7.1a15/report.json` and `sheet.png`.
+
+**L7.1a16** — f50030167c5e · ledger 1 · 5 local candidates, 0 release approvals · 4.532 s · 3,481,951 bytes. Added actual edge response and Gaussian sampling to Edge Deburr. Checked angle, hue, heat and exposed primer with zero-intensity and alpha tests. See `Stage5/Review/L7.1a16/report.json` and `sheet.png`.
