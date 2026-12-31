@@ -118,13 +118,29 @@ class MaterialTile(PropertyGroup):
     size: IntProperty(min=1)
 
 
+def tile_ids(stack):
+    if stack.tiles:
+        return tuple(t.number for t in stack.tiles)
+    if stack.tile_list.strip():
+        try:
+            numbers = tuple(sorted(int(v.strip()) for v in stack.tile_list.split(',')))
+        except ValueError:
+            raise ValueError("Use comma-separated UDIM numbers, e.g. 1001, 1002, 1011") from None
+        if numbers[0] != 1001 or numbers[-1] > 2000 or len(set(numbers)) != len(numbers) or len(numbers) > 100:
+            raise ValueError("Start at 1001 and choose up to 100 distinct tiles through 2000")
+        return numbers
+    return tuple(range(1001, 1001 + stack.tile_count))
+
+
 def bind(stack, obj):
     if not obj or obj.type != 'MESH' or not obj.data.uv_layers.active:
         raise ValueError("Select a mesh with an active UV map")
+    numbers = tile_ids(stack)
+    stack.tile_count = len(numbers)
     stack.source_object = obj
     stack.uv_map = obj.data.uv_layers.active.name
     stack.tiles.clear()
-    for number in range(1001, 1001 + stack.tile_count):
+    for number in numbers:
         tile = stack.tiles.add()
         tile.number, tile.size = number, stack.resolution
 
@@ -137,8 +153,9 @@ def binding_error(stack, obj):
     uv = obj.data.uv_layers.active
     if not uv or uv.name != stack.uv_map:
         return "Restore the active UV map: " + stack.uv_map
-    if [(t.number, t.size) for t in stack.tiles] != [
-            (1001 + i, stack.resolution) for i in range(stack.tile_count)]:
+    numbers = [t.number for t in stack.tiles]
+    if (len(numbers) != stack.tile_count or numbers != sorted(set(numbers)) or numbers[0] != 1001 or
+            any(t.size != stack.resolution for t in stack.tiles)):
         return "Tile settings differ from the bound images"
     return ""
 

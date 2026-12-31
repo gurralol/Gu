@@ -43,6 +43,32 @@ def split():
     assert area_of(ctx.screen, 'IMAGE_EDITOR').spaces.active.image == ctx.object.active_material.paint_stack.active.coverage
     assert area_of(ctx.screen, 'PROPERTIES').spaces.active.context == 'MATERIAL'
     assert ctx.image_paint_object
+    obj = ctx.object
+    image = area_of(ctx.screen, 'IMAGE_EDITOR').spaces.active
+    assert bpy.ops.material.paint_layer_mask() == {'FINISHED'}
+    layer = obj.active_material.paint_stack.active
+    layer.edit_mask = True
+    assert image.image == layer.mask
+    layer.edit_mask = False
+    assert image.image == layer.coverage
+    second = bpy.data.materials.new("Trim")
+    obj.data.materials.append(second)
+    obj.active_material_index = 1
+    second.paint_stack.resolution = 64
+    second.paint_stack.tile_list = '1001,1002,1011'
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    assert bpy.ops.material.paint_udim(tile="1011") == {'FINISHED'}
+    assert image.image.tiles.active.number == 1011
+    assert bpy.ops.material.paint_layer_add() == {'FINISHED'}
+    assert image.image == second.paint_stack.active.coverage and image.image.tiles.active.number == 1011
+    obj.active_material_index = 0
+    later(check_slot)
+
+
+def check_slot():
+    ctx = bpy.context
+    image = area_of(ctx.screen, 'IMAGE_EDITOR').spaces.active
+    assert image.image == ctx.object.active_material.paint_stack.active.coverage, image.image
     assert bpy.ops.material.paint_layout(view='IMAGE_EDITOR') == {'FINISHED'}
     later(uv)
 

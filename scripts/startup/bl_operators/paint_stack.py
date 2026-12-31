@@ -33,6 +33,8 @@ def tile_buffer(image, number):
 
 
 def tile_numbers(stack):
+    if stack.tiles and stack.version != 1:
+        return v2.tile_ids(stack)
     return range(1001, 1001 + stack.tile_count)
 
 
@@ -47,8 +49,9 @@ def new_canvas(stack, name, white=False, floating=False, color=False):
     if tiled:
         image.filepath_raw = "//" + bpy.path.clean_name(image.name) + ".<UDIM>." + ("exr" if floating else "png")
         with bpy.context.temp_override(edit_image=image):
-            bpy.ops.image.tile_add(number=1002, count=stack.tile_count-1, width=size, height=size,
-                                   fill=True, alpha=True, float=floating, color=background)
+            for number in tuple(tile_numbers(stack))[1:]:
+                bpy.ops.image.tile_add(number=number, count=1, width=size, height=size,
+                                       fill=True, alpha=True, float=floating, color=background)
     image.pixels[0] = float(white)
     image.update()
     return image
@@ -1377,6 +1380,7 @@ class MaterialPaintStack(PropertyGroup):
     cache_disk_mib: IntProperty(name="Disk Cache (MiB)", default=0, min=0, max=65536)
     cache_mib: IntProperty(name="Preview Cache (MiB)", default=128, min=0, max=2048,
                            description="Maximum retained source composite. Zero disables reuse")
+    tile_list: StringProperty(name="Explicit UDIMs", description="Editable stack only. Leave empty for consecutive tiles")
     tile_count: IntProperty(name="UDIM Tiles", min=1, max=100, default=1,
                             description="Consecutive tiles beginning with 1001. One uses a single image")
     export_format: EnumProperty(name="File Format", items=[
@@ -1457,8 +1461,11 @@ def select_canvas(material):
     node.select = True
     for i, image in enumerate(material.texture_paint_images or ()):
         if image == target:
-            material.paint_active_slot = i
+            if material.paint_active_slot != i:
+                material.paint_active_slot = i
             break
+    from .material_workspace import follow
+    follow(material, target)
     return True
 
 

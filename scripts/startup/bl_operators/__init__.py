@@ -76,6 +76,7 @@ def register():
         copy_global_transform,
         material_shelf,
         material_bake,
+        material_workspace,
         paint_stack,
     )
 
@@ -88,6 +89,7 @@ def register():
     paint_stack.register()
     material_shelf.register(True)
     material_bake.register()
+    material_workspace.listen(True)
 
 
 def unregister():
@@ -97,11 +99,13 @@ def unregister():
         copy_global_transform,
         material_shelf,
         material_bake,
+        material_workspace,
         paint_stack,
     )
 
     bone_selection_sets.unregister()
     copy_global_transform.unregister()
+    material_workspace.listen(False)
     material_bake.unregister()
     material_shelf.register(False)
     paint_stack.unregister()

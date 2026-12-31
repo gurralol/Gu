@@ -197,7 +197,7 @@ adding more generator types.
 ### 5. Material Paint workspace and layer operations
 
 - [x] **5.1** Add an optional workspace through existing workspace mechanisms. Provide 3D, UV and split layouts, a shelf, texture sets, layer list and properties. Keep current startup workspaces and Sculpt/Texture Paint shortcuts intact.
-- [ ] **5.2** Synchronize selection between material slots, visible sets, UV tiles and canvas. Indicate the active paint target, mask or channel in both editors. Test switching while no object or no UV is selected.
+- [x] **5.2** Synchronize selection between material slots, visible sets, UV tiles and canvas. Indicate the active paint target, mask or channel in both editors. Test switching while no object or no UV is selected.
 - [ ] **5.3** Add nested folders, thumbnails, visibility isolation, locks, multiselect, drag reorder, duplicate and search. Treat a grouped move as one undo. Validate anchors and clipping after reparenting.
 - [ ] **5.4** Implement ordered mask and layer effects. Add paint, fill, generator, levels, curves, blur, sharpen and color correction one family per commit. Support bypass, reorder, reset, copy and independent opacity. Define bottom-to-top evaluation.
 - [ ] **5.5** Expose anchor creation, named output selection, source inspection and consumer navigation. Combine channels from multiple sources. Test a stitched seam producing shadow, highlight and dirt from one painted height source.
@@ -467,3 +467,5 @@ measurements where relevant, limitations and the path to any external review fil
 **6.5** — `bake_test.py` passed 7 tests on 994d26fe574c. Open plane AO was 1 and thickness 0 with alpha 0. A separate corner occluder darkened nearby points and deflected the bent normal, repeated 32-sample results were identical, and a 0.375-unit slab matched within 1e-5 until the distance limit was reduced. `bake_live.py` baked seven maps and undid them with no startup errors. Thickness measures the nearest inward crossing, including other surfaces in the matched source group. CPU time scales with covered texels and sample count.
 
 **6.6** — 994d26fe574c `bake_test.py` passed 9 tests. Measured +0.035 and −0.015 signed relief, vector displacement, a flat plane, hard crease, split islands on a concave fold and smooth normal variation. `bake_live.py` passed with radius controls visible. Height and displacement are relative to the low surface in low object units. Geometry-mode crease influence extends through adjacent triangles. Normal-map spreading is bounded to 64 texels for this CPU path.
+
+**5.2** — `workspace_live.py` switched painted coverage to mask, created a second slot with 1001, 1002, 1011, changed layer on 1011 and switched back. Fixed the old image persisting on fast slot switches. `stack_v2_test.py` rejected duplicate tiles and checked missing object and UV states. Pinned images keep their chosen image and the header indicates the difference.

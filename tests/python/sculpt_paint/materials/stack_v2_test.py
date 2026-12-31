@@ -98,3 +98,29 @@ if __name__ == "__main__":
     identities()
     bindings()
     channels()
+
+
+def sparse_selection():
+    from bl_operators.material_workspace import current_target
+    bpy.ops.wm.read_factory_settings()
+    context = bpy.context
+    obj = context.object
+    mat = obj.active_material
+    mat.paint_stack.resolution = 32
+    mat.paint_stack.tile_list = '1001,1001'
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'CANCELLED'}
+    assert not mat.paint_stack.layers
+    mat.paint_stack.tile_list = "1001, 1002, 1011"
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    assert bpy.ops.material.paint_udim(tile="1011") == {'FINISHED'}
+    assert '1011' in current_target(context)[2]
+    assert [t.number for t in mat.paint_stack.active.coverage.tiles] == [1001, 1002, 1011]
+    obj.data.uv_layers.remove(obj.data.uv_layers.active)
+    assert 'Unwrap' in current_target(context)[2]
+    context.view_layer.objects.active = None
+    assert 'Select' in current_target(context)[2]
+    print('PASS sparse selection, missing UV and missing object')
+
+
+if __name__ == '__main__':
+    sparse_selection()

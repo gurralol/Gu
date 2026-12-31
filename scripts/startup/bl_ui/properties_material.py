@@ -444,6 +444,7 @@ def draw_paint_setup(layout, stack):
     layout.prop(stack, "resolution")
     layout.prop(stack, "tile_count")
     layout.operator("material.paint_stack_setup")
+    layout.prop(stack, "tile_list", placeholder="1001, 1002, 1011")
     layout.operator("material.paint_stack_setup", text="Set Up Editable Stack").editable = True
 
 
@@ -761,6 +762,8 @@ def draw_material_layers(layout, context, material, *, viewport=False):
             layout.label(text=issue, icon='ERROR', translate=False)
         tiles = "1 tile" if len(stack.tiles) == 1 else f"{len(stack.tiles)} tiles"
         layout.label(text=f"{stack.uv_map}  ·  {stack.resolution} px  ·  {tiles}", icon='GROUP_UVS')
+        if len(stack.tiles) > 1:
+            layout.operator_menu_enum("material.paint_udim", "tile", text="Select UDIM")
     layout.enabled = material.is_editable
     if not stack.version:
         draw_paint_setup(layout, stack)

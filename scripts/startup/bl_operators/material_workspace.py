@@ -133,6 +133,15 @@ def draw_header(self, context):
     else:
         row.operator("material.paint_layout", text="3D", icon='VIEW3D').view = 'VIEW_3D'
         row.operator("material.paint_layout", text="UV", icon='UV').view = 'IMAGE_EDITOR'
+    mat, image, target = current_target(context)
+    obj = context.object
+    signature = (obj.session_uid if obj else None, mat.session_uid if mat else None, image.session_uid if image else None)
+    if _observed.get(context.window.as_pointer()) != signature:
+        _observed[context.window.as_pointer()] = signature
+        changed()
+    if context.area.type == 'IMAGE_EDITOR' and context.space_data.image != image and context.space_data.image:
+        target = context.space_data.image.name + " · Other image"
+    row.label(text=target, translate=False)
 
 
 class MATERIAL_PT_workspace(bpy.types.Panel):
@@ -161,3 +170,122 @@ class MATERIAL_PT_workspace(bpy.types.Panel):
 
 
 classes = (MATERIAL_OT_workspace, MATERIAL_OT_layout, MATERIAL_PT_workspace)
+
+
+def current_target(context):
+    from .paint_stack import layer_canvas
+    from .material_stack_v2 import binding_error
+    obj = context.object
+    if not obj or obj.type != 'MESH':
+        return None, None, "Select a mesh"
+    if not obj.data.uv_layers.active:
+        return None, None, "Unwrap the mesh"
+    mat = obj.active_material
+    if not mat or not mat.paint_stack.active:
+        return None, None, "Select a paint layer"
+    stack = mat.paint_stack
+    problem = binding_error(stack, obj) if stack.version == 2 else None
+    if problem:
+        return None, None, problem
+    layer = stack.active
+    image = layer_canvas(layer)
+    if not image:
+        return mat, None, layer.name + " · Procedural"
+    kind = "Mask" if image == layer.mask else "Color" if image == layer.pigment else "Coverage"
+    number = f" · {image.tiles.active.number}" if image.source == 'TILED' else ""
+    return mat, image, f"{layer.name} · {kind}{number}"
+
+
+def follow(mat, image):
+    ctx = bpy.context
+    if not getattr(ctx, 'window', None) or not active(ctx) or getattr(ctx.object, 'active_material', None) != mat:
+        return
+    for area in ctx.screen.areas:
+        if area.type == 'IMAGE_EDITOR':
+            space = area.spaces.active
+            if space.mode == 'PAINT' and not space.use_image_pin and space.image != image:
+                _observed.pop(ctx.window.as_pointer(), None)
+                previous = space.image
+                tile = previous.tiles.active.number if previous and previous.source == 'TILED' else None
+                space.image = image
+                if image and image.source == 'TILED' and tile:
+                    image.tiles.active_index = next((i for i, t in enumerate(image.tiles) if t.number == tile), 0)
+                area.tag_redraw()
+
+
+def sync():
+    from .paint_stack import select_canvas
+    ctx = bpy.context
+    for window in ctx.window_manager.windows:
+        if not window.workspace.get("gu_material_paint"):
+            continue
+        with ctx.temp_override(window=window):
+            mat, image, _ = current_target(ctx)
+            if mat and image and mat.is_editable:
+                select_canvas(mat)
+            else:
+                follow(getattr(ctx.object, 'active_material', None), None)
+
+
+_owner = object()
+_observed = {}
+
+
+def changed():
+    if not bpy.app.timers.is_registered(sync):
+        bpy.app.timers.register(sync, first_interval=.01)
+
+
+@bpy.app.handlers.persistent
+def subscribe(_unused):
+    _observed.clear()
+    bpy.msgbus.clear_by_owner(_owner)
+    for cls, prop in ((bpy.types.Object, 'active_material_index'), (bpy.types.LayerObjects, 'active'),
+                      (bpy.types.UVLoopLayers, 'active_index')):
+        bpy.msgbus.subscribe_rna(key=(cls, prop), owner=_owner, args=(), notify=changed)
+
+
+def listen(enable):
+    if enable:
+        subscribe(None)
+        bpy.app.handlers.load_post.append(subscribe)
+    else:
+        bpy.msgbus.clear_by_owner(_owner)
+        bpy.app.handlers.load_post.remove(subscribe)
+        if bpy.app.timers.is_registered(sync):
+            bpy.app.timers.unregister(sync)
+
+
+_tiles = [(str(n), str(n), "", n) for n in range(1001, 2001)]
+
+
+def tile_items(self, context):
+    mat = getattr(context.object, 'active_material', None)
+    if not mat:
+        return []
+    return [_tiles[t.number - 1001] for t in mat.paint_stack.tiles if 1001 <= t.number <= 2000]
+
+
+class MATERIAL_OT_paint_udim(bpy.types.Operator):
+    """Select the same active tile in this set's canvas and mask images"""
+    bl_idname = "material.paint_udim"
+    bl_label = "Select Paint Tile"
+
+    tile: EnumProperty(items=tile_items, options={'SKIP_SAVE'})
+
+    def execute(self, context):
+        mat, image, label = current_target(context)
+        if not mat or not image or not self.tile:
+            self.report({'WARNING'}, label)
+            return {'CANCELLED'}
+        for layer in mat.paint_stack.layers:
+            for data in (layer.coverage, layer.mask, layer.pigment):
+                if data and data.source == 'TILED':
+                    for i, tile in enumerate(data.tiles):
+                        if str(tile.number) == self.tile:
+                            data.tiles.active_index = i
+        follow(mat, image)
+        return {'FINISHED'}
+
+
+classes += (MATERIAL_OT_paint_udim,)
