@@ -30,3 +30,18 @@ High Pass returns the signed difference from Gaussian Blur. Sharpen adds that
 detail back to the source with a Strength multiplier. Both preserve color alpha.
 Edge Detect clamps local slope magnitude into a mask. Relief returns a signed
 directional derivative. These two nodes reach one pixel beyond the output.
+
+## Distortion
+
+Connect **Shape** → **Swirl** → Height. Move Center X and Center Y in normalized
+UV coordinates. Radius is a fraction of the shorter dimension and Strength
+sets the rotation at the center in degrees.
+
+These are inverse mappings. A positive X offset samples further right, moving
+features left. Warp derives an offset from the gradient of Height. Directional
+Warp uses a signed Amount along the chosen angle. Vector Warp reads signed X
+and Y in pixels. Displace UV reads them in texture widths and heights. Both
+ignore Z. Each has a corresponding Color version. Local reads use a bounded
+window. For remote, wrapped or unbounded offsets the filter reads the full
+input directly and reduces coordinates before indexing. Huge floating-point
+offsets can lose subpixel precision.

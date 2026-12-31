@@ -82,6 +82,30 @@ def test_filters():
     print("PASS 9.7 neighborhood filters, maximum-radius halos and reduced tile fallback")
 
 
+def test_distortion():
+    ctx = Context(169, 133)
+    uv = ctx.uv()
+    src = uv[..., :1]
+    vec = np.ones((*src.shape[:2], 3), np.float32)
+    for key, fields in (
+            ('WARP', {'Height': src}), ('SWIRL', {}), ('VECTOR_WARP', {'Offset': vec}),
+            ('DIRECTIONAL_WARP', {'Amount': uv[..., 1:]}), ('DISPLACE', {'Offset': vec})):
+        data = {'Value': src, **fields}
+        max_strength = OPERATIONS[key].params['Strength'].maximum
+        compare_tiles(key, ctx, data, Strength=max_strength)
+        identity = run(key, ctx, data, Strength=0.)['Value']
+        np.testing.assert_allclose(identity, src, atol=1e-6)
+    offset = run('VECTOR_WARP', ctx, {'Value': src, 'Offset': vec}, Strength=2.)['Value']
+    np.testing.assert_array_equal(offset, np.roll(src, -2, axis=1))
+    displaced = run('DISPLACE', ctx, {'Value': src, 'Offset': vec})['Value']
+    np.testing.assert_array_equal(displaced, src)
+    vec *= 1e34
+    clamp = run('VECTOR_WARP', replace(ctx, wrap=False), {'Value': src, 'Offset': vec}, Strength=-16384.)['Value']
+    np.testing.assert_array_equal(clamp, src[0, 0, 0])
+    compare_tiles('VECTOR_WARP', ctx, {'Value': src, 'Offset': vec}, Strength=16384.)
+    print("PASS 9.8 local windows, full source fallback, huge signed offsets and clamp")
+
+
 def examples():
     # Build small direct operation chains independently of node editor state.
     ctx = Context(256, 256)
@@ -89,6 +113,8 @@ def examples():
     radial = np.hypot(x-.5, y-.5)
     mask = ((radial < .3+.11*np.cos(5*np.arctan2(y-.5, x-.5))) & (radial > .095))[..., None].astype(np.float32)
     yield '9.7', lambda: run('GAUSSIAN_BLUR', ctx, {'Value': mask}, Radius=14)['Value']
+
+    yield '9.8', lambda: run('SWIRL', ctx, {'Value': mask}, Strength=200.)['Value']
 
 
 def review(folder):
@@ -111,5 +137,6 @@ def review(folder):
 
 if __name__ == '__main__':
     test_filters()
+    test_distortion()
     if '--' in sys.argv and len(sys.argv) > sys.argv.index('--')+1:
         review(Path(sys.argv[sys.argv.index('--')+1]))

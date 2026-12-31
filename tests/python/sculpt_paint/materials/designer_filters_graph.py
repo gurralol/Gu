@@ -20,10 +20,13 @@ def graph(family):
     if family == '9.7':
         node = filter_node('GAUSSIAN_BLUR', 'Value', Radius=14)
         md.output(tree, node, 'Value', 'height')
+    elif family == '9.8':
+        node = filter_node('SWIRL', 'Value', Strength=200.)
+        md.output(tree, node, 'Value', 'height')
     return tree
 
 
-FAMILIES = ['9.7']
+FAMILIES = ['9.7', '9.8']
 if __name__ == '__main__':
     for family in FAMILIES:
         tree = graph(family)

@@ -179,3 +179,66 @@ def edges(ctx, data, settings):
            params={'Strength': _STRENGTH, 'Angle': _ANGLE}, description="Emboss a height field along a direction")
 def relief(ctx, data, settings):
     return {'Height': _derivative(ctx, data['Height'], settings['Strength'], radians(settings['Angle']))}
+
+
+def _read_window(src, x, y, wrap):
+    """Keep local displacements in one small window. Arbitrary offsets address the full source."""
+    if not (np.isfinite(x).all() and np.isfinite(y).all()):
+        raise ValueError("Reduce the distortion or correct nonfinite offsets")
+    x0, x1 = int(np.floor(x.min())), int(np.ceil(x.max()))+1
+    y0, y1 = int(np.floor(y.min())), int(np.ceil(y.max()))+1
+    if (0 <= x0 < x1 <= src.shape[1] and 0 <= y0 < y1 <= src.shape[0] and
+            max(x1-x0, y1-y0) <= 2*TILE):
+        return _sample(src[y0:y1, x0:x1], x-x0, y-y0, False)
+    return _sample(src, x, y, wrap)
+
+
+def _distort(ctx, src, data, settings, code):
+    blocks = _blocks(ctx, src.nbytes, scratch=256)
+    out = np.empty_like(src)
+    strength = float(settings['Strength'])
+    theta = radians(settings.get('Angle', 0))
+    key = {'WARP': 'Height', 'DIRECTIONAL_WARP': 'Amount', 'VECTOR_WARP': 'Offset', 'DISPLACE': 'Offset'}
+    if code in key and data.get(key[code]) is None:
+        raise ValueError(f"Connect the {key[code]} input")
+    for region in blocks:
+        x, y = _grid(region)
+        if code == 'SWIRL':
+            cx, cy = settings['CenterX']*ctx.width-.5, settings['CenterY']*ctx.height-.5
+            u, v = x-cx, y-cy
+            radius = settings['Radius'] * min(ctx.width, ctx.height)
+            theta = np.maximum(1.-np.hypot(u, v)/radius, 0.)**2 * radians(strength)
+            c, s = np.cos(theta), np.sin(theta)
+            sx, sy = cx + c*u - s*v, cy + s*u + c*v
+        else:
+            if code == 'WARP':
+                h = _pad(data['Height'], region, 1, ctx.wrap)[..., 0].astype(np.float64)
+                dx, dy = .5*(h[1:-1, 2:]-h[1:-1, :-2]), .5*(h[2:, 1:-1]-h[:-2, 1:-1])
+            elif code == 'DIRECTIONAL_WARP':
+                value = data['Amount'][region][..., 0].astype(np.float64)
+                dx, dy = cos(theta) * value, sin(theta) * value
+            else:
+                vector = data['Offset'][region].astype(np.float64)
+                dx, dy = vector[..., 0], vector[..., 1]
+                if code == 'DISPLACE':
+                    dx, dy = dx*ctx.width, dy*ctx.height
+            sx, sy = x + dx*strength, y + dy*strength
+        out[region] = _read_window(src, sx, sy, ctx.wrap)
+    return out
+
+
+_WARP = param(12., -16384., 16384., unit='px')
+for _code, _title, _inputs, _params, _description in (
+        ('WARP', 'Warp', {'Height': ('HEIGHT', None)}, {'Strength': _WARP},
+         "Offset the sample location along the gradient of a height image"),
+        ('DIRECTIONAL_WARP', 'Directional Warp', {'Amount': ('SCALAR', 1.)},
+         {'Angle': _ANGLE, 'Strength': _WARP}, "Move samples in a fixed direction, scaled by a signed amount"),
+        ('VECTOR_WARP', 'Vector Warp', {'Offset': ('VECTOR', None)}, {'Strength': _WARP},
+         "Offset samples by the X and Y components in pixels"),
+        ('DISPLACE', 'Displace UV', {'Offset': ('VECTOR', None)}, {'Strength': param(1., -128., 128.)},
+         "Offset the sample coordinates with a signed UV displacement map"),
+        ('SWIRL', 'Swirl', {}, {'Strength': param(90., -3600., 3600., unit='°'),
+                                'CenterX': param(.5, 0., 1.), 'CenterY': param(.5, 0., 1.),
+                                'Radius': param(.5, .001, 2.)},
+         "Rotate samples inside a radius measured against the shorter dimension")):
+    _image_pair(_code, _title, 'Distortion', _distort, _params, _description, _inputs)
