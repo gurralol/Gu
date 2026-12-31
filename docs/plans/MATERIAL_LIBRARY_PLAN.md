@@ -237,7 +237,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.1d09** Industrial · No Entry Mark to Serial Plate (9).
 - [x] **L7.1d10** Industrial · Painted Scale to Weld Seam (10).
 - [x] **L7.1d11** Industrial · Access Slot to Shipping Ribbon (10).
-- [ ] **L7.1 Industrial · 237.** Cover machine finishes, brushed and cast metals, painted steel, welding, primer, oxidation, oil, bolts, vents, fasteners, concrete and ceramic. Demonstrate a clean tool, a worn factory prop and a hard-surface panel with crisp normal details.
+- [x] **L7.1 Industrial · 237.** Cover machine finishes, brushed and cast metals, painted steel, welding, primer, oxidation, oil, bolts, vents, fasteners, concrete and ceramic. Demonstrate a clean tool, a worn factory prop and a hard-surface panel with crisp normal details.
 - [x] **L7.2a01** Nature · review one prototype for each of the ten source types (10).
 - [x] **L7.2a02** Nature · base 002–008 (7).
 - [x] **L7.2a03** Nature · base 009–016 (8).
@@ -689,3 +689,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L9.4** — `launch_storage.py` measured 507,201,833 unique native bytes, 886 distinct embedded images, no repeated image digests or reused dependency pins and offline ZIP install times of 9.94–17.82 s. Actual local metadata indexing took 25.06 ms and median warm search 0.38 ms. Synthetic medians for the four future review gates were 0.90, 1.78, 2.97 and 4.44 ms. `Stage5/Storage.json` proposes resolution buckets per theme. Every current pack fits the provisional 256 MiB review threshold. New content still needs a measured review at each gate.
 
 **L6.5** — Factory f50030167c5e with checkout scripts in isolated profiles. delivery_live.py -- hosted Stage5/Delivery installed through a loopback fixture, shut down the provider and verified a failed refresh kept the installed revision, query and cached listing. delivery_live.py -- cached Stage5/Delivery denied offline access while rendering metadata age, thumbnail and local import controls without adding a single local item. Tested at 1×/1.25×. See hosted-unavailable.png, cached-1.25.png and [Material Library](materials/LIBRARY.md).
+
+**L7.1** — Industrial work orders and cutouts account for all 237 candidates. Reopened the eight-source compressor and inspection lamp scene. `launch_probe.py` verified both original engine renders, a clean enamel variant, live wear and the panel normal path. Hiding wear changed mean color by 0.103 and removing bump changed the close render by 0.0148. Inspected the nickel relief and undamaged tool. See `Stage5/Examples` and `Stage5/Probes`.
