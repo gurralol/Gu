@@ -256,6 +256,10 @@ def write_asset(root, uid, kind, datablock, catalog, *, tags=(), version=1, **me
                 title=datablock.name, catalog=catalog, catalog_id=catalog_id, tags=tags,
                 path=f"assets/{uid}/asset.blend", images=[],
                 review=dict(status='local', reviewer=None, evidence=None, validator=SCHEMA), **defaults)
+    resources = dependencies(datablock)
+    item['images'] = resources['images']
+    if kind == 'smart':
+        _check(not resources['bindings'], "Remove mesh bindings before publishing a reusable recipe")
     validate_item(dict(item, bytes=1, sha256='0'*64))
     path.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=path) as staging:
@@ -267,3 +271,91 @@ def write_asset(root, uid, kind, datablock, catalog, *, tags=(), version=1, **me
         _write_json(folder / 'manifest.json', validate_item(item))
         folder.rename(dest)
     return item
+
+
+def _portable_path(path):
+    if path:
+        # Blender's // is blend-relative. Windows drive, UNC and escaping paths
+        # are not valid fallback locations for a self-contained library.
+        name = path.removeprefix('//')
+        _check(':' not in name and '\\' not in name and not name.startswith(('/', '~')) and
+               '..' not in name.split('/'), "Remove absolute or escaping author paths")
+
+
+def _paint_images(stack):
+    for layer in stack.layers:
+        for role in ('mask', 'coverage', 'pigment', 'preview', 'baked_mask'):
+            yield getattr(layer, role), role
+        yield layer.pattern.image, 'pattern'
+        for channel in ('color', 'roughness', 'metallic', 'height'):
+            settings = getattr(layer, channel + '_settings')
+            yield settings.image, channel + '_source'
+            yield settings.baked, channel + '_bake'
+    for entry in list(stack.maps) + list(stack.sculpt_maps):
+        yield entry.image, 'mesh:' + entry.name
+
+
+def dependencies(datablock):
+    """Walk actual ID users, including hidden pointer properties and embedded trees."""
+    import bpy
+    from collections import defaultdict
+    refs = defaultdict(list)
+    for dependency, users in bpy.data.user_map().items():
+        for user in users:
+            refs[user].append(dependency)
+    todo, visited = [datablock], set()
+    roles = defaultdict(set)
+    bindings = set()
+    while todo:
+        block = todo.pop()
+        if block in visited:
+            continue
+        visited.add(block)
+        _check(not (block.library or block.override_library or block.is_missing),
+               f"Make linked or missing dependency local: {block.name}")
+        _check(block.id_type in ID_TYPES | {'TEXTURE', 'FONT', 'PAINTCURVE', 'PALETTE'},
+               f"Remove nonportable {block.id_type} reference: {block.name}")
+        animation = getattr(block, 'animation_data', None)
+        _check(not animation or not animation.drivers, f"Remove drivers from {block.name}")
+        _portable_path(getattr(block, 'filepath', ''))
+        if isinstance(block, bpy.types.Material):
+            for image, role in _paint_images(block.paint_stack):
+                if image:
+                    roles[image].add(role)
+                    todo.append(image)
+                    if role.startswith('mesh:'):
+                        bindings.add(role)
+        if isinstance(block, bpy.types.Brush):
+            _portable_path(getattr(block, 'icon_filepath', ''))
+            for image_type, tex in [('tip', block.texture), ('tip_mask', block.mask_texture)]:
+                if tex and tex.type == 'IMAGE' and tex.image:
+                    roles[tex.image].add(image_type)
+        if isinstance(block, bpy.types.VectorFont):
+            _check(block.packed_file or block.filepath == '<builtin>', f"Pack font {block.name}")
+        if isinstance(block, bpy.types.NodeTree):
+            for node in block.nodes:
+                _check(node.type not in {'SCRIPT', 'UNDEFINED'}, f"Remove unsupported node: {node.name}")
+                _check(not getattr(node, 'filepath', ''), f"Embed external resource: {node.name}")
+                if node.type in {'UVMAP', 'ATTRIBUTE'}:
+                    name = getattr(node, 'uv_map', '') or getattr(node, 'attribute_name', '')
+                    if name:
+                        bindings.add(node.type + ':' + name)
+        tree = getattr(block, 'node_tree', None)
+        if tree:
+            todo.append(tree)
+        todo.extend(refs[block])
+
+    images = []
+    for image in sorted((b for b in visited if isinstance(b, bpy.types.Image)), key=lambda b: b.name):
+        _check(image.packed_files and not image.is_dirty, f"Pack image first: {image.name}")
+        packed = {entry.tile_number: entry for entry in image.packed_files}
+        _check(len(packed) == len(image.packed_files) == len(image.tiles), f"Missing packed tiles: {image.name}")
+        for tile in image.tiles:
+            _check(tile.number in packed, f"Missing tile {tile.number} in {image.name}")
+            file = packed[tile.number]
+            _portable_path(file.filepath)
+            images.append(dict(name=image.name, role='|'.join(sorted(roles[image])) or 'image',
+                               tile=tile.number, size=list(tile.size), color_space=image.colorspace_settings.name,
+                               normal='NONE', alpha=image.alpha_mode,
+                               sha256=hashlib.sha256(file.packed_file.data).hexdigest()))
+    return {'images': images, 'bindings': sorted(bindings)}
