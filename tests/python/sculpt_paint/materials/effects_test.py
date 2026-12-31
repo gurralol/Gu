@@ -139,6 +139,46 @@ def more(stack):
     ops.paint_effect_remove(uid=e.uid)
     print("PASS Color Correction")
 
+    layer.fill = False
+    layer.lock_height = False
+    layer.height = 1.
+    layer.name = "Thread"
+    ops.paint_effect_remove(uid=layer.effects[0].uid)
+    pixels = np.zeros((64, 64, 4), np.float32)
+    pixels[28:34, 4:61, 3] = (np.arange(57) % 8 < 6)
+    layer.coverage.pixels.foreach_set(pixels.ravel())
+    layer.coverage.update()
+    assert ops.paint_anchor(name='Raised seam') == {'FINISHED'}
+    seam = layer.uid
+    for name, radius in (('Contact shadow', 3), ('Highlight', 0), ('Dirt', 1)):
+        ops.paint_layer_add()
+        layer = stack.active
+        layer.name, layer.fill = name, True
+        assert ops.paint_reference(source=seam, channel='height', name=name) == {'FINISHED'}
+        layer.effects[0].edge_width = radius
+    source = stack.layers[0]
+    assert len(material_anchors.consumers(stack, seam)) == 3
+    shadow, light, dirt = [ev.effective_mask(stack, l) for l in list(stack.layers)[1:]]
+    np.testing.assert_array_equal(light, pixels[..., 3])
+    assert np.all(dirt <= shadow) and shadow.sum() > dirt.sum() > 0 and not (dirt * light).any()
+    assert ops.paint_reference(source=stack.layers[2].uid, channel='coverage') == {'FINISHED'}
+    stack.active.effects[-1].operation = 'MAX'
+    np.testing.assert_array_equal(ev.effective_mask(stack, stack.active), np.maximum(dirt, light))
+    uid = stack.active.uid
+    assert ops.paint_follow(uid=seam, channel='height') == {'FINISHED'}
+    assert stack.solo == seam and stack.inspection == 'height' and stack.active.uid == seam
+    assert ops.paint_follow() == {'FINISHED'} and stack.active.uid == uid and not stack.solo
+    assert ops.paint_follow(uid=seam) == {'FINISHED'}
+    assert ops.paint_follow(uid="missing") == {'CANCELLED'}
+    assert ops.paint_follow(uid=uid) == {'FINISHED'}
+    assert ops.paint_anchor(name='Raised seam') == {'CANCELLED'}
+    source.coverage.pixels.foreach_set(np.zeros_like(pixels).ravel())
+    source.coverage.update()
+    for consumer, _ in material_anchors.consumers(stack, seam):
+        assert not ev.effective_mask(stack, consumer).any()
+    print("PASS stitched seam, source inspection and multiple references")
+    ops.paint_effect(kind='PAINT')
+
 
 def live():
     try:
@@ -154,13 +194,14 @@ def live():
 def finish():
     try:
         stack = bpy.context.object.active_material.paint_stack
-        uid = stack.active.effects[0].uid
-        bpy.ops.material.paint_effect_edit(uid=uid, action='PAINT')
+        uid = stack.active.effects[-1].uid
+        if stack.active.edit_effect != uid:
+            bpy.ops.material.paint_effect_edit(uid=uid, action='PAINT')
         bpy.ops.paint.texture_paint_toggle()
         bpy.context.view_layer.update()
         bpy.ops.material.paint_stack_select()
         mat = stack.id_data
-        assert mat.texture_paint_images[mat.paint_active_slot] == stack.active.effects[0].frozen
+        assert mat.texture_paint_images[mat.paint_active_slot] == stack.active.effects[-1].frozen
         print("PASS foreground brush slot selection")
     finally:
         bpy.ops.wm.quit_blender()

@@ -306,6 +306,8 @@ def draw(layout, stack):
     row.operator_menu_enum("material.paint_effect", "kind", text="Add Effect", icon='ADD')
     row.operator_menu_enum("material.paint_generator", "generator", text="Generator")
     layout.operator("material.paint_reference", icon='LINKED')
+    from .material_anchors import draw_links
+    draw_links(layout, stack)
     for index in reversed(range(len(layer.effects))):
         e = layer.effects[index]
         box = layout.box()
@@ -373,9 +375,13 @@ def draw(layout, stack):
                 box.prop(e, "size")
                 box.prop(e, "seed")
         if e.anchor_uid:
-            name = next((l.name for l in stack.layers if l.uid == e.anchor_uid), "Missing layer")
+            name = next((l.anchor_name or l.name for l in stack.layers if l.uid == e.anchor_uid), "Missing layer")
             role = v2.CHANNELS.get(e.anchor_channel)
             box.label(text=f"{name} · {role.label if role else 'Coverage'}", icon='LINKED', translate=False)
+            row = box.row(align=True)
+            row.operator("material.paint_follow", text="Go to Source").uid = e.anchor_uid
+            op = row.operator("material.paint_follow", text="Inspect", icon='HIDE_OFF')
+            op.uid, op.channel = e.anchor_uid, e.anchor_channel
             box.prop(e, "edge_width")
         elif e.frozen:
             box.label(text=e.frozen.name, icon='IMAGE_DATA', translate=False)

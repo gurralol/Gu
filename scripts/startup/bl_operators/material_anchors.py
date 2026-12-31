@@ -93,8 +93,9 @@ def sources(operator, context):
         if i >= end:
             break
         if layer.uid != stack.active.uid:
-            key = (layer.uid, layer.name, i)
-            result.append(_titles.setdefault(key, (layer.uid, layer.name, "Use this layer", i + 1)))
+            label = layer.anchor_name + " · " + layer.name if layer.anchor_name else layer.name
+            key = (layer.uid, label, i)
+            result.append(_titles.setdefault(key, (layer.uid, label, "Use this layer", i + 1)))
     return result[::-1]
 
 
@@ -127,7 +128,7 @@ class MATERIAL_OT_paint_reference(bpy.types.Operator):
         try:
             v2.validate(stack, context.object)
             src = check_source(stack, layer, self.source)
-            v2.add_effect(layer, self.name.strip() or src.name, anchor_uid=src.uid, anchor_channel=self.channel)
+            v2.add_effect(layer, self.name.strip() or src.anchor_name or src.name, anchor_uid=src.uid, anchor_channel=self.channel)
             added = True
             material_recipe.sync_effects(layer)
         except (ValueError, RuntimeError) as ex:
@@ -303,3 +304,80 @@ def register(enable):
         reset(None)
         if bpy.app.timers.is_registered(_tick):
             bpy.app.timers.unregister(_tick)
+
+
+class _AnchorAction:
+    @classmethod
+    def poll(cls, context):
+        mat = getattr(context.object, "active_material", None)
+        return bool(mat and mat.is_editable and mat.paint_stack.version == 2 and mat.paint_stack.active)
+
+
+class MATERIAL_OT_anchor(_AnchorAction, bpy.types.Operator):
+    """Expose the current layer under a stable name for references above it"""
+    bl_idname = "material.paint_anchor"
+    bl_label = "Name Anchor"
+    bl_options = {'UNDO'}
+
+    name: StringProperty(name="Anchor", options={'SKIP_SAVE'})
+
+    def invoke(self, context, _event):
+        layer = context.object.active_material.paint_stack.active
+        self.name = layer.anchor_name or layer.name
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, context):
+        stack = context.object.active_material.paint_stack
+        name = self.name.strip()
+        if not name or any(l != stack.active and l.anchor_name == name for l in stack.layers):
+            self.report({'WARNING'}, "Choose a unique anchor name")
+            return {'CANCELLED'}
+        stack.active.anchor_name = name
+        return {'FINISHED'}
+
+
+class MATERIAL_OT_follow_reference(_AnchorAction, bpy.types.Operator):
+    """Reveal this source or consumer, expanding its folders"""
+    bl_idname = "material.paint_follow"
+    bl_label = "Go to Layer"
+    bl_options = {'UNDO'}
+
+    uid: StringProperty(options={'SKIP_SAVE'})
+    channel: StringProperty(options={'SKIP_SAVE'})
+
+    def execute(self, context):
+        from .material_layers import ancestors
+        stack = context.object.active_material.paint_stack
+        key = self.uid or stack.get("return_to", "")
+        index = next((i for i, layer in enumerate(stack.layers) if layer.uid == key), None)
+        if index is None or self.channel not in ("", "coverage", *v2.ROLES):
+            return {'CANCELLED'}
+        if "return_to" in stack:
+            stack.inspection = 'MATERIAL'
+            stack.solo = stack.get("previous_solo", "")
+            del stack["return_to"]
+        if self.channel:
+            stack["return_to"] = stack.active.uid
+            stack["previous_solo"] = stack.solo
+            stack.solo = key
+        stack.search = ""
+        stack.active_index = index
+        for group in ancestors(stack.active):
+            group.collapsed = False
+        if self.channel:
+            stack.inspection = self.channel
+        return {'FINISHED'}
+
+
+def draw_links(layout, stack):
+    layer = stack.active
+    if "return_to" in stack:
+        layout.operator("material.paint_follow", text="Return to Referencing Layer", icon='LOOP_BACK')
+    uses = consumers(stack, layer.uid)
+    layout.operator("material.paint_anchor", text=layer.anchor_name or "Name Anchor", icon='LINKED')
+    if uses:
+        layout.label(text="Used By")
+        for consumer, effect in uses:
+            op = layout.operator("material.paint_follow", text=consumer.name + " · " + effect.name,
+                                 icon='FORWARD', translate=False)
+            op.uid = consumer.uid

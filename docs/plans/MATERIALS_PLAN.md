@@ -207,7 +207,7 @@ adding more generator types.
   - [x] **5.4e** Curves.
   - [x] **5.4f** Blur.
   - [x] **5.4g** Sharpen.
-- [ ] **5.5** Expose anchor creation, named output selection, source inspection and consumer navigation. Combine channels from multiple sources. Test a stitched seam producing shadow, highlight and dirt from one painted height source.
+- [x] **5.5** Expose anchor creation, named output selection, source inspection and consumer navigation. Combine channels from multiple sources. Test a stitched seam producing shadow, highlight and dirt from one painted height source.
 - [x] **5.6** Add opacity, emission, explicit tangent normals, AO and optional user channels. Define height-derived plus authored normal combination, renormalization and handedness. Distinguish material opacity from layer coverage.
 - [ ] **5.7** Add fill transforms, physical scale, UV selection, repeat, mirror, clamp, object and triplanar gizmos. Test unapplied scale, mirrored transforms, seams and stacked UVs.
 - [ ] **5.8** Add apply, rasterize, merge visible and flatten-to-copy with a preview of references that will be lost. Preserve original editable content by default. Compare all output channels before and after.
@@ -510,3 +510,5 @@ measurements where relevant, limitations and the path to any external review fil
 **5.4g** — Foreground and background tests show the blurred step regains contrast without overshooting mask bounds. Height filtering preserves signed values.
 
 **5.4** — Color correction completes the eight families. Bottom-to-top in each scope, topmost shown first. Opacity, bypass, copy, reset and movement apply to both scopes. Linear RGB luminance and exposure checked numerically in both test modes. Effects on layer content target the four standard authoring channels. Extra outputs use their own controls.
+
+**5.5** — Painted a dashed height field and drove three independent results. Checked outer shadow and dirt bands, the thread highlight, union with another coverage reference and all three responses after erasure. Follow expands the containing folders, Inspect isolates the source channel and Back restores the consumer and prior solo. Background and foreground checks include duplicate names and missing destinations.

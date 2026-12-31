@@ -222,6 +222,9 @@ def draw(layout, stack):
         return op
 
     row = layout.row(align=True)
+    if "return_to" in stack:
+        row.operator("material.paint_follow", text="Back to Reference", icon='LOOP_BACK')
+        row = layout.row(align=True)
     row.prop(stack, "search", text="", icon='VIEWZOOM', placeholder="Filter layers")
     row.prop(stack, "select_many", icon='CHECKBOX_HLT', text="", toggle=True)
     action(row, 'SOLO', 'SOLO_ON' if stack.solo else 'SOLO_OFF', depress=bool(stack.solo))

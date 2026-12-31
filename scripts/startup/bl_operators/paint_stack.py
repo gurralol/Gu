@@ -976,6 +976,7 @@ class MaterialPaintLayer(PropertyGroup):
                          update=material_layers.lock)
     recipe_role: StringProperty(options={'HIDDEN'})
     group_uid: StringProperty(options={'HIDDEN'})
+    anchor_name: StringProperty(name="Anchor Name")
     edit_effect: StringProperty(options={'HIDDEN'})
     effects: CollectionProperty(type=v2.MaterialPaintEffect)
     # Existing paint values remain the high endpoints and the unpatterned values.
@@ -1995,6 +1996,8 @@ classes = (
     v2.MATERIAL_OT_paint_convert_copy,
     *material_effects.classes,
     material_layers.MATERIAL_OT_organize,
+    material_anchors.MATERIAL_OT_anchor,
+    material_anchors.MATERIAL_OT_follow_reference,
     material_anchors.MATERIAL_OT_paint_reference,
     material_anchors.MATERIAL_OT_paint_effect_remove,
     material_recipe.MATERIAL_OT_recipe_rebake,
