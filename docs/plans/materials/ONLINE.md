@@ -9,3 +9,19 @@ Material packs also need a complete dependency graph, immutable IDs, revision pi
 The chosen extension is an optional `gu_materials` field in Blender's **existing** top-level JSON, alongside `api_versions`, `name` and `contact`. It uses the native URLWithHash shape with a relative JSON URL and `SHA256:` followed by lowercase hex. The standard parser still sees the same v1 listing. Ordinary remote libraries without this extension stay in the native Asset Browser. A separate URL-specific companion cache avoids writing into locked native index or HTTP cache directories. Validated downloads go through Gu's existing pack installer and asset registration. No second installed-asset database is needed.
 
 Access is opt-in. The user selects a trusted HTTPS library and requests a refresh. Plain HTTP is permitted only for tests on 127.0.0.1. Credentials, redirects and cross-host file references are outside the format. Gu uses Blender's effective online setting including command-line overrides. Offline startup, local packs and opened projects do not depend on a server. No library is hosted or published by these changes.
+
+## Provider review, 2026-12-31 UTC
+
+These checks distinguish permission to use a released asset from access to the host, metadata, examples and branding. Neither third-party service is connected. No provider data, thumbnails, credentials or assets were downloaded for the fixtures. Before enabling a provider, repeat these checks and record a policy for caching and distribution with each release.
+
+### Poly Haven
+
+- The [API terms §§2–4](https://github.com/Poly-Haven/Public-API/blob/master/ToS.md) and [API overview](https://polyhaven.com/our-api) allow commercial access, require identification by an application-specific User-Agent or Referer and require visible source credit for live results without implying endorsement. Avoid disruptive traffic. Service availability is not guaranteed.
+- The [asset license and site terms §§3–5](https://polyhaven.com/license) allow reuse and redistribution of downloaded CC0 assets without mandatory credit. The website places separate restrictions on scraping, branding and example renders. API data retain underlying rights. The reviewed provisions do not set a specific cache lifetime or grant general redistribution rights for website previews.
+- Decision for Gu: allow local use of acquired CC0 assets with source records, independently render thumbnails and keep API integration disabled pending review of the proposed metadata cache and preview rights. No public catalog mirroring.
+
+### ambientCG
+
+- The [API overview](https://docs.ambientcg.com/api/) describes programmatic search and download and cautions about availability. The [v3 API](https://docs.ambientcg.com/api/v3/) uses GET and supports optional authenticated benefits. The [asset endpoint](https://docs.ambientcg.com/api/v3/assets/) lists preview, thumbnail and download fields and allows at most 500 results per page. This is a page limit, not a rate allowance.
+- The [asset license](https://docs.ambientcg.com/license/) permits commercial reuse, modification and redistribution of assets under CC0 without required attribution. The reviewed pages do not establish an API cache lifetime, a request-rate budget or blanket redistribution rights for preview images, metadata or restricted benefits.
+- Decision for Gu: allow local use of released CC0 assets with source records and original renders. Keep automated access, gated files and provider previews disabled until the integration terms and rate policy have been confirmed. Use neither API tokens nor subscriber-only content in fixtures or packs.
