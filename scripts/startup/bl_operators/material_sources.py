@@ -188,3 +188,6 @@ def compare(ctx, inputs, params):
            description="Choose one of two scalar inputs for the whole graph")
 def switch(ctx, inputs, params):
     return {'Value': finite(inputs['True' if params['Switch'] else 'False'])}
+
+# Register related operation families after the shared helpers above are defined.
+from . import material_shapes  # noqa: E402, F401

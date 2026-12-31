@@ -264,7 +264,7 @@ families by operation. Enable GPU implementations only after comparison. For who
 operations, publish peak memory and an explicit fallback when the budget is insufficient.
 
 - [x] **9.1** Sources and arithmetic. Constants, image, UV, coordinates, mesh maps, remap, clamp, math, vector operations, comparison and switch. Test invalid division and nonfinite inputs.
-- [ ] **9.2** Shapes. Rectangle, ellipse, polygon, star, capsule, rounded corners and signed distance combinations. Verify antialiasing and edge width at 256 and 4096 pixels.
+- [x] **9.2** Shapes. Rectangle, ellipse, polygon, star, capsule, rounded corners and signed distance combinations. Verify antialiasing and edge width at 256 and 4096 pixels.
 - [ ] **9.3** Transform and compositing. Affine transform, mirror, crop, repeat, polar mapping, channel split/combine, blend and alpha composition. Check pixel-center alignment and round trips.
 - [ ] **9.4** Noise and pattern adapters. Existing generators, seamless gradient noise, cells, fractal, directional noise, clouds and grunge. Sample a 3 × 3 repeat and check seams and seed repeatability.
 - [ ] **9.5** Distribution. Brick, tile generator, tile sampler, weave and splatter with density maps, rotation, scale jitter, masks and stable per-cell IDs. Test wraparound and deterministic overlap order.
@@ -547,3 +547,5 @@ measurements where relevant, limitations and the path to any external review fil
 **8.2** — designer_test.py exercised the tree owner, menu operations and bad parameter cleanup. designer_live.py in a factory window switched from Layout, used a frame and a reroute, pasted five nodes and undid the paste, cleared object selection, and opened Add with Search at 125% scale. Saved graph.png and graph_add.png. The graph data-block pin controls editor context.
 
 **9.8** — Release d36aa08f6e1a `designer_filters.py` compared all five transforms at full and tiled scale including maximum strengths, identity, wrap, clamp and offsets above 1e34. `designer_filters_live.py -- DIR 9.8` opened the Swirl graph at both UI scales and undid an extra disconnected node. Stage4/Filters/9.8.json measures a 256² CPU pass. Beyond floating-point precision a wrapped offset no longer has a meaningful fractional coordinate.
+
+**9.2** — Seven factory Blender source tests passed, including registration of both editable examples, signed masks for all five shapes, wrapping, corner rounding, one- and five-pixel transitions at 256² and 4096² and an insufficient budget. Stage4/example-shapes.png and JSON recorded a 512² median 87.20 ms. Stretched and conic distance approximations are described in [the guide](materials/DESIGNER_SOURCES.md).

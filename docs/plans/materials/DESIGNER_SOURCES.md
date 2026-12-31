@@ -12,6 +12,14 @@ Search by the displayed node name in Add. Link scalar, height and mask fields di
 
 Try the Math example. Centered coordinates feed Vector Math in Length mode. Remap sends the center to white and radius 0.5 outward to black.
 
+## Shapes
+
+Choose a rectangle, ellipse, regular polygon, star or capsule on **Shape**. Width and Height are fractions of the canvas. Center X and Y range from 0 to 1. Radius rounds rectangle corners. Rotation is counterclockwise in degrees. Feather is the transition width in pixels, with a one-pixel minimum for antialiasing.
+
+The Distance output is negative inside. One distance unit equals the shorter image edge. A box or capsule uses an exact distance. Ellipses use a gradient estimate near the edge. Stretched polygons and stars measure distances in their local shape space. Connect two distances to **Combine Signed Distances** for union, intersection or subtraction.
+
+The Shapes example cuts a circle out of a five-point star. Shift the star across the canvas edge with repeat enabled to inspect the wrap.
+
 ## Checking the examples
 
 Call `material_examples.tiny('Math')` from the startup operator package for an editable graph. Run `tests/python/sculpt_paint/materials/designer_sources.py` in factory Blender. For each family, run `designer_sources_benchmark.py Math OUTPUT_DIR` with the build's bundled Python, replacing Math with its example name. The script runs the CPU kernels directly at 512², saves the result as a PNG and records first-pass time, three repeat timings and Linux process peak RSS. The reproducible results are in the Stage4 work folder. Measurements include input expansion and result checks and exclude UI, shader compilation and thumbnail encoding.
@@ -19,3 +27,4 @@ Call `material_examples.tiny('Math')` from the startup operator package for an e
 | Example | First ms | Median repeat ms | Peak process KiB |
 | --- | ---: | ---: | ---: |
 | Math | 15.65 | 9.80 | 37,164 |
+| Shapes | 108.50 | 87.20 | 37,172 |

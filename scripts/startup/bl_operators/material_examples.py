@@ -3,6 +3,12 @@
 
 # Each row contains an operation ID, editable constants, and incoming links by row and socket.
 TINY = {
+    'Shapes': (
+        ('Mask', 'height'),
+        ('SHAPE', dict(Shape='STAR', Width=.94, Height=.94, Rotation=18., Inner=.58), {}),
+        ('SHAPE', dict(Shape='ELLIPSE', Width=.29, Height=.29), {}),
+        ('SDF', dict(Operation='DIFFERENCE'), {'A': (0, 'Distance'), 'B': (1, 'Distance')}),
+    ),
     'Math': (
         ('Value', 'height'),
         ('COORDINATES', dict(Space='CENTERED'), {}),

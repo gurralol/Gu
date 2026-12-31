@@ -95,6 +95,55 @@ class TestSources(unittest.TestCase):
         np.testing.assert_array_equal(cross['Vector'][1, 0], [0., 0., 1.])
 
 
+class TestShapes(unittest.TestCase):
+    def test_primitives(self):
+        ctx = Context(99, 71)
+        for shape in OPERATIONS['SHAPE'].params['Shape'].choices:
+            result = apply(ctx, 'SHAPE', Shape=shape, Rotation=15., Radius=.1)
+            self.assertLess(result['Distance'][35, 49, 0], 0.)
+            self.assertEqual(result['Mask'][35, 49, 0], 1.)
+            self.assertEqual(result['Mask'][0, 0, 0], 0.)
+        dot = apply(ctx, 'SHAPE', Shape='ELLIPSE', CenterX=0.)['Mask']
+        np.testing.assert_array_equal(dot[:, -1], dot[:, 0])
+        radius = apply(ctx, 'SHAPE', Width=.65, Height=.65, Radius=.2)['Mask']
+        self.assertEqual(radius[13, 18, 0], 0.)
+        cut = demo('Shapes', ctx)
+        self.assertEqual(cut[35, 49, 0], 0.)
+        self.assertEqual(cut.max(), 1.)
+
+    def test_edges(self):
+        for size in (256, 4096):
+            ctx = Context(size, size)
+            for feather in (1., 5.):
+                circle = apply(ctx, 'SHAPE', Width=.5+1/size, Feather=feather)
+                edge = circle['Mask'][size//2, :, 0]
+                self.assertAlmostEqual(edge[3*size//4], .5)
+                self.assertEqual(np.count_nonzero((edge > 0) & (edge < 1)), 2*int(feather))
+                del circle, edge
+        with self.assertRaisesRegex(ValueError, "budget"):
+            apply(Context(80, 80, budget=1024), 'SHAPE')
+
+    def test_combine(self):
+        ctx = Context(3, 3)
+        for mode, answer in [('UNION', -.1), ('INTERSECTION', .3), ('DIFFERENCE', -.1)]:
+            data = apply(ctx, 'SDF', A=-.1, B=.3, Operation=mode)
+            np.testing.assert_allclose(data['Distance'], answer)
+
+
+@unittest.skipUnless('bpy' in sys.modules, "Blender graph registration")
+class TestRegistered(unittest.TestCase):
+    def test_examples(self):
+        import bpy
+        for family, spec in material_examples.TINY.items():
+            graph = material_examples.tiny(family)
+            try:
+                self.assertEqual(len(graph.nodes), len(spec))
+                self.assertEqual(len(graph.links), 1+sum(len(row[2]) for row in spec[1:]))
+                self.assertTrue(all(link.is_valid for link in graph.links))
+            finally:
+                bpy.data.node_groups.remove(graph)
+
+
 if __name__ == '__main__':
     if not unittest.main(argv=[__file__], exit=False).result.wasSuccessful():
         raise AssertionError("Material Designer source tests failed")
