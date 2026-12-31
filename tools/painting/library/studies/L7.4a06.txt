@@ -1,0 +1,7 @@
+Ink Outlines | @curvature | @cavity | max 1 .86 .45 .61
+Brushy Shadows | !@normal.G | grain 5 8 falling | multiply .81 .73 .17 .42
+Facet Accents | @normal.R | island 11 | difference .83 .57 .25 .64
+Paint Pooling | !@ao | clouds 16 .34 | max .71 .75 .23 .67
+Hatched Midtones | rib 1 43 .178 0 0 0 falling | !@curvature | multiply .75 1.45
+Worn Gilding | @curvature | grunge 18 3 | difference .74 .93 .17 .53
+Baked Rim Light | !@normal.B | @curvature | union .87 .67 .6 .77
