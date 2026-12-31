@@ -1,0 +1,10 @@
+Staggered Rivets | stud 9 8 .073 .5 | ring 9 8 .026 .5 | union .62 1.45 | 2c2726 796e61 b9aea2
+Circuit Traces | circuit 3 2 .032 | circuit 6 4 .048 0 0 0 vertical | max .56 1.04 | 103934 978158 d9b763
+Truss Lattice | truss 4 8 .057 | rib 1 8 .055 | max .58 1.19 | 322a27 826754 c8ae9a
+Pipe Threads | thread 3 18 .15 | rib 1 18 .1 | union .26 1.18 | 3a3937 797977 d1d0c8
+Chain Fence | lattice 12 9 .052 | disc 12 9 .018 | union .67 1.62 | 1c2026 666465 bdb8ad
+Weld Beads | scallop 3 19 .213 .07 | clouds 12 .28 | union .51 1.5 | 292729 766e69 d4beb0
+Slip Grating | lattice 10 5 .033 | rib 1 10 .178 | max .9 .97 | 202224 4e4e53 a4abb4
+Safety Stripes | rib 1 7 .25 0 0 0 rising | rib 1 7 .22 0 0 0 rising | max 1 .24 | 1b1913 d39411 f9cd11
+Bearing Race | ring 2 2 .093 | concentric 2 2 .077 | union .34 1.38 | 232626 8a877d e6e4db
+Track Links | links 5 8 .077 .5 | stud 5 8 .011 .5 | union .4 1.48 | 372c29 876953 b79f88
