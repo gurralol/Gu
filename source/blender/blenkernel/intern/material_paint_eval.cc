@@ -54,9 +54,109 @@ struct Plane {
   }
 };
 
+enum class Motif { None, Stripes, Dots, Checker, Weave };
+
+static Motif motif_kind(const StringRef role)
+{
+  if (role == "STRIPES") {
+    return Motif::Stripes;
+  }
+  if (role == "DOTS") {
+    return Motif::Dots;
+  }
+  if (role == "CHECKER") {
+    return Motif::Checker;
+  }
+  return role == "WEAVE" ? Motif::Weave : Motif::None;
+}
+
+struct Pattern {
+  Motif kind;
+  int size;
+  int tile;
+  float frequency;
+  float strength;
+  float3 low;
+  bool invert;
+  bool as_mask;
+
+  float sample(const int64_t pixel) const
+  {
+    const float u = (tile - 1001) % 10 + (float(pixel % size) + 0.5f) / size;
+    const float v = (tile - 1001) / 10 + (float(pixel / size) + 0.5f) / size;
+    const float x = std::sin(u * frequency);
+    const float y = std::sin(v * frequency);
+    float signal = 0;
+    switch (kind) {
+      case Motif::Dots:
+        signal = x + y > 1;
+        break;
+      case Motif::Checker:
+        signal = x * y > 0;
+        break;
+      case Motif::Weave:
+        signal = 0.5f + 0.5f * x * y;
+        break;
+      case Motif::Stripes:
+        signal = 0.5f + 0.5f * x;
+        break;
+      case Motif::None:
+        break;
+    }
+    return invert ? 1 - strength * signal : (1 - strength) + strength * signal;
+  }
+};
+
+/** A coverage anchor reads an earlier layer's shared coverage, independent of the
+ * evaluated channel's own canvas. The edge band extends across evaluation blocks. */
+struct CoverageAnchor {
+  Plane source;
+  Plane mask;
+  int size;
+  int radius;
+  float opacity;
+  float threshold;
+  float width;
+  float strength;
+  bool inverse_mask;
+  bool inverted;
+
+  float coverage(const int64_t pixel) const
+  {
+    float weight = source.empty() ? opacity : opacity * source.alpha(pixel);
+    if (!mask.empty()) {
+      const float alpha = mask.alpha(pixel);
+      weight *= inverse_mask ? 1 - alpha : alpha;
+    }
+    return std::clamp(weight, 0.0f, 1.0f);
+  }
+
+  float sample(const int64_t pixel) const
+  {
+    float signal = coverage(pixel);
+    if (radius) {
+      const int x = pixel % size;
+      const int y = pixel / size;
+      float maximum = signal;
+      for (int j = std::max(y - radius, 0); j <= std::min(y + radius, size - 1); j++) {
+        for (int i = std::max(x - radius, 0); i <= std::min(x + radius, size - 1); i++) {
+          maximum = std::max(maximum, coverage(int64_t(j) * size + i));
+        }
+      }
+      signal = maximum - signal;
+    }
+    const float t = width > 0 ? std::clamp((signal - threshold) / width + 0.5f, 0.0f, 1.0f) :
+                                float(signal >= threshold);
+    const float value = t * t * (3 - 2 * t);
+    return strength * (inverted ? 1 - value : value);
+  }
+};
+
 struct Pass {
   /* Nonzero for an isolated group, including this opening record. */
   int64_t group_size;
+  Pattern pattern;
+  CoverageAnchor anchor;
   Plane source;
   Plane mask;
   float opacity;
@@ -142,6 +242,9 @@ static float4 composite_pixel(const Span<Pass> passes,
       const float mask = pass.mask.alpha(pixel);
       weight *= pass.inverted_mask ? 1 - mask : mask;
     }
+    if (pass.anchor.size) {
+      weight *= pass.anchor.sample(pixel);
+    }
     if (pass.flags & Clip) {
       weight *= previous;
     }
@@ -167,13 +270,36 @@ static float4 composite_pixel(const Span<Pass> passes,
         value = float3(pass.source.scalar(pixel, height));
       }
     }
+    weight = previous;
+    if (pass.pattern.kind != Motif::None) {
+      const float factor = pass.pattern.sample(pixel);
+      if (pass.pattern.as_mask) {
+        weight *= factor;
+      }
+      else {
+        value = pass.pattern.low + factor * (value - pass.pattern.low);
+      }
+    }
     if (pass.blend && alpha > 0) {
       value = value * (1 - alpha) + blend(pass.blend, rgb / alpha, value) * alpha;
     }
-    rgb = rgb * (1 - previous) + value * previous;
-    alpha += (1 - alpha) * previous;
+    rgb = rgb * (1 - weight) + value * weight;
+    alpha += (1 - alpha) * weight;
   }
   return float4(rgb, alpha);
+}
+
+static float3 adjusted(const float3 value, const StringRef role, const PaintStackItem &effect)
+{
+  if (role == "color") {
+    const float luminance = math::dot(value, float3(0.2126f, 0.7152f, 0.0722f));
+    return math::max(float3(0), luminance + effect.value[1] * (value - luminance)) *
+           std::exp2(effect.value[0]);
+  }
+  if (role == "roughness") {
+    return float3(std::clamp(value.x + effect.value[2], 0.0f, 1.0f));
+  }
+  return value;
 }
 
 static const char *compile_passes(const MaterialPaintData &stack,
@@ -189,8 +315,19 @@ static const char *compile_passes(const MaterialPaintData &stack,
     return "Unsupported channel";
   }
   for (const PaintStackItem &item : stack.items) {
-    if (ELEM(item.kind, PAINT_STACK_EFFECT, PAINT_STACK_REFERENCE)) {
+    if (item.kind == PAINT_STACK_EFFECT && !STREQ(item.role, "ADJUST") &&
+        motif_kind(item.role) == Motif::None)
+    {
       return "Unsupported paint operation";
+    }
+    if (item.kind == PAINT_STACK_REFERENCE) {
+      const PaintStackItem *source = find(stack, item.source_uid);
+      if (STREQ(item.role, "coverage") && source && source->kind == PAINT_STACK_LAYER) {
+        continue;
+      }
+      if (!source || source->kind != PAINT_STACK_EFFECT || motif_kind(source->role) == Motif::None) {
+        return "Unsupported paint reference";
+      }
     }
   }
   const auto compile = [&](auto &self, const char *parent, float opacity, int depth) -> const char * {
@@ -234,6 +371,73 @@ static const char *compile_passes(const MaterialPaintData &stack,
       pass.disabled = channel->flags & Locked;
       pass.value = float3(channel->value);
       pass.blend = channel->blend;
+      if (const PaintStackItem *reference = child(stack, layer, PAINT_STACK_REFERENCE, "coverage")) {
+        if (!(reference->flags & Hidden)) {
+          const PaintStackItem &source = *find(stack, reference->source_uid);
+          if (source.parent_uid[0] || (source.flags & Clip) ||
+              child(stack, source, PAINT_STACK_REFERENCE, "coverage"))
+          {
+            return "Unsupported nested, grouped or clipped coverage anchor";
+          }
+          CoverageAnchor &anchor = pass.anchor;
+          anchor.size = size;
+          anchor.opacity = (source.flags & Hidden) ? 0.0f : source.opacity;
+          anchor.threshold = reference->value[0];
+          anchor.width = reference->value[1];
+          if (!std::isfinite(reference->value[2]) || reference->value[2] < 0 ||
+              reference->value[2] > 32)
+          {
+            return "Invalid anchor edge width";
+          }
+          anchor.radius = int(reference->value[2]);
+          anchor.strength = reference->opacity;
+          anchor.inverted = reference->flags & Invert;
+          if (!(source.flags & Fill)) {
+            const PaintStackItem *base = child(stack, source, PAINT_STACK_CHANNEL, "color");
+            const PaintStackItem *target = base ? child(stack, *base, PAINT_STACK_TARGET) : nullptr;
+            if (!target || !load_plane(pool, *target->image, tile, size, anchor.source)) {
+              return "Missing anchor coverage";
+            }
+          }
+          if (const PaintStackItem *mask = child(stack, source, PAINT_STACK_MASK)) {
+            if (!(mask->flags & Hidden)) {
+              anchor.inverse_mask = mask->flags & Invert;
+              if (!load_plane(pool, *mask->image, tile, size, anchor.mask)) {
+                return "Missing anchor mask";
+              }
+            }
+          }
+        }
+      }
+      const std::string mask_role = std::string(role) + ".mask";
+      for (const PaintStackItem &item : stack.items) {
+        if (item.kind != PAINT_STACK_REFERENCE || !STREQ(item.parent_uid, layer.uid) ||
+            (role != item.role && mask_role != item.role) || item.flags & Hidden)
+        {
+          continue;
+        }
+        const PaintStackItem &source = *find(stack, item.source_uid);
+        if (source.flags & Hidden) {
+          continue;
+        }
+        if (pass.pattern.kind != Motif::None) {
+          return "Ambiguous linked channel patterns";
+        }
+        pass.pattern.kind = motif_kind(source.role);
+        pass.pattern.size = size;
+        pass.pattern.tile = tile;
+        pass.pattern.frequency = float(double(source.value[0]) * (2.0 * M_PI));
+        pass.pattern.strength = item.opacity;
+        pass.pattern.low = float3(item.value);
+        pass.pattern.invert = item.flags & Invert;
+        pass.pattern.as_mask = mask_role == item.role;
+      }
+      if (const PaintStackItem *effect = child(stack, layer, PAINT_STACK_EFFECT, "ADJUST")) {
+        if (!(effect->flags & Hidden)) {
+          pass.value = adjusted(pass.value, role, *effect);
+          pass.pattern.low = adjusted(pass.pattern.low, role, *effect);
+        }
+      }
       if (!(layer.flags & Fill)) {
         const PaintStackItem *target = child(stack, *channel, PAINT_STACK_TARGET);
         pass.independent = target && !color;
@@ -415,6 +619,14 @@ const char *refresh_preview(const MaterialPaintData &stack,
   }
   std::string key = settings_key(stack, role, tile, strength);
   bool full = create || state->settings != key;
+  int halo = 0;
+  for (const PaintStackItem &item : stack.items) {
+    if (item.kind == PAINT_STACK_REFERENCE && STREQ(item.role, "coverage") &&
+        std::isfinite(item.value[2]))
+    {
+      halo = std::max(halo, int(std::clamp(item.value[2], 0.0f, 32.0f)));
+    }
+  }
   const int side = (size + block - 1) / block;
   Array<uint8_t> dirty(int64_t(side) * side, 0);
   ImageUser user{};
@@ -447,8 +659,10 @@ const char *refresh_preview(const MaterialPaintData &stack,
       continue;
     }
     for (const rcti &rect : changes.modified_regions()) {
-      for (int y = rect.ymin / block; y < (rect.ymax + block - 1) / block; y++) {
-        for (int x = rect.xmin / block; x < (rect.xmax + block - 1) / block; x++) {
+      for (int y = std::max(0, rect.ymin - halo) / block;
+           y < (std::min(size, rect.ymax + halo) + block - 1) / block; y++) {
+        for (int x = std::max(0, rect.xmin - halo) / block;
+             x < (std::min(size, rect.xmax + halo) + block - 1) / block; x++) {
           dirty[int64_t(y) * side + x] = 1;
         }
       }
@@ -530,7 +744,7 @@ const char *snapshot_create(const MaterialPaintData &stack,
     return error;
   }
   for (Pass &pass : snapshot->passes) {
-    for (Plane *plane : {&pass.source, &pass.mask}) {
+    for (Plane *plane : {&pass.source, &pass.mask, &pass.anchor.source, &pass.anchor.mask}) {
       if (plane->empty()) {
         continue;
       }

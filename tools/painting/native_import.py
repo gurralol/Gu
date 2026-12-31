@@ -3,7 +3,7 @@
 from uuid import NAMESPACE_URL, uuid5
 
 import bpy
-from bl_operators import material_layers, material_stack_v2, paint_library, paint_stack
+from bl_operators import material_layers, material_stack_v2, paint_library, paint_stack, surface_patterns
 
 
 def group_id(group):
@@ -77,13 +77,19 @@ def issues(material):
         if not layer.uid or layer.uid in ids:
             yield f"{layer.name} has a missing or duplicate identity"
         ids.add(layer.uid)
-        if (layer.effects or layer.pattern.kind != 'NONE' or layer.baked_mask or
-                layer.pigment or layer.raster or layer.is_filter or layer.material_outputs or
-                layer.exposure or layer.saturation != 1 or layer.roughness_offset):
+        for effect in layer.effects:
+            source = next((e for e in stack.layers if e.uid == effect.anchor_uid), None)
+            if (not source or source.group or source.clip or source.effects or effect.kind != 'SOURCE' or
+                    effect.frozen or effect.anchor_channel != 'coverage' or effect.target != 'MASK' or
+                    effect.noise or effect.mix != 1 or effect.operation != 'MULTIPLY' or
+                    len(layer.effects) != 1 or effect.version != 1):
+                yield f"{layer.name} needs advanced effect support"
+        if (layer.pattern.kind != 'NONE' or layer.baked_mask or
+                layer.pigment or layer.raster or layer.is_filter or layer.material_outputs):
             yield f"{layer.name} needs procedural layer support"
         for role in paint_stack.CHANNELS:
             settings = getattr(layer, role + '_settings')
-            if settings.pattern != 'NONE' or settings.image or settings.baked:
+            if settings.pattern not in surface_patterns.UV_KEYS | {'NONE'} or settings.image or settings.baked:
                 yield f"{layer.name} has a {role} pattern"
         for image in paint_stack.layer_images(layer):
             if image and (image.is_dirty or not image.packed_files or image.is_missing):
@@ -150,6 +156,36 @@ def convert_copy(material):
                                         uid=key(layer.uid, 'target/' + role))
                     if layer == legacy.active and image == paint_stack.layer_canvas(layer):
                         native.select(target.uid)
+            for effect in layer.effects:
+                anchor = native.add('REFERENCE', name=effect.name, parent_uid=item.uid,
+                                    role="coverage", uid=effect.uid, source_uid=effect.anchor_uid)
+                anchor.opacity = effect.strength
+                anchor.value = (effect.threshold, effect.width, effect.edge_width, 0)
+                anchor.invert = effect.invert
+                anchor.hidden = not effect.enabled
+            if layer.exposure or layer.saturation != 1 or layer.roughness_offset:
+                adjustment = native.add('EFFECT', parent_uid=item.uid, role="ADJUST",
+                                        uid=key(layer.uid, 'adjust'))
+                adjustment.value = (layer.exposure, layer.saturation, layer.roughness_offset, 0)
+            for role in paint_stack.CHANNELS:
+                settings = getattr(layer, role + '_settings')
+                if settings.pattern in surface_patterns.UV_KEYS:
+                    effect = native.add('EFFECT', name=role, parent_uid=item.uid, role=settings.pattern,
+                                        uid=key(layer.uid, 'pattern/' + role))
+                    effect.value = (settings.scale, 0, 0, 0)
+            for role in paint_stack.CHANNELS:
+                owner = paint_stack.pattern_owner(layer, role)
+                if getattr(layer, owner + '_settings').pattern == 'NONE':
+                    continue
+                settings = getattr(layer, role + '_settings')
+                reference = native.add('REFERENCE', parent_uid=item.uid,
+                                       role=role + ('.mask' if settings.use_pattern_as_mask else ''),
+                                       uid=key(layer.uid, 'reference/' + role),
+                                       source_uid=key(layer.uid, 'pattern/' + owner))
+                reference.opacity = settings.strength
+                reference.invert = settings.invert_pattern
+                low = getattr(layer, 'low_' + role)
+                reference.value = (*low, 1) if role == 'color' else (low, low, low, 1)
             if layer.mask:
                 mask = native.add('MASK', image=duplicate(layer.mask), parent_uid=item.uid,
                                   uid=key(layer.uid, 'mask'))

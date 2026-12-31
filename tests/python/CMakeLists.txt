@@ -2452,6 +2452,16 @@ if(TEST_SRC_DIR_EXISTS)
   )
 
   add_blender_test(
+    bl_material_paint_native_patterns
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/native_patterns.py
+  )
+
+  add_blender_test(
+    bl_material_paint_native_anchor
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/native_anchor.py
+  )
+
+  add_blender_test(
     bl_material_paint_channels
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/channels_test.py
   )

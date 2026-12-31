@@ -72,7 +72,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 
 - [x] 17.1 Implement deterministic tiled CPU evaluation with a full-frame reference path. Preserve straight sRGB source bytes, premultiplied scene-linear color during blending, linear data channels, HDR, signed values and normal conventions. Compare isolated operations and whole stacks with frozen fixtures.
 - [x] 17.2a Evaluate nested and isolated groups, masks, clipping and blends in stack order. Test group boundaries and disabled masks.
-- [ ] 17.2b Complete linked patterns, anchors, adjustments, channel effects, sampling footprints and invalidation for global operations.
+- [x] 17.2b Port linked periodic UV patterns, layer adjustments and direct coverage anchors with edge sampling across blocks.
+- [ ] 17.2c Finish compound and channel anchors, channel effects, transformed sampling footprints and invalidation for global operations.
 - [ ] 17.3 Port procedural sources, mesh maps, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [ ] 17.4b Connect dirty rectangles to production display, caches, dependent patterns and export once the remaining channel kernels are available.
@@ -84,8 +85,10 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 
 - [ ] 18.1a Publish packed single-tile color, roughness and metallic outputs with a reversible Principled connection. Verify constant node count, Cycles and EEVEE.
 - [ ] 18.1b Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
-- [ ] 18.2 Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
-- [ ] 18.3 Switch the UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [ ] 18.2a Export standard and sparse tiled EXR maps from native data to a new directory without a shader.
+- [ ] 18.2b Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [ ] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
+- [ ] 18.3b Switch the UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [ ] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -140,6 +143,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 15.4c — Both entry points now reject a competing stack. native_import_test.py reproduced protected legacy setup, copied data, checked the reverse operator poll, then reloaded the converted result. Conversion clears only the unassigned duplicate before initializing it.
 
 17.5a — Foreground native_jobs.py passed low-budget refusal, cancellation, supersession, stale pixel and metadata rejection, exact comparison to synchronous output, save during work, and two file switches. One WM job at a time processes 128 px blocks nearest the requested point first. Its pixel budget covers owned copies and result buffers. Snapshot acquisition and publication run on the main thread. The diagnostic scheduler currently handles standard source channels only.
+
+17.2b — native_patterns.py matched the independent reference for stripes, dots, weave and checker with linked roughness and height, opacity, inversion, masks, exposure, saturation and roughness offset. native_anchor.py passed three threshold, edge and inversion configurations, including a band crossing 127 px blocks and rejected order changes. Direct coverage anchors currently support a single earlier ungrouped, unclipped source without chained effects or noise.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -88,6 +88,28 @@ static const char *validate_item(const PaintStackItem &item,
   if ((item.kind == PAINT_STACK_REFERENCE) != bool(item.source_uid[0])) {
     return "Only references require a source identifier";
   }
+  if (item.kind == PAINT_STACK_REFERENCE && STREQ(item.role, "coverage")) {
+    if (!parent || parent->kind != PAINT_STACK_LAYER || !item.source_uid[0]) {
+      return "Coverage anchors require a source and a layer owner";
+    }
+    bool earlier = false;
+    for (const PaintStackItem *prior = parent->prev; prior; prior = prior->prev) {
+      if (prior->kind == PAINT_STACK_LAYER && STREQ(prior->uid, item.source_uid)) {
+        earlier = true;
+        break;
+      }
+    }
+    if (!earlier) {
+      return "Coverage anchor must reference a lower layer";
+    }
+    for (const PaintStackItem *prior = item.prev; prior; prior = prior->prev) {
+      if (prior->kind == PAINT_STACK_REFERENCE && STREQ(prior->parent_uid, item.parent_uid) &&
+          STREQ(prior->role, "coverage"))
+      {
+        return "Multiple coverage anchors are unsupported";
+      }
+    }
+  }
   if (item.kind == PAINT_STACK_REFERENCE) {
     for (const PaintStackItem *ancestor = parent; ancestor;
          ancestor = seen.lookup_default(ancestor->parent_uid, nullptr))
