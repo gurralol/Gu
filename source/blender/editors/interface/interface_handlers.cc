@@ -5223,6 +5223,11 @@ static int do_but_BUT(bContext *C, Button *but, HandleButtonData *data, const wm
   }
   if (data->state == BUTTON_STATE_HIGHLIGHT) {
     if (event->type == LEFTMOUSE && event->val == KM_PRESS) {
+      /* Modal drag grips need the original press, before the pointer leaves the row. */
+      if (but->icon == ICON_GRIP && but->optype && (but->optype->flag & OPTYPE_BLOCKING)) {
+        button_activate_state(C, but, BUTTON_STATE_EXIT);
+        return WM_UI_HANDLER_BREAK;
+      }
       button_activate_state(C, but, BUTTON_STATE_WAIT_RELEASE);
       return WM_UI_HANDLER_BREAK;
     }

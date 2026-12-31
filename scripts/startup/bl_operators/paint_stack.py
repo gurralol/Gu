@@ -10,7 +10,7 @@ from bpy.props import (
 )
 from bpy.types import PropertyGroup
 from . import material_stack_v2 as v2
-from . import material_recipe, material_anchors
+from . import material_recipe, material_anchors, material_layers
 from .material_output import MATERIAL_OT_paint_proof
 from . import surface_patterns
 from .paint_style import MATERIAL_OT_paint_style, MATERIAL_OT_paint_refine, MATERIAL_OT_paint_style_preset
@@ -89,6 +89,8 @@ def adjusted_value(layer, channel, *, low=False):
 
 
 def effective_opacity(layer):
+    if layer.id_data.paint_stack.version == 2:
+        return material_layers.opacity(layer)
     group = layer.id_data.paint_stack.groups.get(layer.group) if layer.group else None
     if not layer.visible or (group and not group.visible):
         return 0
@@ -408,6 +410,8 @@ def sync_clips(stack):
 
 
 def sync_group(group, context):
+    if group.id_data.paint_stack.version == 2:
+        return material_layers.resync(group, context)
     for layer in group.id_data.paint_stack.layers:
         if layer.group == group.name:
             sync_layer(layer, context)
@@ -430,6 +434,8 @@ def rename_group(group, context):
 
 
 class MaterialPaintGroup(PropertyGroup):
+    parent_uid: StringProperty(options={'HIDDEN'})
+    collapsed: BoolProperty(name="Collapse Folder")
     recipe: StringProperty(options={'HIDDEN'})
     color: FloatVectorProperty(name="Paint Color", subtype='COLOR', size=3, min=0, max=1,
                                default=material_recipe.DEFAULT_COLOR, update=material_recipe.control('color'))
@@ -536,6 +542,8 @@ def add_mask(layer, source=None):
         copy_pixels(mat.paint_stack, source, image)
     image.pack()
     layer.mask = image
+    if layer.locked:
+        material_layers.lock(layer, None)
     node = layer_node(tree, layer, "ShaderNodeTexImage", "mask", (x-320, y-430))
     node.image = image
     invert = layer_node(tree, layer, "ShaderNodeMath", "invert", (x, y-460))
@@ -960,6 +968,9 @@ class MATERIAL_OT_channel_pattern_bake(bpy.types.Operator):
 
 
 class MaterialPaintLayer(PropertyGroup):
+    marked: BoolProperty(name="Select for Batch Editing")
+    locked: BoolProperty(name="Lock Paint", description="Protect the layer's paint images from brush strokes",
+                         update=material_layers.lock)
     recipe_role: StringProperty(options={'HIDDEN'})
     group_uid: StringProperty(options={'HIDDEN'})
     effects: CollectionProperty(type=v2.MaterialPaintEffect)
@@ -1371,6 +1382,9 @@ class MATERIAL_OT_paint_map_mask(bpy.types.Operator):
 
 
 class MaterialPaintStack(PropertyGroup):
+    search: StringProperty(name="Filter Layers", options={'SKIP_SAVE'})
+    select_many: BoolProperty(name="Select Multiple")
+    solo: StringProperty(name="Solo Layer", update=material_layers.resync)
     original: PointerProperty(type=bpy.types.Material)
     source_object: PointerProperty(type=bpy.types.Object)
     uv_map: StringProperty(name="UV Map")
@@ -1527,7 +1541,7 @@ class MATERIAL_OT_paint_layer_add(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def reorder_layers(mat, index, destination):
+def reorder_layers(mat, index, destination, *, order_override=None):
     """Reconnect only the managed chain. Refuse an edited graph before changing it."""
     tree = mat.node_tree
     stack = mat.paint_stack
@@ -1552,7 +1566,15 @@ def reorder_layers(mat, index, destination):
                              target.default_value[0] if node.data_type == 'RGBA' else target.default_value)
 
     order.pop(index)
-    if destination is None:
+    if order_override is not None:
+        order = order_override
+        for position, key in enumerate(order):
+            old = next(i for i, layer in enumerate(stack.layers) if layer.uid == key)
+            if old != position:
+                stack.layers.move(old, position)
+    elif destination is None:
+        if stack.solo == removed:
+            stack.solo = ""
         stack.layers.remove(index)
         for node in list(tree.nodes):
             if node.get("paint_uid") == removed:
@@ -1963,6 +1985,7 @@ classes = (
     MATERIAL_OT_paint_style_convert,
     MATERIAL_OT_paint_style_preset,
     v2.MATERIAL_OT_paint_convert_copy,
+    material_layers.MATERIAL_OT_organize,
     material_anchors.MATERIAL_OT_paint_reference,
     material_anchors.MATERIAL_OT_paint_effect_remove,
     material_recipe.MATERIAL_OT_recipe_rebake,
@@ -2002,9 +2025,11 @@ def register():
     bpy.types.Material.paint_stack = PointerProperty(type=MaterialPaintStack)
     bpy.app.handlers.load_post.append(v2.check_loaded)
     material_anchors.register(True)
+    material_layers.register(True)
 
 
 def unregister():
+    material_layers.register(False)
     material_anchors.register(False)
     bpy.app.handlers.load_post.remove(v2.check_loaded)
     surface_patterns.unregister()

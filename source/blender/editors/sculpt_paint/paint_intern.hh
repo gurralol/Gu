@@ -468,6 +468,7 @@ struct ImagePaintPartialRedraw {
   rcti dirty_region;
 };
 
+bool image_paint_layer_locked(const Image &image);
 bool image_texture_paint_poll(bContext *C);
 bool image_paint_poll_ignore_tool(bContext *C);
 void imapaint_image_update(ImBuf *ibuf);

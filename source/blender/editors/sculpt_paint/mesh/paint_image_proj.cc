@@ -4703,7 +4703,7 @@ static void project_paint_prepare_all_faces(ProjPaintState *ps,
       continue;
     }
 
-    if (!is_face_paintable || !tpage) {
+    if (!is_face_paintable || !tpage || image_paint_layer_locked(*tpage)) {
       continue;
     }
 

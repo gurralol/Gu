@@ -42,6 +42,7 @@
 #include "BKE_paint_bvh.hh"
 #include "BKE_paint_bvh_pixels.hh"
 
+#include "../paint_intern.hh"
 #include "image_paint_intern.hh"
 #include "mesh_brush_common.hh"
 #include "sculpt_automask.hh"
@@ -71,7 +72,7 @@ ImageData::~ImageData()
 std::unique_ptr<ImageData> ImageData::init_active_image(Object &ob, ImagePaintSettings &settings)
 {
   std::optional<CanvasImageData> canvas_image_data = BKE_paint_canvas_image_get(settings, ob);
-  if (!canvas_image_data) {
+  if (!canvas_image_data || image_paint_layer_locked(*canvas_image_data->first)) {
     return nullptr;
   }
 

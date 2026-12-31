@@ -36,6 +36,7 @@
 #include "BKE_brush.hh"
 #include "BKE_colorband.hh"
 #include "BKE_context.hh"
+#include "BKE_idprop.hh"
 #include "BKE_image.hh"
 #include "BKE_image_gpu.hh"
 #include "BKE_library.hh"
@@ -261,6 +262,12 @@ static Brush *image_paint_brush(bContext *C)
   return BKE_paint_brush(&settings->imapaint.paint);
 }
 
+bool image_paint_layer_locked(const Image &image)
+{
+  const IDProperty *props = image.id.properties;
+  return props && IDP_group_lookup_int(*props, "_gu_paint_lock").value_or(0) != 0;
+}
+
 static bool image_paint_poll_ex(bContext *C, bool check_tool)
 {
   if (!image_paint_brush(C)) {
@@ -269,7 +276,8 @@ static bool image_paint_poll_ex(bContext *C, bool check_tool)
 
   if (SpaceImage *sima = CTX_wm_space_image(C)) {
     if (sima->image != nullptr &&
-        (!ID_IS_EDITABLE(sima->image) || ID_IS_OVERRIDE_LIBRARY(sima->image)))
+        (!ID_IS_EDITABLE(sima->image) || ID_IS_OVERRIDE_LIBRARY(sima->image) ||
+         image_paint_layer_locked(*sima->image)))
     {
       return false;
     }

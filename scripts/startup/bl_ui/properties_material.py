@@ -776,7 +776,11 @@ def draw_material_layers(layout, context, material, *, viewport=False):
         return
 
     layer = stack.active
-    draw_layer_stack(layout, stack, sculpt=False)
+    if stack.version == 2:
+        from bl_operators.material_layers import draw
+        draw(layout, stack)
+    else:
+        draw_layer_stack(layout, stack, sculpt=False)
     if layer.pattern.kind != 'NONE':
         layout.label(text="Live Surface Pattern", icon='TEXTURE')
         layout.operator("material.pattern_bake")

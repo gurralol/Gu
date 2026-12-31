@@ -102,6 +102,9 @@ def remap_copy(material):
     replacements = {item.uid: uuid4().hex for item in items if item.uid}
     for item in items:
         item.uid = replacements.get(item.uid) or uuid4().hex
+    for group in stack.groups:
+        group.parent_uid = replacements.get(group.parent_uid, group.parent_uid)
+    stack.solo = replacements.get(stack.solo, "")
     for layer in stack.layers:
         assign_group(layer)
         for effect in layer.effects:
@@ -288,6 +291,9 @@ def copy_paint_images(material):
             duplicate(getattr(layer, role + "_settings"), "baked")
         for effect in layer.effects:
             duplicate(effect, "frozen")
+        if layer.locked:
+            from .material_layers import lock
+            lock(layer, None)
     for entry in (*stack.maps, *stack.sculpt_maps):
         duplicate(entry, "image")
     for node in material.node_tree.nodes:
@@ -494,7 +500,8 @@ def snapshot(job, *, bases=None, cache=None):
     stack = mat.paint_stack
     obj = stack.source_object
     validate(stack, obj)
-    kwargs = dict(obj=obj, tile=job.tile, mip=job.mip, rect=job.rect, cache=cache)
+    kwargs = dict(obj=obj, tile=job.tile, mip=job.mip, rect=job.rect, cache=cache,
+                  quality=job.quality, backend='AUTO')
     if job.channel == 'ALL':
         channels = material_eval.evaluate_all(stack, bases=bases, **kwargs)
     else:
