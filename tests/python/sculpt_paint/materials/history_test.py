@@ -49,6 +49,32 @@ def original():
     assert layer.mask[h.KEY]["count"] == 0
 
 
+def chunks():
+    from bl_operators import material_strokes as s
+    bpy.ops.wm.read_factory_settings()
+    stack().resolution = 64
+    bpy.ops.material.paint_stack_setup(editable=True)
+    bpy.ops.paint.texture_paint_toggle()
+    bpy.ops.material.paint_record()
+    layer = stack().active
+    journal = layer.coverage[h.KEY]
+    tx = s.describe(bpy.context, stack(), layer, seed=47, erase=True)
+    tx['samples'] = [s.sample((i, 125), i/5000, (.3, -.2), .7, i/120) for i in range(5000)]
+    journal["test"] = s.encode(tx)
+    assert len(journal['test']['chunks']) > 1 and tx['target']['set'] == stack().uid
+    assert tx['erase'] and tx['seed'] == 47 and tx['tool'] == 'DRAW'
+    bpy.context.tool_settings.image_paint.brush.spacing = 50
+    assert s.decode(journal['test']) == tx
+    del journal['test']['chunks']['1']
+    try:
+        s.decode(journal['test'])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Incomplete transaction accepted")
+
+
 if __name__ == "__main__":
     original()
+    chunks()
     print("PASS immutable source and independent histories")

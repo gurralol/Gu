@@ -295,7 +295,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 ### 11. Stroke history and resolution changes
 
 - [x] **11.1** Introduce optional recorded layers. Preserve imported pixels and old paintings as immutable starting images at their true resolution. Show whether each source is procedural, replayable or raster-only.
-- [ ] **11.2** Capture brush version, tip assets, pressure, tilt, rotation, spacing, time, seed, symmetry, tool mode, mapping, color, channel settings and target IDs. Store sampled inputs in versioned chunks with transaction boundaries.
+- [x] **11.2** Capture brush version, tip assets, pressure, tilt, rotation, spacing, time, seed, symmetry, tool mode, mapping, color, channel settings and target IDs. Store sampled inputs in versioned chunks with transaction boundaries.
 - [ ] **11.3** Record UV coordinates for 2D and surface hits, primitive identity, barycentric coordinates, object transforms and view projection for 3D. Retain occlusion and seam rules. Replay across UV seams and material slots.
 - [ ] **11.4** Start with Draw and Ctrl erase. Compare direct and replayed results including slow strokes, clipped starts, seeded scatter and tablet dynamics. Ensure cancellation leaves no partial history.
 - [ ] **11.5** Add stroke selection, disable, delete and parameter edits with checkpoint invalidation. Test undo and redo across strokes, layer edits, file saves and brush changes.
@@ -608,3 +608,5 @@ measurements where relevant, limitations and the path to any external review fil
 **11.1** — Factory history_test.py passed dirty nonadjacent tiles, local copy, mask isolation, save and reload. history_live.py confirmed locked targets rejected and undo restored Raster only in Material Paint at 1× and 1.25× (Stage5/record-large.png). Recording data and stroke interaction follow in 11.2–4.
 
 **12.1** — Factory Blender passed four surface_tools_test.py cases covering connected and hidden faces, reversed UVs, an editable mask, ID selection and a locked second set. Foreground surface_tools_live.py -- DIR FILL checked cancel, face picking, 1,024 painted texels and undo from Layout at two UI scales. Captures are in Stage5/Tools. [Guide](materials/SURFACE_TOOLS.md) explains shared UV pixels and recorded layer limits.
+
+**11.2** — history_test.py round-tripped 5,000 samples in multiple blocks on an editable layer, retained the earlier brush spacing and rejected an incomplete record. Stores brush / tip identifiers and dynamics. Pixel-dependent tools need 11.6 checkpoints.
