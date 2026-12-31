@@ -46,10 +46,12 @@ def open_library():
     root = directory / 'Core'
     material_shelf.register_library(bpy.context, root)
     assert len(material_browser.catalog().entries) >= 100
+    assert material_browser._icons is None
     show("browser-library", move)
 
 
 def move():
+    assert 0 < len(material_browser._icons) <= material_browser.PER_PAGE
     bpy.context.window.event_simulate(type='MOUSEMOVE', value='NOTHING', x=310, y=490)
     step(details)
 

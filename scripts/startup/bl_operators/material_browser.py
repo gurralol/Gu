@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Native controls for browsing Material Paint libraries and their offline assets."""
 from pathlib import Path
+from time import perf_counter
 
 import bpy
 import bpy.utils.previews
@@ -10,6 +11,7 @@ from . import material_browser_preview as preview, material_catalog, material_pa
 
 _catalog = None
 _icons = None
+_job = _request = _indexing = None
 PER_PAGE = 6
 
 
@@ -49,28 +51,93 @@ for label in material_catalog.FILTERS:
     MaterialBrowserState.__annotations__["filter_" + label.lower()] = filter_property(label)
 
 
-def matches(state):
+def criteria(state):
     filters = {}
     for label in material_catalog.FILTERS:
         value = getattr(state, "filter_" + label.lower())
         if value.startswith('='):
             filters[label] = value[1:]
-    return catalog().search(state.view.title(), state.query, filters)
+    return state.view.title(), state.query, filters
 
 
-def refresh(context):
+def matches(state):
+    return catalog().search(*criteria(state))
+
+
+def redraw():
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type in {'PROPERTIES', 'VIEW_3D'}:
+                area.tag_redraw()
+
+
+def tick():
+    global _indexing
+    until = perf_counter() + .004
+    while _indexing is not None and perf_counter() < until:
+        if next(_indexing, None) is None:
+            _indexing = None
+    while _job and not _job.cancelled and perf_counter() < until:
+        if not _job.advance():
+            break
+    redraw()
+    if _indexing is not None or (_job and not _job.cancelled and _job.offset < len(_job.rows)):
+        return .001
+
+
+def schedule():
+    if not bpy.app.timers.is_registered(tick):
+        bpy.app.timers.register(tick)
+
+
+def visible(state, layout):
+    global _request, _job
+    index = catalog()
+    request = (index.generation, *criteria(state))
+    if _request != request:
+        if _job is not None:
+            _job.cancel()
+        _request = request
+        _job = index.begin(*request[1:])
+        if len(_job.rows) <= 1024:
+            _job.advance()
+        else:
+            schedule()
+    if _job.cancelled:
+        action(layout, 'RETRY', 'VIEWZOOM', text="Resume Search")
+        return None
+    if _job.offset < len(_job.rows):
+        row = layout.row(align=True)
+        row.progress(factor=_job.offset/len(_job.rows), text="Searching")
+        action(row, 'CANCEL', 'X')
+        return None
+    return _job.results
+
+
+def scan(libraries):
     index = catalog()
     index.message = ""
-    for lib in context.preferences.filepaths.asset_libraries:
-        if lib.use_remote_url or not lib.path:
-            continue
-        root = Path(lib.path)
+    for root, enabled in libraries:
         if (root / "pack.json").is_file():
             try:
                 report = material_pack.validate_pack(root, app_version=bpy.app.version)
-                index.add(root, report, status="Available" if lib.enabled else "Disabled")
+                yield from index.incremental(root, report, status="Available" if enabled else "Disabled")
             except (ValueError, OSError) as exc:
                 index.message = str(exc)
+        yield 1
+
+
+def refresh(context):
+    global _indexing
+    libraries = [(Path(lib.path), lib.enabled) for lib in context.preferences.filepaths.asset_libraries
+                 if not lib.use_remote_url and lib.path]
+    _indexing = scan(libraries)
+    if bpy.app.background:
+        for _ in _indexing:
+            pass
+        _indexing = None
+    else:
+        schedule()
 
 
 class MATERIAL_OT_browser_action(bpy.types.Operator):
@@ -80,7 +147,7 @@ class MATERIAL_OT_browser_action(bpy.types.Operator):
     bl_options = {'INTERNAL'}
 
     action: EnumProperty(items=[(v, v.title(), "") for v in
-                                ('SELECT', 'FAVORITE', 'PREVIOUS', 'NEXT', 'CLEAR', 'REFRESH')])
+                                ('SELECT', 'FAVORITE', 'PREVIOUS', 'NEXT', 'CLEAR', 'REFRESH', 'CANCEL', 'RETRY', 'STOP')])
     token: StringProperty(options={'SKIP_SAVE'})
 
     @classmethod
@@ -92,9 +159,13 @@ class MATERIAL_OT_browser_action(bpy.types.Operator):
             'NEXT': "Next page",
             'CLEAR': "Reset search and filters",
             'REFRESH': "Refresh registered material libraries",
+            'CANCEL': "Cancel search",
+            'RETRY': "Search again",
+            'STOP': "Stop indexing",
         }.get(properties.action, "")
 
     def execute(self, context):
+        global _request, _indexing
         state = context.window_manager.material_browser
         index = catalog()
         if self.action in {'SELECT', 'FAVORITE'}:
@@ -105,6 +176,13 @@ class MATERIAL_OT_browser_action(bpy.types.Operator):
                 index.toggle(entry.key)
             else:
                 state.selected = entry.token
+        elif self.action == 'CANCEL':
+            if _job:
+                _job.cancel()
+        elif self.action == 'RETRY':
+            _request = None
+        elif self.action == 'STOP':
+            _indexing = None
         elif self.action == 'CLEAR':
             for label in material_catalog.FILTERS:
                 setattr(state, "filter_" + label.lower(), 'ANY')
@@ -117,8 +195,9 @@ class MATERIAL_OT_browser_action(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def action(layout, kind, icon, *, text="", token="", selected=False):
-    op = layout.operator("material.browser_action", text=text, icon=icon, depress=selected, translate=False)
+def action(layout, kind, icon, *, text="", token="", selected=False, icon_value=0):
+    op = layout.operator("material.browser_action", text=text, icon=icon, icon_value=icon_value,
+                         depress=selected, translate=False)
     op.action = kind
     op.token = token
 
@@ -136,6 +215,8 @@ def thumbnail(entry):
         try:
             if path.stat().st_size != data['bytes'] or material_pack.file_digest(path) != key:
                 return 0
+            if len(_icons) >= 96:
+                del _icons[next(iter(_icons))]
             _icons.load(key, str(path), 'IMAGE')
         except (OSError, RuntimeError):
             return 0
@@ -191,7 +272,11 @@ def draw(layout, context):
         action(box, 'CLEAR', 'X', text="Clear Filters")
     if index.message:
         layout.label(text=index.message, icon='ERROR', translate=False)
-    results = matches(state)
+    if _indexing is not None:
+        action(layout, 'STOP', 'X', text="Stop Indexing")
+    results = visible(state, layout)
+    if results is None:
+        return
     if not results:
         if index.entries:
             layout.label(text="No matching assets", icon='INFO')
@@ -207,7 +292,9 @@ def draw(layout, context):
         row = box.row(align=True)
         icon = 'SOLO_ON' if entry.key in index.favorites else 'SOLO_OFF'
         action(row, 'FAVORITE', icon, token=entry.token)
-        action(row, 'SELECT', 'MATERIAL', token=entry.token, text=entry.item['title'], selected=entry == selected)
+        icon_value = thumbnail(entry)
+        action(row, 'SELECT', 'NONE' if icon_value else 'MATERIAL', icon_value=icon_value,
+               token=entry.token, text=entry.item['title'], selected=entry == selected)
     row = layout.row(align=True)
     previous = row.row(align=True)
     previous.enabled = page > 0
@@ -253,10 +340,13 @@ classes = (
 
 
 def register(enable):
-    global _catalog, _icons
+    global _catalog, _icons, _job, _request, _indexing
     if enable:
         bpy.types.WindowManager.material_browser = PointerProperty(type=MaterialBrowserState, options={'SKIP_SAVE'})
     else:
+        if bpy.app.timers.is_registered(tick):
+            bpy.app.timers.unregister(tick)
+        _job = _request = _indexing = None
         if _icons is not None:
             bpy.utils.previews.remove(_icons)
             _icons = None

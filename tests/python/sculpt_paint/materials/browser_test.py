@@ -20,6 +20,17 @@ def test_views(folder):
     index = catalog.Catalog(folder / 'state')
     index.add(root, report)
     assert len(index.search()) == 2
+    before = index.generation
+    index.add(root, report)
+    assert before == index.generation
+    interrupted = index.incremental(root, dict(report, items=[other]), batch=1)
+    assert next(interrupted) == 1
+    interrupted.close()
+    assert len(index.entries) == 2 and index.generation == before
+    job = index.begin()
+    assert job.advance(1)
+    job.cancel()
+    assert not job.advance() and not job.results
     assert len(index.search('Local')) == 2
     assert not index.search('Installed')
     selected, = index.search(query="  draw STEEL ")

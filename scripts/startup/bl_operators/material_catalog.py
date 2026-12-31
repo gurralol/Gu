@@ -49,11 +49,59 @@ class Entry:
         return cls(Path(root), pack, item, installed, status, total, facets, text)
 
 
+class Search:
+    """Cooperative search, with explicit cancellation so stale matches stay private."""
+
+    def __init__(self, rows, view, query, filters, favorites, recent, versions):
+        self.rows = rows
+        self.view = view
+        self.words = query.casefold().split()
+        self.active = [(i, filters[label]) for i, label in enumerate(FILTERS) if filters.get(label)]
+        self.favorites = favorites
+        self.recent = {key: i for i, key in enumerate(recent)}
+        self.versions = versions
+        self.offset = 0
+        self.results = []
+        self.cancelled = False
+
+    def cancel(self):
+        self.cancelled = True
+        self.results.clear()
+
+    def advance(self, limit=1024):
+        if self.cancelled:
+            return False
+        end = min(len(self.rows), self.offset + limit)
+        view = self.view
+        for entry in self.rows[self.offset:end]:
+            if (view == 'Installed' and not entry.installed) or (view == 'Local' and entry.installed):
+                continue
+            if view == 'Favorites' and entry.key not in self.favorites:
+                continue
+            if view == 'Recent' and entry.key not in self.recent:
+                continue
+            if view == 'Updates':
+                installed = self.versions.get(entry.key)
+                if installed is None or entry.item['version'] <= installed:
+                    continue
+            if self.active and any(value != entry.facets[i] for i, value in self.active):
+                continue
+            if not self.words or all(word in entry.text for word in self.words):
+                self.results.append(entry)
+        self.offset = end
+        if end < len(self.rows):
+            return True
+        if view == 'Recent':
+            self.results.sort(key=lambda e: self.recent[e.key])
+        return False
+
+
 class Catalog:
     def __init__(self, directory):
         self.directory = Path(directory)
         self.file = self.directory / 'choices.json'
         self.message = ""
+        self.generation = 0
         self.entries = {}
         self.favorites = set()
         self.recent = []
@@ -70,6 +118,7 @@ class Catalog:
                 self.message = str(error)
 
     def save(self):
+        self.generation += 1
         try:
             self.directory.mkdir(parents=True, exist_ok=True)
             data = dict(favorites=sorted(self.favorites), recent=self.recent)
@@ -88,14 +137,33 @@ class Catalog:
         self.save()
 
     def add(self, root, report, *, status='Available'):
+        for _ in self.incremental(root, report, status=status):
+            pass
+
+    def incremental(self, root, report, *, status='Available', batch=256):
+        """Reuse matching entries. Only publish the new set after completing the whole pack."""
         root = Path(root)
         installed = root.parent.name == '.material-pack-' + report['id']
-        rows = [Entry.create(root, report['id'], item, installed, status) for item in report['items']]
+        rows = {}
+        unchanged = True
+        for count, item in enumerate(report['items'], start=1):
+            token = str(root) + '/' + item['id']
+            old = self.entries.get(token)
+            if old and old.pack == report['id'] and old.item == item and old.status == status:
+                rows[token] = old
+            else:
+                rows[token] = Entry.create(root, report['id'], item, installed, status)
+                unchanged = False
+            if not count % batch:
+                yield count
+        if unchanged and len(rows) == sum(row.root == root for row in self.entries.values()):
+            return
         self.entries = {key: entry for key, entry in self.entries.items() if entry.root != root}
-        self.entries.update((row.token, row) for row in rows)
+        self.entries.update(rows)
         self.rebuild()
 
     def rebuild(self):
+        self.generation += 1
         self.versions = {}
         facets = [set() for _ in FILTERS]
         for entry in self.entries.values():
@@ -112,27 +180,11 @@ class Catalog:
             self.options[label] = menu
         self.ordered = sorted(self.entries.values(), key=lambda e: (e.item['title'].casefold(), e.key))
 
-    def search(self, view='All', query='', filters=None):
-        words = query.casefold().split()
-        active = [(i, (filters or {}).get(label)) for i, label in enumerate(FILTERS)
-                  if (filters or {}).get(label)]
-        recent = {key: i for i, key in enumerate(self.recent)}
-        result = []
-        for entry in self.ordered:
-            if view == 'Installed' and not entry.installed or view == 'Local' and entry.installed:
-                continue
-            if view == 'Favorites' and entry.key not in self.favorites:
-                continue
-            if view == 'Recent' and entry.key not in recent:
-                continue
-            if view == 'Updates':
-                installed = self.versions.get(entry.key)
-                if installed is None or entry.item['version'] <= installed:
-                    continue
-            if any(value != entry.facets[i] for i, value in active):
-                continue
-            if all(word in entry.text for word in words):
-                result.append(entry)
-        if view == 'Recent':
-            result.sort(key=lambda e: recent[e.key])
-        return result
+    def begin(self, view='All', query='', filters=None):
+        return Search(self.ordered, view, query, filters or {}, self.favorites, self.recent, self.versions)
+
+    def search(self, *args, **kwargs):
+        job = self.begin(*args, **kwargs)
+        while job.advance():
+            pass
+        return job.results
