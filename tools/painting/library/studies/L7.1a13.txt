@@ -1,0 +1,9 @@
+Foundry Sand | fractal 92 .63 | cells 116 | difference .62 .85 .13 .67
+Dried Cutting Fluid | !edge 12 | clouds 7 | subtract .76 .54 .18 .71
+Oil Mist | !cells 73 | fractal 3 | multiply 1 .36 .3 .66
+Brake Dust | grunge 32 2.8 | grain 6 9 | multiply .63 1.46 .28 .74
+Metal Filings | grain 26 7 rising | island 76 | multiply .84 .55 .28 .72
+Pitted Chrome | cells 83 | clouds 9 1.1 | min .5 .44 .45 .77
+Rust Bloom | clouds 13 1.35 | grunge 23 3.2 | union .48 .59 .43 .77
+Peeling Enamel | edge 11 | !clouds 17 | subtract .41 1.24 -.08 .12
+Acid Etching | grain 21 5 vertical | !island 73 | difference .79 .91 .19 .51
