@@ -270,7 +270,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.3a02** Character · base 002–008 (7).
 - [x] **L7.3a03** Character · base 009–015 (7).
 - [x] **L7.3a04** Character · base 016–020, environment 002–004 (8).
-- [ ] **L7.3a05** Character · procedural 002–010 (9).
+- [x] **L7.3a05** Character · procedural 002–010 (9).
 - [ ] **L7.3a06** Character · smart 002–010 (9).
 - [ ] **L7.3a07** Character · mask 002–008 (7).
 - [ ] **L7.3a08** Character · generator 002–006 (5).
@@ -572,3 +572,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.3a03** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 5.954 s · 31,601,305 bytes. Inspected warp spacing, colored velvet pile, contrasting webbing and jersey loops. See `Stage5/Review/L7.3a03/report.json` and `sheet.png`.
 
 **L7.3a04** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 6.053 s · 31,128,255 bytes. Checked five fabric and horn finishes plus window, mirror and backstage lighting. See `Stage5/Review/L7.3a04/report.json` and `sheet.png`.
+
+**L7.3a05** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 9.642 s · 12,255,892 bytes. Replaced broad iris bands, sparse feather rows and uniform fur spacing. Checked the resulting maps at multiple scales. See `Stage5/Review/L7.3a05/report.json` and `sheet.png`.

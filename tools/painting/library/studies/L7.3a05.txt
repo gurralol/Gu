@@ -1,0 +1,9 @@
+Iris Fibers | fan 1 1 .12 0 .002 .01 horizontal .09 | sunburst 1 1 .22 0 .008 .011 | difference .75 .67 | 3d2615 886743 d1ae5e | .018 .00008 .48 .17 0
+Clumped Pelt | !grain 16 11 vertical | fur 21 9 .212 .5 .071 .02 vertical 2.12 | multiply .54 1.28 | 29180e 754027 cc975c | .19 .0022 .78 .6 0
+Banded Horn | sine 2 9 .09 .01 .01 .13 | grain 9 13 vertical | union .46 .57 | 130e0c 786044 e1c48f | .32 .0022 .69 .36 0
+Overlapping Feathers | feather 9 5 .083 .5 .016 0 horizontal .13 | scale 9 7 .25 .5 | union .83 1.58 | 0f1b3c 175169 49a286 | .26 .0012 .74 .51 0
+Pebbled Leather | edge 59 | fractal 58 | union .35 1.79 .13 .44 | 120d09 4b271c 723b2a | .19 .00074 .78 .43 0
+Fisherman Knit | cable 9 8 .158 .5 | loop 17 11 .075 .38 | union .61 1.37 | 9d9473 d2bf9b f8f3e4 | .15 .0018 .91 .73 0
+Embroidered Brocade | flower 6 6 .05 .5 | cable 12 7 .043 .5 | union .54 .91 | 3b1132 b25030 f0c264 | .18 .0006 .61 .37 0
+Fishnet Fabric | lattice 14 10 .076 | weave 28 20 .16 | multiply .74 1.46 | 111115 444447 928d86 | .21 .00072 .63 .54 0
+Braided Rope | cable 3 8 .191 | grain 11 26 falling | multiply .79 1.54 | 362b1f 9a7348 d1ab79 | .24 .0047 .78 .55 0
