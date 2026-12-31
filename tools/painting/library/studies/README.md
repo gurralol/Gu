@@ -52,3 +52,21 @@ folder for revisions. Generated results are local candidates only.
   of key lights, center UV, half widths, energy, rim azimuth and horizon
   shaping. The environments are analytic lighting rigs. The thumbnails
   illustrate radiance, mirror response and a diffuse reference.
+
+## Growth review gates
+
+`allocation-v1.csv` in the parent folder freezes the launch baseline and
+four proposed increments of 530, 1,500, 2,000 and 2,600. The offline selection
+remains at 120. Allocate new capacity in proportion to unmet mature targets,
+then split each category in proportion to its four themed launch allocations.
+`remaining` subtracts distinct eligible releases, so the first gate still
+requires 1,500 approved releases even though its increment is only 530.
+These are capacity reservations. Never generate ledger IDs to fill them.
+
+Before each wave, record the feedback decision and freeze a new version of
+the allocation. Keep the 970 launch IDs as the v1 baseline. Pass only
+released IDs with reviewed sources and evidence from the cumulative ledger
+to `growth.rows`. Assign replacements explicitly and keep the retired ID
+in the compatibility record. Resolve any prior shortfall before expanding.
+Repeat L7 in work orders of five to ten and repeat all L8 gates, including
+fresh installations and application of the previous release, on each wave.

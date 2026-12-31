@@ -334,7 +334,7 @@ template. External assets must be cleared for the actual distribution method.
 ### L9. Growth toward 7,600
 
 - [ ] **L9.1** Review search gaps and failed artist tasks from voluntary feedback. Compare the usefulness of new materials, brushes and reusable generators. Rebalance future category targets only with a recorded decision.
-- [ ] **L9.2** Plan cumulative review gates at 1500, 3000, 5000 and 7600 items. Create a versioned pack allocation before each wave, subtract released IDs and repeat L7 and L8. The proposed increments are 530, 1500, 2000 and 2600.
+- [x] **L9.2** Plan cumulative review gates at 1500, 3000, 5000 and 7600 items. Create a versioned pack allocation before each wave, subtract released IDs and repeat L7 and L8. The proposed increments are 530, 1500, 2000 and 2600.
 - [ ] **L9.3** Rebuild older assets against each supported graph schema. Keep regression renders and support pinned versions. Document deprecated items, replacements and last compatible builds.
 - [ ] **L9.4** Review storage and indexing at each gate. Split heavy packs by theme and resolution. Measure unique payload bytes, dependency reuse and install time. Keep existing projects usable without any catalog service.
 
@@ -679,3 +679,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L8.1** — `launch_report.py` generated `Stage5/ReleaseCandidate/Inventory.md` and `inventory.json`. 970 distinct local candidates match the 12 category allocations, with 934 originals, 36 pre-existing items and no external or community sources. All 507,201,833 native bytes verified, every minimum version is 5.3.1, no missing previews and zero unresolved dependencies. All 970 lack approved rights and review evidence. Six local revisions differ from the review ledger. The native schema only admits local packs. Approved count 0, release shortfall 970.
 
 **L6.4** — Factory f50030167c5e, checkout scripts. remote_download.py exercised truncated response, If-Range ETag resume with HTTP 206, insufficient download and unpack space, mismatched type, manifest, archive, revision change and cancellation. Offline adapter and browser regressions passed. delivery_live.py -- hosted Stage5/Delivery used isolated online mode and a loopback-only generated fixture. Refresh, one selected preview, cancel, download and local installation passed at 1×/1.25×. Reviewed hosted-1.25.png. Hashes provide integrity, not origin authentication. Use only a trusted library. No production host tested.
+
+**L9.2** — `growth.py` and `test_growth.py` passed three tests for the five cumulative totals, fixed offline footprint, monotone pack/category counts, exact mature allocation, subtraction once per released ID and refusal to overwrite the previous snapshot. `allocation-v1.csv` records zero released IDs. Future production remains gated on closing release gaps and rerunning L7 and L8.
