@@ -243,7 +243,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.2a03** Nature · base 009–016 (8).
 - [x] **L7.2a04** Nature · base 017–024 (8).
 - [x] **L7.2a05** Nature · base 025–028, environment 002–005 (8).
-- [ ] **L7.2a06** Nature · procedural 002–006 (5).
+- [x] **L7.2a06** Nature · procedural 002–006 (5).
 - [ ] **L7.2a07** Nature · procedural 007–012 (6).
 - [ ] **L7.2a08** Nature · smart 002–010 (9).
 - [ ] **L7.2a09** Nature · mask 002–008 (7).
@@ -524,3 +524,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.2a04** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 6.765 s · 37,637,691 bytes. Added grid warp and replaced the regular palm bumps. Checked birch streaks, cedar joins, cane rings and moss. See `Stage5/Review/L7.2a04/report.json` and `sheet.png`.
 
 **L7.2a05** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 5.475 s · 22,730,031 bytes. Broke up uniform seaweed and pine rows. Compared shore, snow, desert and canyon lighting. See `Stage5/Review/L7.2a05/report.json` and `sheet.png`.
+
+**L7.2a06** — f50030167c5e · ledger 1 · 5 local candidates, 0 release approvals · 6.855 s · 6,641,803 bytes. Reviewed basalt columns, dunes, pebbles, ice channels and glass facets across three repeat scales. See `Stage5/Review/L7.2a06/report.json` and `sheet.png`.

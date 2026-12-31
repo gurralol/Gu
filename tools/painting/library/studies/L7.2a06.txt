@@ -1,0 +1,5 @@
+Columnar Basalt | hexagon 10 12 .21 .5 | island 10 | multiply .44 .95 | 212128 48494f 81818c | 1.2 .026 .78 .58 0
+Rippled Dunes | sine 3 18 .168 .013 .04 .037 | noise 108 | union .34 1.17 | 754321 c48c43 f4daa4 | 1.5 .012 .79 .57 0
+Pebble Bed | edge 13 | island 13 | union .29 1.62 .02 .48 | 352735 7e7370 bdb3a3 | .4 .014 .82 .41 0
+Glacial Crevasses | edge 4 | grain 7 13 rising | multiply .86 1.6 .014 .19 | 133550 659bb6 eff6fc | 2 .034 .74 .19 0
+Volcanic Glass | island 8 | clouds 9 3.5 | difference .84 1.46 .01 .61 | 0d0915 191627 3c334a | .71 .00089 .37 .14 0
