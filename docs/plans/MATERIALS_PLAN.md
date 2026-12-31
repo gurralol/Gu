@@ -353,7 +353,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [x] **15.3** Expose garment seam distance, panel ID, grain direction and stitch paths as material inputs. Verify continuity across sewn panels and disclose missing attributes after remeshing.
 - [x] **15.4** Consume recorded contact, sliding distance and strain fields as optional wear inputs. Use cached simulation data and explicit frame ranges. Scrubbing or exporting must not advance the simulation.
 - [x] **15.5** Add pose-dependent wrinkle and stretch masks with a rest reference. Test random frame access and rendering. Offer frozen output for export and document animated texture costs.
-- [ ] **15.6** Convert existing painterly treatments into composable graph presets. Demo a stylized character with baked highlights, directional grain and hand-painted corrections in Eevee and Cycles.
+- [x] **15.6** Convert existing painterly treatments into composable graph presets. Demo a stylized character with baked highlights, directional grain and hand-painted corrections in Eevee and Cycles.
 
 ### 16. Expansion decisions
 
@@ -686,3 +686,5 @@ measurements where relevant, limitations and the path to any external review fil
 **14.1d** — history_test.py and history_live.py passed. Resume rejects native changes until captured, and recorded Draw checks the image before taking input. Projected edits stay within the captured diameter. Replay uses face-angle falloff and extends edge pixels into UV gutters, stopping at adjacent UV islands.
 
 **14.1e** — Factory db331e0ce8e0 with checkout scripts. Reproduced an unchanged projected HEIGHT and DISPLACEMENT pair refusing resize because automatic RAY_ERRORS could not be selected. resolution_test.py verified original signatures before staging, unchanged source after removing the high mesh or changing ray range, a 32→64 resize with projected relief and diagnostics, and a 96 px low-only rebake without obsolete diagnostics. transfer_test.py, all 15 bake_test.py cases and resolution_test.py -- large at 1024→4096→1024 passed.
+
+**15.6** — All six Paint Style presets matched the legacy filter within 2e-6 including transparent pixels. All 15 templates, integration tests, graph paint, budget checks and a foreground Pastel preview passed. Stage5/Integrations/Lit Gouache.blend has a 1K lighting bake, editable directional grain and two correction layers. Replayed authored pressure paths through native Texture Paint with Tapered Ink, then reopened and regenerated the filter. All 1,402 cheek and 811 accent pixels persisted. Cycles and Eevee rendered the character. The paths used simulated pressure without physical tablet testing.

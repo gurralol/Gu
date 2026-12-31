@@ -53,6 +53,17 @@ def run():
     assert md.active(ctx) != first and obj.active_material == old
     assert state.output == 'opacity'
     screenshot('large')
+    old.paint_stack.resolution = 128
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    old.paint_stack.active.fill = True
+    old.paint_stack.active.color = (.39, .26, .53)
+    with ctx.temp_override(area=area, region=region):
+        assert bpy.ops.material.designer_template(template='PASTEL') == {'FINISHED'}
+        assert bpy.ops.material.designer_preview_object() == {'FINISHED'}
+    yield .9
+    assert state.output == 'color' and not state.error
+    assert md.active(ctx).get('designer_use') == 'filter'
+    screenshot('pastel')
     obj.data.uv_layers.remove(obj.data.uv_layers.active)
     assert not bpy.ops.material.designer_preview_object.poll()
     print("PASS templates, current-object preview, missing paint, large UI, missing UV and slot safety")

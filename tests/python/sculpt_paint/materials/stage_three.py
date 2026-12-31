@@ -23,7 +23,7 @@ from strokes import set_image_editor_context_override
 SIZE = 1024
 
 
-def stamps(layer, brush_ref, paths):
+def stamps(layer, brush_ref, paths, *, active_brush=False):
     """Pressure samples in the actual 2D Texture Paint editor, in fixture UV coordinates."""
     canvas = layer.coverage
     ctx = bpy.context.copy()
@@ -33,7 +33,10 @@ def stamps(layer, brush_ref, paths):
     space.image = canvas
     space.mode = 'PAINT'
     with bpy.context.temp_override(**ctx):
-        assert bpy.ops.brush.asset_activate(**brush_ref) == {'FINISHED'}
+        if active_brush:
+            assert bpy.ops.wm.tool_set_by_id(name="builtin.brush") == {'FINISHED'}
+        else:
+            assert bpy.ops.brush.asset_activate(**brush_ref) == {'FINISHED'}
         brush = bpy.context.tool_settings.image_paint.brush
         assert brush.name == brush_ref['relative_asset_identifier'].split('/')[-1], brush.name
         assert brush.mask_texture.image.packed_file
@@ -59,14 +62,14 @@ def stamps(layer, brush_ref, paths):
     return coverage.copy()
 
 
-def add_detail(stack, label, color, brush_ref, paths, *, metallic=0, roughness=.35, height=.025):
+def add_detail(stack, label, color, brush_ref, paths, *, metallic=0, roughness=.35, height=.025, active_brush=False):
     assert bpy.ops.material.paint_layer_add() == {'FINISHED'}
     layer = stack.active
     layer.name = label
     layer.coverage.name = label + " Coverage"
     layer.color = color
     layer.metallic, layer.roughness, layer.height = metallic, roughness, height
-    return stamps(layer, brush_ref, paths)
+    return stamps(layer, brush_ref, paths, active_brush=active_brush)
 
 
 def helmet(stack, library):

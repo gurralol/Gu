@@ -35,3 +35,23 @@ Choose **Pose Wrinkles** for compression, or **Pose Stretch** for extension. Cho
 Use topology-preserving deformation such as armatures or shape keys. Keep subdivision out of the evaluated stack while the link is live. If render and viewport topology differ, freeze at the desired frame first. Freeze packs a single texture and drops the rest reference. Undo restores it. Painted corrections on a separate mask survive a refresh.
 
 Live animation costs a pass over vertices and edges, then a coverage image update per changed tile and layer. A shared UV lookup uses 12 bytes per texel, capped at 64 MiB total. Larger layouts stream triangles instead. Each changed tile still needs a float image buffer, about 16 MiB at 1K or 64 MiB at 2K. In the 64 × 48 grid fixture, 512 × 512 frame updates took 26–31 ms with a warm UV lookup. The first rasterization is slower. These timings include the scene frame change and exclude the render. Use a smaller paint resolution for motion tests, lock the interface during animation renders and freeze for routine export.
+
+## Painterly filters
+
+Select a visible painted base layer and open Material Designer. In **Templates → Painterly Filters** choose Gouache, Bristle Oil, Cel Shading, Pastel, Blue Ink or Parchment. The graph starts with Source Image and uses the same treatments as Paint Style. Use the object button beside Templates to preview it on the active unwrapped mesh. Choose **Use in Paint → Apply Filter** to add it above the base. Refresh after changing the original paint or the graph. Use **Filter Graph** to publish it.
+
+Add or replace individual treatments from **Add → Painterly**.
+
+| Node | What to adjust |
+| --- | --- |
+| Simplify Tones | Contrast around middle gray, smoothing strength and tone bands |
+| Bristle Marks | Stroke size, direction on flat areas and seed. Connect Original to follow edges before smoothing. |
+| Restore Detail | Connect the unfiltered Original and raise Protect to recover thin contours. |
+| Three-Tone Palette | Set shadows, midtones and lights or connect color maps to those inputs. |
+| Paper and Canvas | Independent paper grain and weave |
+| Baked Highlights | Connect the Color outputs of Lighting and Curvature mesh maps. Edit tint, highlight threshold, edge light and cavity darkening. |
+| Directional Grain | Angle in degrees, fiber pitch in pixels, strength and seed |
+
+For **Lit Gouache**, use a single tile. Bake Object Normal, Ambient Occlusion and Curvature. In Material Properties → Material Painting → Mesh Maps choose Lighting, set the light direction and click **Bake Mesh Map**. Apply the filter and add correction layers above it. Changing the graph and refreshing the filter preserves those strokes.
+
+The Lit Gouache character example uses the Stage 3 Jade Newt, a 1K light map and the Core Tapered Ink brush. The test replays authored cheek and smile paths through Blender's 2D Texture Paint operator with simulated pressure, reopens the saved project, refreshes the filter and checks the correction pixels before rendering in Cycles and Eevee.

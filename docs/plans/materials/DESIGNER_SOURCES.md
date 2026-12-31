@@ -86,5 +86,9 @@ In the Material Designer node editor, choose **Templates** beside the graph name
 | Image Filter | Desaturation and contrast | A visible painted base color |
 | Decal | Editable star and separate opacity | None |
 | Brush Alpha | Grain and a soft circular falloff | A Draw brush in Texture Paint to equip the tip |
+| Painterly Filters | Gouache, Bristle Oil, Cel Shading, Pastel, Blue Ink or Parchment | A visible painted base color |
+| Lit Gouache | Baked highlights and directional grain | A painted base color with current Lighting and Curvature maps |
+
+See [Painterly filters](INTEGRATIONS.md#painterly-filters) for the controls and a character example.
 
 Before publishing, check the proposed channels in Publish. Connect linear RGBA to color and emission, a normal vector to normal, and scalar fields to roughness, metallic, height, opacity, mask and AO. The Image Filter template uses Filter Graph publication. Its color output must depend on Source Image.

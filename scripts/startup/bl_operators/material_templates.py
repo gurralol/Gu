@@ -3,7 +3,7 @@
 import bpy
 from bpy.props import EnumProperty
 
-from . import material_examples, material_graph as graph
+from . import material_examples, material_graph as graph, material_style_nodes as painterly
 
 
 _TEMPLATES = (
@@ -15,7 +15,7 @@ _TEMPLATES = (
     ('BRICKS', "Chipped Brick", "Uneven terracotta and recessed mortar", 'MATERIAL', 5),
     ('FABRIC', "Woven Twill", "Directional warp and weft", 'MATERIAL', 6),
     ('SCALES', "Layered Reptile Scales", "Overlapping scales driven by a shared relief", 'MATERIAL', 7),
-)
+) + painterly.TEMPLATES
 _NUMERIC = {'SCALAR', 'HEIGHT', 'MASK'}
 _EXPECTED = {
     'color': {'COLOR'}, 'emission': {'COLOR'}, 'normal': {'NORMAL'},
@@ -131,11 +131,14 @@ def create(template):
     if template in examples:
         return examples[template]()
     builders = {'TILE': _tile, 'GENERATOR': _generator, 'FILTER': _filter, 'DECAL': _decal, 'BRUSH': _brush}
+    if template in painterly.KEYS:
+        builders[template] = lambda md, tree: painterly.build(md, tree, template)
     if template not in builders:
         raise ValueError("Choose a material template")
     tree = md.new(next(label for key, label, *_ in _TEMPLATES if key == template))
+    kind = 'filter' if template in painterly.KEYS else 'material'
     tree['designer_use'] = {'GENERATOR': 'mask', 'FILTER': 'filter',
-                            'BRUSH': 'brush', 'DECAL': 'decal'}.get(template, 'material')
+                            'BRUSH': 'brush', 'DECAL': 'decal'}.get(template, kind)
     try:
         builders[template](md, tree)
         fields = validate_outputs(tree, tree['designer_use'])
@@ -198,6 +201,9 @@ class MATERIAL_MT_designer_templates(bpy.types.Menu):
             if key == 'BRICKS':
                 self.layout.separator()
                 self.layout.label(text="Examples")
+            elif key == painterly.TEMPLATES[0][0]:
+                self.layout.separator()
+                self.layout.label(text="Painterly Filters")
             button = self.layout.operator('material.designer_template', text=label, icon=icon)
             button.template = key
 
