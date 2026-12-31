@@ -5,6 +5,8 @@ import traceback
 from pathlib import Path
 
 import bpy
+import numpy as np
+from bl_operators.material_eval import effective_mask
 
 
 def step(callback, delay=.5):
@@ -42,7 +44,10 @@ def setup():
         obj = bpy.context.object
         obj.data.uv_layers.remove(obj.data.uv_layers.active)
         assert not bpy.ops.material.apply_steel.poll()
+        bpy.ops.object.delete()
         bpy.ops.mesh.primitive_cube_add()
+        bpy.ops.view3d.view_axis(type='FRONT')
+        bpy.ops.view3d.view_selected()
         obj = bpy.context.object
         obj.data.materials.append(bpy.data.materials.new('Panel'))
         obj.active_material.paint_stack.resolution = 128
@@ -72,7 +77,38 @@ def apply():
         assert mat.paint_stack.active.recipe_role == 'scratch'
         assert mat.node_tree.nodes.active.image == mat.paint_stack.active.coverage
         mat.paint_stack.groups[0].wear = .45
-    step(lambda: show("steel-controls", inspect))
+    step(lambda: show("steel-controls", stroke))
+
+
+def stroke():
+    with viewport():
+        region = bpy.context.region
+        x, y = region.x + region.width // 2, region.y + region.height // 2
+        event = bpy.context.window.event_simulate
+        event(type='MOUSEMOVE', value='NOTHING', x=x-70, y=y)
+        event(type='LEFTMOUSE', value='PRESS', x=x-70, y=y)
+        for i in range(-65, 75, 5):
+            event(type='MOUSEMOVE', value='NOTHING', x=x+i, y=y+i//3)
+        event(type='LEFTMOUSE', value='RELEASE', x=x+70, y=y+23)
+    step(check_stroke, 1)
+
+
+def check_stroke():
+    # A real mouse stroke must propagate through the foreground handler without manual flushing.
+    mat = bpy.context.object.active_material
+    stack = mat.paint_stack
+    assert max(stack.active.coverage.pixels[:][3::4]) > .1
+    for layer in stack.layers:
+        if not layer.effects:
+            continue
+        texture = next(n for n in mat.node_tree.nodes if n.get("paint_uid") == layer.uid and
+                       n.get("paint_role") == "effect_texture")
+        expected = effective_mask(stack, layer)
+        if layer.recipe_role == 'rim':
+            assert expected.max() > .1
+        np.testing.assert_allclose(texture.image.pixels[:][3::4], expected.ravel(), atol=1e-5)
+    print("PASS live scratch and mask updates")
+    inspect()
 
 
 def inspect():
