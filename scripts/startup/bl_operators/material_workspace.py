@@ -192,6 +192,8 @@ def current_target(context):
     if not image:
         return mat, None, layer.name + " · Procedural"
     kind = "Mask" if image == layer.mask else "Color" if image == layer.pigment else "Coverage"
+    if layer.edit_effect:
+        kind = "Paint Effect"
     number = f" · {image.tiles.active.number}" if image.source == 'TILED' else ""
     return mat, image, f"{layer.name} · {kind}{number}"
 

@@ -200,6 +200,13 @@ adding more generator types.
 - [x] **5.2** Synchronize selection between material slots, visible sets, UV tiles and canvas. Indicate the active paint target, mask or channel in both editors. Test switching while no object or no UV is selected.
 - [x] **5.3** Add nested folders, thumbnails, visibility isolation, locks, multiselect, drag reorder, duplicate and search. Treat a grouped move as one undo. Validate anchors and clipping after reparenting.
 - [ ] **5.4** Implement ordered mask and layer effects. Add paint, fill, generator, levels, curves, blur, sharpen and color correction one family per commit. Support bypass, reorder, reset, copy and independent opacity. Define bottom-to-top evaluation.
+  - [x] **5.4a** Paint masks and common stack controls.
+  - [ ] **5.4b** Fill and channel routing.
+  - [ ] **5.4c** Generator picker and controls.
+  - [ ] **5.4d** Levels.
+  - [ ] **5.4e** Curves.
+  - [ ] **5.4f** Blur.
+  - [ ] **5.4g** Sharpen.
 - [ ] **5.5** Expose anchor creation, named output selection, source inspection and consumer navigation. Combine channels from multiple sources. Test a stitched seam producing shadow, highlight and dirt from one painted height source.
 - [ ] **5.6** Add opacity, emission, explicit tangent normals, AO and optional user channels. Define height-derived plus authored normal combination, renormalization and handedness. Distinguish material opacity from layer coverage.
 - [ ] **5.7** Add fill transforms, physical scale, UV selection, repeat, mirror, clamp, object and triplanar gizmos. Test unapplied scale, mirrored transforms, seams and stacked UVs.
@@ -483,3 +490,5 @@ measurements where relevant, limitations and the path to any external review fil
 **5.3** — `layer_tree.py` passed nested visibility and opacity, solo, grouped undo, remapped duplicates, blocked clipping and reference moves and native lock/unlock strokes. `drag_live.py` initially found that grips waited for release. Modal grip buttons now activate on press. Retested the real handle, move and single undo in Material Paint, 1280 × 940, cdb024ffe34e. Swatches sample 16 rows of color, coverage and masks. The lock protects brush strokes, separate from material parameters. Activated the tested preview quality and AUTO backend.
 
 **6.9** — Release cdb024ffe34e passed `bake_test.py` 14/14 three times and `bake_live.py`. Changing only the sample count rebaked AO alone. Cancelling halfway through a two-set job and failing an assignment on the second set retained every original image, anchor and dirty mask. Fixed unstable cache keys caused by unused generated UVs on a beveled high mesh. Signatures include the low UVs and relevant input data. Staged outputs still consume memory until publication.
+
+**5.4a** — Factory foreground at 1280 × 940 and 125% scale selected the new paint image, restored the layer canvas and verified Blender’s active brush slot. Background tests check half opacity, bypass, reset, invalid moves and an independent duplicate. Each effect uses a packed image. The ordinary painted layer mask remains a separate final override. Live effects currently use one tile.

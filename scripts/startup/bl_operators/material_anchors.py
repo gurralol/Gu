@@ -6,6 +6,10 @@ from bpy.props import EnumProperty, StringProperty
 from . import material_recipe, material_runtime, material_stack_v2 as v2
 
 
+def paint_images(layer):
+    return (e.frozen for e in layer.effects if e.kind == 'PAINT')
+
+
 def consumers(stack, uid):
     return [(layer, effect) for layer in stack.layers for effect in layer.effects if effect.anchor_uid == uid]
 
@@ -151,36 +155,13 @@ class MATERIAL_OT_paint_effect_remove(bpy.types.Operator):
         layer = context.object.active_material.paint_stack.active
         for index, effect in enumerate(layer.effects):
             if effect.uid == self.uid:
+                from .material_effects import finish
+                if layer.edit_effect == effect.uid:
+                    layer.edit_effect = ""
                 layer.effects.remove(index)
-                material_recipe.sync_effects(layer)
-                queue(layer.id_data)
+                finish(context, layer)
                 return {'FINISHED'}
         return {'CANCELLED'}
-
-
-def draw_effects(layout, stack):
-    layer = stack.active
-    for effect in layer.effects:
-        box = layout.box()
-        header = box.row(align=True)
-        header.prop(effect, "enabled", text="")
-        header.prop(effect, "name", text="")
-        header.operator("material.paint_effect_remove", icon='X', text="").uid = effect.uid
-        if effect.anchor_uid:
-            name = next((l.name for l in stack.layers if l.uid == effect.anchor_uid), "Missing layer")
-            role = v2.CHANNELS.get(effect.anchor_channel)
-            box.label(text=f"{name} · {role.label if role else 'Coverage'}", icon='LINKED', translate=False)
-            box.prop(effect, "edge_width")
-        elif effect.frozen:
-            box.label(text=effect.frozen.name, icon='IMAGE_DATA', translate=False)
-        elif effect.map_role:
-            box.label(text=effect.map_role, icon='MESH_DATA')
-        for prop in ("threshold", "width", "invert", "noise", "strength"):
-            box.prop(effect, prop)
-        if effect.noise:
-            box.prop(effect, "scale")
-            box.prop(effect, "seed")
-    layout.operator("material.paint_reference", icon='LINKED')
 
 
 _jobs = material_runtime.Scheduler()
@@ -194,7 +175,8 @@ def queue(mat, *, effect_uid=None):
         return
     changed = set()
     for layer in stack.layers:
-        if not any((effect_uid and e.uid == effect_uid) or
+        if not any((not effect_uid and (e.kind == 'PAINT' or e.target == 'LAYER')) or
+                   (effect_uid and e.uid == effect_uid) or
                    (e.anchor_uid and (not effect_uid or e.anchor_uid in changed)) for e in layer.effects):
             continue
         changed.add(layer.uid)
@@ -262,7 +244,7 @@ def painted(_scene, graph):
         if stack.version != 2:
             continue
         if images and any(image in images for layer in stack.layers
-                          for image in (layer.coverage, layer.mask, layer.pigment)):
+                          for image in (layer.coverage, layer.mask, layer.pigment, *paint_images(layer))):
             queue(mat)
         if stack.source_object in transforms:
             for layer in stack.layers:
@@ -293,7 +275,7 @@ def before_save(_unused):
     for mat in bpy.data.materials:
         if mat.is_editable and mat.paint_stack.version == 2:
             for layer in mat.paint_stack.layers:
-                for image in (layer.coverage, layer.pigment, layer.mask):
+                for image in (layer.coverage, layer.pigment, layer.mask, *paint_images(layer)):
                     if image and image.is_editable and image.is_dirty and image.packed_file:
                         image.pack()
                         queue(mat)

@@ -176,7 +176,9 @@ def sync_effects(layer, *, alpha=None, preview=False):
     clip = nodes.get("clip")
     if not clip:
         raise ValueError(f"{layer.name}: restore layer nodes before refreshing masks")
+    from .material_effects import sync_paint
     if not layer.effects:
+        sync_paint(layer, nodes)
         if weight and texture:
             _restore_texture(texture)
             tree.links.new(weight.inputs[0].links[0].from_socket, clip.inputs[0])
@@ -198,6 +200,8 @@ def sync_effects(layer, *, alpha=None, preview=False):
         tree.links.new(clip.inputs[0].links[0].from_socket, weight.inputs[0])
         tree.links.new(texture.outputs["Alpha"], weight.inputs[1])
         tree.links.new(weight.outputs[0], clip.inputs[0])
+    nodes.update(effect_weight=weight, effect_texture=texture)
+    sync_paint(layer, nodes)
     if not preview:
         _restore_texture(texture)
     image = texture.image

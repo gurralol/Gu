@@ -466,6 +466,9 @@ def draw_paint_canvas(layout, context, stack):
         painting = "Single Image"
     elif not target:
         painting = "Missing Image"
+    elif layer.edit_effect:
+        painting = "Paint Effect"
+        canvas = target.name
     elif target == layer.mask:
         painting = "Layer Mask"
     elif target == layer.pigment:
@@ -809,7 +812,7 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     if panel:
         draw_layer_mask(panel, context, stack)
         if stack.version == 2 and stack.tile_count == 1:
-            from bl_operators.material_anchors import draw_effects
+            from bl_operators.material_effects import draw as draw_effects
             draw_effects(panel, stack)
     panel = layer_section(layout, "operations", "Layer Operations")
     if panel:

@@ -265,7 +265,7 @@ class _Inputs:
     def effects(self, layer):
         if layer.uid in self.masks:
             return self.masks[layer.uid]
-        if any(getattr(e, 'kind', 'SOURCE') != 'SOURCE' or e.get('mix') is not None
+        if any(getattr(e, 'kind', 'SOURCE') != 'SOURCE' or e.get('mix') is not None or e.get('operation') is not None
                for e in layer.effects):
             from .material_effects import masks
             result = masks(self, layer)

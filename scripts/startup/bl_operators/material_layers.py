@@ -36,7 +36,8 @@ def resync(item, context):
 
 def lock(layer, context):
     # The managed images are private to the layer. The native image tools consult the same flag.
-    for image in (layer.coverage, layer.mask, layer.pigment):
+    from .material_anchors import paint_images
+    for image in (layer.coverage, layer.mask, layer.pigment, *paint_images(layer)):
         if image and image.is_editable:
             if layer.locked:
                 image["_gu_paint_lock"] = 1

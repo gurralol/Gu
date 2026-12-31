@@ -4,7 +4,7 @@ from typing import NamedTuple
 from uuid import uuid4
 
 import bpy
-from bpy.props import BoolProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty
 from bpy.types import PropertyGroup
 
 class Channel(NamedTuple):
@@ -32,6 +32,12 @@ def update_effect(effect, _context):
 
 
 class MaterialPaintEffect(PropertyGroup):
+    expanded: BoolProperty(default=True)
+    target: EnumProperty(name="Affect", items=[('MASK', "Mask", ""), ('LAYER', "Layer", "")], update=update_effect)
+    operation: EnumProperty(name="Combine", items=[
+        ('MULTIPLY', "Multiply", ""), ('REPLACE', "Replace", ""), ('ADD', "Add", ""),
+        ('SUBTRACT', "Subtract", ""), ('MAX', "Lighten", "")], update=update_effect)
+    mix: FloatProperty(name="Opacity", min=0, max=1, default=1, subtype='FACTOR', update=update_effect)
     kind: StringProperty(default="SOURCE", options={'HIDDEN'})
     generator: StringProperty(options={'HIDDEN'})
     size: FloatProperty(name="Feature Size", min=.00001, default=.1, subtype='DISTANCE', update=update_effect)
@@ -86,9 +92,8 @@ def identify(layer):
 def copy_effects(source, target):
     for effect in source.effects:
         result = add_effect(target, effect.name)
-        for key in effect.keys():
-            if key not in {"uid", "name"}:
-                result[key] = effect[key]
+        from .material_effects import copy_settings
+        copy_settings(effect, result)
 
 
 def remap_copy(material):
@@ -107,6 +112,7 @@ def remap_copy(material):
     stack.solo = replacements.get(stack.solo, "")
     for layer in stack.layers:
         assign_group(layer)
+        layer.edit_effect = replacements.get(layer.edit_effect, "")
         for effect in layer.effects:
             if effect.anchor_uid in replacements:
                 effect.anchor_uid = replacements[effect.anchor_uid]
@@ -412,6 +418,8 @@ def issues(stack):
                 entry = stack.maps.get(effect.map_role)
                 if not entry or not entry.image or entry.stale:
                     yield f"{layer.name}: rebake {effect.map_role}"
+            if effect.kind == 'PAINT' and (not effect.frozen or effect.frozen.is_missing):
+                yield f"{layer.name}: restore the paint image"
             if effect.kind == 'GENERATOR':
                 from .material_generators import issues as generator_issues
                 if effect.enabled:

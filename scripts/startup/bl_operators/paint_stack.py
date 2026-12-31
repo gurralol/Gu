@@ -10,7 +10,7 @@ from bpy.props import (
 )
 from bpy.types import PropertyGroup
 from . import material_stack_v2 as v2
-from . import material_recipe, material_anchors, material_layers
+from . import material_recipe, material_anchors, material_layers, material_effects
 from .material_output import MATERIAL_OT_paint_proof
 from . import surface_patterns
 from .paint_style import MATERIAL_OT_paint_style, MATERIAL_OT_paint_refine, MATERIAL_OT_paint_style_preset
@@ -525,6 +525,7 @@ def connect_channels(tree, shader, layer, canvas):
 
 
 def select_layer_target(layer, _context):
+    layer.edit_effect = ""
     if layer == layer.id_data.paint_stack.active:
         select_canvas(layer.id_data)
 
@@ -973,6 +974,7 @@ class MaterialPaintLayer(PropertyGroup):
                          update=material_layers.lock)
     recipe_role: StringProperty(options={'HIDDEN'})
     group_uid: StringProperty(options={'HIDDEN'})
+    edit_effect: StringProperty(options={'HIDDEN'})
     effects: CollectionProperty(type=v2.MaterialPaintEffect)
     # Existing paint values remain the high endpoints and the unpatterned values.
     low_color: FloatVectorProperty(name="Low Color", subtype='COLOR', size=3, min=0, max=1, update=sync_layer)
@@ -1454,6 +1456,10 @@ def principled(material):
 
 def layer_canvas(layer):
     """Image selected for the layer, in paint target priority order."""
+    if layer.edit_effect:
+        for effect in layer.effects:
+            if effect.uid == layer.edit_effect and effect.kind == 'PAINT':
+                return effect.frozen
     if layer.edit_mask and layer.mask:
         return layer.mask
     if layer.edit_color and layer.pigment and not layer.is_filter:
@@ -1985,6 +1991,7 @@ classes = (
     MATERIAL_OT_paint_style_convert,
     MATERIAL_OT_paint_style_preset,
     v2.MATERIAL_OT_paint_convert_copy,
+    *material_effects.classes,
     material_layers.MATERIAL_OT_organize,
     material_anchors.MATERIAL_OT_paint_reference,
     material_anchors.MATERIAL_OT_paint_effect_remove,
