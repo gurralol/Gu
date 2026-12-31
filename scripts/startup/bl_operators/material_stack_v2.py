@@ -4,7 +4,7 @@ from typing import NamedTuple
 from uuid import uuid4
 
 import bpy
-from bpy.props import BoolProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
+from bpy.props import BoolProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty
 from bpy.types import PropertyGroup
 
 class Channel(NamedTuple):
@@ -32,6 +32,12 @@ def update_effect(effect, _context):
 
 
 class MaterialPaintEffect(PropertyGroup):
+    kind: StringProperty(default="SOURCE", options={'HIDDEN'})
+    generator: StringProperty(options={'HIDDEN'})
+    size: FloatProperty(name="Feature Size", min=.00001, default=.1, subtype='DISTANCE', update=update_effect)
+    direction: FloatVectorProperty(name="Direction", default=(0., 0., 1.), subtype='DIRECTION', update=update_effect)
+    world: BoolProperty(name="World Space", default=True, update=update_effect)
+    selection: IntProperty(name="ID", min=0, update=update_effect)
     uid: StringProperty(options={'HIDDEN'})
     version: IntProperty(default=1, options={'HIDDEN'})
     enabled: BoolProperty(name="Enable", default=True, update=update_effect)
@@ -382,7 +388,11 @@ def issues(stack):
                 entry = stack.maps.get(effect.map_role)
                 if not entry or not entry.image or entry.stale:
                     yield f"{layer.name}: rebake {effect.map_role}"
-            if not (effect.map_role or effect.anchor_uid or effect.frozen):
+            if effect.kind == 'GENERATOR':
+                from .material_generators import issues as generator_issues
+                if effect.enabled:
+                    yield from generator_issues(stack, effect)
+            elif effect.kind == 'SOURCE' and not (effect.map_role or effect.anchor_uid or effect.frozen):
                 yield f"{layer.name}: restore the source of {effect.name}"
         below.add(layer.uid)
 

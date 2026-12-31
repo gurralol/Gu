@@ -221,7 +221,7 @@ adding more generator types.
 
 ### 7. Generator and smart material workflows
 
-- [ ] **7.1** Define a common generator interface for map roles, optional fallback inputs, physical scale, seed, exposed controls and channel outputs. Separate map-dependent variation from the artist's painted override.
+- [x] **7.1** Define a common generator interface for map roles, optional fallback inputs, physical scale, seed, exposed controls and channel outputs. Separate map-dependent variation from the artist's painted override.
 - [ ] **7.2** Build reusable mask primitives for edge width, cavity contrast, position gradients, slope, ID selection, thickness and directional falloff. Validate analytic test meshes before artistic tuning.
 - [ ] **7.3** Compose edge damage, paint chips, scratches, metal exposure and oxidation. Check that wear follows convex edges and recess dirt remains independent. Author controlled clean, typical and extreme previews.
 - [ ] **7.4** Add dust, runoff, mud, moss and snow with editable gravity and occlusion. Verify world-up behavior after rotating an object and provide an object-space alternative.
@@ -437,3 +437,5 @@ measurements where relevant, limitations and the path to any external review fil
 **3.5a** — Built Blender 5.3.1 Release 994d26fe574c and installed in `~/Projects/build_gu` with the Stage 2 scripts. CTest discovered 21 material and library tests. The full painting filter passed 41/41 in 47.16 s. The library Python suite passed 24/24. All four `stylized/foreground_tests.py` cases passed. In foreground factory sessions `steel_live.py` verified a simulated mouse stroke updated scratch coverage and live shader masks without a forced refresh, `anchor_live.py` checked cancel and freeze, and `shelf_window.py` checked brush click and pilot search, drag, cancel, drop and undo. `version_one.py -- --verify` passed the retained Stage 1 corpus including its known sculpt-map refresh. Native GTests were disabled. RNA generation still reports existing defaults for VertexGroupsModifier.noise_group and SpacePattern.zoom. No DNA or C++ changes in Stage 2. See [artist workflow](materials/WORKFLOW.md) and [library measurements](materials/PILOT.md).
 
 **4.1** — Release 994d26fe574c with checkout scripts, `runtime_test.py` passed three tests and `evaluation_test.py` passed ten. A one-tile CPU budget forced LRU eviction and matched disabled caching exactly. Tested changed quality, display settings, operation version, input revisions and mips. Budgets count retained payload bytes. GPU storage and disk spill connect in 4.5 and 4.7.
+
+**7.1** — `generators_test.py` on 994d26fe574c with checkout scripts passed required curvature, inversion, stale input, rebinding and independent paint tests at 64 px. The input sampler also supports optional fallbacks, seed and object dimensions. Registered evaluator budget settings and CI tests.

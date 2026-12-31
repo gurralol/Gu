@@ -1373,6 +1373,8 @@ class MaterialPaintStack(PropertyGroup):
     uv_map: StringProperty(name="UV Map")
     tiles: CollectionProperty(type=v2.MaterialTile)
     uid: StringProperty(options={'HIDDEN'})
+    cache_gpu_mib: IntProperty(name="GPU Cache (MiB)", default=128, min=0, max=16384)
+    cache_disk_mib: IntProperty(name="Disk Cache (MiB)", default=0, min=0, max=65536)
     cache_mib: IntProperty(name="Preview Cache (MiB)", default=128, min=0, max=2048,
                            description="Maximum retained source composite. Zero disables reuse")
     tile_count: IntProperty(name="UDIM Tiles", min=1, max=100, default=1,
