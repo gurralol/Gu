@@ -43,6 +43,7 @@ class ManifestTest(unittest.TestCase):
         for change in (dict(schema=2), dict(tiling='Z'), dict(bytes=True), dict(version=0),
                        dict(tags=[1]), dict(catalog='a/../b'), dict(title=''), dict(id='../data'),
                        dict(dimensions_m=[1, float('nan')]), dict(install_hook='setup.py'),
+                       dict(dimensions_m=[1, 10**400]),
                        dict(inputs={'age': dict(min=0, max=1, default=3, unit='years')})):
             with self.assertRaises(ValueError):
                 pack.validate_items([dict(example(), **change)])
@@ -111,3 +112,28 @@ class BuilderTest(unittest.TestCase):
         for key in ('MAX_FILES', 'MAX_BYTES', 'MAX_METADATA'):
             with patch.object(pack, key, 1), self.assertRaises(ValueError):
                 pack.validate_pack(root)
+
+    def test_build_rejects_bad_staging(self):
+        root = self.stage(None, ('steel',))
+        manifest = root / 'assets/steel/manifest.json'
+        manifest.write_text('['*5000 + ']'*5000, encoding='utf-8')
+        with self.assertRaises(ValueError):
+            pack.build_pack(root)
+        self.assertFalse((root / pack.CATALOG).exists())
+        root = self.stage(None, ('steel',))
+        (root / 'extra.blend').write_bytes(b'unknown')
+        with self.assertRaises(ValueError):
+            pack.build_pack(root)
+        self.assertFalse((root / pack.CATALOG).exists())
+
+    def test_build_rejects_dangling_output_link(self):
+        root = self.stage(None, ('steel',))
+        target = root / 'unexpected.json'
+        try:
+            (root / 'pack.json').symlink_to(target)
+        except OSError:
+            self.skipTest("Cannot create symlinks")
+        with self.assertRaises(ValueError):
+            pack.build_pack(root)
+        self.assertFalse(target.exists())
+        self.assertFalse((root / pack.CATALOG).exists())

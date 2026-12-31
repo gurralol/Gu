@@ -140,6 +140,7 @@ control according to the checkout's existing content policy.
 - [x] **L1.2** Export existing marked materials and brushes to an isolated local library. Preserve tags and catalogs. Reopen using a second profile with the original directory unavailable.
 - [x] **L1.3** Extend dependency collection to masks, pattern images, channel bakes, linked graphs, stroke tips, fonts where applicable and nested groups. Separate reusable dependencies from mesh-specific bindings. Detect absolute author paths.
 - [x] **L1.4** Implement a deterministic pack builder. Sort the index, normalize paths, hash final payloads and produce an inventory and size report. Compare semantic content across two builds even if Blender file metadata changes.
+- [x] **L1.4a** Reject linked or unexpected staging files before writing the catalog, and report oversized numbers and deeply nested metadata as validation errors.
 - [x] **L1.5** Add safe local import. Stage under a fresh directory, enforce byte and file limits, disallow escaping paths, links and duplicate case-folded names. Never run pack scripts, drivers or arbitrary install hooks. Reject unsupported executable dependencies.
 - [x] **L1.6** Add an atomic install, remove and repair transaction with dependency checks. Simulate an interrupted write and a read-only destination. Preserve the previous working revision and user-created files.
 
@@ -275,3 +276,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L2.1** — Factory Release 629a77eb5e2b with checkout scripts. `shelf.py` checked idempotent registration, custom reference handling, filtering, native brush activation and a rejected outside path. `shelf_window.py` clicked the first brush in the actual popover at 1280 × 940 with `--enable-event-simulate`. An unsupported filter remained available in the full library. Use Layers → Material Assets in Texture Paint. Use the adjacent folder to add an installed pack.
 
 **L1.6** — `pack_install.py` passed in offline factory Blender with both successful and interrupted updates, simulated read-only publication, mismatched repairs, exact repair and removal. Prior revisions and user files survived. The [local pack API](../../tools/painting/library/README.md#stage-2-local-packs) publishes a single revision pointer. Removal deactivates the pack and retains files. Asset Browser preference changes remain explicit. Windows locking is untested.
+
+**L1.4a** — `python3 -m unittest discover -s tools/painting/library` passed 24 tests. Dangling output links, extra files, excessive nesting and numbers outside finite floating-point range were rejected. Offline Release 629a77eb5e2b passed `pack_export.py`, `pack_dependencies.py` and `pack_install.py` again.

@@ -71,11 +71,17 @@ def _refs(refs):
         seen.add(uid)
 
 
+def _finite(value):
+    try:
+        return type(value) in (float, int) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def _range(value):
     _keys(value, "min default max unit")
     bounds = [value[key] for key in ('min', 'default', 'max')]
-    return (_text(value['unit']) and
-            all(type(n) in (float, int) and math.isfinite(n) for n in bounds) and bounds == sorted(bounds))
+    return _text(value['unit']) and all(_finite(n) for n in bounds) and bounds == sorted(bounds)
 
 
 def validate_item(item, app_version=None):
@@ -100,7 +106,7 @@ def validate_item(item, app_version=None):
            f"{uid}: invalid surface metadata")
     size = item['dimensions_m']
     _check(size is None or (isinstance(size, list) and len(size) == 2 and
-           all(type(v) in (float, int) and math.isfinite(v) and v > 0 for v in size)), f"{uid}: invalid dimensions")
+           all(_finite(v) and v > 0 for v in size)), f"{uid}: invalid dimensions")
     version = item['minimum']
     _check(isinstance(version, list) and len(version) == 3 and all(type(n) is int and n >= 0 for n in version),
            f"{uid}: invalid application version")
@@ -172,7 +178,10 @@ def _load(path):
     with path.open('rb') as file:
         data = file.read(MAX_METADATA + 1)
     _check(len(data) <= MAX_METADATA, "Manifest exceeds metadata limit")
-    return json.loads(data.decode('utf-8'), object_pairs_hook=_object)
+    try:
+        return json.loads(data.decode('utf-8'), object_pairs_hook=_object)
+    except RecursionError as exc:
+        raise ValueError("Manifest nesting exceeds the parser limit") from exc
 
 
 def file_digest(path):
@@ -191,10 +200,11 @@ def validate_index(index):
     _refs([{k: e[k] for k in ('id', 'version', 'sha256')} for e in index['items']])
 
 
-def _write_json(path, data):
+def _write_json(path, data, *, exclusive=False):
     text = json.dumps(data, sort_keys=True, indent=2, allow_nan=False, ensure_ascii=False) + '\n'
     _check(len(text.encode()) <= MAX_METADATA, "Manifest exceeds metadata limit")
-    path.write_text(text, encoding='utf-8', newline='\n')
+    with path.open('x' if exclusive else 'w', encoding='utf-8', newline='\n') as file:
+        file.write(text)
 
 
 def _export(path, block, uid, kind, catalog_id, tags):
@@ -407,7 +417,7 @@ def _report(index, items):
 def build_pack(root, uid='pilot', version=1):
     """Finalize a new staging folder of write_asset results. Never replace a live library."""
     root = Path(root)
-    _check(not (root / 'assets').is_symlink(), "Invalid assets directory")
+    _inventory(root)
     _check(not (root / 'pack.json').exists() and not (root / CATALOG).exists(), "Use a fresh build directory")
     ids = sorted(p.name for p in (root / 'assets').iterdir())
     items = _read_items(root, ids, None)
@@ -417,7 +427,7 @@ def build_pack(root, uid='pilot', version=1):
     validate_index(index)
     with (root / CATALOG).open('xb') as file:
         file.write(catalog)
-    _write_json(root / 'pack.json', index)
+    _write_json(root / 'pack.json', index, exclusive=True)
     return _report(index, items)
 
 
