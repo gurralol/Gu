@@ -162,7 +162,7 @@ context ownership. Discard results from jobs whose input generation changed.
 - [x] **2.1** Implement a reference evaluator for constants, images, masks, channel locks, opacity, clipping and groups. Use premultiplied scene-linear color internally, raw linear data, separate coverage and signed height. Test transparent edges and zero alpha.
 - [x] **2.2** Port existing blend equations and channel remapping. Compare randomized small stacks against version 1. Pin group isolation, pass-through and mask order with hand-calculated pixels.
 - [x] **2.3** Implement rectangular evaluation with provisional 256 × 256 processing tiles independent of UDIMs. Test nonmultiples, single-pixel extents, negative mapping coordinates and image boundaries against full-frame evaluation.
-- [ ] **2.4** Build dependency tracking for revisions of sources, links, settings, transforms, UVs and map bindings. Invalidate downstream rectangles only. Compare every incremental result to a clean evaluation after editing and undo.
+- [x] **2.4** Build dependency tracking for revisions of sources, links, settings, transforms, UVs and map bindings. Invalidate downstream rectangles only. Compare every incremental result to a clean evaluation after editing and undo.
 - [ ] **2.5** Wrap existing curvature, cavity and AO images as named graph inputs. Implement live levels, invert, multiply and noise breakup. Changing the threshold updates the mask without rewriting painted pixels.
 - [ ] **2.6** Resolve the shared Surface Patterns generators through an evaluation adapter. Compare UV, object and triplanar projections including seed, scale, inversion and linked ranges. Allow temporary evaluation for export with no source mutation.
 - [ ] **2.7** Connect evaluated channels to an owned Principled group, channel inspector and export. Keep the last complete generation visible while refining. Compare an unlit inspector sample to the exported linear pixels.
@@ -395,6 +395,8 @@ measurements where relevant, limitations and the path to any external review fil
 **0.4** — Factory Release 629a77eb5e2b `image_compare_test.py` passed four tests including a flipped normal green channel (73.7°), single-pixel offsets in both axes, alpha mismatch and invalid input. Failure maps use red for color or normal error and green for alpha.
 
 ### Evaluation evidence
+
+**2.4** — Factory 629a77eb5e2b `evaluation_test.py` passed 8/8. A single-pixel edit on the last corner of a 257² stack invalidated one block. Linked motifs, settings, material data, transforms, UVs and map bindings revalidated after edits and undo. Matched independent full recomputation. RNA reads still cover whole images.
 
 **2.3** — Factory 629a77eb5e2b `evaluation_test.py` passed 7/7. Compared 513² full, cross-tile and single-texel results at four mip levels with v1. Negative UV motif samples matched wrapped coordinates. Pixel extraction still reads whole source images through RNA.
 

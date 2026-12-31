@@ -4,7 +4,9 @@
 Values are scene-linear premultiplied RGB or linear scalars with separate coverage.
 No intermediate result is written back to a source image or node.
 """
+from collections import OrderedDict
 from dataclasses import dataclass
+from hashlib import blake2b
 from itertools import groupby
 
 import numpy as np
@@ -38,6 +40,64 @@ class _Layer:
     as_mask: bool
     response: tuple
     motif: _Motif | None
+    pattern_owner: str
+
+
+def _geometry_key(stack, obj):
+    """Object-space inputs may change independently of images or material settings."""
+    from .paint_maps import fingerprint
+    slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == stack.id_data}
+    matrix = tuple(float(c) for row in obj.matrix_world for c in row)
+    uv = obj.data.uv_layers.active
+    return (obj.session_uid, matrix, uv.name if uv else "", fingerprint(obj.data, slots, stack.resolution))
+
+
+class Cache:
+    """Caller-owned final tiles. No Blender pointers, so edits and undo use the same path.
+
+    A digest covers only the requested channel's local inputs. Encoded links and
+    settings are immutable. Re-read image data because is_dirty cannot distinguish
+    two successive strokes in an unsaved file.
+    """
+    def __init__(self):
+        self._tiles = OrderedDict()
+        self._bytes = 0
+        self.dirty = set()
+
+    def clear(self):
+        self._tiles.clear()
+        self._bytes = 0
+        self.dirty.clear()
+
+    def _begin(self, budget_mib):
+        self.dirty.clear()
+        self._budget = budget_mib * 1024**2
+        self._trim()
+
+    def _trim(self):
+        while self._bytes > self._budget:
+            _, (_, values, alpha) = self._tiles.popitem(last=False)
+            self._bytes -= values.nbytes + alpha.nbytes
+
+    def _update(self, address, rect, stamp, layers, samples, shape, base):
+        hasher = blake2b(digest_size=16)
+        for data in samples.values():
+            hasher.update(np.ascontiguousarray(data))
+        if base is not None:
+            hasher.update(np.ascontiguousarray(base))
+        key = (stamp, layers, tuple(samples), base is not None, hasher.digest())
+        previous = self._tiles.pop(address, None)
+        if previous is not None:
+            if key == previous[0]:
+                self._tiles[address] = previous
+                return previous[1:]
+            self._bytes -= previous[1].nbytes + previous[2].nbytes
+        values, alpha = _compose(layers, samples, shape, base)
+        self.dirty.add(rect)
+        self._tiles[address] = (key, values, alpha)
+        self._bytes += values.nbytes + alpha.nbytes
+        self._trim()
+        return values, alpha
 
 
 def _read(image, size, tile):
@@ -70,7 +130,8 @@ def _extract(stack, channel, tile, stride):
             isolated=layer.group if isolated else "", group_opacity=group.opacity if isolated and group.visible else 0,
             blend=settings.blend, low=tuple(np.atleast_1d(paint.adjusted_value(layer, channel, low=True))),
             amount=getattr(layer, "amount_" + channel), inverse=getattr(layer, "invert_" + channel),
-            as_mask=settings.use_pattern_as_mask, response=paint.pattern_response(settings), motif=motif))
+            as_mask=settings.use_pattern_as_mask, response=paint.pattern_response(settings), motif=motif,
+            pattern_owner=owner))
         if source.pattern in paint.SURFACE_KINDS and not layers[-1].locked:
             if not source.baked:
                 raise ValueError(f"{layer.name}: live surface needs a target object")
@@ -164,7 +225,7 @@ def _regions(rect, size):
                    np.s_[bottom-y0:top-y0, left-x0:right-x0])
 
 
-def evaluate(stack, channel, *, obj=None, tile=1001, base=None, mip=0, rect=None):
+def evaluate(stack, channel, *, obj=None, tile=1001, base=None, mip=0, rect=None, cache=None):
     """Composite a half-open (x0,y0,x1,y1) rectangle of one UDIM in mip pixels.
 
     Base may be a constant or full mip-sized image. Mips follow the v1 preview's
@@ -189,6 +250,17 @@ def evaluate(stack, channel, *, obj=None, tile=1001, base=None, mip=0, rect=None
     alpha = np.empty((y1-y0, x1-x0, 1), dtype=np.float32)
     if base is not None:
         base = np.broadcast_to(np.asarray(base, np.float32), (size, size, n))
+    if cache is not None:
+        cache._begin(stack.cache_mib)
+        if not stack.cache_mib:
+            cache = None
+    if cache is not None:
+        if obj is None:
+            obj = stack.source_object
+        geometry = _geometry_key(stack, obj) if obj else None
+        bindings = tuple((entry.name, entry.signature, entry.stale, entry.image.session_uid if entry.image else 0)
+                         for entry in stack.maps)
+        stamp = (stack.uid, stack.resolution, stack.uv_map, geometry, bindings)
     for region, src, dest in _regions(rect, size):
         samples = {key: pixels[region] for key, pixels in images.items()}
         for layer in layers:
@@ -196,6 +268,12 @@ def evaluate(stack, channel, *, obj=None, tile=1001, base=None, mip=0, rect=None
                 samples[layer.uid, "pattern"] = paint.pattern_pixels(layer.motif, region, stack.resolution, stride, tile)
         shape = (*(axis.stop - axis.start for axis in region), n)
         backdrop = None if base is None else base[region]
-        color, coverage = _compose(layers, samples, shape, backdrop)
+        if cache is None:
+            color, coverage = _compose(layers, samples, shape, backdrop)
+        else:
+            y, x = region
+            block = (x.start, y.start, x.stop, y.stop)
+            address = (stack.id_data.session_uid, channel, tile, mip, block)
+            color, coverage = cache._update(address, block, stamp, layers, samples, shape, backdrop)
         values[dest], alpha[dest] = color[src], coverage[src]
     return values, alpha

@@ -147,6 +147,60 @@ class Evaluation(unittest.TestCase):
         positive = v1.pattern_pixels(motif, np.s_[0:32, 0:32], 32, 1, 1001)
         np.testing.assert_allclose(negative, positive, atol=2e-6, rtol=0)
 
+    def test_cache(self):
+        self.obj.active_material = bpy.data.materials.new("Dirty")
+        self.stack = self.obj.active_material.paint_stack
+        self.stack.resolution = 257
+        self.assertEqual(bpy.ops.material.paint_stack_setup(editable=True), {'FINISHED'})
+        cache = cpu.Cache()
+
+        def compare(role="color", count=None, **options):
+            stack = bpy.context.object.active_material.paint_stack
+            result = cpu.evaluate(stack, role, cache=cache, **options)
+            if count is not None:
+                self.assertEqual(len(cache.dirty), count)
+            for image, expected in zip(result, cpu.evaluate(stack, role, **options)):
+                np.testing.assert_array_equal(image, expected)
+                image[:] = -17  # Result buffers must never alias the cache.
+
+        layer = self.stack.active
+        compare(count=4)
+        compare(count=0)
+        layer.metallic = .9
+        compare(count=0)
+        pixels = np.zeros((257, 257), np.float32)
+        pixels[-1, -1] = .7
+        write_alpha(layer.coverage, pixels)
+        compare(count=0, rect=(0, 0, 10, 10))
+        compare(count=1)
+        self.assertEqual(cache.dirty, {(256, 256, 257, 257)})
+        compare(count=0)
+        layer.height_settings.pattern = 'WEAVE'
+        layer.color_settings.pattern_source = 'height'
+        compare(count=4)
+        layer.height_settings.scale = 55
+        compare(count=4)
+        compare(count=0)
+        self.obj.location.x += .25
+        bpy.context.view_layer.update()
+        compare(count=4)
+        self.obj.data.uv_layers.active.uv[0].vector.x += .01
+        compare(count=4)
+        self.stack.map_type = 'CURVATURE'
+        self.assertEqual(bpy.ops.material.paint_map_bake(), {'FINISHED'})
+        compare(count=4)
+        compare(count=0)
+        bpy.ops.ed.undo_push(message="Before")
+        layer.opacity = .17
+        bpy.ops.ed.undo_push(message="After")
+        compare(count=4)
+        self.assertEqual(bpy.ops.ed.undo(), {'FINISHED'})
+        compare(count=4)
+        compare(count=0)
+        bpy.context.object.active_material.paint_stack.cache_mib = 0
+        compare()
+        self.assertFalse(cache._tiles)
+
     def test_pigment(self):
         layer = self.stack.active
         layer.fill = True
