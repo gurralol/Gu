@@ -1,0 +1,10 @@
+Brush Tracks | blades 13 3 .18 0 .11 0 vertical .28 | grain 4 18 vertical | union .42 1.2
+Splashed Gouache | pebble 12 14 .19 .42 .016 .03 horizontal 2.3 | island 8 | multiply .61 .82
+Crackle Varnish | edge 9 | edge 31 | union .55 .81 .11 .36
+Foil Tears | chip 7 8 .24 .44 .035 .012 horizontal 1.54 | fractal 18 | multiply .74 .84 .12 .48
+Soft Pastel Smear | grain 6 4 falling | grunge 33 | union .37 1.36
+Painted Flecks | drop 19 16 .16 .5 .005 .01 horizontal 1.23 | noise 26 | difference .7 1.17 .42 .63
+Hatched Shadows | rib 1 29 .18 0 0 0 rising | rib 1 33 .21 0 0 0 falling | union .66 1.15
+Rough Eraser | fractal 33 .9 | !clouds 9 2.2 | multiply .77 .79 .14 .46
+Dye Tide Marks | sine 1 5 .083 0 .17 .03 horizontal .67 | grain 9 7 | union .44 1.12
+Deckled Paper | thread 3 19 .21 .3 .12 .021 vertical 1.55 | fractal 57 | union .72 .96
