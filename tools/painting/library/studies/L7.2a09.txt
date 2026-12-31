@@ -1,0 +1,7 @@
+Snow on Ledges | @normal.B | fractal 16 | union .52 1.15 .68 .99
+Wet Hollows | @cavity | noise 12 | max .49 1.52 .21 .81
+Shoreline Foam | @position.B | !edge 41 | difference .85 .91 .28 .67
+Drainage Channels | !edge 8 | @cavity | union .69 .8 .71 .95
+Dust in Wind Shadows | !@normal.R | grunge 15 | multiply .47 1.55 .13 .52
+Lichen on Ridges | @curvature | island 38 | multiply .86 .94 .17 .54
+Frost Borders | !@ao | cells 75 | union .59 .77 .24 .83
