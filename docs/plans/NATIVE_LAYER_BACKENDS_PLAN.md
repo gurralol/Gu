@@ -102,7 +102,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 19.1c Run the recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [ ] 19.2b Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
-- [ ] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
+- [x] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
 - [x] 19.3b Compare sparse edits and dense rewrites across save and reopen, reusing clean packed tiles.
 - [ ] 19.3c Compare ordinary painting and I/O to 14.3. Keep ordinary painting within 5% of baseline. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
 - [ ] 19.4 Make native painting the sole production path for supported stacks. Remove generated per-layer shader construction, Python compositing and duplicate runtime state. Retain isolated import and recovery tooling. Repeat the full suite with legacy evaluation unavailable. Document compatibility, backups, recovery and release measurements.
@@ -176,6 +176,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 15.4d — native_import.convert_copy now detaches the four verified legacy output chains on the new material by default, preserving the original shader inputs. detach=False retains the graph for comparison only. Frozen V1/V2, groups, patterns, direct anchors, artist RGB and IOR connections, adapter attach/disconnect and four map comparisons passed. Muted, rewired and externally consumed outputs refused before allocation. Internal operation links still need a full audit.
 
 18.3b — Added [experimental workflow and recovery notes](materials/NATIVE_PREVIEW.md). Verified native_ui.py in a factory window, native_independent.py and native_export.py in background, detached migration against the frozen fixtures and all 91 painting and adjacent CTest cases. Publication remains manual and native setup remains opt-in.
+
+19.3a — native_endurance.py passed 1803.07 seconds on Gu 8f650acf8940, with 3720 projected edits, roughness checks and undos, plus 372 redos and 372 reloads alternating between two files. All 372 checkpoints held five images. RSS went from 334776 to a peak of 339184 KiB and stayed within 164 KiB over the final 60 checkpoints. This checks 256 px scripted work with pauses, not high-resolution throughput. Later UDIM and recovery fixes were verified separately on the newer build.
 
 ## Part II — Harden and optimize native sculpt layers
 
