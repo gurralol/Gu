@@ -30,6 +30,7 @@ class MaterialPaintEffect(PropertyGroup):
     uid: StringProperty(options={'HIDDEN'})
     version: IntProperty(default=1, options={'HIDDEN'})
     enabled: BoolProperty(name="Enable", default=True)
+    control: StringProperty()
     map_role: StringProperty()
     threshold: FloatProperty(name="Threshold", min=0, max=1, default=.5)
     width: FloatProperty(name="Transition", min=0, max=1, default=.2)

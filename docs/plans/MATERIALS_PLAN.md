@@ -169,7 +169,7 @@ context ownership. Discard results from jobs whose input generation changed.
 
 ### 3. Prove the complete workflow early
 
-- [ ] **3.1** Introduce a reusable group recipe with inputs for base color, wear, dirt, scale and seed. Bind map roles at insertion. Prompt for missing maps and preserve manual overrides after rebake.
+- [x] **3.1** Introduce a reusable group recipe with inputs for base color, wear, dirt, scale and seed. Bind map roles at insertion. Prompt for missing maps and preserve manual overrides after rebake.
 - [ ] **3.2** Add a named reference to coverage or a channel below the consuming layer. Prevent self-reference and indirect cycles on insertion and move. Show affected consumers before delete, with relink, freeze or cancel.
 - [ ] **3.3** Build Weathered Painted Steel with base steel, colored coat, broken curvature wear, cavity dirt and a painted scratch mask. Let the scratch expose metal and change adjacent roughness. Test erasing and undo.
 - [ ] **3.4** Save via L2, append to the helmet and box with independent overrides and different curvature maps. Verify the source object, old UV layout and scratch pixels do not leak into a reusable recipe.
@@ -421,3 +421,5 @@ measurements where relevant, limitations and the path to any external review fil
 **1.6** — `validation_test.py` passed a partial mip request, full four-channel snapshot and cancellation on supersession, reload and material deletion. CPU work is synchronous in Stage 2. A returned result retains no RNA pointers.
 
 **2.7** — `output_test.py` compared all four linear EXRs with evaluated images in the Principled and emission previews, verified signed height mapping and restored the live shader. Invalid inputs kept the previous complete group. Export preview is an explicit static snapshot so painting can continue on the live shader outside inspection.
+
+**3.1** — `recipe_test.py` passed a missing curvature input, live control adjustment and three-map rebake with the original painted coverage and local seed intact. Bindings are limited to a single tile.

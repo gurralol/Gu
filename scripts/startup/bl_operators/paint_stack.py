@@ -10,6 +10,7 @@ from bpy.props import (
 )
 from bpy.types import PropertyGroup
 from . import material_stack_v2 as v2
+from . import material_recipe
 from .material_output import MATERIAL_OT_paint_proof
 from . import surface_patterns
 from .paint_style import MATERIAL_OT_paint_style, MATERIAL_OT_paint_refine, MATERIAL_OT_paint_style_preset
@@ -425,6 +426,13 @@ def rename_group(group, context):
 
 
 class MaterialPaintGroup(PropertyGroup):
+    recipe: StringProperty(options={'HIDDEN'})
+    color: FloatVectorProperty(name="Paint Color", subtype='COLOR', size=3, min=0, max=1,
+                               default=material_recipe.DEFAULT_COLOR, update=material_recipe.update_group)
+    wear: FloatProperty(name="Edge Wear", min=0, max=1, default=.6, update=material_recipe.update_group)
+    dirt: FloatProperty(name="Dirt", min=0, max=1, default=.35, update=material_recipe.update_group)
+    scale: FloatProperty(name="Scale", min=.01, max=100, default=8, update=material_recipe.update_group)
+    seed: IntProperty(name="Seed", min=0, max=16777215, default=7, update=material_recipe.update_group)
     name: StringProperty(name="Group", update=rename_group)
     uid: StringProperty(options={'HIDDEN'})
     isolate: BoolProperty(name="Isolate Group")
@@ -947,6 +955,7 @@ class MATERIAL_OT_channel_pattern_bake(bpy.types.Operator):
 
 
 class MaterialPaintLayer(PropertyGroup):
+    recipe_role: StringProperty(options={'HIDDEN'})
     group_uid: StringProperty(options={'HIDDEN'})
     effects: CollectionProperty(type=v2.MaterialPaintEffect)
     # Existing paint values remain the high endpoints and the unpatterned values.
@@ -1887,6 +1896,7 @@ classes = (
     MATERIAL_OT_paint_style_convert,
     MATERIAL_OT_paint_style_preset,
     v2.MATERIAL_OT_paint_convert_copy,
+    material_recipe.MATERIAL_OT_recipe_rebake,
     MATERIAL_OT_paint_proof,
     v2.MaterialTile,
     v2.MATERIAL_OT_paint_local_copy,
