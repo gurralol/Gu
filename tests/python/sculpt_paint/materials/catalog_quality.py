@@ -12,9 +12,30 @@ from bl_operators.material_shelf_preview import encode_png
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools/painting/library'))
 import import_maps
+import quality
 
 
 class CatalogQuality(unittest.TestCase):
+    def test_map_audit(self):
+        tile = np.full((16, 16), .5)
+        normal = np.full((16, 16, 3), (.5, .5, 1.))
+        invalid = dict()
+        invalid['normal', 1001] = normal
+        invalid['roughness', 1001] = tile*0
+        invalid['metallic', 1001] = tile
+        invalid['height', 1001] = np.full((4, 4), np.nan)
+        invalid['opacity', 1001] = tile*3
+        invalid['color', 1001] = np.empty((0, 0, 4))
+        result = quality.audit(invalid, tiles=[1001, 1011], exceptions={
+            'normal.1001/flat-normal': 'Reference UV plane has no relief', 'roughness.1001/clipped': ' '})
+        self.assertEqual(len(result['exceptions']), 1)
+        for expected in ('nonfinite', 'dimensions', 'channel count', 'invalid alpha', 'missing [1011]'):
+            self.assertIn(expected, str(result['errors']))
+        for expected in ('roughness-extreme', 'mostly-partial-metal', 'clipped', 'empty'):
+            self.assertIn(expected, str(result['review']))
+        clean = quality.audit({('roughness', n): tile for n in (1001, 1011)}, tiles=(1001, 1011))
+        self.assertFalse(any(clean.values()))
+
     def test_import(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

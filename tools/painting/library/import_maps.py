@@ -120,6 +120,7 @@ def read(paths, confirmed=None, source_space=None):
 
 
 def prepare(args):
+    from quality import audit
     source = [Path(p).resolve() for p in args.maps]
     dest = Path(args.output).resolve()
     if dest.exists():
@@ -131,22 +132,27 @@ def prepare(args):
             raise ValueError("Confirm each ambiguous filename once using filename=role")
         confirmed[name] = role
     maps, records = read(source, confirmed, args.color_space)
+    review = audit(maps, tiles=getattr(args, 'tiles', None))
+    if review['errors']:
+        raise ValueError("Check maps before import. " + " / ".join(review['errors']))
     with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
         stage = Path(temp) / 'maps'
         stage.mkdir()
         for (role, tile), array in sorted(maps.items()):
             np.save(stage / f'{role}.{tile}.npy', array, allow_pickle=False)
-        settings = dict(inputs=records, color_space='scene-linear', normal='OPENGL', alpha='STRAIGHT')
+        settings = dict(inputs=records, color_space='scene-linear', normal='OPENGL', alpha='STRAIGHT', audit=review)
         (stage/'sources.json').write_text(json.dumps(settings, indent=2), encoding='utf-8')
         stage.rename(dest)
     print(f"Imported {len(maps)} channel maps to {dest}")
 
 
 if __name__ == '__main__':
+    sys.path.insert(0, str(Path(__file__).parent))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('maps', nargs='+')
     parser.add_argument('--output', required=True, help="Fresh working directory for normalized float32 arrays")
     parser.add_argument('--color-space', help="Blender input space for color and emission (default from file)")
+    parser.add_argument('--tiles', nargs='+', type=int, help="Expected UDIM set, for example 1001 1011")
     parser.add_argument('--confirm', action='append', default=[], metavar='filename=role',
                         help="Resolve ambiguous channels, for example wall_normal.png=normal_dx")
     prepare(parser.parse_args(sys.argv[sys.argv.index('--')+1:]))
