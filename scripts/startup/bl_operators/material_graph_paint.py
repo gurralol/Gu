@@ -158,7 +158,7 @@ def apply(context, tree, *, kind='material', insert=True, resolution=1024, overr
         raise ValueError("Unknown material graph use")
     if kind == 'brush':
         brush = context.tool_settings.image_paint.brush
-        if not context.image_paint_object or not brush or brush.image_brush_type != 'DRAW':
+        if getattr(context.object, 'mode', '') != 'TEXTURE_PAINT' or not brush or brush.image_brush_type != 'DRAW':
             raise ValueError("Activate a Draw brush in Texture Paint")
         mat = context.object.active_material
         maps = maps_for(context, mat.paint_stack if mat else None, graph.required_maps(tree))
@@ -231,7 +231,7 @@ def draw_instance(layout, owner, effect=""):
     if not tree:
         return
     box = layout.box()
-    box.label(text=tree.name, icon='NODETREE')
+    box.operator("material.designer_workspace", text=tree.name, icon='NODETREE').graph = tree.name
     overrides = {p.uid: owner[p.uid] for p in controls.parameters(tree) if p.uid in owner}
     for p in controls.parameters(tree):
         if p.uid in overrides and controls.visible(tree, p, overrides):
@@ -264,14 +264,40 @@ class NODE_PT_material_paint(bpy.types.Panel):
             layout.label(text="Select a mesh with UVs", icon='INFO')
             return
         layout.label(text=obj.name, icon='MESH_DATA')
-        layout.operator("material.use_graph", text="Apply Material", icon='MATERIAL')
-        row = layout.row(align=True)
-        for key in ('mask', 'filter', 'brush'):
-            row.operator('material.use_graph', text=key.title()).kind = key
-        for key in fields:
-            if key in {'color', 'roughness', 'metallic', 'height', 'ao', 'normal', 'opacity', 'emission'}:
-                op = layout.operator('material.use_graph', text='Fill ' + key.title(), icon='ADD')
-                op.kind, op.channel = 'fill', key
+        from .material_templates import _uses_source
+        try:
+            filtered = _uses_source(graph.Plan(tree))
+        except ValueError as error:
+            layout.label(text=str(error), icon='ERROR')
+            return
+        stack = obj.active_material.paint_stack if obj.active_material else None
+        has_layer = stack and stack.active
+        if filtered:
+            if 'color' not in fields:
+                layout.label(text="Connect a Color output", icon='ERROR')
+            elif has_layer:
+                layout.operator("material.use_graph", text="Apply Filter", icon='IMAGE_DATA').kind = 'filter'
+            else:
+                layout.label(text="Add a base color layer first", icon='INFO')
+            return
+        fills = [key for key in fields if key in {'color', 'roughness', 'metallic', 'height',
+                                                  'ao', 'normal', 'opacity', 'emission'}]
+        if len(fills) > 1 or 'MATERIAL' in fields.values():
+            layout.operator("material.use_graph", text="Apply Material", icon='MATERIAL').kind = 'material'
+        for key in fills:
+            op = layout.operator('material.use_graph', text='Fill ' + key.title(), icon='ADD')
+            op.kind, op.channel = 'fill', key
+        if 'mask' in fields or (not fields.keys() - {'height', 'opacity'}):
+            if has_layer:
+                layout.operator('material.use_graph', text="Add Mask", icon='MOD_MASK').kind = 'mask'
+            else:
+                layout.label(text="Select a layer to mask", icon='INFO')
+            if obj.mode == 'TEXTURE_PAINT':
+                layout.operator('material.use_graph', text="Use Brush Alpha", icon='BRUSH_DATA').kind = 'brush'
+            else:
+                layout.label(text="Use alphas in Texture Paint", icon='INFO')
+        elif not fills and 'MATERIAL' not in fields.values():
+            layout.label(text="Name a paint channel", icon='INFO')
 
 
 classes = (MATERIAL_OT_use_graph, MATERIAL_OT_refresh_graph, NODE_PT_material_paint)

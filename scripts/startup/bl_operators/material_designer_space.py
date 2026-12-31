@@ -91,6 +91,9 @@ def display(ctx, state, value):
     if not area:
         return
     image = bpy.data.images.get(state.image)
+    if not image and area.spaces.active.image and area.spaces.active.image.get("designer_preview"):
+        image = area.spaces.active.image
+        state.image = image.name
     if not image or not image.get("designer_preview"):
         image = bpy.data.images.new(".Designer Preview", *size, float_buffer=True, alpha=True)
         image["designer_preview"] = True
@@ -134,7 +137,8 @@ def refresh(ctx, tree, force=False):
         state.pending = None
         maps = paint.maps_for(ctx, stack, plan.roles)
         source = None
-        if any(getattr(n, 'op', '') == 'SOURCE' for n in plan.steps):
+        from .material_templates import _uses_source
+        if _uses_source(plan):
             source = paint.source_image(stack, stack.active_index+1 if stack else 0)
         size = int(tree.preview_size)
         state.profile.cache.resize(min(128, tree.budget_mib//3) << 20)
@@ -282,7 +286,6 @@ class MATERIAL_OT_graph_preview(bpy.types.Operator):
     action: StringProperty()
 
     def execute(self, context):
-        from .material_designer import active
         state = view(context)
         state.pending = None
         state.paused = self.action == 'PAUSE'
@@ -452,6 +455,8 @@ def header(self, context):
     if not tree:
         return
     row = self.layout.row(align=True)
+    if view(context).error:
+        row.label(text="Preview unavailable", icon='ERROR')
     if context.area.type == 'VIEW_3D':
         row.prop(tree, "preview_shape", text="")
         row.prop(tree, "repeats", text="Tiles")

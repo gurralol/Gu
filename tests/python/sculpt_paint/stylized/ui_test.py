@@ -262,6 +262,25 @@ def check_paint_targets():
         np.testing.assert_array_equal(pixels(other), untouched)
 
 
+def check_designer_actions():
+    from bl_operators import material_designer as md, material_templates, material_graph_paint
+    bpy.ops.wm.read_factory_settings()
+    for template, expected in (('TILE', {'material', 'fill'}), ('BRUSH', set()), ('FILTER', set())):
+        tree = material_templates.create(template)
+        md.activate(bpy.context, tree)
+        layout = LayerLayout()
+        material_graph_paint.NODE_PT_material_paint.draw(SimpleNamespace(layout=layout), bpy.context)
+        assert {op.kind for name, _, op in layout.buttons if name == "material.use_graph"} == expected
+        if template == 'BRUSH':
+            assert "Select a layer to mask" in layout.labels
+        if template == 'FILTER':
+            assert "Add a base color layer first" in layout.labels
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    layout = LayerLayout()
+    material_graph_paint.NODE_PT_material_paint.draw(SimpleNamespace(layout=layout), bpy.context)
+    assert [op.kind for name, _, op in layout.buttons if name == "material.use_graph"] == ['filter']
+
+
 if __name__ == '__main__':
     ctx, image, transform = setup(512, False, True)
     common = ['size', 'use_pressure_size', 'strength', 'use_pressure_strength']
@@ -316,3 +335,4 @@ if __name__ == '__main__':
     check_layers()
     check_steel()
     check_paint_targets()
+    check_designer_actions()

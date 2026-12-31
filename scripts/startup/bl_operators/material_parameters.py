@@ -256,13 +256,15 @@ class NODE_PT_material_controls(bpy.types.Panel):
 
     def draw(self, context):
         from .material_groups import draw_presets
+        from .material_designer import active, _show_parameter
         layout = self.layout
-        from .material_designer import active
         tree = active(context)
         node = tree.nodes.active
         if node and hasattr(node, 'op'):
             layout.label(text=node.label or node.name, icon='NODE')
             for key in OPERATIONS[node.op].params:
+                if not _show_parameter(node, key):
+                    continue
                 row = layout.row(align=True)
                 row.prop(node, 'p_' + key)
                 if any(p.key == key for p in node.controls):

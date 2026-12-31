@@ -134,6 +134,11 @@ class MaterialDesignerTree(bpy.types.NodeTree):
 
 def _socket_class(kind, rgb):
     def draw(self, context, layout, node, text):
+        if not self.is_output and self.name == "B":
+            op = getattr(node, "op", "")
+            if ((op == 'MATH' and node.p_Operation in material_sources._UNARY) or
+                    (op == 'VECTOR_MATH' and node.p_Operation in {'NORMALIZE', 'LENGTH'})):
+                layout.active = False
         if not self.is_output and self.is_linked:
             try:
                 connection(self)

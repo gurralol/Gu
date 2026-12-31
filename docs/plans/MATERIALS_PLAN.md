@@ -288,7 +288,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [x] **10.5** Run an independent authoring exercise. Build a clay tile material from an empty graph, expose glaze and crack density, publish, paint a mask and export without modifying code. Record confusing steps and fix the top blockers.
 
 - [x] **10.5a** Reopen a Designer file with its saved workspace. Verify node cache invalidation during native file loading, preview restoration and undo.
-- [ ] **10.5b** Review graph actions in context, install the combined build and check the painting, graph and library suites and both showcase projects.
+- [x] **10.5b** Review graph actions in context, install the combined build and check the painting, graph and library suites and both showcase projects.
 
 ## Stage 5 · Production, release and expansion
 
@@ -602,3 +602,5 @@ measurements where relevant, limitations and the path to any external review fil
 **10.5a** — Opening Brick and Smart with saved UI originally crashed because RNA copies had zero users and Blender omitted the active workspace. Retain both optional workspaces on save. Guard cache invalidation before screen initialization and retain the current UI if a file lacks an active layout. designer_load_ui.py passed headless and foreground with undo, restored pin, rendered preview and a deliberately omitted workspace. The original failing Ceramic file also reopened with its graph intact. Regenerated the three review files and checked each in a fresh window.
 
 **9.13a** — The foreground `designer_sources_live.py` sweep showed a clipped Operation label and two examples with a link hidden behind an unrelated node. Full-width selectors and stacked sources keep the links and modes visible. Added and undid an extra node for all six examples at normal scale, then framed them again at 125%. See Stage4/Sources. The 20 source, eight editor, three template and group round-trip checks passed. Shape-specific controls and comparison tolerance retain hidden values.
+
+**10.5b** — [Stage 4 review](materials/STAGE_4.md). Hid incompatible actions and irrelevant settings, added a route back from graph layers and covered template choices in stylized/ui_test.py. The first combined run found one newer publish test against earlier installed scripts. Reinstalled the finished checkout. CTest in build_gu passed 91/91 in 96.65 s. The library unittest suite passed 24/24. Six installed Designer foreground scripts, four legacy paint window checks, V1 project verification and the clay export comparison passed. Reopened Showcase/Brick.blend and Smart.blend offline in the installed build. Eleven packed 1024² channels matched graph samples within 1e-5. Neutralizing AO and curvature independently changed 219,422 and 192,620 helmet color pixels. Both exposed-control edits restored the original values. Review files are outside Git. Only scripted brush and UI input was tested.
