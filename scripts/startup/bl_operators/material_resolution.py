@@ -30,6 +30,36 @@ def budget(stack, size):
                 mib=(count+6)*size**2*16/2**20, seconds=(count+len(stack.maps)*6)*size**2/10e6)
 
 
+def explicit_maps(stack):
+    # Ray diagnostics are produced automatically by a projection. They are never a selectable role.
+    return {entry.name: entry.signature for entry in stack.maps
+            if entry.signature.startswith("MB3/") and entry.name.partition('.')[0] != 'RAY_ERRORS'}
+
+
+def check_bakes(context, stack):
+    """Check original-resolution signatures before staging. Leave source flags and images intact."""
+    from . import material_bake as bake
+    from .material_bake_signatures import signatures
+    from .material_bake_tiles import numbers
+
+    recorded = explicit_maps(stack)
+    if not recorded:
+        return
+    context.view_layer.update()
+    options = bake.configuration(context)
+    options.resolution = 0
+    selected = bake.roles(options)
+    if options.scope != 'ACTIVE' or set(selected) != {key.partition('.')[0] for key in recorded}:
+        raise ValueError("Match the original map roles and Active Material in Bake first")
+    target = next(bake.targets(context, options))
+    expected = {}
+    for tile in numbers(target, options):
+        current = signatures(context, target, options, selected, tile=tile)
+        expected.update((bake.map_key(role, tile), current[role]) for role in selected)
+    if recorded != expected:
+        raise ValueError("Restore the high mesh, UV tiles and bake settings or rebake at the original size first")
+
+
 def preflight(context):
     mat = getattr(context.object, "active_material", None)
     if not mat or mat.paint_stack.version != 2 or not mat.is_editable:
@@ -38,6 +68,7 @@ def preflight(context):
     error = v2.binding_error(stack, context.object) or v2.conversion_error(mat) or next(ps.image_issues(stack), "")
     if error or stack.delivery.locked:
         raise ValueError(error or "Unlock the texture set to change resolution")
+    check_bakes(context, stack)
     return stack
 
 
@@ -95,18 +126,20 @@ def checked(cancel):
 
 def regenerate(context, stack, cancel):
     from . import material_graph_paint, material_recipe, material_surface_tools, material_bake, material_layers
-    # Never silently replace a high-to-low bake with different projection settings.
-    explicit = {m.name.split('.')[0] for m in stack.maps if m.signature.startswith("MB3/")}
+    explicit = explicit_maps(stack)
     generated = {m.name.split('.')[0] for m in stack.maps if m.signature.startswith("GEN3/")}
     simple = {m.name for m in stack.maps if m.image and m.image.get("recipe_bake")}
     for item in (*stack.maps, *stack.sculpt_maps):
         item.stale = True
     if explicit:
-        opts = context.scene.material_bake
-        if (opts.scope != 'ACTIVE' or opts.resolution not in {0, stack.resolution} or
-                set(material_bake.roles(opts)) != explicit):
-            raise ValueError("Match the original map roles, Active Set and automatic resolution in Bake first")
+        if context.scene.material_bake.resolution not in {0, stack.resolution}:
+            raise ValueError("Set the bake resolution to automatic or match the new size")
         material_bake.bake(context, cancel=cancel)
+    # A previous high-to-low diagnostic has no meaning after an intentional low-only rebake.
+    for index in reversed(range(len(stack.maps))):
+        item = stack.maps[index]
+        if item.stale and item.name.partition('.')[0] == 'RAY_ERRORS':
+            stack.maps.remove(index)
     if generated:
         material_bake.bake(context, requested=sorted(generated), cancel=cancel)
     if simple:

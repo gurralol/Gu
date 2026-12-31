@@ -336,6 +336,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [x] **14.1b** Fix endpoint rounding when exposing floating-point Designer parameters discovered during pack authoring.
 - [x] **14.1c** Keep repeated material slots together during resize, protect the source name and test rollback.
 - [x] **14.1d** Catch unrecorded paint before resuming Draw. Check bounded diameter edits, normal falloff and seam padding in projected replay.
+- [x] **14.1e** Keep automatic projection diagnostics separate from selectable roles during resize and detect changed or lost projection settings before replacing any images.
 - [ ] **14.1** Run old-file migration and new-file round trips, linked data, append, duplication, undo, autosave recovery, cache deletion and interrupted jobs. Keep version 1 fixtures read-only.
 - [ ] **14.2a** Compare Linux CPU, Vulkan and OpenGL and exercise bounded cache fallback locally.
 - [ ] **14.2** Run CPU and available GPU backend comparisons on Linux and Windows, then other supported platforms where available. Record skipped devices explicitly. Test headless CPU-only operation and low-memory fallback.
@@ -683,3 +684,5 @@ measurements where relevant, limitations and the path to any external review fil
 **14.1c** — resolution_test.py now verifies rollback and successful resize when the same material occupies two slots and isolates a duplicate mesh from a later resize. Unshared materials retain their name and therefore their export token. Independent shared copies receive their own set IDs. transfer_test.py retained the active destination slot behavior.
 
 **14.1d** — history_test.py and history_live.py passed. Resume rejects native changes until captured, and recorded Draw checks the image before taking input. Projected edits stay within the captured diameter. Replay uses face-angle falloff and extends edge pixels into UV gutters, stopping at adjacent UV islands.
+
+**14.1e** — Factory db331e0ce8e0 with checkout scripts. Reproduced an unchanged projected HEIGHT and DISPLACEMENT pair refusing resize because automatic RAY_ERRORS could not be selected. resolution_test.py verified original signatures before staging, unchanged source after removing the high mesh or changing ray range, a 32→64 resize with projected relief and diagnostics, and a 96 px low-only rebake without obsolete diagnostics. transfer_test.py, all 15 bake_test.py cases and resolution_test.py -- large at 1024→4096→1024 passed.

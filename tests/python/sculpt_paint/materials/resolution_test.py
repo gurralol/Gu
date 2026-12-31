@@ -102,6 +102,43 @@ def repeated_slots():
     assert other.active_material == resized.id_data and local.uid != resized.uid
 
 
+def projected_maps():
+    from bl_operators import material_bake, material_recipe, paint_maps
+
+    bpy.ops.wm.read_factory_settings()
+    mat = material_recipe.apply_base(ctx, resolution=32)
+    opts = ctx.scene.material_bake
+    for role in material_bake.MAPS:
+        setattr(opts, material_bake.switch(role), role in {'HEIGHT', 'DISPLACEMENT'})
+    high = ctx.object.copy()
+    high.name = "Offset"
+    high.scale *= 1.025
+    ctx.collection.objects.link(high)
+    opts.high = high
+    material_bake.bake(ctx)
+    assert 'RAY_ERRORS' in mat.paint_stack.maps
+    original = [(m.signature, m.image, m.stale) for m in mat.paint_stack.maps]
+    opts.high = None
+    assert bpy.ops.material.paint_resolution(size=64) == {'CANCELLED'}
+    opts.high = high
+    opts.front += .04
+    assert bpy.ops.material.paint_resolution(size=64) == {'CANCELLED'}
+    assert ctx.object.active_material == mat
+    assert [(m.signature, m.image, m.stale) for m in mat.paint_stack.maps] == original
+    opts.property_unset('front')
+    stack = res.resize(ctx, 64)
+    assert len(stack.maps) == 3 and 'RAY_ERRORS' in stack.maps
+    assert all(not m.stale and m.image.size[0] == 64 for m in stack.maps)
+    values = paint_maps.map_values(stack, 'HEIGHT')
+    assert np.max(values[..., 0]) > .02
+    opts.high = None
+    material_bake.bake(ctx)
+    stack = res.resize(ctx, 96)
+    assert 'RAY_ERRORS' not in stack.maps and all(not m.stale for m in stack.maps)
+    print("PASS projection diagnostics, removed high source, changed ray settings and intentional rebake")
+
+
+projected_maps()
 recorded('large' in sys.argv)
 repeated_slots()
 raster_graph()
