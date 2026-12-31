@@ -237,9 +237,9 @@ adding more generator types.
 - [x] **7.6** Create Smart Material from a folder and Smart Mask from effects. Classify dependencies as portable, bind-on-apply or object-specific. Offer to exclude or freeze local paint. Show exactly what a recipe will include.
 - [x] **7.7** Add drag-to-insert, editable instances, local copies, reset, replace and deliberate version updates with a change preview. Preserve local paint and expose conflicts. Verify two instances do not share accidental state.
 
-- [ ] **7.7b** Preserve image tile undo data when replaying from a fresh background Blender session.
-- [ ] **7.7c** Verify the combined Stage 3 interface, install and regression suites.
 - [x] **7.7a** Paint both a character and a prop with Core assets, rebake without losing strokes, save, reopen and inspect the exported maps.
+- [x] **7.7b** Preserve image tile undo data when replaying from a fresh background Blender session.
+- [ ] **7.7c** Verify the combined Stage 3 interface, install and regression suites.
 
 ## Stage 4 · Procedural authoring
 
@@ -533,3 +533,5 @@ measurements where relevant, limitations and the path to any external review fil
 **5.9a** — A fixed 40 px crop could fit inside one UV check at 1280×940. `view_window.py` now samples the projected cube and leaves an active inspector on exit. Unregistration releases the draw handler without traversing screens once file access is restricted. Both 1120×780 and 1280×940 passed with 125% UI and the guarded allocator. No shutdown errors or leaked blocks. See `Stage3/Inspection/1120` and `Stage3/Inspection/1280`.
 
 **7.7a** — Factory 43afb19dc828 with checkout scripts, offline `stage_three.py -- ~/Documents/ChatGPT/BlendPhys/Materials/Stage3`. Applied Weathered Painted Steel and Glazed Pottery, activated Core Gouache and Tapered Ink in the UV editor and replayed pressure samples on five paint layers. All coverage samples survived replacement of five mesh maps per set and save/reopen, then each unchanged rebake skipped all five. At 1024², color, ORM, signed height and tangent normals matched preview-derived values within 1e-5 for EXR or one code for 16-bit PNG. Fresh Blender also reopened both projects without linked libraries and checked EXR color and height. Inspect the editable blends, Cycles renders, exported maps and checks.json for Racing Helmet and Jade Newt under Stage3/Projects. This is scripted input, not a physical tablet test.
+
+**7.7b** — The first background project replay exposed a null undo stack in image painting. A temporary stack now lasts only for the synchronous stroke if a script has no explicit history. New 2D and projected stroke tests verify changes without history and exact undo after an explicit push. Restore the normal editor context before calling global undo. Undo inside an inactive temporary screen override crashed when restoring the UI. Replayed both 1K projects twice in independent offline sessions without an initial undo push. Set stroke_seed for repeatability after finding normal brush randomness varied initial coverage counts. Matching counts on both seeded runs, five maps rebaked per set and no lost strokes. Also registered the headless Stage 3 suites.

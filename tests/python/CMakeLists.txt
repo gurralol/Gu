@@ -2367,6 +2367,51 @@ if(TEST_SRC_DIR_EXISTS)
   )
 
   add_blender_test(
+    bl_material_paint_bake
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/bake_test.py
+  )
+
+  add_blender_test(
+    bl_material_library_views
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/catalog_views.py
+  )
+
+  add_blender_test(
+    bl_material_library_quality
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/catalog_quality.py
+  )
+
+  add_blender_test(
+    bl_material_library_core
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/core_actions.py
+  )
+
+  add_blender_test(
+    bl_material_library_browser
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/browser_test.py
+  )
+
+  add_blender_test(
+    bl_material_paint_view
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/view_test.py
+  )
+
+  add_blender_test(
+    bl_material_paint_channels
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/channels_test.py
+  )
+
+  add_blender_test(
+    bl_material_paint_flatten
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/flatten_test.py
+  )
+
+  add_blender_test(
+    bl_material_paint_background_stroke
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/background_stroke.py
+  )
+
+  add_blender_test(
     bl_paint_stack_udim
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/stylized/udim_test.py
   )

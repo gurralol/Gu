@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from shelf import reference
 from steel_delivery import pixels, encoded_normal, png_codes, read_png, load_exr, preview, render
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'stylized'))
-from strokes import paint, set_image_editor_context_override
+from strokes import set_image_editor_context_override
 
 SIZE = 1024
 
@@ -40,7 +40,7 @@ def stamps(layer, brush_ref, paths):
         settings = bpy.context.tool_settings.image_paint.unified_paint_settings
         settings.color = (1, 1, 1)
         settings.strength = 1.
-    for diameter, path in paths:
+    for seed, (diameter, path) in enumerate(paths, start=71):
         settings.size = round(diameter * SIZE / 512)
         length = max(3, round(sum(np.linalg.norm(np.subtract(b, a)) for a, b in zip(path, path[1:])) * SIZE))
         knots = np.linspace(0, 1, len(path))
@@ -51,7 +51,8 @@ def stamps(layer, brush_ref, paths):
             events.append(dict(name=layer.name, mouse=point, mouse_event=point, is_start=j == 0,
                                location=(0, 0, 0), pressure=.72+.28*np.sin(np.pi*t),
                                size=settings.size / 2, time=t, x_tilt=0, y_tilt=0))
-        paint(ctx, events)
+        with bpy.context.temp_override(**ctx):
+            assert bpy.ops.paint.image_paint(stroke=events, stroke_seed=seed) == {'FINISHED'}
     coverage = pixels(canvas)[..., 3]
     assert np.count_nonzero(coverage) > 10, (layer.name, coverage.max())
     print('Painted', layer.name, int(np.count_nonzero(coverage)), flush=True)
@@ -181,8 +182,6 @@ def project(folder, source, recipe, decorate, library, title):
     studio(ctx.scene, decorate == helmet)
     ctx.preferences.experimental.use_3d_texture_paint = False
     ctx.object.active_material.paint_stack.resolution = SIZE
-    # Background Blender needs an undo stack before native image-paint replay.
-    bpy.ops.ed.undo_push(message="Studio")
     assert bpy.ops.paint.texture_paint_toggle() == {'FINISHED'}
 
     print('Applying', recipe, flush=True)

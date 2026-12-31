@@ -36,10 +36,11 @@ def samples(transform, path, diameter=32, count=65):
     return result
 
 
-def setup(size, floating, projected, diameter=32, brush="Paint Hard"):
+def setup(size, floating, projected, diameter=32, brush="Paint Hard", *, initialize_undo=True):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.preferences.experimental.use_3d_texture_paint = False
-    bpy.ops.ed.undo_push(message="Initial")
+    if initialize_undo:
+        bpy.ops.ed.undo_push(message="Initial")
     ctx = bpy.context.copy()
     if projected:
         generate_monkey(BackendType.MESH)
@@ -64,7 +65,8 @@ def setup(size, floating, projected, diameter=32, brush="Paint Hard"):
         space.mode = 'PAINT'
         def transform(x, y):
             return ctx['region'].view2d.view_to_region(x, y, clip=False)
-    bpy.ops.ed.undo_push(message="Canvas")
+    if initialize_undo:
+        bpy.ops.ed.undo_push(message="Canvas")
     with bpy.context.temp_override(**ctx):
         identifier = 'brushes/essentials_brushes-mesh_texture.blend/Brush/' + brush
         result = bpy.ops.brush.asset_activate(asset_library_type='ESSENTIALS', relative_asset_identifier=identifier)

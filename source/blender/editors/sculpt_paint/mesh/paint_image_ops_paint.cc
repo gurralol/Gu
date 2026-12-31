@@ -851,13 +851,25 @@ static wmOperatorStatus paint_exec(bContext *C, wmOperator *op)
     }
   }
 
+  /* Background scripts can replay a stroke before any explicit undo push. Image paint
+   * needs the original tile data even then. Keep that scratch state local to this stroke
+   * so subsequent background operators don't unexpectedly start recording undo. */
+  wmWindowManager *wm = CTX_wm_manager(C);
+  const bool temporary_stack = G.background && wm->runtime->undo_stack == nullptr;
+  if (temporary_stack) {
+    wm->runtime->undo_stack = BKE_undosys_stack_create();
+  }
+
   PaintStroke *stroke = create_paint_stroke(C, op, nullptr);
   op->customdata = stroke;
-
-  wmOperatorStatus ret_val = stroke->exec(C, op);
-
+  const wmOperatorStatus ret_val = stroke->exec(C, op);
   MEM_delete(stroke);
+  op->customdata = nullptr;
 
+  if (temporary_stack) {
+    BKE_undosys_stack_destroy(wm->runtime->undo_stack);
+    wm->runtime->undo_stack = nullptr;
+  }
   return ret_val;
 }
 
