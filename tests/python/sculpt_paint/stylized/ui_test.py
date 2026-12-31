@@ -107,8 +107,11 @@ class LayerLayout(Layout):
         self.buttons.append((name, kwargs, op))
         return op
 
-    def operator_menu_enum(self, *args, **kwargs):
-        pass
+    def operator_menu_enum(self, name, *args, **kwargs):
+        self.controls.add(name)
+
+    def prop_search(self, owner, key, *args, **kwargs):
+        self.prop(owner, key, **kwargs)
 
     def label(self, *, text, **kwargs):
         self.labels.append(text)
@@ -187,6 +190,7 @@ def check_steel():
     setup = LayerLayout()
     VIEW3D_PT_paint_layers.draw(SimpleNamespace(layout=setup), bpy.context)
     assert 'material.apply_steel' in {name for name, _, _ in setup.buttons}
+    assert [op.editable for name, _, op in setup.buttons if name == 'material.paint_stack_setup'] == [True, False]
     assert bpy.ops.material.apply_steel() == {'FINISHED'}
     mat = bpy.context.object.active_material
     with bpy.context.temp_override(material=mat):
@@ -198,6 +202,17 @@ def check_steel():
             buttons = {name for name, _, _ in layout.buttons}
             assert {'material.recipe_rebake', 'material.paint_reference', 'material.paint_export'} <= buttons
             assert not {'material.paint_style', 'material.paint_stack_merge'} & buttons
+            assert 'Mask & Effects' in layout.labels
+            assert {'material.paint_effect', 'material.paint_generator'} <= layout.controls
+            assert {'material.paint_output_add', 'material.paint_flatten_copy', 'material.paint_anchor',
+                    'material.paint_create_smart', 'material.bake_setup'} <= buttons
+    assert bpy.ops.material.paint_effect(kind='FILL') == {'FINISHED'}
+    layer = mat.paint_stack.active
+    layer.effects[-1].mapping = 'UV'
+    fill = LayerLayout()
+    VIEW3D_PT_paint_layers.draw(SimpleNamespace(layout=fill), bpy.context)
+    assert {'uv_map', 'mapping', 'tiling', 'angle', 'mix', 'texture'} <= fill.controls
+    assert bpy.ops.material.paint_effect_remove(uid=layer.effects[-1].uid) == {'FINISHED'}
     assert bpy.ops.material.paint_proof(channel='roughness') == {'FINISHED'}
     preview = LayerLayout()
     VIEW3D_PT_paint_layers.draw(SimpleNamespace(layout=preview), bpy.context)

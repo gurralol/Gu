@@ -442,10 +442,14 @@ def draw_paint_setup(layout, stack):
         layout.label(text="Connect a Principled BSDF to Surface", icon='INFO')
         return
     layout.prop(stack, "resolution")
-    layout.prop(stack, "tile_count")
-    layout.operator("material.paint_stack_setup")
-    layout.prop(stack, "tile_list", placeholder="1001, 1002, 1011")
+    row = layout.row()
+    row.enabled = not stack.tile_list.strip()
+    row.prop(stack, "tile_count")
+    layout.prop(stack, "tile_list", text="UDIM List", placeholder="Optional · 1001, 1002, 1011")
     layout.operator("material.paint_stack_setup", text="Set Up Editable Stack").editable = True
+    row = layout.row()
+    row.enabled = not stack.tile_list.strip()
+    row.operator("material.paint_stack_setup", text="Set Up Classic Stack").editable = False
 
 
 def draw_paint_canvas(layout, context, stack):
@@ -827,7 +831,9 @@ def draw_material_layers(layout, context, material, *, viewport=False):
         draw_layer_settings(panel, stack)
         if stack.inspection == 'MATERIAL':
             panel.prop(stack, "inspection")
-    title = "Mask (Preview)" if stack.inspection == 'mask' else "Mask"
+    title = "Mask & Effects" if stack.version == 2 and stack.tile_count == 1 else "Mask"
+    if stack.inspection == 'mask':
+        title += " (Preview)"
     panel = layer_section(layout, "mask", title)
     if panel:
         draw_layer_mask(panel, context, stack)

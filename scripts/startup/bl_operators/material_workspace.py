@@ -13,6 +13,29 @@ def area_of(screen, kind):
     return max((a for a in screen.areas if a.type == kind), key=lambda a: a.width*a.height, default=None)
 
 
+def frame_target(space, obj):
+    """Fit the active mesh to the new pane without moving a camera or animating a stale layout."""
+    from mathutils import Vector
+    view = space.region_3d
+    if not view or view.view_perspective == 'CAMERA' or not obj.data.vertices:
+        return
+    corners = [obj.matrix_world @ Vector(p) for p in obj.bound_box]
+    center = sum(corners, Vector()) / len(corners)
+    rotation = view.view_rotation.inverted()
+    view.update()
+    projection = view.window_matrix
+    x_scale, y_scale = abs(projection[0][0]), abs(projection[1][1])
+    points = [rotation @ (p-center) for p in corners]
+    if view.view_perspective == 'PERSP':
+        distance = max(max(p.z + max(abs(p.x)*x_scale, abs(p.y)*y_scale)/.82,
+                           p.z + 2*space.clip_start) for p in points)
+    else:
+        distance = view.view_distance * max(max(abs(p.x)*x_scale, abs(p.y)*y_scale) for p in points)/.82
+    if distance > 0 and x_scale and y_scale:
+        view.view_location = center
+        view.view_distance = distance
+
+
 def setup_window(window, workspace_id, configure):
     if window not in bpy.context.window_manager.windows[:]:
         return
@@ -56,7 +79,7 @@ def setup_window(window, workspace_id, configure):
             with bpy.context.temp_override(area=view):
                 if configure:
                     with bpy.context.temp_override(region=next(r for r in view.regions if r.type == 'WINDOW')):
-                        bpy.ops.view3d.view_selected()
+                        frame_target(view.spaces.active, obj)
                 if obj.mode == 'OBJECT' and obj.data.uv_layers.active and bpy.ops.paint.texture_paint_toggle.poll():
                     bpy.ops.paint.texture_paint_toggle()
                 if obj.active_material and obj.active_material.paint_stack.active:

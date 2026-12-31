@@ -164,12 +164,12 @@ class MATERIAL_GGT_projection(bpy.types.GizmoGroup):
 
 
 def draw(box, context, effect):
-    box.prop(effect, "mapping")
+    box.prop(effect, "mapping", text="Space")
     if effect.mapping == 'NONE':
         return
     box.template_ID(effect, "texture", open="image.open")
     if not effect.texture:
-        box.label(text="Orientation preview · choose an image", icon='INFO')
+        box.label(text="Choose an image", icon='INFO')
     if effect.mapping == 'UV':
         box.prop_search(effect, "uv_map", context.object.data, "uv_layers")
     else:
@@ -177,12 +177,13 @@ def draw(box, context, effect):
         box.prop(effect, "gizmo", text="Show Gizmo", icon='GIZMO')
         if effect.mapping == 'TRIPLANAR':
             box.prop(effect, "sharpness")
-    box.prop(effect, "address")
-    box.prop(effect, "tiling")
+    box.prop(effect, "address", text="Edges")
+    box.label(text="Tiling")
+    row = box.row(align=True)
+    for i, axis in enumerate("UV"):
+        row.prop(effect, "tiling", index=i, text=axis)
     box.prop(effect, "angle")
-    if effect.mapping == 'UV':
-        row = box.row(align=True)
-        for i, axis in enumerate("UV"):
-            row.prop(effect, "offset", index=i, text=axis)
-    else:
-        box.prop(effect, "offset")
+    box.label(text="Offset")
+    row = box.row(align=True) if effect.mapping == 'UV' else box.column(align=True)
+    for i, axis in enumerate("UV" if effect.mapping == 'UV' else "XYZ"):
+        row.prop(effect, "offset", index=i, text=axis)

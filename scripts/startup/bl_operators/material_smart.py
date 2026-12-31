@@ -191,7 +191,9 @@ def capture(block, stack, kind, freeze, *, template=False):
     root = "" if template else stack.active.group_uid
     for source in layers:
         layer = data.layers.add()
-        layer.uid = uuid4().hex
+        # Keep source IDs inside this detached namespace for the swatch's live pattern lookup.
+        # Instantiation creates new IDs and resolves references against those IDs.
+        layer.uid = source.uid
         if kind == 'smart':
             for group in material_layers.ancestors(source):
                 if group.name not in data.groups:
@@ -241,7 +243,7 @@ def swatch(block, stack, kind):
         for layer in inputs.layers:
             if blank and layer.coverage == blank:
                 layer.coverage = None
-        region = np.s_[:stack.resolution, :stack.resolution]
+        region = np.s_[0:stack.resolution, 0:stack.resolution]
         samples = {key: pixels.dense() if isinstance(pixels, material_eval.Plane) else pixels[region]
                    for key, pixels in samples.items()}
         material_eval._sample_motifs(layers, samples, region, stack.resolution, 1, 1001)
@@ -295,8 +297,8 @@ class MATERIAL_OT_create_smart(bpy.types.Operator):
     name: StringProperty(name="Name")
     directory: StringProperty(name="Library Folder", subtype='DIR_PATH')
     paint: EnumProperty(name="Local Paint", items=[
-        ('EXCLUDE', "Exclude", "Keep blank paint canvases and omit external references"),
-        ('FREEZE', "Freeze", "Snapshot pixels and external references in source UV space")])
+        ('EXCLUDE', "Exclude Paint", "Keep blank paint canvases and omit external references"),
+        ('FREEZE', "Freeze Paint", "Snapshot pixels and external references in source UV space")])
 
     @classmethod
     def poll(cls, context):
@@ -321,10 +323,14 @@ class MATERIAL_OT_create_smart(bpy.types.Operator):
             _, roles, items, local = describe(context.object.active_material.paint_stack, self.kind,
                                                self.paint == 'FREEZE')
             box.label(text="Included", icon='PACKAGE')
+            entries = box.column(align=True)
+            entries.scale_y = .9
             for name in items:
-                box.label(text=name, translate=False)
+                entries.label(text=name, translate=False)
             if roles:
-                box.label(text="Bind on apply · " + ", ".join(roles), icon='MESH_DATA')
+                box.label(text="Bind on apply", icon='MESH_DATA')
+                for i in range(0, len(roles), 3):
+                    box.label(text=", ".join(r.replace('_', ' ').title() for r in roles[i:i+3]))
             if local:
                 box.label(text="Freeze in UV space" if self.paint == 'FREEZE' else "Exclude local content",
                           icon='IMAGE_DATA')

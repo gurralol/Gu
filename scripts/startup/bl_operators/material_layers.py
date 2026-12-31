@@ -134,6 +134,11 @@ class MATERIAL_OT_organize(bpy.types.Operator):
     destination: IntProperty(default=0)
 
     @classmethod
+    def description(cls, _context, properties):
+        values = bpy.ops.material.paint_organize.get_rna_type().properties["action"].enum_items
+        return values[properties.action].name
+
+    @classmethod
     def poll(cls, context):
         from .paint_stack import MATERIAL_OT_paint_layer_edit
         return MATERIAL_OT_paint_layer_edit.poll(context) and context.object.active_material.paint_stack.version == 2

@@ -138,6 +138,17 @@ def more(stack):
     np.testing.assert_allclose(rgb, 2 * np.dot(layer.color[:], (.2126, .7152, .0722)), atol=1e-6)
     ops.paint_effect_remove(uid=e.uid)
     print("PASS Color Correction")
+    layer.color_settings.pattern = 'STRIPES'
+    layer.color_settings.use_pattern_as_mask = False
+    original = ev.evaluate(stack, 'color')[0].copy()
+    assert np.ptp(original[0, :, 0]) > .05
+    assert ops.paint_effect(kind='COLOR') == {'FINISHED'}
+    layer.effects[-1].exposure = -1
+    np.testing.assert_allclose(ev.evaluate(stack, 'color')[0], original * .5, atol=1e-6)
+    ops.paint_effect_remove(uid=layer.effects[-1].uid)
+    np.testing.assert_allclose(ev.evaluate(stack, 'color')[0], original, atol=1e-6)
+    layer.color_settings.pattern = 'NONE'
+    print("PASS channel motif before color correction and restoration")
 
     layer.fill = False
     layer.lock_height = False

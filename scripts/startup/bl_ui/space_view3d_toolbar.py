@@ -1160,8 +1160,11 @@ def draw_brush_stencil(layout, context):
 def draw_layer_mask(layout, context, stack):
     layer = stack.active
     if not layer.mask:
-        mask_summary(layout, "Layer", "No mask")
-        layout.operator("material.paint_layer_mask", icon='ADD')
+        if stack.version == 2:
+            layout.operator("material.paint_layer_mask", text="Add Layer Mask", icon='ADD')
+        else:
+            mask_summary(layout, "Layer", "No mask")
+            layout.operator("material.paint_layer_mask", icon='ADD')
     else:
         effect = "Hide" if layer.invert_mask else "Reveal"
         mask_summary(layout, "Layer", effect if layer.use_mask else "Disabled")
@@ -1172,7 +1175,12 @@ def draw_layer_mask(layout, context, stack):
         toggle.data_path = "object.active_material.paint_stack.inspection"
         toggle.value = 'MATERIAL' if preview else 'mask'
         row = layout.row(align=True)
-        row.prop(layer, "edit_mask", text="Paint Mask", toggle=True)
+        if stack.version == 2 and layer.edit_effect:
+            op = row.operator("wm.context_set_boolean", text="Paint Mask", depress=False)
+            op.data_path = "object.active_material.paint_stack.active.edit_mask"
+            op.value = True
+        else:
+            row.prop(layer, "edit_mask", text="Paint Mask", toggle=True)
         row.prop(layer, "invert_mask", text="Invert", toggle=True)
         row.operator("material.paint_layer_mask_clear", text="Clear")
         if preview:
@@ -1183,7 +1191,7 @@ def draw_layer_mask(layout, context, stack):
         settings = layer_section(layout, "layer_options", "Mask Settings")
         if settings:
             settings.prop(layer, "use_mask")
-            if layer.edit_mask:
+            if layer.edit_mask and not layer.edit_effect:
                 settings.label(text="Erase Alpha reveals" if layer.invert_mask else "Erase Alpha hides")
     draw_brush_stencil(layout, context)
 

@@ -503,7 +503,7 @@ def draw_material_shelf(layout, context):
     picker = row.operator("wm.call_asset_shelf_popover", text="Material Assets", icon='ASSET_MANAGER')
     picker.name = "VIEW3D_AST_material_paint"
     if hasattr(context.window_manager, 'material_browser'):
-        browse = row.operator("wm.call_panel", text="", icon='FILEBROWSER')
+        browse = row.operator("wm.call_panel", text="", icon='VIEWZOOM')
         browse.name = "VIEW3D_PT_material_browser"
         browse.keep_open = True
     row.operator("material.paint_library_add", text="", icon='FILE_FOLDER')
@@ -512,7 +512,7 @@ def draw_material_shelf(layout, context):
     if mat and mat.paint_stack.version == 2:
         from .material_recipe import read_steel
         if read_steel(mat.paint_stack):
-            row.operator("material.paint_save_recipe", text="", icon='ASSET_MANAGER')
+            row.operator("material.paint_save_recipe", text="", icon='FILE_TICK')
 
 
 from . import material_smart

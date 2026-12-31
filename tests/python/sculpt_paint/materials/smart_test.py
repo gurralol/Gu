@@ -21,6 +21,7 @@ def check(root):
     stack().resolution = 64
     assert ops.apply_steel() == {'FINISHED'}
     layer = stack().active
+    stack().layers[0].color_settings.pattern = 'STRIPES'
     image = layer.coverage
     image.pixels[3] = 1.
     image.update()
@@ -35,6 +36,7 @@ def check(root):
         with io.temporary_asset(path, item(path)) as block:
             data = block.paint_stack
             assert not data.source_object and not data.maps and len(data.layers) == 6
+            assert data.layers[0].color_settings.pattern == 'STRIPES'
             assert data.layers[-1].effects[0].anchor_uid == data.layers[-2].uid
             if path == a:
                 assert not data.layers[-2].coverage

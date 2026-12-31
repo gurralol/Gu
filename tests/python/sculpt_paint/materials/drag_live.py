@@ -41,23 +41,23 @@ def split():
     assert ctx.workspace.name == 'Material Paint' and original <= set(bpy.data.workspaces)
 
     event = ctx.window.event_simulate
-    event(type='MOUSEMOVE',value='NOTHING',x=1012,y=285)
-    event(type='LEFTMOUSE',value='PRESS',x=1012,y=285)
+    event(type='MOUSEMOVE', value='NOTHING', x=1012, y=259)
+    event(type='LEFTMOUSE', value='PRESS', x=1012, y=259)
     later(moving)
 
 def moving():
     assert any(o.bl_idname == "MATERIAL_OT_paint_organize" for o in bpy.context.window.modal_operators)
-    event=bpy.context.window.event_simulate
-    for dy in (2,6,12,16,20,23):
-        event(type='MOUSEMOVE',value='NOTHING',x=1012,y=285+dy)
+    event = bpy.context.window.event_simulate
+    for dy in (2, 6, 12, 16, 20, 23):
+        event(type='MOUSEMOVE', value='NOTHING', x=1012, y=259 + dy)
     later(release)
 
 def release():
-    bpy.context.window.event_simulate(type='LEFTMOUSE',value='RELEASE',x=1012,y=308)
+    bpy.context.window.event_simulate(type='LEFTMOUSE', value='RELEASE', x=1012, y=282)
     later(check)
 
 def check():
-    stack=bpy.context.object.active_material.paint_stack
+    stack = bpy.context.object.active_material.paint_stack
     assert stack.layers[1].recipe_role == 'base'
     with bpy.context.temp_override(area=area_of(bpy.context.screen, 'VIEW_3D')):
         bpy.ops.ed.undo()
@@ -65,4 +65,4 @@ def check():
     print('PASS layer grip drag and undo')
     bpy.ops.wm.quit_blender()
 
-later(start,1)
+later(start, 1)

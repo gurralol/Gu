@@ -8,13 +8,13 @@ from . import material_stack_v2 as v2, material_generators, material_mapping
 
 
 KINDS = [
-    ('COLOR', "Color Correction", "Adjust the accumulated mask or a layer channel"),
-    ('SHARPEN', "Sharpen", "Adjust the accumulated mask or a layer channel"),
-    ('BLUR', "Blur", "Adjust the accumulated mask or a layer channel"),
-    ('CURVE', "Curves", "Adjust the accumulated mask or a layer channel"),
-    ('LEVELS', "Levels", "Adjust the accumulated mask or a layer channel"),
-    ('FILL', "Fill", "Supply a uniform value or color"),
     ('PAINT', "Paint", "Paint a separate mask image using Draw and Erase Alpha"),
+    ('FILL', "Fill", "Supply a uniform value or color"),
+    ('LEVELS', "Levels", "Adjust the accumulated mask or a layer channel"),
+    ('CURVE', "Curves", "Adjust the accumulated mask or a layer channel"),
+    ('BLUR', "Blur", "Adjust the accumulated mask or a layer channel"),
+    ('SHARPEN', "Sharpen", "Adjust the accumulated mask or a layer channel"),
+    ('COLOR', "Color Correction", "Adjust the accumulated mask or a layer channel"),
 ]
 
 
@@ -152,6 +152,9 @@ def copy_settings(src, dst):
     for key in src.keys():
         if key not in {"uid", "name"}:
             dst[key] = src[key]
+    for key in ("smart_base", "recipe_instance"):
+        if key in dst:
+            del dst[key]
     if src.kind == 'CURVE' and src.curve_tree:
         dst.curve_tree = src.curve_tree.copy()
     if src.kind == 'PAINT' and src.frozen:
@@ -266,6 +269,11 @@ class MATERIAL_OT_edit_effect(bpy.types.Operator):
     def poll(cls, context):
         return editable(context)
 
+    @classmethod
+    def description(cls, _context, properties):
+        values = bpy.ops.material.paint_effect_edit.get_rna_type().properties["action"].enum_items
+        return values[properties.action].description
+
     def execute(self, context):
         layer = context.object.active_material.paint_stack.active
         effects = layer.effects
@@ -284,6 +292,8 @@ class MATERIAL_OT_edit_effect(bpy.types.Operator):
                 effects.move(len(effects)-1, index+1)
             elif self.action == 'RESET':
                 for key in tuple(effect.keys()):
+                    if key not in effect.bl_rna.properties:
+                        continue
                     if key not in {'uid', 'name', 'kind', 'version', 'generator', 'target', 'channel', 'control',
                                    'map_role', 'anchor_uid', 'anchor_channel', 'frozen'}:
                         effect.property_unset(key)
@@ -306,10 +316,12 @@ def draw(layout, stack):
     row = layout.row(align=True)
     row.operator_menu_enum("material.paint_effect", "kind", text="Add Effect", icon='ADD')
     row.operator_menu_enum("material.paint_generator", "generator", text="Generator")
-    layout.operator("material.paint_reference", icon='LINKED')
+    row = layout.row(align=True)
+    row.operator("material.paint_reference", text="Add Reference", icon='LINKED')
     from .material_anchors import draw_links
     draw_links(layout, stack)
-    layout.operator("material.paint_create_smart", text="Create Smart Mask", icon='ASSET_MANAGER').kind = 'mask'
+    if any(e.target == 'MASK' for e in layer.effects):
+        layout.operator("material.paint_create_smart", text="Create Smart Mask", icon='ASSET_MANAGER').kind = 'mask'
     for index in reversed(range(len(layer.effects))):
         e = layer.effects[index]
         box = layout.box()
@@ -334,7 +346,7 @@ def draw(layout, stack):
         button(row, 'COPY', 'DUPLICATE')
         button(row, 'RESET', 'LOOP_BACK')
         if e.kind in FILTERS:
-            box.prop(e, "target", expand=True)
+            box.row(align=True).prop(e, "target", expand=True)
             if e.target == 'LAYER':
                 box.prop(e, "channel")
             if e.kind == 'CURVE' and e.curve_tree and e.curve_tree.nodes.get("Response"):
@@ -344,14 +356,14 @@ def draw(layout, stack):
                     box.prop(e, prop)
             continue
         if e.kind == 'FILL':
-            box.prop(e, "target", expand=True)
+            box.row(align=True).prop(e, "target", expand=True)
             if e.target == 'LAYER':
                 box.prop(e, "channel")
                 material_mapping.draw(box, bpy.context, e)
                 if e.mapping == 'NONE':
                     box.prop(e, "tint" if e.channel == 'color' else "value")
                 continue
-        if index:
+        if any(layer.effects[i].target == 'MASK' for i in range(index)):
             box.prop(e, "operation")
         if e.kind == 'FILL':
             material_mapping.draw(box, bpy.context, e)
@@ -359,7 +371,7 @@ def draw(layout, stack):
                 box.prop(e, "value")
             continue
         if e.kind == 'PAINT':
-            button(box, 'PAINT', 'BRUSH_DATA', "Paint Mask", depress=layer.edit_effect == e.uid)
+            button(box, 'PAINT', 'BRUSH_DATA', "Paint This Effect", depress=layer.edit_effect == e.uid)
             if layer.edit_effect == e.uid:
                 box.label(text="Erase Alpha hides · Draw reveals")
             continue
@@ -425,7 +437,11 @@ def channels(inputs, layer, channel, images, stride):
     if source.pattern != 'NONE' and not settings.use_pattern_as_mask:
         signal = images.pop((uid, "pattern"), None)
         if signal is None:
-            signal = paint.pattern_pixels(source, np.s_[:size, :size], inputs.size, stride, inputs.tile)
+            if source.pattern in paint.SURFACE_KINDS:
+                # A locked channel skips source evaluation and does not contribute to the stack.
+                signal = np.zeros((size, size, 1), np.float32)
+            else:
+                signal = paint.pattern_pixels(source, np.s_[0:size, 0:size], inputs.size, stride, inputs.tile)
         scale, offset = paint.pattern_response(settings)
         low = np.asarray(paint.adjusted_value(layer, channel, low=True), np.float32)
         value = low + (offset + scale * signal) * (value - low)
