@@ -19,7 +19,7 @@ A smart preset's Material entry there is a swatch.
 | 16 patterns | Adds a live pattern layer. The first twelve use object space and the final four use UVs. |
 | 6 filters | Captures filtered color in a separate layer. Adjust opacity there. Reapply after editing lower layers to refresh the snapshot. |
 | 20 brushes | Activates the existing stylized presets with packed tips. |
-| 24 stamps, 8 decals and 8 grunges | Supplies an anchored alpha, a color cutout or a tiling brush mask. |
+| 24 stamps, 8 decals and 8 grunges | Select a Draw brush. Drag out a stamp or color cutout from its center. Selecting grunge restores the brush stroke method with a repeating mask. |
 | 2 environments | Previews high dynamic range lighting in the viewport. |
 
 The local collection contains 114 working items. The six remaining graph-based

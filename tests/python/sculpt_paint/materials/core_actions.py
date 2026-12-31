@@ -30,7 +30,8 @@ def build(root):
     for kind, i in [('base', 1), ('pattern', 15), ('filter', 2), ('smart', 2), ('mask', 1), ('generator', 4)]:
         uid = f'offline-{kind}-{i:03d}'
         entries[kind] = pack.write_asset(root, uid, kind, mat, 'Core Tests', features=[core.FEATURE])
-    entries['decal'] = pack.write_asset(root, 'offline-decal-001', 'decal', image, 'Decals')
+    for kind in ('decal', 'stamp', 'grunge'):
+        entries[kind] = pack.write_asset(root, f'offline-{kind}-001', kind, image, kind.title())
     pack.build_pack(root, uid='test-core')
     return entries
 
@@ -59,6 +60,7 @@ def test(root):
     assert apply('generator').active.effects[-1].generator == 'ELEVATION'
     assert apply('smart').groups[-1].recipe == 'offline-smart-002'
     brush = ctx.tool_settings.image_paint.brush.name
+    stroke_method = ctx.tool_settings.image_paint.brush.stroke_method
     bpy.ops.ed.undo_push(message='Before decal')
     apply('decal')
     assert ctx.tool_settings.image_paint.brush.texture.image.packed_file
@@ -67,6 +69,17 @@ def test(root):
     assert ctx.tool_settings.image_paint.brush.name == brush
     assert bpy.ops.ed.redo() == {'FINISHED'}
     assert ctx.tool_settings.image_paint.brush.texture.image.packed_file
+    apply('stamp')
+    stamp = ctx.tool_settings.image_paint.brush
+    assert stamp.stroke_method == 'ANCHORED' and not stamp.texture
+    assert stamp.mask_texture.extension == 'CLIP' and stamp.mask_texture_slot.mask_map_mode == 'VIEW_PLANE'
+    apply('grunge')
+    grunge = ctx.tool_settings.image_paint.brush
+    assert grunge.stroke_method == stroke_method and not grunge.texture
+    assert grunge.mask_texture.extension == 'REPEAT'
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    assert ctx.tool_settings.image_paint.brush.stroke_method == 'ANCHORED'
+    assert ctx.tool_settings.image_paint.brush.mask_texture.image.packed_file
     print("PASS native material, filter result, pattern, mask, generator, smart preset and decal undo")
 
 

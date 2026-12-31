@@ -164,6 +164,7 @@ control according to the checkout's existing content policy.
 - [x] **L3.7a** Exercise native insert, attach, texture and filter actions before checking authored assets.
 - [x] **L3.7** Run the per-type tests below. Record review images, failures, fixes and final version. Revalidate dependents when a shared graph or image changes.
 - [x] **L3.8** Assemble the 120-item collection using working native asset types. Where full graph support depends on Stage 4, use a clearly labeled interim preview or defer that asset. Do not count placeholders. Certify the full offline target at L5.5.
+- [x] **L3.8a** Preserve Draw brush behavior across stamp, decal and grunge switches.
 
 ### L4. Browser and installation experience
 
@@ -313,3 +314,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L4.4** — `browser_test.py` passed actual folder and ZIP installs, a renamed Älvsjö Drive folder with spaces and changed case, source removal across a fresh catalog, wrong-pack relink refusal, favorite retention, damaged payload and atomic repair. Validated traversal, absolute paths, duplicate names, backslashes and symlinks are refused. `browser_live.py` captured the Missing state at 125% with Relink in Stage3/browser-missing.png. The local archive picker accepts a ZIP rooted at pack.json or pack.json itself. Archive and directory installs share the existing verified revision store.
 
 **L4.5** — `browser_test.py` checked exact active pack sizes, queue deduplication, cancellation, installation and cleanup with unrelated files, symlinks, mismatched hashes and installed originals preserved. `browser_live.py` verified a filtered Aluminum preview, Escape, insertion, Undo and retained selection. Inspected Stage3/browser-storage.png at 125% with the 122.75 MiB Core and 3.17 MiB removable previews. The queue handles downloaded ZIPs and local pack files. Network discovery and transfers belong to L6. See [Material Library](materials/LIBRARY.md) for user steps.
+
+**L3.8a** — 43afb19dc828 with checkout scripts passed `core_actions.py` and `shelf_apply.py`. Stamps now use anchored view-plane masks on a separate local brush. Switching from decal to stamp clears the previous pigment, switching to grunge restores the pre-placement stroke method, and Undo reselects the stamp. The original Draw brush is unchanged.

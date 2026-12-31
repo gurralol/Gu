@@ -149,23 +149,41 @@ def equip_alpha(context, path, item):
     texture = bpy.data.textures.new(item['title'], type='IMAGE')
     texture.image = image
     decal = item['kind'] == 'decal'
+    anchor = item['kind'] in {'stamp', 'decal'}
     texture.use_alpha = decal
-    texture.extension = 'CLIP' if item['kind'] != 'grunge' else 'REPEAT'
+    texture.extension = 'CLIP' if anchor else 'REPEAT'
     local = None
     try:
-        # A linked asset cannot own a local texture. Keep the source brush intact.
-        if brush.library or decal:
+        # A stamp must not inherit pigment from the previous decal. Remember the
+        # Draw brush's stroke method across repeated placements and undo steps.
+        prior = brush.get("paint_anchor_method")
+        if prior not in brush.bl_rna.properties['stroke_method'].enum_items.keys():
+            prior = None
+        if brush.library or anchor or prior:
             local = brush.copy()
-            local.name = brush.name + ' · ' + item['title']
+            name = brush.get("paint_anchor_source", brush.name) if prior else brush.name
+            local.name = f"{name} · {item['title']}"
             if not local.asset_data:
                 local.asset_mark()
+            if anchor:
+                local["paint_anchor_method"] = prior or brush.stroke_method
+                local["paint_anchor_source"] = name
+                local.stroke_method = 'ANCHORED'
+            elif prior:
+                local.stroke_method = prior
+                del local["paint_anchor_method"]
+                if "paint_anchor_source" in local:
+                    del local["paint_anchor_source"]
             if decal:
                 local.texture = texture
                 local.texture_slot.map_mode = 'VIEW_PLANE'
                 local.mask_texture = None
-                local.stroke_method = 'ANCHORED'
             else:
+                if anchor or prior:
+                    local.texture = None
                 local.mask_texture = texture
+                if anchor:
+                    local.mask_texture_slot.mask_map_mode = 'VIEW_PLANE'
             bpy.ops.brush.asset_activate(asset_library_type='LOCAL', relative_asset_identifier='Brush/' + local.name)
         else:
             brush.mask_texture = texture

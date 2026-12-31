@@ -209,7 +209,9 @@ def target_label(context, kind, replace):
         brush = context.tool_settings.image_paint.brush
         if not brush or brush.image_brush_type != 'DRAW':
             raise ValueError("Select a Draw brush to use a brush alpha")
-        return ("Equip a decal using " if kind == 'decal' else "Set mask texture on ") + brush.name
+        if kind in {'decal', 'stamp'}:
+            return f"Place a {kind} using {brush.name}"
+        return "Set mask texture on " + brush.name
     if kind == 'environment':
         return "Preview lighting in the 3D Viewport"
     if not obj.data.uv_layers.active:
