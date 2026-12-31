@@ -7,6 +7,7 @@ import bpy
 import bpy.utils.previews
 from bpy.props import BoolProperty, EnumProperty, IntProperty, PointerProperty, StringProperty
 
+from . import material_remote_ui as hosted_ui
 from . import material_browser_io as io, material_browser_preview as preview, material_catalog, material_pack
 
 _catalog = None
@@ -45,6 +46,12 @@ class MaterialBrowserState(bpy.types.PropertyGroup):
     view: EnumProperty(items=[(v.upper(), v, "") for v in material_catalog.VIEWS], update=changed)
     query: StringProperty(name="Search materials", update=changed, options={'TEXTEDIT_UPDATE'})
     filters: BoolProperty(name="Show Filters")
+    hosted: BoolProperty(name="Online Libraries")
+    hosted_url: StringProperty(name="Library URL", options={'SKIP_SAVE'})
+    hosted_query: StringProperty(name="Search Hosted Packs", options={'TEXTEDIT_UPDATE', 'SKIP_SAVE'})
+    hosted_size: IntProperty(name="Resolution", min=0, max=16384)
+    hosted_page: IntProperty(name="Page", min=1, default=1)
+    hosted_status: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     storage: BoolProperty(name="Library Storage")
     selected: StringProperty(options={'HIDDEN'})
     details: StringProperty(options={'HIDDEN'})
@@ -282,6 +289,10 @@ def draw(layout, context):
     state = context.window_manager.material_browser
     index = catalog()
     row = layout.row(align=True)
+    if state.hosted:
+        row.prop(state, "hosted", text="Back to Library", icon='BACK')
+        hosted_ui.draw(layout, context, state, index)
+        return
     if state.storage:
         row.prop(state, "storage", text="Back to Library", icon='BACK')
         io.draw_storage(layout, state, index)
@@ -290,6 +301,7 @@ def draw(layout, context):
     action(row, 'REFRESH', 'FILE_REFRESH')
     row.operator("material.paint_library_add", icon='FILE_FOLDER', text="")
     row.operator("material.publish_asset", icon='EXPORT', text="")
+    row.prop(state, "hosted", text="", icon='INTERNET')
     row.prop(state, "storage", text="", icon='PREFERENCES')
     row = layout.row(align=True)
     row.prop(state, "query", icon='VIEWZOOM', text="")
@@ -361,6 +373,7 @@ class VIEW3D_PT_material_browser(bpy.types.Panel):
 
 classes = (
     MaterialBrowserState,
+    hosted_ui.MATERIAL_OT_hosted_library,
     io.MATERIAL_OT_browser_install,
     io.MATERIAL_OT_browser_enqueue,
     io.MATERIAL_OT_browser_storage,
@@ -382,6 +395,7 @@ def register(enable):
             bpy.app.timers.unregister(tick)
         _job = _request = _indexing = None
         clear_icons()
+        hosted_ui.clear()
         io._queue.clear()
         del bpy.types.WindowManager.material_browser
         _catalog = None

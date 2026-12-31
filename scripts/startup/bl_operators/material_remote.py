@@ -6,10 +6,13 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
+import stat
 import struct
 import tempfile
 import threading
 import time
+import zipfile
 from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 from urllib.parse import urlsplit, urlunsplit
@@ -47,7 +50,10 @@ def relative(path):
 
 
 def cache_folder(parent, address):
-    return Path(parent) / 'hosted' / hashlib.sha256(endpoint(address).encode()).hexdigest()
+    folder = Path(parent) / 'hosted' / hashlib.sha256(endpoint(address).encode()).hexdigest()
+    if any(p.is_symlink() or p.is_junction() for p in (folder, folder.parent)):
+        raise ValueError("Choose a local material cache directory")
+    return folder
 
 
 def decode(raw):
@@ -141,7 +147,7 @@ def retry_delay(header):
             seconds = int(parsedate_to_datetime(header).timestamp()-time.time()) + 1
         except (ValueError, TypeError, OverflowError):
             seconds = 60
-    return max(1, min(86400, seconds))
+    return max(1, min(2**31, seconds))
 
 
 _retry = {}
@@ -242,18 +248,98 @@ class Hosted:
         return path
 
     def transfer(self, record, target):
-        """One selected resolution only. Never fetch the rest of the catalog."""
+        """Resume only when a strong ETag binds the missing suffix to the existing prefix."""
         link = record['archive']
-        with self.request(link['path']) as response:
-            if response.status != 200 or int(response.headers.get('Content-Length', -1)) != link['bytes']:
-                raise ValueError("Unexpected pack response size or status")
+        total = link['bytes']
+        validator = target.with_suffix('.etag')
+        headers = {}
+        self.progress = 0
+        if target.is_symlink() or validator.is_symlink():
+            raise ValueError("Unsafe partial download path")
+        if target.exists():
+            info = target.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ValueError("Invalid partial download")
+            if info.st_size == total and packs.file_digest(target) == link['sha256']:
+                self.progress = total
+                return
+            if (0 < info.st_size < total and validator.is_file() and validator.stat().st_size <= 256):
+                etag = validator.read_text(encoding='ascii')
+                if re.fullmatch(r'"[!#-~]+"', etag):
+                    self.progress = info.st_size
+                    headers = {'If-Range': etag, 'Range': f'bytes={self.progress}-'}
+        with self.request(link['path'], headers) as response:
+            etag = response.headers.get('ETag', '')
+            if response.status == 206:
+                expected = f"bytes {self.progress}-{total-1}/{total}"
+                if not headers or headers['If-Range'] != etag or response.headers.get('Content-Range') != expected:
+                    target.unlink(missing_ok=True)
+                    raise ValueError("Remote file changed during resume")
+            elif response.status == 200:
+                self.progress = 0
+                target.unlink(missing_ok=True)
+                validator.unlink(missing_ok=True)
+                if re.fullmatch(r'"[!#-~]{1,250}"', etag):
+                    store(validator, etag.encode('ascii'))
+            else:
+                raise ValueError("Unexpected hosted response status")
+            if int(response.headers.get('Content-Length', -1)) != total-self.progress:
+                raise ValueError("Hosted pack length changed")
             deadline = time.monotonic()+1800
-            with target.open('xb') as file:
+            with target.open('ab' if self.progress else 'xb') as file:
                 while data := response.read1(256*1024):
                     self.check()
                     self.progress += len(data)
-                    if self.progress > link['bytes'] or time.monotonic() > deadline:
+                    if self.progress > total or time.monotonic() > deadline:
                         raise ValueError("Unexpected pack transfer size or duration")
                     file.write(data)
-        if self.progress != link['bytes'] or packs.file_digest(target) != link['sha256']:
-            raise ValueError("Incomplete or corrupt pack transfer")
+        if self.progress != total:
+            raise OSError("Transfer interrupted. Request the same version to resume")
+        if packs.file_digest(target) != link['sha256']:
+            target.unlink()
+            raise ValueError("Pack checksum failed. Refresh the hosted listing")
+
+    def confirm(self, record):
+        current = next((r for r in self.refresh()['packs'] if r['id'] == record['id']), None)
+        if current != record:
+            raise ValueError("This pack changed or was retired. Check the refreshed listing")
+
+    def stage(self, record, destination):
+        """Only a checked working copy can be passed to the existing offline install path."""
+        from .material_browser_io import unzip
+        self.confirm(record)
+        archive = record['archive']
+        path = self.folder / (archive['sha256']+'.part')
+        destination.mkdir(parents=True, exist_ok=True)
+        if path.is_symlink():
+            raise ValueError("Unsafe partial download path")
+        available = shutil.disk_usage(self.folder).free
+        if available < archive['bytes']:
+            raise OSError("Free more space for the download")
+        self.transfer(record, path)
+        work = tempfile.TemporaryDirectory(prefix='.gu-hosted-', dir=destination)
+        try:
+            with zipfile.ZipFile(path) as package:
+                files = package.infolist()
+                size = sum(f.file_size for f in files)
+                if size > packs.MAX_BYTES or len(files) > packs.MAX_FILES + packs.MAX_ITEMS + 1:
+                    raise ValueError("Pack exceeds installation limits")
+                if shutil.disk_usage(destination).free < 2*size:
+                    raise OSError("Free more space to stage and install this pack")
+            self.check()
+            root = Path(work.name)
+            unzip(path, root)
+            if packs.file_digest(root/'pack.json') != record['manifest_sha256']:
+                raise ValueError("Unexpected pack manifest")
+            report = packs.validate_pack(root)
+            if report['id'] != record['id'] or report['version'] != record['version']:
+                raise ValueError("Pack ID or version differs from the listing")
+            self.confirm(record)
+            self.check()
+            return work
+        except BaseException:
+            work.cleanup()
+            raise
+        finally:
+            path.unlink(missing_ok=True)
+            path.with_suffix('.etag').unlink(missing_ok=True)

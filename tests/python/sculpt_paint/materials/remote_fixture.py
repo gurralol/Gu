@@ -92,3 +92,37 @@ def mock(folder, files):
         with patch.object(client.stop, 'wait', return_value=False):
             yield host, client
     remote._retry.clear()
+
+
+@contextmanager
+def loopback(files):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    requested = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            path = self.path.removeprefix('/')
+            requested.append(path)
+            if path not in files:
+                self.send_error(404)
+                return
+            raw = files[path]
+            self.send_response(200)
+            self.send_header("Content-Type", content_type(path))
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield 'http://127.0.0.1:'+str(server.server_port), requested
+        finally:
+            server.shutdown()
+            worker.join()
