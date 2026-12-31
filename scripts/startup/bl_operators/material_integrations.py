@@ -13,11 +13,13 @@ from bpy.types import Operator, Panel, PropertyGroup
 from . import material_recipe, paint_maps, paint_stack, material_pattern_link
 from . import material_garment_inputs as garment
 from . import material_wear_inputs as wear
+from . import material_pose_inputs as pose
 
 
 KINDS = [
     *garment.KINDS,
     *wear.KINDS,
+    *pose.KINDS,
     ('PATTERN', "Shared Pattern", "A common object-space pattern for sculpt and paint"),
     ('SCULPT_MASK', "Sculpt Mask", "Live sculpt mask or a saved sculpt layer mask"),
     ('RELIEF', "Sculpt Relief", "Signed height relative to the mesh sculpt layer basis"),
@@ -32,6 +34,11 @@ class MaterialInputOptions(PropertyGroup):
     last: IntProperty(name="End", default=1)
     follow: BoolProperty(name="Through Current Frame", description="Accumulate samples up to the displayed frame")
     wear_attribute: StringProperty(name="Field", description="Evaluated Float point attribute to record")
+    reference: EnumProperty(name="Rest", items=[
+        ('MESH', "Original Mesh", "Capture edge lengths before deformation"),
+        ('CURRENT', "Current Pose", "Capture the displayed shape when adding the layer")])
+    full_strain: FloatProperty(name="Full Strength", subtype='PERCENTAGE', default=15., min=.01, max=1000.,
+                               description="Edge length change giving full coverage at unit gain")
     panel: IntProperty(name="Panel ID", default=1, min=1)
     pitch: FloatProperty(name="Pitch", description="Pattern UV intervals for grain or rest length for stitches",
                          default=.08, min=.0001, precision=4)
@@ -44,6 +51,7 @@ class MaterialInputOptions(PropertyGroup):
 def options(opt):
     return {'kind': opt.kind, 'gain': opt.gain, 'invert': opt.invert, 'sculpt_layer': opt.sculpt_layer,
             'first': opt.first, 'last': opt.last, 'follow': opt.follow,
+            'reference': opt.reference, 'full_strain': opt.full_strain,
             'panel': opt.panel, 'pitch': opt.pitch, 'trim_width': opt.trim_width, 'angle': opt.angle}
 
 
@@ -69,9 +77,11 @@ def sculpt_mask(mesh, name):
     return read(attr.data, 'value')
 
 
-def field(obj, stack, data, layer, *, scene=None):
+def field(obj, stack, data, layer, *, scene=None, graph=None):
     mesh = obj.data
     kind = data['kind']
+    if kind in pose.NAMES:
+        return pose.values(obj, layer, data, graph)
     if kind in wear.ATTRIBUTES:
         return wear.values(obj, data, (scene or bpy.context.scene).frame_current)
     if kind in garment.NAMES:
@@ -90,6 +100,7 @@ def field(obj, stack, data, layer, *, scene=None):
 def layout_id(mesh, stack, slots):
     digest = blake2b(digest_size=16)
     for data in (read(mesh.loops, 'vertex_index', dtype=np.int32),
+                 read(mesh.loop_triangles, 'loops', 3, np.int32),
                  read(mesh.polygons, 'loop_total', dtype=np.int32),
                  read(mesh.polygons, 'material_index', dtype=np.int32), read(mesh.uv_layers.active.uv, 'vector', 2)):
         digest.update(data)
@@ -117,7 +128,7 @@ _errors = {}
 _busy = False
 
 
-def refresh(layer, *, force=False, data=None, scene=None):
+def refresh(layer, *, force=False, data=None, scene=None, graph=None):
     """Update changed triangles only. Each changed image tile is published in one RNA write."""
     stack = layer.id_data.paint_stack
     obj = stack.source_object
@@ -125,7 +136,7 @@ def refresh(layer, *, force=False, data=None, scene=None):
         raise ValueError("Restore the bound mesh and UV map")
     mesh = obj.data
     data = data or json.loads(layer['gu_input'])
-    values = np.asarray(field(obj, stack, data, layer, scene=scene), np.float32)
+    values = np.asarray(field(obj, stack, data, layer, scene=scene, graph=graph), np.float32)
     if len(values) != len(mesh.vertices) or not np.isfinite(values).all():
         raise ValueError("Restore matching finite mesh data")
     def adjust(signal):
@@ -149,7 +160,8 @@ def refresh(layer, *, force=False, data=None, scene=None):
             changed = changed.any(axis=1)
         if not changed.any():
             return 0
-    selected = affected(mesh, changed)
+    animated = data['kind'] in pose.NAMES or data['kind'] in wear.ATTRIBUTES
+    selected = None if animated else affected(mesh, changed)
     count = 0
     for tile in paint_stack.tile_numbers(stack):
         buffer = paint_stack.tile_buffer(image, tile)
@@ -157,6 +169,14 @@ def refresh(layer, *, force=False, data=None, scene=None):
         if buffer.size[:] != (n, n):
             raise ValueError("Restore the linked layer's image dimensions")
         rgba = np.zeros((n, n, 4), np.float32)
+        if animated:
+            n_values = pose.project(mesh, slots, n, tile, layout[0], values, rgba)
+            if n_values is not None:
+                buffer.pixels.foreach_set(rgba.ravel())
+                count += n_values
+                continue
+            if selected is None:
+                selected = affected(mesh, changed)
         if changed is not None:
             buffer.pixels.foreach_get(rgba.ravel())
         wrote = False
@@ -216,12 +236,16 @@ def flush():
 
 @persistent
 def updated(_scene, graph):
-    if _busy or not graph.id_type_updated('MESH'):
+    if _busy or not (graph.id_type_updated('MESH') or graph.id_type_updated('OBJECT')):
         return
     meshes = {change.id.original for change in graph.updates if isinstance(change.id, bpy.types.Mesh)}
+    posed = {change.id.original for change in graph.updates
+             if change.is_updated_geometry and isinstance(change.id, bpy.types.Object)}
+    if not posed and not meshes:
+        return
     for mat, layer in links():
         obj = mat.paint_stack.source_object
-        if obj and obj.data in meshes:
+        if obj and (obj.data in meshes or obj in posed):
             schedule(obj)
 
 
@@ -239,8 +263,8 @@ def frame_changed(scene, graph=None):
                 continue
             try:
                 data = json.loads(layer['gu_input'])
-                if data['kind'] in wear.ATTRIBUTES and data['follow']:
-                    refresh(layer, data=data, scene=scene)
+                if data['kind'] in pose.NAMES or (data['kind'] in wear.ATTRIBUTES and data['follow']):
+                    refresh(layer, data=data, scene=scene, graph=graph)
             except (ValueError, KeyError, RuntimeError) as error:
                 _errors[mat.session_uid, layer.uid] = str(error)
     finally:
@@ -249,6 +273,7 @@ def frame_changed(scene, graph=None):
 
 @persistent
 def reset(_unused):
+    pose.layouts.clear()
     _cache.clear()
     _errors.clear()
     _pending.clear()
@@ -278,6 +303,7 @@ def listen(enable):
         del bpy.types.Scene.material_pattern_link
         del paint_stack.MaterialPaintLayer.pattern_asset
         del paint_stack.MaterialPaintLayer.pattern_linked
+        pose.layouts.clear()
         _cache.clear()
         _pending.clear()
     for registry, fn in ((handlers.depsgraph_update_post, updated), (handlers.load_post, reset),
@@ -300,9 +326,15 @@ def add(obj, data):
     stack = material_surface_mesh.target(obj, mat)
     if not paint_stack.principled(mat):
         raise ValueError("Restore the live Principled shader")
-    field(obj, stack, data, None)
+    if data['kind'] in pose.NAMES:
+        rest = pose.capture(obj, data)
+    else:
+        rest = None
+        field(obj, stack, data, None)
     label = next(name for kind, name, _ in KINDS if kind == data['kind'])
     layer = material_recipe.insert_layer(mat, label, fill=False)
+    if rest is not None:
+        layer['gu_rest_length'] = rest
     layer['gu_input'] = json.dumps(data)
     layer.coverage['_gu_paint_lock'] = 1
     layer.lock_height = layer.lock_roughness = layer.lock_metallic = True
@@ -341,6 +373,8 @@ class MATERIAL_OT_input_layer(Operator):
                 refresh(layer)
                 layer.coverage.pack()
                 del layer['gu_input']
+                if 'gu_rest_length' in layer:
+                    del layer['gu_rest_length']
                 if not layer.locked and '_gu_paint_lock' in layer.coverage:
                     del layer.coverage['_gu_paint_lock']
         except (ValueError, RuntimeError) as error:
@@ -369,6 +403,9 @@ class VIEW3D_PT_material_inputs(Panel):
             return
         if opt.kind == 'SCULPT_MASK':
             layout.prop(opt, 'sculpt_layer')
+        if opt.kind in pose.NAMES:
+            layout.prop(opt, 'reference')
+            layout.prop(opt, 'full_strain')
         if opt.kind in wear.ATTRIBUTES:
             wear.draw(layout, context, opt)
         if opt.kind == 'PANEL':
@@ -385,6 +422,10 @@ class VIEW3D_PT_material_inputs(Panel):
         layer = active(context).active
         if layer.get('gu_input'):
             layout.label(text=layer.name, icon='LINKED')
+            data = json.loads(layer['gu_input'])
+            if data['kind'] in pose.NAMES:
+                ref = "Original Mesh" if data['reference'] == 'MESH' else f"Frame {data['frame']}"
+                layout.label(text=f"Rest · {ref}", icon='ARMATURE_DATA')
             error = _errors.get((layer.id_data.session_uid, layer.uid))
             if error:
                 layout.label(text=error, icon='ERROR')

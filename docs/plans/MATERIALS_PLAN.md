@@ -349,7 +349,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [x] **15.2** Share an explicit pattern asset between sculpt geometry and painted channels with independent overrides. Check scale alignment after transforms and detaching one instance.
 - [x] **15.3** Expose garment seam distance, panel ID, grain direction and stitch paths as material inputs. Verify continuity across sewn panels and disclose missing attributes after remeshing.
 - [x] **15.4** Consume recorded contact, sliding distance and strain fields as optional wear inputs. Use cached simulation data and explicit frame ranges. Scrubbing or exporting must not advance the simulation.
-- [ ] **15.5** Add pose-dependent wrinkle and stretch masks with a rest reference. Test random frame access and rendering. Offer frozen output for export and document animated texture costs.
+- [x] **15.5** Add pose-dependent wrinkle and stretch masks with a rest reference. Test random frame access and rendering. Offer frozen output for export and document animated texture costs.
 - [ ] **15.6** Convert existing painterly treatments into composable graph presets. Demo a stylized character with baked highlights, directional grain and hand-painted corrections in Eevee and Cycles.
 
 ### 16. Expansion decisions
@@ -675,3 +675,5 @@ measurements where relevant, limitations and the path to any external review fil
 **15.4** — Five integration tests passed. A captured point attribute and imported samples covered mean contact, cumulative sliding, peak strain, invalid topology, gaps and reverse access. The frame observer saw exactly six requested frame changes and zero added by paint export. The foreground demo froze and undid, then a fresh profile reopened Recorded Slide.blend and reproduced masks at frames 1, 8, 2 and 1. Inputs are explicit cached fields. Native physics does not emit all three automatically.
 
 **14.1b** — The Industrial library prototype rejected a legal lower bound of 0.12 after RNA rounded the socket. designer_test.py passed all nine cases including lower and upper endpoints, invalid inputs and preserving exact authored overrides through migration.
+
+**15.5** — Six integration tests, the foreground pose demo and four CPU Cycles renders passed. Random frame access, a direct shape-key change, two rest choices, topology rejection, streaming fallback and frozen masks were checked. Render luminance matched at frames 1 and 9 and darkened in order at frames 7 and 3. Reusing the bounded UV lookup reduced changed 512px grid-frame updates from 577–615 ms to 26–31 ms. See Stage5/Integrations/15.5-performance.json and Pose Wrinkles.blend.

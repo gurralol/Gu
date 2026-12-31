@@ -215,6 +215,68 @@ class RecordedWear(unittest.TestCase):
             live.refresh(layer)
 
 
+def pose_keys(obj, local=False):
+    obj.shape_key_add(name="Rest")
+    key = obj.shape_key_add(name="Fold and extend")
+    for point in key.data:
+        co = point.co
+        if local:
+            co.x -= .052*np.sin(10.*co.x+co.y)*np.exp(-1.6*co.x**2-.9*co.y**2)
+        else:
+            co.x *= .7
+            co.y *= 1.2
+    for frame, value in ((1, 0.), (3, 1.), (7, .5), (9, 0.)):
+        key.value = value
+        key.keyframe_insert('value', frame=frame)
+    bpy.context.scene.frame_set(1)
+    return key
+
+
+class Pose(unittest.TestCase):
+    def test_pose(self):
+        obj = setup()
+        scene = bpy.context.scene
+        opt = scene.material_input
+        key = pose_keys(obj)
+        opt.kind, opt.full_strain = 'POSE_FOLD', 30.
+        layer = live.add(obj, live.options(opt))
+        for frame, expected in ((7, .5), (1, 0.), (3, 1.), (9, 0.), (3, 1.)):
+            scene.frame_set(frame)
+            np.testing.assert_allclose(alpha(obj), expected, atol=.5001/255)
+        # Large layouts can be streamed without retaining additional maps.
+        budget = live.pose._LAYOUT_BYTES
+        try:
+            live.pose._LAYOUT_BYTES = 0
+            reference = alpha(obj)
+            live.refresh(layer, force=True)
+            np.testing.assert_array_equal(alpha(obj), reference)
+        finally:
+            live.pose._LAYOUT_BYTES = budget
+        key.value = .25
+        bpy.context.view_layer.update()
+        live.flush()
+        np.testing.assert_allclose(alpha(obj), .25, atol=.5001/255)
+        scene.frame_set(3)
+        opt.kind, opt.full_strain = 'POSE_STRETCH', 20.
+        layer = live.add(obj, live.options(opt))
+        np.testing.assert_allclose(alpha(obj), 1., atol=.5001/255)
+        self.assertIn('gu_rest_length', layer)
+        self.assertEqual(bpy.ops.material.input_layer(action='FREEZE'), {'FINISHED'})
+        self.assertNotIn('gu_rest_length', layer)
+        scene.frame_set(9)
+        np.testing.assert_allclose(alpha(obj), 1., atol=.5001/255)
+        opt.reference = 'CURRENT'
+        scene.frame_set(3)
+        live.add(obj, live.options(opt))
+        np.testing.assert_allclose(alpha(obj), 0., atol=.5001/255)
+        scene.frame_set(1)
+        np.testing.assert_allclose(alpha(obj), 1., atol=.5001/255)
+        obj.modifiers.new("Topology", 'TRIANGULATE')
+        bpy.context.view_layer.update()
+        with self.assertRaisesRegex(ValueError, 'edge order'):
+            live.add(obj, live.options(opt))
+
+
 if __name__ == '__main__':
     if not unittest.main(argv=[__file__], exit=False).result.wasSuccessful():
         raise AssertionError("Material input checks failed")

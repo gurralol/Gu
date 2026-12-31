@@ -32,7 +32,7 @@ def run():
     hit('ESC')
     yield .45
     obj = ctx.object
-    if step in {'15.1', '15.2', '15.4'}:
+    if step in {'15.1', '15.2', '15.4', '15.5'}:
         mat = obj.active_material
         bpy.ops.object.delete()
         bpy.ops.mesh.primitive_grid_add(x_subdivisions=64, y_subdivisions=48, size=3.)
@@ -43,7 +43,7 @@ def run():
     assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
     area = next(a for a in ctx.screen.areas if a.type == 'VIEW_3D')
     area.spaces.active.region_3d.view_distance = 6.
-    if step in {'15.1', '15.2', '15.4'}:
+    if step in {'15.1', '15.2', '15.4', '15.5'}:
         from mathutils import Euler
         area.spaces.active.region_3d.view_rotation = Euler((.58, .08, .28)).to_quaternion()
         area.spaces.active.overlay.show_overlays = False
@@ -52,6 +52,11 @@ def run():
     area.spaces.active.shading.type = 'MATERIAL'
     ctx.window.event_simulate(type='MOUSEMOVE', value='NOTHING', x=350, y=620)
     opt = ctx.scene.material_input
+    if step == '15.5':
+        sys.path.insert(0, str(Path(__file__).parent))
+        from integrations_test import pose_keys
+        pose_keys(obj, local=True)
+        opt.kind, opt.full_strain = 'POSE_FOLD', 25.
     if step == '15.4':
         from bl_operators import material_wear_inputs as wear
         opt.kind, opt.first, opt.last, opt.follow = 'SLIDING', 1, 8, True
@@ -115,6 +120,13 @@ def run():
         print("PASS pattern pair, local scale, detach and undo")
         return
     assert bpy.ops.material.input_layer('EXEC_DEFAULT', True) == {'FINISHED'}
+    if step == '15.5':
+        for frame in (1, 9, 7, 3):
+            ctx.scene.frame_set(frame)
+            yield .25
+        assert surf.pixels(stack.active.coverage, 1001)[..., 3].max() > .85
+        ctx.scene.frame_end = 9
+        bpy.ops.wm.save_as_mainfile(filepath=str(Path(folder)/"Pose Wrinkles.blend"))
     if step == '15.4':
         for frame in (1, 8, 2, 6):
             ctx.scene.frame_set(frame)
