@@ -392,6 +392,7 @@ load_issues = {}
 
 @bpy.app.handlers.persistent
 def check_loaded(_file):
+    _generations.clear()
     load_issues.clear()
     for mat in bpy.data.materials:
         if mat.paint_stack.version >= 2:
@@ -399,3 +400,83 @@ def check_loaded(_file):
             if errors:
                 load_issues[mat.session_uid] = errors
                 print(f"Material Paint: {mat.name}: {errors[0]}")
+
+
+# Only scalar identities cross an evaluation boundary. Never hold RNA wrappers
+# across undo, file loads or object removal.
+class Request(NamedTuple):
+    material_id: int
+    set_id: str
+    object_id: int
+    channel: str
+    tile: int
+    mip: int
+    rect: tuple | None
+    quality: str
+    generation: int
+
+
+class Result(NamedTuple):
+    request: Request
+    channels: dict
+    warnings: tuple
+    dependencies: tuple
+
+
+_generations = {}
+_serial = 0
+
+
+def request(stack, channel='ALL', *, tile=1001, mip=0, rect=None, quality='FINAL'):
+    global _serial
+    if quality not in {'PREVIEW', 'FINAL'} or (quality == 'FINAL' and mip):
+        raise ValueError("Final output requires full resolution")
+    if channel not in (*ROLES, 'ALL') or not stack.source_object:
+        raise ValueError("Choose a valid channel and source object")
+    _serial += 1
+    uid = stack.id_data.session_uid
+    _generations[uid] = _serial
+    return Request(uid, stack.uid, stack.source_object.session_uid, channel, tile, mip,
+                   None if rect is None else tuple(rect), quality, _serial)
+
+
+def current(job):
+    if _generations.get(job.material_id) != job.generation:
+        return None
+    mat = next((m for m in bpy.data.materials if m.session_uid == job.material_id), None)
+    if mat and mat.paint_stack.uid == job.set_id:
+        obj = mat.paint_stack.source_object
+        if obj and obj.session_uid == job.object_id and obj.active_material == mat:
+            return mat
+    return None
+
+
+def snapshot(job, *, bases=None, cache=None):
+    """Synchronous CPU snapshot of requested channels. None denotes cancellation."""
+    from . import material_eval
+    mat = current(job)
+    if not mat:
+        return None
+    stack = mat.paint_stack
+    obj = stack.source_object
+    validate(stack, obj)
+    kwargs = dict(obj=obj, tile=job.tile, mip=job.mip, rect=job.rect, cache=cache)
+    if job.channel == 'ALL':
+        channels = material_eval.evaluate_all(stack, bases=bases, **kwargs)
+    else:
+        base = (bases or {}).get(job.channel)
+        channels = {job.channel: material_eval.evaluate(stack, job.channel, base=base, **kwargs)}
+    if not current(job):
+        return None
+    deps = [stack.uid, obj.session_uid, obj.data.session_uid]
+    deps.extend(g.uid for g in stack.groups)
+    for layer in stack.layers:
+        deps.append(layer.uid)
+        deps.extend(e.uid for e in layer.effects)
+        deps.extend(getattr(layer, role + "_settings").uid for role in ROLES)
+        deps.extend(img.session_uid for img in (layer.coverage, layer.mask, layer.pigment, layer.baked_mask) if img)
+    deps.extend(m.image.session_uid for m in stack.maps if m.image)
+    warnings = tuple(f"{m.name} needs a rebake" for m in stack.maps if m.stale)
+    for values, alpha in channels.values():
+        values.flags.writeable = alpha.flags.writeable = False
+    return Result(job, channels, warnings, tuple(deps))
