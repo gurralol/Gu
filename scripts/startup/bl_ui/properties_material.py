@@ -558,33 +558,44 @@ def draw_paint_settings(layout, stack, context):
         box = layout.box()
         settings = getattr(layer, prop + "_settings")
         locked = getattr(layer, "lock_" + prop)
-        header = box.row(align=True)
         owner = pattern_owner(layer, prop)
         source = getattr(layer, owner + "_settings")
         icon = surface_patterns.channel_icon(source) if not locked else 0
-        if icon:
-            header.template_icon(icon_value=icon, scale=2.1)
-            header.separator()
-        controls = header.column(align=True)
-        row = controls.row(align=True)
+        region = getattr(context, "region", None)
+        width = region.width / bpy.context.preferences.system.ui_scale if region else 0
+        wide = width >= (446 if icon else 386)
+        header = box.row()
+        if icon and width >= 342:
+            header.template_icon(icon_value=icon, scale=1.15 if wide else 2.1)
+        # Keep distinct row bounds for color picker, blend and pattern controls.
+        controls = header.column()
+        top = controls.row()
+        name = top.row()
+        name.ui_units_x = 5.0 if not wide else 4.2
+        name.label(text=label)
         interpolate = source.pattern != 'NONE' and not settings.use_pattern_as_mask
-        if interpolate:
-            row.label(text=label)
-        else:
-            value = row.row(align=True)
+        if not interpolate:
+            value = top.row()
+            if wide:
+                value.ui_units_x = 4.2
             value.enabled = not locked and not (prop == "color" and layer.pigment)
-            value.prop(layer, prop, text=label)
-        if source.pattern != 'NONE' and not locked:
-            row.prop(settings, "invert_pattern", text="", icon='ARROW_LEFTRIGHT', toggle=True)
-        row.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
+            value.prop(layer, prop, text="", slider=prop != "color")
+        if not locked:
+            row = top if wide else controls.row()
+            blend = row.row()
+            if wide:
+                blend.ui_units_x = 4.1
+            blend.prop(settings, "blend", text="")
+            picker = row.row(align=True)
+            if owner == prop:
+                surface_patterns.draw_channel_picker(picker, settings, prop)
+            else:
+                picker.label(text=surface_patterns.CHANNEL_LABELS[source.pattern], icon='LINKED')
+            if source.pattern != 'NONE':
+                top.prop(settings, "invert_pattern", text="", icon='ARROW_LEFTRIGHT', toggle=True)
+        top.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
         if locked:
             continue
-        row = controls.row(align=True)
-        row.prop(settings, "blend", text="")
-        if owner == prop:
-            surface_patterns.draw_channel_picker(row, settings, prop)
-        else:
-            row.label(text=surface_patterns.CHANNEL_LABELS[source.pattern], icon='LINKED')
         link = box.split(factor=.44)
         link.label(text="Link Pattern From")
         link.prop(settings, "pattern_source", text="")

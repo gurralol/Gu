@@ -330,7 +330,7 @@ response separately. Curvature still reports the signed bend.
   and Recess Depth. Compare input-to-visible feedback and worst frame
   stalls against the same scene without the generator. Reuse unchanged
   geometry maps during strokes. Verify final mask accuracy, undo and save.
-- [ ] **UI.7e** Keep the entire Base Color swatch visible. The lower
+- [x] **UI.7e** Keep the entire Base Color swatch visible. The lower
   edge appears partly hidden behind Mix and Fine Grain in the supplied
   screenshot. Check visual spacing and click targets at narrow and wide
   panel widths and multiple UI scales, including Use Pattern as Mask.
@@ -347,3 +347,23 @@ response separately. Curvature still reports the signed bend.
   Close-up shows a symmetric notch centered on the vertical inward
   crease where it meets the outward rim. Test whether strongest absolute
   signed curvature suppresses the outward band near the junction.
+
+### UI.7 verification
+
+- The installed build passed the 77 painting and material tests. The
+  foreground tray also passed on Vulkan, including idle refresh checks,
+  undo, redo, previews and reopening with the correct paint canvas.
+- Before the fix, two-second samples recorded 28 mask publications with
+  Recess Depth enabled and 46 with it disabled. The same test recorded
+  zero in both states after the fix. Simple full-opacity Multiply masks
+  now use the painted texture directly. Groups, filters and other blend
+  modes retain ordered evaluation.
+- New manual Cavity, Curvature and AO bakes store their own settings.
+  Older bakes without a snapshot use the current dialog on first replay.
+  Rebake an older Curvature map to regenerate the corrected corner profile.
+- Polygon Fill changed 19,902 texels on a second painted mask in the
+  foreground test. Undo and redo preserved the sibling mask.
+- Checked 326 and 546 pixel Properties panels and 125% UI scale. Separate
+  clicks opened the color picker and blend menu. One isolated test window
+  crashed in GPU resource cleanup. The repeat and installed Vulkan
+  walkthrough completed without that crash.
