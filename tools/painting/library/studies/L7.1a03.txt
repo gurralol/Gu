@@ -1,0 +1,9 @@
+Black Acrylic | noise 4 | grain 12 25 | multiply .47 1.4 .19 .66 | 08090a 111215 181a1d | .28 .00002 .29 .17 0
+ABS Plastic | cells 135 | !grunge 31 .85 | max .68 .92 .18 .75 | 676566 9d9a8f b9b8b2 | .2 .00008 .6 .45 0
+Frosted Glass | fractal 84 .55 | clouds 22 .7 | difference .48 .69 .07 .56 | 81969a b8d0d2 d5e6e9 | .19 .00016 .73 .48 0
+Corrugated Cardboard | rib 3 35 .25 | grain 11 8 | union .8 1.6 | 644127 a8794b d3a877 | .3 .0012 .82 .71 0
+Packing Foam | !edge 42 | cells 83 | multiply .91 1.2 .2 .86 | a79583 e5deca fff5dd | .18 .0006 .8 .73 0
+Cork Gasket | island 66 | grunge 24 2 | multiply .56 1.4 | 5d3720 a97045 e6b27b | .27 .0009 .86 .75 0
+Asphalt | !island 78 | !cells 39 | multiply .72 1 | 121012 39383a 777974 | .48 .0026 .88 .65 0
+Cinder Block | panel 2 4 .06 .5 | grunge 31 2.8 | multiply .78 .75 | a99d88 514f48 97978d | .69 .002 .89 .76 0
+Quarry Tile | panel 3 3 .02 | clouds 9 2 | multiply .42 .94 | 817974 77432a b66540 | .91 .003 .81 .5 0

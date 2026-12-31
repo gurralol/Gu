@@ -209,7 +209,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.0c** Add authoring, repeatable validation and review tools for the launch work orders.
 - [x] **L7.1a01** Industrial · review one prototype for each of the ten source types (10).
 - [x] **L7.1a02** Industrial · base 002–010 (9).
-- [ ] **L7.1a03** Industrial · base 011–019 (9).
+- [x] **L7.1a03** Industrial · base 011–019 (9).
 - [ ] **L7.1a04** Industrial · base 020–024, environment 002–005 (9).
 - [ ] **L7.1a05** Industrial · procedural 002–006 (5).
 - [ ] **L7.1a06** Industrial · procedural 007–012 (6).
@@ -456,3 +456,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.0d** — cutouts.py allocated 318 ledger IDs across 37 orders of 5–10. Inspected one seven-item mixed pilot per theme under Stage5/Cutouts. cutout_build.py checked actual byte range, border, thumbnail, packed image import and alpha before scaling. Vector drawing requires system Python, pycairo and Pillow only at build time.
 
 **L7.1a02** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 7.415 s · 43,398,156 bytes. Compared zinc flake sizes, linear brushing, solder pooling and carbon weave. Adjusted the chrome control off a float boundary. See `Stage5/Review/L7.1a02/report.json` and `sheet.png`.
+
+**L7.1a03** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 7.451 s · 43,465,932 bytes. Verified acrylic, grain, foam pores, cement joints and glazing at tile scale. Frosted glass represents an opaque finish. See `Stage5/Review/L7.1a03/report.json` and `sheet.png`.
