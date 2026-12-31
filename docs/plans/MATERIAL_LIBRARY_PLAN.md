@@ -284,7 +284,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.3a16** Character · pattern 009–016 (8).
 - [x] **L7.3a17** Character · pattern 017–024 (8).
 - [x] **L7.3d01** Character · Nose Pores to Nose Bandage (7).
-- [ ] **L7.3d02** Character · Crow's Feet to Knuckle Wrinkle (9).
+- [x] **L7.3d02** Character · Crow's Feet to Knuckle Wrinkle (9).
 - [ ] **L7.3d03** Character · Nail Bed to Fur Collar (9).
 - [ ] **L7.3d04** Character · Feather Tip to Hoof Ridge (10).
 - [ ] **L7.3d05** Character · Shell Scute to Buttonhole (9).
@@ -598,3 +598,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.3a16** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 6.328 s · 7,731,293 bytes. Reviewed shell relief, belly bands, spine rows, cable loops and fabric crossings. See `Stage5/Review/L7.3a16/report.json` and `sheet.png`.
 
 **L7.3a17** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 5.79 s · 5,129,783 bytes. Compared block and stripe checks, lace intersections, braid direction, tooth spacing, stitch length and buttons. See `Stage5/Review/L7.3a17/report.json` and `sheet.png`.
+
+**L7.3d02** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.3d02/report.json.
