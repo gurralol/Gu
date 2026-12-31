@@ -12,6 +12,7 @@
 
 namespace blender {
 struct Main;
+struct Material;
 struct MaterialPaintData;
 struct Image;
 struct ImBuf;
@@ -47,6 +48,12 @@ const char *refresh_preview(const MaterialPaintData &stack,
                             ImBuf &buffer,
                             bool create,
                             int &r_changed_blocks);
+
+/** Owned output textures are disposable. Losing the adapter never prevents editing sources. */
+inline constexpr char live_tag[] = "_gu_native_live_v1";
+inline constexpr char output_tag[] = "_gu_native_output_v1";
+const char *refresh_live(Material &material, bool pack = false);
+void refresh_live(Main &main);
 
 struct Snapshot;
 

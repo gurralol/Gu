@@ -408,6 +408,10 @@ bool write_with_sources(Main &bmain,
       BKE_reportf(reports, RPT_ERROR, "%s: %s", material.id.name + 2, error);
       return false;
     }
+    if (const char *warning = refresh_live(material, true)) {
+      /* A damaged optional adapter must never prevent recovery of authored sources. */
+      BKE_reportf(reports, RPT_WARNING, "%s: %s. Republish to refresh", material.id.name + 2, warning);
+    }
     for (PaintStackItem &item : stack.items) {
       if (item.image && !ID_IS_LINKED(item.image) && !ID_IS_OVERRIDE_LIBRARY(item.image)) {
         sources.add(item.image);

@@ -464,6 +464,9 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
   if (Image *image = active_image(stack)) {
     ED_space_image_sync(CTX_data_main(C), image, true);
   }
+  if (const char *warning = refresh_live(*mat)) {
+    BKE_report(op->reports, RPT_WARNING, warning);
+  }
   DEG_id_tag_update(&mat->id, ID_RECALC_SHADING);
   WM_event_add_notifier(C, NC_MATERIAL | ND_SHADING, mat);
   return OPERATOR_FINISHED;

@@ -82,6 +82,7 @@ const EnumPropertyItem rna_enum_ramp_blend_items[] = {
 #  include "BKE_library.hh"
 #  include "BKE_main.hh"
 #  include "BKE_material.hh"
+#  include "BKE_material_paint_eval.hh"
 #  include "BKE_mesh.hh"
 #  include "BKE_mesh_types.hh"
 #  include "BKE_node.hh"
@@ -258,13 +259,19 @@ static void rna_Material_draw_update(Main * /*bmain*/, Scene * /*scene*/, Pointe
   WM_main_add_notifier(NC_MATERIAL | ND_SHADING_DRAW, ma);
 }
 
+static void rna_native_paint_update(Main *bmain, Scene *scene, PointerRNA *ptr)
+{
+  bke::material_paint::refresh_live(*id_cast<Material *>(ptr->owner_id));
+  rna_Material_draw_update(bmain, scene, ptr);
+}
+
 static void rna_native_paint_flags_update(Main *bmain, Scene *scene, PointerRNA *ptr)
 {
   Material *material = id_cast<Material *>(ptr->owner_id);
   if (scene && material->native_paint.active_uid[0]) {
     BKE_texpaint_slot_refresh_cache(scene, material, nullptr);
   }
-  rna_Material_draw_update(bmain, scene, ptr);
+  rna_native_paint_update(bmain, scene, ptr);
 }
 
 static void rna_Material_texpaint_begin(CollectionPropertyIterator *iter, PointerRNA *ptr)
@@ -1151,11 +1158,11 @@ static void rna_def_native_paint(BlenderRNA *brna)
   RNA_def_property_clear_flag(prop, PROP_EDITABLE);
   prop = RNA_def_property(srna, "opacity", PROP_FLOAT, PROP_FACTOR);
   RNA_def_property_range(prop, 0, 1);
-  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_Material_draw_update");
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
 
   prop = RNA_def_property(srna, "value", PROP_FLOAT, PROP_NONE);
   RNA_def_property_array(prop, 4);
-  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_Material_draw_update");
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
 
   static const EnumPropertyItem blends[] = {
       {0, "MIX", 0, "Mix", ""},
@@ -1169,7 +1176,7 @@ static void rna_def_native_paint(BlenderRNA *brna)
   prop = RNA_def_property(srna, "blend", PROP_ENUM, PROP_NONE);
   RNA_def_property_enum_sdna(prop, nullptr, "blend");
   RNA_def_property_enum_items(prop, blends);
-  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_Material_draw_update");
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
   for (const auto &[identifier, flag] : {
            std::pair{"hidden", bke::material_paint::Hidden},
            std::pair{"locked", bke::material_paint::Locked},

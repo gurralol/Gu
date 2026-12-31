@@ -79,7 +79,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 17.2c Finish compound and channel anchors, channel effects, transformed sampling footprints and invalidation for global operations.
 - [ ] 17.3 Port procedural sources, mesh maps, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
-- [ ] 17.4b Connect dirty rectangles to production display, caches, dependent patterns and export once the remaining channel kernels are available.
+- [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
+- [ ] 17.4c Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
 - [x] 17.5a Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
 - [ ] 17.5b Connect job publication to visible production outputs. Measure end-to-end memory, including decoded image buffers and all active channels.
 - [ ] 17.6 Accelerate measured hotspots through Blender GPU APIs. Batch uploads and reuse resident tiles. Verify CPU/GPU parity, device loss, CPU-only rendering and fallback without losing a stroke. Keep committed source data recoverable without the GPU.
@@ -186,6 +187,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 16.2e — Native channel enumeration now covers user scalars, emission/tints and vector data. native_custom.py passed analytic checks, EXR readback, both copy modes and reload, and refused path-like output names before writing. Native export, evaluation, layer and sparse flatten tests passed. Derived normal names are reserved.
 
 16.2f — Calibrated scalar brush samples per target in projection and the Image Editor. New signed float height canvases carry associated values through coverage and erase. native_scalar.py painted red 0.2 as −0.6 height and 0.2 roughness, compared 0.2 and 0.9 simulated pressure, restored the pre-erase revision exactly and verified redo after reload. Deposition, targeting, multi-material, export, flatten and incremental checks passed. Physical pen pressure remains unmeasured.
+
+17.4b — Live is an optional incremental shader connection. native_live.py passed projection, undo, redo, hidden layer changes, edited-output protection, shader deletion, packed reload and sparse tile edits. Both Cycles and EEVEE renders changed with visibility. The panel, diagnostic previews and independent stack tests passed. Direct pixel scripts still need a refresh or file write. Automatic updates pause on shared outputs.
 
 ## Part II — Harden and optimize native sculpt layers
 

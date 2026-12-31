@@ -33,7 +33,8 @@
 namespace blender {
 namespace {
 
-constexpr char output_tag[] = "_gu_native_output_v1";
+using bke::material_paint::output_tag;
+using bke::material_paint::live_tag;
 
 struct OutputChannel {
   int id;
@@ -256,7 +257,13 @@ static wmOperatorStatus publish_exec(bContext *C, wmOperator *op)
       }
     }
   }
+  const bool live = !remove && RNA_boolean_get(op->ptr, "live");
+  const int token = live ? int(channels[0].staged->id.session_uid) : 0;
+  IDP_ReplaceInGroup(IDP_EnsureProperties(&material->id), IDP_NewInt(token, live_tag));
   for (OutputChannel &channel : channels) {
+    if (live) {
+      IDP_AddToGroup(IDP_EnsureProperties(&channel.staged->id), IDP_NewInt(token, live_tag));
+    }
     if (remove) {
       disconnect(*main, tree, shader, channel);
     }
@@ -269,6 +276,9 @@ static wmOperatorStatus publish_exec(bContext *C, wmOperator *op)
     if (channel.prior && channel.prior->id.us == 0) {
       BKE_id_free(main, channel.prior);
     }
+  }
+  if (live) {
+    bke::material_paint::refresh_live(*material);
   }
   DEG_id_tag_update(&material->id, ID_RECALC_SHADING);
   WM_event_add_notifier(C, NC_MATERIAL | ND_SHADING, material);
@@ -284,6 +294,7 @@ void PAINT_OT_native_publish(wmOperatorType *ot)
   ot->description = "Connect a snapshot of native color, roughness and metallic to the material";
   ot->exec = publish_exec;
   ot->flag = OPTYPE_UNDO | OPTYPE_INTERNAL;
+  RNA_def_boolean(ot->srna, "live", false, "Live", "Refresh output textures on native edits");
   RNA_def_boolean(ot->srna, "disconnect", false, "Disconnect", "Restore previous input connections");
 }
 

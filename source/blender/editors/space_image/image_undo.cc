@@ -54,6 +54,7 @@
 
 #include "BKE_context.hh"
 #include "BKE_image.hh"
+#include "BKE_material_paint_eval.hh"
 #include "BKE_image_gpu.hh"
 #include "BKE_paint.hh"
 #include "BKE_paint_types.hh"
@@ -1039,6 +1040,8 @@ static void image_undosys_step_decode(
   {
     DEG_id_tag_update(&object->id, ID_RECALC_SHADING);
   }
+
+  bke::material_paint::refresh_live(*bmain);
 
   /* Refresh texture slots. */
   ED_editors_init_for_undo(bmain);

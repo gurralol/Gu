@@ -4,6 +4,15 @@
 
 #include "BKE_material_paint_eval.hh"
 #include "BKE_image.hh"
+#include "BKE_idprop.hh"
+#include "BKE_library.hh"
+#include "BKE_main.hh"
+#include "BKE_node.hh"
+#include "BKE_node_runtime.hh"
+#include "BLI_threads.hh"
+#include "BLI_map.hh"
+#include "DEG_depsgraph.hh"
+#include "DNA_node_types.h"
 #include "BKE_material_paint.hh"
 
 #include "BLI_array.hh"
@@ -525,7 +534,8 @@ static const char *evaluate_impl(const MaterialPaintData &stack,
                                  const int block,
                                  const MutableSpan<float4> output,
                                  const float normal_strength,
-                                 const Span<uint8_t> dirty)
+                                 const Span<uint8_t> dirty,
+                                 const bool straight_data = false)
 {
   if (const char *error = validate(stack)) {
     return error;
@@ -585,7 +595,11 @@ static const char *evaluate_impl(const MaterialPaintData &stack,
       for (int y = y0; y < std::min(y0 + block, size); y++) {
         for (int x = x0; x < std::min(x0 + block, size); x++) {
           const int64_t pixel = int64_t(y) * size + x;
-          output[pixel] = composite_pixel(passes, pixel, color, height);
+          float4 value = composite_pixel(passes, pixel, color, height);
+          if (straight_data && value.w > 0) {
+            value = float4(value.xyz() / value.w, value.w);
+          }
+          output[pixel] = value;
         }
       }
     }
@@ -603,9 +617,15 @@ const char *evaluate(const MaterialPaintData &stack,
   return evaluate_impl(stack, role, tile, block, output, normal_strength, {});
 }
 
-struct PreviewState {
+struct TilePreview {
   std::string settings;
   imbuf::ChangesetID revision = -1;
+};
+
+struct PreviewState {
+  Map<int, TilePreview> tiles;
+  bool managed = false;
+  bool needs_pack = false;
 };
 
 /* Compare the complete ordered settings rather than trusting a hash collision. No image
@@ -645,7 +665,7 @@ static std::string settings_key(const MaterialPaintData &stack,
   return key;
 }
 
-const char *refresh_preview(const MaterialPaintData &stack,
+static const char *refresh_tile(const MaterialPaintData &stack,
                             const StringRef role,
                             const int tile,
                             const int block,
@@ -653,7 +673,8 @@ const char *refresh_preview(const MaterialPaintData &stack,
                             Image &image,
                             ImBuf &buffer,
                             const bool create,
-                            int &r_changed_blocks)
+                            int &r_changed_blocks,
+                            const bool managed)
 {
   using Kind = imbuf::partial_update::Changes::Kind;
   const int size = stack.resolution;
@@ -666,18 +687,24 @@ const char *refresh_preview(const MaterialPaintData &stack,
   if (const char *error = validate(stack)) {
     return error;
   }
-  auto &state = image.runtime->paint_preview;
-  if (!create && (!state || image.id.us || BKE_image_is_dirty(&image) ||
-                  image.source != IMA_SRC_GENERATED))
+  auto &cache = image.runtime->paint_preview;
+  if (cache && managed != cache->managed) {
+    return "Cannot change ownership of a paint preview";
+  }
+  if (!managed && !create && (!cache || image.id.us || BKE_image_is_dirty(&image) ||
+                              image.source != IMA_SRC_GENERATED))
   {
     return "Only unused, unedited native previews can be refreshed";
   }
   IMB_partial_update_flush(&buffer);
-  if (!create && IMB_partial_update_collect(&buffer, state->revision).kind != Kind::None) {
+  /* A diagnostic image holds one tile at a time. Live UDIMs have one buffer per tile. */
+  const int slot = managed ? tile : 0;
+  TilePreview *state = cache ? cache->tiles.lookup_ptr(slot) : nullptr;
+  if (!create && state && IMB_partial_update_collect(&buffer, state->revision).kind != Kind::None) {
     return "Preview was edited or replaced";
   }
   std::string key = settings_key(stack, role, tile, strength);
-  bool full = create || state->settings != key;
+  bool full = create || !state || state->settings != key;
   int halo = 0;
   for (const PaintStackItem &item : stack.items) {
     if (item.kind == PAINT_STACK_REFERENCE && STREQ(item.role, "coverage") &&
@@ -736,7 +763,8 @@ const char *refresh_preview(const MaterialPaintData &stack,
   }
   MutableSpan<float4> pixels(reinterpret_cast<float4 *>(buffer.float_data_for_write()),
                              int64_t(size) * size);
-  if (const char *error = evaluate_impl(stack, role, tile, block, pixels, strength, dirty)) {
+  if (const char *error = evaluate_impl(stack, role, tile, block, pixels, strength, dirty,
+                                        managed && !color_channel(role))) {
     return error;
   }
   if (full) {
@@ -753,12 +781,118 @@ const char *refresh_preview(const MaterialPaintData &stack,
     }
   }
   IMB_partial_update_flush(&buffer);
-  if (create) {
-    state = std::make_shared<PreviewState>();
+  if (!cache) {
+    cache = std::make_shared<PreviewState>();
+    cache->managed = managed;
   }
+  cache->needs_pack |= managed;
+  state = &cache->tiles.lookup_or_add_default(slot);
   state->settings = std::move(key);
   state->revision = IMB_partial_update_changeset_id_current();
   return nullptr;
+}
+
+const char *refresh_preview(const MaterialPaintData &stack,
+                            StringRef role,
+                            int tile,
+                            int block,
+                            float strength,
+                            Image &image,
+                            ImBuf &buffer,
+                            bool create,
+                            int &r_changed_blocks)
+{
+  return refresh_tile(stack, role, tile, block, strength, image, buffer, create, r_changed_blocks, false);
+}
+
+static int marker(const IDProperty *props, const char *name)
+{
+  return props ? IDP_group_lookup_int(*props, name).value_or(0) : 0;
+}
+
+const char *refresh_live(Material &material, const bool pack)
+{
+  const MaterialPaintData &stack = material.native_paint;
+  if (!stack.version || !BLI_thread_is_main() || !material.nodetree || !ID_IS_EDITABLE(&material) ||
+      ID_IS_OVERRIDE_LIBRARY(&material))
+  {
+    return nullptr;
+  }
+  const int token = marker(material.id.properties, live_tag);
+  if (!token) {
+    return nullptr;
+  }
+  Image *outputs[3] = {};
+  int count = 0;
+  for (const bNode &node : material.nodetree->nodes) {
+    const int role = marker(node.prop, output_tag);
+    if (!role || !node.is_type("ShaderNodeTexImage"_ustr)) {
+      continue;
+    }
+    if (role < 1 || role > 3 || outputs[role - 1] || !node.id || GS(node.id->name) != ID_IM ||
+        marker(node.id->properties, output_tag) != role ||
+        marker(node.id->properties, live_tag) != token)
+    {
+      return "Live paint connection changed";
+    }
+    Image *image = id_cast<Image *>(node.id);
+    if (image->id.us != 1 || !ID_IS_EDITABLE(image) || ID_IS_OVERRIDE_LIBRARY(image) ||
+        BKE_image_is_dirty(image) || !BKE_image_has_packedfile(image))
+    {
+      return "Live paint image was edited or shared";
+    }
+    outputs[role - 1] = image;
+    count++;
+  }
+  if (count != 3) {
+    return count ? "Missing live paint output" : nullptr;
+  }
+  const char *roles[] = {"color", "roughness", "metallic"};
+  for (const PaintStackItem &item : stack.items) {
+    if (item.image && ELEM(item.image, outputs[0], outputs[1], outputs[2])) {
+      return "Live outputs cannot be paint sources";
+    }
+  }
+  for (int i = 0; i < 3; i++) {
+    Image &image = *outputs[i];
+    bool changed = false;
+    for (const ImageTile &tile : image.tiles) {
+      ImageUser user{};
+      BKE_imageuser_default(&user);
+      user.tile = tile.tile_number;
+      ImBuf *buf = BKE_image_acquire_ibuf(&image, &user, nullptr);
+      if (!buf) {
+        return "Unavailable live output tile";
+      }
+      int blocks = 0;
+      const char *error = refresh_tile(stack, roles[i], user.tile, std::min(stack.resolution, 128),
+                                       4, image, *buf, false, blocks, true);
+      BKE_image_release_ibuf(&image, buf, nullptr);
+      if (error) {
+        return error;
+      }
+      changed |= blocks > 0;
+    }
+    if (changed) {
+      DEG_id_tag_update(&image.id, ID_RECALC_SOURCE);
+    }
+    if (pack && image.runtime->paint_preview && image.runtime->paint_preview->needs_pack) {
+      if (!BKE_image_memorypack(&image)) {
+        return "Cannot pack updated live paint image";
+      }
+      image.runtime->paint_preview->needs_pack = false;
+    }
+  }
+  return nullptr;
+}
+
+void refresh_live(Main &main)
+{
+  for (Material &material : main.materials) {
+    if (material.native_paint.version) {
+      refresh_live(material);
+    }
+  }
 }
 
 struct Snapshot {

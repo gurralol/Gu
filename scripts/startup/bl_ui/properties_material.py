@@ -511,8 +511,12 @@ def draw_native_paint(layout, context, material):
                         row.prop(channel, 'value', index=index, text="" if channel.role == 'color' else "Value")
     if active and active.image:
         layout.label(text=active.image.name, icon='IMAGE_DATA', translate=False)
-    layout.label_multiline(text="Publish again after editing to update the shader snapshot.", icon='INFO')
+    if material.get("_gu_native_live_v1"):
+        layout.label_multiline(text="Live output refreshes after strokes and layer edits.", icon='INFO')
+    else:
+        layout.label_multiline(text="Publish a snapshot or enable live shader updates.", icon='INFO')
     row = layout.row(align=True)
+    row.operator("paint.native_publish", text="Live").live = True
     row.operator("paint.native_publish", text="Publish")
     row.operator("paint.native_publish", text="Disconnect").disconnect = True
     row = layout.row(align=True)
