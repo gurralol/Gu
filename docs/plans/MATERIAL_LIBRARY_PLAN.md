@@ -309,7 +309,7 @@ template. External assets must be cleared for the actual distribution method.
 - [ ] **L7.4a14** Stylized · pattern 002–010 (9).
 - [ ] **L7.4a15** Stylized · pattern 011–020 (10).
 - [x] **L7.4d01** Stylized · Crescent Moon to Winged Shield (7).
-- [ ] **L7.4d02** Stylized · Sun Disk to Snowflake Crest (8).
+- [x] **L7.4d02** Stylized · Sun Disk to Snowflake Crest (8).
 - [ ] **L7.4d03** Stylized · Rose Bloom to Cat Paw (8).
 - [ ] **L7.4d04** Stylized · Feather Flourish to Book Corner (9).
 - [ ] **L7.4d05** Stylized · Wax Seal to Greek Key Corner (8).
@@ -614,3 +614,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.3d08** — Reviewed 8 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.3d08/report.json.
 
 **L7.3d09** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.3d09/report.json.
+
+**L7.4d02** — Reviewed 8 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.4d02/report.json.
