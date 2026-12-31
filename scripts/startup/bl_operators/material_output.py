@@ -31,7 +31,8 @@ def evaluate_tile(stack, number, *, packed=False):
     result = v2.snapshot(v2.request(stack, tile=number), bases=bases)
     if not result:
         raise ValueError("Material changed during evaluation. Retry the export")
-    return evaluate(stack, number, result.channels)
+    from .material_sets import apply_overrides
+    return apply_overrides(stack, number, evaluate(stack, number, result.channels))
 
 
 def build_preview(stack):
@@ -39,7 +40,9 @@ def build_preview(stack):
     import numpy as np
     from .material_channels import descriptors
     from .paint_stack import new_canvas, tile_buffer, tile_numbers
-    outputs = {**v2.CHANNELS, **descriptors(stack)}
+    from .material_channels import BUILTIN
+    outputs = {**v2.CHANNELS, **descriptors(stack),
+               **{i.role: BUILTIN[i.role] for i in stack.delivery.overrides if i.enabled and i.role in BUILTIN}}
     tree = bpy.data.node_groups.new("Paint · Evaluated Maps", 'ShaderNodeTree')
     created = []
     try:
@@ -103,7 +106,9 @@ def show_preview(stack, role):
     from .paint_stack import select_canvas
     mat = stack.id_data
     validate_output(stack, bpy.context)
-    outputs = {**v2.CHANNELS, **descriptors(stack)}
+    from .material_channels import BUILTIN
+    outputs = {**v2.CHANNELS, **descriptors(stack),
+               **{i.role: BUILTIN[i.role] for i in stack.delivery.overrides if i.enabled and i.role in BUILTIN}}
     if role != 'MATERIAL' and role not in outputs:
         raise ValueError("Enable this output on at least one layer first")
     tree = mat.node_tree

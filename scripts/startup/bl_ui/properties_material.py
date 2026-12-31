@@ -759,6 +759,10 @@ def draw_material_layers(layout, context, material, *, viewport=False):
         draw_picker(layout, context, layer=True)
     if context.scene.paint_stencil.generated:
         layout.operator("material.paint_map_restrict", text="Restore Previous Stencil")
+    if stack.version != 1:
+        layout.operator("wm.call_panel", text="Texture Sets", icon='MATERIAL').name = "MATERIAL_PT_texture_sets"
+        if stack.delivery.locked:
+            layout.prop(stack.delivery, 'locked', text="Set Paint Locked", icon='LOCKED')
     if stack.version == 1 and obj.is_editable:
         layout.operator("material.paint_convert_copy", icon='COPY_ID')
     if stack.version == 2:

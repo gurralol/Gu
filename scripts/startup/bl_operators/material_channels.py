@@ -106,32 +106,36 @@ def combine_normal(authored, height, convention, strength):
     return combined*.5+.5
 
 
+def read_texture(image, size, tile):
+    from .paint_stack import tile_buffer
+    from .material_sources import sample
+    # A regular texture repeats for each tile. A UDIM source must provide the actual tile.
+    src = tile_buffer(image, tile if image.source == 'TILED' else 1001)
+    w, h = src.size
+    if not w or not h or src.channels != 4:
+        raise ValueError(f"{image.name}: restore RGBA pixels on {image.name}")
+    data = np.empty((h, w, 4), dtype=np.float32)
+    src.pixels.foreach_get(data.ravel())
+    if not np.isfinite(data).all():
+        raise ValueError(f"{image.name}: nonfinite image samples")
+    if (w, h) != (size, size):
+        # Bound bilinear scratch storage even on large rectangular source maps.
+        result = np.empty((size, size, 4), np.float32)
+        xy = (np.arange(size, dtype=np.float32)+.5)/size
+        for row in range(0, size, 64):
+            coords = np.stack(np.meshgrid(xy, xy[row:row+64]), axis=-1)
+            result[row:row+64] = sample(data, coords, wrap=False)
+        data = result
+    return data
+
+
 def _source(item, stack, tile):
     if item.source == 'IMAGE':
-        from .paint_stack import tile_buffer
-        from .material_sources import sample
         if not item.image or item.image.is_missing:
             raise ValueError(f"{item.label}: select a matching image")
         if item.name != 'emission' and not item.image.colorspace_settings.is_data:
             raise ValueError(f"{item.label}: use Non-Color for the image")
-        # A regular texture repeats for each tile. A UDIM source must provide the actual tile.
-        src = tile_buffer(item.image, tile if item.image.source == 'TILED' else 1001)
-        w, h = src.size
-        if not w or not h or src.channels != 4:
-            raise ValueError(f"{item.label}: restore RGBA pixels on {item.image.name}")
-        data = np.empty((h, w, 4), dtype=np.float32)
-        src.pixels.foreach_get(data.ravel())
-        if not np.isfinite(data).all():
-            raise ValueError(f"{item.image.name}: nonfinite image samples")
-        size = stack.resolution
-        if (w, h) != (size, size):
-            # Bound bilinear scratch storage even on large rectangular source maps.
-            result = np.empty((size, size, 4), np.float32)
-            xy = (np.arange(size, dtype=np.float32)+.5)/size
-            for row in range(0, size, 64):
-                coords = np.stack(np.meshgrid(xy, xy[row:row+64]), axis=-1)
-                result[row:row+64] = sample(data, coords, wrap=False)
-            data = result
+        data = read_texture(item.image, stack.resolution, tile)
         if item.name == 'normal':
             values = data[..., :3]*2-1
             if item.convention == 'DIRECTX':

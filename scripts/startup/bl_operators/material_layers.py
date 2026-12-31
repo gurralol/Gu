@@ -39,7 +39,7 @@ def lock(layer, context):
     from .material_anchors import paint_images
     for image in (layer.coverage, layer.mask, layer.pigment, *paint_images(layer)):
         if image and image.is_editable:
-            if layer.locked:
+            if layer.locked or layer.id_data.paint_stack.delivery.locked:
                 image["_gu_paint_lock"] = 1
             elif "_gu_paint_lock" in image:
                 del image["_gu_paint_lock"]

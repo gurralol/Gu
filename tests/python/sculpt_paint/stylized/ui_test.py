@@ -190,6 +190,7 @@ def check_steel():
     setup = LayerLayout()
     VIEW3D_PT_paint_layers.draw(SimpleNamespace(layout=setup), bpy.context)
     assert 'material.apply_steel' in {name for name, _, _ in setup.buttons}
+    assert any(op.name == 'MATERIAL_PT_texture_sets' for name, _, op in setup.buttons if name == 'wm.call_panel')
     assert [op.editable for name, _, op in setup.buttons if name == 'material.paint_stack_setup'] == [True, False]
     assert bpy.ops.material.apply_steel() == {'FINISHED'}
     mat = bpy.context.object.active_material

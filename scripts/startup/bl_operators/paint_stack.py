@@ -12,7 +12,7 @@ from bpy.types import PropertyGroup
 from . import material_stack_v2 as v2
 from . import material_recipe, material_anchors, material_layers, material_effects
 from .material_output import MATERIAL_OT_paint_proof
-from . import surface_patterns
+from . import surface_patterns, material_sets
 from .material_sources import channel_pattern
 from .paint_style import MATERIAL_OT_paint_style, MATERIAL_OT_paint_refine, MATERIAL_OT_paint_style_preset
 from .paint_export import MATERIAL_OT_paint_export
@@ -581,7 +581,7 @@ def add_mask(layer, source=None):
         copy_pixels(mat.paint_stack, source, image)
     image.pack()
     layer.mask = image
-    if layer.locked:
+    if layer.locked or mat.paint_stack.delivery.locked:
         material_layers.lock(layer, None)
     node = layer_node(tree, layer, "ShaderNodeTexImage", "mask", (x-320, y-430))
     node.image = image
@@ -1440,6 +1440,7 @@ class MATERIAL_OT_paint_map_mask(bpy.types.Operator):
 
 
 class MaterialPaintStack(PropertyGroup):
+    delivery: PointerProperty(type=material_sets.MaterialSetOptions)
     search: StringProperty(name="Filter Layers", options={'SKIP_SAVE'})
     select_many: BoolProperty(name="Select Multiple")
     solo: StringProperty(name="Solo Layer", update=material_layers.resync)
@@ -1573,6 +1574,8 @@ def append_layer(mat, shader, pattern=None):
         node.image = image
     node.location = shader.location.x - 1000, shader.location.y - 400
     connect_channels(tree, shader, layer, node)
+    if stack.delivery.locked:
+        material_layers.lock(layer, None)
 
 
 class MATERIAL_OT_paint_layer_add(bpy.types.Operator):
@@ -1797,15 +1800,17 @@ class MATERIAL_OT_paint_all_slots(bpy.types.Operator):
         return context.object and context.object.type == 'MESH'
 
     def execute(self, context):
-        count = 0
+        count = blocked = 0
         for slot in context.object.material_slots:
             mat = slot.material
             if mat and mat.is_editable and mat.paint_stack.version in {1, 2} and mat.paint_stack.active:
-                count += int(select_canvas(mat))
+                if select_canvas(mat):
+                    count += 1
+                    blocked += int(mat.paint_stack.delivery.locked or mat.paint_stack.active.locked)
         if not count:
             return {'CANCELLED'}
         context.tool_settings.image_paint.mode = 'MATERIAL'
-        self.report({'INFO'}, "Selected paint canvases in %d material slots" % count)
+        self.report({'INFO'}, f"{count} material slots · {blocked} paint locked")
         return {'FINISHED'}
 
 
@@ -2036,6 +2041,7 @@ class MATERIAL_OT_paint_sculpt_transfer(bpy.types.Operator):
 
 classes = (
     *surface_patterns.classes,
+    *material_sets.classes,
     MATERIAL_OT_paint_sculpt_transfer,
     PaintStyle,
     MATERIAL_OT_paint_style,
