@@ -92,12 +92,42 @@ def project():
     expected = s.decode(s.encode(tx))
     fragments = list(s.project(expected, 64, 1001))
     assert fragments and all(np.isfinite(p).all() for y, x, p in fragments)
+    layer = stack().active
+    image = layer.coverage
+    image[h.KEY]['count'] = 0
+    assert h.commit(stack(), layer, image, tx) == layer.coverage
+    data = h.pixels(layer.coverage)
+    assert np.count_nonzero(data[..., 3])
+    np.testing.assert_array_equal(data, h.replay(layer.coverage[h.KEY], 1001))
     tx['target']['set'] = "other"
     assert not list(s.project(tx, 64, 1001))
+
+
+def uv_draw():
+    from bl_operators import material_strokes as s
+    layer = stack().active
+    bpy.ops.paint.texture_paint_toggle()
+    bpy.ops.material.paint_layer_add()
+    layer = stack().active
+    bpy.ops.material.paint_record()
+    bpy.ops.paint.texture_paint_toggle()
+    tx = s.describe(bpy.context, stack(), layer, seed=334)
+    tx.update(space='UV', origin=[0., 0.], scale=[1., 1.], diameter=18, pressure_size=True)
+    tx['dynamics'].update(tip_flattening=.63, scatter_across=.3)
+    tx['samples'] = [s.sample((i, 50), .2+i/140, (.2, .5), seconds=i*.02) for i in range(-10, 87)]
+    before = h.commit(stack(), layer, layer.coverage, tx)
+    drawn = h.pixels(before)
+    assert drawn.max() > .5
+    np.testing.assert_array_equal(drawn, h.replay(before[h.KEY], 1001))
+    tx.update(erase=True, diameter=10)
+    erased = h.commit(stack(), layer, before, tx)
+    assert np.any(h.pixels(erased)[..., 3] < drawn[..., 3])
+    np.testing.assert_array_equal(h.pixels(erased), h.replay(erased[h.KEY], 1001))
 
 
 if __name__ == "__main__":
     original()
     chunks()
     project()
+    uv_draw()
     print("PASS immutable source and independent histories")

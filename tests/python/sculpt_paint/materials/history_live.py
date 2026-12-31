@@ -52,7 +52,46 @@ def large():
 def finish():
     shot("record-large")
     assert h.source(stack().active) == 'Recorded'
-    print("PASS canvas history workspace, lock and undo")
+    gesture('IMAGE_EDITOR', cancel=True)
+    later(check_cancel)
+
+
+def gesture(editor, cancel=False, erase=False):
+    ctx = bpy.context
+    area = next(a for a in ctx.screen.areas if a.type == editor)
+    r = next(r for r in area.regions if r.type == 'WINDOW')
+    x, y = r.x+r.width//2, r.y+r.height//2
+    with ctx.temp_override(area=area, region=r):
+        print('POLL', editor, bpy.ops.material.record_draw.poll(), flush=True)
+        assert bpy.ops.material.record_draw.poll()
+    def event(t, v, dx):
+        ctx.window.event_simulate(type=t, value=v, x=x+dx, y=y, ctrl=erase)
+    event('MOUSEMOVE', 'NOTHING', -25)
+    event('LEFTMOUSE', 'PRESS', -25)
+    for dx in range(-23, 26, 4):
+        event('MOUSEMOVE', 'NOTHING', dx)
+    if cancel:
+        event('ESC', 'PRESS', 25)
+        event('ESC', 'RELEASE', 25)
+    event('LEFTMOUSE', 'RELEASE', 25)
+
+
+def check_cancel():
+    assert stack().active.coverage[h.KEY]['count'] == 0
+    gesture('IMAGE_EDITOR')
+    later(check_draw)
+
+
+def check_draw():
+    assert stack().active.coverage[h.KEY]['count'] == 1
+    gesture('VIEW_3D', erase=True)
+    later(check_erase)
+
+
+def check_erase():
+    assert stack().active.coverage[h.KEY]['count'] == 2
+    assert stack().active.coverage[h.KEY][h.entry(1)]['erase']
+    print("PASS canvas history workspace, lock and undo, 2D and 3D strokes")
     bpy.ops.wm.quit_blender()
 
 

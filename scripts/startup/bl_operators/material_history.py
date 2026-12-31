@@ -120,8 +120,207 @@ def draw(layout, layer):
     history = layer_canvas(layer).get(KEY)
     if history:
         body.label(text="Original · %d × %d" % tuple(history["base"].size))
+    if state == 'Recorded':
+        body.label(text=("Draw · Ctrl erases" if supported(bpy.context) else "Raster brush · capture after use"),
+                   icon='BRUSH_DATA' if supported(bpy.context) else 'INFO')
     body.operator("material.paint_record", text="Pause Recording" if state == "Recorded" else
                   "Resume Recording" if history else "Record Strokes", icon='PAUSE' if state == "Recorded" else 'REC')
 
 
 classes = (MATERIAL_OT_paint_record,)
+
+from . import material_strokes as strokes
+
+
+def target(layer, image):
+    for key in ("coverage", "pigment", "mask"):
+        if getattr(layer, key) == image:
+            return layer, key
+    for effect in layer.effects:
+        if effect.kind == 'PAINT' and effect.frozen == image:
+            return effect, "frozen"
+    raise ValueError("Restore the active canvas")
+
+
+def publish(stack, layer, image, history, render):
+    """Render into a fresh buffer. Swapping the image pointer gives Blender a normal undo step."""
+    from .paint_stack import select_canvas
+    owner, key = target(layer, image)
+    nodes = [n for n in stack.id_data.node_tree.nodes if n.type == 'TEX_IMAGE' and n.image == image]
+    copy = new_canvas(stack, image.name, floating=image.is_float)
+    try:
+        copy.colorspace_settings.name = image.colorspace_settings.name
+        copy.alpha_mode = image.alpha_mode
+        changed = False
+        for n in tile_numbers(stack):
+            data, touched = render(n)
+            changed |= touched
+            tile_buffer(copy, n).pixels.foreach_set(data.ravel())
+        if not changed:
+            raise ValueError("Stroke missed this canvas")
+        copy.update()
+        copy.pack()
+        history["result"] = signature(copy)
+        copy[KEY] = history
+        if copy.source == 'TILED':
+            copy.tiles.active_index = image.tiles.active_index
+    except Exception:
+        bpy.data.images.remove(copy)
+        raise
+    owner[key] = copy
+    for node in nodes:
+        node.image = copy
+    stack.id_data.update_tag()
+    bpy.context.view_layer.update()
+    select_canvas(stack.id_data)
+    if not image.users and image.get(KEY):
+        bpy.data.images.remove(image)
+    return copy
+
+
+def verify(image):
+    if not (history := image.get(KEY)) or history.get('version') != VERSION or not history.get("base"):
+        raise ValueError("Restore the original image first")
+    if history["result"] != signature(image):
+        raise ValueError("Capture the new raster edits before replaying")
+    if history["start"] != signature(history["base"]):
+        raise ValueError("The original changed. Restore it before replaying")
+    return history.to_dict()
+
+
+def entry(index):
+    return "stroke_%06d" % index
+
+
+def commit(stack, layer, image, tx):
+    history = verify(image)
+    if not history["record"] or tx["target"]['set'] != stack.uid or tx["target"]['layer'] != layer.uid:
+        raise ValueError("Restore the recorded layer")
+    record = strokes.encode(tx)
+    history[entry(history['count'])] = record
+    history["count"] += 1
+
+    def render(number):
+        data = pixels(image, number)
+        return data, strokes.apply(tx, data, number, floating=image.is_float)
+
+    return publish(stack, layer, image, history, render)
+
+
+def replay(history, number, floating=False):
+    data = pixels(history["base"], number)
+    for index in range(history["count"]):
+        record = history[entry(index)]
+        if record["enabled"]:
+            strokes.apply(strokes.decode(record), data, number, floating=floating)
+    return data
+
+
+def supported(context):
+    paint = context.tool_settings.image_paint
+    brush = paint.brush
+    return (brush and brush.image_brush_type == 'DRAW' and brush.blend in {'MIX', 'ERASE_ALPHA'}
+            and not (brush.texture or brush.mask_texture or paint.use_stencil_layer)
+            and not any(getattr(context.object, "use_mesh_mirror_"+x, False) for x in "xyz"))
+
+
+class MATERIAL_OT_record_draw(bpy.types.Operator):
+    """Draw a replayable stroke on the recorded paint canvas"""
+    bl_idname = "material.record_draw"
+    bl_label = "Recorded Draw"
+    bl_options = {'UNDO', 'BLOCKING'}
+
+    @classmethod
+    def poll(cls, context):
+        if not context.area or context.area.type not in {'IMAGE_EDITOR', 'VIEW_3D'}:
+            return False
+        try:
+            stack, layer, image = active(context)
+        except ValueError:
+            return False
+        if source(layer) != "Recorded" or not supported(context):
+            return False
+        if context.area.type == 'IMAGE_EDITOR':
+            return context.space_data.image == image and context.space_data.mode == 'PAINT'
+        mat = stack.id_data
+        images = mat.texture_paint_images
+        return bool(context.image_paint_object and context.tool_settings.image_paint.mode == 'MATERIAL' and
+                    images and 0 <= mat.paint_active_slot < len(images) and images[mat.paint_active_slot] == image)
+
+    def invoke(self, context, event):
+        import time
+        import secrets
+        stack, layer, image = active(context)
+        self.tx = strokes.describe(context, stack, layer, seed=secrets.randbits(31), erase=event.ctrl)
+        self._start = time.monotonic()
+        self._canvas = image.session_uid
+        self._add(event)
+        self._editor = type(context.space_data)
+        self._handle = self._editor.draw_handler_add(self._preview, (context.region,), 'WINDOW', 'POST_PIXEL')
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def _preview(self, region):
+        if bpy.context.region != region or len(self.tx["samples"]) < 2:
+            return
+        import gpu
+        from gpu_extras.batch import batch_for_shader
+        shader = gpu.shader.from_builtin("UNIFORM_COLOR")
+        batch = batch_for_shader(shader, 'LINE_STRIP', {"pos": [s[:2]+[0.] for s in self.tx["samples"]]})
+        shader.bind()
+        shader.uniform_float("color", (.92, .35, .18, 1) if self.tx["erase"] else (.35, .79, 1., 1.))
+        batch.draw(shader)
+
+    def _add(self, event):
+        import time
+        self.tx["samples"].append(strokes.sample(
+            (event.mouse_region_x, event.mouse_region_y), event.pressure if event.is_tablet else 1.,
+            event.tilt, getattr(event, "rotation", 0.), time.monotonic()-self._start))
+
+    def cancel(self, context):
+        if self._handle:
+            self._editor.draw_handler_remove(self._handle, 'WINDOW')
+            self._handle = None
+        if context.area:
+            context.area.tag_redraw()
+
+    def modal(self, context, event):
+        if event.type in {'ESC', 'RIGHTMOUSE', 'WINDOW_DEACTIVATE'}:
+            self.cancel(context)
+            return {'CANCELLED'}
+        if event.type == 'MOUSEMOVE':
+            self._add(event)
+            context.area.tag_redraw()
+        if event.type != 'LEFTMOUSE' or event.value != 'RELEASE':
+            return {'RUNNING_MODAL'}
+        self.cancel(context)
+        try:
+            stack, layer, image = active(context)
+            if image.session_uid != self._canvas:
+                raise ValueError("The canvas changed")
+            strokes.locate(context, self.tx)
+            commit(stack, layer, image, self.tx)
+        except (ValueError, RuntimeError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+_keys = []
+
+
+def listen(enable):
+    if not enable:
+        for km, item in _keys:
+            km.keymap_items.remove(item)
+        _keys.clear()
+        return
+    config = bpy.context.window_manager.keyconfigs.addon
+    if config:
+        km = config.keymaps.new(name="Image Paint", space_type='EMPTY')
+        for ctrl in (False, True):
+            item = km.keymap_items.new("material.record_draw", 'LEFTMOUSE', 'PRESS', ctrl=ctrl, head=True)
+            _keys.append((km, item))
+
+
+classes += (MATERIAL_OT_record_draw,)

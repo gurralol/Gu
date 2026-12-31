@@ -278,6 +278,7 @@ def subscribe(_unused):
 
 def listen(enable):
     material_view.listen(enable)
+    material_history.listen(enable)
     if enable:
         subscribe(None)
         bpy.app.handlers.load_post.append(subscribe)

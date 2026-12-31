@@ -191,3 +191,112 @@ def project(tx, size, number):
                         keep &= (bary.min(-1) < -1e-8) | (bary @ depths >= z-1e-7)
             if keep.any():
                 yield y[ok][keep], x[ok][keep], pos[keep]
+
+
+def dabs(tx):
+    import random
+    import numpy as np
+    rng = random.Random(tx["seed"])
+    events = np.array(tx['samples'])
+    dynamic = tx["dynamics"]
+    if not 0 < tx['diameter'] <= 10000:
+        raise ValueError("Invalid diameter")
+    step = max(.5, tx['diameter']*tx['spacing']*.01)
+    remaining = 0.
+    count = 0
+    prev = events[0]
+    for event in events:
+        delta = event-prev
+        length = math.hypot(*delta[:2])
+        while remaining <= length:
+            count += 1
+            if count > 32768:
+                raise ValueError("Split this stroke into shorter parts")
+            x, y, pressure, tx1, ty1, angle, seconds = prev + delta*(remaining/max(length, 1.e-10))
+            remaining += step
+            size = tx['diameter']*.5*(pressure if tx['pressure_size'] else 1.)
+            strength = tx["strength"]*(pressure if tx["pressure_strength"] else 1.)
+            if size <= 0 or strength <= 0:
+                continue
+            flow = dynamic["flow"]*(pressure if dynamic["use_flow_pressure"] else 1.)
+            opacity = dynamic["opacity"]*(pressure if dynamic["use_opacity_pressure"] else 1.)
+            rotation = angle+tx["angle"]
+            if abs(tx1)+abs(ty1) > 1e-5:
+                rotation += math.atan2(ty1, tx1)
+            for _ in range(min(32, 1+dynamic["extra_stamps"])):
+                r = max(.1, size*(1-rng.random()*dynamic["size_jitter"]))
+                a = strength*flow*opacity*(1-rng.random()*dynamic["flow_jitter"])
+                along = rng.uniform(-1, 1)*r*(dynamic['scatter_along']+tx['jitter'])
+                across = rng.uniform(-1, 1)*r*(dynamic['scatter_across']+tx['jitter'])
+                factor = math.atan2(delta[1], delta[0])
+                u = x+math.cos(factor)*along-math.sin(factor)*across
+                v = y+math.sin(factor)*along+math.cos(factor)*across
+                yield (u, v), r, min(a, 1.), rotation
+        prev = event
+        remaining -= length
+
+
+def dab_weight(offset, radius, alpha, angle, flatten):
+    import numpy as np
+    u, v = offset.T/radius
+    c, s = math.cos(angle), math.sin(angle)
+    distance = np.hypot(u*c+v*s, (v*c-u*s)/max(.05, 1.-flatten))
+    return np.clip((1.-distance)*min(12, max(1, radius)), 0, 1)*alpha
+
+
+def apply(tx, data, number, *, floating=False):
+    """The live and replay passes use identical texel-center sampling and quantization."""
+    import numpy as np
+    size = len(data)
+    ink = np.zeros((size, size), np.float32)
+    stamps = list(dabs(tx))
+    flat = tx["dynamics"]["tip_flattening"]
+    if tx["space"] == 'UV':
+        scale = np.array(tx['scale'])*.01*size
+        origin = (np.array(tx['origin'])-[(number-1001) % 10, (number-1001)//10])*size-.5
+        if not np.all(np.abs(scale) > 1e-9):
+            raise ValueError("Frame the active image")
+        for point, radius, alpha, angle in stamps:
+            center = origin+scale*point
+            half = abs(scale)*radius
+            x0, y0 = np.clip(np.ceil(center-half), 0, size).astype(int)
+            x1, y1 = np.clip(np.floor(center+half)+1, 0, size).astype(int)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            for start in range(y0, y1, 128):
+                end = min(start+128, y1)
+                y, x = np.mgrid[start:end, x0:x1]
+                pos = (np.stack((x, y), -1).reshape(-1, 2)-center)/scale
+                area = ink[start:end, x0:x1]
+                area += (1-area)*dab_weight(pos, radius, alpha, angle, flat).reshape(area.shape)
+    else:
+        for y, x, pos in project(tx, size, number):
+            low, high = pos.min(0), pos.max(0)
+            amount = np.zeros(len(x), np.float32)
+            for point, radius, alpha, angle in stamps:
+                if (low-radius > point).any() or (high+radius < point).any():
+                    continue
+                mask = ((pos[:, 0] >= point[0]-radius) & (pos[:, 0] <= point[0]+radius) &
+                        (pos[:, 1] >= point[1]-radius) & (pos[:, 1] <= point[1]+radius))
+                amount[mask] += (1-amount[mask])*dab_weight(pos[mask]-point, radius, alpha, angle, flat)
+            ink[y, x] = np.maximum(ink[y, x], amount)
+    mask = ink > 0
+    if not mask.any():
+        return False
+    color = data[mask]
+    a = ink[mask, None]
+    if tx['erase']:
+        color[:, 3:] *= 1-a
+        if floating:
+            color[:, :3] *= 1-a
+    else:
+        source = tx["color"] if tx["target"]["role"] == "Pigment" else (1.,)*3
+        old = color[:, 3:]
+        result = a+(1-a)*old
+        if floating:
+            color[:, :3] = (1-a)*color[:, :3] + a*source
+        else:
+            color[:, :3] = ((1-a)*old*color[:, :3] + a*source)/np.maximum(result, 1.e-12)
+        color[:, 3:] = result
+    data[mask] = color if floating else np.rint(np.clip(color, 0, 1)*255)*np.float32(1/255)
+    return True
