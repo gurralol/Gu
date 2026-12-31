@@ -212,6 +212,7 @@ adding more generator types.
 - [x] **5.7** Add fill transforms, physical scale, UV selection, repeat, mirror, clamp, object and triplanar gizmos. Test unapplied scale, mirrored transforms, seams and stacked UVs.
 - [x] **5.8** Add apply, rasterize, merge visible and flatten-to-copy with a preview of references that will be lost. Preserve original editable content by default. Compare all output channels before and after.
 - [x] **5.9** Add channel solo, mask overlay, checker scale, neutral lighting and environment rotation. Verify compact screens, high DPI, keyboard navigation, tablet use and restoring the previous viewport state.
+- [x] **5.9a** Test viewport checks at different sizes and exit with an active inspector.
 
 ### 6. Mesh baking
 
@@ -527,3 +528,5 @@ measurements where relevant, limitations and the path to any external review fil
 **7.7** — A search for a freshly authored Smart Material in the native shelf survived drag cancel, drop and undo. Two instances stayed independent. Reset, published revisions, stale-version rejection, replacement, detach, offline reopening and wrong-kind conflicts passed. Updates preserve local paint and untagged effects, block structural mismatches and show affected controls first. Preview pixels only include published content. Use a separate insertion for incompatible layouts.
 
 **4.8** — [Runtime matrix](materials/RUNTIME.md) records all trials, main-thread stalls, transfers and memory. Kept 256 px blocks. Four dense 2K layers favored CPU and eight favored compute. Legacy median through swap 88.35 ms versus 88.44 ms baseline. Reduced previews at 2K met 100 ms p95. Full 4K refinement still took 1.15 s median. Synthetic redraws do not certify physical display FPS. At 4K with 20 layers, peak RSS reached 2,379 MiB. Sparse 8K requests across four UDIMs reached 2,618 MiB. The first endurance process received SIGTERM after 1,252 s. A second completed 601 s. Across both, 3,800 edits and 380 reloads kept 15 images, zero pending jobs and zero retained preview bytes at each sample. The alternating-file variant also passed. Continuous 30-minute verification remains open. Release 43afb19dc828 passed runtime 14/14, evaluator 10/10 and foreground GPU recovery and eligibility checks.
+
+**5.9a** — A fixed 40 px crop could fit inside one UV check at 1280×940. `view_window.py` now samples the projected cube and leaves an active inspector on exit. Unregistration releases the draw handler without traversing screens once file access is restricted. Both 1120×780 and 1280×940 passed with 125% UI and the guarded allocator. No shutdown errors or leaked blocks. See `Stage3/Inspection/1120` and `Stage3/Inspection/1280`.

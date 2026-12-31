@@ -267,7 +267,9 @@ def clear(_unused):
 
 def spaces():
     if _views:
-        for screen in bpy.data.screens:
+        # On shutdown Blender restricts access to file data before unregistering
+        # startup modules. There are no editable workspaces left to restore then.
+        for screen in getattr(bpy.data, 'screens', ()):
             for area in screen.areas:
                 for space in area.spaces:
                     if space.type == 'VIEW_3D' and (view := _views.get(space.as_pointer())):

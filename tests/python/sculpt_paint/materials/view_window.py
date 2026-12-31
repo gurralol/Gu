@@ -6,6 +6,8 @@ import traceback
 
 import bpy
 import numpy as np
+from bpy_extras.view3d_utils import location_3d_to_region_2d
+from mathutils import Vector
 from bl_operators.material_workspace import area_of
 from bl_operators import material_view as view
 
@@ -70,9 +72,17 @@ def ensure(mode):
     assert not state.error and state.channel == mode and state.batch and state.texture, state.error
     image = bpy.data.images.load(shot('view-' + mode.lower()))
     try:
-        x, y = region.x + region.width//2, region.y + region.height//2
+        # A fixed-size center crop can land inside one checker on a large view.
+        # Sample the interior of the projected cube at the current screen scale.
+        obj = bpy.context.object
+        points = np.array([location_3d_to_region_2d(region, space.region_3d, obj.matrix_world @ Vector(corner))
+                           for corner in obj.bound_box])
+        center = (points.min(axis=0)+points.max(axis=0))*.5
+        x, y = int(region.x + center[0]), int(region.y + center[1])
+        radius = int(np.ptp(points, axis=0).min()*.22)
+        assert radius > 8
         rgb = pixels(image).reshape(image.size[1], image.size[0], 4)
-        return rgb[y-20:y+20, x-20:x+20, :3].copy()
+        return rgb[y-radius:y+radius, x-radius:x+radius, :3].copy()
     finally:
         bpy.data.images.remove(image)
 
@@ -82,7 +92,8 @@ def checks():
     color = ensure('color')
     command('CHECK')
     with bpy.context.temp_override(area=area, region=region):
-        assert bpy.ops.material.paint_checks(count='8') == {'FINISHED'}
+        assert bpy.ops.material.paint_checks(count='32') == {'FINISHED'}
+        assert view._views[key].checks == 32
     later(mask)
 
 
@@ -175,6 +186,8 @@ def finish():
     mat = bpy.context.object.active_material
     assert len(bpy.data.images) <= before[1]+1
     assert all(not n.get('paint_inspection') for n in mat.node_tree.nodes)
+    # Leave an inspector alive to exercise shutdown with restricted data access.
+    command('CHECK')
     print("PASS channel, checker, mask, light, keyboard and restore")
     bpy.ops.wm.quit_blender()
 
