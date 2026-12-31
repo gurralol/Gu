@@ -317,7 +317,13 @@ class MATERIAL_OT_recipe_rebake(bpy.types.Operator):
     def execute(self, context):
         try:
             stack = target(context).active_material.paint_stack
-            bind_maps(context, stack, force=True)
+            from .material_bake_queue import rebake
+            if not rebake(context, stack):
+                bind_maps(context, stack, force=True)
+            else:
+                automatic = [e.name for e in stack.maps if e.name in MAPS and not e.signature.startswith('MB3/')]
+                if automatic:
+                    bind_maps(context, stack, automatic, force=True)
             refresh(stack)
         except (ValueError, RuntimeError) as error:
             self.report({'WARNING'}, str(error))

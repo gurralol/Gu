@@ -337,6 +337,23 @@ class BakeTest(unittest.TestCase):
         np.testing.assert_array_equal(cavity[48:], 0)
         self.assertGreater(self.image('CURVATURE')[47, :, 0].min(), .8)
 
+    def test_rebake_per_map(self):
+        from bl_operators import paint_maps
+        self.choose('CAVITY')
+        self.options.radius = 64
+        bake.bake(self.context)
+        self.choose('CURVATURE')
+        self.options.radius = 11
+        bake.bake(self.context)
+        expected = {e.name: e.signature for e in self.stack.maps}
+        self.options.radius = 2
+        self.choose('AO')
+        self.assertEqual(bpy.ops.material.recipe_rebake(), {'FINISHED'})
+        self.assertEqual(self.options.radius, 2)
+        self.assertEqual({e.name: e.signature for e in self.stack.maps}, expected)
+        paint_maps.validate_maps(self.context)
+        self.assertFalse(any(e.stale for e in self.stack.maps))
+
     def test_projected_crease_endpoint(self):
         # A wall spans only the left half of the source plane's far edge.
         vertices = [(x, y, .01) for y in (-1, 1) for x in (-1, 0, 1)]

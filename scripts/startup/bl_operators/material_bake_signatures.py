@@ -108,10 +108,12 @@ def validate(context, stack, legacy):
         except ValueError:
             entry.stale = True
             continue
-        groups.setdefault((entry.signature.startswith('GEN3/'), tile), {})[role] = entry
-    for (automatic, tile), entries in groups.items():
+        settings = entry.image.get('bake_settings', '')
+        groups.setdefault((entry.signature.startswith('GEN3/'), tile, settings), {})[role] = entry
+    from .material_bake_queue import restore_options
+    for (automatic, tile, settings), entries in groups.items():
         try:
-            options = configuration(context, () if automatic else None)
+            options = configuration(context, ()) if automatic else restore_options(context, settings)
             current = signatures(context, target, options, entries, automatic=automatic, tile=tile)
         except (RuntimeError, ValueError):
             current = {}

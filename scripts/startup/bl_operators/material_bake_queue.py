@@ -6,6 +6,7 @@ from .material_bake_surface import render
 from .material_bake_tiles import filter_tiles, numbers, resolve
 
 import bpy
+import json
 
 
 class Cancelled(RuntimeError):
@@ -69,12 +70,76 @@ def needed(stack, role, tile, signature, automatic, incremental):
     return not incremental or signature != item.signature
 
 
-def tasks(context, requested=None):
+def snapshot(options):
+    """Keep scalar settings per output. Never change the artist's current dialog on replay."""
+    from .material_bake import MAPS, switch
+    skip = {switch(role) for role in MAPS} | {'scope', 'tiles', 'incremental', 'inspect_map', 'preset', 'page'}
+    data = {k: v for k, v in vars(options).items() if k not in skip and isinstance(v, (str, float, int))}
+    for key in ('high', 'sources', 'occluders', 'cage'):
+        source = getattr(options, key)
+        data[key] = source.name if source else None
+    if options.use_selected:
+        data['selected_meshes'] = sorted(o.name for o in bpy.context.selected_objects if o.type == 'MESH')
+    return json.dumps(data, sort_keys=True)
+
+
+def restore_options(context, settings, *, replay=False):
+    from .material_bake import configuration
+    options = configuration(context)
+    if not settings:
+        return options
+    data = json.loads(settings)
+    selected = data.pop('selected_meshes', None)
+    if replay and selected is not None and selected != sorted(o.name for o in context.selected_objects if o.type == 'MESH'):
+        raise ValueError("Restore the high mesh selection or use Bake Mesh Maps")
+    for key in ('high', 'sources', 'occluders', 'cage'):
+        name = data.pop(key, None)
+        if replay:
+            collection = bpy.data.collections if key in {'sources', 'occluders'} else bpy.data.objects
+            if name and name not in collection:
+                raise ValueError(f"Restore {name} or use Bake Mesh Maps")
+            setattr(options, key, collection.get(name) if name else None)
+    for key, value in data.items():
+        if key in vars(options):
+            setattr(options, key, value)
+    return options
+
+
+def rebake(context, stack):
+    """Replay each explicit recipe input with its own settings, then publish together."""
+    from .material_bake import MAPS, switch
+    from .material_recipe import MAPS as recipe_roles
+    groups = {}
+    for entry in stack.maps:
+        if entry.name in recipe_roles and entry.signature.startswith('MB3/') and entry.image:
+            groups.setdefault(entry.image.get('bake_settings', ''), []).append(entry.name)
+    if not groups:
+        return False
+    staged = []
+    try:
+        for settings, roles in groups.items():
+            options = restore_options(context, settings, replay=True)
+            options.scope, options.tiles, options.incremental = 'ACTIVE', '', False
+            for role in MAPS:
+                setattr(options, switch(role), role in roles)
+            for _ in tasks(context, options=options, pending=staged):
+                pass
+        replaced = publish(staged)
+    except Exception:
+        for _, _, image, _ in staged:
+            if not image.users:
+                bpy.data.images.remove(image)
+        raise
+    notify(staged, replaced)
+    return True
+
+
+def tasks(context, requested=None, *, options=None, pending=None):
     """Yield only uncommitted progress. Closing the generator is equivalent to Cancel."""
     from .material_bake import configuration, map_key, prepare, roles
     context.view_layer.update()
     automatic = requested is not None
-    options = configuration(context, requested)
+    options = options or configuration(context, requested)
     selected = roles(options)
     targets = prepare(context, options)
     result = {'maps': 0, 'misses': 0, 'wrong': 0, 'skipped': 0}
@@ -120,6 +185,8 @@ def tasks(context, requested=None):
                     image = paint_maps.packed_map(target.mat.name + " " + name.title(), pixels, channel_packed=True)
                     staged.append((stack, name, image, keys[tile][role]))
                     image['material_bake'] = True
+                    if not automatic:
+                        image['bake_settings'] = snapshot(options)
                     if role == 'RAY_ERRORS':
                         image["misses"] = int(pixels[..., 0].sum())
                         image["wrong"] = int(pixels[..., 1].sum())
@@ -133,6 +200,10 @@ def tasks(context, requested=None):
         for target, tile, expected in checks:
             if signatures(context, target, options, selected, automatic=automatic, tile=tile) != expected:
                 raise Cancelled("Bake input changed. Check meshes and try again")
+        if pending is not None:
+            pending.extend(staged)
+            committed = True
+            return result
         replaced = publish(staged)
         committed = True
         notify(staged, replaced)

@@ -268,6 +268,7 @@ def test_crease_masks():
     settings.radius = 3
     assert material_bake.bake(ctx)['maps'] == 1
     manual = stack.maps['CURVATURE'].image
+    original_bake = paint_maps.map_values(stack, 'CURVATURE')
     assert not signal(stack)[:93].any()
     stack.maps['CURVATURE'].stale = True
     gen.bind(ctx, stack, ('CURVATURE',))
@@ -285,6 +286,10 @@ def test_crease_masks():
         np.testing.assert_array_equal(clean, signal(stack))
         assert not stack.active.effects[0].use_baked_map
         assert stack.active.effects[0].crease_radius == 12
+        ctx.scene.material_bake.radius = 64
+        assert bpy.ops.material.recipe_rebake() == {'FINISHED'}
+        np.testing.assert_array_equal(paint_maps.map_values(stack, 'CURVATURE'), original_bake)
+        assert ctx.scene.material_bake.radius == 64
     print("PASS automatic crease maps, local radius, linked Height, flat protection, manual source and reopen")
 
 

@@ -269,7 +269,7 @@ response separately. Curvature still reports the signed bend.
 
 ## 07 · Mesh map walkthrough notes
 
-- [ ] **UI.7a** Preserve manual bake settings on **Rebake Material Maps**.
+- [x] **UI.7a** Preserve manual bake settings on **Rebake Material Maps**.
   The first tray screenshot shows Cavity baked at 64 texels. Pressing
   Rebake alone produces the much narrower band in the second screenshot.
   The command forces the automatic Curvature, Cavity and AO pass, which
