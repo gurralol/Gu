@@ -88,7 +88,9 @@ static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, b
   return nullptr;
 }
 
-static Image *copy_canvas(Main &main, Image &image)
+}  // namespace
+
+Image *native_copy_canvas(Main &main, Image &image)
 {
   if (!BKE_image_has_packedfile(&image) || BKE_image_is_multiview(&image)) {
     return nullptr;
@@ -109,6 +111,8 @@ static Image *copy_canvas(Main &main, Image &image)
   return copy;
 }
 
+namespace {
+
 static const char *duplicate_layer(Main &main, MaterialPaintData &stack, PaintStackItem &layer)
 {
   if (layer.kind != PAINT_STACK_LAYER) {
@@ -125,7 +129,7 @@ static const char *duplicate_layer(Main &main, MaterialPaintData &stack, PaintSt
         Image *image = nullptr;
         if (item->image) {
           image = images.lookup_or_add_cb(item->image,
-                                          [&]() { return copy_canvas(main, *item->image); });
+                                          [&]() { return native_copy_canvas(main, *item->image); });
           if (!image) {
             return "Cannot copy this canvas, check packed tiles";
           }
@@ -204,7 +208,7 @@ static const char *flatten_copy(
         }
         if (item.image) {
           Image *copy = copies.lookup_or_add_cb(item.image, [&]() {
-            Image *duplicate = copy_canvas(main, *item.image);
+            Image *duplicate = native_copy_canvas(main, *item.image);
             if (duplicate) {
               created.append(duplicate);
             }

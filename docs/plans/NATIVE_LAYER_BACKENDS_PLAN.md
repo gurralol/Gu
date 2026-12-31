@@ -72,7 +72,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.3c Cancel real brush drags after pixels change in both editors. Verify exact source restoration, the next gesture, undo and redo with the same target.
 - [x] 16.3d Reject incomplete projection gestures before painting if a participating native canvas is unavailable or resized. Preserve every other target and accept a repaired gesture.
 - [ ] 16.3e Capture source tiles and metadata in one undo transaction across materials and channels. Test replay, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
-- [ ] 16.4 Move history, brush replay and surface painting tools onto the same transaction API. Exercise clone, projection, stamps, paths, restrictions and editable stroke records. Verify that changing a brush later cannot alter an old stroke.
+- [x] 16.4a Store immutable UV dab records on native canvases and rebuild from an independent packed base. Verify edit, toggle, undo, redo, cold reopen and rejection of changed pixels.
+- [ ] 16.4b Move live brush capture, replay and surface painting tools onto the same transaction API. Exercise clone, projection, stamps, paths, restrictions and editable stroke records. Verify that changing a brush later cannot alter an old stroke.
 
 ### 17. Deliver one native evaluator
 
@@ -280,6 +281,17 @@ on newly allocated secondary tiles. Explicit blank initialization fixed it.
 All nine edited buffers and derived color and height matched exactly after
 reopen on 1001, 1004 and 1012. native_layer, native_duplicate, native_flatten,
 native_export, native_live and native_save passed.
+
+16.4a — native_record accepts resolved dab locations in UV space, radius in
+pixels, pressure, color, strength and erase. Replaying a record uses an
+independent packed base. The C++ command recomputes and compares the previous
+result before replacing any target. native_record passed invalid inputs,
+immutable samples, edit, toggle, mask, erase, undo and redo with checkpoints,
+save/reload, multi-tile replay and refusal after an external pixel edit. It
+kept the image count bounded across edits. native_layer, native_duplicate,
+native_sparse and frozen imports passed. Legacy histories now explicitly
+require migration. Full-image replay is bounded to 1 GiB of staging pixels.
+Interactive capture, projection and old history conversion are separate tasks.
 
 ## Part II — Harden and optimize native sculpt layers
 

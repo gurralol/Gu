@@ -585,6 +585,7 @@ void ED_operatortypes_paint()
   WM_operatortype_append(PAINT_OT_image_paint);
   WM_operatortype_append(PAINT_OT_native_evaluate);
   WM_operatortype_append(PAINT_OT_native_layer);
+  WM_operatortype_append(PAINT_OT_native_record);
   WM_operatortype_append(PAINT_OT_native_schedule);
   WM_operatortype_append(PAINT_OT_native_publish);
   WM_operatortype_append(PAINT_OT_native_export);

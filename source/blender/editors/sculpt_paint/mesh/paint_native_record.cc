@@ -1,0 +1,421 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+
+/** Editable UV dabs. The original, resolved brush inputs and result travel with the image.
+ * Rebuild into a private image and change a single stack pointer only after every tile passes.
+ * The ordinary image paint undo system remains responsible for freehand brush gestures. */
+
+#include <algorithm>
+#include <cmath>
+
+#include "BKE_context.hh"
+#include "BKE_idprop.hh"
+#include "BKE_image.hh"
+#include "BKE_lib_id.hh"
+#include "BKE_library.hh"
+#include "BKE_material.hh"
+#include "BKE_material_paint.hh"
+#include "BKE_material_paint_eval.hh"
+#include "BKE_report.hh"
+#include "BLI_array.hh"
+#include "BLI_listbase.hh"
+#include "BLI_math_vector.hh"
+#include "DEG_depsgraph.hh"
+#include "DEG_depsgraph_build.hh"
+#include "DNA_image_types.h"
+#include "DNA_material_types.h"
+#include "DNA_object_types.h"
+#include "ED_image.hh"
+#include "IMB_imbuf_types.hh"
+#include "IMB_partial_update.hh"
+#include "RNA_access.hh"
+#include "RNA_define.hh"
+#include "RNA_prototypes.hh"
+#include "WM_api.hh"
+#include "WM_types.hh"
+
+#include "../paint_intern.hh"
+
+namespace blender {
+namespace {
+
+constexpr char history_key[] = "_gu_native_dabs";
+constexpr int max_records = 2048;
+constexpr int max_dabs = 32768;
+
+enum Action { Draw, Toggle, Edit };
+
+/** Saved arrays contain a header and repeated UV, radius in pixels, pressure quadruplets.
+ * Store the resolved color and stamp parameters, never pointers into a mutable brush. */
+enum Field { Red, Green, Blue, Strength, Erase, Enabled, Scale, HeaderSize };
+
+static bool valid_stroke(const Span<float> record)
+{
+  const int64_t length = record.size() - HeaderSize;
+  if (length <= 0 || length % 4 || length > max_dabs * 4 ||
+      !std::all_of(record.begin(), record.end(), [](const float x) { return std::isfinite(x); }))
+  {
+    return false;
+  }
+  for (int i = 0; i < Scale; i++) {
+    if (record[i] < 0 || record[i] > 1) {
+      return false;
+    }
+  }
+  if (record[Scale] <= 0 || record[Scale] > 16) {
+    return false;
+  }
+  for (int i = HeaderSize; i < record.size(); i += 4) {
+    if (std::abs(record[i]) > 128 || std::abs(record[i + 1]) > 128 || record[i + 2] <= 0 ||
+        record[i + 2] > 8192 || record[i + 3] < 0 || record[i + 3] > 1)
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+static const char *read_records(const IDProperty &history, Vector<Span<float>> &records)
+{
+  if (history.type != IDP_GROUP || IDP_group_lookup_int(history, "version") != 1) {
+    return "Unknown recorded stroke format";
+  }
+  const int count = IDP_group_lookup_int(history, "count").value_or(-1);
+  if (count < 0 || count > max_records) {
+    return "Invalid stroke count";
+  }
+  for (int i = 0; i < count; i++) {
+    const IDProperty *item = IDP_GetPropertyFromGroup(&history, std::to_string(i));
+    if (!item || item->type != IDP_ARRAY || item->subtype != IDP_FLOAT || item->len < HeaderSize) {
+      return "Missing stroke data";
+    }
+    const Span<float> record(IDP_array_float_get(item), item->len);
+    if (!valid_stroke(record)) {
+      return "Invalid stroke data";
+    }
+    records.append(record);
+  }
+  return nullptr;
+}
+
+static const char *change_record(wmOperator &op, IDProperty &history)
+{
+  const int count = *IDP_group_lookup_int(history, "count");
+  const Action action = Action(RNA_enum_get(op.ptr, "action"));
+  const int index = RNA_int_get(op.ptr, "index");
+  if (action == Draw) {
+    const int length = RNA_collection_length(op.ptr, "stroke");
+    if (length < 1 || length > max_dabs || count >= max_records) {
+      return "Use 1 to 32768 dabs per stroke and up to 2048 strokes";
+    }
+    IDPropertyTemplate value{};
+    value.array.type = IDP_FLOAT;
+    value.array.len = HeaderSize + 4 * length;
+    IDProperty *item = IDP_New(IDP_ARRAY, &value, std::to_string(count));
+    if (!IDP_AddToGroup(&history, item)) {
+      IDP_FreeProperty(item);
+      return "Ambiguous stroke history";
+    }
+    float *record = IDP_array_float_get(item);
+    RNA_float_get_array(op.ptr, "color", record);
+    record[Strength] = RNA_float_get(op.ptr, "strength");
+    record[Erase] = RNA_boolean_get(op.ptr, "erase");
+    record[Enabled] = 1;
+    record[Scale] = RNA_float_get(op.ptr, "scale");
+    int i = HeaderSize;
+    RNA_BEGIN (op.ptr, sample, "stroke") {
+      RNA_float_get_array(&sample, "mouse", record + i);
+      record[i + 2] = RNA_float_get(&sample, "size");
+      record[i + 3] = RNA_float_get(&sample, "pressure");
+      i += 4;
+    }
+    RNA_END;
+    IDP_int_set(IDP_GetPropertyFromGroup(&history, "count"), count + 1);
+    return nullptr;
+  }
+  if (index < 0 || index >= count) {
+    return "Select a recorded stroke";
+  }
+  IDProperty *item = IDP_GetPropertyFromGroup(&history, std::to_string(index));
+  float *record = IDP_array_float_get(item);
+  if (action == Toggle) {
+    record[Enabled] = !record[Enabled];
+  }
+  else {
+    record[Strength] = RNA_float_get(op.ptr, "strength");
+    record[Scale] = RNA_float_get(op.ptr, "scale");
+  }
+  return nullptr;
+}
+
+template<typename T>
+static void replay(MutableSpan<T> pixels,
+                   const Span<Span<float>> strokes,
+                   const int size,
+                   const int tile,
+                   const bool mask)
+{
+  Array<float> ink(int64_t(size) * size);
+  const float2 origin((tile - 1001) % 10, (tile - 1001) / 10);
+  constexpr bool floating = std::is_same_v<T, float>;
+  for (const Span<float> record : strokes) {
+    if (!record[Enabled] || !record[Strength]) {
+      continue;
+    }
+    ink.fill(0);
+    for (int i = HeaderSize; i < record.size(); i += 4) {
+      const float2 center = (float2(record.data() + i) - origin) * size - 0.5f;
+      const float radius = record[i + 2] * record[Scale];
+      const float strength = record[i + 3] * record[Strength];
+      const int2 first = math::max(int2(0), int2(math::ceil(center - radius)));
+      const int2 last = math::min(int2(size - 1), int2(math::floor(center + radius)));
+      for (int y = first.y; y <= last.y; y++) {
+        for (int x = first.x; x <= last.x; x++) {
+          const float d = math::distance(float2(x, y), center) / radius;
+          const float weight = std::clamp((1 - d) * std::clamp(radius, 1.0f, 12.0f), 0.0f, 1.0f);
+          float &a = ink[y * size + x];
+          a += (1 - a) * strength * weight;
+        }
+      }
+    }
+    const float3 color = mask ? float3(1) : float3(record.data());
+    for (const int64_t i : ink.index_range()) {
+      if (!ink[i]) {
+        continue;
+      }
+      T *p = pixels.data() + i * 4;
+      float4 value = float4(p[0], p[1], p[2], p[3]) / (floating ? 1 : 255);
+      const float remaining = 1.0f - ink[i];
+      if (record[Erase]) {
+        value.w *= remaining;
+        if constexpr (floating) {
+          value = float4(value.xyz() * remaining, value.w);
+        }
+      }
+      else {
+        const float contribution = remaining * value.w;
+        const float alpha = ink[i] + contribution;
+        const float3 rgb = value.xyz() * (floating ? remaining : contribution) + color * ink[i];
+        value = float4(floating ? rgb : rgb / alpha, alpha);
+      }
+      for (int c = 0; c < 4; c++) {
+        if constexpr (floating) {
+          p[c] = value[c];
+        }
+        else {
+          p[c] = T(std::nearbyint(std::clamp(value[c], 0.0f, 1.0f) * 255));
+        }
+      }
+    }
+  }
+}
+
+template<typename T>
+static bool rebuild(const T *base,
+                    const T *current,
+                    T *result,
+                    const int size,
+                    const int tile,
+                    const bool mask,
+                    const Span<Span<float>> before,
+                    const Span<Span<float>> after)
+{
+  if (!base || !current || !result) {
+    return false;
+  }
+  const int64_t n = int64_t(size) * size * 4;
+  MutableSpan<T> data(result, n);
+  data.copy_from(Span<T>(base, n));
+  replay(data, before, size, tile, mask);
+  if (memcmp(result, current, n * sizeof(T))) {
+    return false;
+  }
+  data.copy_from(Span<T>(base, n));
+  replay(data, after, size, tile, mask);
+  return true;
+}
+
+static const char *rebuild_tiles(Image &original,
+                                  Image &current,
+                                  Image &candidate,
+                                  const int size,
+                                  const bool mask,
+                                  const Span<Span<float>> before,
+                                  const Span<Span<float>> after)
+{
+  if (BLI_listbase_count(&original.tiles) != BLI_listbase_count(&current.tiles)) {
+    return "The recorded tile layout has changed";
+  }
+  std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
+                                                                  BKE_image_pool_free);
+  ImageUser user{};
+  BKE_imageuser_default(&user);
+  for (const ImageTile &tile : current.tiles) {
+    user.tile = tile.tile_number;
+    const ImageTile *source = BKE_image_get_tile(&original, user.tile);
+    if (!source || source->tile_number != user.tile) {
+      return "Missing recorded tile";
+    }
+    const ImBuf *base = BKE_image_pool_acquire_ibuf(&original, &user, pool.get());
+    const ImBuf *active = BKE_image_pool_acquire_ibuf(&current, &user, pool.get());
+    ImBuf *out = BKE_image_pool_acquire_ibuf(&candidate, &user, pool.get());
+    for (const ImBuf *buf : {base, active, static_cast<const ImBuf *>(out)}) {
+      if (!buf || buf->x != size || buf->y != size || buf->channels != 4) {
+        return "Cannot read recorded paint tiles";
+      }
+    }
+    const bool match = out->float_data() ?
+                           rebuild(base->float_data(), active->float_data(), out->float_data_for_write(),
+                                   size, user.tile, mask, before, after) :
+                           rebuild(base->byte_data(), active->byte_data(), out->byte_data_for_write(),
+                                   size, user.tile, mask, before, after);
+    if (!match) {
+      return "Canvas changed outside the recorded history. Preserve it as a new layer";
+    }
+    IMB_partial_update_mark_full(out);
+    IMB_mark_dirty(out);
+  }
+  return BKE_image_memorypack(&candidate) ? nullptr : "Could not pack the recorded result";
+}
+
+static const char *record(bContext *C, wmOperator &op, Material &material, Object &object)
+{
+  using namespace bke::material_paint;
+  MaterialPaintData &stack = material.native_paint;
+  if (const char *error = validate(stack)) {
+    return error;
+  }
+  PaintStackItem *item = find(stack, stack.active_uid);
+  Image *image = active_image(stack);
+  if (!item || !image || !ID_IS_EDITABLE(image) || ID_IS_OVERRIDE_LIBRARY(image)) {
+    return "Select an unlocked paint canvas";
+  }
+  const bool mask = item->kind == PAINT_STACK_MASK;
+  const PaintStackItem *parent = find(stack, item->parent_uid);
+  if (!mask && (!parent || parent->kind != PAINT_STACK_CHANNEL || !color_channel(parent->role))) {
+    return "Select a color or mask canvas for recorded dabs";
+  }
+  if (IDP_GetPropertyFromGroup_null(image->id.properties, "_gu_history")) {
+    return "Keep legacy stroke history separate";
+  }
+  const IDProperty *prior = IDP_GetPropertyFromGroup_null(image->id.properties, history_key);
+  Vector<Span<float>> before;
+  Image *base = nullptr;
+  if (prior) {
+    if (const char *error = read_records(*prior, before)) {
+      return error;
+    }
+    const IDProperty *source = IDP_GetPropertyFromGroup(prior, "base");
+    ID *id = source && source->type == IDP_ID ? IDP_ID_get(source) : nullptr;
+    if (!id || GS(id->name) != ID_IM || id == &image->id) {
+      return "Missing recorded original";
+    }
+    base = id_cast<Image *>(id);
+  }
+  /* Keep the simultaneous original, result, scratch image and coverage field
+   * bounded even when input tiles are float. Check before decoding their data. */
+  const int64_t count = int64_t(stack.resolution) * stack.resolution *
+                        BLI_listbase_count(&image->tiles);
+  if (!count || count > (1LL << 30) / 52) {
+    return "Recorded paint exceeds the 1 GiB pixel budget";
+  }
+  Main &main = *CTX_data_main(C);
+  Image *candidate = native_copy_canvas(main, *image);
+  if (!candidate) {
+    return "Check all packed source tiles before recording";
+  }
+  IDProperty *props = IDP_EnsureProperties(&candidate->id);
+  IDProperty *history = IDP_GetPropertyFromGroup(props, history_key);
+  if (!prior) {
+    base = native_copy_canvas(main, *image);
+    if (!base) {
+      BKE_id_free(&main, candidate);
+      return "Cannot preserve the original paint canvas";
+    }
+    IDPropertyTemplate value{};
+    history = IDP_New(IDP_GROUP, &value, history_key);
+    IDP_AddToGroup(props, history);
+    IDP_AddToGroup(history, IDP_NewInt(1, "version"));
+    IDP_AddToGroup(history, IDP_NewInt(0, "count"));
+    value.id = &base->id;
+    IDP_AddToGroup(history, IDP_New(IDP_ID, &value, "base"));
+    id_us_min(&base->id);
+  }
+  const auto stage = [&]() -> const char * {
+    if (const char *error = change_record(op, *history)) {
+      return error;
+    }
+    Vector<Span<float>> after;
+    if (const char *error = read_records(*history, after)) {
+      return error;
+    }
+    return rebuild_tiles(*base, *image, *candidate, stack.resolution, mask, before, after);
+  };
+  if (const char *error = stage()) {
+    BKE_id_free(&main, candidate);
+    if (!prior) {
+      BKE_id_free(&main, base);
+    }
+    return error;
+  }
+
+  /* Keep the stable target identifier. Memfile undo restores the pointer and the
+   * complete version of the stroke list, including its enabled flags. */
+  item->image = candidate;
+  id_us_min(&image->id);
+  BKE_texpaint_slot_refresh_cache(CTX_data_scene(C), &material, &object);
+  ED_space_image_sync(&main, candidate, true);
+  if (const char *warning = refresh_live(material)) {
+    BKE_report(op.reports, RPT_WARNING, warning);
+  }
+  /* Only retire a superseded private result after all users moved away.
+   * Keep the initial artist canvas and any shared versions. */
+  if (prior && !image->id.us) {
+    BKE_id_delete(&main, image);
+  }
+  DEG_relations_tag_update(&main);
+  DEG_id_tag_update(&material.id, ID_RECALC_SHADING);
+  WM_event_add_notifier(C, NC_MATERIAL | ND_SHADING, &material);
+  return nullptr;
+}
+
+static wmOperatorStatus record_exec(bContext *C, wmOperator *op)
+{
+  Object *object = CTX_data_active_object(C);
+  Material *material = object ? BKE_object_material_get(object, object->actcol) : nullptr;
+  if (!material || !ID_IS_EDITABLE(material) || ID_IS_OVERRIDE_LIBRARY(material)) {
+    BKE_report(op->reports, RPT_ERROR, "Select a local paint material");
+    return OPERATOR_CANCELLED;
+  }
+  if (const char *error = record(C, *op, *material, *object)) {
+    BKE_report(op->reports, RPT_ERROR, error);
+    return OPERATOR_CANCELLED;
+  }
+  return OPERATOR_FINISHED;
+}
+
+}  // namespace
+
+void PAINT_OT_native_record(wmOperatorType *ot)
+{
+  static const EnumPropertyItem actions[] = {
+      {Draw, "DRAW", 0, "Record", "Commit resolved UV stamps on the active canvas"},
+      {Toggle, "TOGGLE", 0, "Toggle", "Mute or enable a recorded stroke"},
+      {Edit, "EDIT", 0, "Edit", "Set recorded stroke strength and radius scale"},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  ot->name = "Edit Recorded Paint";
+  ot->idname = "PAINT_OT_native_record";
+  ot->exec = record_exec;
+  ot->flag = OPTYPE_UNDO | OPTYPE_INTERNAL;
+  RNA_def_enum(ot->srna, "action", actions, Draw, "Action", "Recorded stroke command");
+  RNA_def_collection_runtime(ot->srna, "stroke", RNA_OperatorStrokeElement, "Dabs",
+                              "UV in mouse, pixel radius in size and resolved pressure in pressure");
+  RNA_def_int(ot->srna, "index", 0, 0, max_records - 1, "Index", "Stroke index", 0, max_records - 1);
+  RNA_def_float(ot->srna, "strength", 1, 0, 1, "Strength", "Stroke strength", 0, 1);
+  RNA_def_float(ot->srna, "scale", 1, 0.001f, 16, "Scale", "Radius multiplier", 0.1f, 4);
+  RNA_def_boolean(ot->srna, "erase", false, "Erase", "Remove coverage");
+  static const float white[3] = {1, 1, 1};
+  RNA_def_float_color(ot->srna, "color", 3, white, 0, 1, "Color", "Source image color", 0, 1);
+}
+
+}  // namespace blender

@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Native editable UV records, explicit checkpoints, foreign edits and replay."""
+from pathlib import Path
+import tempfile
+
+import bpy
+import numpy as np
+
+
+def data():
+    return bpy.context.object.active_material.native_paint
+
+
+def active():
+    return data().entries[data().active_uid].image
+
+
+def pixels():
+    return np.array([tile.pixels[:] for tile in active().tiles])
+
+
+def record(**kwargs):
+    if 'stroke' in kwargs:
+        kwargs['stroke'] = [dict(name="Dab", mouse_event=sample['mouse'], is_start=i == 0,
+                                 location=(0, 0, 0), x_tilt=0, y_tilt=0, time=0, **sample)
+                            for i, sample in enumerate(kwargs['stroke'])]
+    assert bpy.ops.paint.native_record(**kwargs) == {'FINISHED'}
+    assert data().is_valid and active().packed_file
+
+
+def rejected(**kwargs):
+    before = pixels()
+    images = len(bpy.data.images)
+    uid = active().session_uid
+    try:
+        record(**kwargs)
+    except RuntimeError as err:
+        print("Expected rejection", err)
+    else:
+        raise AssertionError("Invalid history accepted")
+    assert len(bpy.data.images) == images and active().session_uid == uid
+    np.testing.assert_array_equal(before, pixels())
+
+
+mat = bpy.context.object.active_material
+mat.node_tree.nodes.clear()
+assert bpy.ops.paint.native_layer(action='START', resolution=64) == {'FINISHED'}
+item = data().entries[data().active_uid]
+owner = data().entries[item.parent_uid].parent_uid
+target_uid = item.uid
+first = [dict(mouse=(.25, .25), size=8, pressure=.7), dict(mouse=(.3, .25), size=6, pressure=.8)]
+second = [dict(mouse=(.27, .29), size=7, pressure=.7)]
+rejected(stroke=[])
+rejected(stroke=[dict(mouse=(.4, .4), size=0, pressure=1)])
+rejected(action='TOGGLE')
+active().pixels[3] = 1
+active().update()
+original = pixels()
+bpy.ops.ed.undo_push(message="Before")
+record(color=(.1, .6, .9), stroke=first, strength=.85)
+painted = pixels()
+assert np.count_nonzero(painted != original) > 40 and painted[0, 3] == 1
+assert data().active_uid == target_uid
+first[0].update(mouse=(.93, .93), size=3, pressure=.01)
+bpy.ops.ed.undo_push(message="Recorded")
+record(erase=True, stroke=second)
+erased = pixels()
+assert np.any(erased[0, 3::4] < painted[0, 3::4])
+bpy.ops.ed.undo_push(message="Erase")
+assert bpy.ops.ed.undo() == {'FINISHED'}
+np.testing.assert_array_equal(pixels(), painted)
+assert active()['_gu_native_dabs']['count'] == 1
+assert bpy.ops.ed.redo() == {'FINISHED'}
+np.testing.assert_array_equal(pixels(), erased)
+assert active()['_gu_native_dabs']['count'] == 2
+count = len(bpy.data.images)
+record(action='TOGGLE', index=1)
+np.testing.assert_array_equal(pixels(), painted)
+record(action='TOGGLE', index=0)
+np.testing.assert_array_equal(pixels(), original)
+record(action='TOGGLE', index=0)
+record(action='TOGGLE', index=1)
+np.testing.assert_array_equal(pixels(), erased)
+record(action='EDIT', index=0, strength=.24, scale=.8)
+edited = pixels()
+assert len(bpy.data.images) <= count
+assert np.any(edited != erased)
+with tempfile.TemporaryDirectory() as folder:
+    path = str(Path(folder) / "records.blend")
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    assert data().active_uid == target_uid
+    np.testing.assert_array_equal(pixels(), edited)
+    record(action='EDIT', index=0, strength=.85, scale=1)
+    np.testing.assert_array_equal(pixels(), erased)
+    active().pixels[7] = .25
+    active().update()
+    rejected(action='TOGGLE', index=1)
+    assert bpy.ops.paint.native_layer(action='MASK', uid=owner) == {'FINISHED'}
+    white = pixels()
+    record(erase=True, stroke=second)
+    assert np.any(pixels() != white)
+    record(action='TOGGLE')
+    np.testing.assert_array_equal(pixels(), white)
+print("PASS immutable recorded dabs, erase, toggles, strength, undo, redo, reload and refusal")
+
+# One gesture spans the seam. Both UDIMs must replay or neither may change.
+mat = bpy.context.object.active_material = bpy.data.materials.new("Recorded UDIM")
+stack = data()
+stack.initialize(resolution=64)
+layer = stack.add('LAYER')
+layer.paint_rgb = True
+channel = stack.add('CHANNEL', role='color', parent_uid=layer.uid)
+image = bpy.data.images.new("Dabs", 64, 64, alpha=True, tiled=True)
+image.filepath_raw = "//Dabs.<UDIM>.png"
+with bpy.context.temp_override(edit_image=image):
+    bpy.ops.image.tile_add(number=1002, count=1, width=64, height=64, fill=True, alpha=True,
+                           color=(0, 0, 0, 0))
+image.pixels[0] = 0
+image.update()
+image.pack()
+stack.select(stack.add('TARGET', image=image, parent_uid=channel.uid).uid)
+before = pixels()
+record(color=(1, 0, 0), stroke=[dict(mouse=(1, .5), size=10, pressure=1)])
+after = pixels()
+assert all(np.any(a != b) for a, b in zip(before, after))
+record(action='TOGGLE')
+np.testing.assert_array_equal(pixels(), before)
+record(action='TOGGLE')
+np.testing.assert_array_equal(pixels(), after)
+active().tiles[1].pixels[7] = .42
+active().update()
+rejected(action='TOGGLE')
+print("PASS all-or-nothing recorded dabs across UDIMs")

@@ -178,6 +178,8 @@ def issues(material):
             if settings.pattern not in surface_patterns.UV_KEYS | {'NONE'} or settings.image or settings.baked:
                 yield f"{layer.name} has a {role} pattern"
         for image in paint_stack.layer_images(layer):
+            if image and "_gu_history" in image:
+                yield f"{image.name} needs conversion of legacy stroke records"
             if image and (image.is_dirty or not image.packed_files or image.is_missing):
                 yield f"{image.name} needs a saved, packed source"
     if material.animation_data or material.node_tree.animation_data:
