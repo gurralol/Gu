@@ -2311,6 +2311,11 @@ static bool wm_file_write(bContext *C,
   if (success) {
     if (use_save_as_copy == false) {
       STRNCPY(bmain->filepath, filepath); /* Is guaranteed current file. */
+      /* Set this before save-post handlers and the next edit. A delayed notifier
+       * must never clear a newer undo step's modified flag. */
+      if (wmWindowManager *wm = CTX_wm_manager(C)) {
+        wm->file_saved = 1;
+      }
     }
 
     SET_FLAG_FROM_TEST(G.fileflags, fileflags & G_FILE_COMPRESS, G_FILE_COMPRESS);
@@ -4223,8 +4228,7 @@ static wmOperatorStatus wm_save_as_mainfile_exec(bContext *C, wmOperator *op)
     bmain->has_forward_compatibility_issues = false;
     IMB_colormanagement_file_save_post(bmain);
 
-    /* If saved file is the active one, notify WM so that saved status and window title can be
-     * updated. */
+    /* Refresh the window title after saving the active file. */
     WM_event_add_notifier(C, NC_WM | ND_FILESAVE, nullptr);
     if (wmWindowManager *wm = CTX_wm_manager(C)) {
       /* Restart auto-save timer to avoid unnecessary unexpected freezing (because of auto-save)

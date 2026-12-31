@@ -350,6 +350,12 @@ bool ED_undosys_autosave_compatible(UndoStack *ustack)
     return false;
   }
 
+  /* A finished sculpt step can remain active after leaving Sculpt Mode and editing
+   * paint images. Autosave writes the flushed Main, not the last memfile. Never
+   * capture a sculpt operation while its undo data is still being assembled. */
+  if (ustack->step_active->type == BKE_UNDOSYS_TYPE_SCULPT) {
+    return !ustack->step_init && ustack->step_active->is_applied;
+  }
   return ELEM(ustack->step_active->type, BKE_UNDOSYS_TYPE_MEMFILE, BKE_UNDOSYS_TYPE_IMAGE);
 }
 

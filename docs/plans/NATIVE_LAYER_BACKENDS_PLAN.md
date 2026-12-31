@@ -50,7 +50,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.3a Stage all packed views and tiles before replacing a prior image revision. Test rollback and retry after a late missing tile.
 - [x] 15.3b Implement native read/write and validation. Save one consistent committed revision across all channels. Flush pending edits before save and Save As. On failure retain dirty data and the last good file, report affected sources and offer a portable copy. Never replace a missing image with an empty saved canvas.
 - [x] 15.3c Verify timed autosave and cold recovery for hidden native color, height and mask edits, including edits in the same event as a manual save.
-- [ ] 15.3d Verify pending worker cancellation and timed recovery on a combined project once native scheduling is available.
+- [x] 15.3d Verify pending worker cancellation and timed recovery on a combined project once native scheduling is available.
 - [x] 15.4a Build a non-destructive V1/V2 importer with a dry-run report. Preserve stable references, hidden data, original packed bytes and user shader wiring. Isolate ambiguous or unsupported stacks for recovery, retain their legacy data and block destructive conversion. Test repeated migration, future versions and rollback using an untouched original.
 - [x] 15.4b Preserve ordered group membership, visibility, opacity and isolation. Reject ambiguous group hierarchies.
 - [x] 15.4c Prevent native and legacy setup from attaching competing stacks to the same material.
@@ -85,7 +85,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 ### 18. Connect the renderer and existing workflows
 
 - [x] 18.1a Publish packed single-tile color, roughness and metallic outputs with a reversible Principled connection. Verify constant node count, Cycles and EEVEE.
-- [ ] 18.1b Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
+- [ ] 18.1b Share sparse output generation with flatten. Verify UDIM publication, missing-tile rollback and cold reload.
+- [ ] 18.1c Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
 - [x] 18.2a Export standard and sparse tiled EXR maps from native data to a new directory without a shader.
 - [ ] 18.2b Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
@@ -95,7 +96,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 ### 19. Qualify and complete the replacement
 
 - [x] 19.1a Reject ambiguous channel, canvas, mask and adjustment ownership and invalid dimensions before editing or evaluating.
-- [ ] 19.1b Run the recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [ ] 19.1b Preserve packed UDIM data when an added tile is missing or disk contains only a subset.
+- [ ] 19.1c Run the recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [ ] 19.2b Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [ ] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
@@ -159,6 +161,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 16.2d — native_flatten.py passed merge and flatten with separate 1001 and 1011 float planes across all four channels before and after reload. A missing 1012 input left no material or image behind. Multi-view images and custom channels still refuse conversion.
 
 19.1a — native_storage.py rejected duplicate inputs without changing selection or user counts. The reader now enforces the same maximum resolution as stack creation. Native layer, duplicate, anchor and pattern regressions also passed.
+
+15.3d — Reproduced skipped autosave after returning to Object Mode with a completed sculpt undo step. Allow completed, applied sculpt steps and set the saved flag before save-post handlers, so subsequent edits survive notifier dispatch. native_autosave.py --immediate recovered at 60.20 s in an isolated window. A separate process verified both revisions, hidden bytes, float pixels, mask, sculpt layer properties and absence of canceled output. Failed save, Save Copy and legacy pack failures also passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

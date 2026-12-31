@@ -637,7 +637,9 @@ void wm_event_do_notifiers(bContext *C)
 
       if (note->category == NC_WM) {
         if (ELEM(note->data, ND_FILEREAD, ND_FILESAVE)) {
-          wm->file_saved = 1;
+          if (note->data == ND_FILEREAD) {
+            wm->file_saved = 1;
+          }
           WM_window_title_refresh(wm, &win);
         }
         else if (ELEM(note->data, ND_DATACHANGED, ND_PROJECT_CHANGED)) {

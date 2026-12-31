@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Run foreground with isolated TMPDIR and -- DIR, then background with -- DIR --verify."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -18,10 +19,22 @@ original = folder / 'manual.blend'
 recovery = folder / 'recovery.blend'
 
 
+def sculpt_state():
+    return json.dumps(bpy.context.object.data['_bp_sculpt_layers'].to_dict(), sort_keys=True)
+
+
+def sculpt_edit(**kwargs):
+    assert bpy.ops.object.mode_set(mode='SCULPT') == {'FINISHED'}
+    assert bpy.ops.sculpt.layer_edit(**kwargs) == {'FINISHED'}
+    assert bpy.ops.object.mode_set(mode='OBJECT') == {'FINISHED'}
+
+
 def verify():
     with np.load(folder / 'edits.npz') as edits:
         for path in (original, recovery):
             assert bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False) == {'FINISHED'}
+            assert 'Canceled' not in bpy.data.images
+            assert sculpt_state() == path.with_suffix('.json').read_text()
             stack = bpy.context.object.active_material.native_paint
             assert stack.is_valid and stack.entries[stack.active_uid].kind == 'MASK'
             for key, data in edits.items():
@@ -40,6 +53,8 @@ def run():
     prefs.use_preferences_save = False
     prefs.filepaths.use_auto_save_temporary_files = True
     prefs.filepaths.auto_save_time = 1
+    sculpt_edit(action='ADD', name='Details')
+    original.with_suffix('.json').write_text(sculpt_state())
     stack = bpy.context.object.active_material.native_paint
     stack.initialize(resolution=64)
     layer = stack.add('LAYER')
@@ -64,10 +79,15 @@ def run():
 
 
 def edit(images, prior):
+    sculpt_edit(action='EDIT', influence=-.5)
+    assert sculpt_state() != original.with_suffix('.json').read_text()
+    recovery.with_suffix('.json').write_text(sculpt_state())
     for i, image in enumerate(images.values()):
         image.pixels.foreach_set(np.random.default_rng(i).random(len(image.pixels), dtype=np.float32))
         image.update()
     np.savez(folder / 'edits.npz', **{uid: read(im) for uid, im in images.items()})
+    assert bpy.ops.paint.native_schedule(output='Canceled') == {'FINISHED'}
+    assert bpy.ops.paint.native_schedule(cancel=True) == {'FINISHED'}
     bpy.ops.ed.undo_push(message="Pending edits")
     assert bpy.data.is_dirty
     path = Path(bpy.app.tempdir).parent / f'manual_{os.getpid()}_autosave.blend'
@@ -77,6 +97,7 @@ def edit(images, prior):
     def poll():
         try:
             if not path.exists():
+                assert bpy.data.is_dirty, "Delayed notifier cleared newer edits"
                 assert time.monotonic() - started < 95, "Autosave did not run"
                 return 1
             assert original.read_bytes() == prior
