@@ -766,6 +766,9 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     panel = layer_section(layout, "mask", title)
     if panel:
         draw_layer_mask(panel, context, stack)
+        if stack.version == 2 and stack.tile_count == 1:
+            from bl_operators.material_anchors import draw_effects
+            draw_effects(panel, stack)
     panel = layer_section(layout, "operations", "Layer Operations")
     if panel:
         if len(obj.material_slots) > 1:

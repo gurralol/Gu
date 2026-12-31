@@ -26,22 +26,27 @@ CHANNELS = {
 ROLES = tuple(CHANNELS)
 
 
+def update_effect(effect, _context):
+    from .material_anchors import queue
+    queue(effect.id_data, effect_uid=effect.uid)
+
+
 class MaterialPaintEffect(PropertyGroup):
     uid: StringProperty(options={'HIDDEN'})
     version: IntProperty(default=1, options={'HIDDEN'})
-    enabled: BoolProperty(name="Enable", default=True)
+    enabled: BoolProperty(name="Enable", default=True, update=update_effect)
     control: StringProperty()
     map_role: StringProperty()
-    threshold: FloatProperty(name="Threshold", min=0, max=1, default=.5)
-    width: FloatProperty(name="Transition", min=0, max=1, default=.2)
-    invert: BoolProperty(name="Invert")
-    noise: FloatProperty(name="Breakup", min=0, max=1)
-    scale: FloatProperty(name="Scale", min=.01, soft_max=100, default=8)
-    seed: IntProperty(name="Seed", min=0, max=16777215, default=7)
-    strength: FloatProperty(name="Strength", min=0, max=1, default=1)
+    threshold: FloatProperty(name="Threshold", min=0, max=1, default=.5, update=update_effect)
+    width: FloatProperty(name="Transition", min=0, max=1, default=.2, update=update_effect)
+    invert: BoolProperty(name="Invert", update=update_effect)
+    noise: FloatProperty(name="Breakup", min=0, max=1, update=update_effect)
+    scale: FloatProperty(name="Scale", min=.01, soft_max=100, default=8, update=update_effect)
+    seed: IntProperty(name="Seed", min=0, max=16777215, default=7, update=update_effect)
+    strength: FloatProperty(name="Strength", min=0, max=1, default=1, update=update_effect)
     anchor_uid: StringProperty()
     anchor_channel: StringProperty(default="coverage")
-    edge_width: IntProperty(name="Edge Width", min=0, max=32, subtype='PIXEL')
+    edge_width: IntProperty(name="Edge Width", min=0, max=32, subtype='PIXEL', update=update_effect)
     frozen: PointerProperty(type=bpy.types.Image)
 
 

@@ -10,7 +10,7 @@ from bpy.props import (
 )
 from bpy.types import PropertyGroup
 from . import material_stack_v2 as v2
-from . import material_recipe
+from . import material_recipe, material_anchors
 from .material_output import MATERIAL_OT_paint_proof
 from . import surface_patterns
 from .paint_style import MATERIAL_OT_paint_style, MATERIAL_OT_paint_refine, MATERIAL_OT_paint_style_preset
@@ -336,6 +336,7 @@ def sync_layer(layer, _context):
     tree = layer.id_data.node_tree
     if not tree or not layer.uid:
         return
+    material_anchors.queue(layer.id_data)
     owned = [node for node in tree.nodes if node.get("paint_uid") == layer.uid]
     coverage = next((node for node in owned if node.get("paint_role") == "coverage"), None)
     for node in owned:
@@ -665,6 +666,7 @@ def update_channel(settings, context):
     if not layer:
         return
     sync_channel(layer, role, settings, context)
+    material_anchors.queue(layer.id_data)
     # A rebuilt source can invalidate links even if the pattern kind didn't change.
     for target in CHANNELS:
         if role in pattern_chain(layer, target)[1:]:
@@ -1503,7 +1505,14 @@ class MATERIAL_OT_paint_layer_add(bpy.types.Operator):
 
     def execute(self, context):
         mat = context.object.active_material
-        append_layer(mat, principled(mat))
+        if mat.paint_stack.version == 2:
+            try:
+                material_recipe.insert_layer(mat, f"Paint {len(mat.paint_stack.layers) + 1}", fill=False)
+            except ValueError as ex:
+                self.report({'WARNING'}, str(ex))
+                return {'CANCELLED'}
+        else:
+            append_layer(mat, principled(mat))
         context.view_layer.update()
         select_canvas(mat)
         return {'FINISHED'}
@@ -1573,6 +1582,34 @@ class MATERIAL_OT_paint_layer_edit(bpy.types.Operator):
     action: EnumProperty(items=[('UP', "Move Up", ""), ('DOWN', "Move Down", ""),
                                 ('COPY', "Duplicate", ""), ('REMOVE', "Remove", "")])
 
+    resolve: EnumProperty(name="References", options={'SKIP_SAVE'}, items=[
+        ('CANCEL', "Keep Layer", "Cancel removal"),
+        ('FREEZE', "Freeze", "Keep each referenced signal as a packed image"),
+        ('RELINK', "Relink", "Use a different lower layer")])
+    replacement: EnumProperty(name="New Source", items=material_anchors.sources, options={'SKIP_SAVE'})
+
+    def invoke(self, context, _event):
+        stack = context.object.active_material.paint_stack
+        if self.action == 'REMOVE' and material_anchors.consumers(stack, stack.active.uid):
+            self.resolve = 'FREEZE'
+            items = material_anchors.sources(self, context)
+            if items:
+                self.replacement = items[0][0]
+            return context.window_manager.invoke_props_dialog(self, title="Remove Referenced Layer")
+        return self.execute(context)
+
+    def draw(self, context):
+        stack = context.object.active_material.paint_stack
+        if self.action == 'REMOVE':
+            for layer, effect in material_anchors.consumers(stack, stack.active.uid):
+                self.layout.label(text=f"{layer.name} · {effect.name}", icon='LINKED', translate=False)
+            self.layout.prop(self, "resolve")
+            if self.resolve == 'RELINK':
+                if material_anchors.sources(self, context):
+                    self.layout.prop(self, "replacement")
+                else:
+                    self.layout.label(text="No other layer below the reference", icon='INFO')
+
     @classmethod
     def poll(cls, context):
         return MATERIAL_OT_paint_layer_add.poll(context) and bool(context.object.active_material.paint_stack.active)
@@ -1598,6 +1635,11 @@ class MATERIAL_OT_paint_layer_edit(bpy.types.Operator):
                     add_mask(layer, source.mask)
                     layer.use_mask = source.use_mask
                     layer.invert_mask = source.invert_mask
+                if stack.version == 2:
+                    if stack.active_index != index + 1:
+                        reorder_layers(mat, stack.active_index, index + 1)
+                    if stack.active.effects:
+                        material_recipe.sync_effects(stack.active)
                 return {'FINISHED'}
             if not source.coverage:
                 return {'CANCELLED'}
@@ -1623,13 +1665,29 @@ class MATERIAL_OT_paint_layer_edit(bpy.types.Operator):
                 add_mask(layer, source.mask)
                 layer.use_mask = source.use_mask
                 layer.invert_mask = source.invert_mask
+            if stack.version == 2 and stack.active_index != index + 1:
+                reorder_layers(mat, stack.active_index, index + 1)
         else:
             destination = {'UP': index+1, 'DOWN': index-1, 'REMOVE': None}[self.action]
             if len(stack.layers) <= 1 or (destination is not None and not 0 <= destination < len(stack.layers)):
                 return {'CANCELLED'}
-            if not reorder_layers(mat, index, destination):
+            if destination is not None and not material_anchors.ordered(stack, index, destination):
+                self.report({'WARNING'}, "Keep referenced layers below their consumers")
+                return {'CANCELLED'}
+            if destination is None and material_anchors.consumers(stack, stack.active.uid):
+                try:
+                    replacement = self.replacement if self.resolve == 'RELINK' else ""
+                    material_anchors.remove_source(mat, self.resolve, replacement)
+                except (ValueError, RuntimeError) as error:
+                    self.report({'WARNING'}, str(error))
+                    return {'CANCELLED'}
+            elif not reorder_layers(mat, index, destination):
                 self.report({'WARNING'}, "The paint node chain has been edited")
                 return {'CANCELLED'}
+        if stack.version == 2:
+            material_anchors.queue(mat)
+            if stack.active.effects:
+                material_recipe.sync_effects(stack.active)
         context.view_layer.update()
         select_canvas(mat)
         return {'FINISHED'}
@@ -1896,6 +1954,8 @@ classes = (
     MATERIAL_OT_paint_style_convert,
     MATERIAL_OT_paint_style_preset,
     v2.MATERIAL_OT_paint_convert_copy,
+    material_anchors.MATERIAL_OT_paint_reference,
+    material_anchors.MATERIAL_OT_paint_effect_remove,
     material_recipe.MATERIAL_OT_recipe_rebake,
     MATERIAL_OT_paint_proof,
     v2.MaterialTile,
@@ -1931,9 +1991,11 @@ def register():
     bpy.types.Scene.paint_stencil = PointerProperty(type=PaintStencilState)
     bpy.types.Material.paint_stack = PointerProperty(type=MaterialPaintStack)
     bpy.app.handlers.load_post.append(v2.check_loaded)
+    material_anchors.register(True)
 
 
 def unregister():
+    material_anchors.register(False)
     bpy.app.handlers.load_post.remove(v2.check_loaded)
     surface_patterns.unregister()
     del bpy.types.Scene.paint_stencil

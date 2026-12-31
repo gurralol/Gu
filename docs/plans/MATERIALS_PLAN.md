@@ -170,7 +170,7 @@ context ownership. Discard results from jobs whose input generation changed.
 ### 3. Prove the complete workflow early
 
 - [x] **3.1** Introduce a reusable group recipe with inputs for base color, wear, dirt, scale and seed. Bind map roles at insertion. Prompt for missing maps and preserve manual overrides after rebake.
-- [ ] **3.2** Add a named reference to coverage or a channel below the consuming layer. Prevent self-reference and indirect cycles on insertion and move. Show affected consumers before delete, with relink, freeze or cancel.
+- [x] **3.2** Add a named reference to coverage or a channel below the consuming layer. Prevent self-reference and indirect cycles on insertion and move. Show affected consumers before delete, with relink, freeze or cancel.
 - [ ] **3.3** Build Weathered Painted Steel with base steel, colored coat, broken curvature wear, cavity dirt and a painted scratch mask. Let the scratch expose metal and change adjacent roughness. Test erasing and undo.
 - [ ] **3.4** Save via L2, append to the helmet and box with independent overrides and different curvature maps. Verify the source object, old UV layout and scratch pixels do not leak into a reusable recipe.
 - [ ] **3.5** Export color, ORM, height and normal at 1K and 2K, then reopen offline on a clean profile. Compare with the preview. Document the complete artist workflow, clicks, unexpected waits and missing controls.
@@ -423,3 +423,5 @@ measurements where relevant, limitations and the path to any external review fil
 **2.7** — `output_test.py` compared all four linear EXRs with evaluated images in the Principled and emission previews, verified signed height mapping and restored the live shader. Invalid inputs kept the previous complete group. Export preview is an explicit static snapshot so painting can continue on the live shader outside inspection. Follow-up on 629a77eb5e2b with checkout scripts: output_test.py rejected the wrong active object without marking other users’ maps stale, blocked outdated AO and curvature before writing either preset, and recovered after rebake. A Cycles-only original output on initial preview or refresh left no extra images or groups. Passed validation_test.py, version_one.py, stylized/stack_test.py and stylized/udim_test.py.
 
 **3.1** — `recipe_test.py` passed a missing curvature input, live control adjustment and three-map rebake with the original painted coverage and local seed intact. Bindings are limited to a single tile.
+
+**3.2** — `anchor_test.py` checked coverage and roughness, propagation to shader masks, ordered dependencies and both recovery choices. `anchor_live.py` ran in Layout at 100% and 125%. The remove dialog named the consumer and effect. Esc kept Scratches selected, and Freeze retained its packed signal. Screenshots are in Stage2/references-*.png. Version 2 additions and duplicates insert above the active layer. Reference masks currently require a single tile.
