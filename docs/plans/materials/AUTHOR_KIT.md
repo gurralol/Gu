@@ -43,6 +43,14 @@ directory. The tool creates an `asset-id-vN` folder, rejects conflicting files
 and can register the new folder as a local library. A folder or smart mask
 can exclude local paint or freeze it in the revision.
 
+For the Mesh Generator template choose **Mask Graph**. Applying it attaches
+an editable mask to the active layer. For the Brush Alpha template choose
+**Brush Alpha Graph**. Applying it evaluates a new packed mask texture for
+the current Draw brush. Use **Open in Designer** to edit the graph. The
+**Brush** entry publishes a Blender brush with its settings and packed tip.
+Changing the source in the dialog selects that source's revision or creates
+a fresh ID for an unpublished item. Check the ID before publishing.
+
 For an interactive review, register the resulting folder in **Material Library**
 and choose **Open in Designer**. Change a parameter and regenerate. Compare
 the source, thumbnail and painted mesh. Use the [review scene script](../../../tools/painting/library/review_scene.py)

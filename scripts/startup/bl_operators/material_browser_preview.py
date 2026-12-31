@@ -45,7 +45,10 @@ def details(entry):
     item = entry.item
     dimensions = item['dimensions_m']
     source = item['source']
-    yield "Use", _USES.get(item['kind'], "Open in the Asset Browser")
+    if item['type'] == 'NODETREE' and item['kind'] == 'brush':
+        yield "Use", "Generate an alpha for the active Draw brush"
+    else:
+        yield "Use", _USES.get(item['kind'], "Open in the Asset Browser")
     yield "Surface", " × ".join(f"{n:g}" for n in dimensions) + " m" if dimensions else "No fixed scale"
     yield "Mapping", item['mapping'] + " · " + entry.facets[4]
     yield "Maps", ", ".join(item['outputs']) or "None"

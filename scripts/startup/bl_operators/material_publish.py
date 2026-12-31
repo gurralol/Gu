@@ -15,6 +15,7 @@ from . import material_publish_versions as revisions
 
 CATALOGS = dict(procedural='Graphs', smart='Smart Materials', mask='Masks', brush='Brushes',
                 stamp='Stamps', filter='Filters', environment='Lighting', template='Export Templates')
+GRAPH_TYPES = dict(procedural='procedural', filter='filter', mask_graph='mask', brush_graph='brush')
 COLLECTION = dict(NODETREE='node_groups', MATERIAL='materials', IMAGE='images', WORLD='worlds', BRUSH='brushes')
 EXPORT = 'material-paint-template-v1'
 TEMPLATE = ('export_preset', 'export_format', 'normal_convention', 'normal_strength')
@@ -42,7 +43,7 @@ def describe(source, kind, freeze):
     from . import material_smart
     if not source:
         raise ValueError("Select a source for the asset")
-    if source.id_type == 'NODETREE' and kind in {'procedural', 'filter', 'mask'}:
+    if source.id_type == 'NODETREE' and kind in GRAPH_TYPES.values():
         return graphs.metadata(source, kind)
     if source.id_type == 'MATERIAL' and kind in {'smart', 'mask'}:
         stack = source.paint_stack
@@ -105,6 +106,8 @@ def detached(source, kind, title, freeze):
 
     if source.id_type == 'NODETREE':
         block = graphs.clone(source, image_copy)
+        if kind in {'mask', 'brush', 'filter'}:
+            block["designer_use"] = kind
     elif kind == 'stamp':
         block = image_copy(source)
     elif kind == 'brush':
@@ -319,6 +322,12 @@ def load(root, uid, *, track=False):
 
 def apply_graph(context, path, item, resolution, *, insert):
     from . import material_designer as md
+    if item['kind'] == 'brush':
+        # A brush consumes just the evaluated tip. Open in Designer keeps the editable copy.
+        from .material_shelf_io import temporary_asset
+        with temporary_asset(path, item) as tree:
+            graphs.metadata(tree, 'brush')
+            return md.apply(context, tree, kind='brush', resolution=resolution)
     kept = set(bpy.data.user_map())
     try:
         tree = load(path.parents[2], item['id'])
@@ -331,8 +340,19 @@ def apply_graph(context, path, item, resolution, *, insert):
         raise
 
 
+def graph_type(tree):
+    if tree:
+        use = tree.get('designer_use')
+        for key, kind in GRAPH_TYPES.items():
+            if kind == use:
+                return key
+        if set(node.channel for node in tree.nodes if hasattr(node, 'channel')) == {'mask'}:
+            return 'mask_graph'
+    return 'procedural'
+
+
 def source_for(context, kind):
-    if kind in {'procedural', 'filter'}:
+    if kind in GRAPH_TYPES:
         from . import material_designer as md
         return md.active(context)
     if kind in {'smart', 'mask', 'template'}:
@@ -345,8 +365,9 @@ def source_for(context, kind):
 
 
 def source_collection(kind):
-    return {'procedural': 'node_groups', 'filter': 'node_groups', 'stamp': 'images',
-            'brush': 'brushes', 'environment': 'worlds'}.get(kind, 'materials')
+    if kind in GRAPH_TYPES:
+        return 'node_groups'
+    return {'stamp': 'images', 'brush': 'brushes', 'environment': 'worlds'}.get(kind, 'materials')
 
 
 class MATERIAL_OT_publish_asset(bpy.types.Operator):
@@ -354,30 +375,34 @@ class MATERIAL_OT_publish_asset(bpy.types.Operator):
     bl_idname = "material.publish_asset"
     bl_label = "Publish Local Asset"
 
-    kind: EnumProperty(name="Type", items=[
-        ('procedural', "Material Graph", ""), ('smart', "Material Folder", ""), ('mask', "Smart Mask", ""),
-        ('brush', "Brush", ""), ('stamp', "Stamp", ""), ('filter', "Filter Graph", ""),
+    kind: EnumProperty(name="Type", options={'SKIP_SAVE'}, items=[
+        ('procedural', "Material Graph", ""), ('filter', "Filter Graph", ""),
+        ('mask_graph', "Mask Graph", "Apply an editable graph to a paint layer as a mask"),
+        ('brush_graph', "Brush Alpha Graph", "Evaluate a brush tip for the active Draw brush"),
+        ('smart', "Material Folder", ""), ('mask', "Smart Mask", ""),
+        ('brush', "Brush", ""), ('stamp', "Stamp", ""),
         ('environment', "Environment", ""), ('template', "Export Template", "")])
     source: StringProperty(name="Source", options={'SKIP_SAVE'})
     title: StringProperty(name="Title", options={'SKIP_SAVE'})
     uid: StringProperty(name="Asset ID", options={'SKIP_SAVE'})
-    version: IntProperty(name="Version", default=1, min=1)
+    version: IntProperty(name="Version", default=1, min=1, options={'SKIP_SAVE'})
     directory: StringProperty(name="Destination", subtype='DIR_PATH')
-    tags: StringProperty(name="Tags", description="Comma-separated keywords")
-    catalog: StringProperty(name="Catalog")
+    tags: StringProperty(name="Tags", description="Comma-separated keywords", options={'SKIP_SAVE'})
+    catalog: StringProperty(name="Catalog", options={'SKIP_SAVE'})
     author: StringProperty(name="Author")
-    license: StringProperty(name="License")
-    record: StringProperty(name="Source Record")
-    description_text: StringProperty(name="Description")
-    freeze: BoolProperty(name="Include Local Paint", description="Freeze object-specific inputs")
+    license: StringProperty(name="License", options={'SKIP_SAVE'})
+    record: StringProperty(name="Source Record", options={'SKIP_SAVE'})
+    description_text: StringProperty(name="Description", options={'SKIP_SAVE'})
+    freeze: BoolProperty(name="Include Local Paint", description="Freeze object-specific inputs", options={'SKIP_SAVE'})
     register_pack: BoolProperty(name="Add to Material Library", default=True)
 
     def settings(self):
-        return dict(kind=self.kind, uid=self.uid, title=self.title, version=self.version,
+        kind = GRAPH_TYPES.get(self.kind, self.kind)
+        return dict(kind=kind, uid=self.uid, title=self.title, version=self.version,
                     tags=tuple(v.strip() for v in self.tags.split(',') if v.strip()),
                     author=self.author.strip(), description=self.description_text.strip(),
                     license=self.license.strip(), record=self.record.strip(), freeze=self.freeze,
-                    catalog=self.catalog.strip() or 'Material Paint/' + CATALOGS[self.kind])
+                    catalog=self.catalog.strip() or 'Material Paint/' + CATALOGS[kind])
 
     def block(self):
         return getattr(bpy.data, source_collection(self.kind)).get(self.source)
@@ -386,25 +411,34 @@ class MATERIAL_OT_publish_asset(bpy.types.Operator):
         block = source_for(context, self.kind)
         self.source = block.name if block else ''
         self.title = self.source
-        self.catalog = 'Material Paint/' + CATALOGS[self.kind]
+        self.catalog = 'Material Paint/' + CATALOGS[GRAPH_TYPES.get(self.kind, self.kind)]
         self._selected = self.kind
+
+    def revision(self):
+        block = self.block()
+        published = block and block.get("publication_id")
+        self.uid = published or 'local-' + uuid4().hex[:12]
+        self.version = block.get("publication_version", 0) + 1 if published else 1
 
     def invoke(self, context, _event):
         if not self.source:
+            if not self.properties.is_property_set("kind"):
+                self.kind = graph_type(source_for(context, 'procedural'))
             self.select(context)
         self._selected = self.kind
         self._selected_source = self.source
-        block = self.block()
         self.title = self.title or self.source
-        self.uid = self.uid or (block and block.get("publication_id")) or 'local-' + uuid4().hex[:12]
-        if block and block.get("publication_id"):
-            self.version = block.get("publication_version", 0) + 1
-        self.catalog = self.catalog or 'Material Paint/' + CATALOGS[self.kind]
+        if not self.uid:
+            self.revision()
+        self.catalog = self.catalog or 'Material Paint/' + CATALOGS[GRAPH_TYPES.get(self.kind, self.kind)]
         return context.window_manager.invoke_props_dialog(self, width=438, confirm_text="Publish")
 
     def check(self, context):
-        if self._selected != self.kind:
+        changed_type = self._selected != self.kind
+        if changed_type:
             self.select(context)
+        if changed_type or self.source != self._selected_source:
+            self.revision()
         if not self.title or self.title == self._selected_source:
             self.title = self.source
         self._selected_source = self.source
@@ -424,7 +458,7 @@ class MATERIAL_OT_publish_asset(bpy.types.Operator):
         report = self.layout.box()
         try:
             check_header(**self.settings())
-            fields = describe(self.block(), self.kind, self.freeze)
+            fields = describe(self.block(), GRAPH_TYPES.get(self.kind, self.kind), self.freeze)
             report.label(text="Outputs · " + ", ".join(fields['outputs']), icon='CHECKMARK')
             if fields.get('required_maps'):
                 report.label(text="Required · " + ", ".join(fields['required_maps']), icon='MESH_DATA')
@@ -461,12 +495,12 @@ def draw_publish(layout, tree):
     row = layout.row()
     row.enabled = bool(tree)
     op = row.operator('material.publish_asset', text="Publish", icon='ASSET_MANAGER')
-    op.kind = 'filter' if tree and tree.get('designer_use') == 'filter' else 'procedural'
+    op.kind = graph_type(tree)
     if tree:
         op.source = tree.name
         from .material_templates import validate_outputs
         try:
-            validate_outputs(tree, op.kind)
+            validate_outputs(tree, GRAPH_TYPES[op.kind])
         except (ValueError, KeyError) as error:
             layout.label(text=str(error), icon='ERROR', translate=False)
     revisions.draw_versions(layout, tree)

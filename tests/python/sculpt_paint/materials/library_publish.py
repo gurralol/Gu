@@ -7,7 +7,7 @@ import tempfile
 import bpy
 import numpy as np
 from bl_operators import material_designer as md, material_pack as pack, material_publish as library
-from bl_operators import material_recipe as recipe, material_shelf as shelf
+from bl_operators import material_recipe as recipe, material_shelf as shelf, material_templates as templates
 
 sys.path.insert(0, str(Path(__file__).parent))
 from shelf import reference
@@ -77,6 +77,32 @@ def test(root):
                                          register_pack=False) == {'FINISHED'}
     assert pack.validate_pack(root.parent/'stamp-test-v3')['items'][0]['title'] == 'Author Stamp'
     print('PASS publication actions, previews, validation, cleanup and reusable export template')
+    assert bpy.ops.material.paint_asset(**reference(lib, entries['brush'])) == {'FINISHED'}
+    assert ctx.tool_settings.image_paint.brush.image_brush_type == 'DRAW'
+    assert library.graph_type(templates.create('FILTER')) == 'filter'
+    for key, mode in (('GENERATOR', 'mask_graph'), ('BRUSH', 'brush_graph')):
+        graph = templates.create(key)
+        assert library.graph_type(graph) == mode
+        uid = key.lower() + '-template'
+        assert bpy.ops.material.publish_asset(kind=mode, source=graph.name, title=graph.name,
+                                             uid=uid, directory=str(root.parent),
+                                             register_pack=False) == {'FINISHED'}
+        folder = root.parent/(uid+'-v1')
+        item, = pack.validate_pack(folder)['items']
+        assert item['type'] == 'NODETREE' and item['kind'] == library.GRAPH_TYPES[mode]
+        registered = shelf.register_library(ctx, folder)
+        material = ctx.object.active_material
+        count = len(bpy.data.node_groups)
+        assert bpy.ops.material.paint_asset(**reference(registered, item)) == {'FINISHED'}
+        if key == 'GENERATOR':
+            active = ctx.object.active_material.paint_stack.active
+            effect = next(e for e in active.effects if e.get('graph_kind') == 'mask')
+            assert effect['graph_source'] != graph and effect.frozen
+        else:
+            assert ctx.object.active_material == material and len(bpy.data.node_groups) == count
+            tip = ctx.tool_settings.image_paint.brush.mask_texture.image
+            assert tip.packed_file and np.ptp(np.array(tip.pixels[:])[::4]) > .1
+    print('PASS native brush activation, template publication, mask effect and generated brush alpha')
 
 
 if __name__ == '__main__':

@@ -22,7 +22,7 @@ _GROUPS = {'MATERIAL': 'Material', 'IMAGE': 'Image', 'BRUSH': 'Brush', 'WORLD': 
 
 def accepts(kind, id_type):
     return (_TYPES.get(kind) == id_type or
-            (kind in {'mask', 'filter'} and id_type == 'NODETREE'))
+            (kind in {'mask', 'filter', 'brush'} and id_type == 'NODETREE'))
 
 
 _inspected = {}
@@ -206,13 +206,13 @@ def stack_target(context):
     return mat.paint_stack.active if mat else None
 
 
-def target_label(context, kind, replace):
+def target_label(context, kind, replace, id_type=None):
     """Identify both the affected data and the operation before committing a drop."""
     obj = context.object
     layer = stack_target(context)
-    if kind == 'brush':
+    if kind == 'brush' and id_type != 'NODETREE':
         return "Activate paint brush"
-    if kind in {'stamp', 'grunge', 'decal'}:
+    if kind in {'stamp', 'grunge', 'decal', 'brush'}:
         brush = context.tool_settings.image_paint.brush
         if not brush or brush.image_brush_type != 'DRAW':
             raise ValueError("Select a Draw brush to use a brush alpha")
@@ -293,7 +293,7 @@ class MATERIAL_OT_paint_asset(AssetReference, bpy.types.Operator):
         try:
             path, item = resolve_asset(context, self)
             kind = item['kind']
-            target_label(context, kind, False)
+            target_label(context, kind, False, item['type'])
             if kind in {'base', 'smart', 'pattern', 'procedural'} and context.object.active_material:
                 if not stack_target(context):
                     self.action = 'REPLACE'
@@ -335,13 +335,15 @@ class MATERIAL_OT_paint_asset(AssetReference, bpy.types.Operator):
         try:
             path, item = resolve_asset(context, self)
             kind = item['kind']
-            target_label(context, kind, self.action == 'REPLACE')
+            target_label(context, kind, self.action == 'REPLACE', item['type'])
             insert = bool(stack_target(context))
             mat = context.object.active_material
             resolution = mat.paint_stack.resolution if mat else 1024
             if kind in {'brush', 'grunge', 'stamp', 'decal'}:
                 previous = brush_ref(context)
-                if kind == 'brush':
+                if item['type'] == 'NODETREE':
+                    apply_material(context, path, item, insert=False, resolution=resolution)
+                elif kind == 'brush':
                     if 'FINISHED' not in bpy.ops.brush.asset_activate(**self.reference()):
                         return {'CANCELLED'}
                 else:
@@ -378,7 +380,7 @@ class MATERIAL_OT_paint_asset_drag(AssetReference, bpy.types.Operator):
             self._object = context.object
             self._material = self._object.active_material
             self._layer = getattr(stack_target(context), 'uid', '')
-            target_label(context, self._item['kind'], event.ctrl)
+            target_label(context, self._item['kind'], event.ctrl, self._item['type'])
         except (RuntimeError, ValueError, OSError) as exc:
             self.report({'WARNING'}, str(exc))
             return {'CANCELLED'}
@@ -439,7 +441,8 @@ class MATERIAL_OT_paint_asset_drag(AssetReference, bpy.types.Operator):
             bpy.ops.material.paint_asset('INVOKE_DEFAULT', True, action=action, **self.reference())
             return {'FINISHED'}
         title = self._item['title']
-        destination = target_label(context, kind, replace) if valid else "Move over the active paint target"
+        destination = (target_label(context, kind, replace, self._item['type'])
+                       if valid else "Move over the active paint target")
         hint = "    •    Ctrl to replace" if kind == 'base' and self._layer and not replace else ""
         if valid and kind in {'smart', 'generator', 'mask'}:
             hint = "    •    Bake missing maps"
@@ -482,7 +485,7 @@ class VIEW3D_AST_material_paint(bpy.types.AssetShelf):
         choose = kind == 'base' and stack_target(context)
         for action in (('INSERT', 'REPLACE') if choose else ('INSERT',)):
             try:
-                label = target_label(context, kind, action == 'REPLACE')
+                label = target_label(context, kind, action == 'REPLACE', asset.id_type)
             except ValueError as exc:
                 layout.label(text=str(exc), icon='INFO')
                 return

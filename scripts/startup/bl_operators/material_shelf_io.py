@@ -101,7 +101,8 @@ def apply_recipe(context, path, *, insert=False, resolution=1024):
 @contextmanager
 def temporary_asset(path, item):
     """Read a disposable local copy. Preserve any pre-existing IDs including duplicate names."""
-    collection = {'MATERIAL': 'materials', 'IMAGE': 'images', 'WORLD': 'worlds'}[item['type']]
+    collection = {'MATERIAL': 'materials', 'IMAGE': 'images', 'WORLD': 'worlds',
+                  'NODETREE': 'node_groups'}[item['type']]
     original = set(bpy.data.user_map())
     with bpy.data.libraries.load(str(path), assets_only=True) as (source, dest):
         if item['title'] not in getattr(source, collection):
