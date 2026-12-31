@@ -162,7 +162,7 @@ def elevation(g):
     if g.effect.world:
         axis = np.asarray(g.obj.matrix_world, np.float32)[:3, :3].T @ axis
     extent = np.asarray(g.obj.bound_box[6]) - np.asarray(g.obj.bound_box[0])
-    axis *= np.abs(extent)
+    axis = axis * np.abs(extent)
     length = np.abs(axis).sum()
     return .5 + (p - .5) @ (axis / max(1e-8, length))
 
@@ -266,3 +266,39 @@ def make_smart(context, preset, insert, resolution):
                 recipe.sync_effects(layer)
         mat.diffuse_color = (*rows[0][1], 1)
     return mat
+
+
+def accumulation(g, kind):
+    """Gravity, local occlusion and independent coarse and fine breakup."""
+    up = slope(g)
+    occlusion = 1 - g.field('AO', fallback=1.)
+    fine = g.noise(1.7)
+    if kind == 'DUST':
+        return up*.73 + occlusion*.23 + fine*.27
+    if kind == 'SNOW':
+        return up + (fine-.5)*.24 + occlusion*.08
+    if kind == 'RUNOFF':
+        wall = 1 - np.abs(2*up-1)
+        return streaks(g)*(.42 + wall*.58) + occlusion*.18
+    broad = g.noise(.38, 51)
+    low = 1-elevation(g)
+    if kind == 'MUD':
+        return low*.76 + .32*(broad-.5) + .21*fine + .16*occlusion
+    return .23*low + .22*up + .34*broad + .18*fine + .23*occlusion
+
+
+for key, label, cutoff, width in (
+        ('DUST', "Upward Dust", .73, .38), ('SNOW', "Fresh Snow", .83, .09),
+        ('RUNOFF', "Runoff", .62, .2), ('MUD', "Splashed Mud", .69, .14),
+        ('MOSS', "Moss", .5, .15)):
+    required = ('NORMAL',) if key in {'DUST', 'SNOW'} else ('NORMAL', 'POSITION')
+    GENERATORS[key] = Generator(label, required, lambda g, k=key: accumulation(g, k),
+                                optional=('AO',), threshold=cutoff, width=width)
+
+PRESETS['offline-mask-003'] = 'DUST'
+SMART['offline-smart-004'] = ("Dusty Stone", (
+    ("Limestone", (.38, .32, .24), .76, 0., (), 0.),
+    ("Mineral veins", (.19, .145, .092), .61, 0., ('STREAKS',), -.014),
+    ("Deposits", (.14, .096, .049), .87, 0., ('DIRT',), .01),
+    ("Chalk dust", (.69, .59, .43), .94, 0., ('DUST',), .027),
+))

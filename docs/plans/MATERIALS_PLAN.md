@@ -224,7 +224,7 @@ adding more generator types.
 - [x] **7.1** Define a common generator interface for map roles, optional fallback inputs, physical scale, seed, exposed controls and channel outputs. Separate map-dependent variation from the artist's painted override.
 - [x] **7.2** Build reusable mask primitives for edge width, cavity contrast, position gradients, slope, ID selection, thickness and directional falloff. Validate analytic test meshes before artistic tuning.
 - [x] **7.3** Compose edge damage, paint chips, scratches, metal exposure and oxidation. Check that wear follows convex edges and recess dirt remains independent. Author controlled clean, typical and extreme previews.
-- [ ] **7.4** Add dust, runoff, mud, moss and snow with editable gravity and occlusion. Verify world-up behavior after rotating an object and provide an object-space alternative.
+- [x] **7.4** Add dust, runoff, mud, moss and snow with editable gravity and occlusion. Verify world-up behavior after rotating an object and provide an object-space alternative.
 - [ ] **7.5** Add skin variation, pores, veins, scale ridges, fabric weave, seam wear and painterly highlights. Share existing surface settings without coupling edits to sculpt layers.
 - [ ] **7.6** Create Smart Material from a folder and Smart Mask from effects. Classify dependencies as portable, bind-on-apply or object-specific. Offer to exclude or freeze local paint. Show exactly what a recipe will include.
 - [ ] **7.7** Add drag-to-insert, editable instances, local copies, reset, replace and deliberate version updates with a change preview. Preserve local paint and expose conflicts. Verify two instances do not share accidental state.
@@ -451,3 +451,5 @@ measurements where relevant, limitations and the path to any external review fil
 **7.3** — `generators_test.py -- Stage3` captured 128 px UV color previews of Tarnished Brass at strengths 0, .45 and 1. Analytic concave and convex fields ordered correctly. Increasing metal exposure left the recess mask unchanged. Fixed refreshing a material before its first layer existed.
 
 **4.3** — Release 994d26fe574c, `runtime_test.py` passed 8/8. Two blur radii with a nonlinear pass between them matched a full sliding-window reference at 1e-6 across four tile corners, opposite edges and partial blocks for clamp and wrap. Global normalization ran once between local passes. Routed the live scratch edge through tiled neighborhoods. `evaluation_test.py` and `steel_test.py` passed.
+
+**7.4** — `generators_test.py` compared five generated masks before and after a 90° rotation. All changed in world space and matched the original in object space. Tested AO fallback and attached AO. Fixed an attempted in-place edit to a read-only direction.

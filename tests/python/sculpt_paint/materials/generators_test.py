@@ -105,3 +105,30 @@ def test_wear():
 
 if __name__ == '__main__':
     test_wear()
+
+
+def test_gravity():
+    from math import pi
+    obj = bpy.context.object
+    stack = gen.make(bpy.context, 'smart', 'offline-smart-004', insert=False, resolution=64).paint_stack
+    for name in ('DUST', 'SNOW', 'RUNOFF', 'MUD', 'MOSS'):
+        effect = stack.active.effects[0]
+        effect.generator = name
+        effect.threshold = gen.GENERATORS[name].threshold
+        before = signal(stack)
+        obj.rotation_euler.x = pi/2
+        bpy.context.view_layer.update()
+        assert np.max(np.abs(signal(stack) - before)) > .01, name
+        effect.world = False
+        np.testing.assert_allclose(before, signal(stack), atol=1e-5)
+        effect.world = True
+        obj.rotation_euler.x = 0
+        bpy.context.view_layer.update()
+    assert not stack.maps.get('AO')
+    gen.bind(bpy.context, stack, ('AO',))
+    assert np.isfinite(signal(stack)).all()
+    print('PASS five world-relative masks, object lock, optional occlusion')
+
+
+if __name__ == '__main__':
+    test_gravity()
