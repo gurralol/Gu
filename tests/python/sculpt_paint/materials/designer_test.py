@@ -139,5 +139,40 @@ class DesignerTest(unittest.TestCase):
             np.testing.assert_array_equal(first, md.evaluate(parent)['height'])
 
 
+    def test_controls(self):
+        t = self.tree
+        src = md.add(t, 'CONSTANT', Value=.3)
+        p = md.expose(src, 'Value', name='Mix', minimum=0, maximum=1, unit='factor')
+        remap = md.add(t, 'REMAP')
+        q = md.expose(remap, 'ToMax', name='Contrast', condition=p, equals=1.)
+        md.link(t, src, 0, remap, 0)
+        md.output(t, remap, 0, 'roughness')
+        saved = {p.uid: .6, q.uid: .5}
+        p.name = 'Mix Level'
+        p.order, q.order = q.order, p.order
+        self.assertEqual(md.parameters(t)[0], q)
+        self.assertFalse(md.controls.visible(t, q))
+        self.assertTrue(md.controls.visible(t, q, {p.uid: 1.}))
+        clone = t.copy()
+        self.addCleanup(bpy.data.node_groups.remove, clone)
+        md.set_overrides(clone, saved)
+        np.testing.assert_allclose(md.evaluate(clone)['roughness'], .3)
+        self.assertAlmostEqual(p.value, .3)
+        with self.assertRaises(ValueError):
+            md.evaluate(t, overrides={p.uid: 2})
+        key = q.uid
+        remap.controls.remove(0)
+        self.assertEqual(md.migrate(t, saved), ({p.uid: .6}, {key}))
+        parent = md.new()
+        self.addCleanup(bpy.data.node_groups.remove, parent)
+        node = md.group(parent, t)
+        md.output(parent, node, 0, 'roughness')
+        md.set_local(node, p.uid, .75)
+        np.testing.assert_allclose(md.evaluate(parent)['roughness'], .75)
+        local = md.expose(node, p.uid)
+        np.testing.assert_allclose(md.evaluate(parent, overrides={local.uid: .8})['roughness'], .8)
+        self.assertAlmostEqual(p.value, .3)
+
+
 if __name__ == "__main__":
     unittest.main(argv=["designer"], exit=False).result.wasSuccessful() or sys.exit(1)

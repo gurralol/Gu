@@ -3,10 +3,12 @@
 import re
 import bpy
 from bpy.props import (
-    BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty,
+    BoolProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty,
 )
 from .material_graph import connection, outputs, validate, evaluate, snapshot, required_maps
 from .material_nodes import OPERATIONS, COMPONENTS
+from . import material_parameters as controls
+from .material_parameters import expose, parameters, migrate, set_local, set_overrides
 from . import material_sources, material_filters_nodes  # Register CPU operations.
 
 TREE = 'MaterialDesignerTree'
@@ -104,6 +106,7 @@ class MaterialDesignerTree(bpy.types.NodeTree):
     """Author reusable texture graphs for Material Paint"""
     bl_label = "Material Designer"
     bl_icon = 'NODETREE'
+    presets: CollectionProperty(type=controls.MaterialGraphPreset)
     seed: IntProperty(name="Seed", min=0, description="Seed offset inherited by nested graphs")
     size: FloatProperty(name="Tile Width", subtype='DISTANCE', min=.00001, default=1.)
     wrap: BoolProperty(name="Repeat Edges", default=True)
@@ -145,6 +148,10 @@ def _socket_class(kind, rgb):
 
 
 class _Node:
+    def copy(self, node):
+        if hasattr(self, "controls"):
+            controls.copy_controls(self)
+
     @classmethod
     def poll(cls, tree):
         return tree.bl_idname == TREE
@@ -166,6 +173,7 @@ class MaterialDesignerOutput(_Node, bpy.types.Node):
 class MaterialDesignerGroup(_Node, bpy.types.Node):
     """Use the outputs of a nested material graph"""
     bl_label = "Material Group"
+    controls: CollectionProperty(type=controls.MaterialGraphControl)
     child: PointerProperty(type=bpy.types.NodeTree, poll=lambda self, tree: tree.bl_idname == TREE)
 
     def draw_buttons(self, context, layout):
@@ -215,6 +223,7 @@ class _Operation(_Node):
 
 def _node_class(spec):
     props = {"p_" + k: _property(k, v) for k, v in spec.params.items()}
+    props['controls'] = CollectionProperty(type=controls.MaterialGraphControl)
     if spec.key == 'IMAGE':
         props["image"] = PointerProperty(type=bpy.types.Image)
     return type(node_id(spec.key), (_Operation, bpy.types.Node), {
@@ -267,6 +276,7 @@ def register(enable):
 
 
 classes = (
+    *controls.classes,
     MaterialDesignerTree,
     *(_socket_class(k, rgb) for k, rgb in SOCKETS.items()),
     MaterialDesignerOutput, MaterialDesignerGroup,

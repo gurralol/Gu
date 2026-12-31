@@ -34,6 +34,8 @@ def run():
         frame.label = "Surface"
         src.parent = frame
         tree.nodes.active = dst
+        assert bpy.ops.material.expose_input(key='ToMax', name="Wetness", minimum=0., maximum=1.) == {'FINISHED'}
+        ctx.space_data.show_region_ui = True
         bpy.ops.node.view_all()
         bpy.ops.node.select_all(action='SELECT')
         bpy.ops.node.clipboard_copy()
@@ -50,6 +52,10 @@ def run():
         assert md.active(ctx)
         bpy.ops.node.view_all()
     yield .8
+    with override():
+        panel = next(r for r in ctx.area.regions if r.type == 'UI')
+        panel.active_panel_category = 'Designer'
+    yield .45
     shot('graph')
     ctx.preferences.view.ui_scale = 1.25
     with override():

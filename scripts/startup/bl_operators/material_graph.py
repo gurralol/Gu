@@ -3,6 +3,7 @@
 from collections import Counter
 from dataclasses import replace
 import numpy as np
+from .material_parameters import local_settings, node_settings, migrate
 from .material_nodes import Context, OPERATIONS, COMPONENTS
 
 
@@ -117,6 +118,10 @@ class Plan:
 
     def run(self, parent, overrides, stats):
         tree = self.tree
+        if overrides:
+            overrides, missing = migrate(tree, overrides)
+            if missing:
+                raise ValueError(f"{tree.name} · Unresolved controls " + ", ".join(sorted(missing)))
         if tree.sizing == 'RELATIVE':
             w, h = [max(1, round(d * 2.**tree.scale)) for d in (parent.width, parent.height)]
         else:
@@ -148,10 +153,10 @@ class Plan:
             try:
                 if node in self.groups:
                     child = replace(ctx, seed=(ctx.seed + node.child.seed) & 0x7fffffff)
-                    result = self.groups[node].run(child, {}, stats)
+                    result = self.groups[node].run(child, local_settings(node, overrides), stats)
                 else:
                     spec = OPERATIONS[node.op]
-                    params = {name: getattr(node, 'p_' + name) for name in spec.params}
+                    params = node_settings(node, overrides)
                     image = pixels(node.image) if node.op == 'IMAGE' and node.image else None
                     result = spec.fn(replace(ctx, image=resize(image, w, h, ctx.wrap)), data, params)
             except (ValueError, ArithmeticError, MemoryError) as error:
