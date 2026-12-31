@@ -325,7 +325,7 @@ template. External assets must be cleared for the actual distribution method.
 
 - [x] **L8.1** Generate a report by category, style, origin, license, pack, bytes, minimum build, missing previews and review state. Verify 970 distinct approved IDs and zero unresolved dependencies. Publish actual shortfalls if a target is missed.
 - [x] **L8.2a** Test offline archive install, repair, rollback, migration from the pilot, user-created content preservation and packed project reopen.
-- [ ] **L8.2b** Test clean online installation with controlled fixtures and confirm offline default startup.
+- [x] **L8.2b** Test clean online installation with controlled fixtures and confirm offline default startup.
 - [ ] **L8.2** Test a clean online install, offline archive install, repair, rollback, migration from the pilot, user-created content preservation and complete project packing. Verify the default startup requires no external service.
 - [x] **L8.3a** Extract and inspect the native catalog thumbnails in each pack including Core.
 - [x] **L8.3** Render a contact sheet per pack and usage examples in Eevee and Cycles. Inspect all thumbnails and representative full-size results. Recheck every flagged edge case and changed dependency.
@@ -701,3 +701,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.3** — Reopened the 209-candidate Character example in an offline profile, verified six source IDs and both renderer outputs. The two stitched pouch tiles 1001 and 1003 retained the same 288 painted pixels with correct gap at the UV wrap. Checked surface variation on the satchel and creature, inspected the raised pose, measured the head at frames 1, 24 and 48 and confirmed a return to rest. See `Stage5/Probes/character.json`.
 
 **L7.4** — Verified the 191 Stylized candidates, both example renders and seven referenced assets. Reopened the corrected UVs and inspected the flask lit, unlit with baked directional and edge accents, and unlit with those layers hidden. The changes measured 0.0188 and 0.0125 mean absolute RGB. The moon retained its separate emission input. See `Stage5/Probes/stylized-{lit,baked,neutral}.png`.
+
+**L8.2b** — remote_install.py passed with factory db331e0ce8e0 and checkout scripts. Generated demo installed in 2.80 s. Repeated with real Stage5/Packs/stylized.zip in an isolated profile using a loopback-only server. One explicit 173,532,676-byte archive request installed all 191 IDs in 30.36 s. No thumbnail or startup requests. A separate offline factory process re-registered the local pack and found all 191 IDs with the host shut down. See Stage5/Install/Hosted.json. No external service or publication.
