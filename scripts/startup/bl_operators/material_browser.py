@@ -252,6 +252,9 @@ def draw_selection(layout, context, entry):
     layout.operator("material.browser_details", text="Details", icon='INFO').token = entry.token
     preview_button(layout, context, entry)
     lib = available(context, entry)
+    if lib and entry.status == 'Available' and entry.item['type'] == 'NODETREE':
+        from .material_publish_versions import draw_browser
+        draw_browser(layout, context, entry)
     if not lib or entry.status != 'Available':
         layout.label(text=entry.status + " · " + entry.root.name, icon='ERROR', translate=False)
         if entry.status in {'Damaged', 'Missing'}:

@@ -11,6 +11,7 @@ import numpy as np
 from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 
 from . import material_pack as pack, material_publish_graph as graphs, material_shelf_preview as views
+from . import material_publish_versions as revisions
 
 CATALOGS = dict(procedural='Graphs', smart='Smart Materials', mask='Masks', brush='Brushes',
                 stamp='Stamps', filter='Filters', environment='Lighting', template='Export Templates')
@@ -305,10 +306,7 @@ def load(root, uid, *, track=False):
         md.validate(tree)
         tree.asset_clear()
         tree.use_fake_user = True
-        tree["publication_id"] = uid
-        tree["publication_sha256"] = item['sha256']
-        tree["publication_version"] = item['version']
-        tree["publication_track"] = track
+        revisions.pin(tree, item, track)
         return tree
     except Exception:
         created = set(bpy.data.user_map())-kept
@@ -464,6 +462,7 @@ def draw_publish(layout, tree):
     op.kind = 'procedural'
     if tree:
         op.source = tree.name
+    revisions.draw_versions(layout, tree)
 
 
-classes = (MATERIAL_OT_publish_asset,)
+classes = (MATERIAL_OT_publish_asset, revisions.MATERIAL_OT_graph_revision)
