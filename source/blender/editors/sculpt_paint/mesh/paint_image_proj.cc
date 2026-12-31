@@ -619,7 +619,7 @@ static TexPaintSlot *project_paint_face_paint_slot(const ProjPaintState *ps, int
 {
   const int face_i = ps->corner_tri_faces_eval[tri_index];
   Material *ma = tex_get_material(ps, face_i);
-  return ma ? ma->texpaintslot + ma->paint_active_slot : nullptr;
+  return ma && ma->texpaintslot ? ma->texpaintslot + ma->paint_active_slot : nullptr;
 }
 
 static Image *project_paint_face_paint_image(const ProjPaintState *ps, int tri_index)
@@ -630,7 +630,7 @@ static Image *project_paint_face_paint_image(const ProjPaintState *ps, int tri_i
 
   const int face_i = ps->corner_tri_faces_eval[tri_index];
   Material *ma = tex_get_material(ps, face_i);
-  TexPaintSlot *slot = ma ? ma->texpaintslot + ma->paint_active_slot : nullptr;
+  TexPaintSlot *slot = ma && ma->texpaintslot ? ma->texpaintslot + ma->paint_active_slot : nullptr;
   return slot ? slot->ima : ps->canvas_ima;
 }
 
@@ -638,14 +638,14 @@ static TexPaintSlot *project_paint_face_clone_slot(const ProjPaintState *ps, int
 {
   const int face_i = ps->corner_tri_faces_eval[tri_index];
   Material *ma = tex_get_material(ps, face_i);
-  return ma ? ma->texpaintslot + ma->paint_clone_slot : nullptr;
+  return ma && ma->texpaintslot ? ma->texpaintslot + ma->paint_clone_slot : nullptr;
 }
 
 static Image *project_paint_face_clone_image(const ProjPaintState *ps, int tri_index)
 {
   const int face_i = ps->corner_tri_faces_eval[tri_index];
   Material *ma = tex_get_material(ps, face_i);
-  TexPaintSlot *slot = ma ? ma->texpaintslot + ma->paint_clone_slot : nullptr;
+  TexPaintSlot *slot = ma && ma->texpaintslot ? ma->texpaintslot + ma->paint_clone_slot : nullptr;
   return slot ? slot->ima : ps->clone_ima;
 }
 

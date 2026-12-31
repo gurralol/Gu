@@ -28,6 +28,50 @@ PaintStackItem *find(const MaterialPaintData &stack, const char *uid)
   return nullptr;
 }
 
+static bool locked(const PaintStackItem *item)
+{
+  /* Only follow ancestors toward the start of the list, even for malformed files. */
+  for (;;) {
+    if (item->flags & Locked) {
+      return true;
+    }
+    if (!item->parent_uid[0]) {
+      return false;
+    }
+    const char *parent = item->parent_uid;
+    while ((item = item->prev)) {
+      if (STREQ(item->uid, parent)) {
+        break;
+      }
+    }
+    if (!item) {
+      return true;
+    }
+  }
+}
+
+Image *active_image(const MaterialPaintData &stack)
+{
+  if (stack.version != format_version || !stack.active_uid[0]) {
+    return nullptr;
+  }
+  const PaintStackItem *item = find(stack, stack.active_uid);
+  if (!item || !item->image) {
+    return nullptr;
+  }
+  return locked(item) ? nullptr : item->image;
+}
+
+bool image_locked(const MaterialPaintData &stack, const Image &image)
+{
+  for (const PaintStackItem &item : stack.items) {
+    if (item.image == &image && (stack.version != format_version || locked(&item))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static const char *validate_item(const PaintStackItem &item,
                                  const Map<StringRef, const PaintStackItem *> &seen)
 {

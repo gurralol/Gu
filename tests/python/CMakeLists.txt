@@ -2632,6 +2632,19 @@ if(TEST_SRC_DIR_EXISTS)
   )
 
   add_blender_test(
+    bl_paint_stack_native_target
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/stylized/native_target.py
+  )
+
+  foreach(mode native udim)
+    add_blender_test(
+      bl_paint_stack_multi_${mode}
+      --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/stylized/multi_test.py
+      -- --${mode}
+    )
+  endforeach()
+
+  add_blender_test(
     bl_paint_stack_multi
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/stylized/multi_test.py
   )

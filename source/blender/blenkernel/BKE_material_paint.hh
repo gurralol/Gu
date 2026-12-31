@@ -23,6 +23,9 @@ enum ItemFlag : int {
   PaintRGB = 1 << 5,
 };
 
+Image *active_image(const MaterialPaintData &stack);
+bool image_locked(const MaterialPaintData &stack, const Image &image);
+
 /** All links point backwards. Parents and referenced sources must precede their consumers. */
 const char *validate(const MaterialPaintData &stack);
 PaintStackItem *find(const MaterialPaintData &stack, const char *uid);

@@ -162,11 +162,15 @@ static void rna_native_paint_remove(ID *id,
     return;
   }
   ptr->invalidate();
+  Material *material = id_cast<Material *>(id);
+  MEM_SAFE_DELETE(material->texpaintslot);
+  material->tot_slots = 0;
   DEG_id_tag_update(id, ID_RECALC_SHADING);
 }
 
 static void rna_native_paint_select(ID *id,
                                     MaterialPaintData *stack,
+                                    bContext *C,
                                     ReportList *reports,
                                     const char *uid)
 {
@@ -180,7 +184,16 @@ static void rna_native_paint_select(ID *id,
     return;
   }
   STRNCPY_UTF8(stack->active_uid, uid);
+  Material *material = id_cast<Material *>(id);
+  Object *ob = CTX_data_active_object(C);
+  BKE_texpaint_slot_refresh_cache(CTX_data_scene(C), material, ob);
+  if (ob && BKE_object_material_get(ob, ob->actcol) == material) {
+    if (Image *image = bke::material_paint::active_image(*stack)) {
+      ED_space_image_sync(CTX_data_main(C), image, true);
+    }
+  }
   DEG_id_tag_update(id, ID_RECALC_SHADING);
+  WM_main_add_notifier(NC_MATERIAL | ND_SHADING, material);
 }
 
 static bool rna_native_paint_valid_get(PointerRNA *ptr)
@@ -245,6 +258,15 @@ static void rna_Material_draw_update(Main * /*bmain*/, Scene * /*scene*/, Pointe
 
   DEG_id_tag_update(&ma->id, ID_RECALC_SHADING);
   WM_main_add_notifier(NC_MATERIAL | ND_SHADING_DRAW, ma);
+}
+
+static void rna_native_paint_flags_update(Main *bmain, Scene *scene, PointerRNA *ptr)
+{
+  Material *material = id_cast<Material *>(ptr->owner_id);
+  if (scene && material->native_paint.active_uid[0]) {
+    BKE_texpaint_slot_refresh_cache(scene, material, nullptr);
+  }
+  rna_Material_draw_update(bmain, scene, ptr);
 }
 
 static void rna_Material_texpaint_begin(CollectionPropertyIterator *iter, PointerRNA *ptr)
@@ -1161,7 +1183,7 @@ static void rna_def_native_paint(BlenderRNA *brna)
   {
     prop = RNA_def_property(srna, identifier, PROP_BOOLEAN, PROP_NONE);
     RNA_def_property_boolean_sdna(prop, nullptr, "flags", flag);
-    RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_Material_draw_update");
+    RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_flags_update");
   }
 
   srna = RNA_def_struct(brna, "MaterialPaintData", nullptr);
@@ -1203,7 +1225,7 @@ static void rna_def_native_paint(BlenderRNA *brna)
   RNA_def_parameter_clear_flags(prop, PROP_THICK_WRAP, ParameterFlag(0));
 
   func = RNA_def_function(srna, "select", "rna_native_paint_select");
-  RNA_def_function_flag(func, FUNC_USE_SELF_ID | FUNC_USE_REPORTS);
+  RNA_def_function_flag(func, FUNC_USE_SELF_ID | FUNC_USE_CONTEXT | FUNC_USE_REPORTS);
   prop = RNA_def_string(func, "uid", nullptr, 0, "Identifier", "Item to select");
   RNA_def_parameter_flags(prop, PropertyFlag(0), PARM_REQUIRED);
 }

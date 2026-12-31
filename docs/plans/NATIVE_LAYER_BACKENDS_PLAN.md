@@ -55,7 +55,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 
 ### 16. Replace stroke routing and layer editing
 
-- [ ] 16.1 Resolve a native paint target from object, material, stack, layer, channel and UDIM. Route Image Editor and 3D strokes without active shader nodes. Keep ordinary Blender image painting working. Test shared materials, independent copies, seams and multi-material strokes.
+- [x] 16.1 Resolve a native paint target from object, material, stack, layer, channel and UDIM. Route Image Editor and 3D strokes without active shader nodes. Keep ordinary Blender image painting working. Test shared materials, independent copies, seams and multi-material strokes.
 - [ ] 16.2 Port layer commands and selection to native operators. Cover paint, fills, masks, locks, clipping, groups, reorder, duplicate, merge and flatten. Preserve shared coverage and independent canvases, scalar targets, signed height, custom outputs and pressure-sensitive erase.
 - [ ] 16.3 Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on cancel or partial failure. Test replay, undo after a save, redo, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
 - [ ] 16.4 Move history, brush replay and surface painting tools onto the same transaction API. Exercise clone, projection, stamps, paths, restrictions and editable stroke records. Verify that changing a brush later cannot alter an old stroke.
@@ -96,6 +96,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 15.3b — Native file writes now stage dirty sources until replacement succeeds. `native_save.py` blocked temp-file creation and checked retry, Save Copy, .blend1 and recovery of a dirty external image from the copy with its PNG removed. `legacy_save_failure.py` verified two dirty canvases and a missing tile in V1 and V2. Cold corpus checks passed. Clean external dependencies still require explicit packing for portability.
 
 15.4a — The isolated tools/painting/native_import.py reader passed native_import_test.py against the frozen corpus and a fresh V1 stack. Verified isolated repeated copies, unchanged original, stable IDs, packed imagery, artist IOR link and reopen. Edited mapping, broken coverage, missing tiles and unknown versions refused. Limited to basic packed raster stacks. Managed nodes remain on the copy pending output integration.
+
+16.1 — Native stacks resolve through a transient projection slot on the active UV map. multi_test.py passed independent materials, one shared material across two UDIM tiles, and ordinary legacy painting with erase, exact undo and redo. native_target.py passed Image Editor pin, lock and stroke checks. Explicit copies through conversion have separate canvases. Standard Material.copy shares Image IDs. Custom mapping and tablet input remain outside this check.
 
 ## Part II — Harden and optimize native sculpt layers
 

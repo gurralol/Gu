@@ -56,6 +56,9 @@ std::optional<CanvasImageData> BKE_paint_canvas_image_get(const ImagePaintSettin
     if (slot == nullptr || slot->ima == nullptr) {
       return std::nullopt;
     }
+    if (!slot->image_user) {
+      return std::make_optional<CanvasImageData>({slot->ima, ImageUser{}});
+    }
     return std::make_optional<CanvasImageData>({slot->ima, slot->image_user});
   }
   if (settings.mode == PAINT_CANVAS_SOURCE_IMAGE) {
@@ -99,11 +102,13 @@ std::optional<StringRef> BKE_paint_canvas_uvmap_name_get(const ImagePaintSetting
         return std::nullopt;
       }
 
+      const Mesh *mesh = id_cast<Mesh *>(ob->data);
       if (slot->uvname == nullptr) {
+        if (!slot->image_user && has_uv_map_attribute(*mesh, mesh->active_uv_map_name())) {
+          return mesh->active_uv_map_name();
+        }
         return std::nullopt;
       }
-
-      const Mesh *mesh = id_cast<Mesh *>(ob->data);
       if (!has_uv_map_attribute(*mesh, slot->uvname)) {
         return std::nullopt;
       }

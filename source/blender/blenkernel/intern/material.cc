@@ -60,6 +60,7 @@
 #include "BKE_lib_query.hh"
 #include "BKE_main.hh"
 #include "BKE_material.hh"
+#include "BKE_material_paint.hh"
 #include "BKE_mesh.hh"
 #include "BKE_node.hh"
 #include "BKE_node_legacy_types.hh"
@@ -1798,6 +1799,18 @@ void BKE_texpaint_slot_refresh_cache(Scene *scene, Material *ma, const Object *o
   if (scene->toolsettings->imapaint.mode == IMAGEPAINT_MODE_IMAGE) {
     ma->paint_active_slot = 0;
     ma->paint_clone_slot = 0;
+  }
+  else if (ma->native_paint.version) {
+    /* Projection consumes the native target through the existing transient slot cache.
+     * An invalid selection must never silently paint a shader image instead. */
+    ma->paint_active_slot = 0;
+    ma->paint_clone_slot = 0;
+    if (Image *image = bke::material_paint::active_image(ma->native_paint)) {
+      ma->texpaintslot = MEM_new_array<TexPaintSlot>(1, "Native paint slot");
+      ma->texpaintslot->ima = image;
+      ma->texpaintslot->valid = true;
+      ma->tot_slots = 1;
+    }
   }
   else if (!(ma->nodetree)) {
     ma->paint_active_slot = 0;

@@ -9,6 +9,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from assets_test import activate
 from strokes import paint, pixels, samples, set_view3d_context_override
 
+udim = '--udim' in sys.argv
+native = udim or '--native' in sys.argv
 bpy.ops.wm.read_factory_settings(use_empty=True)
 mesh = bpy.data.meshes.new("Two panels")
 mesh.from_pydata([(x, 0, z) for z in (-1, 1) for x in (-1, 0, 1)], [],
@@ -16,27 +18,50 @@ mesh.from_pydata([(x, 0, z) for z in (-1, 1) for x in (-1, 0, 1)], [],
 uv = mesh.uv_layers.new()
 for i, loop in enumerate(mesh.loops):
     x, _, z = mesh.vertices[loop.vertex_index].co
-    uv.uv[i].vector = (x + (1 if i < 4 else 0), .5 + .375*z)
+    uv.uv[i].vector = (x + (1 if udim or i < 4 else 0), .5 + .375*z)
 obj = bpy.data.objects.new("Two panels", mesh)
 bpy.context.collection.objects.link(obj)
 bpy.context.view_layer.objects.active = obj
 obj.select_set(True)
 for i in range(2):
+    if udim and i:
+        mesh.materials.append(mesh.materials[0])
+        mesh.polygons[i].material_index = i
+        break
     mat = bpy.data.materials.new("Panel")
     mesh.materials.append(mat)
     mesh.polygons[i].material_index = i
     obj.active_material_index = i
-    mat.paint_stack.resolution = 128
     bpy.context.view_layer.update()
-    assert bpy.ops.material.paint_stack_setup() == {'FINISHED'}
-    mat.paint_stack.active.color = (i, 1-i, 0)
+    if native:
+        mat.node_tree.nodes.clear()
+        stack = mat.native_paint
+        stack.initialize(resolution=128)
+        layer = stack.add('LAYER')
+        layer.paint_rgb = True
+        channel = stack.add('CHANNEL', role='color', parent_uid=layer.uid)
+        image = bpy.data.images.new("Native", 128, 128, alpha=True, tiled=udim)
+        image.generated_color = (0, 0, 0, 0)
+        if udim:
+            image.filepath_raw = "//Native.<UDIM>.png"
+            with bpy.context.temp_override(edit_image=image):
+                bpy.ops.image.tile_add(number=1002, count=1, width=128, height=128,
+                                       fill=True, alpha=True, color=(0, 0, 0, 0))
+            image.pixels[0] = 0
+            image.update()
+        stack.select(stack.add('TARGET', image=image, parent_uid=channel.uid).uid)
+    else:
+        mat.paint_stack.resolution = 128
+        assert bpy.ops.material.paint_stack_setup() == {'FINISHED'}
+        mat.paint_stack.active.color = (i, 1-i, 0)
 ctx = bpy.context.copy()
 set_view3d_context_override(ctx)
 with bpy.context.temp_override(**ctx):
     bpy.ops.view3d.view_axis(type='FRONT')
     bpy.ops.view3d.view_selected()
 bpy.ops.paint.texture_paint_toggle()
-assert bpy.ops.material.paint_all_slots() == {"FINISHED"}
+if not native:
+    assert bpy.ops.material.paint_all_slots() == {"FINISHED"}
 ctx = bpy.context.copy()
 set_view3d_context_override(ctx)
 brush = activate(ctx, 'Gouache')
@@ -45,6 +70,12 @@ region = ctx['region']
 
 
 def read():
+    if udim:
+        stack = bpy.context.object.active_material.native_paint
+        return [pixels(tile) for tile in stack.entries[stack.active_uid].image.tiles]
+    if native:
+        return [pixels(mat.native_paint.entries[mat.native_paint.active_uid].image)
+                for mat in bpy.context.object.data.materials]
     return [pixels(mat.paint_stack.active.coverage) for mat in bpy.context.object.data.materials]
 
 

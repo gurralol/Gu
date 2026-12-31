@@ -42,6 +42,7 @@
 #include "BKE_library.hh"
 #include "BKE_main.hh"
 #include "BKE_material.hh"
+#include "BKE_material_paint.hh"
 #include "BKE_mesh.hh"
 #include "BKE_node_runtime.hh"
 #include "BKE_object.hh"
@@ -280,6 +281,13 @@ static bool image_paint_poll_ex(bContext *C, bool check_tool)
          image_paint_layer_locked(*sima->image)))
     {
       return false;
+    }
+    if (sima->image) {
+      Object *ob = CTX_data_active_object(C);
+      Material *mat = ob ? BKE_object_material_get(ob, ob->actcol) : nullptr;
+      if (mat && bke::material_paint::image_locked(mat->native_paint, *sima->image)) {
+        return false;
+      }
     }
     if (sima->mode == SI_MODE_PAINT) {
       const ARegion *region = CTX_wm_region(C);
