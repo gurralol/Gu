@@ -156,8 +156,31 @@ Compare legacy timings within 5%. Profile CPU before GPU work.
 - [x] 13.1 Ctrl-drag to erase alpha with the active Draw brush
 - [x] 13.2 Add transparent multicolor Paint Layers and uniform Fill Layers from a split button
 - [x] 13.3 Paint material channels independently, expose Principled inputs and keep the channel panel visible
+- [x] 13.4 Stress ordinary saves, overwrites, copied layers and independent channel edits
 
 ## Findings
+
+13.4 — Run `../build_gu/bin/blender -b --factory-startup --python-exit-code 1 -P tests/python/sculpt_paint/stylized/stack_stress.py -- 60 256`.
+Arguments set cycle count and image resolution. Use `-- 9 2048` for the
+larger workload. The test hashes every RGBA value including invisible RGB and
+checks masks, copied images, color spaces and layer metadata after each reopen.
+It also replays ten Gouache strokes across five channels with undo and redo.
+No explicit Pack operation precedes saving.
+
+Gu Release passed 60 cycles at 256 and nine at 2048, growing to 24 images.
+A separate fresh-process check of a mixed sculpt and paint project recovered
+the previous version from .blend1 and the latest from .blend. These tests use
+temporary storage and internally packed canvases. They do not simulate power loss.
+
+Median 2K save time was 182 ms for the single-layer brush workload. Replacing
+six images with noisy data per cycle in the growing stack took 4.16 s to save
+and 2.14 s to open. Profile image encoding and decoding separately from file I/O.
+The background stack_benchmark.py measured 274 ms cold and 46 ms unchanged
+for 2K color. CompositeCache still reads full images and hashes tiles on a cache
+hit. Investigate tracking dirty regions while preserving invalidation for undo,
+reload and direct pixel edits. The 512 filter took 246 ms with stamps and 88 ms
+without. These measurements exclude viewport redraw.
+
 
 0.1 — Release build 2c93a80ac37e, both bl_texture_paint tests passed (11.56 s total).
 The existing brush suite covers standard projection and conditionally exercises experimental painting on alpha builds.
