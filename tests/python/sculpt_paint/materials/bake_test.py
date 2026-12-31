@@ -166,6 +166,29 @@ class BakeTest(unittest.TestCase):
         self.assertEqual(bake.bake_roles(self.context, ['NORMAL'])['maps'], 0)
         self.assertEqual(self.options.match, 'NAME')
 
+    def test_channels(self):
+        from math import pi
+        self.low.rotation_euler.x = pi/2
+        self.low.scale[:] = (3, 2, .5)
+        self.low.pass_index = 52
+        self.mat.pass_index = 631
+        field = self.low.data.attributes.new("Ink", 'INT', 'POINT')
+        field.data.foreach_set("value", np.array([3, 6, 9, 3], np.int32))
+        self.options.attribute = "Ink"
+        self.choose('MATERIAL_ID', 'OBJECT_ID', 'POSITION', 'NORMAL', 'WORLD_NORMAL', 'COVERAGE', 'ATTRIBUTE')
+        bake.bake(self.context)
+        np.testing.assert_array_equal(self.image('MATERIAL_ID')[..., 0], 631)
+        np.testing.assert_array_equal(self.image('OBJECT_ID')[..., 2], 52)
+        np.testing.assert_array_equal(self.image('COVERAGE'), 1)
+        self.assertEqual(set(np.unique(self.image('ATTRIBUTE')[..., 0])), {3, 6, 9})
+        np.testing.assert_allclose(self.image('NORMAL')[7, 7], [.5, .5, 1, 1], atol=1e-5)
+        np.testing.assert_allclose(self.image('WORLD_NORMAL')[2, 8], [.5, 0, .5, 1], atol=1e-5)
+        np.testing.assert_allclose(self.image('POSITION')[0, 0, [0, 1]], [.5/32]*2, atol=1e-5)
+        self.options.attribute = "Absent"
+        with self.assertRaisesRegex(ValueError, "attribute"):
+            bake.bake(self.context)
+        self.assertEqual(self.image("MATERIAL_ID")[0, 0, 1], 631)
+
 
 if __name__ == "__main__":
     if not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(BakeTest)).wasSuccessful():

@@ -32,7 +32,8 @@ def start():
     settings.high.name = "Cube_high"
     bpy.context.collection.objects.link(settings.high)
     settings.match = 'NAME'
-    settings.page = 'RAYS'
+    settings.page = 'MAPS'
+    settings.use_material_id = True
     settings.use_tangent_normal = True
     step(dialog)
 

@@ -157,9 +157,9 @@ def validate_maps(context):
         entry.stale = not entry.image or entry.signature != current
 
 
-def map_values(stack, kind):
+def map_values(stack, kind, tile=1001):
     import numpy as np
-    entry = stack.maps.get(kind)
+    entry = stack.maps.get(kind if tile == 1001 else f"{kind}.{tile}")
     if not entry or entry.stale or not entry.image:
         raise ValueError("Bake a current " + kind.title() + " map first")
     values = np.empty(len(entry.image.pixels), dtype=np.float32)

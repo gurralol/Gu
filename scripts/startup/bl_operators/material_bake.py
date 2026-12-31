@@ -13,6 +13,8 @@ classes = ()  # Registered explicitly, after paint_stack.
 MAPS = {
     'TANGENT_NORMAL': "Tangent Normal",
     'NORMAL': "Object Normal", 'POSITION': "Position", 'COVERAGE': "UV Coverage",
+    'WORLD_NORMAL': "World Normal", 'OBJECT_ID': "Object ID", 'MATERIAL_ID': "Material ID",
+    'ATTRIBUTE': "Named Attribute",
     'CURVATURE': "Curvature", 'CAVITY': "Cavity", 'AO': "Ambient Occlusion",
 }
 DEFAULTS = {'NORMAL', 'CURVATURE', 'AO'}
@@ -23,6 +25,7 @@ def mesh_only(_self, obj):
 
 
 class MaterialBakeSettings(PropertyGroup):
+    attribute: StringProperty(name="Attribute", description="Name on the high mesh, or on the target if unpaired")
     page: EnumProperty(items=[('COMMON', "Texture Sets", ""), ('RAYS', "Projection", ""),
                               ('MAPS', "Maps", "")])
     scope: EnumProperty(name="Texture Sets", items=[
@@ -375,6 +378,10 @@ def draw_settings(layout, context):
         grid.use_property_split = False
         for role in MAPS:
             grid.prop(options, switch(role))
+        if options.use_attribute:
+            layout.prop(options, "attribute")
+        if options.use_object_id or options.use_material_id:
+            layout.label(text="IDs use the object's or material's Pass Index", icon='INFO')
     count = len(roles(options))
     size = estimate(sets, roles(options)) / 1024**2
     layout.label(text=f"Texture sets: {len(sets)} · Maps: {count} · {size:.1f} MiB output", translate=False)

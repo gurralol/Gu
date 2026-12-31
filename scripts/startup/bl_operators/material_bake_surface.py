@@ -28,10 +28,34 @@ class Surface:
         if abs(np.linalg.det(self.linear)) < 1e-14:
             raise ValueError(f"{source.label}: restore a nonzero object scale")
         self.translation = matrix[:3, 3]
-        self.world = vectors(mesh.vertices, "co") @ self.linear.T + self.translation
-        self.normals = unit(vectors(mesh.corner_normals, "vector") @ np.linalg.inv(self.linear))
+        local = vectors(mesh.vertices, "co")
+        self.inverse = np.linalg.inv(self.linear)
+        self.world = local @ self.linear.T + self.translation
+        self.normals = unit(vectors(mesh.corner_normals, "vector") @ self.inverse)
         self.verts = np.array([t.vertices[:] for t in mesh.loop_triangles])
         self.loops = np.array([t.loops[:] for t in mesh.loop_triangles])
+        self.attrs = {}
+        self.material_ids = np.array([
+            slot.material.pass_index if slot.material else 0 for slot in source.obj.material_slots] or [0])
+        self.face_ids = np.array([t.material_index for t in mesh.loop_triangles])
+        self.bounds = (local.min(axis=0), np.maximum(np.ptp(local, axis=0), 1e-10))
+
+    def attribute(self, name):
+        if name in self.attrs:
+            return self.attrs[name]
+        attr = self.mesh.attributes.get(name)
+        if not attr or attr.domain not in {'POINT', 'CORNER', 'FACE'} or attr.data_type not in {
+                'FLOAT', 'BOOLEAN', 'INT', 'FLOAT_VECTOR', 'FLOAT_COLOR', 'BYTE_COLOR'}:
+            raise ValueError(f"{self.obj.name}: choose a point, corner or face attribute ({name or 'none'})")
+        discrete = attr.data_type in {'INT', 'BOOLEAN'}
+        if attr.data_type in {'FLOAT_COLOR', 'BYTE_COLOR'}:
+            data = np.array([v.color[:3] for v in attr.data], np.float32)
+        elif attr.data_type == 'FLOAT_VECTOR':
+            data = vectors(attr.data, 'vector')
+        else:
+            data = np.array([v.value for v in attr.data], np.float32)[:, None]
+        self.attrs[name] = (attr.domain, data, discrete)
+        return self.attrs[name]
 
     def tangent_frame(self, uv):
         self.mesh.calc_tangents(uvmap=uv)
@@ -74,10 +98,12 @@ class Hits:
     pixels: tuple
     low_weights: np.ndarray
 
-    def interpolate(self, values, domain='POINT'):
+    def interpolate(self, values, domain='POINT', discrete=False):
         if domain == 'FACE':
             return values[[self.source.mesh.loop_triangles[i].polygon_index for i in self.faces]]
         index = self.source.loops if domain == 'CORNER' else self.source.verts
+        if discrete:
+            return values[index[self.faces, self.weights.argmax(axis=1)]]
         return np.einsum('ij,ijk->ik', self.weights, values[index[self.faces]])
 
 
@@ -121,6 +147,22 @@ def project(low, high, cage, options, overlay, tri, weights, y, x):
 
 
 def shade(hits, low, tri, role, options, stack):
+    source = hits.source
+    if role == 'OBJECT_ID':
+        return source.obj.pass_index
+    if role == 'MATERIAL_ID':
+        slots = source.face_ids[hits.faces]
+        return source.material_ids[np.minimum(slots, len(source.material_ids)-1), None]
+    if role == 'ATTRIBUTE':
+        domain, values, discrete = source.attribute(options.attribute)
+        return hits.interpolate(values, domain, discrete)
+    if role == 'NORMAL':
+        return unit(hits.normal @ low.linear) * .5 + .5
+    if role == 'WORLD_NORMAL':
+        return hits.normal * .5 + .5
+    if role == 'POSITION':
+        local = (hits.position - low.translation) @ low.inverse.T
+        return np.clip((local - low.bounds[0]) / low.bounds[1], 0, 1)
     if role == 'TANGENT_NORMAL':
         loops = list(tri.loops)
         n = hits.axis
@@ -153,16 +195,19 @@ def render(context, target, options, selected, tile=1001):
         if 'TANGENT_NORMAL' in selected:
             low.tangent_frame(target.uv)
         outputs = {}
+        legacy = {'CURVATURE', 'CAVITY', 'AO'}
         for role in selected:
-            if role == 'TANGENT_NORMAL':
+            if role not in legacy:
                 outputs[role] = np.zeros((size, size, 4), np.float32)
             else:
                 outputs[role] = paint_maps.rasterize(low.mesh, target.slots, size, role)
         overlay = np.zeros((size, size, 4), np.float32) if high else None
         for y, x, tri, weights in paint_maps.fragments(low.mesh, target.slots, size, tile):
+            if 'COVERAGE' in outputs:
+                outputs['COVERAGE'][y, x] = 1
             for hits in project(low, high, cage, options, overlay, tri, weights, y, x):
                 for role in selected:
-                    if role == 'TANGENT_NORMAL':
+                    if role not in legacy and role != 'COVERAGE':
                         outputs[role][hits.pixels[0], hits.pixels[1], :3] = shade(
                             hits, low, tri, role, options, target.mat.paint_stack)
                         outputs[role][hits.pixels[0], hits.pixels[1], 3] = 1
