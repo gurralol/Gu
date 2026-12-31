@@ -170,6 +170,16 @@ const char *append(MaterialPaintData &stack,
     return error;
   }
   if (image) {
+    /* New canvases must survive their first save even before any brush events. Keep
+     * existing external file images external unless the owner explicitly packs them. */
+    const bool generated = image->source == IMA_SRC_GENERATED ||
+                           (image->source == IMA_SRC_TILED && !BKE_image_has_packedfile(image) &&
+                            (image->tiles.first()->gen_flag & IMA_GEN_TILE));
+    if (generated && !BKE_image_memorypack(image)) {
+      BLI_remlink(&stack.items, item);
+      MEM_delete(item);
+      return "Could not pack new paint canvas";
+    }
     id_us_plus(&image->id);
   }
   r_item = item;
