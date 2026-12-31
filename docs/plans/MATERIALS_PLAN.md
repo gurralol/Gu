@@ -159,7 +159,7 @@ context ownership. Discard results from jobs whose input generation changed.
 
 ### 2. CPU evaluation and first live mask
 
-- [ ] **2.1** Implement a reference evaluator for constants, images, masks, channel locks, opacity, clipping and groups. Use premultiplied scene-linear color internally, raw linear data, separate coverage and signed height. Test transparent edges and zero alpha.
+- [x] **2.1** Implement a reference evaluator for constants, images, masks, channel locks, opacity, clipping and groups. Use premultiplied scene-linear color internally, raw linear data, separate coverage and signed height. Test transparent edges and zero alpha.
 - [ ] **2.2** Port existing blend equations and channel remapping. Compare randomized small stacks against version 1. Pin group isolation, pass-through and mask order with hand-calculated pixels.
 - [ ] **2.3** Implement rectangular evaluation with provisional 256 × 256 processing tiles independent of UDIMs. Test nonmultiples, single-pixel extents, negative mapping coordinates and image boundaries against full-frame evaluation.
 - [ ] **2.4** Build dependency tracking for revisions of sources, links, settings, transforms, UVs and map bindings. Invalidate downstream rectangles only. Compare every incremental result to a clean evaluation after editing and undo.
@@ -393,3 +393,7 @@ measurements where relevant, limitations and the path to any external review fil
 **0.3** — Release 629a77eb5e2b, `workflow_benchmark.py -- 2048 <new.json>` foreground and background. Two layers, one tile, 256/256 warm hits. RTX 4070 Vulkan, median 65-event Gouache stroke through window swap 88.44 ms, undo 7.34 ms. Cold, unchanged and opacity edit composites took 278.06, 45.46 and 271.49 ms. Background curvature bake, save, reopen and five EXRs took 267.91, 11.47, 61.31 and 1498.37 ms. Raw trials in `~/Documents/ChatGPT/BlendPhys/Materials/{redraw,background}.json`. Synthetic operator and swap times do not measure display latency per input event.
 
 **0.4** — Factory Release 629a77eb5e2b `image_compare_test.py` passed four tests including a flipped normal green channel (73.7°), single-pixel offsets in both axes, alpha mismatch and invalid input. Failure maps use red for color or normal error and green for alpha.
+
+### Evaluation evidence
+
+**2.1** — Factory 629a77eb5e2b with checkout startup, `-b -P tests/python/sculpt_paint/materials/evaluation_test.py` passed three tests. Checked zero coverage, signed height, opacity, mask inversion, clipping, channel locks, hidden groups and pigment images. Reference CPU path only.
