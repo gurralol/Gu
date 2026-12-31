@@ -37,6 +37,7 @@ class MaterialPaintEffect(PropertyGroup):
     size: FloatProperty(name="Feature Size", min=.00001, default=.1, subtype='DISTANCE', update=update_effect)
     direction: FloatVectorProperty(name="Direction", default=(0., 0., 1.), subtype='DIRECTION', update=update_effect)
     world: BoolProperty(name="World Space", default=True, update=update_effect)
+    angle: FloatProperty(name="Rotation", subtype='ANGLE', update=update_effect)
     selection: IntProperty(name="ID", min=0, update=update_effect)
     uid: StringProperty(options={'HIDDEN'})
     version: IntProperty(default=1, options={'HIDDEN'})

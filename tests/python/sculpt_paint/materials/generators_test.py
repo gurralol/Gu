@@ -132,3 +132,31 @@ def test_gravity():
 
 if __name__ == '__main__':
     test_gravity()
+
+
+def test_catalog():
+    source = bpy.context.scene.surface_pattern
+    source.kind, source.seed, source.size, source.angle = 'PORES', 97, .21, .5
+    stack = bpy.context.object.active_material.paint_stack
+    stack.active.effects.clear()
+    effect = gen.from_surface(stack.active, source)
+    previous = signal(stack)
+    source.seed = 281
+    np.testing.assert_array_equal(signal(stack), previous)
+    assert effect.seed == 97
+    effect.angle = .35
+    assert np.abs(signal(stack) - previous).max() > .1
+    for name in ('PORES', 'RIDGES', 'VEINS', 'SKIN', 'WEAVE', 'WOOD'):
+        effect.generator = name
+        assert np.ptp(signal(stack)) > .1, name
+    for i in range(1, 7):
+        stack = gen.make(bpy.context, 'smart', f"offline-smart-{i:03d}", insert=False, resolution=64).paint_stack
+        assert not list(v2.issues(stack))
+        assert np.ptp(ev.evaluate(stack, 'color')[0]) > .05
+        stack = gen.make(bpy.context, 'mask', f"offline-mask-{i:03d}").paint_stack
+        assert np.isfinite(signal(stack)).all()
+    print("PASS six smart materials, six masks and independent surface parameters")
+
+
+if __name__ == '__main__':
+    test_catalog()

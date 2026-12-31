@@ -302,3 +302,74 @@ SMART['offline-smart-004'] = ("Dusty Stone", (
     ("Deposits", (.14, .096, .049), .87, 0., ('DIRT',), .01),
     ("Chalk dust", (.69, .59, .43), .94, 0., ('DUST',), .027),
 ))
+
+
+def from_surface(layer, settings):
+    """Snapshot shared Surface Pattern controls, independent of the scene and brush."""
+    kind = {'GRAIN': 'SKIN', 'REPTILE': 'RIDGES', 'FISH': 'RIDGES'}.get(settings.kind, settings.kind)
+    if kind not in GENERATORS:
+        raise ValueError("Choose Skin Pores, Grain, Veins, Scales or Wood Grain")
+    return attach(layer, kind, seed=settings.seed, size=settings.size, angle=settings.angle)
+
+
+def detail(g, kind):
+    u, v = g.coordinates()
+    c, s = np.cos(g.effect.angle), np.sin(g.effect.angle)
+    x = u*c - v*s + (g.effect.seed % 103) * .17
+    y = u*s + v*c + (g.effect.seed % 41) * .27
+    if kind == 'SKIN':
+        return g.noise(.25)*.63 + g.noise(4)*.37
+    if kind == 'PORES':
+        dx = (x + .52*g.noise(1.7))%1 - .5
+        dy = (y + .44*g.noise(1.8, 41))%1 - .5
+        return np.maximum(0, 1 - (dx*dx + dy*dy)*16)
+    if kind == 'VEINS':
+        meander = (g.noise(.29)-.5) * 2.
+        branch = np.sin(2.4*y + .91*x + meander*2)
+        return np.exp(-50*np.minimum(np.sin(1.6*x + meander)**2, branch**2 + (np.sin(x*1.6) * .3)**2))
+    if kind == 'RIDGES':
+        dx = (x + .5*(np.floor(y)%2))%1 - .5
+        dy = y%1 - .5
+        return np.exp(-100*(np.sqrt(dx*dx+dy*dy)-.435)**2)
+    if kind == 'WOOD':
+        return .5 + .5*np.sin(x*3.1 + 6*g.noise(.23) + .38*np.sin(y*.57))
+    # Warp and weft alternate on every crossing, exposing only the upper thread.
+    row = (np.floor(x)+np.floor(y)) % 2
+    warp = np.sin(np.pi*(x%1))
+    weft = np.sin(np.pi*(y%1))
+    weave = np.where(row, warp, weft)
+    if kind == 'SEAM':
+        return weave * np.clip(.3 + 2.8*(_edge(g)-.5), 0, 1)
+    return weave
+
+
+for key, label in (('SKIN', "Skin Variation"), ('PORES', "Pores"), ('VEINS', "Veins"),
+                   ('RIDGES', "Scale Ridges"), ('WEAVE', "Fabric Weave"), ('SEAM', "Thread Abrasion"),
+                   ('WOOD', "Wood Grain")):
+    GENERATORS[key] = Generator(label, ('CURVATURE',) if key == 'SEAM' else (),
+                                lambda g, k=key: detail(g, k), width=.55 if key != 'SKIN' else .42)
+
+GENERATORS['HIGHLIGHT'] = Generator("Painted Highlight", ('NORMAL',),
+                                     lambda g: np.round(slope(g)*5)/5 + .15*(g.noise()-.5),
+                                     threshold=.78, width=.14)
+PRESETS.update({'offline-mask-005': 'SEAM', 'offline-mask-006': 'HIGHLIGHT'})
+SMART.update({
+    'offline-smart-003': ("Worn Satchel Leather", (
+        ("Oiled hide", (.17, .044, .017), .49, 0., (), 0.),
+        ("Pitted grain", (.11, .018, .009), .78, 0., ('PORES',), -.014),
+        ("Faded seams", (.46, .22, .074), .71, 0., ('SEAM',), .028),
+        ("Crease dye", (.05, .01, .004), .57, 0., ('DIRT',), -.02),
+    )),
+    'offline-smart-005': ("Glazed Pottery", (
+        ("Fired clay", (.42, .105, .055), .81, 0., (), 0.),
+        ("Celadon glaze", (.045, .28, .22), .18, 0., ('ELEVATION',), .04),
+        ("Glaze drips", (.032, .153, .125), .15, 0., ('RUNOFF', 'ELEVATION'), .06),
+        ("Glaze chips", (.59, .34, .2), .73, 0., ('CHIPS',), -.05),
+    )),
+    'offline-smart-006': ("Hand-Painted Wood", (
+        ("Heartwood", (.19, .062, .022), .56, 0., (), 0.),
+        ("Growth rings", (.36, .14, .037), .43, 0., ('WOOD',), .014),
+        ("Cuts", (.074, .023, .008), .72, 0., ('SCRATCH',), -.03),
+        ("Dry brush", (.54, .29, .084), .41, 0., ('HIGHLIGHT', 'WOOD'), .022),
+    )),
+})
