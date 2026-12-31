@@ -47,7 +47,7 @@ class MaterialBrowserState(bpy.types.PropertyGroup):
     query: StringProperty(name="Search materials", update=changed, options={'TEXTEDIT_UPDATE'})
     filters: BoolProperty(name="Show Filters")
     hosted: BoolProperty(name="Online Libraries")
-    hosted_url: StringProperty(name="Library URL", options={'SKIP_SAVE'})
+    hosted_url: StringProperty(name="Library URL", update=hosted_ui.changed_host, options={'SKIP_SAVE'})
     hosted_query: StringProperty(name="Search Hosted Packs", options={'TEXTEDIT_UPDATE', 'SKIP_SAVE'})
     hosted_size: IntProperty(name="Resolution", min=0, max=16384)
     hosted_page: IntProperty(name="Page", min=1, default=1)

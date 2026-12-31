@@ -2,6 +2,7 @@
 """Explicit hosted-library controls in the existing Material Library."""
 from pathlib import Path
 import threading
+import time
 
 import bpy
 import bpy.utils.previews
@@ -204,15 +205,45 @@ class MATERIAL_OT_hosted_library(bpy.types.Operator):
         return {'RUNNING_MODAL'}
 
 
+def age(stamp):
+    elapsed = max(0, int(time.time()-stamp/1e9))
+    if elapsed < 60:
+        return "less than a minute ago"
+    for seconds, unit in ((86400, "day"), (3600, "hour"), (60, "minute")):
+        if elapsed >= seconds:
+            n = elapsed//seconds
+            return f"{n} {unit}{'s' if n != 1 else ''} ago"
+
+
+def installed(item, directory):
+    """Report the managed revision at this destination without opening or rehashing payloads."""
+    uid = item['id']
+    folder = directory/('.material-pack-'+uid)
+    if not folder.exists():
+        return None
+    try:
+        folder = material_pack._container(uid, directory)
+        return material_pack._state(folder, uid)['active']
+    except (OSError, ValueError):
+        return None
+
+
+def changed_host(state, _context):
+    state.hosted_status = ""
+    state.hosted_page = 1
+
+
 def draw(layout, context, state, index):
-    layout.label(text="Online Libraries", icon='INTERNET')
+    row = layout.row(align=True)
+    row.label(text="Online Libraries", icon='INTERNET')
+    row.operator("material.browser_install", text="Install Local Pack", icon='FILE_FOLDER').mode = 'INSTALL'
     row = layout.row(align=True)
     row.prop(state, 'hosted_url', text="", placeholder="https://host/library/")
     sub = row.row(align=True)
     sub.enabled = bool(state.hosted_url and bpy.app.online_access)
     sub.operator('material.hosted_library', text="", icon='FILE_REFRESH').action = 'REFRESH'
     if not bpy.app.online_access:
-        layout.label(text="Offline · see Preferences for online access", icon='INFO')
+        layout.label(text="Offline · enable access in Preferences", icon='INFO')
     if state.hosted_status:
         layout.label(text=state.hosted_status, translate=False)
     if not state.hosted_url:
@@ -225,6 +256,7 @@ def draw(layout, context, state, index):
         return
     if not data:
         return
+    layout.label(text=f"Listing cached {age(stamp)}", icon='TIME')
     layout.prop(state, 'hosted_query', text="", icon='VIEWZOOM', placeholder="Search hosted packs")
     layout.prop(state, 'hosted_size', text="Resolution (0 for all)")
     results = list(remote.search(data, state.hosted_query, state.hosted_size))
@@ -237,7 +269,13 @@ def draw(layout, context, state, index):
         layout.prop(state, 'hosted_page', text=f"Page (1–{pages})")
     for item in results[first:first+4]:
         box = layout.box().column(align=True)
-        box.label(text=item['title'], translate=False)
+        revision = installed(item, io.location(state))
+        row = box.row(align=True)
+        row.label(text=item['title'], translate=False)
+        if revision:
+            row.label(text=f"Installed v{revision['version']}", icon='CHECKMARK')
+        else:
+            row.label(text="Online only", icon='INTERNET')
         link = item['preview']
         try:
             icon = load_icon(folder/(link['sha256']+'.png'), link)
@@ -248,6 +286,9 @@ def draw(layout, context, state, index):
         box.label(text=f"{item['resolution']} px · v{item['version']} · {human_size(item['archive']['bytes'])}")
         row = box.row(align=True)
         row.enabled = bpy.app.online_access
-        for action, label, icon in [('PREVIEW', "Preview", 'IMAGE_DATA'), ('INSTALL', "Install", 'IMPORT')]:
-            op = row.operator('material.hosted_library', text=label, icon=icon)
-            op.uid, op.token, op.action = item['id'], item['archive']['sha256'], action
+        op = row.operator('material.hosted_library', text="Preview", icon='IMAGE_DATA')
+        op.uid, op.token, op.action = item['id'], item['archive']['sha256'], 'PREVIEW'
+        if not revision or revision['version'] < item['version']:
+            caption = "Update" if revision else "Install"
+            op = row.operator('material.hosted_library', text=caption, icon='IMPORT')
+            op.uid, op.token, op.action = item['id'], item['archive']['sha256'], 'INSTALL'

@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 import zipfile
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 from urllib.parse import urlsplit, urlunsplit
 
@@ -196,6 +196,8 @@ class Hosted:
                     _retry[self.origin] = time.monotonic()+delay
                     raise ValueError(f"Host busy. Retry after {delay} seconds") from None
                 raise ValueError(f"Library server returned HTTP {error.code}") from None
+        except (URLError, TimeoutError, ConnectionError):
+            raise ValueError("Host unavailable. Use cached results or a local pack") from None
         with response:
             if response.headers.get_content_type() not in _MIME[path.rsplit('.', 1)[-1]] or (
                     response.headers.get('Content-Encoding', 'identity').lower() != 'identity'):

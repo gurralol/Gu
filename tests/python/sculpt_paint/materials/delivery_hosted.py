@@ -59,3 +59,13 @@ def live(ctx, window, shot, key, folder):
             assert state.hosted_status == 'Installed Hammered Copper', state.hosted_status
             assert len(material_browser.catalog().entries) == 1
             assert requests.count('copper-256.zip') == 1 and state.hosted_query == 'copper'
+        assert bpy.ops.material.hosted_library(action='REFRESH') == {'CANCELLED'}
+        assert ui.installed(entry, root/'installed')['version'] == 1
+        assert ui.cached(state, material_browser.catalog())[0]['packs'] == [entry]
+        assert len(material_browser.catalog().entries) == 1
+        with window('VIEW_3D'):
+            bpy.ops.wm.call_panel('INVOKE_DEFAULT', name='VIEW3D_PT_material_browser', keep_open=True)
+        yield .45
+        shot("unavailable")
+        key('ESC')
+        yield .3
