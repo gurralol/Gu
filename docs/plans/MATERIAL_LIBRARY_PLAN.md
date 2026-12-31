@@ -189,7 +189,7 @@ control according to the checkout's existing content policy.
 
 ### L6. Optional online libraries
 
-- [ ] **L6.1** Evaluate existing remote library metadata and caching against the manifest. Choose compatible hosted indexes first. Document any missing behavior before adding an adapter. Respect Blender's online access setting and fully offline operation.
+- [x] **L6.1** Evaluate existing remote library metadata and caching against the manifest. Choose compatible hosted indexes first. Document any missing behavior before adding an adapter. Respect Blender's online access setting and fully offline operation.
 - [ ] **L6.2** Review [Poly Haven](https://polyhaven.com/about-contact) and [ambientCG](https://ambientcg.com/) separately as candidate sources. Verify current provider rules for API use, caching, previews, attribution and distribution before enabling access. Store dated evidence per source. A source may be eligible for local import only.
 - [ ] **L6.3** Implement one provider at a time behind an adapter for search, metadata, thumbnails and user-requested resolution downloads. Use saved permitted fixtures for tests. Respect rate limits, timeouts and retry delays. No background bulk mirroring.
 - [ ] **L6.4** Display download size and origin. Stage requested payloads, validate hashes and manifests, resume interrupted downloads when supported and handle low disk space. Reject unexpected file types or version changes during transfer.
@@ -663,3 +663,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.4a15** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 7.703 s · 7,297,941 bytes. Inspected stacked waves, radial ink, graphic dots and repeated border spacing. See `Stage5/Review/L7.4a15/report.json` and `sheet.png`.
 
 **L7.5a** — Ran `launch_replay.py` in four clean offline profiles. All 80 additional brushes activated by asset reference and changed at least 334 channel values on a pressure ramp. All 160 canvas undos were pixel exact and the indexes were unchanged. Blender logged an object mode warning during editor setup, so the test specifically checks the resulting brush name and packed tip before each stroke. Reports and stroke cards in `Stage5/BrushReview`.
+
+**L6.1** — Factory offline f50030167c5e with checkout scripts. remote_metadata.py validated the same top-level JSON with the native v1 parser and an optional Gu companion link, refused unsupported hosts and dangerous URL forms, checked cache scoping and effective offline denial. [Compatibility review](materials/ONLINE.md) records missing atomic pack behavior, cache boundaries and reuse before implementing transfers. No contact or registration on startup.
