@@ -311,6 +311,9 @@ def copy_paint_images(material):
                 tile_buffer(new, number).pixels.foreach_set(buffer)
             new.update()
             new.pack()
+            if "_gu_history" in image:
+                # The locked original can be shared. Edits to the journal cannot.
+                new["_gu_history"] = image["_gu_history"].to_dict()
             replacements[image] = new
         # The shader graph is already wired. Avoid callbacks that rebuild nodes.
         item[key] = replacements[image]

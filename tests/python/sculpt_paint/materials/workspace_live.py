@@ -103,4 +103,5 @@ def finish():
     bpy.ops.wm.quit_blender()
 
 
-later(start, 1)
+if __name__ == "__main__":
+    later(start, 1)

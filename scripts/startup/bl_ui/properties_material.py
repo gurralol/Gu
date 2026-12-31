@@ -811,6 +811,9 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     else:
         draw_paint_canvas(layout, context, stack)
 
+    if stack.version == 2:
+        from bl_operators import material_history
+        material_history.draw(layout, layer)
     from bl_operators.material_graph_paint import draw_instance
     draw_instance(layout, layer)
     group = stack.groups.get(layer.group)
