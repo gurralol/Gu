@@ -64,7 +64,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.2b Duplicate independent canvases and multi-tile sources without committing pending edits to the originals.
 - [x] 16.2c Merge or flatten standard single-tile channels onto independent copies with round-trip comparison.
 - [x] 16.2d Extend merge and flatten to sparse tiles with rollback on missing inputs.
-- [ ] 16.2e Extend merge to custom outputs. Finish calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
+- [x] 16.2e Evaluate, export, merge and flatten custom scalar and vector channels with preserved source comparisons.
+- [ ] 16.2f Finish calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
 - [x] 16.3a Verify one native projected gesture across material and tile boundaries, undo after saving, redo and a fresh history after reload.
 - [x] 16.3b Verify Escape cancels a pending fill in the Image Editor and 3D viewport. Check a subsequent completed fill and undo.
 - [ ] 16.3c Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on cancel or partial failure. Test replay, undo after a save, redo, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
@@ -181,6 +182,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 19.3a — native_endurance.py passed 1803.07 seconds on Gu 8f650acf8940, with 3720 projected edits, roughness checks and undos, plus 372 redos and 372 reloads alternating between two files. All 372 checkpoints held five images. RSS went from 334776 to a peak of 339184 KiB and stayed within 164 KiB over the final 60 checkpoints. This checks 256 px scripted work with pauses, not high-resolution throughput. Later UDIM and recovery fixes were verified separately on the newer build.
 
 19.3c — [Full comparison](materials/NATIVE_BASELINE.md). The 2K single-channel median across all 15 warm strokes was 4.3% above baseline. Two individual run medians exceeded 5%. The other two cases stayed within 5%. Packed I/O checksums and all 91 regression tests passed.
+
+16.2e — Native channel enumeration now covers user scalars, emission/tints and vector data. native_custom.py passed analytic checks, EXR readback, both copy modes and reload, and refused path-like output names before writing. Native export, evaluation, layer and sparse flatten tests passed. Derived normal names are reserved.
 
 ## Part II — Harden and optimize native sculpt layers
 

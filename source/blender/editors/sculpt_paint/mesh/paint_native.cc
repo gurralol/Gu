@@ -56,7 +56,7 @@ static wmOperatorStatus native_evaluate_exec(bContext *C, wmOperator *op)
                                     IMA_GENTYPE_BLANK,
                                     clear,
                                     false,
-                                    role != "color",
+                                    !bke::material_paint::color_channel(role),
                                     false);
   }
   if (!image) {

@@ -184,6 +184,10 @@ static const char *flatten_copy(
   if (!name[0] || BKE_libblock_find_name(&main, ID_MA, name)) {
     return "Choose an unused material name";
   }
+  Vector<const char *> roles;
+  if (const char *error = output_roles(input, roles)) {
+    return error;
+  }
   Material *result = id_cast<Material *>(BKE_id_copy(&main, &source.id));
   BKE_id_rename(main, result->id, name);
   MaterialPaintData &stack = result->native_paint;
@@ -226,7 +230,7 @@ static const char *flatten_copy(
       return error;
     }
     layer->flags = PaintRGB;
-    for (const char *role : {"color", "height", "roughness", "metallic"}) {
+    for (const char *role : roles) {
       PaintStackItem *channel;
       if (const char *error = append(stack, PAINT_STACK_CHANNEL, "", layer->uid, nullptr, role,
                                      nullptr, nullptr, channel))
@@ -380,13 +384,17 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
     }
     const bool mask = kind == PAINT_STACK_MASK;
     const bool height = !mask && STREQ(owner->role, "height");
+    const bool vector = !mask && vector_channel(owner->role);
     const float white[4] = {1, 1, 1, 1};
     const float clear[4] = {};
     created = BKE_image_add_generated(&main, stack.resolution, stack.resolution, name.c_str(),
-                                      32, height, IMA_GENTYPE_BLANK, mask ? white : clear,
-                                      false, mask || !STREQ(owner->role, "color"), false);
+                                      32, height || vector, IMA_GENTYPE_BLANK, mask ? white : clear,
+                                      false, mask || !color_channel(owner->role), false);
     if (!created) {
       return "Could not allocate canvas";
+    }
+    if (vector) {
+      created->alpha_mode = IMA_ALPHA_CHANNEL_PACKED;
     }
     const char *error = append(stack, kind, name.c_str(), owner->uid, nullptr, nullptr,
                                created, nullptr, selected);

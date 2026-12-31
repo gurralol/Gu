@@ -8,6 +8,7 @@
 #include "BLI_math_vector_types.hh"
 #include "BLI_span.hh"
 #include "BLI_string_ref.hh"
+#include "BLI_vector.hh"
 
 namespace blender {
 struct Main;
@@ -15,6 +16,11 @@ struct MaterialPaintData;
 struct Image;
 struct ImBuf;
 namespace bke::material_paint {
+
+/** Native channel formats. Unregistered user channels are linear scalar data. */
+bool color_channel(StringRef role);
+bool vector_channel(StringRef role);
+const char *output_roles(const MaterialPaintData &stack, Vector<const char *> &roles);
 
 /** Bake all tiles of one channel. Caller owns any allocated image, even on failure. */
 const char *bake_output(Main &main,

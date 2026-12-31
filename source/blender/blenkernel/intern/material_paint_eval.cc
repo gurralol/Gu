@@ -22,6 +22,41 @@
 
 namespace blender::bke::material_paint {
 
+bool color_channel(const StringRef role)
+{
+  return ELEM(role, "color", "emission", "specular_tint", "coat_tint", "sheen_tint");
+}
+
+bool vector_channel(const StringRef role)
+{
+  return ELEM(role, "tangent", "tangent_normal", "coat_normal", "subsurface_radius");
+}
+
+const char *output_roles(const MaterialPaintData &stack, Vector<const char *> &roles)
+{
+  Set<StringRef> seen;
+  for (const char *name : {"color", "roughness", "metallic", "height"}) {
+    roles.append(name);
+    seen.add(name);
+  }
+  for (const PaintStackItem &item : stack.items) {
+    if (item.kind != PAINT_STACK_CHANNEL || !seen.add(item.role)) {
+      continue;
+    }
+    const StringRef role(item.role);
+    /* Roles are also portable file stems. Keep derived normals separate. */
+    if (ELEM(role, "normal", "normal_dx") || role.is_empty() ||
+        !std::all_of(role.begin(), role.end(), [](const char c) {
+          return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+        }))
+    {
+      return "Use lowercase letters, digits and underscores for custom channels and reserve normal and normal_dx";
+    }
+    roles.append(item.role);
+  }
+  return nullptr;
+}
+
 struct Plane {
   const float *floats = nullptr;
   const uint8_t *bytes = nullptr;
@@ -169,6 +204,7 @@ struct Pass {
   bool inverted_mask;
   bool disabled;
   bool independent;
+  bool vector;
 };
 
 static const PaintStackItem *child(const MaterialPaintData &stack,
@@ -266,8 +302,14 @@ static float4 composite_pixel(const Span<Pass> passes,
     }
     float3 value = pass.value;
     if (!(pass.flags & Fill)) {
-      if (color && (pass.flags & PaintRGB)) {
+      if (color && ((pass.flags & PaintRGB) || pass.independent)) {
         value = pass.source.color(pixel);
+      }
+      else if (pass.vector && pass.independent) {
+        const Plane &src = pass.source;
+        value = src.floats ? float3(src.floats + pixel * 4) :
+                            float3(src.bytes[pixel * 4], src.bytes[pixel * 4 + 1],
+                                   src.bytes[pixel * 4 + 2]) / 255.0f;
       }
       else if (pass.independent) {
         value = float3(pass.source.scalar(pixel, height));
@@ -312,10 +354,14 @@ static const char *compile_passes(const MaterialPaintData &stack,
                                   Vector<Pass> &passes)
 {
   const int size = stack.resolution;
-  const bool color = role == "color";
-  const bool height = role == "height";
-  if (!color && !height && role != "roughness" && role != "metallic") {
-    return "Unsupported channel";
+  if (!ELEM(role, "color", "height", "roughness", "metallic")) {
+    bool found = false;
+    for (const PaintStackItem &item : stack.items) {
+      found |= item.kind == PAINT_STACK_CHANNEL && role == item.role;
+    }
+    if (!found || role.is_empty() || ELEM(role, "normal", "normal_dx")) {
+      return "Unsupported channel";
+    }
   }
   for (const PaintStackItem &item : stack.items) {
     if (item.kind == PAINT_STACK_EFFECT && !STREQ(item.role, "ADJUST") &&
@@ -372,6 +418,7 @@ static const char *compile_passes(const MaterialPaintData &stack,
         continue;
       }
       pass.disabled = channel->flags & Locked;
+      pass.opacity *= channel->opacity;
       pass.value = float3(channel->value);
       pass.blend = channel->blend;
       if (const PaintStackItem *reference = child(stack, layer, PAINT_STACK_REFERENCE, "coverage")) {
@@ -443,7 +490,11 @@ static const char *compile_passes(const MaterialPaintData &stack,
       }
       if (!(layer.flags & Fill)) {
         const PaintStackItem *target = child(stack, *channel, PAINT_STACK_TARGET);
-        pass.independent = target && !color;
+        pass.independent = target && role != "color";
+        pass.vector = vector_channel(role);
+        if (!target && role != "color") {
+          pass.flags &= ~PaintRGB;
+        }
         if (!target) {
           const PaintStackItem *base = child(stack, layer, PAINT_STACK_CHANNEL, "color");
           target = base ? child(stack, *base, PAINT_STACK_TARGET) : nullptr;
@@ -510,7 +561,7 @@ static const char *evaluate_impl(const MaterialPaintData &stack,
     });
     return nullptr;
   }
-  const bool color = role == "color";
+  const bool color = color_channel(role);
   const bool height = role == "height";
   std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
                                                                   BKE_image_pool_free);
@@ -798,7 +849,7 @@ bool render_snapshot(Snapshot &snapshot, const int2 focus, const FunctionRef<boo
     return math::distance_squared(a + block / 2, focus) <
            math::distance_squared(b + block / 2, focus);
   });
-  const bool color = snapshot.role == "color";
+  const bool color = color_channel(snapshot.role);
   const bool height = snapshot.role == "height";
   for (const int2 start : order) {
     if (stop()) {
@@ -867,11 +918,6 @@ const char *bake_output(Main &main,
         numbers.add(tile.tile_number);
       }
     }
-    if (item.kind == PAINT_STACK_CHANNEL &&
-        !ELEM(StringRef(item.role), "color", "height", "roughness", "metallic"))
-    {
-      return "Cannot flatten a custom output";
-    }
   }
   if (!tiled) {
     numbers.add(1001);
@@ -882,7 +928,7 @@ const char *bake_output(Main &main,
   const int base_tile = *std::min_element(numbers.begin(), numbers.end());
   const float clear[4] = {};
   const int size = input.resolution;
-  const bool color = STREQ(role, "color");
+  const bool color = color_channel(role);
   image = BKE_image_add_generated(&main, size, size, name, 32, true, IMA_GENTYPE_BLANK,
                                          clear, false, !color, tiled);
   if (!image) {
@@ -929,7 +975,7 @@ const char *bake_output(Main &main,
       /* Data planes store their straight scalar separately from coverage. */
       for (float4 &pixel : pixels) {
         if (pixel.w > 0) {
-          pixel.x = pixel.y = pixel.z = pixel.x / pixel.w;
+          pixel = float4(pixel.xyz() / pixel.w, pixel.w);
         }
       }
     }

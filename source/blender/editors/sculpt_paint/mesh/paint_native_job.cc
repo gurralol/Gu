@@ -123,7 +123,7 @@ static wmOperatorStatus native_schedule_exec(bContext *C, wmOperator *op)
   data->material_uid = material->id.session_uid;
   data->snapshot = std::move(snapshot);
   data->output = name;
-  data->color = role == "color";
+  data->color = bke::material_paint::color_channel(role);
   data->focus = int2(RNA_int_get(op->ptr, "x"), RNA_int_get(op->ptr, "y"));
   wmJob *job = WM_jobs_get(wm,
                            CTX_wm_window(C),

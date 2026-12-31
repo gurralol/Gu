@@ -30,14 +30,14 @@ static const char *export_tiles(const MaterialPaintData &stack,
                                 const bool directx,
                                 const float strength)
 {
+  Vector<const char *> roles;
+  if (const char *error = bke::material_paint::output_roles(stack, roles)) {
+    return error;
+  }
+  roles.append("normal");
   Set<int> numbers;
   bool tiled = false;
   for (const PaintStackItem &item : stack.items) {
-    if (item.kind == PAINT_STACK_CHANNEL &&
-        !ELEM(StringRef(item.role), "color", "height", "metallic", "roughness"))
-    {
-      return "Unsupported custom export channel";
-    }
     if (item.image && item.image->source == IMA_SRC_TILED) {
       tiled = true;
       for (const ImageTile &tile : item.image->tiles) {
@@ -50,7 +50,7 @@ static const char *export_tiles(const MaterialPaintData &stack,
   }
   const int size = stack.resolution;
   for (const int tile : numbers) {
-    for (const char *role : {"color", "roughness", "metallic", "height", "normal"}) {
+    for (const char *role : roles) {
       std::unique_ptr<ImBuf, decltype(&IMB_freeImBuf)> buffer(
           IMB_allocImBuf(size, size, ImBufFlags::FloatData), IMB_freeImBuf);
       if (!buffer || !buffer->float_data()) {
@@ -89,7 +89,7 @@ static wmOperatorStatus export_exec(bContext *C, wmOperator *op)
   char output[FILE_MAX];
   RNA_string_get(op->ptr, "directory", output);
   BLI_path_slash_rstrip(output);
-  if (!BLI_path_is_abs_from_cwd(output) || strlen(output) > FILE_MAX - 100 || BLI_exists(output)) {
+  if (!BLI_path_is_abs_from_cwd(output) || strlen(output) > FILE_MAX - 140 || BLI_exists(output)) {
     BKE_report(op->reports, RPT_ERROR, "Choose a new absolute directory for paint maps");
     return OPERATOR_CANCELLED;
   }
