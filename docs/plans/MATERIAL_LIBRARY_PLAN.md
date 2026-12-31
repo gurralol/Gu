@@ -324,7 +324,7 @@ template. External assets must be cleared for the actual distribution method.
 ### L8. Catalog release
 
 - [x] **L8.1** Generate a report by category, style, origin, license, pack, bytes, minimum build, missing previews and review state. Verify 970 distinct approved IDs and zero unresolved dependencies. Publish actual shortfalls if a target is missed.
-- [ ] **L8.2a** Test offline archive install, repair, rollback, migration from the pilot, user-created content preservation and packed project reopen.
+- [x] **L8.2a** Test offline archive install, repair, rollback, migration from the pilot, user-created content preservation and packed project reopen.
 - [ ] **L8.2b** Test clean online installation with controlled fixtures and confirm offline default startup.
 - [ ] **L8.2** Test a clean online install, offline archive install, repair, rollback, migration from the pilot, user-created content preservation and complete project packing. Verify the default startup requires no external service.
 - [x] **L8.3a** Extract and inspect the native catalog thumbnails in each pack including Core.
@@ -683,3 +683,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L9.2** — `growth.py` and `test_growth.py` passed three tests for the five cumulative totals, fixed offline footprint, monotone pack/category counts, exact mature allocation, subtraction once per released ID and refusal to overwrite the previous snapshot. `allocation-v1.csv` records zero released IDs. Future production remains gated on closing release gaps and rerunning L7 and L8.
 
 **L9.3** — `launch_regress.py` reopened the 216 pinned sources using the only supported Designer graph schema. The rebuilt 1,024 px PNGs matched all 216 stored detail digests exactly, including the six earlier Core graphs. Rechecked output sets, required maps, presets and parameter probes. Regression renders and per-source pins are in `Stage5/Regression`. Added a compatibility register and explicit retirement rules. No currently deprecated sources.
+
+**L8.2a** — `launch_migrate.py` repaired a deliberately broken pilot, retained the edited copy and private recipe, upgraded real Core v1 to v2, rolled back by retiring and reinstalling v1 and restored v2 from ZIP. Installed all five archives in one clean library in a mixed order. All 970 IDs were searchable. Packed, discarded the installation and opened `Stage5/Install/Migration.blend` in a new offline factory process. The pilot and five embedded procedural sources remained editable and output finite color. Reports in `Stage5/Install`.
