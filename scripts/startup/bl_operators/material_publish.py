@@ -180,7 +180,7 @@ def asset_preview(source, block, kind):
 @contextmanager
 def prepare(source, *, uid='local-graph', kind='procedural', title=None, version=1, tags=(), catalog=None,
             description='', controls=None, presets=None, size=None, seed=None, freeze=False,
-            author=None, license=None, record=None, style='Studio', preview=True):
+            author=None, license=None, record=None, style='Studio', preview=True, origin='existing'):
     title = title or getattr(source, 'name', '')
     catalog = catalog or 'Material Paint/' + CATALOGS.get(kind, '')
     check_header(uid, title, version, kind, tags, catalog, description)
@@ -200,7 +200,7 @@ def prepare(source, *, uid='local-graph', kind='procedural', title=None, version
         refs = pack.dependencies(block)
         if block.id_type == 'NODETREE':
             block["publication_dependencies"] = json.dumps(graphs.embedded(block, refs['images']))
-        metadata.update(style=style, source=dict(origin='existing', author=author or None, record=record or None,
+        metadata.update(style=style, source=dict(origin=origin, author=author or None, record=record or None,
                         acquired=None, license=license or None, credit=None, permissions=[], evidence=None))
         local = metadata.pop('local', [])
         warnings = [('Freeze ' if freeze else 'Exclude ') + item for item in local]
@@ -461,9 +461,14 @@ def draw_publish(layout, tree):
     row = layout.row()
     row.enabled = bool(tree)
     op = row.operator('material.publish_asset', text="Publish", icon='ASSET_MANAGER')
-    op.kind = 'procedural'
+    op.kind = 'filter' if tree and tree.get('designer_use') == 'filter' else 'procedural'
     if tree:
         op.source = tree.name
+        from .material_templates import validate_outputs
+        try:
+            validate_outputs(tree, op.kind)
+        except (ValueError, KeyError) as error:
+            layout.label(text=str(error), icon='ERROR', translate=False)
     revisions.draw_versions(layout, tree)
 
 

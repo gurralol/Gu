@@ -227,6 +227,9 @@ class NODE_HT_header(Header):
 
             layout.separator_spacer()
 
+            if snode.tree_type == 'MaterialDesignerTree':
+                from bl_operators.material_templates import draw_templates
+                draw_templates(layout, snode.edit_tree)
             layout.template_ID(snode, "node_tree", new=(
                 "material.designer_new" if snode.tree_type == 'MaterialDesignerTree' else "node.new_node_tree"))
 

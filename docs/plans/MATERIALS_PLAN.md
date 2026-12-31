@@ -279,7 +279,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 
 ### 10. Authoring and exchange
 
-- [ ] **10.1** Add graph templates for a tileable material, mesh-aware generator, image filter, decal and brush. Show incompatible inputs before publishing. Provide a one-action preview on the current object.
+- [x] **10.1** Add graph templates for a tileable material, mesh-aware generator, image filter, decal and brush. Show incompatible inputs before publishing. Provide a one-action preview on the current object.
 - [ ] **10.2** Add reusable subgraphs, extract-selection-to-group, exposed controls and a preset browser. Preserve output equivalence after extraction and reopening.
 - [x] **10.3** Support publishing a frozen image set alongside editable source. Record scale, normal orientation, color encoding, alpha semantics and required map roles. Verify reimport into a clean Principled material.
 - [x] **10.4** Provide documented Python operators for evaluate, bake, validate, publish and batch export. Accept explicit data arguments for headless use. Emit machine-readable per-output errors and a failing process result on incomplete jobs.
@@ -589,3 +589,5 @@ measurements where relevant, limitations and the path to any external review fil
 **8.9** — Eight designer_test.py cases passed. Cache keys cover effective settings and numeric inputs with a per-view byte budget. designer_workspace_live.py pinned height, changed color and verified a cache hit and no new 2D image write. Pause stopped pending edits, resume rendered the new seed, and removing the pin target showed recovery guidance. UI cancellation applies before processing starts. Synchronous CPU operations finish their current call. Headless cancellation checks between nodes.
 
 **10.5** — designer_clay_live.py and designer_clay_verify.py ran an independent scripted artist pass in Stage4/Clay. Exposed Crack Density and Glaze, published editable source and three EXRs, applied to a plane and painted an inverted gold mask. Reopening matched graph pixels exactly, EXRs and composited color within 1e-5 and four PNGs within one code. Corrected cropped studio shapes on wide screens, opacity inspection, unsaved preview marker, duplicate labels and the generated mask name. Retested at 125%. Scripted inputs do not establish physical tablet behavior.
+
+**10.1** — Factory Blender passed all template, graph publication and editable library checks. From Layout, tested the empty graph, selected mesh, missing base paint, missing UV, 125% scale and untouched original material. A second inspection corrected overly close framing and made decal opacity the first 2D view. Stage4/templates-menu.png and templates-large.png show the workflow. Publication checks now enforce channel and source compatibility and carry the declared source origin.

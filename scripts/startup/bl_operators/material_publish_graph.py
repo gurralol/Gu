@@ -61,21 +61,11 @@ def inputs(tree):
 
 
 def metadata(tree, kind):
-    from . import material_designer as md, material_graph
+    from . import material_designer as md, material_templates
     if tree.bl_idname != TREE:
         raise ValueError("Choose a Material Designer graph")
     md.validate(tree)
-    roles = md.outputs(tree)
-    if not roles:
-        raise ValueError("Connect at least one graph output")
-    if kind == 'filter':
-        def has_source(plan):
-            return (any(getattr(n, 'op', '') == 'SOURCE' for n in plan.steps) or
-                    any(has_source(child) for child in plan.groups.values()))
-        if roles.get('color') != 'COLOR' or not has_source(material_graph.Plan(tree, ['color'])):
-            raise ValueError("Connect a Source Image to the filter's color output")
-    if kind == 'mask' and not ({'mask', 'height'} & roles.keys()):
-        raise ValueError("A mask must provide mask or height")
+    roles = material_templates.validate_outputs(tree, kind)
     return dict(features=[FEATURE], required_maps=sorted(md.required_maps(tree)),
                 inputs=inputs(tree), outputs=list(roles), dimensions_m=[float(tree.size)]*2,
                 tiling='XY' if tree.wrap else 'NONE')

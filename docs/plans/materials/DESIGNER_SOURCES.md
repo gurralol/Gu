@@ -74,3 +74,17 @@ The editable examples in `material_examples.py` require no external maps. Each p
 - **Layered Reptile Scales** overlaps offset rows around the tile and feeds the same porous relief to pigment, roughness, tangent normal and contact shading.
 
 Run `designer_sources_examples.py -- OUTPUT_DIRECTORY 2048` inside a factory Blender with an existing empty output folder. The script compares a 256² preview before and after independent overrides, evaluates all six channels at export resolution, saves an editable blend file and reopens it. It also writes simple lit inspection views and timing data. The example folder in Stage4 contains one such run.
+
+## Start from a template
+
+In the Material Designer node editor, choose **Templates** beside the graph name. Each menu entry creates a new, editable graph. The three reference graphs are in the Examples section. Use the object button beside Templates to preview on the active unwrapped mesh. This switches the isolated Designer preview to Selected Mesh. The object's assigned material stays unchanged.
+
+| Template | Starting point | Input needed |
+| --- | --- | --- |
+| Tileable Material | Glazed tiles with shared relief | None |
+| Mesh Generator | A worn edge mask | A painted mesh with current curvature |
+| Image Filter | Desaturation and contrast | A visible painted base color |
+| Decal | Editable star and separate opacity | None |
+| Brush Alpha | Grain and a soft circular falloff | A Draw brush in Texture Paint to equip the tip |
+
+Before publishing, check the proposed channels in Publish. Connect linear RGBA to color and emission, a normal vector to normal, and scalar fields to roughness, metallic, height, opacity, mask and AO. The Image Filter template uses Filter Graph publication. Its color output must depend on Source Image.
