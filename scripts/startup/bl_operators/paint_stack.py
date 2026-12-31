@@ -523,7 +523,8 @@ def add_mask(layer, source=None):
     owned = {n.get("paint_role"): n for n in tree.nodes if n.get("paint_uid") == layer.uid}
     coverage = owned["coverage"]
     x, y = coverage.location
-    image = new_canvas(mat.paint_stack, mat.name + " Layer Mask", white=True)
+    title = layer.name if mat.paint_stack.version == 2 else mat.name
+    image = new_canvas(mat.paint_stack, title + " Layer Mask", white=True)
     if source:
         copy_pixels(mat.paint_stack, source, image)
     image.pack()

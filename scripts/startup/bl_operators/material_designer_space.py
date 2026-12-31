@@ -97,6 +97,8 @@ def display(ctx, state, value):
         image.scale(*size)
     image.pixels.foreach_set(rgba(value).ravel())
     image.update()
+    # Keep the read-only preview out of the list of unsaved user images.
+    image.pack()
     editor = area.spaces.active
     if editor.image != image:
         editor.image = image

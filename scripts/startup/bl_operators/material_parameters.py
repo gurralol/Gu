@@ -284,7 +284,7 @@ class NODE_PT_material_controls(bpy.types.Panel):
             if visible(tree, control):
                 owner = _node(control)
                 if hasattr(owner, 'op'):
-                    box.prop(owner, 'p_' + control.key, text=control.name)
+                    box.prop(owner, 'p_' + control.key, text=control.unit or 'Value')
             else:
                 box.label(text="Hidden by condition", icon='HIDE_ON')
 

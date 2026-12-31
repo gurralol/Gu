@@ -71,6 +71,14 @@ def textures(fields):
     base = np.ones((*color.shape[:2], 4), np.float32)
     base[..., :3] = color[..., :3]
     base[..., :3] *= fields.get('ao', 1.)
+    alpha = fields.get('opacity')
+    if alpha is None and color.shape[2] == 4:
+        alpha = color[..., 3:]
+    if alpha is not None:
+        y, x = np.indices(color.shape[:2])
+        step = max(1, color.shape[1]//12)
+        checker = (.2 + .2 * ((x//step+y//step) % 2))[..., None]
+        base[..., :3] = base[..., :3]*alpha + checker*(1-alpha)
     base[..., 3:] = fields.get('metallic', 0.)
     detail = np.empty_like(base)
     if 'normal' in fields:
@@ -138,6 +146,9 @@ class Studio:
     def __init__(self, tree, fields, obj):
         self.data = mesh_data(tree.preview_shape, obj)
         self.fields = textures(fields)
+        # Fit a bounding sphere even in the shallow, wide viewport of a laptop workspace.
+        radius = np.sqrt(np.max(np.sum(self.data["pos"]**2, axis=1)))
+        self.data["pos"] /= max(1.e-6, radius)
         self.data["uv"] *= tree.repeats
         self.batch = self.shader = None
         self.error = ""
@@ -158,8 +169,15 @@ class Studio:
                 self.fields = self.data = None
             self.shader.uniform_sampler("albedo", self.maps[0])
             self.shader.uniform_sampler("detail", self.maps[1])
-            self.shader.uniform_float("transform", context.region_data.perspective_matrix)
-            self.shader.uniform_float("view", context.region_data.view_matrix)
+            from mathutils import Matrix
+            view = context.region_data
+            projection = view.window_matrix
+            scale = 2.45 / max(abs(projection[0][0]), abs(projection[1][1]))
+            if not view.is_perspective:
+                scale *= 1./max(.1, view.view_distance)
+            model = Matrix.Scale(scale, 4)
+            self.shader.uniform_float("transform", view.perspective_matrix @ model)
+            self.shader.uniform_float("view", view.view_matrix @ model)
             state.depth_test_set('LESS_EQUAL')
             state.depth_mask_set(True)
             state.blend_set('NONE')
