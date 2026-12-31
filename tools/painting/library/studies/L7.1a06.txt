@@ -1,0 +1,6 @@
+Welded Wire Mesh | cross 12 12 .036 | rib 12 12 .05 | max .89 1.8 | 131416 656561 9c9585 | .51 .0039 .8 .37 1
+Forged Iron | !cells 19 | !grunge 53 2 | multiply .69 1.7 .14 .62 | 171a1a 3a3834 6f675d | .31 .0018 .87 .47 1
+Expanded Metal | lattice 11 23 .082 | !thread 11 23 .2 | multiply .67 1.21 | 0e0e0e 575753 b8b9b4 | .44 .003 .69 .34 1
+Terrazzo Floor | island 57 | edge 57 | union .92 1 | 492a29 d6b8a7 f2ecda | .66 .00005 .39 .22 0
+Printed Circuit Board | circuit 6 6 .024 | stud 3 8 .045 | max .79 .91 | 102a1b 21523d e9b658 | .16 .00041 .56 .26 0
+Tire Tread | chevron 4 17 .132 | !rib 5 1 .109 0 0 0 vertical | multiply 1 .76 | 101012 24272a 44444a | .36 .008 .78 .56 0
