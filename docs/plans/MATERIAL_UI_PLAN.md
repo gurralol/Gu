@@ -341,7 +341,7 @@ response separately. Curvature still reports the signed bend.
   try one row per channel with label, compact value, Mix, Pattern and
   lock. Keep Link Pattern From on its own row. Check that dragging the
   value and opening either menu have separate hit areas.
-- [ ] **UI.7f** Investigate the triangular gap in the orange band at
+- [x] **UI.7f** Investigate the triangular gap in the orange band at
   the rear inside corner of the upper rim. Reproduce with Curvature Breakup
   and compare the raw source with the final material at the junction.
   Close-up shows a symmetric notch centered on the vertical inward

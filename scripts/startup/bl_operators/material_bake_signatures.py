@@ -77,6 +77,8 @@ def signatures(context, target, options, selected, *, automatic=False, tile=1001
             _tag(digest, options.curvature_source, options.radius_space, options.radius)
             if options.curvature_source == 'GEOMETRY':
                 _tag(digest, 'connected-creases-v1')
+                if role == 'CURVATURE':
+                    _tag(digest, 'rim-junction-v2')
             if role == 'CAVITY':
                 _tag(digest, 'inward-only-v1')
         if role == 'ATTRIBUTE':

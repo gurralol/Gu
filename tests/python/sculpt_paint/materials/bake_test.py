@@ -319,6 +319,22 @@ class BakeTest(unittest.TestCase):
                     np.testing.assert_array_equal(curvature[flat], .5)
                     np.testing.assert_array_equal(cavity[flat], 0)
 
+    def test_rim_junction(self):
+        from bl_operators.material_bake_surface import Creases
+        # A horizontal convex rim meets a vertical inward crease on the wall.
+        vertices = [(0, 0, 0), (8, 0, 0), (8, 0, -8), (0, 0, -8),
+                    (0, -8, 0), (8, -8, 0), (0, 8, 0), (0, 8, -8)]
+        faces = [(0, 1, 2, 3), (0, 4, 5, 1), (0, 3, 7, 6)]
+        obj = mesh("Corner", vertices, faces)
+        tris = np.array([t.vertices[:] for t in obj.data.loop_triangles])
+        creases = Creases(obj.data, np.array(vertices, float), tris)
+        points = np.array([[.05, 0, -1], [4, 0, -1], [.05, 0, -5]])
+        field = creases.sample(creases.region[0], points, 3)
+        self.assertGreater(field[0, 0], 0)
+        self.assertAlmostEqual(field[0, 0], field[1, 0])
+        self.assertGreater(field[0, 1], 0)
+        self.assertAlmostEqual(field[0, 1], field[2, 1])
+
     def test_cavity_past_rim_midpoint(self):
         # UV distance equals object distance. The outside lip is closer than
         # the floor crease for the upper half of the 16-texel wall.

@@ -306,6 +306,7 @@ class Creases:
         self.bend = (sign*magnitude)[keep]
         del centers, delta, magnitude, sign, flat
         edge = edge[keep]
+        self.endpoints = np.column_stack((start[edge], end[edge]))
         self.origin = local[start[edge]]
         tip = local[end[edge]]
         self.delta = tip - self.origin
@@ -327,15 +328,29 @@ class Creases:
         lo, hi = points.min(axis=0)-radius, points.max(axis=0)+radius
         near = np.all((self.lower[edges] <= hi) & (self.upper[edges] >= lo), axis=1)
         signed, cavity = result.T
+        # Track the strongest outward and inward edges separately. At a shared
+        # endpoint their footprints overlap on the wall. The outward rim should
+        # stay continuous, while cavity still follows the entire inward crease.
+        outward = np.full(len(points), -1, np.int32)
+        inward = np.full(len(points), -1, np.int32)
         for i in edges[near]:
             delta = points - self.origin[i]
             t = np.clip((delta @ self.delta[i]) * self.inverse[i], 0, 1)
             delta -= t[:, None] * self.delta[i]
             distance = np.sqrt(np.einsum('ij,ij->i', delta, delta))
             value = self.bend[i] * np.maximum(1 - distance/radius, 0)
-            np.copyto(signed, value, where=np.abs(value) > np.abs(signed))
             if self.bend[i] < 0:
+                inward[-value > cavity] = i
                 np.maximum(cavity, -value, out=cavity)
+            else:
+                outward[value > signed] = i
+                np.maximum(signed, value, out=signed)
+        stronger = cavity > signed
+        overlap = stronger & (outward >= 0)
+        if overlap.any():
+            a, b = self.endpoints[outward[overlap]], self.endpoints[inward[overlap]]
+            stronger[overlap] = ~(a[:, :, None] == b[:, None, :]).any(axis=(1, 2))
+        np.copyto(signed, -cavity, where=stronger)
         return result
 
 
