@@ -358,7 +358,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 ### 16. Expansion decisions
 
 - [x] **16.1** Review artist task failures, slowest graph operations, export requests and catalog gaps. Rank the next work by observed impact. Keep optional projects independent of file compatibility.
-- [ ] **16.2** Evaluate additional graph math, OpenPBR channels, vector inputs, third-party interchange and advanced brush import in separate feasibility notes. Record format coverage, dependencies, redistribution constraints and test fixtures before selecting any implementation.
+- [x] **16.2** Evaluate additional graph math, OpenPBR channels, vector inputs, third-party interchange and advanced brush import in separate feasibility notes. Record format coverage, dependencies, redistribution constraints and test fixtures before selecting any implementation.
 - [ ] **16.3a** Archive reproducible release-candidate instructions, current checks and a reusable gate for later waves.
 - [ ] **16.3** Repeat L9 release reviews for each content wave. Archive reproducible build instructions and migration tests for earlier catalog versions.
 
@@ -698,3 +698,5 @@ measurements where relevant, limitations and the path to any external review fil
 **14.4a** — production_exercises.py ran three measured trials at 256 px per case after warmup. Median time to first material and through verified delivery in ms respectively was 100.60 / 280.93 for steel, 29.05 / 133.93 for glaze and 418.99 / 594.66 for a transferred four-set character. The last measures transfer with the character already loaded. Recovered from unrecorded paint, an invalid exposed parameter and missing destination respectively. First setup failed until a PBR output preset was applied to the first two stacks. See Stage5/Exercises/tasks.json. These timings exclude human interaction.
 
 **16.1** — [Priority review](materials/NEXT_STEPS.md) ties the failed template setup, transfer recovery, output checks, remaining search misses, family timings and 4K stalls to acceptance checks. No external artist feedback or engine results inferred.
+
+**16.2** — Scoped feasibility notes for [math](materials/feasibility/MATH.md), [OpenPBR](materials/feasibility/OPENPBR.md), [vector inputs](materials/feasibility/VECTOR.md), [interchange](materials/feasibility/INTERCHANGE.md) and [brushes](materials/feasibility/BRUSHES.md). Each separates coverage, dependencies, redistribution review and evidence needed. No new runtime or reader added.
