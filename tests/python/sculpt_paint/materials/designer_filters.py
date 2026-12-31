@@ -106,6 +106,44 @@ def test_distortion():
     print("PASS 9.8 local windows, full source fallback, huge signed offsets and clamp")
 
 
+def test_morphology():
+    ctx = Context(137, 131)
+    mask = np.zeros((ctx.height, ctx.width, 1), np.float32)
+
+    def morph(key, **params):
+        return next(iter(run(key, ctx, {'Mask': mask}, **params).values()))
+
+    for white in (0., 1.):
+        mask.fill(white)
+        for key in ('ERODE', 'DILATE', 'BEVEL'):
+            np.testing.assert_array_equal(morph(key), mask)
+        np.testing.assert_array_equal(morph('OUTLINE'), 0.)
+    mask[127, 128] = 0
+    assert morph('OUTLINE', Width=1).sum() == 5
+    assert morph('DILATE', Width=1).min() == 1
+    assert morph('ERODE', Width=1)[127, 129] == 0
+    mask[:] = 1-mask
+    assert morph('DILATE', Width=5).sum() == 81
+    assert morph('ERODE', Width=1).max() == 0
+    assert 0 < morph('BEVEL', Width=4).max() < 1
+    distance = morph('DISTANCE')
+    np.testing.assert_allclose(morph('DISTANCE', Units='METERS'), distance / ctx.width, atol=1e-6)
+    np.testing.assert_allclose(distance[130, 132], -5)
+    limited = replace(ctx, budget=16*ctx.width*ctx.height+32*(64*ctx.width+256))
+    np.testing.assert_equal(run('DISTANCE', limited, {'Mask': mask})['Distance'], distance)
+    low_memory(lambda: run('BEVEL', replace(ctx, budget=8), {'Mask': mask}))
+    for shape in ((7, 9), (1, 13), (11, 1)):
+        binary = np.random.default_rng(42).random(shape) < .3
+        coords = np.array(list(np.ndindex(shape)))
+        for wrap in (True, False):
+            delta = np.abs(coords[:, None]-np.argwhere(binary))
+            if wrap:
+                delta = np.minimum(delta, np.array(shape)-delta)
+            exact = np.linalg.norm(delta, axis=-1).min(axis=1).reshape(shape)
+            np.testing.assert_allclose(nodes._edt(binary, wrap, 4), exact, atol=1e-6)
+    print("PASS 9.9 exact Euclidean distance, holes, one-pixel details, empty and full masks")
+
+
 def examples():
     # Build small direct operation chains independently of node editor state.
     ctx = Context(256, 256)
@@ -115,6 +153,8 @@ def examples():
     yield '9.7', lambda: run('GAUSSIAN_BLUR', ctx, {'Value': mask}, Radius=14)['Value']
 
     yield '9.8', lambda: run('SWIRL', ctx, {'Value': mask}, Strength=200.)['Value']
+
+    yield '9.9', lambda: run('BEVEL', ctx, {'Mask': mask}, Width=15.)['Height']
 
 
 def review(folder):
@@ -138,5 +178,6 @@ def review(folder):
 if __name__ == '__main__':
     test_filters()
     test_distortion()
+    test_morphology()
     if '--' in sys.argv and len(sys.argv) > sys.argv.index('--')+1:
         review(Path(sys.argv[sys.argv.index('--')+1]))

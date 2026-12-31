@@ -242,3 +242,130 @@ for _code, _title, _inputs, _params, _description in (
                                 'Radius': param(.5, .001, 2.)},
          "Rotate samples inside a radius measured against the shorter dimension")):
     _image_pair(_code, _title, 'Distortion', _distort, _params, _description, _inputs)
+
+
+def _edt_columns(cost, wrap):
+    """Lower envelope of (y-row)² + cost[row] for a strip of image columns."""
+    h, columns = cost.shape
+    index = np.arange(columns)
+    height = h*(3 if wrap else 1)
+    site = np.zeros((height, columns), np.int32)
+    start = np.full((height+1, columns), np.inf)
+    start[0] = -np.inf
+    top = np.zeros(columns, np.int32)
+    for row in range(1, height):
+        pending = index
+        while len(pending):
+            previous = site[top[pending], pending]
+            intersection = .5*(row+previous + (
+                cost[row % h, pending] - cost[previous % h, pending])/(row-previous))
+            pop = intersection <= start[top[pending], pending]
+            keep = pending[~pop]
+            top[keep] += 1
+            site[top[keep], keep] = row
+            start[top[keep], keep] = intersection[~pop]
+            pending = pending[pop]
+            top[pending] -= 1
+    start[top+1, index] = np.inf
+    top.fill(0)
+    # Read all candidates before overwriting any of this column strip.
+    result = np.empty_like(cost)
+    for y in range(h):
+        row = y+h if wrap else y
+        while True:
+            move = start[top+1, index] < row
+            if not np.any(move):
+                break
+            top[move] += 1
+        nearest = site[top, index]
+        result[y] = cost[nearest % h, index] + (row-nearest)**2
+    cost[:] = result
+
+
+def _edt(mask, wrap, chunk):
+    """Exact center-to-center Euclidean distance to the closest true pixel."""
+    h, w = mask.shape
+    d = np.empty((h, w), np.float32)
+    # First pass uses a nearest-seed scan, independently per row.
+    sentinel = 4*(w+h)
+    x = np.arange(w, dtype=np.int32)
+    for y in range(0, h, chunk):
+        rows = mask[y:y+chunk]
+        left = np.maximum.accumulate(np.where(rows, x, -sentinel), axis=1)
+        right = np.minimum.accumulate(np.where(rows, x, sentinel)[:, ::-1], axis=1)[:, ::-1]
+        if wrap:
+            left = np.maximum(left, left[:, -1:]-w)
+            right = np.minimum(right, right[:, :1]+w)
+        delta = np.minimum(x-left, right-x)
+        delta = np.where(rows.any(axis=1, keepdims=True), delta, sentinel)
+        np.square(delta, out=d[y:y+chunk], dtype=np.float32)
+    for x0 in range(0, w, chunk):
+        _edt_columns(d[:, x0:x0+chunk], wrap)
+    return np.sqrt(d, out=d)
+
+
+def _signed(ctx, mask):
+    count = ctx.width*ctx.height
+    # Keep one full horizontal pass, then reduce column chunks under memory pressure.
+    fixed = 16*count
+    per_line = 64*max(ctx.width, ctx.height)+256
+    _check(ctx, fixed + per_line)
+    chunk = min(max(ctx.width, ctx.height), (ctx.budget-fixed)//per_line)
+    inside = _edt(~mask, ctx.wrap, chunk)
+    outside = _edt(mask, ctx.wrap, chunk)
+    inside[~mask] = -outside[~mask]
+    return inside
+
+
+def _morphology(code):
+    def run(ctx, data, settings):
+        mask = data['Mask']
+        if mask is None:
+            raise ValueError("Connect a mask")
+        _check(ctx, 16*ctx.width*ctx.height)
+        binary = mask[..., 0] >= settings['Threshold']
+        uniform = binary.all() or not binary.any()
+        unit = ctx.size / ctx.width if settings['Units'] == 'METERS' else 1.
+        if uniform:
+            distance = np.full(binary.shape, np.hypot(*binary.shape)*(1 if binary[0, 0] else -1), np.float32)
+        else:
+            distance = _signed(ctx, binary)
+        width = settings.get('Width', 0.) / unit
+        if code == 'DISTANCE':
+            mode = settings['Mode']
+            if mode != 'SIGNED':
+                if mode == 'OUTSIDE':
+                    distance *= -1
+                np.maximum(distance, 0, out=distance)
+            distance *= unit
+            return {'Distance': distance[..., None]}
+        if code == 'BEVEL':
+            if uniform or not width:
+                value = binary.astype(np.float32)
+            else:
+                value = np.clip((distance-.5)/width, 0, 1)
+                value = value*value*(3-2*value)
+            return {'Height': value[..., None]}
+        if code == 'OUTLINE':
+            out = np.zeros_like(binary) if uniform else np.abs(distance) <= width
+        elif uniform:
+            out = binary
+        elif code == 'ERODE':
+            out = distance > width
+        else:
+            out = distance >= -width
+        return {'Mask': out[..., None].astype(np.float32)}
+    return run
+
+
+for _code, _title, _output, _description in (
+        ('DILATE', 'Dilate', {'Mask': 'MASK'}, "Expand a thresholded mask by a disk radius"),
+        ('ERODE', 'Erode', {'Mask': 'MASK'}, "Shrink a thresholded mask by a disk radius"),
+        ('DISTANCE', 'Distance Transform', {'Distance': 'HEIGHT'}, "Measure distance to the opposite mask region"),
+        ('BEVEL', 'Bevel', {'Height': 'HEIGHT'}, "Soften the inside edge with a smooth height ramp"),
+        ('OUTLINE', 'Outline', {'Mask': 'MASK'}, "Trace inside and outside edges, including holes")):
+    operation(_code, _title, 'Morphology', inputs={'Mask': ('MASK', None)}, outputs=_output,
+              params={'Threshold': param(.5, 0., 1.), 'Units': ('PIXELS', 'METERS'),
+                      **({'Mode': ('SIGNED', 'INSIDE', 'OUTSIDE')} if _code == 'DISTANCE' else
+                         {'Width': param(4., 0., 16384.)})},
+              description=_description)(_morphology(_code))

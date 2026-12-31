@@ -45,3 +45,21 @@ ignore Z. Each has a corresponding Color version. Local reads use a bounded
 window. For remote, wrapped or unbounded offsets the filter reads the full
 input directly and reduces coordinates before indexing. Huge floating-point
 offsets can lose subpixel precision.
+
+## Morphology
+
+Connect **Shape** → **Bevel** → Height. Increase Width to soften the inner edge.
+All five nodes threshold the mask first. Width is a radius in pixels or meters.
+The graph's physical size is the image width in meters and pixels are square.
+
+Distance Transform measures center-to-center Euclidean distances. Signed values
+are positive inside and negative outside. Inside and Outside modes return only
+the positive magnitude on the requested side. For an empty or full mask the
+image diagonal stands in for the missing boundary. Dilate and Erode expand and
+shrink by a disk. Outline covers both sides and includes holes. Uniform inputs
+stay uniform and give an empty outline. Wrap can join regions across an edge.
+
+The exact distance pass uses full-frame scalar buffers plus a variable number
+of row and column strips. Allow at least 16 bytes per pixel and one strip of
+64 bytes per pixel along the longest axis plus 256 bytes. Smaller budgets trade
+more strips for less memory. Below this minimum, use a lower resolution.

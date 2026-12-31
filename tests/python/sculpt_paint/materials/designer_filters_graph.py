@@ -23,10 +23,13 @@ def graph(family):
     elif family == '9.8':
         node = filter_node('SWIRL', 'Value', Strength=200.)
         md.output(tree, node, 'Value', 'height')
+    elif family == '9.9':
+        node = filter_node('BEVEL', 'Mask', Width=15.)
+        md.output(tree, node, 'Height', 'height')
     return tree
 
 
-FAMILIES = ['9.7', '9.8']
+FAMILIES = ['9.7', '9.8', '9.9']
 if __name__ == '__main__':
     for family in FAMILIES:
         tree = graph(family)
