@@ -7,7 +7,8 @@ from bpy.props import (
 )
 from .material_graph import connection, outputs, validate, evaluate, snapshot, required_maps
 from .material_nodes import OPERATIONS, COMPONENTS
-from . import material_parameters as controls
+from . import material_graph_paint, material_parameters as controls
+from .material_graph_paint import apply
 from .material_parameters import expose, parameters, migrate, set_local, set_overrides
 from . import material_sources, material_filters_nodes  # Register CPU operations.
 
@@ -276,7 +277,7 @@ def register(enable):
 
 
 classes = (
-    *controls.classes,
+    *controls.classes, *material_graph_paint.classes,
     MaterialDesignerTree,
     *(_socket_class(k, rgb) for k, rgb in SOCKETS.items()),
     MaterialDesignerOutput, MaterialDesignerGroup,

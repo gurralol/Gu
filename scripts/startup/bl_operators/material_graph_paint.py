@@ -1,0 +1,272 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Material graph instances. Generated images are independent of coverage and painted masks."""
+import bpy
+import numpy as np
+from bpy.props import EnumProperty, IntProperty, StringProperty
+from . import material_graph as graph, material_parameters as controls
+
+KINDS = [('material', "Material", "Insert all channels above the active layer"),
+         ('fill', "Fill", "Insert one chosen output"),
+         ('mask', "Mask", "Multiply the active layer by a generated mask"),
+         ('filter', "Filter", "Process the visible base color up to the active layer"),
+         ('brush', "Brush Alpha", "Equip a local Draw brush in Texture Paint")]
+AUTO_MAPS = {'AO', 'POSITION', 'NORMAL', 'CURVATURE', 'CAVITY', 'COVERAGE'}
+
+
+def maps_for(context, stack, roles, *, bake=False):
+    from . import material_recipe, paint_maps
+    if not roles:
+        return {}
+    if not stack:
+        raise ValueError("Select a painted mesh for " + ", ".join(sorted(roles)))
+    if bake and roles & AUTO_MAPS:
+        material_recipe.bind_maps(context, stack, sorted(roles & AUTO_MAPS))
+    return {role: paint_maps.map_values(stack, role) for role in roles}
+
+
+def source_image(stack, index):
+    from . import material_eval as ev
+    if not stack or index < 1:
+        raise ValueError("Add a base color layer below the filter")
+    data = ev._Inputs(stack, stack.source_object, 1001)
+    data.layers = data.layers[:index]
+    color, alpha = ev._evaluate(data, 'color', None, 0, None)
+    if not np.any(alpha):
+        raise ValueError("Paint a visible base color before filtering")
+    return np.concatenate((color / np.maximum(alpha, 1.e-8), alpha), axis=-1)
+
+
+def channels(result):
+    fields = {}
+    for key, value in result.items():
+        for name, field in (value.items() if isinstance(value, dict) else [(key, value)]):
+            if name in fields:
+                raise ValueError("Duplicate material channel " + name)
+            fields[name] = field
+    return fields
+
+
+def _mask(fields, channel):
+    key = channel or next((k for k in ('mask', 'height', 'opacity') if k in fields), None)
+    if key not in fields or fields[key].shape[2] != 1:
+        raise ValueError("Choose a scalar mask or height output")
+    return np.clip(fields[key], 0, 1)
+
+
+def _brush(context, name, mask):
+    from .material_shelf_io import equip_image
+    image = bpy.data.images.new(name, mask.shape[1], mask.shape[0], float_buffer=True, alpha=True)
+    image.colorspace_settings.name = 'Non-Color'
+    rgba = np.ones((*mask.shape[:2], 4), np.float32)
+    rgba[..., :3] = mask
+    image.pixels.foreach_set(rgba.ravel())
+    image.update()
+    image.pack()
+    equip_image(context, image, {'title': name, 'kind': 'alpha'})
+    return context.tool_settings.image_paint.brush
+
+
+def _image(stack, role, data, alpha):
+    from . import material_flatten as flat, paint_stack as paint
+    image = paint.new_canvas(stack, "Graph · " + role.title(), floating=True)
+    image.alpha_mode = 'CHANNEL_PACKED'
+    flat.write(stack, image, 1001, data, alpha, premultiplied=False)
+    image.update()
+    image.pack()
+    return image
+
+
+def _write(layer, fields, create):
+    from . import material_channels, material_flatten as flat, material_stack_v2 as v2
+    stack = layer.id_data.paint_stack
+    available = {**v2.CHANNELS, **material_channels.BUILTIN}
+    fields = {k: v for k, v in fields.items() if k in available}
+    if not fields:
+        raise ValueError("Name a paint channel such as color, roughness, metallic, height or normal")
+    for role, field in fields.items():
+        if field.shape[2] not in ((3, 4) if available[role].components == 3 else (1,)):
+            raise ValueError(f"{role} needs {available[role].components} component(s)")
+    alpha = fields['color'][..., 3:] if 'color' in fields and fields['color'].shape[-1] == 4 else 1.
+    images = {key: _image(stack, key, fields[key][..., :3] if key in fields else 0.,
+                          alpha if key == 'color' else float(key in fields)) for key in v2.ROLES}
+    images['signal'] = _image(stack, "signal", alpha, alpha)
+    if create:
+        flat.connect(layer, images)
+    else:
+        for node in layer.id_data.node_tree.nodes:
+            role = node.get('paint_role', '')
+            if node.get('paint_uid') == layer.uid and role.startswith("raster_") and role[7:] in images:
+                node.image = images[role[7:]]
+    for role in material_channels.BUILTIN:
+        if role in fields:
+            item = layer.material_outputs.get(role) or material_channels.add_output(layer, role)
+            item.source = 'IMAGE'
+            item.image = _image(stack, role, fields[role][..., :3], 1.)
+
+
+def _install(context, stack, tree, kind, overrides, channel, layer=None, mask_effect=None):
+    from . import material_recipe as recipe, material_stack_v2 as v2
+    maps = maps_for(context, stack, graph.required_maps(tree), bake=True)
+    source = None
+    if kind == 'filter':
+        index = stack.layers[:].index(layer) if layer else stack.active_index + 1
+        source = source_image(stack, index)
+    size = stack.resolution
+    fields = channels(graph.evaluate(tree, size, size, maps=maps, overrides=overrides, source=source))
+    if kind == 'mask':
+        layer = layer or stack.active
+        if not layer or layer.locked:
+            raise ValueError("Select an unlocked paint layer to mask")
+        mask = _mask(fields, channel)
+        effect = mask_effect or v2.add_effect(layer, tree.name, kind="GRAPH")
+        effect.frozen = _image(stack, "mask", 1., mask)
+        recipe.sync_effects(layer)
+        owner = effect
+    else:
+        if kind == 'filter':
+            if 'color' not in fields:
+                raise ValueError("Filters need a color output")
+            fields = {'color': fields['color']}
+        if kind == 'fill':
+            key = channel or next((k for k in v2.ROLES if k in fields), None)
+            if key not in fields:
+                raise ValueError("Choose the channel to fill")
+            fields = {key: fields[key]}
+        create = layer is None
+        if create:
+            layer = recipe.insert_layer(stack.id_data, tree.name, fill=False)
+            pixels = np.ones(size*size*4, np.float32)
+            layer.coverage.pixels.foreach_set(pixels)
+            layer.coverage.update()
+            layer.coverage.pack()
+        _write(layer, fields, create)
+        owner = layer
+    if 'graph_source' not in owner:
+        owner['graph_source'] = tree
+        owner['graph_kind'] = kind
+        owner['graph_channel'] = channel
+        for p in controls.parameters(tree):
+            owner[p.uid] = float(controls.checked(p, overrides.get(p.uid, p.value)))
+            owner.id_properties_ui(p.uid).update(min=p.minimum, max=p.maximum, default=p.default,
+                                                 description=p.description)
+    return layer
+
+
+def apply(context, tree, *, kind='material', insert=True, resolution=1024, overrides=None, channel=""):
+    from . import material_recipe as recipe
+    if kind not in {i[0] for i in KINDS}:
+        raise ValueError("Unknown material graph use")
+    if kind == 'brush':
+        brush = context.tool_settings.image_paint.brush
+        if not context.image_paint_object or not brush or brush.image_brush_type != 'DRAW':
+            raise ValueError("Activate a Draw brush in Texture Paint")
+        mat = context.object.active_material
+        maps = maps_for(context, mat.paint_stack if mat else None, graph.required_maps(tree))
+        fields = channels(graph.evaluate(tree, resolution, resolution, overrides=overrides, maps=maps))
+        return _brush(context, tree.name, _mask(fields, channel))
+    with recipe.destination(context, tree.name, insert, resolution) as mat:
+        layer = _install(context, mat.paint_stack, tree, kind, overrides or {}, channel)
+    return layer
+
+
+def refresh(context, layer, effect=None):
+    owner = effect or layer
+    tree = owner.get('graph_source')
+    if not tree:
+        raise ValueError("Restore the graph source first")
+    overrides = {p.uid: owner[p.uid] for p in controls.parameters(tree) if p.uid in owner}
+    return _install(context, layer.id_data.paint_stack, tree, owner['graph_kind'], overrides,
+                    owner['graph_channel'], layer, effect)
+
+
+class MATERIAL_OT_use_graph(bpy.types.Operator):
+    """Apply the graph to the selected mesh or active brush"""
+    bl_idname = "material.use_graph"
+    bl_label = "Use Graph"
+    bl_options = {'UNDO'}
+    kind: EnumProperty(items=KINDS)
+    resolution: IntProperty(default=1024, min=32, max=8192)
+    channel: StringProperty()
+
+    def execute(self, context):
+        from .material_designer import active
+        tree = active(context)
+        try:
+            if not tree:
+                raise ValueError("Select a material graph")
+            apply(context, tree, kind=self.kind, resolution=self.resolution, channel=self.channel)
+        except (RuntimeError, ValueError, MemoryError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class MATERIAL_OT_refresh_graph(bpy.types.Operator):
+    """Rebuild the generated channels, keeping coverage, strokes and layer effects"""
+    bl_idname = "material.refresh_graph"
+    bl_label = "Regenerate"
+    bl_options = {'UNDO'}
+    effect: StringProperty()
+
+    def execute(self, context):
+        try:
+            from .material_recipe import target
+            layer = target(context).active_material.paint_stack.active
+            effect = next((e for e in layer.effects if e.uid == self.effect), None)
+            if self.effect and not effect:
+                raise ValueError("Reselect the graph mask")
+            refresh(context, layer, effect)
+        except (RuntimeError, ValueError, MemoryError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+def draw_instance(layout, owner, effect=""):
+    tree = owner.get('graph_source')
+    if not tree:
+        return
+    box = layout.box()
+    box.label(text=tree.name, icon='NODETREE')
+    overrides = {p.uid: owner[p.uid] for p in controls.parameters(tree) if p.uid in owner}
+    for p in controls.parameters(tree):
+        if p.uid in overrides and controls.visible(tree, p, overrides):
+            box.prop(owner, '["' + p.uid + '"]', text=p.name)
+    box.operator("material.refresh_graph", icon='FILE_REFRESH').effect = effect
+
+
+class NODE_PT_material_paint(bpy.types.Panel):
+    bl_label = "Use in Paint"
+    bl_space_type = 'NODE_EDITOR'
+    bl_region_type = 'UI'
+    bl_category = "Designer"
+    bl_order = 15
+
+    @classmethod
+    def poll(cls, context):
+        return context.space_data.tree_type == 'MaterialDesignerTree' and context.space_data.edit_tree
+
+    def draw(self, context):
+        layout = self.layout
+        tree = context.space_data.edit_tree
+        try:
+            fields = graph.outputs(tree)
+        except ValueError as error:
+            layout.label(text=str(error), icon='ERROR')
+            return
+        obj = context.object
+        if not obj or obj.type != 'MESH' or not obj.data.uv_layers.active:
+            layout.label(text="Select a mesh with UVs", icon='INFO')
+            return
+        layout.label(text=obj.name, icon='MESH_DATA')
+        layout.operator("material.use_graph", text="Apply Material", icon='MATERIAL')
+        row = layout.row(align=True)
+        for key in ('mask', 'filter', 'brush'):
+            row.operator('material.use_graph', text=key.title()).kind = key
+        for key in fields:
+            if key in {'color', 'roughness', 'metallic', 'height', 'ao', 'normal', 'opacity', 'emission'}:
+                op = layout.operator('material.use_graph', text='Fill ' + key.title(), icon='ADD')
+                op.kind, op.channel = 'fill', key
+
+
+classes = (MATERIAL_OT_use_graph, MATERIAL_OT_refresh_graph, NODE_PT_material_paint)

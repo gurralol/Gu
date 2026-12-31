@@ -94,7 +94,7 @@ def masks(inputs, layer):
         elif effect.kind == 'FILL':
             value = (material_mapping.project(inputs, effect)[..., 0] if effect.mapping != 'NONE'
                      else np.full((inputs.size, inputs.size), effect.value, np.float32))
-        elif effect.kind == 'PAINT':
+        elif effect.kind in {'PAINT', 'GRAPH'}:
             if not effect.frozen:
                 raise ValueError(f"{effect.name}: restore the paint image")
             value = inputs.image(effect.frozen)[..., 0]
@@ -369,6 +369,10 @@ def draw(layout, stack):
             material_mapping.draw(box, bpy.context, e)
             if e.mapping == 'NONE':
                 box.prop(e, "value")
+            continue
+        if e.kind == 'GRAPH':
+            from .material_graph_paint import draw_instance
+            draw_instance(box, e, e.uid)
             continue
         if e.kind == 'PAINT':
             button(box, 'PAINT', 'BRUSH_DATA', "Paint This Effect", depress=layer.edit_effect == e.uid)

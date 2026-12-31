@@ -146,6 +146,11 @@ def equip_alpha(context, path, item):
         image.asset_clear()
         if not image.packed_file:
             image.pack()
+    equip_image(context, image, item)
+
+
+def equip_image(context, image, item):
+    brush = context.tool_settings.image_paint.brush
     texture = bpy.data.textures.new(item['title'], type='IMAGE')
     texture.image = image
     decal = item['kind'] == 'decal'
