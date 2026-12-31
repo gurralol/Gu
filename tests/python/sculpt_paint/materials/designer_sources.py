@@ -272,6 +272,10 @@ class TestDistribution(unittest.TestCase):
         np.testing.assert_array_equal(brick['ID'][27, (0, 95), 0], [8, 8])
         clipped = apply(Context(96, 72, wrap=False), 'BRICK', Columns=4, Rows=4)
         self.assertEqual(clipped['ID'][27, 0, 0], 0)
+        overlap = apply(ctx, 'TILE_GENERATOR', Columns=4, Rows=4, Shape='SCALE', Scale=1.38)
+        # Sampling through the wrap should find the same foreground scale on both sides.
+        self.assertEqual(overlap['ID'][0, 12, 0], 1)
+        self.assertEqual(overlap['ID'][-1, 12, 0], 1)
 
     def test_overlap(self):
         from bl_operators.material_distribution import _grid
@@ -283,7 +287,7 @@ class TestDistribution(unittest.TestCase):
             params['Order'] = mode
             a = _grid(ctx, data, params, 'SPLATTER')
             b = _grid(ctx, data, params, 'SPLATTER', reverse=True)
-            small = _grid(Context(173, 113, seed=18, budget=350000), data, params, 'SPLATTER')
+            small = _grid(Context(173, 113, seed=18, budget=400000), data, params, 'SPLATTER')
             for key, field in a.items():
                 np.testing.assert_array_equal(field, b[key])
                 np.testing.assert_array_equal(field, small[key])

@@ -64,3 +64,13 @@ Call `material_examples.tiny('Math')` from the startup operator package for an e
 | Noise | 271.58 | 155.47 | 38,288 |
 | Distribution | 37.29 | 31.28 | 36,528 |
 | Color | 123.62 | 59.19 | 45,056 |
+
+## Reference graphs
+
+The editable examples in `material_examples.py` require no external maps. Each publishes straight linear color, metallic, roughness, height, tangent-space normal and approximate height AO. Each construction assigns the same exposed control IDs, so presets remain meaningful on a regenerated copy.
+
+- **Chipped Brick** uses stable cell IDs for firing color. Chip Depth changes edge loss. Changing Damage Seed leaves the courses in place.
+- **Woven Twill** follows the Warp output of Weave to select vertical or horizontal fibers. Twill Run changes the number of threads passed over and under.
+- **Layered Reptile Scales** overlaps offset rows around the tile and feeds the same porous relief to pigment, roughness, tangent normal and contact shading.
+
+Run `designer_sources_examples.py -- OUTPUT_DIRECTORY 2048` inside a factory Blender with an existing empty output folder. The script compares a 256² preview before and after independent overrides, evaluates all six channels at export resolution, saves an editable blend file and reopens it. It also writes simple lit inspection views and timing data. The example folder in Stage4 contains one such run.

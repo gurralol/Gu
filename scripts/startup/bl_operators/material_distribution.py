@@ -8,7 +8,7 @@ import numpy as np
 from .material_nodes import operation, param
 from .material_noise import random_field, SEED
 from .material_shapes import distance
-from .material_sources import MASK, finite
+from .material_sources import MASK, finite, reserve
 from .material_transforms import sample
 
 
@@ -41,19 +41,22 @@ def _copies(center, extent, limit, wrap):
             yield origin, bounds
 
 
-def _weave(x, y, orientation, aa):
-    a, b = (x, y) if orientation else (y, x)
+def _weave(x, y, crossing, run, aa):
+    horizontal = crossing < run
+    a, b = (x, y) if horizontal else (y, x)
+    step = crossing if horizontal else 2*run-1-crossing
     outer = np.clip((1-np.maximum(np.abs(a), np.abs(b)))*aa+.5, 0., 1.)
     top = np.sqrt(np.maximum(0., 1-(b/.94)**2))
     under = np.sqrt(np.maximum(0., 1-(a/.94)**2))
-    height = np.maximum(.25*under, (.76+.24*np.cos(np.pi*a))*top)
+    phase = (2*step+a+1)/run-1
+    height = np.maximum(.25*under, (.76+.24*np.cos(np.pi*phase))*top)
     return outer * np.clip((.94-np.minimum(np.abs(a), np.abs(b)))*aa+.5, 0., 1.), height
 
 
 def _stamp(x, y, kind, pattern, params, col, row, scale):
     if kind == 'WEAVE':
         twill = params['Twill']
-        return _weave(x, y, (col-row) % (2*twill) < twill, scale)
+        return _weave(x, y, (col-row) % (2*twill), twill, scale)
     if kind == 'TILE_SAMPLER':
         clip = np.clip((1-np.maximum(np.abs(x), np.abs(y)))*scale+.5, 0., 1.)
         uv = np.stack((.5*x+.5, .5*y+.5), axis=-1)
@@ -76,9 +79,9 @@ def _stamp(x, y, kind, pattern, params, col, row, scale):
 def _grid(ctx, inputs, params, kind, *, reverse=False):
     cols, rows = params['Columns'], params['Rows']
     available = ctx.budget - 48*cols*rows
-    if available < 12*ctx.width*ctx.height + 320*ctx.width:
+    if available < 16*ctx.width*ctx.height + 320*ctx.width:
         raise ValueError("Increase the material memory budget or reduce the grid or output resolution")
-    batch = min(128, (available - 12*ctx.width*ctx.height)//(320*ctx.width))
+    batch = min(128, (available - 16*ctx.width*ctx.height)//(320*ctx.width))
     density, limit = finite(inputs['Density'])[..., 0], finite(inputs['Mask'])[..., 0]
     pattern = inputs.get('Pattern')
     if kind == 'TILE_SAMPLER' and pattern is None:
@@ -97,7 +100,8 @@ def _grid(ctx, inputs, params, kind, *, reverse=False):
         priorities = np.argsort(np.argsort(shifts[5], kind='stable')).astype(np.uint32)
         priorities = np.concatenate((np.zeros(1, np.uint32), priorities+1))
     else:
-        priorities = np.arange(1+cols*rows, dtype=np.uint32)
+        priorities = None
+    depth = np.zeros(size, np.uint32)
 
     sequence = range(cols*rows)
     for index in reversed(sequence) if reverse else sequence:
@@ -117,6 +121,14 @@ def _grid(ctx, inputs, params, kind, *, reverse=False):
         for ox, rx in _copies(cx, sx*extent+.5, ctx.width, ctx.wrap):
             u = (np.arange(rx.start, rx.stop, dtype=np.float32)[None, :]+(.5-ox))/(sx*r)
             for oy, ry in _copies(cy, sy*extent+.5, ctx.height, ctx.wrap):
+                if priorities is not None:
+                    rank = priorities[uid]
+                else:
+                    # Rank the periodic copy by its actual row. The first course overlaps
+                    # the preceding tile's last course just like any two interior rows.
+                    order_y = row + (4 + round((oy-cy)/ctx.height))*rows
+                    order_x = col + (4 + round((ox-cx)/ctx.width))*cols
+                    rank = order_y*(8*cols) + order_x + 1
                 for first in range(ry.start, ry.stop, batch):
                     stripe = slice(first, min(first+batch, ry.stop))
                     v = (np.arange(stripe.start, stripe.stop, dtype=np.float32)[:, None]+(.5-oy))/(sy*r)
@@ -124,10 +136,12 @@ def _grid(ctx, inputs, params, kind, *, reverse=False):
                     occupied = labels[stripe, rx]
                     alpha = coverage[stripe, rx]
                     z = height[stripe, rx]
-                    priority = priorities[uid] > priorities[occupied]
+                    active = depth[stripe, rx]
+                    priority = rank > active
                     # Two copies of the same ID can overlap. Break ties with coverage then relief.
-                    same = (occupied == uid) & ((mask > alpha) | ((mask == alpha) & (relief > z)))
+                    same = (active == rank) & ((mask > alpha) | ((mask == alpha) & (relief > z)))
                     use = (mask > 0) & (priority | same)
+                    np.copyto(active, rank, where=use)
                     np.copyto(occupied, uid, where=use)
                     np.copyto(z, relief, where=use)
                     np.copyto(alpha, mask, where=use)
@@ -160,11 +174,18 @@ def sampler(ctx, inputs, params):
     return _grid(ctx, inputs, params, 'TILE_SAMPLER')
 
 
-@operation('WEAVE', "Weave", "Distribution", inputs=_INPUTS, outputs=_OUTPUTS,
+@operation('WEAVE', "Weave", "Distribution", inputs=_INPUTS, outputs={**_OUTPUTS, 'Warp': 'MASK'},
            params={**_options(16, 16, scale=1.), 'Twill': param(1, 1, 8, '', "Cross this many threads before passing under")},
            description="Interlace threads with rounded profiles and repeating over-under runs")
 def weave(ctx, inputs, params):
-    return _grid(ctx, inputs, params, 'WEAVE')
+    reserve(ctx, 16, 320)
+    result = _grid(ctx, inputs, params, 'WEAVE')
+    # Thread direction follows the same cell IDs even after jitter, rotation and masking.
+    cols, rows, twill = params['Columns'], params['Rows'], params['Twill']
+    ids = np.arange(cols*rows)
+    warp = (ids % cols - ids // cols) % (2*twill) >= twill
+    result['Warp'] = np.concatenate(([0.], warp)).astype(np.float32)[result['ID']]
+    return result
 
 
 @operation('SPLATTER', "Splatter", "Distribution", inputs=_INPUTS, outputs=_OUTPUTS, params={
