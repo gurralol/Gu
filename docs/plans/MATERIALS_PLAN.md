@@ -144,7 +144,7 @@ context ownership. Discard results from jobs whose input generation changed.
 - [x] **0.2** Create a beveled metal box with bolts, a curved helmet, a tiled wall, a cloth satchel and a sculpted creature with seams. Include mirrored and overlapping UVs, hard edges, nonuniform transforms and a missing UV case. Record generation scripts and fixed seeds.
 - [ ] **0.3** Extend the existing benchmark to time input through visible redraw, cold and warm composite, parameter change, undo, save, reopen, bake and export. Log build, device, driver, resolution, tile count, layers, RSS, GPU memory where available and cache hits.
 - [ ] **0.4** Build an image comparison utility for linear values, alpha, normal angular error and seam strips. Save difference images on failure. Prove that a flipped green channel and a one-pixel tile shift fail.
-- [ ] **0.5** Profile a representative material through current NumPy, compositor operations and a native tile prototype. Document which compositor algorithms can be reused headlessly, copying costs and module boundaries before adding a new library.
+- [x] **0.5** Profile a representative material through current NumPy, compositor operations and a native tile prototype. Document which compositor algorithms can be reused headlessly, copying costs and module boundaries before adding a new library.
 
 ## Stage 2 · First editable material
 
@@ -387,3 +387,5 @@ measurements where relevant, limitations and the path to any external review fil
 **0.1** — Release 629a77eb5e2b, factory startup. Ran `version_one.py -- --save <new-dir>` and independent `--verify` against `~/Documents/ChatGPT/BlendPhys/Materials/V1`. Pixel, link, packed asset, two-tile export and expected v1 limitations passed. Four sculpt maps reported stale on reopen. Refresh in Sculpt restored matching pixels and enabled export. Keep this case for 6.9.
 
 **0.2** — Ran `scenes.py` in factory Release 629a77eb5e2b. All six saved and reopened with the paint target selected. Verified camera bounds, UV coverage, intentional overlaps, sharp edges, seams and missing UVs. Reproduce with `-- <new-dir>` or inspect `~/Documents/ChatGPT/BlendPhys/Materials/Scenes`. These are test models, excluded from catalog totals.
+
+**0.5** — [Reproduction and measurements](materials/EVALUATION.md). Headless `profile_evaluation.py` on 513² and 2048² matched the v1 reference, including alpha. A specialized two-color mix with 256 px tiles and coverage extraction took 15.94 ms at 2K. This excludes the general layer logic and redraw.
