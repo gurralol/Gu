@@ -63,7 +63,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.2c Merge or flatten standard single-tile channels onto independent copies with round-trip comparison.
 - [ ] 16.2d Extend merge to sparse tiles and custom outputs. Finish calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
 - [x] 16.3a Verify one native projected gesture across material and tile boundaries, undo after saving, redo and a fresh history after reload.
-- [ ] 16.3b Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on cancel or partial failure. Test replay, undo after a save, redo, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
+- [x] 16.3b Verify Escape cancels a pending fill in the Image Editor and 3D viewport. Check a subsequent completed fill and undo.
+- [ ] 16.3c Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on cancel or partial failure. Test replay, undo after a save, redo, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
 - [ ] 16.4 Move history, brush replay and surface painting tools onto the same transaction API. Exercise clone, projection, stamps, paths, restrictions and editable stroke records. Verify that changing a brush later cannot alter an old stroke.
 
 ### 17. Deliver one native evaluator
@@ -126,6 +127,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 19.2a — The sRGB lookup table reduced the eight-layer 2K full-frame median from 346.1 to 99.3 ms. All byte codes and frozen channels passed. See [CPU timings and limits](materials/NATIVE_BASELINE.md). No brush FPS claim.
 
 16.2c — native_flatten.py compared every standard channel on merged and flattened material copies before and after reload, including partial coverage and signed height. Source edits stayed dirty, merged originals had independent images and flattened copies retained only one layer. The copies are unassigned and have fake users. Renderer publication is separate.
+
+16.3b — Foreground native_cancel.py reproduced Escape writing a deferred fill after undo restoration in both editors. Before the fix 27,620 components changed in 3D and all 65,536 changed in 2D. Suppress the final fill on cancel. Both modes passed exact cancellation, a completed fill and undo via simulated events in separate factory windows.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -195,7 +195,8 @@ void ImagePaintStroke::done(const bool is_cancel, const bool /*stroke_started*/)
 
   toolsettings->imapaint.flag &= ~IMAGEPAINT_DRAWING;
 
-  if (brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_FILL) {
+  /* A fill is deferred until release. Cancellation has already restored the undo tiles. */
+  if (!is_cancel && brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_FILL) {
     if (brush->flag & BRUSH_USE_GRADIENT) {
       paint_2d_gradient_fill(evil_C,
                              brush,
@@ -375,7 +376,8 @@ void TexturePaintStroke::done(const bool is_cancel, const bool /*stroke_started*
 
   toolsettings->imapaint.flag &= ~IMAGEPAINT_DRAWING;
 
-  if (brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_FILL) {
+  /* A fill is deferred until release. Cancellation has already restored the undo tiles. */
+  if (!is_cancel && brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_FILL) {
     paint_proj_stroke(evil_C,
                       stroke_handle_,
                       gradient_data.start_mouse,
