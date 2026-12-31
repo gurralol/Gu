@@ -1,0 +1,9 @@
+Watercolor Bloom | cells 5 | grunge 32 | multiply .63 1.32 .13 .74
+Pooling Ink | edge 6 | clouds 6 1.8 | multiply .72 .64 .024 .13
+Dry Pigment | fractal 63 .74 | island 23 | multiply .7 1.14 .32 .61
+Spilled Wash | clouds 4 1.4 | !island 11 | union .24 .83 .36 .67
+Chalk Crumbs | chip 23 25 .17 .39 .018 .02 horizontal 1.22 | cells 48 | multiply .83 1.14
+Charcoal Dust | noise 112 | grain 19 5 rising | multiply .66 .94 .48 .69
+Crayon Gaps | grain 24 6 falling | fractal 41 | subtract .54 1.2 .08 .38
+Misprinted Dots | disc 16 19 .18 .5 .015 .003 horizontal .46 | stud 16 19 .17 .5 | subtract .86 .8
+Woodcut Chatter | rib 1 43 .196 .1 .096 | grain 22 7 | multiply .88 1.17 .12 .44

@@ -303,7 +303,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.4a08** Stylized · brush 002–009 (8).
 - [x] **L7.4a09** Stylized · brush 010–017 (8).
 - [x] **L7.4a10** Stylized · brush 018–025 (8).
-- [ ] **L7.4a11** Stylized · grunge 002–010 (9).
+- [x] **L7.4a11** Stylized · grunge 002–010 (9).
 - [ ] **L7.4a12** Stylized · grunge 011–020 (10).
 - [ ] **L7.4a13** Stylized · filter 002–006 (5).
 - [ ] **L7.4a14** Stylized · pattern 002–010 (9).
@@ -646,3 +646,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.4a09** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 3.196 s · 4,100,196 bytes. Inspected interrupted crayon lines, oblique nibs, fan traces and the narrow rigger. See `Stage5/Review/L7.4a09/report.json` and `sheet.png`.
 
 **L7.4a10** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 3.095 s · 3,694,300 bytes. Checked contrast between broad wash, angular block, broken stitches and dispersed glitter. See `Stage5/Review/L7.4a10/report.json` and `sheet.png`.
+
+**L7.4a11** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 4.223 s · 5,054,773 bytes. Compared cloudy bleed, narrow ink boundaries, charcoal dust, missing dots and plate chatter. See `Stage5/Review/L7.4a11/report.json` and `sheet.png`.
