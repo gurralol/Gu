@@ -51,20 +51,31 @@ def _breakup(size, tile, scale, seed):
     return output
 
 
-def mask(effect, source, tile, validity=None, *, gpu=None):
+def mask(effect, source, tile, validity=None, *, gpu=None, floor=None, breakup=None):
     """Apply levels and inversion to a copy. Zero strength hides this layer's contribution."""
     if effect.edge_width:
         from .material_filters import Op, apply
         width = effect.edge_width
         source = apply(source, [Op(lambda data: _outer_band(data, width), radius=width)])
+    # Flat pixels cannot acquire a crease from noise or a wide transition. Invert
+    # still reveals the entire opposite selection inside the valid UV coverage.
+    support = source > floor if floor is not None else None
     if effect.noise:
-        source = source + effect.noise * _breakup(len(source), tile, effect.scale, effect.seed)
+        if breakup is None:
+            breakup = _breakup(len(source), tile, effect.scale, effect.seed)
+        source = source + effect.noise * breakup
     if gpu is not None:
         return gpu.levels(source, effect, validity)
-    if effect.width:
+    if floor is not None and effect.width:
+        start = max(floor, effect.threshold - .5*effect.width)
+        end = max(floor, effect.threshold) + .5*effect.width
+        value = _smooth(np.clip((source - start) / max(end - start, 1e-8), 0, 1))
+    elif effect.width:
         value = _smooth(np.clip((source - effect.threshold) / effect.width + .5, 0, 1))
     else:
         value = (source >= effect.threshold).astype(np.float32)
+    if support is not None:
+        value *= support
     if effect.invert:
         value = 1 - value
     if validity is not None:

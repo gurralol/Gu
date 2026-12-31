@@ -1339,7 +1339,7 @@ class MATERIAL_OT_paint_map_bake(bpy.types.Operator):
         mesh = obj.to_mesh()
         try:
             rgba = (lighting(stack) if stack.map_type == 'LIGHT' else
-                    rasterize(mesh, slots, stack.resolution, stack.map_type))
+                    rasterize(mesh, slots, stack.resolution, stack.map_type, classic=stack.version == 1))
             signature = fingerprint(mesh, slots, stack.resolution)
         except ValueError as error:
             self.report({'WARNING'}, str(error))

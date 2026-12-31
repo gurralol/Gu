@@ -271,6 +271,70 @@ class BakeTest(unittest.TestCase):
         self.assertGreater(cavity[16, 20, 0], .3)
         self.assertFalse(cavity[:, 12:20, 3].any())
 
+    def test_recess_wall_falloff(self):
+        """A long wall must have the same crease profile across its entire width."""
+        self.choose('CURVATURE', 'CAVITY')
+        self.options.curvature_source = 'GEOMETRY'
+        self.options.radius_space = 'TEXEL'
+        self.options.radius = 6
+        for split, skew in ((False, False), (True, False), (False, True)):
+            with self.subTest(split=split, skew=skew):
+                # Unfold the floor, wall and rim at one texel per unit. The split
+                # wall also has coplanar edges two texels from either crease.
+                profile = [(0, 0, 0), (32, 32, 0)]
+                if split:
+                    profile.extend([(34, 32, 2), (46, 32, 14)])
+                profile.extend([(48, 32, 16), (56, 40, 16)])
+                faces = []
+                for segment in range(len(profile)-1):
+                    i = 2*segment
+                    if split:
+                        faces.extend([(i, i+1, i+2), (i+2, i+1, i+3)])
+                    else:
+                        faces.append((i, i+1, i+3, i+2))
+                # A disconnected sheet just above the floor is inside the
+                # radius of the lower crease, but must stay flat.
+                i = 2*len(profile)
+                profile.extend([(58, 24, 1), (64, 30, 1)])
+                faces.append((i, i+1, i+3, i+2))
+                vertices = [(x, y, z) for _, y, z in profile for x in (0, 64)]
+                uvs = [(j % 2, profile[j//2][0]/64) for face in faces for j in face]
+                if skew:
+                    uvs = [(.125 + x*.75 if y == .75 else x, y) for x, y in uvs]
+                select(mesh("Recess", vertices, faces, uvs))
+                self.stack = material_recipe.apply_base(self.context, resolution=64).paint_stack
+                bake.bake(self.context)
+                cavity = self.image('CAVITY')[..., 0]
+                curvature = self.image('CURVATURE')[..., 0]
+                if skew:
+                    # The trapezoid's two triangles have different UV area ratios.
+                    cavity, curvature = cavity[:, 9:55], curvature[:, 9:55]
+                # 3.5 texels from either edge, on both sides of the diagonal.
+                self.assertGreater(cavity[35].min(), .2)
+                self.assertLess(curvature[35].max(), .4)
+                self.assertGreater(curvature[44].min(), .6)
+                np.testing.assert_allclose(np.ptp(curvature[32:48], axis=1), 0, atol=1e-5)
+                np.testing.assert_allclose(np.ptp(cavity[32:48], axis=1), 0, atol=1e-5)
+                for flat in (slice(38, 42), slice(58, 64)):
+                    np.testing.assert_array_equal(curvature[flat], .5)
+                    np.testing.assert_array_equal(cavity[flat], 0)
+
+    def test_projected_crease_endpoint(self):
+        # A wall spans only the left half of the source plane's far edge.
+        vertices = [(x, y, .01) for y in (-1, 1) for x in (-1, 0, 1)]
+        vertices.extend([(-1, 1, 1), (0, 1, 1)])
+        self.options.high = mesh("Half Wall", vertices, [(0, 1, 4, 3), (1, 2, 5, 4), (3, 4, 7, 6)])
+        self.options.radius_space = 'OBJECT'
+        self.options.radius = .25  # Four texels.
+        self.choose('CAVITY')
+        self.assertEqual(bake.bake(self.context)['misses'], 0)
+        edge = self.image('CAVITY')[-1, :, 0]
+        # Continue across the coplanar face, fading around the finite endpoint.
+        self.assertGreater(edge[15], edge[17])
+        self.assertGreater(edge[17], edge[19])
+        self.assertGreater(edge[19], 0)
+        np.testing.assert_array_equal(edge[20:], 0)
+
     def test_sculpt_inputs(self):
         from bl_operators import paint_maps
         data = self.low.data

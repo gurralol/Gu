@@ -104,10 +104,69 @@ determine the canvas for this task.
   `~/Documents/ChatGPT/Gu/Materials/UI/02/`. These checks used Linux and the
   factory layout. Custom layouts and other platforms remain untested.
 
+## 03 · Crevices and edge wear
+
+**Observed on a cube with a recessed top.** An orange Fine Grain layer with
+Height linked to Base Color covered the floor of the recess. The manual
+Cavity bake left diagonal cuts across the walls. Curvature Breakup covered
+the flat exterior even with Breakup at zero. The artist wanted to adjust
+the reach of each mask and see its source directly on the object.
+
+- [x] **UI.3** Generate continuous cavity and curvature bands on demand,
+  expose Radius at the generator, and inspect its raw input in the viewport.
+
+### Walkthrough
+
+1. Select the orange layer. In **Mask & Effects → Generator**, choose
+   **Recess Depth** for inside corners or **Edge Band** for exposed edges.
+   The effect controls the whole layer, including the linked Height.
+   No separate painted mask or manual bake is required.
+2. Set **Radius** in texture pixels to control the reach. The default is
+   six. Each generator has its own radius. Use **Threshold** and
+   **Transition** to tune the falloff inside the band.
+3. Use the **eye** beside Radius to see the raw Cavity or Curvature map
+   on the mesh. Click it again to return to the material. The workspace
+   header's **Inspect → Mask** shows the combined mask after effects.
+   **Mesh Maps → Inspect** opens the shared bake in the Image Editor.
+4. Choose **Curvature Breakup** for irregular wear. At zero Breakup the
+   generator adds no noise. The layer's own Fine Grain remains visible
+   where the mask reveals it.
+5. If a valid manual map exists, turn off **Use Baked Cavity** or
+   **Use Baked Curvature** to use a local radius. This keeps the original
+   image for other consumers. Turn the option back on to use that bake.
+   To update an older manual map, bake it again with **Curvature From**
+   set to **Geometry**.
+
+### Results
+
+- Compared the raw automatic and manual maps at the same radius on a
+  1024-pixel tray. Both gave the same profile across each wall. Connected
+  flat faces share the falloff, including the two triangles of a skewed
+  UV quad. Disconnected geometry stays separate. The shader pads empty
+  texels at the UV cuts to keep the middle of the band continuous.
+- Checked a missing bound UV, reversing the fold after adding the
+  generator, zero Breakup with different seeds, inverted masks, a wide
+  transition, independent radii, duplicate and reset, preserving a stale
+  manual bake, and saving and reopening a local override.
+- In the factory Material Paint workspace, added Recess Depth, undid and
+  redid it, changed the radius with the source visible and removed an
+  inspected Curvature Breakup effect. The Image Editor kept the paint
+  canvas. Tested clicks in a 326-pixel Properties area at normal and
+  125% UI scale. Repeat with `tests/python/sculpt_paint/materials/crease_live.py`
+  using the same launch options as UI.1.
+- All 77 selected tests passed on the installed build with
+  `ctest --test-dir ../build_gu -R '^bl_(texture_paint|stylized_paint|paint_stack|material_paint_|material_library_(views|shelf|browser)|surface_patterns|material_designer_)' --output-on-failure`.
+  The one-material example and review images are in
+  `~/Documents/ChatGPT/Gu/Materials/UI/03/`. Reopened `Recessed Tray.blend`
+  and confirmed that changing Radius from 18 to 6 reduced coverage and that
+  the orange color and linked Height had identical coverage.
+- This walkthrough covers editable single-tile materials on Linux.
+  The classic stack retains its earlier map behavior. A new radius can
+  take seconds on dense geometry. Repeated radii use a bounded cache.
+  Other platforms and very large production meshes remain untested.
+
 ## Next walkthrough notes
 
-- Try the first layer on the user's own mesh. Record where the user looks
-  for a fill, a mesh map and a mask, then agree on the next change.
 - Discuss whether **Apply Material** in Designer should offer paint canvas
   settings when it creates a new set. This pass leaves that action's
   existing defaults in place. To choose the canvas first, start in Paint

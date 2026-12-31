@@ -75,6 +75,8 @@ def signatures(context, target, options, selected, *, automatic=False, tile=1001
             _tag(digest, target.mat.paint_stack.normal_convention)
         if role in {'CURVATURE', 'CAVITY'}:
             _tag(digest, options.curvature_source, options.radius_space, options.radius)
+            if options.curvature_source == 'GEOMETRY':
+                _tag(digest, 'connected-creases-v1')
         if role == 'ATTRIBUTE':
             _tag(digest, options.attribute)
         if role == 'SCULPT_MASK':
@@ -95,7 +97,7 @@ def validate(context, stack, legacy):
     groups = {}
     for entry in stack.maps:
         if not entry.image or not entry.signature.startswith(('GEN3/', 'MB3/')):
-            entry.stale = not entry.image or entry.signature != legacy
+            entry.stale = not entry.image or entry.signature.removeprefix('EDGE1/') != legacy
             continue
         role, _, suffix = entry.name.partition('.')
         try:

@@ -3,7 +3,42 @@
 from typing import NamedTuple
 
 import numpy as np
-from . import material_recipe as recipe, material_stack_v2 as v2, material_eval_masks
+from . import material_recipe as recipe, material_stack_v2 as v2, material_eval_masks, paint_maps
+from .material_cache import Budget, MIB
+
+
+CREASE_GENERATORS = {'RECESS', 'EDGE', 'EDGE_BREAK', 'WEAR', 'DIRT'}
+_crease_cache = Budget(128 * MIB)
+
+
+def manual_map(entry):
+    return bool(entry and entry.image and entry.signature.startswith('MB3/'))
+
+
+def baked_source(entry, effect):
+    return manual_map(entry) and not entry.stale and effect.use_baked_map
+
+
+def crease_map(inputs, effect, role, entry):
+    """Keep local radii independent of other layers, the inspector and explicit high-poly bakes."""
+    if baked_source(entry, effect):
+        return paint_maps.map_values(inputs.stack, role, inputs.tile)
+    if (entry and not entry.stale and entry.signature.startswith(('EDGE1/', 'GEN3/')) and
+            effect.crease_radius == paint_maps.CREASE_RADIUS):
+        return paint_maps.map_values(inputs.stack, role, inputs.tile)
+
+    import bpy
+    from .material_bake import evaluated
+    from .material_bake_surface import geometry_map
+    obj = inputs.obj
+    slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == inputs.stack.id_data}
+    with evaluated(bpy.context, obj, inputs.stack.uv_map) as mesh:
+        key = (paint_maps.fingerprint(mesh, slots, inputs.size), inputs.tile, role, effect.crease_radius)
+        data = _crease_cache.get(key)
+        if data is None:
+            data = geometry_map(mesh, slots, inputs.size, role, effect.crease_radius, inputs.tile)
+            _crease_cache.put(key, data, data.nbytes)
+        return data
 
 
 class Generator(NamedTuple):
@@ -33,12 +68,17 @@ def issues(stack, effect):
         return
     for role in spec.maps:
         item = stack.maps.get(role)
+        if effect.generator in CREASE_GENERATORS and manual_map(item):
+            continue
         if not item or not item.image or item.stale:
             yield f"{effect.name}: rebake {role.replace('_', ' ').title()}"
 
 
 def bind(context, stack, required):
-    required = tuple(dict.fromkeys(required))
+    # Stale high-poly or hand-configured bakes belong to the artist. Live crease
+    # masks can fall back to the local geometry without overwriting those images.
+    required = tuple(role for role in dict.fromkeys(required)
+                     if role not in paint_maps.CREASE_ROLES or not manual_map(stack.maps.get(role)))
     if not required:
         return
     if all(key in (*recipe.MAPS, 'NORMAL', 'POSITION', 'COVERAGE') for key in required):
@@ -68,7 +108,12 @@ class Samples:
             entry = self.inputs.stack.maps.get(key)
             if fallback is not None and (not entry or entry.stale or not entry.image):
                 return fallback
-            data = map_values(self.inputs.stack, key)
+            if self.effect.generator in CREASE_GENERATORS and role in paint_maps.CREASE_ROLES:
+                data = crease_map(self.inputs, self.effect, role, entry)
+                if self.inputs.pad_creases and not baked_source(entry, self.effect):
+                    self.inputs.crease_coverage = data[..., 3] > 0
+            else:
+                data = map_values(self.inputs.stack, key)
             if data.shape != (self.size, self.size, 4):
                 raise ValueError(f"{role}: rebake at the texture set resolution")
             valid = data[:, :, 3]
@@ -94,7 +139,12 @@ def evaluate(inputs, effect):
     value = GENERATORS[effect.generator].sample(fields)
     if value.shape != (inputs.size, inputs.size) or not np.isfinite(value).all():
         raise ValueError("Invalid generator output: " + effect.name)
-    return material_eval_masks.mask(effect, value.astype(np.float32), inputs.tile, fields.valid)
+    floor = None
+    if effect.generator in CREASE_GENERATORS:
+        floor = 0. if effect.generator in {'RECESS', 'DIRT'} else .5
+    breakup = fields.noise() - .5 if effect.generator == 'EDGE_BREAK' and effect.noise else None
+    return material_eval_masks.mask(effect, value.astype(np.float32), inputs.tile, fields.valid,
+                                    floor=floor, breakup=breakup)
 
 
 def attach(layer, key, *, seed=7, size=.1, **values):
@@ -196,8 +246,7 @@ GENERATORS.update({
     'RECESS': Generator("Recess Depth", ('CAVITY',), recess, threshold=.16),
     'SLOPE': Generator("Slope", ('NORMAL',), slope, threshold=.78, width=.42),
     'ELEVATION': Generator("Elevation", ('POSITION',), elevation, width=.8),
-    'EDGE_BREAK': Generator("Curvature Breakup", ('CURVATURE',),
-                            lambda g: _edge(g) + .32*(g.noise()-.5), threshold=.57, width=.09),
+    'EDGE_BREAK': Generator("Curvature Breakup", ('CURVATURE',), _edge, threshold=.57, width=.09, noise=.32),
     'STREAKS': Generator("Directional Streaks", ('POSITION',), streaks, threshold=.7, width=.3),
     'MATERIAL_ID': Generator("Material ID", ('MATERIAL_ID',), selection, width=0.),
     'THICKNESS': Generator("Thickness", ('THICKNESS',), lambda g: g.field('THICKNESS')),

@@ -3,6 +3,9 @@
 
 import bpy
 
+CREASE_ROLES = {'CURVATURE', 'CAVITY'}
+CREASE_RADIUS = 6
+
 
 def fragments(mesh, slots, size, tile=1001, *, rows=64):
     """Yield texel centers, triangle indices and barycentric coordinates in bounded blocks."""
@@ -79,8 +82,11 @@ def vertex_ao(mesh, count=24):
     return values
 
 
-def rasterize(mesh, slots, size, mode):
+def rasterize(mesh, slots, size, mode, *, classic=False):
     import numpy as np
+    if mode in CREASE_ROLES and not classic:
+        from .material_bake_surface import geometry_map
+        return geometry_map(mesh, slots, size, mode, radius=CREASE_RADIUS)
     rgba = np.zeros((size, size, 4), dtype=np.float32)
     if mode in {'CURVATURE', 'CAVITY'}:
         bend = vertex_curvature(mesh)

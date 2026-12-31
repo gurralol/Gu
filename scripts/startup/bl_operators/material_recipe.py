@@ -105,7 +105,7 @@ def new_group(stack, name, *, color=DEFAULT_COLOR, wear=.39, dirt=.35, scale=48.
 
 def bind_maps(context, stack, roles=MAPS, *, force=False):
     """Evaluate target once. Install maps together only after the last requested bake succeeds."""
-    from .paint_maps import fingerprint, packed_map, rasterize
+    from .paint_maps import CREASE_ROLES, fingerprint, packed_map, rasterize
     obj = target(context)
     problem = v2.binding_error(stack, obj)
     if problem:
@@ -114,7 +114,8 @@ def bind_maps(context, stack, roles=MAPS, *, force=False):
         raise ValueError("Use a single tile for geometry masks")
     slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == stack.id_data}
     context.view_layer.update()
-    if not force and any(entry.signature.startswith(('MB3/', 'GEN3/')) for entry in stack.maps):
+    if not force and any(entry.name in roles and entry.signature.startswith(('MB3/', 'GEN3/'))
+                         for entry in stack.maps):
         from .paint_maps import validate_maps
         validate_maps(context)
     evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
@@ -124,21 +125,23 @@ def bind_maps(context, stack, roles=MAPS, *, force=False):
         key = fingerprint(mesh, slots, stack.resolution)
         for role in roles:
             entry = stack.maps.get(role)
+            # A matching mesh fingerprint alone can still identify a legacy vertex bake.
+            signature = 'EDGE1/' + key if role in CREASE_ROLES else key
             if not force and entry and entry.image and not entry.stale and (
-                    entry.signature == key or entry.signature.startswith(('MB3/', 'GEN3/'))):
+                    entry.signature == signature or entry.signature.startswith(('MB3/', 'GEN3/'))):
                 continue
             rgba = rasterize(mesh, slots, stack.resolution, role)
-            staged[role] = packed_map(stack.id_data.name + " " + role.title(), rgba)
+            staged[role] = packed_map(stack.id_data.name + " " + role.title(), rgba), signature
     except Exception:
-        for image in staged.values():
+        for image, _ in staged.values():
             bpy.data.images.remove(image)
         raise
     finally:
         evaluated.to_mesh_clear()
-    for role, image in staged.items():
+    for role, (image, signature) in staged.items():
         entry = stack.maps.get(role) or stack.maps.add()
         old = entry.image
-        entry.name, entry.image, entry.signature, entry.stale = role, image, key, False
+        entry.name, entry.image, entry.signature, entry.stale = role, image, signature, False
         if old and not old.users and old.get("recipe_bake"):
             bpy.data.images.remove(old)
         image["recipe_bake"] = True
@@ -194,7 +197,7 @@ def sync_effects(layer, *, alpha=None, preview=False):
         preview = False
         alpha = effective_mask(stack, layer, obj=stack.source_object, tile=numbers[0])
     elif alpha is None:
-        alpha = effective_mask(stack, layer, obj=stack.source_object)
+        alpha = effective_mask(stack, layer, obj=stack.source_object, pad_creases=True)
     size = len(alpha)
     if not preview and size != stack.resolution:
         raise ValueError("A draft mask cannot replace a full-resolution mask")

@@ -166,6 +166,22 @@ class MATERIAL_OT_paint_effect_remove(bpy.types.Operator):
 
 
 _jobs = material_runtime.Scheduler()
+_geometry_updates = set()
+
+
+def _refresh_geometry(stack):
+    """Rebuild shared automatic crease maps only after evaluated geometry has changed."""
+    from . import material_generators
+    obj = stack.source_object
+    if obj.mode == 'EDIT' or v2.binding_error(stack, obj):
+        return
+    roles = {material_generators.GENERATORS[e.generator].maps[0]
+             for layer in stack.layers for e in layer.effects
+             if e.kind == 'GENERATOR' and e.generator in material_generators.CREASE_GENERATORS}
+    automatic = [role for role in roles if not material_generators.manual_map(stack.maps.get(role))]
+    if automatic and stack.tile_count == 1:
+        with bpy.context.temp_override(object=obj):
+            material_recipe.bind_maps(bpy.context, stack, automatic)
 
 
 def queue(mat, *, effect_uid=None):
@@ -195,6 +211,14 @@ def _step(*, force=False):
     if not job:
         return False
     layer = material_runtime.resolve(job)
+    if layer and job.material in _geometry_updates:
+        _geometry_updates.discard(job.material)
+        try:
+            _refresh_geometry(layer.id_data.paint_stack)
+        except (ValueError, RuntimeError, MemoryError) as ex:
+            print(f"Material Paint · {layer.id_data.name} · {ex}")
+            _jobs.cancel(job)
+            return True
     if not layer or next(v2.issues(layer.id_data.paint_stack), None):
         if layer:
             material_recipe.restore_effects(layer)
@@ -207,7 +231,7 @@ def _step(*, force=False):
         if v2.tile_ids(stack) != (1001,):
             alpha, mip = None, 0  # sync_effects updates every bound tile, including a leading gap.
         else:
-            alpha = material_eval.effective_mask(stack, layer, obj=stack.source_object, mip=mip)
+            alpha = material_eval.effective_mask(stack, layer, obj=stack.source_object, mip=mip, pad_creases=True)
         if _jobs.current(job) and material_runtime.resolve(job) == layer:
             material_recipe.sync_effects(layer, alpha=alpha, preview=bool(mip))
         _jobs.complete(job, preview=bool(mip))
@@ -241,20 +265,33 @@ def painted(_scene, graph):
                     for effect in layer.effects:
                         if effect.curve_tree in trees:
                             queue(mat, effect_uid=effect.uid)
-    if not (graph.id_type_updated('IMAGE') or graph.id_type_updated('OBJECT')):
+    if not (graph.id_type_updated('IMAGE') or graph.id_type_updated('OBJECT') or graph.id_type_updated('MESH')):
         return
-    images, transforms = set(), set()
+    images, transforms, geometry = set(), set(), set()
     for update in graph.updates:
         if isinstance(update.id, bpy.types.Image):
             images.add(update.id.original)
-        elif update.is_updated_transform and isinstance(update.id, bpy.types.Object):
-            transforms.add(update.id.original)
-    if not (images or transforms):
+        elif isinstance(update.id, bpy.types.Object):
+            if update.is_updated_transform:
+                transforms.add(update.id.original)
+            if update.is_updated_geometry:
+                geometry.add(update.id.original)
+        elif isinstance(update.id, bpy.types.Mesh) and update.is_updated_geometry:
+            geometry.add(update.id.original)
+    if not (images or transforms or geometry):
         return
     for mat in bpy.data.materials:
         stack = mat.paint_stack
         if stack.version != 2:
             continue
+        obj = stack.source_object
+        if obj and obj.mode != 'EDIT' and (obj in geometry or obj.data in geometry):
+            from .material_generators import CREASE_GENERATORS
+            for layer in stack.layers:
+                for effect in layer.effects:
+                    if effect.kind == 'GENERATOR' and effect.generator in CREASE_GENERATORS:
+                        _geometry_updates.add(mat.session_uid)
+                        queue(mat, effect_uid=effect.uid)
         if images and any(image in images for layer in stack.layers
                           for image in (layer.coverage, layer.mask, layer.pigment, *paint_images(layer))):
             queue(mat)
@@ -274,7 +311,9 @@ def painted(_scene, graph):
 @bpy.app.handlers.persistent
 def reset(_unused):
     _jobs.reset()
-    from . import material_eval
+    _geometry_updates.clear()
+    from . import material_eval, material_generators
+    material_generators._crease_cache.clear()
     material_eval.preview_cache.clear()
 
 

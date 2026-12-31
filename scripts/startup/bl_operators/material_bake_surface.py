@@ -260,30 +260,80 @@ def thickness(hits, tree, limit):
     return values[:, None]
 
 
-def crease_field(source, low):
-    """Signed dihedrals and distances to their opposite edge in low object space."""
-    local = (source.world - low.translation) @ low.inverse.T
-    points = local[source.verts]
-    cross = np.cross(points[:, 1]-points[:, 0], points[:, 2]-points[:, 0])
-    normal = unit(cross)
-    centers = points.mean(axis=1)
-    doubled = np.linalg.norm(cross, axis=1)
-    bends = np.zeros_like(points[:, :, 0])
-    altitudes = np.zeros_like(bends)
-    adjacency = {}
-    for face, vertices in enumerate(source.verts):
-        for i in range(3):
-            a, b = vertices[i-1], vertices[i-2]
-            altitudes[face, i] = doubled[face] / max(1e-12, np.linalg.norm(local[b]-local[a]))
-            key = min(a, b), max(a, b)
-            if key in adjacency:
-                other, corner = adjacency[key]
-                angle = normal[face]-normal[other]
-                value = .5*np.linalg.norm(angle)*np.sign(angle @ (centers[face]-centers[other]))
-                bends[other, corner] = bends[face, i] = value
-            else:
-                adjacency[key] = face, i
-    return bends, altitudes
+def _flat_regions(count, a, b):
+    """Join coplanar edge neighbors, including the internal diagonals of n-gons."""
+    roots = np.arange(count)
+    while len(a):
+        np.minimum.at(roots, np.maximum(a, b), np.minimum(a, b))
+        while not np.array_equal(roots, roots[roots]):
+            roots = roots[roots]
+        a, b = roots[a], roots[b]
+        different = a != b
+        a, b = a[different], b[different]
+    return roots
+
+
+class Creases:
+    """Signed dihedrals grouped by the connected faces on either side."""
+
+    def __init__(self, mesh, local, triangles):
+        # Find pairs of adjacent triangles. Open and non-manifold edges have no
+        # unambiguous dihedral. UV seams do not affect geometric connectivity.
+        start = triangles.ravel()
+        end = np.roll(triangles, -1, axis=1).ravel()
+        keys = np.minimum(start, end).astype(np.int64, copy=False) * len(local) + np.maximum(start, end)
+        order = np.argsort(keys)
+        runs = np.flatnonzero(np.r_[True, np.diff(keys[order]) != 0, True])
+        pairs = runs[:-1][np.diff(runs) == 2]
+        edge = order[pairs]
+        a, b = edge // 3, order[pairs+1] // 3
+        del keys, order, runs, pairs
+
+        # A polygon's tessellation never introduces a real crease, even for
+        # slightly non-planar quads. Join coplanar neighbors as well.
+        polygons = np.empty(len(triangles), np.int32)
+        mesh.loop_triangles.foreach_get('polygon_index', polygons)
+        points = local[triangles]
+        normal = unit(np.cross(points[:, 1]-points[:, 0], points[:, 2]-points[:, 0]))
+        delta = normal[a]-normal[b]
+        magnitude = .5*np.linalg.norm(delta, axis=1)
+        flat = (polygons[a] == polygons[b]) | (magnitude <= 1e-6)
+        self.region = _flat_regions(len(triangles), a[flat], b[flat])
+        centers = points.mean(axis=1)
+        del points, normal, polygons
+        sign = np.sign(np.einsum('ij,ij->i', delta, centers[a]-centers[b]))
+        keep = ~flat & (sign != 0)
+        self.bend = (sign*magnitude)[keep]
+        del centers, delta, magnitude, sign, flat
+        edge = edge[keep]
+        self.origin = local[start[edge]]
+        tip = local[end[edge]]
+        self.delta = tip - self.origin
+        self.inverse = 1 / np.maximum(np.einsum('ij,ij->i', self.delta, self.delta), 1e-30)
+        self.lower, self.upper = np.minimum(self.origin, tip), np.maximum(self.origin, tip)
+
+        # Each crease contributes to both sides, even across a UV cut.
+        regions = self.region[np.column_stack((a[keep], b[keep])).ravel()]
+        self.edges = np.argsort(regions, kind='stable') // 2
+        self.offset = np.r_[0, np.cumsum(np.bincount(regions, minlength=len(triangles)))]
+
+    def sample(self, region, points, radius):
+        """Strongest signed response within a finite segment's radius."""
+        result = np.zeros(len(points))
+        edges = self.edges[self.offset[region]:self.offset[region+1]]
+        if not len(edges) or radius <= 0:
+            return result
+        # Cull whole segments outside this raster block before computing distances.
+        lo, hi = points.min(axis=0)-radius, points.max(axis=0)+radius
+        near = np.all((self.lower[edges] <= hi) & (self.upper[edges] >= lo), axis=1)
+        for i in edges[near]:
+            delta = points - self.origin[i]
+            t = np.clip((delta @ self.delta[i]) * self.inverse[i], 0, 1)
+            delta -= t[:, None] * self.delta[i]
+            distance = np.sqrt(np.einsum('ij,ij->i', delta, delta))
+            value = self.bend[i] * np.maximum(1 - distance/radius, 0)
+            np.copyto(result, value, where=np.abs(value) > np.abs(result))
+        return result
 
 
 def texel_size(low, tri, size):
@@ -293,17 +343,69 @@ def texel_size(low, tri, size):
     return np.sqrt(tri.area/max(area, 1e-12)) / size
 
 
+def _geometry_texel_sizes(mesh, size):
+    """Keep radius continuous across a polygon even if its UVs form a trapezoid."""
+    uv = mesh.uv_layers.active
+    if not uv:
+        raise ValueError("The mesh needs an active UV map")
+    coords = np.empty((len(mesh.loops), 2), np.float32)
+    uv.uv.foreach_get('vector', coords.ravel())
+    starts = np.empty(len(mesh.polygons), np.int32)
+    areas = np.empty(len(starts), np.float32)
+    mesh.polygons.foreach_get('loop_start', starts)
+    mesh.polygons.foreach_get('area', areas)
+    # Shoelace areas of the UV polygons. Close each ring at its first corner.
+    x, y = coords.astype(np.float64).T
+    previous = np.arange(len(coords)) - 1
+    previous[starts] = np.roll(starts, -1) - 1
+    uv_areas = .5 * np.abs(np.add.reduceat(x*y[previous] - y*x[previous], starts))
+    return np.sqrt(areas / np.maximum(uv_areas, 1e-12)) / size
+
+
 def geometry_bend(hits, low, tri, options, size):
     source = hits.source
     if not hasattr(source, 'creases'):
-        source.creases = crease_field(source, low)
-    bends, heights = source.creases
+        source.creases = Creases(source.mesh, (source.world-low.translation) @ low.inverse.T, source.verts)
+    creases = source.creases
     radius = options.radius
     if options.radius_space == 'TEXEL':
-        radius *= texel_size(low, tri, size)*int(options.supersample)
-    fade = 1 - np.clip(hits.weights * heights[hits.faces] / radius, 0, 1)
-    values = bends[hits.faces] * fade
-    return np.take_along_axis(values, np.abs(values).argmax(axis=1)[:, None], axis=1)
+        if not hasattr(low, 'texel_sizes'):
+            low.texel_sizes = _geometry_texel_sizes(low.mesh, size // int(options.supersample))
+        radius *= low.texel_sizes[tri.polygon_index]
+    points = (hits.position-low.translation) @ low.inverse.T
+    if source is low:
+        return creases.sample(creases.region[tri.index], points, radius)[:, None]
+    # A single block of projected samples can land on several high-mesh regions.
+    regions = creases.region[hits.faces]
+    order = np.argsort(regions)
+    result = np.empty((len(points), 1))
+    for group in np.split(order, np.flatnonzero(np.diff(regions[order])) + 1):
+        result[group, 0] = creases.sample(regions[group[0]], points[group], radius)
+    return result
+
+
+def geometry_map(mesh, slots, size, mode, radius=paint_maps.CREASE_RADIUS, tile=1001):
+    """Rasterize the same edge field for a generator directly on the paint mesh."""
+    if mode not in paint_maps.CREASE_ROLES:
+        raise ValueError("Choose Curvature or Cavity")
+    if not mesh.loop_triangles:
+        raise ValueError("The mesh needs faces for a geometry mask")
+    radii = _geometry_texel_sizes(mesh, size) * radius
+    local = vectors(mesh.vertices, 'co').astype(np.float64)
+    triangles = np.empty((len(mesh.loop_triangles), 3), np.int32)
+    mesh.loop_triangles.foreach_get('vertices', triangles.ravel())
+    creases = Creases(mesh, local, triangles)
+    rgba = np.zeros((size, size, 4), np.float32)
+    rows = max(1, min(64, 32768 // size))
+    for y, x, tri, weights in paint_maps.fragments(mesh, slots, size, tile, rows=rows):
+        points = weights @ local[triangles[tri.index]]
+        bend = creases.sample(creases.region[tri.index], points, radii[tri.polygon_index])
+        value = .5 + .5*bend if mode == 'CURVATURE' else np.maximum(-bend, 0)
+        rgba[y, x, :3] = value[:, None]
+        rgba[y, x, 3] = 1
+    if not rgba[..., 3].any():
+        raise ValueError(f"No UV area for this material in tile {tile}")
+    return rgba
 
 
 def normal_bend(normals, position, step, options):

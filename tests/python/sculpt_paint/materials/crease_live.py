@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Foreground Material Paint walkthrough. Run with --enable-event-simulate -P SCRIPT -- OUTPUT_DIR."""
+from pathlib import Path
+import sys
+import traceback
+
+import bpy
+import numpy as np
+from bl_operators import material_eval, material_view
+from bl_operators.material_workspace import area_of
+
+ctx = bpy.context
+out = Path(sys.argv[-1])
+
+
+def shot(name):
+    bpy.ops.screen.screenshot(filepath=str(out / (name + ".png")))
+
+
+def tray():
+    obj = ctx.object
+    mat = obj.active_material
+    mesh = bpy.data.meshes.new("Recessed tray")
+    vertices = [(s*x, s*y, z) for s, z in ((1, -.4), (1, .4), (.68, .4), (.68, .16))
+                for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    faces = [(3, 2, 1, 0), (12, 13, 14, 15)]
+    for base in (0, 4, 8):
+        for i in range(4):
+            a, b = base+i, base+(i+1) % 4
+            faces.append((a, b, b+4, a+4))
+    mesh.from_pydata(vertices, [], faces)
+    obj.data = mesh
+    mesh.materials.append(mat)
+    mesh.update()
+    ctx.view_layer.update()
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(island_margin=.012)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    assert mesh.uv_layers.active
+    return mat.paint_stack
+
+
+def run():
+    for value in ('PRESS', 'RELEASE'):
+        ctx.window.event_simulate(type='ESC', value=value)
+    yield .45
+    stack = tray()
+    assert bpy.ops.material.paint_workspace() == {'FINISHED'}
+    yield 1.4
+    props = area_of(ctx.screen, 'PROPERTIES')
+    image = area_of(ctx.screen, 'IMAGE_EDITOR').spaces.active
+    stack.resolution = 1024
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    layer = stack.active
+    layer.fill = True
+    layer.color = (.89, .26, .04)
+    layer.low_color = (.24, .04, .005)
+    layer.color_settings.pattern = 'GRAIN'
+    layer.height_settings.pattern_source = 'color'
+    layer.height = .08
+    yield .6
+    assert not stack.maps
+    bpy.ops.ed.undo_push(message="Before Recess Depth")
+    assert bpy.ops.material.paint_generator('EXEC_DEFAULT', True, generator='RECESS') == {'FINISHED'}
+    yield .4
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    yield .45
+    assert not ctx.object.active_material.paint_stack.active.effects
+    assert bpy.ops.ed.redo() == {'FINISHED'}
+    yield .45
+    stack = ctx.object.active_material.paint_stack
+    layer = stack.active
+    image = area_of(ctx.screen, 'IMAGE_EDITOR').spaces.active
+    props = area_of(ctx.screen, 'PROPERTIES')
+    effect = layer.effects[0]
+    effect.crease_radius = 18
+    yield .85
+    shot('recess')
+    assert image.image == layer.coverage
+    before = material_eval.effective_mask(stack, layer)
+    assert 0 < before.mean() < .2
+    assert bpy.ops.material.inspect_crease(uid=effect.uid) == {'FINISHED'}
+    yield .5
+    assert material_view.crease_view(ctx)[1] == 'crease:' + effect.uid
+    shot('cavity')
+    assert image.image == layer.coverage
+    effect.crease_radius = 6
+    yield .65
+    shot('narrow')
+    assert material_eval.effective_mask(stack, layer).sum() < before.sum()
+    assert bpy.ops.material.inspect_crease(uid=effect.uid) == {'FINISHED'}
+    assert material_view.crease_view(ctx)[1] == 'MATERIAL'
+    assert image.image == layer.coverage
+    assert bpy.ops.material.paint_effect_remove(uid=effect.uid) == {'FINISHED'}
+    assert bpy.ops.material.paint_generator(generator='EDGE_BREAK') == {'FINISHED'}
+    effect = layer.effects[0]
+    effect.noise = 0
+    effect.crease_radius = 12
+    yield .8
+    shot('edges')
+    ctx.preferences.view.ui_scale = 1.25
+    yield .65
+    assert bpy.ops.material.inspect_crease(uid=effect.uid) == {'FINISHED'}
+    yield .55
+    shot('curvature')
+    assert image.image == layer.coverage
+    assert bpy.ops.material.paint_effect_remove(uid=effect.uid) == {'FINISHED'}
+    yield .8
+    assert material_view.crease_view(ctx)[1] == 'MATERIAL'
+    assert not stack.active.effects
+    assert image.image == layer.coverage
+    print("PASS 1024 tray, automatic masks, live map inspection, controls, removal and canvas", props.width)
+
+
+steps = run()
+
+
+def tick():
+    try:
+        return next(steps)
+    except StopIteration:
+        pass
+    except Exception:
+        traceback.print_exc()
+    bpy.ops.wm.quit_blender()
+
+
+bpy.app.timers.register(tick, first_interval=.75)

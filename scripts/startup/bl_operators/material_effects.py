@@ -336,8 +336,9 @@ def draw(layout, stack):
             op = cell.operator("material.paint_effect_edit", text=text, icon=icon, depress=depress)
             op.uid, op.action = e.uid, action
 
-        button(header, 'UP', 'TRIA_UP', enabled=index < len(layer.effects)-1)
-        button(header, 'DOWN', 'TRIA_DOWN', enabled=index > 0)
+        if len(layer.effects) > 1:
+            button(header, 'UP', 'TRIA_UP', enabled=index < len(layer.effects)-1)
+            button(header, 'DOWN', 'TRIA_DOWN', enabled=index > 0)
         header.operator("material.paint_effect_remove", icon='X', text="").uid = e.uid
         if not e.expanded:
             continue
@@ -384,7 +385,25 @@ def draw(layout, stack):
             if not spec:
                 box.label(text="Unavailable generator", icon='ERROR')
                 continue
-            if spec.maps:
+            if e.generator in material_generators.CREASE_GENERATORS:
+                from .material_view import crease_view
+                role, = spec.maps
+                entry = stack.maps.get(role)
+                baked = material_generators.manual_map(entry) and not entry.stale
+                if material_generators.manual_map(entry) and entry.stale:
+                    box.label(text="Map out of date · Using mesh", icon='INFO')
+                row = box.row(align=True)
+                if baked:
+                    row.prop(e, "use_baked_map", text="Use Baked " + role.title())
+                    if not e.use_baked_map:
+                        row = box.row(align=True)
+                if not baked or not e.use_baked_map:
+                    row.prop(e, "crease_radius")
+                area, current = crease_view(bpy.context)
+                if area:
+                    row.operator("material.inspect_crease", text="", icon='HIDE_OFF',
+                                 depress=current == 'crease:' + e.uid).uid = e.uid
+            elif spec.maps:
                 box.label(text=", ".join(k.replace('_', ' ').title() for k in spec.maps), icon='MESH_DATA')
             if e.generator == 'MATERIAL_ID':
                 box.prop(e, "selection")
@@ -393,7 +412,8 @@ def draw(layout, stack):
                 box.prop(e, "direction")
             if e.generator in {'WEAVE', 'WOOD', 'RIDGES', 'SEAM', 'VEINS', 'PORES', 'SKIN'}:
                 box.prop(e, "angle")
-            if e.generator not in {'EDGE', 'RECESS', 'SLOPE', 'ELEVATION', 'THICKNESS', 'MATERIAL_ID'}:
+            if (e.generator not in material_generators.CREASE_GENERATORS and
+                    e.generator not in {'SLOPE', 'ELEVATION', 'THICKNESS', 'MATERIAL_ID'}):
                 box.prop(e, "size")
                 box.prop(e, "seed")
         if e.anchor_uid:
@@ -412,8 +432,8 @@ def draw(layout, stack):
         for prop in ("threshold", "width", "invert", "noise", "strength"):
             box.prop(e, prop)
         if e.noise:
-            box.prop(e, "scale")
-            if e.kind != 'GENERATOR':
+            box.prop(e, "size" if e.generator == 'EDGE_BREAK' else "scale")
+            if e.kind != 'GENERATOR' or e.generator in material_generators.CREASE_GENERATORS:
                 box.prop(e, "seed")
 
 

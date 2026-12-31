@@ -6,6 +6,7 @@ from uuid import uuid4
 import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty
 from bpy.types import PropertyGroup
+from .paint_maps import CREASE_RADIUS
 
 class Channel(NamedTuple):
     label: str
@@ -41,6 +42,11 @@ class MaterialPaintEffect(PropertyGroup):
     gamma: FloatProperty(name="Gamma", default=1, min=.01, soft_max=4, update=update_effect)
     curve_tree: PointerProperty(type=bpy.types.NodeTree, options={'HIDDEN'})
     radius: IntProperty(name="Radius", min=1, max=512, default=2, subtype='PIXEL', update=update_effect)
+    crease_radius: IntProperty(name="Radius", min=1, soft_max=64, max=4096, default=CREASE_RADIUS,
+                               subtype='PIXEL', update=update_effect,
+                               description="How far this mask reaches from a crease in texture pixels")
+    use_baked_map: BoolProperty(name="Use Baked Map", default=True, update=update_effect,
+                                description="Use the shared manual bake. Turn off to set a radius for this mask only")
     wrap: BoolProperty(name="Wrap", update=update_effect)
     amount: FloatProperty(name="Amount", default=1, min=0, max=8, update=update_effect)
     exposure: FloatProperty(name="Exposure", subtype='NONE', min=-16, max=16, default=0, update=update_effect)

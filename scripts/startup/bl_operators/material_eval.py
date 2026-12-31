@@ -191,6 +191,8 @@ class _Inputs:
         self.references = {}
         self.surfaces = {}
         self.mask_stride = 1
+        self.pad_creases = False
+        self.crease_coverage = None
 
     def surface(self, layer, role, settings):
         """Use the shader's own generator in the existing isolated CPU bake scene.
@@ -487,15 +489,21 @@ def _attempt(inputs, compute):
         return compute(retry)
 
 
-def effective_mask(stack, layer, *, obj=None, tile=1001, mip=0, backend='CPU'):
+def effective_mask(stack, layer, *, obj=None, tile=1001, mip=0, backend='CPU', pad_creases=False):
     """Return only the product of live effects, excluding layer coverage and the painted mask."""
     inputs = _Inputs(stack, obj, tile, backend=backend)
+    inputs.pad_creases = pad_creases
     if mip:
         from .material_runtime import preview_mip
         if not 0 <= mip <= preview_mip(stack, layer):
             raise ValueError("This effect requires full resolution")
         inputs.mask_stride = 1 << mip
     result = _attempt(inputs, lambda state: state.effects(layer))
+    if result is not None and inputs.crease_coverage is not None:
+        # Pad the shader texture only. Sampling across an empty UV gutter can
+        # otherwise cut a hairline through the center of the generated band.
+        from .material_bake_tiles import extend_islands
+        extend_islands(result, inputs.crease_coverage)
     size = (stack.resolution + inputs.mask_stride - 1) // inputs.mask_stride
     return result if result is not None else np.ones((size, size), np.float32)
 

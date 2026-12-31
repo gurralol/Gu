@@ -62,6 +62,22 @@ def preview(stack, channel, tile):
     obj = stack.source_object
     v2.validate(stack, obj)
     mip = max(0, (stack.resolution-1).bit_length()-10)
+    if channel.startswith('crease:'):
+        from . import material_generators as generators
+        from .material_bake_tiles import extend_islands
+        uid = channel.partition(':')[2]
+        effect = next((e for e in stack.active.effects if e.uid == uid and e.kind == 'GENERATOR'), None)
+        if not effect or effect.generator not in generators.CREASE_GENERATORS:
+            raise ValueError("Select the layer containing this generator")
+        role, = generators.GENERATORS[effect.generator].maps
+        inputs = material_eval._Inputs(stack, obj, tile)
+        entry = stack.maps.get(role if tile == 1001 else f"{role}.{tile}")
+        data = generators.crease_map(inputs, effect, role, entry)
+        step = 1 << mip
+        rgba = data[::step, ::step].copy()
+        if not generators.baked_source(entry, effect):
+            extend_islands(rgba, rgba[..., 3] > 0, 1)
+        return rgba
     if channel in {'OVERLAY', 'MASK'}:
         layer = stack.active
         painted = layer.use_mask and layer.mask
@@ -240,7 +256,12 @@ def refresh():
                     try:
                         update(view, ctx.object, view.channel)
                     except (ValueError, RuntimeError, MemoryError) as ex:
-                        view.error = str(ex) or "Insufficient memory for preview"
+                        if view.channel.startswith('crease:'):
+                            # The effect or its layer may have been removed during inspection.
+                            display(view, area.spaces.active.overlay, False)
+                            view.channel, view.pixels, view.texture, view.batch = 'MATERIAL', None, None, None
+                        else:
+                            view.error = str(ex) or "Insufficient memory for preview"
                     area.tag_redraw()
 
 
@@ -435,6 +456,32 @@ class MATERIAL_OT_paint_view(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def crease_view(context):
+    from .material_workspace import active, area_of
+    if active(context):
+        area = area_of(context.screen, 'VIEW_3D')
+        if area:
+            view = _views.get(area.spaces.active.as_pointer())
+            return area, view.channel if view else 'MATERIAL'
+    return None, None
+
+
+class MATERIAL_OT_inspect_crease(bpy.types.Operator):
+    """Show the raw map at this radius in the 3D Viewport. Click again to return to the material"""
+    bl_idname = "material.inspect_crease"
+    bl_label = "Inspect Generator Map"
+    bl_options = {'INTERNAL'}
+    uid: StringProperty(options={'SKIP_SAVE'})
+
+    def execute(self, context):
+        area, current = crease_view(context)
+        if not area:
+            return {'CANCELLED'}
+        channel = 'crease:' + self.uid
+        with context.temp_override(area=area, region=next(r for r in area.regions if r.type == 'WINDOW')):
+            return bpy.ops.material.paint_view(mode='MATERIAL' if current == channel else 'EXTRA', output=channel)
+
+
 class MATERIAL_OT_paint_checks(bpy.types.Operator):
     """Set the number of checker squares per UV tile"""
     bl_idname = "material.paint_checks"
@@ -518,10 +565,14 @@ def header(row, space):
     view = _views.get(space.as_pointer())
     text = "Inspect"
     if view and view.channel != 'MATERIAL':
-        text = LABELS.get(view.channel) or other_outputs(bpy.context.object).get(view.channel, "Output")
+        if view.channel.startswith('crease:'):
+            text = "Generator Map"
+        else:
+            text = LABELS.get(view.channel) or other_outputs(bpy.context.object).get(view.channel, "Output")
     row.popover(panel="VIEW3D_PT_paint_view", text=text, icon='ERROR' if view and view.error else 'SHADING_TEXTURE')
     if view and (view.light or view.channel != 'MATERIAL'):
         row.operator("material.paint_view", text="", icon='LOOP_BACK').mode = 'RESTORE'
 
 
-classes = MATERIAL_OT_paint_view, MATERIAL_OT_paint_checks, MATERIAL_MT_extra_view, VIEW3D_PT_paint_view
+classes = (MATERIAL_OT_paint_view, MATERIAL_OT_inspect_crease, MATERIAL_OT_paint_checks,
+           MATERIAL_MT_extra_view, VIEW3D_PT_paint_view)

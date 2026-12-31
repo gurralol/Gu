@@ -47,7 +47,7 @@ class MaterialBakeSettings(PropertyGroup):
     radius_space: EnumProperty(name="Radius In", items=[
         ('TEXEL', "Texels", "Width in texture pixels"),
         ('OBJECT', "Object Units", "Width in the low mesh's local coordinates")])
-    radius: FloatProperty(name="Radius", min=.00001, default=3, soft_max=32)
+    radius: FloatProperty(name="Radius", min=.00001, default=paint_maps.CREASE_RADIUS, soft_max=32)
     samples: IntProperty(name="AO Samples", min=1, max=512, default=8)
     distance: FloatProperty(name="Ray Limit", subtype='DISTANCE', min=.00001, default=1)
     self_occlusion: BoolProperty(name="Self Occlusion", default=True,

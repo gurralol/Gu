@@ -280,6 +280,42 @@ def check_first_material():
     print('PASS workspace launchers, canvas setup, classic search, material slots, sparse tiles and prerequisites')
 
 
+def check_crease_controls():
+    from bl_operators import material_effects, material_bake
+    bpy.ops.wm.read_factory_settings()
+    ctx = bpy.context
+    stack = ctx.object.active_material.paint_stack
+    stack.resolution = 64
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+
+    def draw():
+        layout = LayerLayout()
+        material_effects.draw(layout, stack)
+        return layout
+
+    for key in ('RECESS', 'EDGE', 'EDGE_BREAK'):
+        assert bpy.ops.material.paint_generator(generator=key) == {'FINISHED'}
+        effect = stack.active.effects[-1]
+        ui = draw()
+        assert ui.order.index('crease_radius') < ui.order.index('threshold')
+        assert 'use_baked_map' not in ui.controls
+        if key == 'EDGE_BREAK':
+            assert {'size', 'seed'} <= ui.controls and 'scale' not in ui.controls
+        effect.noise = 0
+        assert not {'size', 'scale', 'seed'} & draw().controls
+        if key == 'RECESS':
+            options = ctx.scene.material_bake
+            for role in material_bake.MAPS:
+                setattr(options, material_bake.switch(role), role == 'CAVITY')
+            material_bake.bake(ctx)
+            ui = draw()
+            assert 'use_baked_map' in ui.controls and 'crease_radius' not in ui.controls
+            effect.use_baked_map = False
+            assert 'crease_radius' in draw().controls
+        assert bpy.ops.material.paint_effect_remove(uid=effect.uid) == {'FINISHED'}
+    assert not stack.active.effects
+
+
 def check_steel():
     from bl_ui.properties_material import MATERIAL_PT_paint_stack
     from bl_ui.space_view3d_toolbar import VIEW3D_PT_paint_layers
@@ -440,6 +476,7 @@ if __name__ == '__main__':
 
     check_layers()
     check_first_material()
+    check_crease_controls()
     check_steel()
     check_paint_targets()
     check_designer_actions()

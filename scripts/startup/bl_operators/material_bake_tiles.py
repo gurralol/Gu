@@ -68,19 +68,23 @@ def dilate(tiles, number, width):
     if not width:
         return tiles[number]
     work = halo(tiles, number, width)
-    valid = work[..., 3] > 0
-    for _ in range(width):
-        if valid.all():
-            break
-        expanded = valid.copy()
-        for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
-            dst = np.s_[max(dy, 0):len(valid)+min(dy, 0), max(dx, 0):len(valid)+min(dx, 0)]
-            src = np.s_[max(-dy, 0):len(valid)-max(dy, 0), max(-dx, 0):len(valid)-max(dx, 0)]
-            take = valid[src] & ~expanded[dst]
-            np.copyto(work[dst][..., :3], work[src][..., :3], where=take[..., None])
-            expanded[dst][take] = True
-        valid = expanded
+    extend_islands(work[..., :3], work[..., 3] > 0, width)
     return work[width:-width, width:-width].copy()
+
+
+def extend_islands(pixels, covered, width=2):
+    """Pad a working copy without changing any occupied texel or wrapping at the border."""
+    for _ in range(width):
+        if covered.all():
+            return
+        expanded = covered.copy()
+        for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+            dst = np.s_[max(dy, 0):len(covered)+min(dy, 0), max(dx, 0):len(covered)+min(dx, 0)]
+            src = np.s_[max(-dy, 0):len(covered)-max(dy, 0), max(-dx, 0):len(covered)-max(dx, 0)]
+            take = covered[src] & ~expanded[dst]
+            np.copyto(pixels[dst], pixels[src], where=take if pixels.ndim == 2 else take[..., None])
+            expanded[dst] |= take
+        covered = expanded
 
 
 def filter_tiles(batches, options):
