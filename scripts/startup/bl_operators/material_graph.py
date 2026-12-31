@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Material graph typing and compilation."""
 from collections import Counter
+from hashlib import blake2b
+from time import perf_counter
+from .material_cache import Budget
 from dataclasses import replace
 import numpy as np
 from .material_parameters import local_settings, node_settings, migrate
@@ -68,6 +71,53 @@ def _outputs(tree, selected=None):
 def outputs(tree):
     return {name: port.kind for name, port in _outputs(tree).items()}
 
+def _fingerprint(hasher, value):
+    if isinstance(value, dict):
+        for key, field in sorted(value.items()):
+            hasher.update(key.encode())
+            _fingerprint(hasher, field)
+    elif value is None:
+        hasher.update(b"None")
+    else:
+        hasher.update(repr((value.shape, value.dtype.str)).encode())
+        # Preserve strides on tiled constants. Never expand a 4K constant just to hash it.
+        hasher.update(np.ascontiguousarray(value[:1, :1] if value.strides[:2] == (0, 0) else value))
+
+
+def _bytes(value):
+    return sum(map(_bytes, value.values())) if isinstance(value, dict) else value.nbytes
+
+
+class Cancelled(RuntimeError):
+    pass
+
+
+class Profile:
+    """One view's CPU cache. Only store numeric data, never Blender objects."""
+
+    def __init__(self, budget=64 << 20):
+        self.cache = Budget(budget)
+        self.timings = {}
+
+    def operation(self, spec, ctx, data, params):
+        info = (spec.key, ctx.width, ctx.height, ctx.size, ctx.seed, ctx.wrap, ctx.budget, params)
+        digest = blake2b(repr(info).encode(), digest_size=24)
+        _fingerprint(digest, data)
+        if spec.key == 'IMAGE':
+            _fingerprint(digest, ctx.image)
+        if spec.key == 'SOURCE':
+            _fingerprint(digest, ctx.source)
+        if spec.key == 'MESH_MAP':
+            _fingerprint(digest, ctx.maps.get(params["Role"]))
+        key = digest.digest()
+        cached = self.cache.get(key)
+        if cached is not None:
+            return cached, True
+        result = spec.fn(ctx, data, params)
+        self.cache.put(key, result, _bytes(result))
+        return result, False
+
+
 class Plan:
     """Topological order and last-use counts for one set of requested graph sinks."""
 
@@ -116,7 +166,7 @@ class Plan:
             self.roles.update(child.roles)
             self.dependencies.update(child.dependencies)
 
-    def run(self, parent, overrides, stats):
+    def run(self, parent, overrides, stats, profile=None, cancel=None, external=None):
         tree = self.tree
         if overrides:
             overrides, missing = migrate(tree, overrides)
@@ -140,6 +190,10 @@ class Plan:
             return buffers[src] if readers[src] else buffers.pop(src)
 
         for node, ports in self.steps.items():
+            if cancel and cancel():
+                raise Cancelled("Graph evaluation cancelled")
+            start = perf_counter()
+            hit = False
             data = {}
             for socket, src in ports.items():
                 if src:
@@ -153,15 +207,22 @@ class Plan:
             try:
                 if node in self.groups:
                     child = replace(ctx, seed=(ctx.seed + node.child.seed) & 0x7fffffff)
-                    result = self.groups[node].run(child, local_settings(node, overrides), stats)
+                    result = self.groups[node].run(child, local_settings(node, overrides), stats,
+                                                   profile, cancel, data)
                 else:
                     spec = OPERATIONS[node.op]
                     params = node_settings(node, overrides)
                     image = pixels(node.image) if node.op == 'IMAGE' and node.image else None
-                    result = spec.fn(replace(ctx, image=resize(image, w, h, ctx.wrap)), data, params)
+                    local = replace(ctx, image=resize(image, w, h, ctx.wrap))
+                    if profile:
+                        result, hit = profile.operation(spec, local, data, params)
+                    else:
+                        result = spec.fn(local, data, params)
             except (ValueError, ArithmeticError, MemoryError) as error:
                 raise ValueError(f"{node.name} · {error}") from error
-            if stats is not None:
+            if profile:
+                profile.timings[node.name] = (1000*(perf_counter()-start), hit)
+            if stats is not None and not hit:
                 stats[node.name] = stats.get(node.name, 0) + 1
             for port in node.outputs:
                 if port not in readers:
@@ -230,7 +291,7 @@ def validate(tree):
 
 
 def evaluate(tree, width=256, height=256, *, outputs=None, overrides=None, seed=None, size=None, wrap=None,
-             maps=None, source=None, budget=None, stats=None):
+             maps=None, source=None, budget=None, stats=None, profile=None, cancel=None):
     if isinstance(outputs, str):
         outputs = (outputs,)
     size = tree.size if size is None else size
@@ -242,7 +303,12 @@ def evaluate(tree, width=256, height=256, *, outputs=None, overrides=None, seed=
         raise ValueError("Use positive tile width and enough memory for one channel")
     ctx = Context(width, height, seed, size, tree.wrap if wrap is None else wrap,
                   maps or {}, source=source, budget=budget)
-    return Plan(tree, outputs).run(ctx, overrides or {}, stats)
+    if profile:
+        profile.timings.clear()
+    result = Plan(tree, outputs).run(ctx, overrides or {}, stats, profile, cancel)
+    if cancel and cancel():
+        raise Cancelled("Graph evaluation cancelled")
+    return result
 
 
 def snapshot(tree, job, width, height, **kwargs):

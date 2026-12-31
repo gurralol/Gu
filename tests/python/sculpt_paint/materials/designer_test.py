@@ -174,5 +174,26 @@ class DesignerTest(unittest.TestCase):
         self.assertAlmostEqual(p.value, .3)
 
 
+    def test_profile(self):
+        from bl_operators.material_graph import Profile, Cancelled
+        t = self.tree
+        src = md.add(t, 'CONSTANT')
+        remap = md.add(t, 'REMAP')
+        md.link(t, src, 0, remap, 0)
+        md.output(t, remap, 0, 'height')
+        profile = Profile()
+        stats = {}
+        md.evaluate(t, profile=profile, stats=stats)
+        self.assertEqual(len(stats), 2)
+        md.evaluate(t, profile=profile, stats=stats)
+        self.assertTrue(all(hit for _, hit in profile.timings.values()))
+        remap.p_ToMin = .45
+        actual = md.evaluate(t, profile=profile)
+        self.assertFalse(profile.timings[remap.name][1])
+        np.testing.assert_array_equal(actual['height'], md.evaluate(t)['height'])
+        with self.assertRaises(Cancelled):
+            md.evaluate(t, cancel=iter([False, True]).__next__)
+
+
 if __name__ == "__main__":
     unittest.main(argv=["designer"], exit=False).result.wasSuccessful() or sys.exit(1)

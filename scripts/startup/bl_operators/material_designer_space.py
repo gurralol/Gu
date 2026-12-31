@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Optional graph workspace. Uses the user's normal Image Editor and a read-only 3D preview."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 import bpy
@@ -19,6 +19,10 @@ class Preview:
     output: str = ""
     image: str = ""
     updates: int = 0
+    profile: graph.Profile = field(default_factory=graph.Profile)
+    paused: bool = False
+    pending: object = None
+    displayed: object = None
 
 
 _views = {}
@@ -103,6 +107,8 @@ def display(ctx, state, value):
 
 def refresh(ctx, tree, force=False):
     state = view(ctx)
+    if state.paused and not force:
+        return
     try:
         if not tree:
             raise ValueError("Create or open a material graph")
@@ -115,20 +121,31 @@ def refresh(ctx, tree, force=False):
                  obj.session_uid if obj else None, mat.session_uid if mat else None,
                  tuple((m.name, m.image.session_uid if m.image else 0, m.stale) for m in stack.maps) if stack else ())
         if not force and state.stamp == stamp:
+            state.pending = None
             return
+        if not force and state.pending != stamp:
+            # Coalesce interactive changes and allow cancelling a pending recompute.
+            state.pending = stamp
+            return
+        state.pending = None
         maps = paint.maps_for(ctx, stack, plan.roles)
         source = None
         if any(getattr(n, 'op', '') == 'SOURCE' for n in plan.steps):
             source = paint.source_image(stack, stack.active_index+1 if stack else 0)
         size = int(tree.preview_size)
-        fields = graph.evaluate(tree, size, size, maps=maps, source=source)
+        state.profile.cache.resize(min(128, tree.budget_mib//3) << 20)
+        fields = graph.evaluate(tree, size, size, maps=maps, source=source, profile=state.profile,
+                                cancel=lambda: state.paused)
         state.output = name
         field = fields[name]
         if isinstance(field, dict):
             field = field.get("color", next(iter(field.values())))
-        display(ctx, state, field)
+        pinned = (name, tree.preview_size, signature(graph.Plan(tree, (name,))), stamp[5:])
+        if force or not tree.pinned or pinned != state.displayed:
+            display(ctx, state, field)
+            state.displayed = pinned
+            state.updates += 1
         state.studio = material_studio.Studio(tree, paint.channels(fields), obj)
-        state.updates += 1
         state.error, state.stamp = "", stamp
     except (RuntimeError, ValueError, MemoryError, KeyError) as error:
         if not force and state.error == str(error):
@@ -148,7 +165,7 @@ def tick():
         if area:
             with ctx.temp_override(window=win, area=area):
                 refresh(ctx, area.spaces.active.edit_tree)
-    return .28
+    return .15
 
 
 def draw():
@@ -251,6 +268,24 @@ class MATERIAL_OT_designer_workspace(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class MATERIAL_OT_graph_preview(bpy.types.Operator):
+    """Cancel pending previews and pause updates, or resume and refresh the view"""
+    bl_idname = "material.graph_preview"
+    bl_label = "Pause Preview"
+    action: StringProperty()
+
+    def execute(self, context):
+        from .material_designer import active
+        state = view(context)
+        state.pending = None
+        state.paused = self.action == 'PAUSE'
+        if not state.paused:
+            if self.action == 'REFRESH':
+                state.profile.cache.clear()
+            refresh(context, active(context), force=True)
+        return {'FINISHED'}
+
+
 class MATERIAL_OT_graph_scopes(bpy.types.Operator):
     """Show the Image Editor histogram. Hold the sample tool over a pixel to read its values"""
     bl_idname = "material.graph_scopes"
@@ -287,6 +322,7 @@ class MATERIAL_OT_inspect_graph(bpy.types.Operator):
         tree = active(context)
         if not tree:
             return {'CANCELLED'}
+        view(context).paused = False
         tree.pinned = bool(self.channel)
         tree.inspect = self.channel
         refresh(context, tree, force=True)
@@ -370,7 +406,26 @@ class SCENE_PT_designer(bpy.types.Panel):
         if not tree:
             layout.operator("material.designer_new", icon='ADD')
             return
-        layout.label(text=tree.name, icon='NODETREE')
+        state = view(context)
+        row = layout.row(align=True)
+        row.label(text=tree.name, icon='NODETREE')
+        row.operator("material.graph_preview", text="", icon='FILE_REFRESH').action = 'REFRESH'
+        row.operator("material.graph_preview", text="", icon='PLAY' if state.paused else 'PAUSE').action = (
+            'RESUME' if state.paused else 'PAUSE')
+        error = state.error or (state.studio.error if state.studio else "")
+        if error:
+            import textwrap
+            box = layout.box()
+            box.alert = True
+            for line in textwrap.wrap(error, max(20, context.region.width//9)):
+                box.label(text=line)
+        else:
+            label = 'Paused' if state.paused else 'Preview ' + tree.preview_size + ' px'
+            layout.label(text=f"{label}  ·  {state.profile.cache.used / (1<<20):.1f} MiB cached")
+            node = tree.nodes.active
+            if node and node.name in state.profile.timings:
+                elapsed, hit = state.profile.timings[node.name]
+                layout.label(text=f"{node.name}  ·  {elapsed:.2f} ms" + ("  ·  Cached" if hit else ""))
         for panel in (NODE_PT_material_controls, NODE_PT_designer_graph, NODE_PT_material_paint,
                       NODE_PT_designer_publish):
             heading, content = layout.panel(panel.__name__, default_closed=panel == NODE_PT_designer_graph)
@@ -423,4 +478,4 @@ def listen(enable):
         clear()
 
 
-classes = (MATERIAL_OT_graph_scopes, SCENE_PT_designer, MATERIAL_OT_designer_workspace, MATERIAL_OT_inspect_graph, NODE_PT_designer_graph, NODE_PT_designer_publish)
+classes = (MATERIAL_OT_graph_preview, MATERIAL_OT_graph_scopes, SCENE_PT_designer, MATERIAL_OT_designer_workspace, MATERIAL_OT_inspect_graph, NODE_PT_designer_graph, NODE_PT_designer_publish)

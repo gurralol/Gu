@@ -49,6 +49,17 @@ def run():
         assert state.studio and not state.studio.error and state.output == 'height', state
         assert set(bpy.data.objects) == objects
         shot("designer_" + shape.lower())
+    total = state.updates
+    other = next(n for n in tree.nodes if getattr(n, 'op', '') == 'LEVELS')
+    other.p_InBlack = .05
+    yield .7
+    assert state.updates == total and state.profile.timings[node.name][1]
+    assert bpy.ops.material.graph_preview(action='PAUSE') == {'FINISHED'}
+    node.p_Seed += 1
+    yield .65
+    assert state.paused and state.updates == total
+    bpy.ops.material.graph_preview(action='RESUME')
+    assert state.updates == total + 1 and not state.paused
     tree.nodes.remove(next(n for n in tree.nodes if getattr(n, 'channel', '') == 'height'))
     yield .55
     assert "Pinned" in state.error
