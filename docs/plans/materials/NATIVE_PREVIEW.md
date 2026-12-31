@@ -1,0 +1,93 @@
+# Testing native texture paint in Gu
+
+**Use a separate test project.** The native material format is experimental. Keep an
+untouched master and its external files. Opening and saving a native project in
+a build without these DNA fields can lose the stack. The current build keeps the
+existing painting workflow available.
+
+## First project
+
+1. Use a local material on a UV-unwrapped mesh. Enable Developer Extras and open
+   Material Painting. With no existing layers and one tile, choose a resolution
+   and **Start Native Paint (Experimental)**.
+2. Select a paint layer and its color canvas. Paint in Texture Paint mode. Add a
+   mask, select it, paint a second stroke, then switch back to color. The panel
+   shows the active image. Leave a layer hidden to check its contents later.
+3. Save under a new name. Reopen in this Gu build. Check the visible result,
+   reveal the hidden layer, inspect its mask, and try a fresh stroke and undo.
+   Undo history starts over when the file opens.
+4. For a shader preview use **Publish** on a material with a single Principled
+   shader. Publish again after changing the stack and before rendering. The
+   connection uses color, roughness and metallic snapshots. It does not update
+   during painting. **Disconnect** restores the original connections on an
+   intact adapter. Avoid editing the generated nodes or using animated inputs.
+5. **Merge to Copy** and **Flatten to Copy** create separate materials. Assign
+   the result explicitly to inspect it. Merge keeps hidden copies of the sources.
+   Flatten keeps the baked canvases. Both support standard channels and sparse
+   tiles with available sources. Check the original before discarding any copy.
+
+The shader can be disconnected throughout painting and export. To inspect the
+active material in Gu's Python console, supply a new image name and an unused
+absolute directory. Export writes EXR maps including height and derived normals.
+
+```python
+import bpy
+bpy.ops.paint.native_evaluate(channel="roughness", tile=1001, output="Roughness check")
+bpy.ops.paint.native_export(directory="/tmp/gu-paint-test-01")
+```
+
+## Older files
+
+The developer importer in `tools/painting/native_import.py` is separate from
+normal loading. In a disposable copy, add the checkout's `tools/painting`
+directory to the Python path. Inspect the active material before conversion.
+
+```python
+import native_import
+source = bpy.context.object.active_material
+problems = tuple(native_import.issues(source))
+print(problems)
+if not problems:
+    candidate = native_import.convert_copy(source)
+    print(candidate.name)
+```
+
+The importer creates an unassigned material. It traces and detaches the managed
+output chains on the copy, keeping the artist's original inputs. Compare all
+channels and layer sources before using the candidate. A clean preflight cannot
+guarantee equivalence for hand-edited graphs. Some procedural layers, animated
+materials, custom outputs, nested effects and external references remain outside
+the tested conversion set. Keep those projects on the existing workflow.
+
+## When something goes wrong
+
+- If saving reports a missing tile or an unsaved external image, keep the session
+  open. Preserve the previous file. Restore the missing source or save the edited
+  external image separately. Retry to a new path and check it in another process.
+  Save Copy can include dirty external native sources while retaining the current
+  session's pending edits. It does not collect every clean external dependency.
+- Keep file versions enabled. After a bad save, copy the previous `.blend1` to a
+  separate `.blend` file before reopening it. For an interrupted session use
+  **File → Recover → Auto Save** and save the recovered project under a new name.
+  Check the hidden layers and masks as well as the shader. A snapshot can be stale.
+- If an adapter is damaged, preserve its wiring. Export from the stack and test
+  reconnection on a separate material. Deleting artist nodes is unnecessary.
+
+## Qualification
+
+See [the implementation checklist](../NATIVE_LAYER_BACKENDS_PLAN.md) and
+[baseline measurements](NATIVE_BASELINE.md). The background regression scripts
+live in `tests/python/sculpt_paint/materials`. Long tests accept these arguments
+after Blender's `--` separator and require unused output paths.
+
+| Script | Arguments | Checks |
+| --- | --- | --- |
+| native_endurance.py | `1800 session.jsonl` | Projection, evaluation, undo, redo, reload and resident memory |
+| native_io.py | `io.json 2048` | Two sparse tiles with patch and dense saves, exact pixel checks |
+| native_publish.py | `--eevee` | Cycles and EEVEE snapshots, link preservation and tile reload |
+| native_import_test.py | Frozen corpus directory | Independent copies and rejection of altered inputs |
+
+Run foreground tests only in isolated factory sessions with their own preferences
+and temporary directories. The scripts close their test windows. For timed recovery
+run `native_autosave.py` with `DIR --immediate` in the window and `DIR --verify`
+in a separate background process using the same directory.

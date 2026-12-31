@@ -91,7 +91,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2a Export standard and sparse tiled EXR maps from native data to a new directory without a shader.
 - [ ] 18.2b Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
-- [ ] 18.3b Switch the UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
+- [ ] 18.3c Switch the UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -173,6 +174,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 19.3b — native_io.py measured six alternating 128 px patch and dense saves of two noisy 2048² tiles with decoding and exact checksums after every reopen. Excluding the first sample, median patch save fell from 1155.7 to 583.5 ms, dense from 1179.3 to 1149.5 ms, patch open from 11.8 to 11.5 ms and patch decode plus checksum from 134.0 to 132.9 ms. These are local temporary files, uncompressed. The changed tile is still encoded in full. Failed saves, duplication, merge, publish and export tests passed.
 
 15.4d — native_import.convert_copy now detaches the four verified legacy output chains on the new material by default, preserving the original shader inputs. detach=False retains the graph for comparison only. Frozen V1/V2, groups, patterns, direct anchors, artist RGB and IOR connections, adapter attach/disconnect and four map comparisons passed. Muted, rewired and externally consumed outputs refused before allocation. Internal operation links still need a full audit.
+
+18.3b — Added [experimental workflow and recovery notes](materials/NATIVE_PREVIEW.md). Verified native_ui.py in a factory window, native_independent.py and native_export.py in background, detached migration against the frozen fixtures and all 91 painting and adjacent CTest cases. Publication remains manual and native setup remains opt-in.
 
 ## Part II — Harden and optimize native sculpt layers
 
