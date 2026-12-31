@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Mouse editing shared between the Image Editor and 3D View."""
+import math
+import bpy
+import gpu
+from bpy_extras.view3d_utils import location_3d_to_region_2d
+from gpu_extras.batch import batch_for_shader
+from mathutils import Vector
+
+from . import material_surface_paths as paths
+
+
+def draw(primitive, coords, color):
+    if not coords:
+        return
+    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+    shader.bind()
+    shader.uniform_float("color", color)
+    batch_for_shader(shader, primitive, {'pos': coords}).draw(shader)
+
+
+def knob(center, color):
+    ring = [center + Vector((math.cos(i*math.pi/8), math.sin(i*math.pi/8))) * 5 for i in range(16)]
+    draw('TRIS', [p for i in range(16) for p in (center, ring[i-1], ring[i])], color)
+    draw('LINE_LOOP', ring, (.04, .04, .04, 1.))
+
+
+class Handles:
+    def __init__(self, context, surface, region, points):
+        self.region = region
+        self.area = context.area
+        self.editor = self.area.type == 'IMAGE_EDITOR'
+        self.surface = surface
+        self.points = points
+        self.drag = None
+        self.space = bpy.types.SpaceImageEditor if self.editor else bpy.types.SpaceView3D
+        self.callback = self.space.draw_handler_add(self.overlay, (), 'WINDOW', 'POST_PIXEL')
+
+    def close(self):
+        self.space.draw_handler_remove(self.callback, 'WINDOW')
+
+    def screen(self, p):
+        if self.editor:
+            return Vector(self.region.view2d.view_to_region(*p['uv'], clip=False))
+        rv = self.area.spaces.active.region_3d
+        return location_3d_to_region_2d(self.region, rv, Vector(p['point']))
+
+    def overlay(self):
+        if bpy.context.region != self.region:
+            return
+        coords = [c for p in self.points if (c := self.screen(p)) is not None]
+        if not coords:
+            return
+        old_width = gpu.state.line_width_get()
+        try:
+            gpu.state.line_width_set(2.)
+            if len(coords) > 1:
+                closed = bpy.context.scene.material_surface.closed
+                draw('LINE_LOOP' if closed else 'LINE_STRIP', coords, (1., .49, .08, 1.))
+            for center in coords:
+                knob(center, (1., .8, .2, 1.))
+            for p in self.points:
+                if 'tangent' in p:
+                    a, b = self.screen(p), self.screen(p['tangent'])
+                    if a is not None and b is not None:
+                        draw('LINES', [a, b], (.3, .7, 1., 1.))
+                        knob(b, (.3, .7, 1., 1.))
+        finally:
+            gpu.state.line_width_set(old_width)
+
+    def motion(self, context, event):
+        points = self.points
+        region = self.region
+        mouse = Vector((event.mouse_x-region.x, event.mouse_y-region.y))
+        if event.type == 'BACK_SPACE' and event.value == 'PRESS' and points:
+            points.pop()
+            self.drag = None
+        if event.type == 'LEFTMOUSE':
+            if event.value == 'RELEASE':
+                self.drag = None
+                return
+            for index, handle in enumerate(points):
+                for key in ('tangent', ''):
+                    if key and key not in handle:
+                        continue
+                    co = self.screen(handle[key] if key else handle)
+                    if co is not None and (mouse-co).length <= 10:
+                        self.drag = (index, key or ('tangent' if event.shift else ''))
+                        return
+            points.append(self.surface.pick(context, region, mouse))
+            points[-1]['pressure'] = float(event.pressure) if event.is_tablet else 1.
+            self.drag = (len(points)-1, 'tangent' if event.shift else '')
+        if event.type == 'MOUSEMOVE' and self.drag:
+            index, key = self.drag
+            hit = self.surface.pick(context, region, mouse)
+            if key:
+                points[index][key] = hit
+            else:
+                points[index].update(hit)
+
+
+def restore(surface, points):
+    for point in points:
+        point.update(paths.anchor(surface, point))
+        if 'tangent' in point:
+            point['tangent'].update(paths.anchor(surface, point['tangent']))

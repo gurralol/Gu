@@ -48,6 +48,8 @@ def run():
     assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
     opt = ctx.scene.material_surface
     opt.tool = tool
+    opt.width = .26
+    opt.spacing = .33
     yield .55
     next(r for r in area.regions if r.type == 'UI').active_panel_category = 'Tool'
     bpy.ops.ed.undo_push(message="Empty canvas")
@@ -63,6 +65,12 @@ def run():
     begin()
     yield .25
     event('LEFTMOUSE', 5, 5)
+    if tool != 'FILL':
+        yield .2
+        event('LEFTMOUSE', 42, -25)
+        yield .2
+        shot("handles")
+        event('RET')
     yield .5
     shot('result')
     assert surf.pixels(target().coverage, 1001)[..., 3].max() > .5

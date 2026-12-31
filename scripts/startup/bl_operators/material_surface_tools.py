@@ -5,10 +5,14 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, PointerProperty
 from bpy.types import Operator, Panel, PropertyGroup
 
-from . import material_surface_mesh as surf, paint_stack
+from . import material_surface_mesh as surf, material_surface_source as source, paint_stack
+from .material_surface_source import rebuild
 
 
-TOOLS = [('FILL', "Polygon Fill", "Paint the chosen region on the active coverage or mask")]
+TOOLS = [
+    ('FILL', "Polygon Fill", "Paint the chosen region on the active coverage or mask"),
+    ('STITCHES', "Stitches", "Place editable stitches along a path on the surface"),
+]
 MODES = [
     ('FACE', "Face", "The clicked polygon"),
     ('ELEMENT', "Connected Element", "Faces sharing edges, stopping at hidden faces"),
@@ -20,6 +24,12 @@ MODES = [
 
 class MaterialSurfaceSettings(PropertyGroup):
     tool: EnumProperty(name="Tool", items=TOOLS)
+    width: FloatProperty(name="Width", min=.00001, default=.14, subtype='DISTANCE', precision=4)
+    spacing: FloatProperty(name="Spacing", min=.00001, default=.19, subtype='DISTANCE', precision=4)
+    twist: FloatProperty(name="Twist", subtype='ANGLE')
+    taper: FloatProperty(name="Taper", min=0, max=1, subtype='FACTOR')
+    closed: BoolProperty(name="Closed Loop")
+    smooth: BoolProperty(name="Smooth")
     mode: EnumProperty(name="Region", items=MODES)
     action: EnumProperty(name="Coverage", items=[
         ('ADD', "Add", "Reveal the chosen area"), ('SUBTRACT', "Subtract", "Erase the chosen area"),
@@ -62,12 +72,16 @@ class MATERIAL_OT_surface_draw(Operator):
     bl_label = "Paint Surface"
     bl_options = {'UNDO', 'BLOCKING'}
 
+    edit: BoolProperty(options={'SKIP_SAVE'})
+
     @classmethod
     def poll(cls, context):
         return bool(context.area and context.area.type in {'IMAGE_EDITOR', 'VIEW_3D'} and
                     context.mode in {'OBJECT', 'PAINT_TEXTURE'} and stack_for(context))
 
     def _finish(self, context):
+        if self._handles:
+            self._handles.close()
         self._geometry.__exit__(None, None, None)
         context.window.cursor_modal_restore()
         context.workspace.status_text_set(None)
@@ -80,12 +94,21 @@ class MATERIAL_OT_surface_draw(Operator):
         try:
             obj = context.object
             stack = surf.target(obj, obj.active_material)
-            surf.region_image(stack)
+            self._tool = settings(context).tool
+            self._handles = None
+            self._edit = stack.active.uid if self.edit else ""
+            if self._tool == 'FILL':
+                surf.region_image(stack)
             self._region = next(r for r in context.area.regions if r.type == 'WINDOW')
             self._geometry = surf.geometry(obj, context.evaluated_depsgraph_get())
             self._mesh = self._geometry.__enter__()
             try:
-                self._surface = surf.Surface(obj, self._mesh, settings(context).sets)
+                self._surface = surf.Surface(obj, self._mesh, self._tool == 'FILL' and settings(context).sets)
+                if self._tool != 'FILL':
+                    from . import material_surface_edit
+                    points = source.description(stack.active)['handles'] if self.edit else []
+                    material_surface_edit.restore(self._surface, points)
+                    self._handles = material_surface_edit.Handles(context, self._surface, self._region, points)
             except Exception:
                 self._geometry.__exit__(None, None, None)
                 raise
@@ -93,7 +116,9 @@ class MATERIAL_OT_surface_draw(Operator):
             self.report({'WARNING'}, str(error))
             return {'CANCELLED'}
         context.window.cursor_modal_set('CROSSHAIR')
-        context.workspace.status_text_set("Left click to fill   •   Ctrl click to erase   •   Esc to cancel")
+        context.workspace.status_text_set(
+            "Click or drag a point   •   Shift drag tangent   •   Backspace remove   •   Enter apply   •   Esc cancel"
+            if self._handles else "Left click to fill   •   Ctrl click to erase   •   Esc to cancel")
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
 
@@ -103,6 +128,30 @@ class MATERIAL_OT_surface_draw(Operator):
             return {'CANCELLED'}
         if event.type in {'MIDDLEMOUSE', 'WHEELUPMOUSE', 'WHEELDOWNMOUSE'}:
             return {'PASS_THROUGH'}
+        if self._handles:
+            apply = event.type in {'RET', 'NUMPAD_ENTER'} and event.value == 'PRESS'
+            try:
+                if not apply:
+                    self._handles.motion(context, event)
+                    context.area.tag_redraw()
+                    return {'RUNNING_MODAL'}
+                stack = stack_for(context)
+                if not stack or self._edit and stack.active.uid != self._edit:
+                    raise ValueError("Restore the active layer")
+                source.create(context.object, self._surface, self._handles.points, source.settings(settings(context)),
+                              self._tool, stack.active if self._edit else None)
+                context.view_layer.update()
+                paint_stack.select_canvas(context.object.active_material)
+            except (RuntimeError, ValueError) as error:
+                if not apply:
+                    context.workspace.status_text_set(str(error) + "   •   Esc cancel")
+                    return {'RUNNING_MODAL'}
+                self.report({'WARNING'}, str(error))
+                return {'CANCELLED'}
+            finally:
+                if apply:
+                    self._finish(context)
+            return {'FINISHED'}
         if event.type == 'LEFTMOUSE' and event.value == 'PRESS':
             try:
                 region = self._region
@@ -118,12 +167,58 @@ class MATERIAL_OT_surface_draw(Operator):
         return {'RUNNING_MODAL'}
 
 
+class MATERIAL_OT_surface_settings(Operator):
+    """Load this layer's saved settings or render edits using the same handles"""
+    bl_idname = "material.surface_settings"
+    bl_label = "Edit Surface Layer"
+    bl_options = {'UNDO'}
+
+    load: BoolProperty()
+
+    def execute(self, context):
+        stack = stack_for(context)
+        opt = settings(context)
+        try:
+            data = source.description(stack.active if stack else None)
+            if self.load:
+                opt.tool = data['tool']
+                for key, value in data['options'].items():
+                    setattr(opt, key, value)
+            else:
+                if opt.tool != data['tool']:
+                    raise ValueError("Load settings for this layer first")
+                with surf.geometry(context.object, context.evaluated_depsgraph_get()) as mesh:
+                    source.create(context.object, surf.Surface(context.object, mesh), data['handles'],
+                                  source.settings(opt), opt.tool, stack.active)
+                context.view_layer.update()
+                paint_stack.select_canvas(context.object.active_material)
+        except (RuntimeError, ValueError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
 def draw_tools(layout, context):
     opt = settings(context)
     layer = stack_for(context).active
     layout.use_property_decorate = False
     if len(TOOLS) > 1:
         layout.prop(opt, 'tool', text="")
+    existing = layer.get('gu_surface_tool')
+    if existing:
+        row = layout.row(align=True)
+        row.label(text=layer.name, icon='CURVE_DATA')
+        row.operator("material.surface_settings", text="Load Settings").load = True
+    if opt.tool != 'FILL':
+        for key in source.FIELDS[opt.tool]:
+            layout.prop(opt, key)
+        layout.operator("material.surface_draw", text="New " + source.LABELS[opt.tool], icon='ADD')
+        if existing == opt.tool:
+            row = layout.row(align=True)
+            row.operator("material.surface_draw", text="Edit Points").edit = True
+            row.operator("material.surface_settings", text="Apply Settings")
+            layout.label(text="Edits replace generated coverage", icon='INFO')
+        return
     layout.prop(opt, 'mode')
     if opt.mode == 'ID':
         layout.prop(opt, 'role')
@@ -162,7 +257,8 @@ class IMAGE_PT_material_surface(_SurfacePanel, Panel):
     bl_space_type = 'IMAGE_EDITOR'
 
 
-classes = (MaterialSurfaceSettings, MATERIAL_OT_surface_draw, VIEW3D_PT_material_surface, IMAGE_PT_material_surface)
+classes = (MaterialSurfaceSettings, MATERIAL_OT_surface_draw, MATERIAL_OT_surface_settings,
+           VIEW3D_PT_material_surface, IMAGE_PT_material_surface)
 
 
 def register(enable):

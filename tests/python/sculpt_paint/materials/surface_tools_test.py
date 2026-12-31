@@ -103,6 +103,47 @@ class Fill(unittest.TestCase):
         np.testing.assert_array_equal(alpha(obj)[:, 0], [1, 0]*32)
 
 
+def handle(surface, x, y):
+    from mathutils import Vector
+    return surface.anchor(surface.bvh.find_nearest(Vector((x, y, 0.))))
+
+
+class Paths(unittest.TestCase):
+    def test_stitch_and_deform(self):
+        from bl_operators import material_surface_paths as paths, material_surface_source as source
+        obj = setup()
+        surface = surf.Surface(obj, obj.data)
+        pts = [handle(surface, x, y) for x, y in ((.1, .2), (1.5, .2), (2., .8), (3.8, .8))]
+        pts[1]['tangent'] = handle(surface, 1.65, .35)
+        opt = bpy.context.scene.material_surface
+        opt.tool = 'STITCHES'
+        opt.width, opt.spacing, opt.twist, opt.taper = .32, .46, .17, .2
+        options = source.settings(opt)
+        marks = list(paths.stitches(surface, pts, options))
+        self.assertGreater(len(marks), 7)
+        self.assertLess(marks[0][-1], marks[len(marks)//2][-1])
+        layer = source.create(obj, surface, pts, options, 'STITCHES')
+        original = alpha(obj)
+        self.assertTrue(original.max() > .5)
+        source.rebuild(obj, layer)
+        np.testing.assert_array_equal(original, alpha(obj))
+        opt.closed = True
+        self.assertEqual(bpy.ops.material.surface_settings(), {'FINISHED'})
+        self.assertFalse(np.array_equal(original, alpha(obj)))
+        opt.closed = False
+        bpy.ops.material.surface_settings(load=True)
+        self.assertTrue(opt.closed)
+        obj.data.vertices[3].co.z = obj.data.vertices[8].co.z = .5
+        obj.data.update()
+        bpy.context.view_layer.update()
+        moved = list(paths.stitches(surf.Surface(obj, obj.data), pts, options))
+        self.assertGreater(max(p[0][2] for p in moved), .3)
+        self.assertGreater(max(abs(p[3][0]) for p in moved), .2)
+        source.rebuild(obj, layer)
+        with self.assertRaisesRegex(ValueError, "three points"):
+            source.create(obj, surface, pts[:1], options, 'STITCHES')
+
+
 if __name__ == '__main__':
     if not unittest.main(argv=[__file__], exit=False).result.wasSuccessful():
         raise AssertionError("Surface tool checks failed")

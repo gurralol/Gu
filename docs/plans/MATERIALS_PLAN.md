@@ -307,7 +307,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 ### 12. Specialized painting tools
 
 - [x] **12.1** Add face, connected element, UV island, material and ID fills with additive, subtractive and replace modes. Test mirrored UVs, hidden faces and operations spanning sets.
-- [ ] **12.2** Add editable surface paths with handles, spacing, twist, taper, closed loops and repeatable stitch stamps. Recompute normals at bends and preserve path position on a deforming mesh with stable topology.
+- [x] **12.2** Add editable surface paths with handles, spacing, twist, taper, closed loops and repeatable stitch stamps. Recompute normals at bends and preserve path position on a deforming mesh with stable topology.
 - [ ] **12.3** Add continuous ribbon strokes with width profiles and texture phase. Test tight corners, seams, joins and end caps. Save editable paths as independent layer sources.
 - [ ] **12.4** Add decal placement, surface wrapping, projection depth, backface limits, handles, opacity and channel selection. Test a curved helmet, a thin wall and multiple UV tiles.
 - [ ] **12.5** Add projected reference images and stencils with lockable camera, flip, scale and rotation. Restore viewport state on cancel. Verify color handling against imported swatches.
@@ -612,3 +612,5 @@ measurements where relevant, limitations and the path to any external review fil
 **11.2** — history_test.py round-tripped 5,000 samples in multiple blocks on an editable layer, retained the earlier brush spacing and rejected an incomplete record. Stores brush / tip identifiers and dynamics. Pixel-dependent tools need 11.6 checkpoints.
 
 **11.3** — history_test.py captured front view with clipped start, verified barycentrics and recomputed visible texels from serialized triangles after leaving the view. Separate islands share the projection. Texture set IDs exclude unrelated slots. Triangles straddling the eye plane are skipped.
+
+**12.2** — Five surface_tools_test.py cases passed. Checked open and closed paths, independent taper and twist, a custom tangent, exact regeneration and changed normals on a bent panel strip. Foreground STITCHES checked Esc, two handle picks, Enter, undo and larger UI. Replaced driver-dependent point sizes with explicit handle disks. The [path guide](materials/SURFACE_TOOLS.md) explains regeneration and stable topology.
