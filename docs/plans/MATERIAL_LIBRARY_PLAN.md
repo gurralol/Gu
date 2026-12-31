@@ -301,7 +301,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.4a06** Stylized · mask 002–008 (7).
 - [x] **L7.4a07** Stylized · generator 002–006 (5).
 - [x] **L7.4a08** Stylized · brush 002–009 (8).
-- [ ] **L7.4a09** Stylized · brush 010–017 (8).
+- [x] **L7.4a09** Stylized · brush 010–017 (8).
 - [ ] **L7.4a10** Stylized · brush 018–025 (8).
 - [ ] **L7.4a11** Stylized · grunge 002–010 (9).
 - [ ] **L7.4a12** Stylized · grunge 011–020 (10).
@@ -642,3 +642,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.4a07** — f50030167c5e · ledger 1 · 5 local candidates, 0 release approvals · 4.014 s · 2,627,282 bytes. Checked clustered dabs, shadow contours, dotted falloff and irregular star scatter. See `Stage5/Review/L7.4a07/report.json` and `sheet.png`.
 
 **L7.4a08** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 3.089 s · 3,029,609 bytes. Checked hard and porous tips, tapered lines, parallel sweeps, dotted tone and woodcut chatter. See `Stage5/Review/L7.4a08/report.json` and `sheet.png`.
+
+**L7.4a09** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 3.196 s · 4,100,196 bytes. Inspected interrupted crayon lines, oblique nibs, fan traces and the narrow rigger. See `Stage5/Review/L7.4a09/report.json` and `sheet.png`.

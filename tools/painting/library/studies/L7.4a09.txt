@@ -1,0 +1,8 @@
+Wax Crayon | stud 9 8 .24 -11 | .8 .91 .41 .45 .27 | 105 15 .6 random .05
+Charcoal Vine | needle 2 3 .23 21 | .93 .95 .39 .41 .03 | 78 16 .69 fixed .036
+Graphite Side | slot 1 1 .21 45 | .85 .94 .64 .44 .05 | 111 11 .55 fixed .022
+Greasy Pencil | pebble 1 1 .24 7 | .96 .89 .43 .34 .08 | 56 11 .85 rake .019
+Pointed Round | drop 1 1 .15 90 | .81 .94 .29 .28 .011 | 87 8 .95 rake .01
+Fan Bristle | fan 1 1 .075 -12 | .93 .87 .22 .34 .02 | 118 13 .7 rake .014
+Mop Wash | cloud 1 1 .22 0 | .98 .98 .56 .36 .026 | 158 9 .46 random .026
+Rigger | rib 1 1 .073 1 | .98 .83 .27 .27 .014 | 52 12 .92 rake .003
