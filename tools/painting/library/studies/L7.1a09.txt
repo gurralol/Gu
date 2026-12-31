@@ -1,0 +1,9 @@
+Weld Discoloration | @cavity | sine 2 14 .06 | union .38 .71 .18 .82
+Handling Polish | @curvature | grain 12 7 | multiply .54 1.24 .22 .68
+Oil in Seams | @cavity | !edge 37 | multiply .41 1.77
+Heat Bleaching | @position.B | noise 13 | union .36 1.56 .27 .9
+Flaking Primer | @curvature | island 71 | difference .8 1.2 .22 .63
+Wheel Scuffs | @normal.B | ring 3 3 .06 | multiply .8 .8 .12 .67
+Crease Grime | !@ao | grunge 19 2 | union .23 .72 .09 .57
+Grinding Scratches | grain 8 25 falling | @curvature | multiply .67 .47 .15 .59
+Rain Trails | grain 9 23 vertical | @position.G | max .53 1 .42 .76

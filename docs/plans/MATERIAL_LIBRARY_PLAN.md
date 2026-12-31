@@ -215,7 +215,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.1a06** Industrial · procedural 007–012 (6).
 - [x] **L7.1a07** Industrial · smart 002–007 (6).
 - [x] **L7.1a08** Industrial · smart 008–014 (7).
-- [ ] **L7.1a09** Industrial · mask 002–010 (9).
+- [x] **L7.1a09** Industrial · mask 002–010 (9).
 - [ ] **L7.1a10** Industrial · generator 002–006 (5).
 - [ ] **L7.1a11** Industrial · brush 002–008 (7).
 - [ ] **L7.1a12** Industrial · brush 009–015 (7).
@@ -468,3 +468,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.1a07** — f50030167c5e · ledger 1 · 6 local candidates, 0 release approvals · 32.336 s · 3,940,508 bytes. Checked the six editable wear recipes on curved and recessed shapes, including copper runoff and gear recesses. See `Stage5/Review/L7.1a07/report.json` and `sheet.png`.
 
 **L7.1a08** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 37.87 s · 3,823,626 bytes. Inspected upper dust, corner exposure and lower pooling. The amber stair coating remained visible underneath the wear. See `Stage5/Review/L7.1a08/report.json` and `sheet.png`.
+
+**L7.1a09** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 7.827 s · 10,015,129 bytes. Inspected raw directional, cavity, curvature and height responses with their complements. See `Stage5/Review/L7.1a09/report.json` and `sheet.png`.
