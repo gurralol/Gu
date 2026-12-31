@@ -335,6 +335,7 @@ template. External assets must be cleared for the actual distribution method.
 
 ### L9. Growth toward 7,600
 
+- [x] **L9.1a** Evaluate catalog searches with scripted examples and record the voluntary feedback still needed.
 - [ ] **L9.1** Review search gaps and failed artist tasks from voluntary feedback. Compare the usefulness of new materials, brushes and reusable generators. Rebalance future category targets only with a recorded decision.
 - [x] **L9.2** Plan cumulative review gates at 1500, 3000, 5000 and 7600 items. Create a versioned pack allocation before each wave, subtract released IDs and repeat L7 and L8. The proposed increments are 530, 1500, 2000 and 2600.
 - [x] **L9.3** Rebuild older assets against each supported graph schema. Keep regression renders and support pinned versions. Document deprecated items, replacements and last compatible builds.
@@ -711,3 +712,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L8.4** — `launch_freeze.py freeze` and a separate `verify` passed against all five exact archives and the supporting evidence. `Stage5/ReleaseCandidate/Freeze/Checksums.json` SHA-256 `379ffd4fe85ebde41c02912c24f6f02b0629ff8ca568dfe07605149c4b197c15`. All 29 library unit tests passed, including changed or missing evidence and overwrite refusal. The [collection guide](materials/LAUNCH.md) links the [build recipe](../../tools/painting/library/studies/REBUILD.md). Frozen for internal review only. No public release, no inferred permissions and no uploads.
 
 **L8.4a** — The six pilot records were authored in Stage 2 as revision 1 and rebuilt in Stage 3 as revision 2. Stage 4 retained the exact revision 2 payloads. Recorded their local source and authoring transitions through revision 2, with no permission or release approval inferred. `pilot_revisions.py`, `launch_freeze.py verify` and all 30 unit tests passed, including rejection of payload, status and approval changes. `Stage5/ReleaseCandidate/RevisionAudit.json` supplements the unmodified historical freeze. All 970 ledger revisions now match and the original checksum remains valid.
+
+**L9.1a** — `search_review.py` indexed all 970 candidates from the five local packs and ran 24 scripted queries, eight with no matches. [Search notes](materials/LAUNCH.md#search-and-voluntary-feedback) record wording, type filters, false-positive groups and voluntary prompts. Full results are in `Stage5/SearchReview.json`. No user activity was collected. The parent L9.1 review remains open pending voluntary artist feedback. No allocation changed.

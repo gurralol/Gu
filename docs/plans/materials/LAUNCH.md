@@ -45,3 +45,21 @@ size tables and build instructions are in `Stage5/ReleaseCandidate/Freeze`.
 See the [build recipe](../../../tools/painting/library/studies/REBUILD.md)
 for verification commands and clean rebuilds. Keep the prior archives for
 existing projects and repeat review for any changed source or dependency.
+
+## Search and voluntary feedback
+
+`search_review.py` ran 24 scripted searches against the 970 local IDs. Eight
+returned nothing. In Brush, **freckle** found Freckle Spray while **freckles**
+missed it. In Mask, **convex wear** worked and **edge wear** missed. Pattern
+found **tartan** and missed **plaid**. Generator found slope, edge and streak,
+with no matches for wear or moss. The broad term **dust** returned 245 items
+because it also matches Industrial. **Rain** includes drain covers. See
+`Stage5/SearchReview.json` for the tested terms, filters and top results.
+
+For L9.1, volunteers can share a task they tried, their search words and
+filter, what they expected and whether a result worked. If they got stuck,
+what did they use instead? For a repeated task like weathering a prop, which
+would save more work, a ready material, a brush or a reusable generator?
+No personal details or project files are needed. These probes cannot establish
+artist preferences. Keep category targets unchanged until that feedback is
+reviewed and the decision recorded.
