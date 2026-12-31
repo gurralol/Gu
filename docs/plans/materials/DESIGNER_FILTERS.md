@@ -86,3 +86,18 @@ uses a whole-image label field and merges edges in small blocks. Bounds and
 centroids need a global coordinate sort. Allow 272 bytes per pixel for the
 sort and derived fields. If the budget is insufficient reduce resolution or
 increase the evaluation budget before requesting these outputs.
+
+## Surface conversion
+
+Connect **Shape** → **Bevel** → **Height to Normal** → Normal. Use Strength
+to control relief. Heights use pixels by default or meters when tied to the
+graph's physical width. Normal images encode XYZ into RGB in [0, 1]. Choose
+OpenGL for +Y or DirectX for −Y consistently throughout a graph. Normal Blend
+reorients detail over the base using the mask and strength, then renormalizes.
+Normal to Curvature returns 0.5 for a plane and brighter values for convex shapes.
+
+Height AO estimates visibility along eight directions using a sparse set of
+distances out to the selected radius on each axis. White means visible. Height
+Cavity compares the center to the surrounding Gaussian average. White indicates
+a depression. Both approximate a height field and cannot see separate objects,
+overhangs or other geometry. Use Mesh Maps for scene-aware occlusion.

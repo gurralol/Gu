@@ -565,3 +565,123 @@ def island_color(ctx, data, settings):
             field[..., i] = value[groups].reshape(ids.shape)
         field[ids == 0] = 0
     return {'Color': field}
+
+
+def _normalize(value):
+    norm = np.linalg.norm(value, axis=-1, keepdims=True)
+    if np.any(norm < 1e-8):
+        raise ValueError("A tangent normal needs a nonzero direction")
+    return value / norm
+
+
+def _normal(value, directx=False):
+    v = value*2-1
+    if directx:
+        v[..., 1] *= -1
+    return _normalize(v)
+
+
+def _encode(n, directx=False):
+    result = n*.5+.5
+    if directx:
+        result[..., 1] = 1-result[..., 1]
+    return result
+
+
+_FLAT = ('NORMAL', (.5, .5, 1.))
+_FORMAT = {'Format': ('OPENGL', 'DIRECTX')}
+_HEIGHT = {'Height': ('HEIGHT', 0.)}
+_UNITS = {'Strength': _STRENGTH, 'Units': ('PIXELS', 'METERS')}
+
+
+def _scale(ctx, settings):
+    return settings['Strength'] * (ctx.width/ctx.size if settings['Units'] == 'METERS' else 1.)
+
+
+@operation('HEIGHT_NORMAL', 'Height to Normal', 'Surface', inputs=_HEIGHT, outputs={'Normal': 'NORMAL'},
+           params={**_UNITS, **_FORMAT}, description="Convert slopes to normalized tangent-space directions")
+def height_normal(ctx, data, settings):
+    blocks = _blocks(ctx, ctx.width*ctx.height*12)
+    out = np.empty((ctx.height, ctx.width, 3), np.float32)
+    scale = _scale(ctx, settings)
+    for region in blocks:
+        x, y = _gradient(data['Height'], region, ctx.wrap)
+        normal = np.concatenate((-scale*x, -scale*y, np.ones_like(x)), axis=2)
+        out[region] = _encode(_normalize(normal), settings['Format'] == 'DIRECTX')
+    return {'Normal': out}
+
+
+@operation('NORMAL_BLEND', 'Normal Blend', 'Surface',
+           inputs={'Base': _FLAT, 'Detail': _FLAT, 'Mask': ('MASK', 1.)}, outputs={'Normal': 'NORMAL'},
+           params={**_FORMAT, 'Strength': param(1., 0., 1.)},
+           description="Reorient the detail normal on the base tangent surface")
+def normal_blend(ctx, data, settings):
+    blocks = _blocks(ctx, ctx.width*ctx.height*12)
+    out = np.empty((ctx.height, ctx.width, 3), np.float32)
+    dx = settings['Format'] == 'DIRECTX'
+    for region in blocks:
+        base = _normal(data['Base'][region], dx)
+        detail = _normal(data['Detail'][region], dx)
+        mask = np.clip(data['Mask'][region]*settings['Strength'], 0, 1)
+        # Reoriented normal mapping. At the singular south pole choose a half-turn about X.
+        t = base.copy()
+        t[..., 2] += 1
+        u = detail.copy()
+        u[..., :2] *= -1
+        mixed = t*(np.sum(t*u, axis=-1, keepdims=True) / np.maximum(t[..., 2:], 1e-7))-u
+        pole = t[..., 2] < 1e-7
+        mixed[pole] = detail[pole]*(1., -1., -1.)
+        out[region] = _encode(_normalize(base*(1-mask)+mixed*mask), dx)
+    return {'Normal': out}
+
+
+@operation('CURVATURE', 'Normal to Curvature', 'Surface', inputs={'Normal': _FLAT},
+           outputs={'Curvature': 'MASK'}, params={**_FORMAT, 'Strength': _STRENGTH},
+           description="Estimate convex and concave curvature from tangent normal differences")
+def curvature(ctx, data, settings):
+    blocks = _blocks(ctx, ctx.width*ctx.height*4, halo=1)
+    out = np.empty((ctx.height, ctx.width, 1), np.float32)
+    for region in blocks:
+        pad = _normal(_pad(data['Normal'], region, 1, ctx.wrap), settings['Format'] == 'DIRECTX')
+        divergence = (pad[1:-1, 2:, 0] - pad[1:-1, :-2, 0] + pad[2:, 1:-1, 1] - pad[:-2, 1:-1, 1])
+        out[region][..., 0] = np.clip(.5 + .25*settings['Strength']*divergence, 0., 1.)
+    return {'Curvature': out}
+
+
+@operation('HEIGHT_AO', 'Height AO (Approximate)', 'Surface', inputs=_HEIGHT,
+           outputs={'AO': 'MASK'}, params={**_UNITS, 'Radius': param(8, 1, 128, unit='px')},
+           description="Approximate visibility along eight height-field horizons without mesh rays")
+def height_ao(ctx, data, settings):
+    blocks = _blocks(ctx, data['Height'].nbytes)
+    out = np.empty_like(data['Height'])
+    radius = int(settings['Radius'])
+    steps = sorted({1 << i for i in range(radius.bit_length())} | {radius})
+    scale = _scale(ctx, settings)
+    for region in blocks:
+        center = data['Height'][region]
+        x, y = _grid(region)
+        visibility = np.ones_like(center)
+        for dx, dy in ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)):
+            horizon = np.zeros_like(center)
+            length = (dx*dx + dy*dy)**.5
+            for d in steps:
+                cols = _bound(x.astype(np.int32)+dx*d, ctx.width, ctx.wrap)
+                rows = _bound(y.astype(np.int32)+dy*d, ctx.height, ctx.wrap)
+                slope = (data['Height'][rows, cols] - center)*(scale/(d*length))
+                np.maximum(horizon, slope, out=horizon)
+            visibility -= .125*horizon/np.hypot(1., horizon)
+        out[region] = np.maximum(0., visibility)
+    return {'AO': out}
+
+
+@operation('CAVITY', 'Height Cavity (Approximate)', 'Surface', inputs=_HEIGHT,
+           outputs={'Cavity': 'MASK'}, params={**_UNITS, 'Radius': param(4, 1, 32, unit='px')},
+           description="Estimate local depressions from height contrast without mesh rays")
+def cavity(ctx, data, settings):
+    radius = int(settings['Radius'])
+    blocks = _blocks(ctx, data['Height'].nbytes, halo=radius)
+    out = np.empty_like(data['Height'])
+    for region in blocks:
+        mean = _gaussian(data['Height'], region, radius, ctx.wrap)
+        out[region] = np.clip((mean-data['Height'][region])*_scale(ctx, settings), 0., 1.)
+    return {'Cavity': out}

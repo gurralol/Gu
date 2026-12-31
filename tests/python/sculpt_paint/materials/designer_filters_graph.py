@@ -27,10 +27,15 @@ def graph(family):
         node = md.add(tree, 'ISLAND_GRADIENT', x=40, y=0, Angle=30.)
         md.link(tree, ids, 'ID', node, 'ID')
         md.output(tree, node, 'Value', 'height')
+    elif family == '9.11':
+        bevel = filter_node('BEVEL', 'Mask', Width=10.)
+        node = md.add(tree, 'HEIGHT_NORMAL', x=40, y=0, Strength=8.)
+        md.link(tree, bevel, 'Height', node, 'Height')
+        md.output(tree, node, 'Normal', 'normal')
     return tree
 
 
-FAMILIES = ['9.7', '9.8', '9.9', '9.10']
+FAMILIES = ['9.7', '9.8', '9.9', '9.10', '9.11']
 if __name__ == '__main__':
     for family in FAMILIES:
         tree = graph(family)

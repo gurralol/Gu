@@ -185,6 +185,34 @@ def test_regions():
     print("PASS 9.10 tiled components, 4/8 connectivity, seam centroids, seeded and sampled colors")
 
 
+def test_surface():
+    ctx = Context(137, 131)
+    uv = ctx.uv()
+    flat = np.zeros_like(uv[..., :1])
+    normal = compare_tiles('HEIGHT_NORMAL', ctx, {'Height': flat})['Normal']
+    np.testing.assert_array_equal(normal, np.broadcast_to([.5, .5, 1], normal.shape))
+    np.testing.assert_array_equal(run('HEIGHT_AO', ctx, {'Height': flat})['AO'], 1.)
+    np.testing.assert_array_equal(run('CAVITY', ctx, {'Height': flat})['Cavity'], 0.)
+    np.testing.assert_array_equal(run('CURVATURE', ctx, {'Normal': normal})['Curvature'], .5)
+    y, x = np.indices(flat.shape[:2], dtype=np.float32)
+    ramp = (x*.3 + y*.4)[..., None]
+    gl = run('HEIGHT_NORMAL', ctx, {'Height': ramp})['Normal']
+    dx = run('HEIGHT_NORMAL', ctx, {'Height': ramp}, Format='DIRECTX')['Normal']
+    np.testing.assert_allclose(gl[32, 32]*2-1, np.array([-.3, -.4, 1.])/np.sqrt(1.25), atol=1e-5)
+    np.testing.assert_allclose(dx[..., 1], 1-gl[..., 1], atol=1e-6)
+    mixed = compare_tiles('NORMAL_BLEND', ctx, {'Base': gl, 'Detail': normal, 'Mask': 1+flat})['Normal']
+    np.testing.assert_allclose(mixed, gl, atol=1e-6)
+    dome = np.sqrt(np.maximum(0, 50**2 - (x-65)**2 - (y-65)**2))[..., None]
+    n = compare_tiles('HEIGHT_NORMAL', ctx, {'Height': dome})['Normal']
+    np.testing.assert_allclose(np.linalg.norm(n*2-1, axis=-1), 1., atol=1e-6)
+    c = compare_tiles('CURVATURE', ctx, {'Normal': n})['Curvature']
+    np.testing.assert_allclose(c[65, 65], .52, atol=1e-4)
+    ao = compare_tiles('HEIGHT_AO', ctx, {'Height': -dome}, Radius=128)['AO']
+    assert ao[65, 65] < .6
+    assert compare_tiles('CAVITY', ctx, {'Height': -dome}, Radius=32)['Cavity'][65, 65] > .75
+    print("PASS 9.11 flat, planar and spherical calibration, orientation, blending and tile seams")
+
+
 def examples():
     # Build small direct operation chains independently of node editor state.
     ctx = Context(256, 256)
@@ -199,6 +227,9 @@ def examples():
 
     islands = run('COMPONENTS', ctx, {'Mask': np.tile(mask[::2, ::2], (2, 2, 1))})
     yield '9.10', lambda: run('ISLAND_GRADIENT', ctx, islands, Variation=1.)['Value']
+
+    smooth = run('GAUSSIAN_BLUR', ctx, {'Value': mask}, Radius=14)['Value']
+    yield '9.11', lambda: run('HEIGHT_NORMAL', ctx, {'Height': smooth}, Strength=16.)['Normal']
 
 
 def review(folder):
@@ -224,5 +255,6 @@ if __name__ == '__main__':
     test_distortion()
     test_morphology()
     test_regions()
+    test_surface()
     if '--' in sys.argv and len(sys.argv) > sys.argv.index('--')+1:
         review(Path(sys.argv[sys.argv.index('--')+1]))
