@@ -91,7 +91,7 @@ def project():
     assert abs(sum(tx["hits"][1]["weights"])-1) < 1e-5
     expected = s.decode(s.encode(tx))
     fragments = list(s.project(expected, 64, 1001))
-    assert fragments and all(np.isfinite(p).all() for y, x, p in fragments)
+    assert fragments and all(np.isfinite(p).all() for y, x, p, f in fragments)
     layer = stack().active
     image = layer.coverage
     image[h.KEY]['count'] = 0
@@ -99,6 +99,7 @@ def project():
     data = h.pixels(layer.coverage)
     assert np.count_nonzero(data[..., 3])
     np.testing.assert_array_equal(data, h.replay(layer.coverage[h.KEY], 1001))
+    assert bpy.ops.material.stroke_edit(action='EDIT', index=0, diameter=tx['diameter']+1) == {'CANCELLED'}
     tx['target']['set'] = "other"
     assert not list(s.project(tx, 64, 1001))
 
@@ -112,6 +113,11 @@ def uv_draw():
     bpy.ops.material.paint_record()
     bpy.ops.paint.texture_paint_toggle()
     tx = s.describe(bpy.context, stack(), layer, seed=334)
+    # Pad the gutter but stop at the adjacent island.
+    signal = np.zeros((16, 16), dtype=np.float32)
+    signal[7, 6] = 1
+    s.pad(dict(projection=dict(seam_bleed=3), islands=[[(.5, 0), (1, .5), (.5, 1)]]), signal, 1001)
+    assert signal[7, 7] == 1 and signal[7, 8] == 0
     tx.update(space='UV', origin=[0., 0.], scale=[1., 1.], diameter=18, pressure_size=True)
     tx['dynamics'].update(tip_flattening=.63, scatter_across=.3)
     tx['samples'] = [s.sample((i, 50), .2+i/140, (.2, .5), seconds=i*.02) for i in range(-10, 87)]
@@ -148,6 +154,9 @@ def external():
     image = stack().active.coverage
     image.pixels[3] = 1.
     image.update()
+    assert bpy.ops.material.paint_record() == {'FINISHED'}
+    assert bpy.ops.material.paint_record() == {'CANCELLED'}
+    assert h.source(stack().active) == 'Paused'
     assert bpy.ops.material.stroke_edit(action='DELETE', index=0) == {'CANCELLED'}
     assert bpy.ops.material.stroke_checkpoint() == {'FINISHED'}
     assert bpy.ops.material.stroke_checkpoint() == {'CANCELLED'}

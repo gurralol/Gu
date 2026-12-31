@@ -335,7 +335,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [ ] **14.1a** Register all Stage 5 workflow checks in the installed build and exercise them offline.
 - [x] **14.1b** Fix endpoint rounding when exposing floating-point Designer parameters discovered during pack authoring.
 - [x] **14.1c** Keep repeated material slots together during resize, protect the source name and test rollback.
-- [ ] **14.1d** Catch unrecorded paint before resuming Draw. Check bounded diameter edits, normal falloff and seam padding in projected replay.
+- [x] **14.1d** Catch unrecorded paint before resuming Draw. Check bounded diameter edits, normal falloff and seam padding in projected replay.
 - [ ] **14.1** Run old-file migration and new-file round trips, linked data, append, duplication, undo, autosave recovery, cache deletion and interrupted jobs. Keep version 1 fixtures read-only.
 - [ ] **14.2a** Compare Linux CPU, Vulkan and OpenGL and exercise bounded cache fallback locally.
 - [ ] **14.2** Run CPU and available GPU backend comparisons on Linux and Windows, then other supported platforms where available. Record skipped devices explicitly. Test headless CPU-only operation and low-memory fallback.
@@ -681,3 +681,5 @@ measurements where relevant, limitations and the path to any external review fil
 **15.5** — Six integration tests, the foreground pose demo and four CPU Cycles renders passed. Random frame access, a direct shape-key change, two rest choices, topology rejection, streaming fallback and frozen masks were checked. Render luminance matched at frames 1 and 9 and darkened in order at frames 7 and 3. Reusing the bounded UV lookup reduced changed 512px grid-frame updates from 577–615 ms to 26–31 ms. See Stage5/Integrations/15.5-performance.json and Pose Wrinkles.blend.
 
 **14.1c** — resolution_test.py now verifies rollback and successful resize when the same material occupies two slots and isolates a duplicate mesh from a later resize. Unshared materials retain their name and therefore their export token. Independent shared copies receive their own set IDs. transfer_test.py retained the active destination slot behavior.
+
+**14.1d** — history_test.py and history_live.py passed. Resume rejects native changes until captured, and recorded Draw checks the image before taking input. Projected edits stay within the captured diameter. Replay uses face-angle falloff and extends edge pixels into UV gutters, stopping at adjacent UV islands.

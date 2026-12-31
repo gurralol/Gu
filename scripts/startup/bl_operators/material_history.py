@@ -97,6 +97,8 @@ class MATERIAL_OT_paint_record(bpy.types.Operator):
             if history:
                 if history.get('version') != VERSION or not history.get("base"):
                     raise ValueError("The original or its reader is missing")
+                if not history["record"]:
+                    verify(image)
                 history["record"] = not history["record"]
             else:
                 token = signature(image)
@@ -298,6 +300,11 @@ class MATERIAL_OT_record_draw(bpy.types.Operator):
         import time
         import secrets
         stack, layer, image = active(context)
+        try:
+            capacity(verify(image))
+        except (ValueError, KeyError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
         self.tx = strokes.describe(context, stack, layer, seed=secrets.randbits(31), erase=event.ctrl)
         self._start = time.monotonic()
         self._canvas = image.session_uid
@@ -396,6 +403,7 @@ class MATERIAL_OT_stroke_edit(bpy.types.Operator):
             self._canvas = image.session_uid
             if self.action == 'EDIT':
                 tx = strokes.decode(image[KEY][entry(self.index)])
+                self._limit = tx.get("max_diameter")
                 self.diameter, self.strength, self.angle = tx['diameter'], tx['strength'], tx['angle']
                 return context.window_manager.invoke_props_dialog(self)
             if self.action == 'DELETE':
@@ -406,6 +414,8 @@ class MATERIAL_OT_stroke_edit(bpy.types.Operator):
         return self.execute(context)
 
     def draw(self, context):
+        if getattr(self, "_limit", 0):
+            self.layout.label(text=f"Captured surface · up to {self._limit} px", icon='INFO')
         for key in ("diameter", "strength", "angle"):
             self.layout.prop(self, key)
 
@@ -428,6 +438,8 @@ class MATERIAL_OT_stroke_edit(bpy.types.Operator):
                 record['enabled'] = not record['enabled']
             else:
                 tx = strokes.decode(record)
+                if self.diameter > tx.get("max_diameter", 8192):
+                    raise ValueError("Stay within the captured 3D diameter or draw a larger stroke")
                 tx.update(diameter=self.diameter, strength=self.strength, angle=self.angle)
                 history[key] = strokes.encode(tx)
                 history[key]["enabled"] = record['enabled']
