@@ -344,6 +344,8 @@ struct ProjPaintState {
 
   /** size of projectImages array. */
   int image_tot;
+  /** Fail before the first dab if a participating native canvas cannot be used. */
+  bool invalid_native_target;
 
   /* The following are all updated for symmetry passes. */
   /** verts projected into floating point screen space. */
@@ -4493,6 +4495,7 @@ struct PrepareImageEntry {
   PrepareImageEntry *next, *prev;
   Image *ima;
   ImageUser iuser;
+  int native_size;
 };
 
 static void project_paint_build_proj_ima(ProjPaintState *ps,
@@ -4513,6 +4516,13 @@ static void project_paint_build_proj_ima(ProjPaintState *ps,
     projIma->scalar = bke::material_paint::scalar_brush(ps->ob, *entry->ima);
     projIma->touch = false;
     projIma->ibuf = BKE_image_acquire_ibuf(projIma->ima, &projIma->iuser, nullptr);
+    if (entry->native_size &&
+        (!projIma->ibuf || projIma->ibuf->x != entry->native_size ||
+         projIma->ibuf->y != entry->native_size || projIma->ibuf->channels != 4))
+    {
+      ps->invalid_native_target = true;
+      continue;
+    }
     if (projIma->ibuf == nullptr) {
       projIma->iuser.tile = 0;
       projIma->ibuf = BKE_image_acquire_ibuf(projIma->ima, &projIma->iuser, nullptr);
@@ -4566,14 +4576,37 @@ static int project_paint_prepare_image_index(ProjPaintState *ps,
     BKE_imageuser_default(&iuser);
     iuser.tile = tile;
     iuser.framenr = tpage->lastframe;
+    int native_size = 0;
+    if (ps->do_material_slots && !ps->do_stencil_brush) {
+      /* Check each unique image/tile only once. An undefined UDIM must never fall
+       * back to another tile or allow just the other half of the stroke through. */
+      for (int i = 0; i < ps->ob->totcol; i++) {
+        const Material *material = ps->mat_array[i];
+        if (material && material->native_paint.version &&
+            bke::material_paint::active_image(material->native_paint) == tpage)
+        {
+          native_size = material->native_paint.resolution;
+          if (tpage->source == IMA_SRC_TILED) {
+            const ImageTile *requested = BKE_image_get_tile(tpage, tile);
+            if (!requested || requested->tile_number != tile) {
+              ps->invalid_native_target = true;
+              return -1;
+            }
+          }
+          break;
+        }
+      }
+    }
     if (BKE_image_has_ibuf(tpage, &iuser)) {
       PrepareImageEntry *e = MEM_new<PrepareImageEntry>("PrepareImageEntry");
       e->ima = tpage;
       e->iuser = iuser;
+      e->native_size = native_size;
       BLI_addtail(&used_images, e);
       ps->image_tot++;
     }
     else {
+      ps->invalid_native_target |= native_size != 0;
       image_index = -1;
     }
   }
@@ -6415,7 +6448,8 @@ void *paint_proj_new_stroke(bContext *C,
                             const float mouse[2],
                             const BrushStrokeMode mode,
                             const BrushSwitchMode brush_switch_mode,
-                            const int stroke_seed)
+                            const int stroke_seed,
+                            ReportList *reports)
 {
   ProjStrokeHandle *ps_handle;
   Scene *scene = CTX_data_scene(C);
@@ -6505,6 +6539,17 @@ void *paint_proj_new_stroke(bContext *C,
 
     project_paint_begin(C, ps, is_multi_view, symmetry_flag_views[i]);
     if (ps->mesh_eval == nullptr) {
+      goto fail;
+    }
+    if (ps->invalid_native_target) {
+      BKE_report(reports, RPT_ERROR, "Missing or resized native paint target. Stroke cancelled");
+      for (int j = 0; j <= i; j++) {
+        if (j != 0) {
+          PROJ_PAINT_STATE_SHARED_CLEAR(ps_handle->ps_views[j]);
+        }
+        project_paint_end(ps_handle->ps_views[j]);
+      }
+      BKE_brush_size_set(ps_handle->paint, ps_handle->brush, ps_handle->orig_brush_size);
       goto fail;
     }
     /* Shared views index into the first view's `projImages`. */
@@ -6664,6 +6709,14 @@ static wmOperatorStatus texture_paint_camera_project_exec(bContext *C, wmOperato
   if (ps.mesh_eval == nullptr) {
     BKE_brush_size_set(ps.paint, ps.brush, orig_brush_size);
     BKE_report(op->reports, RPT_ERROR, "Could not get valid evaluated mesh");
+    return OPERATOR_CANCELLED;
+  }
+
+  if (ps.invalid_native_target) {
+    project_paint_end(&ps);
+    scene.toolsettings->imapaint.flag &= ~IMAGEPAINT_DRAWING;
+    BKE_brush_size_set(ps.paint, ps.brush, orig_brush_size);
+    BKE_report(op->reports, RPT_ERROR, "Missing or resized native paint target. Projection cancelled");
     return OPERATOR_CANCELLED;
   }
 

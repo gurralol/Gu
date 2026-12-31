@@ -17,6 +17,7 @@
 #include "BLI_math_matrix.hh"
 #include "BLI_math_vector_c.hh"
 
+#include "BKE_report.hh"
 #include "BKE_brush.hh"
 #include "BKE_colortools.hh"
 #include "BKE_context.hh"
@@ -414,6 +415,11 @@ bool TexturePaintStroke::test_cancel()
 
 bool TexturePaintStroke::test_start(wmOperator *op, const float2 mouse)
 {
+  /* A scripted gesture can try to start once per sample. A hard target
+   * failure applies to the whole gesture, even if a later sample is valid. */
+  if (BKE_reports_contain(op->reports, RPT_ERROR)) {
+    return false;
+  }
   CTX_data_ensure_evaluated_depsgraph(evil_C);
 
   const Main *bmain = CTX_data_main(evil_C);
@@ -443,7 +449,7 @@ bool TexturePaintStroke::test_start(wmOperator *op, const float2 mouse)
   /* initialize from context */
 
   stroke_handle_ = paint_proj_new_stroke(
-      evil_C, ob, mouse, mode, brush_switch_mode, RNA_int_get(op->ptr, "stroke_seed"));
+      evil_C, ob, mouse, mode, brush_switch_mode, RNA_int_get(op->ptr, "stroke_seed"), op->reports);
   if (stroke_handle_ == nullptr) {
     return false;
   }

@@ -66,10 +66,12 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.2d Extend merge and flatten to sparse tiles with rollback on missing inputs.
 - [x] 16.2e Evaluate, export, merge and flatten custom scalar and vector channels with preserved source comparisons.
 - [x] 16.2f Finish calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
+- [ ] 16.2g Inherit sparse UDIM layouts when adding paint layers, masks and scalar canvases. Test editing and recovery across every tile.
 - [x] 16.3a Verify one native projected gesture across material and tile boundaries, undo after saving, redo and a fresh history after reload.
 - [x] 16.3b Verify Escape cancels a pending fill in the Image Editor and 3D viewport. Check a subsequent completed fill and undo.
 - [x] 16.3c Cancel real brush drags after pixels change in both editors. Verify exact source restoration, the next gesture, undo and redo with the same target.
-- [ ] 16.3d Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on partial failure. Test replay, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
+- [x] 16.3d Reject incomplete projection gestures before painting if a participating native canvas is unavailable or resized. Preserve every other target and accept a repaired gesture.
+- [ ] 16.3e Capture source tiles and metadata in one undo transaction across materials and channels. Test replay, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
 - [ ] 16.4 Move history, brush replay and surface painting tools onto the same transaction API. Exercise clone, projection, stamps, paths, restrictions and editable stroke records. Verify that changing a brush later cannot alter an old stroke.
 
 ### 17. Deliver one native evaluator
@@ -260,6 +262,16 @@ in both editors. Each test committed the next gesture, undid and redid it
 with exact active target IDs and pixels. Input was simulated. The mixed timed
 autosave passed at 60.16 s and cold recovery matched the hidden sources. The
 preserved V1/V2 corpus, reference maps and Cycles image also matched.
+
+16.3d — Both new multi_test failure cases originally returned FINISHED.
+Missing projected UDIMs and resized targets now stop the gesture before the
+first dab. Repaired gestures passed across two materials and UDIMs, including
+save, undo and redo. Cold reload exposed 474 changed components on a recreated
+tile. A stale generator flag hid packed edits. The writer now clears that flag
+for packed tiles in the file, the reader honors packed pixels in older files
+and clean-tile reuse skips newly generated buffers. A successful commit also
+clears the in-memory flag. All three multi_test modes passed after the fix.
+This cannot restore sources already overwritten or never packed.
 
 ## Part II — Harden and optimize native sculpt layers
 

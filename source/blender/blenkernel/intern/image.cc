@@ -416,9 +416,24 @@ static void image_blend_write(BlendWriter *writer, ID *id, const void *id_addres
   }
   writer->write_struct(ima->stereo3d_format);
 
+  /* A newly added UDIM can still carry its generator flag while the file writer
+   * stages its first packed revision. On reload that flag would replace the
+   * painted pixels with the initial fill. Do not modify the live ID on a copy
+   * or a failed save. */
+  Set<int> packed_tiles;
+  if (!is_undo && ima->source == IMA_SRC_TILED) {
+    for (const ImagePackedFile &file : ima->packedfiles) {
+      if (file.packedfile) {
+        packed_tiles.add(file.tile_number);
+      }
+    }
+  }
   writer->write_struct_list(&ima->tiles, [&](BlendStructWriter<ImageTile> &struct_writer) {
     if (!is_undo) {
       struct_writer.shallow_data.runtime = {};
+      if (packed_tiles.contains(struct_writer.shallow_data.tile_number)) {
+        struct_writer.shallow_data.gen_flag &= ~IMA_GEN_TILE;
+      }
     }
   });
 
@@ -447,6 +462,16 @@ static void image_blend_read_data(BlendDataReader *reader, ID *id)
       if (!imapf.packedfile) {
         BLI_remlink(&ima->packedfiles, &imapf);
         MEM_delete(&imapf);
+      }
+    }
+    /* Recover older projects which wrote both a packed tile and a stale
+     * generator flag. Memfile undo retains the session's exact generator state. */
+    if (!BLO_read_data_is_undo(reader) && ima->source == IMA_SRC_TILED) {
+      for (const ImagePackedFile &file : ima->packedfiles) {
+        ImageTile *tile = BKE_image_get_tile(ima, file.tile_number);
+        if (tile && tile->tile_number == file.tile_number) {
+          tile->gen_flag &= ~IMA_GEN_TILE;
+        }
       }
     }
     ima->packedfile = nullptr;
@@ -1584,7 +1609,9 @@ static bool image_memorypack_all(Image *ima, const bool autosave)
       const int index = (is_multiview || is_tiled) ? view : IMA_NO_INDEX;
       const int entry = is_tiled ? tile.tile_number : 0;
       ImBuf *ibuf = image_get_cached_ibuf_for_index_entry(ima, index, entry, nullptr);
-      if (!ibuf || (autosave && is_tiled && !(ibuf->userflags & IB_BITMAPDIRTY))) {
+      if (!ibuf || (autosave && is_tiled && !(tile.gen_flag & IMA_GEN_TILE) &&
+                    !(ibuf->userflags & IB_BITMAPDIRTY)))
+      {
         /* Staging can share the last packed bytes of clean tiles, resident or not.
          * A newly added tile may still need its first encode. */
         const ImagePackedFile *existing = nullptr;
@@ -1679,7 +1706,10 @@ void bke::material_paint::mark_sources_saved(Image &image)
   /* Only resident buffers can have pending edits. Do not decode untouched
    * packed tiles just to clear a flag after a successful file replacement. */
   const bool tiled = image.source == IMA_SRC_TILED;
-  for (const ImageTile &tile : image.tiles) {
+  for (ImageTile &tile : image.tiles) {
+    if (tiled) {
+      tile.gen_flag &= ~IMA_GEN_TILE;
+    }
     if (ImBuf *buffer = image_get_cached_ibuf_for_index_entry(
             &image, tiled ? 0 : IMA_NO_INDEX, tiled ? tile.tile_number : 0, nullptr))
     {

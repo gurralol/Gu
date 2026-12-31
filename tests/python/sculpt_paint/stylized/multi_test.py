@@ -82,6 +82,32 @@ def read():
 bpy.ops.ed.undo_push(message="Panels")
 before = read()
 events = samples(lambda x, y: (region.width*x, region.height*y), 'line', 96)
+if native:
+    # A bad second target must not paint just the first panel or fall back to tile 1001.
+    broken = stack.entries[stack.active_uid].image
+    if udim:
+        broken.tiles.remove(broken.tiles[1])
+    else:
+        broken.scale(64, 64)
+    unchanged = read()
+    try:
+        with bpy.context.temp_override(**ctx):
+            result = bpy.ops.paint.image_paint(stroke=events)
+    except RuntimeError as error:
+        assert 'native paint' in str(error).lower(), error
+    else:
+        assert result == {'CANCELLED'}, result
+    for old, current in zip(unchanged, read(), strict=True):
+        np.testing.assert_array_equal(old, current)
+    if udim:
+        with bpy.context.temp_override(edit_image=broken):
+            bpy.ops.image.tile_add(number=1002, count=1, width=128, height=128,
+                                   fill=True, alpha=True, color=(0, 0, 0, 0))
+    else:
+        broken.scale(128, 128)
+    before = read()
+    bpy.ops.ed.undo_push(message="Repaired")
+    print("PASS partial target refusal", "UDIM" if udim else "material")
 paint(ctx, events)
 after = read()
 for orig, result in zip(before, after):
