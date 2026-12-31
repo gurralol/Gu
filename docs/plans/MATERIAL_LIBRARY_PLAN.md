@@ -137,7 +137,7 @@ control according to the checkout's existing content policy.
 ### L1. Local format and validation
 
 - [x] **L1.1** Define pack and item schemas using the table above. Add fixtures for one valid item, missing dependencies, duplicate IDs, incompatible versions, malformed metadata and a cycle. Validate without opening Blender where possible.
-- [ ] **L1.2** Export existing marked materials and brushes to an isolated local library. Preserve tags and catalogs. Reopen using a second profile with the original directory unavailable.
+- [x] **L1.2** Export existing marked materials and brushes to an isolated local library. Preserve tags and catalogs. Reopen using a second profile with the original directory unavailable.
 - [ ] **L1.3** Extend dependency collection to masks, pattern images, channel bakes, linked graphs, stroke tips, fonts where applicable and nested groups. Separate reusable dependencies from mesh-specific bindings. Detect absolute author paths.
 - [ ] **L1.4** Implement a deterministic pack builder. Sort the index, normalize paths, hash final payloads and produce an inventory and size report. Compare semantic content across two builds even if Blender file metadata changes.
 - [ ] **L1.5** Add safe local import. Stage under a fresh directory, enforce byte and file limits, disallow escaping paths, links and duplicate case-folded names. Never run pack scripts, drivers or arbitrary install hooks. Reject unsupported executable dependencies.
@@ -263,3 +263,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L0.5** — [Source register](../../tools/painting/library/sources.tsv) and release checks cover original, existing, third-party and community inputs. Existing Gu sources remain pending. A blocked brush and missing dependencies were excluded. No third-party material acquired. `python3 -m unittest discover -s tools/painting/library` passed 16 tests. Stage 1 CTest selection in `../build_gu` passed 25/25 in 34.69 s including all five new tests. The six [test scenes](../../tests/python/sculpt_paint/materials/scenes.py) have a rendered overview at `~/Documents/ChatGPT/BlendPhys/Materials/Review/Scenes.png`.
 
 **L1.1** — `python3 -m unittest discover -s tools/painting/library -p "test_pack*.py"` passed three tests including duplicate IDs, malformed metadata, unsupported versions, missing and cyclic dependencies. The Stage 2 schema only accepts local review status and embedded payloads. No release approval conferred.
+
+**L1.2** — Release 629a77eb5e2b `pack_export.py` passed. A second offline factory process appended marked Material and Brush IDs from a moved folder under a separate preferences directory. Original names, tags and catalog UUID survived. The source IDs retained their original metadata.

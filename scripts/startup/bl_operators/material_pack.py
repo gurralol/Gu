@@ -186,3 +186,84 @@ def validate_index(index):
         _keys(entry, "id version sha256 manifest_sha256 bytes")
         _check(_digest(entry['manifest_sha256']) and _positive(entry['bytes']), "Invalid manifest record")
     _refs([{k: e[k] for k in ('id', 'version', 'sha256')} for e in index['items']])
+
+
+def _write_json(path, data):
+    text = json.dumps(data, sort_keys=True, indent=2, allow_nan=False, ensure_ascii=False) + '\n'
+    _check(len(text.encode()) <= MAX_METADATA, "Manifest exceeds metadata limit")
+    path.write_text(text, encoding='utf-8', newline='\n')
+
+
+def _export(path, block, uid, kind, catalog_id, tags):
+    """Write under the original ID name. Restore even unsaved metadata on failure."""
+    import bpy
+    marked = bool(block.asset_data)
+    fake_user = block.use_fake_user
+    if not marked:
+        block.asset_mark()
+    meta = block.asset_data
+    _check(meta is not None, "Blender cannot mark this data type")
+    old_catalog = meta.catalog_id
+    attrs = {'material_paint_kind': kind, 'material_paint_uid': uid}
+    backup = {key: meta[key] for key in attrs if key in meta}
+    extra = []
+    try:
+        meta.catalog_id = catalog_id
+        for key, value in attrs.items():
+            meta[key] = value
+        for tag in tags:
+            if not meta.tags.get(tag):
+                extra.append(meta.tags.new(tag))
+        bpy.data.libraries.write(str(path), {block}, fake_user=True, compress=True)
+    finally:
+        if marked:
+            for tag in reversed(extra):
+                meta.tags.remove(tag)
+            meta.catalog_id = old_catalog
+            for key in attrs:
+                if key in backup:
+                    meta[key] = backup[key]
+                elif key in meta:
+                    del meta[key]
+        else:
+            block.asset_clear()
+        block.use_fake_user = fake_user
+
+
+def write_asset(root, uid, kind, datablock, catalog, *, tags=(), version=1, **metadata):
+    """Export a local ID into a new standalone directory in a private working pack."""
+    import bpy
+    import tempfile
+    _identifier(uid)
+    _check(datablock.id_type in ID_TYPES and not datablock.library, "Select a supported local ID")
+    meta = datablock.asset_data
+    catalog_id = meta.catalog_id if meta and uuid.UUID(meta.catalog_id).int else str(
+        uuid.uuid5(uuid.NAMESPACE_URL, 'blendphys/materials/' + catalog))
+    tags = sorted(set(tags).union(tag.name for tag in meta.tags) if meta else set(tags))
+    path = Path(root) / 'assets'
+    dest = path / uid
+    _check(not dest.exists(), f"Duplicate ID {uid}")
+    defaults = dict(synonyms=[], style='Unspecified', dimensions_m=None, tiling='NONE',
+                    minimum=list(bpy.app.version), features=[], inputs={}, outputs=[],
+                    required_maps=[], optional_maps=[], mapping='UV', dependencies=[],
+                    source=dict(origin='existing', author=meta.author if meta and meta.author else None,
+                                record=None, acquired=None, license=None, credit=None,
+                                permissions=[], evidence=None),
+                    preview=dict(camera=None, rig=None, settings=None, seed=0, sha256=None))
+    _check(metadata.keys() <= defaults.keys(), f"Unsupported metadata {metadata.keys() - defaults.keys()}")
+    defaults.update(metadata)
+    item = dict(schema=SCHEMA, id=uid, kind=kind, version=version, type=datablock.id_type,
+                title=datablock.name, catalog=catalog, catalog_id=catalog_id, tags=tags,
+                path=f"assets/{uid}/asset.blend", images=[],
+                review=dict(status='local', reviewer=None, evidence=None, validator=SCHEMA), **defaults)
+    validate_item(dict(item, bytes=1, sha256='0'*64))
+    path.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path) as staging:
+        folder = Path(staging) / uid
+        folder.mkdir()
+        payload = folder / 'asset.blend'
+        _export(payload, datablock, uid, kind, catalog_id, tags)
+        item.update(bytes=payload.stat().st_size, sha256=file_digest(payload))
+        _write_json(folder / 'manifest.json', validate_item(item))
+        folder.rename(dest)
+    return item
