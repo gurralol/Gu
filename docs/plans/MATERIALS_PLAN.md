@@ -222,7 +222,7 @@ adding more generator types.
 ### 7. Generator and smart material workflows
 
 - [x] **7.1** Define a common generator interface for map roles, optional fallback inputs, physical scale, seed, exposed controls and channel outputs. Separate map-dependent variation from the artist's painted override.
-- [ ] **7.2** Build reusable mask primitives for edge width, cavity contrast, position gradients, slope, ID selection, thickness and directional falloff. Validate analytic test meshes before artistic tuning.
+- [x] **7.2** Build reusable mask primitives for edge width, cavity contrast, position gradients, slope, ID selection, thickness and directional falloff. Validate analytic test meshes before artistic tuning.
 - [ ] **7.3** Compose edge damage, paint chips, scratches, metal exposure and oxidation. Check that wear follows convex edges and recess dirt remains independent. Author controlled clean, typical and extreme previews.
 - [ ] **7.4** Add dust, runoff, mud, moss and snow with editable gravity and occlusion. Verify world-up behavior after rotating an object and provide an object-space alternative.
 - [ ] **7.5** Add skin variation, pores, veins, scale ridges, fabric weave, seam wear and painterly highlights. Share existing surface settings without coupling edits to sculpt layers.
@@ -441,3 +441,5 @@ measurements where relevant, limitations and the path to any external review fil
 **7.1** — `generators_test.py` on 994d26fe574c with checkout scripts passed required curvature, inversion, stale input, rebinding and independent paint tests at 64 px. The input sampler also supports optional fallbacks, seed and object dimensions. Registered evaluator budget settings and CI tests.
 
 **6.1** — Reviewed [Painter bake settings](https://experienceleague.adobe.com/en/docs/substance-3d-painter/using/baking/how-to-bake-mesh-maps) and grouped common settings, texture sets and map choices in a Blender dialog. Factory Release 994d26fe574c with checkout scripts passed `bake_test.py` (2 tests) and foreground `bake_live.py` including cancellation, missing UV recovery and 1.25× UI. Screenshots in `~/Documents/ChatGPT/BlendPhys/Materials/Stage3/Bake`. Preflight checks overlapping, collapsed and reversed faces and cage topology. Output memory estimate excludes working storage. Map resolution must match the paint set.
+
+**7.2** — `generators_test.py` passed deterministic output for six generator primitives and analytic slope, bounding-box elevation, mirrored transform, discrete ID and thickness checks. ID and thickness tests use synthetic map fields pending ray baking.

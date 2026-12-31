@@ -129,3 +129,78 @@ def make(context, kind, preset, *, insert=True, resolution=1024):
         attach(stack.active, key)
         recipe.sync_effects(stack.active)
     return mat
+
+
+def directional(normal, direction, transform=None):
+    """Signed cosine using inverse-transpose normals. Non-uniform and mirrored scale matter."""
+    axis = np.asarray(direction, np.float32)
+    if np.linalg.norm(axis) <= 1e-8:
+        raise ValueError("Choose a nonzero direction")
+    axis = axis / np.linalg.norm(axis)
+    if transform is not None:
+        matrix = np.asarray(transform, np.float32)[:3, :3]
+        try:
+            normal = normal @ np.linalg.inv(matrix)
+        except np.linalg.LinAlgError as error:
+            raise ValueError("The object has a zero scale axis") from error
+    length = np.maximum(1e-8, np.linalg.norm(normal, axis=-1))
+    return np.clip(normal @ axis / length, -1, 1)
+
+
+def slope(g):
+    matrix = g.obj.matrix_world if g.effect.world else None
+    normal = 2*g.field('NORMAL', vector=True) - 1
+    return .5 + .5 * directional(normal, g.effect.direction, matrix)
+
+
+def elevation(g):
+    # The position map contains normalized bounding-box coordinates.
+    p = g.field('POSITION', vector=True)
+    axis = np.asarray(g.effect.direction, np.float32)
+    if g.effect.world:
+        axis = np.asarray(g.obj.matrix_world, np.float32)[:3, :3].T @ axis
+    extent = np.asarray(g.obj.bound_box[6]) - np.asarray(g.obj.bound_box[0])
+    axis *= np.abs(extent)
+    length = np.abs(axis).sum()
+    return .5 + (p - .5) @ (axis / max(1e-8, length))
+
+
+def selection(g):
+    return (g.field('MATERIAL_ID') == g.effect.selection).astype(np.float32)
+
+
+def recess(g):
+    return np.sqrt(np.clip(g.field('CAVITY'), 0, 1))
+
+
+def streaks(g):
+    # Project onto planes along gravity. The same 3D position has the same stripe across UV cuts.
+    axis = np.array(g.effect.direction, dtype=np.float32)
+    if g.effect.world:
+        axis = np.asarray(g.obj.matrix_world.inverted_safe(), np.float32)[:3, :3] @ axis
+    axis /= max(np.linalg.norm(axis), 1e-8)
+    base = np.eye(3, dtype=np.float32)[np.argmin(np.abs(axis))]
+    side = np.cross(axis, base)
+    cross = np.cross(axis, side)
+    p = g.field('POSITION', vector=True)
+    x = p @ (side + cross*.37)
+    y = p @ axis
+    phase = x * g.frequency * np.pi * 2 + g.effect.seed
+    return (.5 + .19*np.sin(phase + np.sin(y*4)) + .2*np.sin(phase * 2.37)
+            + .09*np.cos(phase * 4.14 + 3*y)).astype(np.float32)
+
+
+GENERATORS.update({
+    'RECESS': Generator("Recess Depth", ('CAVITY',), recess, threshold=.16),
+    'SLOPE': Generator("Slope", ('NORMAL',), slope, threshold=.78, width=.42),
+    'ELEVATION': Generator("Elevation", ('POSITION',), elevation, width=.8),
+    'EDGE_BREAK': Generator("Curvature Breakup", ('CURVATURE',),
+                            lambda g: _edge(g) + .32*(g.noise()-.5), threshold=.57, width=.09),
+    'STREAKS': Generator("Directional Streaks", ('POSITION',), streaks, threshold=.7, width=.3),
+    'MATERIAL_ID': Generator("Material ID", ('MATERIAL_ID',), selection, width=0.),
+    'THICKNESS': Generator("Thickness", ('THICKNESS',), lambda g: g.field('THICKNESS')),
+    'DIRECTIONAL': Generator("Directional Falloff", ('NORMAL',),
+                             lambda g: np.maximum(2*slope(g)-1, 0), width=1.),
+})
+PRESETS.update({f"offline-generator-{i:03d}": key for i, key in enumerate(
+    ('EDGE', 'RECESS', 'SLOPE', 'ELEVATION', 'EDGE_BREAK', 'STREAKS'), 1)})

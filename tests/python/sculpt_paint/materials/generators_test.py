@@ -36,3 +36,33 @@ def test_interface():
 
 if __name__ == '__main__':
     test_interface()
+
+
+def test_primitives():
+    from mathutils import Matrix
+    from bl_operators.material_eval import _Inputs
+    stack = bpy.context.object.active_material.paint_stack
+    gen.bind(bpy.context, stack, ('NORMAL', 'POSITION', 'CAVITY'))
+    layer = stack.active
+    effect = layer.effects[0]
+    samples = gen.Samples(_Inputs(stack, bpy.context.object, 1001), effect)
+    for i in range(1, 7):
+        name = f"offline-generator-{i:03d}"
+        effect.generator = gen.PRESETS[name]
+        ref = signal(stack)
+        assert np.isfinite(ref).all() and ref.min() >= 0 and ref.max() <= 1
+        np.testing.assert_array_equal(ref, signal(stack))
+    normals = np.array([[[0., 0., 1.], [1., 0., 0.]]], np.float32)
+    np.testing.assert_array_equal(gen.directional(normals, (0, 0, 1)), [[1, 0]])
+    np.testing.assert_array_equal(gen.directional(normals, (1, 0, 0), Matrix.Diagonal((-2., 1., 4., 1.))), [[0, -1]])
+    assert gen.slope(samples).max() == 1 and gen.elevation(samples).max() > .99
+    samples.fields['MATERIAL_ID'] = np.array([[[4.], [5.]]], np.float32)
+    effect.selection = 5
+    np.testing.assert_array_equal(gen.selection(samples), [[0, 1]])
+    samples.fields['THICKNESS'] = np.array([[[.1], [.2]]], np.float32)
+    np.testing.assert_allclose(gen.GENERATORS['THICKNESS'].sample(samples), [[.1, .2]])
+    print('PASS analytic slope, position, exact material ID, thickness and seeded primitives')
+
+
+if __name__ == '__main__':
+    test_primitives()
