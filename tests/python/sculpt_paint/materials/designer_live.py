@@ -59,6 +59,14 @@ def run():
     for value in ('PRESS', 'RELEASE'):
         ctx.window.event_simulate(type='ESC', value=value)
     yield .25
+    with override():
+        tree = md.active(ctx)
+        color = md.add(tree, "COLOR", x=-320, y=-220)
+        target = next(n for n in tree.nodes if getattr(n, 'op', '') == 'REMAP')
+        md.link(tree, color, 0, target, 0)
+        bpy.ops.node.view_all()
+    yield .7
+    shot('graph_error')
     print("PASS Designer editor")
 
 

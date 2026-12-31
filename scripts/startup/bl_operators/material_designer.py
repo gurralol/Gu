@@ -5,8 +5,9 @@ import bpy
 from bpy.props import (
     BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty,
 )
+from .material_graph import connection, outputs
 from .material_nodes import OPERATIONS, COMPONENTS
-from . import material_sources  # Register CPU operations.
+from . import material_sources, material_filters_nodes  # Register CPU operations.
 
 TREE = 'MaterialDesignerTree'
 OUTPUT = 'MaterialDesignerOutput'
@@ -107,6 +108,13 @@ class MaterialDesignerTree(bpy.types.NodeTree):
 
 def _socket_class(kind, rgb):
     def draw(self, context, layout, node, text):
+        if not self.is_output and self.is_linked:
+            try:
+                connection(self)
+            except ValueError:
+                layout.alert = True
+                layout.label(text=f"{text} needs {kind.title()}", icon='ERROR')
+                return
         if self.is_output or self.is_linked or not self.has_default:
             layout.label(text=text)
         else:

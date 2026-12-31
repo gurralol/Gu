@@ -31,5 +31,26 @@ class DesignerTest(unittest.TestCase):
             md.add(t, key)
 
 
+    def test_sockets(self):
+        from bl_operators.material_graph import convert, connection
+        t = self.tree
+        colors = md.add(t, 'COLOR')
+        value = md.add(t, 'CLAMP')
+        md.link(t, colors, 0, value, 0)
+        with self.assertRaisesRegex(ValueError, "Value needs Scalar"):
+            connection(value.inputs[0])
+        src = np.array([[[-1.], [2.]]], np.float32)
+        np.testing.assert_array_equal(convert(src, 'SCALAR', 'MASK'), [[[0], [1]]])
+        np.testing.assert_array_equal(convert(src, 'HEIGHT', 'COLOR'), [[[-1]*3+[1], [2]*3+[1]]])
+        for a in md.COMPONENTS:
+            for b in md.COMPONENTS:
+                if a != b and (a in {'VECTOR', 'NORMAL', 'ID', 'MATERIAL', 'COLOR'} or
+                               b in {'VECTOR', 'NORMAL', 'ID', 'MATERIAL'}):
+                    with self.assertRaises(ValueError):
+                        convert(src, a, b)
+        md.output(t, colors, 0, 'color')
+        self.assertEqual(md.outputs(t), {'color': 'COLOR'})
+
+
 if __name__ == "__main__":
     unittest.main(argv=["designer"], exit=False).result.wasSuccessful() or sys.exit(1)
