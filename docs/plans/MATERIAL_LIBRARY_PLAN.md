@@ -218,7 +218,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.1a09** Industrial · mask 002–010 (9).
 - [x] **L7.1a10** Industrial · generator 002–006 (5).
 - [x] **L7.1a11** Industrial · brush 002–008 (7).
-- [ ] **L7.1a12** Industrial · brush 009–015 (7).
+- [x] **L7.1a12** Industrial · brush 009–015 (7).
 - [ ] **L7.1a13** Industrial · grunge 002–010 (9).
 - [ ] **L7.1a14** Industrial · grunge 011–019 (9).
 - [ ] **L7.1a15** Industrial · grunge 020–028 (9).
@@ -482,3 +482,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.1a10** — f50030167c5e · ledger 1 · 5 local candidates, 0 release approvals · 4.29 s · 2,366,307 bytes. Reviewed welding, pitting, vertical droplet, radial and panel masks. Threshold and inversion remain editable. See `Stage5/Review/L7.1a10/report.json` and `sheet.png`.
 
 **L7.1a11** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 2.815 s · 3,652,179 bytes. Increased airbrush density after the first stroke was too faint. Checked rake and random-angle thumbnails. See `Stage5/Review/L7.1a11/report.json` and `sheet.png`.
+
+**L7.1a12** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 2.948 s · 3,431,112 bytes. Inspected the circular polishing tip, rag fibers, sealant line, rusty flakes, grout, wheel rings and tire chevrons. See `Stage5/Review/L7.1a12/report.json` and `sheet.png`.
