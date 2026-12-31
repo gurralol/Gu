@@ -892,6 +892,8 @@ class MaterialPaintChannel(PropertyGroup):
 def copy_channels(source, layer):
     if layer.id_data.paint_stack.version == 2:
         v2.copy_effects(source, layer)
+        from . import material_channels
+        material_channels.copy_outputs(source, layer)
     for role in CHANNELS:
         src = getattr(source, role + "_settings")
         dst = getattr(layer, role + "_settings")

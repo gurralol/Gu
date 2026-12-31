@@ -37,6 +37,7 @@ _modules = [
     "object_quick_effects",
     "object_randomize_transform",
     "paint_stack",
+    "material_channels",
     "material_shelf",
     "material_browser",
     "material_bake",
@@ -79,6 +80,7 @@ def register():
         material_shelf,
         material_bake,
         material_workspace,
+        material_channels,
         paint_stack,
     )
 
@@ -89,6 +91,7 @@ def register():
     bone_selection_sets.register()
     copy_global_transform.register()
     paint_stack.register()
+    material_channels.register(True)
     material_shelf.register(True)
     material_browser.register(True)
     material_bake.register()
@@ -104,6 +107,7 @@ def unregister():
         material_shelf,
         material_bake,
         material_workspace,
+        material_channels,
         paint_stack,
     )
 
@@ -113,6 +117,7 @@ def unregister():
     material_bake.unregister()
     material_browser.register(False)
     material_shelf.register(False)
+    material_channels.register(False)
     paint_stack.unregister()
 
     for mod in reversed(_modules_loaded):

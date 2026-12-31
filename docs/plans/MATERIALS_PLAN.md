@@ -208,7 +208,7 @@ adding more generator types.
   - [x] **5.4f** Blur.
   - [ ] **5.4g** Sharpen.
 - [ ] **5.5** Expose anchor creation, named output selection, source inspection and consumer navigation. Combine channels from multiple sources. Test a stitched seam producing shadow, highlight and dirt from one painted height source.
-- [ ] **5.6** Add opacity, emission, explicit tangent normals, AO and optional user channels. Define height-derived plus authored normal combination, renormalization and handedness. Distinguish material opacity from layer coverage.
+- [x] **5.6** Add opacity, emission, explicit tangent normals, AO and optional user channels. Define height-derived plus authored normal combination, renormalization and handedness. Distinguish material opacity from layer coverage.
 - [ ] **5.7** Add fill transforms, physical scale, UV selection, repeat, mirror, clamp, object and triplanar gizmos. Test unapplied scale, mirrored transforms, seams and stacked UVs.
 - [ ] **5.8** Add apply, rasterize, merge visible and flatten-to-copy with a preview of references that will be lost. Preserve original editable content by default. Compare all output channels before and after.
 - [ ] **5.9** Add channel solo, mask overlay, checker scale, neutral lighting and environment rotation. Verify compact screens, high DPI, keyboard navigation, tablet use and restoring the previous viewport state.
@@ -504,3 +504,5 @@ measurements where relevant, limitations and the path to any external review fil
 **5.4e** — Native Blender Float Curve mapping with a sampled response table. Checked midpoint editing, separate copied curve data and reset in both Blender test modes.
 
 **5.4f** — Checked exact transitions at a painted step and wrapped/clamped image boundaries in foreground and background. Uses the halo-aware implementation from 4.3.
+
+**5.6** — Reviewed [Painter channel choices](https://experienceleague.adobe.com/en/docs/substance-3d-painter/using/interface/texture-set/texture-set-settings). cdb024ffe34e passed `channels_test.py`, `output_test.py` and foreground `channels_live.py`, including 1.25× UI, cancel, undo, missing input, duplicate, save, reopen, PNG and EXR. Opacity leaves layer alpha intact. Height detail is reoriented onto normalized authored vectors in OpenGL tangent space before optional DirectX green inversion. Additional channels are opt-in per layer and appear in Preview Export and delivered images. The original live shader remains unchanged. HDR emission requires EXR. Screenshots in `~/Documents/ChatGPT/BlendPhys/Materials/Stage3/Bake`.

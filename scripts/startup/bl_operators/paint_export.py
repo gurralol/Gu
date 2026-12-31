@@ -49,7 +49,7 @@ def save_png(path, channel, values, alpha):
     from .paint_stack import CHANNELS
     h, w = values.shape[:2]
     rgb = np.divide(values, alpha, out=np.zeros_like(values), where=alpha > 0) if channel in CHANNELS else values
-    if channel == 'color':
+    if channel in {'color', 'emission'}:
         rgb = np.maximum(0, rgb)
         rgb = np.where(rgb <= .0031308, 12.92*rgb, 1.055*rgb**(1/2.4)-.055)
     elif channel == 'height':
@@ -64,7 +64,7 @@ def save_png(path, channel, values, alpha):
     with path.open("xb") as file:
         file.write(b"\x89PNG\r\n\x1a\n")
         chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 16, 6, 0, 0, 0))
-        if channel == 'color':
+        if channel in {'color', 'emission'}:
             chunk(b"sRGB", bytes([0]))
         else:
             chunk(b"gAMA", struct.pack(">I", 100000))
@@ -82,6 +82,7 @@ def save_png(path, channel, values, alpha):
 
 
 def export_maps(material, parent):
+    from .paint_stack import tile_numbers
     stack = material.paint_stack
     if stack.version >= 2:
         from .material_output import validate_output
@@ -96,7 +97,7 @@ def export_maps(material, parent):
             raise ValueError("Refresh sculpt maps on the source mesh before export")
     prefix = bpy.path.clean_name(material.name) + "_paint_"
     directory = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
-    for number in range(1001, 1001 + stack.tile_count):
+    for number in tile_numbers(stack):
         export_tile(stack, directory, number)
     return directory
 
@@ -142,8 +143,10 @@ def export_tile(stack, directory, number):
         import numpy as np
         from .paint_maps import map_values
         orm = np.ones((stack.resolution, stack.resolution, 3), dtype=np.float32)
-        if stack.maps.get('AO'):
-            ao = map_values(stack, 'AO')
+        if channels is not None and 'ao' in channels:
+            orm[:, :, 0] = channels['ao'][0][..., 0]
+        elif stack.maps.get('AO' if number == 1001 else f'AO.{number}'):
+            ao = map_values(stack, 'AO', number)
             orm[:, :, 0] = 1 - ao[:, :, 3]*(1-ao[:, :, 0])
         orm[:, :, 1:2] = read('roughness', base=.5)[0]
         orm[:, :, 2:] = read('metallic', base=0)[0]
@@ -155,9 +158,16 @@ def export_tile(stack, directory, number):
             continue
         values, alpha = read(channel)
         write(channel, values, alpha)
-        if channel == "height":
+        if channel == "height" and (channels is None or 'normal' not in channels):
             normal = tangent_normal(values, stack.normal_convention, stack.normal_strength)
             write("normal", normal, alpha*0 + 1)
+    if channels is not None:
+        for channel, (values, alpha) in channels.items():
+            if channel in CHANNELS or (channel == 'ao' and stack.export_preset == 'ORM'):
+                continue
+            if stack.export_preset == 'UNLIT' and channel in {'ao', 'normal'}:
+                continue
+            write(channel, values, alpha)
 
 
 class MATERIAL_OT_paint_export(bpy.types.Operator):

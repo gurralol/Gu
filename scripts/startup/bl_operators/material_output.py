@@ -22,23 +22,26 @@ def validate_output(stack, context):
 
 
 def evaluate_tile(stack, number, *, packed=False):
+    from .material_channels import evaluate
     bases = {'roughness': .5, 'metallic': 0.} if packed else None
     result = v2.snapshot(v2.request(stack, tile=number), bases=bases)
     if not result:
         raise ValueError("Material changed during evaluation. Retry the export")
-    return result.channels
+    return evaluate(stack, number, result.channels)
 
 
 def build_preview(stack):
     """Build privately. A failed tile never replaces the last complete preview."""
     import numpy as np
+    from .material_channels import descriptors
     from .paint_stack import new_canvas, tile_buffer, tile_numbers
+    outputs = {**v2.CHANNELS, **descriptors(stack)}
     tree = bpy.data.node_groups.new("Paint · Evaluated Maps", 'ShaderNodeTree')
     created = []
     try:
-        for index, (role, channel) in enumerate(v2.CHANNELS.items()):
+        for index, (role, channel) in enumerate(outputs.items()):
             tree.interface.new_socket(name=channel.label, in_out='OUTPUT',
-                                      socket_type='NodeSocketColor' if role == 'color' else 'NodeSocketFloat')
+                                      socket_type='NodeSocketColor' if channel.components == 3 else 'NodeSocketFloat')
             node = tree.nodes.new("ShaderNodeTexImage")
             node.name = role
             node.location = -360, -310 * index
@@ -47,7 +50,7 @@ def build_preview(stack):
             image.alpha_mode = 'CHANNEL_PACKED'
             node.image = image
         out = tree.nodes.new("NodeGroupOutput")
-        for role, channel in v2.CHANNELS.items():
+        for role, channel in outputs.items():
             tree.links.new(tree.nodes[role].outputs['Color'], out.inputs[channel.label])
         size = stack.resolution
         rgba = np.empty((size, size, 4), dtype=np.float32)
@@ -92,9 +95,13 @@ def close_preview(mat):
 
 
 def show_preview(stack, role):
+    from .material_channels import descriptors
     from .paint_stack import select_canvas
     mat = stack.id_data
     validate_output(stack, bpy.context)
+    outputs = {**v2.CHANNELS, **descriptors(stack)}
+    if role != 'MATERIAL' and role not in outputs:
+        raise ValueError("Enable this output on at least one layer first")
     tree = mat.node_tree
     # Resolve the output that will survive removal of either temporary inspector.
     # Validate before allocating images or discarding the last complete preview.
@@ -124,13 +131,37 @@ def show_preview(stack, role):
         shader = add("ShaderNodeBsdfPrincipled", -340)
         for name in ('Base Color', 'Roughness', 'Metallic'):
             tree.links.new(maps.outputs[name], shader.inputs[name])
-        bump = add("ShaderNodeBump", -570, -240)
-        bump.inputs["Distance"].default_value = .02
-        tree.links.new(maps.outputs["Height"], bump.inputs["Height"])
-        tree.links.new(bump.outputs["Normal"], shader.inputs["Normal"])
+        if 'opacity' in outputs:
+            tree.links.new(maps.outputs["Material Opacity"], shader.inputs["Alpha"])
+        if 'emission' in outputs:
+            tree.links.new(maps.outputs["Emission"], shader.inputs["Emission Color"])
+            shader.inputs["Emission Strength"].default_value = 1.
+        if 'ao' in outputs:
+            tint = add("ShaderNodeMixRGB", -570, 230)
+            tint.blend_type = 'MULTIPLY'
+            tint.inputs[0].default_value = 1.
+            tree.links.new(maps.outputs["Base Color"], tint.inputs[1])
+            tree.links.new(maps.outputs["Ambient Occlusion"], tint.inputs[2])
+            tree.links.new(tint.outputs[0], shader.inputs["Base Color"])
+        if 'normal' in outputs:
+            normal = add("ShaderNodeNormalMap", -570, -240)
+            color = maps.outputs["Tangent Normal"]
+            if stack.normal_convention == 'DIRECTX':
+                flip = add("ShaderNodeVectorMath", -570, -540)
+                flip.operation = 'MULTIPLY_ADD'
+                flip.inputs[1].default_value = (1, -1, 1)
+                flip.inputs[2].default_value = (0, 1, 0)
+                tree.links.new(color, flip.inputs[0])
+                color = flip.outputs[0]
+            tree.links.new(color, normal.inputs["Color"])
+        else:
+            normal = add("ShaderNodeBump", -570, -240)
+            normal.inputs["Distance"].default_value = .02
+            tree.links.new(maps.outputs["Height"], normal.inputs["Height"])
+        tree.links.new(normal.outputs["Normal"], shader.inputs["Normal"])
     else:
         shader = add("ShaderNodeEmission", -340)
-        value = maps.outputs[v2.CHANNELS[role].label]
+        value = maps.outputs[outputs[role].label]
         if role == 'height':
             center = add("ShaderNodeMath", -570)
             center.operation = 'MULTIPLY_ADD'

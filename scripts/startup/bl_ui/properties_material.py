@@ -801,6 +801,9 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     header.label(text="Material Channels")
     if channels:
         draw_paint_settings(channels, stack, context)
+        if stack.version == 2:
+            from bl_operators.material_channels import draw_channels
+            draw_channels(channels, context, stack)
     panel = layer_section(layout, "settings", "Layer Settings")
     if panel:
         panel.prop(layer, "name", text="Name")
