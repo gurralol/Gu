@@ -11,7 +11,7 @@ import zlib
 
 import numpy as np
 
-from designer_sources import Context, demo
+from designer_sources import Context, apply, demo
 
 
 def thumbnail(image, path):
@@ -32,14 +32,20 @@ def thumbnail(image, path):
 
 def benchmark(family, parent):
     times = []
+    if family == "Histogram":
+        source = np.random.default_rng(42).random((2048, 2048, 1), dtype=np.float32)
     for _ in range(4):
         start = time.perf_counter()
-        image = demo(family, Context(512, 512, seed=17))
+        if family == "Histogram":
+            image = apply(Context(2048, 2048, budget=48 << 20), 'HISTOGRAM', Value=source)['Value']
+        else:
+            image = demo(family, Context(512, 512, seed=17))
         times.append((time.perf_counter() - start)*1000)
     result = dict(family=family, milliseconds=times, warm_median_ms=statistics.median(times[1:]),
                   peak_process_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     stem = parent / ("example-" + family.lower())
-    thumbnail(image, stem.with_suffix('.png'))
+    if family != "Histogram":
+        thumbnail(image, stem.with_suffix('.png'))
     stem.with_suffix('.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
     print(result)
 

@@ -28,6 +28,13 @@ TINY = {
         ('TILE_SAMPLER', dict(Columns=8, Rows=8, Offset=.5, ScaleJitter=.5, RotationJitter=90.),
          {'Pattern': (0, 'Mask')}),
     ),
+    'Color': (
+        ('Color', 'color'),
+        ('FRACTAL', dict(Scale=7, Octaves=6), {}),
+        ('LEVELS', dict(InBlack=.24, InWhite=.76), {'Value': (0, 'Height')}),
+        ('GRADIENT_MAP', dict(Low=(.018, .031, .05, 1.), Mid=(.07, .35, .39, 1.),
+                              High=(.96, .76, .28, 1.)), {'Value': (1, 'Value')}),
+    ),
     'Math': (
         ('Value', 'height'),
         ('COORDINATES', dict(Space='CENTERED'), {}),

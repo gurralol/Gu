@@ -44,6 +44,14 @@ Columns and Rows set the grid. Offset shifts alternating rows by a fraction of a
 
 The Distribution example stamps stars in alternating rows with randomized size and angle. Connect a pattern or noise field to Density to remove whole stars.
 
+## Tone and Color
+
+**Histogram** computes a global distribution, then equalizes or normalizes a grayscale input. The Histogram socket draws the bins. A flat input passes through unchanged. Reduce resolution or increase the budget if the full output cannot fit. **Levels** clips the input interval and applies gamma and an output range. **Histogram Scan** selects values above a threshold. **Range Select** uses two inclusive bounds. Width zero makes either a hard selection.
+
+**Curves** uses five control points with linear or shape-preserving smooth interpolation. HDR and negative values follow the end slopes. **Gradient Map** interpolates three RGBA stops over 0–1. **Palette Quantization** chooses among two to four swatches by nearest linear RGB. **Color Adjustment** rotates hue around luminance, changes saturation, scales exposure and pivots contrast at 0.18. Adjustment preserves alpha and HDR unless Clamp is enabled.
+
+The Color example remaps fractal noise to a teal and amber gradient. Raise In Black for more deep blue. The optional benchmark case Histogram runs at 2048² with a 48 MiB operation budget, using a single global bin table and stripe-local indices. It took 42.41 ms on first use and 32.69 ms median on repeats. Linux peak process RSS was 113,648 KiB, covering interpreter, source and previous outputs as well as operator workspace.
+
 ## Checking the examples
 
 Call `material_examples.tiny('Math')` from the startup operator package for an editable graph. Run `tests/python/sculpt_paint/materials/designer_sources.py` in factory Blender. For each family, run `designer_sources_benchmark.py Math OUTPUT_DIR` with the build's bundled Python, replacing Math with its example name. The script runs the CPU kernels directly at 512², saves the result as a PNG and records first-pass time, three repeat timings and Linux process peak RSS. The reproducible results are in the Stage4 work folder. Measurements include input expansion and result checks and exclude UI, shader compilation and thumbnail encoding.
@@ -55,3 +63,4 @@ Call `material_examples.tiny('Math')` from the startup operator package for an e
 | Transform | 101.71 | 56.22 | 55,236 |
 | Noise | 271.58 | 155.47 | 38,288 |
 | Distribution | 37.29 | 31.28 | 36,528 |
+| Color | 123.62 | 59.19 | 45,056 |

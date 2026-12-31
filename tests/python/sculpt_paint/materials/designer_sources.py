@@ -291,6 +291,55 @@ class TestDistribution(unittest.TestCase):
             apply(Context(128, 128, budget=1024), 'BRICK')
 
 
+class TestTone(unittest.TestCase):
+    def setUp(self):
+        self.ctx = Context(5, 1)
+        self.value = np.array([-.5, 0, .5, 1., 2.], np.float32).reshape(1, 5, 1)
+
+    def test_histogram(self):
+        ctx = self.ctx
+        for mode in ('ORIGINAL', 'NORMALIZE', 'EQUALIZE'):
+            flat = apply(ctx, 'HISTOGRAM', Value=2., Mode=mode)
+            np.testing.assert_array_equal(flat['Value'], 2.)
+            self.assertEqual(flat['Histogram'].max(), 1.)
+        data = apply(ctx, 'HISTOGRAM', Value=self.value, Bins=64)
+        np.testing.assert_array_equal(data['Value'].ravel(), [0., .25, .5, .75, 1.])
+        field = np.random.default_rng(42).random((300, 204, 1), dtype=np.float32)
+        normal = apply(Context(204, 300), 'HISTOGRAM', Value=field)
+        small = apply(Context(204, 300, budget=600000), 'HISTOGRAM', Value=field)
+        for key in normal:
+            np.testing.assert_array_equal(normal[key], small[key])
+        with self.assertRaisesRegex(ValueError, "full image"):
+            apply(Context(512, 512, budget=1024), 'HISTOGRAM')
+
+    def test_tone(self):
+        for mode in ('SMOOTH', 'LINEAR'):
+            value = apply(self.ctx, 'CURVES', Value=self.value, Interpolation=mode)
+            np.testing.assert_array_equal(value['Value'], self.value)
+        for op, kwargs, expected in (
+                ('LEVELS', dict(Gamma=2., OutWhite=2.), [0., 0., np.sqrt(2.), 2., 2.]),
+                ('SCAN', dict(Width=0.), [0., 0., 1., 1., 1.]),
+                ('RANGE_SELECT', dict(Width=0., Low=0., High=1.), [0., 1., 1., 1., 0.])):
+            result = apply(self.ctx, op, Value=self.value, **kwargs)
+            np.testing.assert_allclose(result['Value'].ravel(), expected)
+        with self.assertRaises(ValueError):
+            apply(self.ctx, 'LEVELS', InBlack=1.)
+        with self.assertRaises(ValueError):
+            apply(self.ctx, 'RANGE_SELECT', Low=.9)
+
+    def test_color(self):
+        value = apply(self.ctx, 'GRADIENT_MAP', Value=self.value, Mid=(.1, .2, .4, .75), High=(3., 1., 1., .5))
+        np.testing.assert_allclose(value['Color'][0, 2], [.1, .2, .4, .75])
+        changed = apply(self.ctx, 'COLOR_ADJUST', **value, Exposure=1.)
+        np.testing.assert_array_equal(changed['Color'][0, -1], [6., 2., 2., .5])
+        palette = apply(self.ctx, 'PALETTE', **value, Count=2)
+        np.testing.assert_array_equal(palette['Color'][0, 2], [0., 0., 0., .75])
+        np.testing.assert_array_equal(palette['Color'][0, -1], [1., 1., 1., .5])
+        np.testing.assert_array_equal(value['Color'][0, -1], [3., 1., 1., .5])
+        gray = apply(self.ctx, 'COLOR_ADJUST', **value, Saturation=0.)['Color']
+        np.testing.assert_allclose(gray[..., 0], gray[..., 1], atol=1e-6)
+
+
 if __name__ == '__main__':
     if not unittest.main(argv=[__file__], exit=False).result.wasSuccessful():
         raise AssertionError("Material Designer source tests failed")
