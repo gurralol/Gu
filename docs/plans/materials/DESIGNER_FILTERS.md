@@ -63,3 +63,26 @@ The exact distance pass uses full-frame scalar buffers plus a variable number
 of row and column strips. Allow at least 16 bytes per pixel and one strip of
 64 bytes per pixel along the longest axis plus 256 bytes. Smaller budgets trade
 more strips for less memory. Below this minimum, use a lower resolution.
+
+## Regions
+
+Connect **Shape** → **Connected Components** → **Island Gradient**. Feed the
+same ID into Random per Island or Island Color for independent variations.
+This follows the [Designer flood fill workflow](https://experienceleague.adobe.com/en/docs/substance-3d-designer/using/substance-graphs/nodes-reference-for-substance-graphs/node-library/filters/effects/flood-fill).
+Flood Fill also selects the region under a UV seed. A seed on the background
+returns an empty mask.
+
+Four includes only shared sides. Eight joins diagonals too. Repeat connects opposite
+edges. Match Repeat on the bounding box, centroid and gradient nodes. Wrapped
+bounding boxes cut at the largest gap and can extend past UV 1. Centroids wrap
+back into the unit square. A gradient fills each box in its local direction.
+Variation adds seeded rotation. Island Color averages an optional straight RGBA
+input or gives each island a random color.
+
+Background is ID 0. Islands take their lowest row-major pixel index plus one.
+Reordering tiles or adding unrelated islands leaves the colors in place. Moving
+the first pixel or changing the resolution may change an ID. The union table
+uses a whole-image label field and merges edges in small blocks. Bounds and
+centroids need a global coordinate sort. Allow 272 bytes per pixel for the
+sort and derived fields. If the budget is insufficient reduce resolution or
+increase the evaluation budget before requesting these outputs.

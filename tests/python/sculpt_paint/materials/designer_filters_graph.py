@@ -6,11 +6,7 @@ from bl_operators import material_designer as md
 
 def graph(family):
     tree = md.new('Filters · ' + family)
-    position = md.add(tree, 'COORDINATES', x=-955, y=0, Space='CENTERED')
-    length = md.add(tree, 'VECTOR_MATH', x=-710, y=0, Operation='LENGTH')
-    shape = md.add(tree, 'COMPARE', x=-460, y=0, Operation='LESS', B=.36)
-    md.link(tree, position, 'Position', length, 'A')
-    md.link(tree, length, 'Value', shape, 'A')
+    shape = md.add(tree, 'SHAPE', x=-460, y=0, Shape='STAR', Width=.7, Height=.7)
 
     def filter_node(key, socket, **params):
         node = md.add(tree, key, x=-200, y=0, **params)
@@ -26,10 +22,15 @@ def graph(family):
     elif family == '9.9':
         node = filter_node('BEVEL', 'Mask', Width=15.)
         md.output(tree, node, 'Height', 'height')
+    elif family == '9.10':
+        ids = filter_node('COMPONENTS', 'Mask')
+        node = md.add(tree, 'ISLAND_GRADIENT', x=40, y=0, Angle=30.)
+        md.link(tree, ids, 'ID', node, 'ID')
+        md.output(tree, node, 'Value', 'height')
     return tree
 
 
-FAMILIES = ['9.7', '9.8', '9.9']
+FAMILIES = ['9.7', '9.8', '9.9', '9.10']
 if __name__ == '__main__':
     for family in FAMILIES:
         tree = graph(family)

@@ -369,3 +369,199 @@ for _code, _title, _output, _description in (
                       **({'Mode': ('SIGNED', 'INSIDE', 'OUTSIDE')} if _code == 'DISTANCE' else
                          {'Width': param(4., 0., 16384.)})},
               description=_description)(_morphology(_code))
+
+
+def _roots(parent, values):
+    ids = parent[values]
+    while True:
+        ancestors = parent[ids]
+        if np.array_equal(ids, ancestors):
+            return ids
+        parent[ids] = ancestors
+        ids = ancestors
+
+
+def _join(parent, left, right):
+    """Union toward the smallest pixel ID. Retry shared roots after merging collisions."""
+    valid = (left > 0) & (right > 0) & (left != right)
+    left, right = left[valid], right[valid]
+    while len(left):
+        left, right = _roots(parent, left), _roots(parent, right)
+        separate = left != right
+        left, right = left[separate], right[separate]
+        np.minimum.at(parent, np.maximum(left, right), np.minimum(left, right))
+
+
+def _labels(ctx, mask, settings):
+    if mask is None:
+        raise ValueError("Connect a mask to identify islands")
+    h, w = ctx.height, ctx.width
+    blocks = _blocks(ctx, 14*w*h, scratch=128)
+    interior = mask[..., 0] >= settings['Threshold']
+    parent = np.arange(w*h+1, dtype=np.uint32)
+    ids = np.zeros((h, w), np.uint32)
+    # First collapse horizontal runs. Adjacent runs across tile boundaries meet
+    # in the same union table as all vertical and optional diagonal neighbors.
+    tile = 1
+    for region in blocks:
+        tile = max(tile, *(a.stop-a.start for a in region))
+        seed = parent[1:].reshape(h, w)[region]
+        active = interior[region]
+        start = active.copy()
+        start[:, 1:] &= ~active[:, :-1]
+        ids[region] = np.maximum.accumulate(np.where(start, seed, np.uint32(0)), axis=1)*active
+    for y in range(0, h, tile):
+        for x in range(0, w, tile):
+            rows = np.arange(y, min(y+tile, h))
+            cols = np.arange(x, min(x+tile, w))
+            local = ids[rows[:, None], cols]
+            wrap = settings['Repeat']
+            for dx, dy in ((1, 0), (0, 1), (-1, 1), (1, 1)):
+                if dx and dy and settings['Connectivity'] != 'EIGHT':
+                    continue
+                neighbor = ids[_bound(rows+dy, h, wrap)[:, None], _bound(cols+dx, w, wrap)]
+                _join(parent, local, neighbor)
+    # Avoid a large gather or a chain dependent on the block traversal order.
+    for y in range(0, h, tile):
+        for x in range(0, w, tile):
+            local = ids[y:y+tile, x:x+tile]
+            local[:] = _roots(parent, local)
+    return ids[..., None]
+
+
+_CONNECT = {'Connectivity': ('FOUR', 'EIGHT'), 'Repeat': True, 'Threshold': param(.5, 0., 1.)}
+
+
+@operation('COMPONENTS', 'Connected Components', 'Regions', inputs={'Mask': ('MASK', None)},
+           outputs={'ID': 'ID'}, params=_CONNECT, description="Assign a stable integer to each connected island")
+def components(ctx, data, settings):
+    return {'ID': _labels(ctx, data['Mask'], settings)}
+
+
+@operation('FLOOD_FILL', 'Flood Fill', 'Regions', inputs={'Mask': ('MASK', None)},
+           outputs={'ID': 'ID', 'Mask': 'MASK'},
+           params={**_CONNECT, 'SeedX': param(.5, 0., 1.), 'SeedY': param(.5, 0., 1.)},
+           description="Label islands and select the connected region under a UV seed")
+def flood(ctx, data, settings):
+    ids = _labels(ctx, data['Mask'], settings)
+    y = min(ctx.height-1, int(settings['SeedY']*ctx.height))
+    x = min(ctx.width-1, int(settings['SeedX']*ctx.width))
+    seed = ids[y, x, 0]
+    return {'ID': ids, 'Mask': ((ids == seed) & (seed != 0)).astype(np.float32)}
+
+
+def _random(ids, seed):
+    # Integer mixer. Evaluate each ID independently so inserting a lower island
+    # does not change the colors or directions of surviving islands.
+    x = ids.astype(np.uint32) ^ np.uint32(seed & 0xFFFFFFFF)
+    x ^= x >> 16
+    x *= np.uint32(0x7feb352d)
+    x ^= x >> 15
+    x *= np.uint32(0x846ca68b)
+    x ^= x >> 16
+    return ((x >> 8).astype(np.float32) / 16777216.) * (ids != 0)
+
+
+_ID = {'ID': ('ID', None)}
+_SEED = {'Seed': param(0, 0, 16777215)}
+
+
+def _ids(ctx, data, per_pixel):
+    value = data.get('ID')
+    if value is None:
+        raise ValueError("Connect integer island IDs from Connected Components or Flood Fill")
+    _check(ctx, ctx.width*ctx.height*per_pixel)
+    return value[..., 0]
+
+
+@operation('ISLAND_RANDOM', 'Random per Island', 'Regions', inputs=_ID, outputs={'Value': 'SCALAR'},
+           params=_SEED, description="Generate deterministic grayscale values from region IDs")
+def island_random(ctx, data, settings):
+    ids = _ids(ctx, data, 24)
+    return {'Value': _random(ids, ctx.seed + settings['Seed'])[..., None]}
+
+
+def _axis(groups, n, axis, length, repeat):
+    # Cut the coordinate circle inside its largest empty gap. Bounding boxes
+    # crossing an edge then have a continuous local coordinate system.
+    if repeat:
+        order = np.lexsort((axis, groups))
+        position, group = axis[order], groups[order]
+        starts = np.nonzero(np.r_[True, np.diff(group) != 0])[0]
+        ends = np.r_[starts[1:] - 1, len(order)-1]
+        gaps = position - np.roll(position, 1)
+        gaps[starts] = position[starts] + length-position[ends]
+        biggest = np.maximum.reduceat(gaps, starts)
+        first = np.minimum.reduceat(np.where(gaps == biggest[group], position, length), starts)
+        axis = np.where(axis < first[groups], axis+length, axis)
+    start, stop = np.full(n, 2*length), np.zeros(n, dtype=np.int64)
+    np.minimum.at(start, groups, axis)
+    np.maximum.at(stop, groups, axis)
+    mean = np.bincount(groups, axis)/np.bincount(groups)
+    return axis, start, stop+1, mean+.5
+
+
+def _region_graph(code):
+    def run(ctx, data, settings):
+        ids = _ids(ctx, data, 272)
+        labels, groups = np.unique(ids.ravel(), return_inverse=True)
+        groups = groups.ravel()
+        n = len(labels)
+        coords = np.arange(ids.size)
+        x = _axis(groups, n, coords % ctx.width, ctx.width, settings['Repeat'])
+        y = _axis(groups, n, coords // ctx.width, ctx.height, settings['Repeat'])
+        if code == 'ISLAND_GRADIENT':
+            dx = (x[0]+.5-x[1][groups])/(x[2]-x[1])[groups]-.5
+            dy = (y[0]+.5-y[1][groups])/(y[2]-y[1])[groups]-.5
+            angle = radians(settings['Angle']) + settings['Variation'] * _random(labels, ctx.seed+settings['Seed'])*np.pi*2
+            c, s = np.cos(angle), np.sin(angle)
+            grad = .5 + (dx*c[groups]+dy*s[groups])/(np.abs(c)+np.abs(s))[groups]
+            value = grad.astype(np.float32).reshape(ids.shape)
+            value[ids == 0] = 0
+            return {'Value': value[..., None]}
+
+        def vector(index):
+            result = np.zeros((*ids.shape, 3), np.float32)
+            for i, (axis, length) in enumerate(((x, ctx.width), (y, ctx.height))):
+                value = axis[index] / length
+                if index == 3:
+                    value %= 1.
+                result[..., i] = value[groups].reshape(ids.shape)
+            result[ids == 0] = 0
+            return result
+        if code == 'ISLAND_CENTROID':
+            return {'Center': vector(3)}
+        lo, hi = vector(1), vector(2)
+        return {'Min': lo, 'Max': hi, 'Size': hi-lo}
+    return run
+
+
+for _code, _title, _outputs, _params, _description in (
+        ('ISLAND_BOUNDS', 'Island Bounding Box', {'Min': 'VECTOR', 'Max': 'VECTOR', 'Size': 'VECTOR'}, {},
+         "Find the smallest rectangular UV extent of each region"),
+        ('ISLAND_CENTROID', 'Island Centroid', {'Center': 'VECTOR'}, {},
+         "Return the average pixel center of each island"),
+        ('ISLAND_GRADIENT', 'Island Gradient', {'Value': 'SCALAR'},
+         {**_SEED, 'Angle': _ANGLE, 'Variation': param(0., 0., 1.)}, "Orient a gradient inside each local box")):
+    operation(_code, _title, 'Regions', inputs=_ID, outputs=_outputs, params={'Repeat': True, **_params},
+              description=_description)(_region_graph(_code))
+
+
+@operation('ISLAND_COLOR', 'Island Color', 'Regions', inputs={**_ID, 'Color': ('COLOR', None)},
+           outputs={'Color': 'COLOR'}, params=_SEED,
+           description="Average the connected color per island or generate a random color when absent")
+def island_color(ctx, data, settings):
+    ids = _ids(ctx, data, 96)
+    source = data.get('Color')
+    if source is None:
+        seed = ctx.seed + settings['Seed']
+        field = np.stack([_random(ids, seed+i*37) for i in range(3)] + [(ids > 0).astype(np.float32)], axis=-1)
+    else:
+        _, groups, count = np.unique(ids.ravel(), return_inverse=True, return_counts=True)
+        groups = groups.ravel()
+        field = np.empty_like(source)
+        for i in range(4):
+            value = np.bincount(groups, source[..., i].ravel())/count
+            field[..., i] = value[groups].reshape(ids.shape)
+        field[ids == 0] = 0
+    return {'Color': field}

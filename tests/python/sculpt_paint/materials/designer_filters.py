@@ -144,6 +144,47 @@ def test_morphology():
     print("PASS 9.9 exact Euclidean distance, holes, one-pixel details, empty and full masks")
 
 
+def test_regions():
+    ctx = Context(137, 131)
+    mask = np.zeros((ctx.height, ctx.width, 1), np.float32)
+    mask[127, 127] = mask[128, 128] = 1
+    mask[3:9, [0, -1]] = 1
+    mask[[0, -1], 17] = 1
+
+    def labels(**settings):
+        out = compare_tiles('COMPONENTS', ctx, {'Mask': mask}, **settings)['ID']
+        assert out.dtype == np.uint32
+        return out
+
+    ids = labels()
+    assert len(np.unique(ids)) == 5
+    assert len(np.unique(labels(Connectivity='EIGHT'))) == 4
+    assert len(np.unique(labels(Repeat=False))) == 7
+    selected = run('FLOOD_FILL', ctx, {'Mask': mask}, SeedX=0., SeedY=.04)['Mask']
+    assert selected.sum() == 12
+    data = {'ID': ids}
+    bounds = run('ISLAND_BOUNDS', ctx, data)
+    np.testing.assert_allclose(bounds['Size'][4, 0], (2/137, 6/131, 0), atol=1e-6)
+    center = run('ISLAND_CENTROID', ctx, data)['Center']
+    np.testing.assert_allclose(center[4, 0], (0., 6/131, 0), atol=1e-6)
+    gradients = run('ISLAND_GRADIENT', ctx, data)['Value']
+    assert gradients[4, 0] > gradients[4, -1]
+    random = run('ISLAND_RANDOM', ctx, data)['Value']
+    assert random[4, 0] == random[4, -1]
+    assert not np.array_equal(run('ISLAND_RANDOM', replace(ctx, seed=2), data)['Value'], random)
+    mask[33, 99] = 1
+    changed = run('ISLAND_RANDOM', ctx, {'ID': labels()})['Value']
+    np.testing.assert_array_equal(changed[ids != 0], random[ids != 0])
+    source = np.zeros((*ids.shape[:2], 4), np.float32)
+    source[:, -1] = 1
+    rgb = run('ISLAND_COLOR', ctx, dict(Color=source, **data))['Color']
+    np.testing.assert_array_equal(rgb[4, 0], .5)
+    low_memory(lambda: run('ISLAND_BOUNDS', replace(ctx, budget=1024), data))
+    mask.fill(1)
+    np.testing.assert_array_equal(labels(), 1)
+    print("PASS 9.10 tiled components, 4/8 connectivity, seam centroids, seeded and sampled colors")
+
+
 def examples():
     # Build small direct operation chains independently of node editor state.
     ctx = Context(256, 256)
@@ -155,6 +196,9 @@ def examples():
     yield '9.8', lambda: run('SWIRL', ctx, {'Value': mask}, Strength=200.)['Value']
 
     yield '9.9', lambda: run('BEVEL', ctx, {'Mask': mask}, Width=15.)['Height']
+
+    islands = run('COMPONENTS', ctx, {'Mask': np.tile(mask[::2, ::2], (2, 2, 1))})
+    yield '9.10', lambda: run('ISLAND_GRADIENT', ctx, islands, Variation=1.)['Value']
 
 
 def review(folder):
@@ -179,5 +223,6 @@ if __name__ == '__main__':
     test_filters()
     test_distortion()
     test_morphology()
+    test_regions()
     if '--' in sys.argv and len(sys.argv) > sys.argv.index('--')+1:
         review(Path(sys.argv[sys.argv.index('--')+1]))
