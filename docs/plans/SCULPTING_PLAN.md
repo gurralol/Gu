@@ -286,6 +286,22 @@ Use an optional independent sparse sculpt stack in rest space with signed influe
 ## 19. Sculpt layer interaction
 
 - [x] 19.1 Real-time sculpt layer influence
+- [x] 19.2 Stress repeated sculpt strokes, undo, redo and hidden layer persistence
+
+Run `../build_gu/bin/blender -b --factory-startup --python-exit-code 1 -P tests/python/sculpt_paint/sculpt_layer_stress.py -- 12 1001`.
+The two arguments set the cycle count and grid side. The test edits six overlapping
+layers with signed influences, saves with a layer hidden, then reopens and checks
+the saved positions, restored shape and exact basis with every layer hidden.
+
+On Gu Release, 24 cycles at 66,049 vertices and 12 at 1,002,001 passed. At the
+larger size, median visibility and redo took 8.9 and 3.1 ms. A complete scripted
+Soft Clay line took 44.4 ms. Save and open took 120 and 195 ms on temporary
+storage. These background operator timings exclude viewport redraw and tablet input.
+
+Background reload skips undo initialization in wm_files.cc. Without a checkpoint,
+the next stroke crashed in BKE_undosys_stack_init_or_active_with_type during
+raycasting. The test initializes undo after opening and sets a pre-stroke checkpoint
+so undo has a valid sculpt state. This does not establish a crash in interactive use.
 
 ## 20. Ten primary sculpt brushes
 
