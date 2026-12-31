@@ -204,9 +204,80 @@ tested commit and evidence before closing the pack. Produce one representative i
 each relevant type before scaling. Avoid generating an entire family from an unreviewed
 template. External assets must be cleared for the actual distribution method.
 
+- [x] **L7.0a** Allocate the fixed surfaces, graphs, paint recipes, lighting and brush orders.
+- [ ] **L7.0b** Add reusable profile operations and typed pattern, generator and fixed surface shelf routes.
+- [ ] **L7.0c** Add authoring, repeatable validation and review tools for the launch work orders.
+- [ ] **L7.1a01** Industrial · review one prototype for each of the ten source types (10).
+- [ ] **L7.1a02** Industrial · base 002–010 (9).
+- [ ] **L7.1a03** Industrial · base 011–019 (9).
+- [ ] **L7.1a04** Industrial · base 020–024, environment 002–005 (9).
+- [ ] **L7.1a05** Industrial · procedural 002–006 (5).
+- [ ] **L7.1a06** Industrial · procedural 007–012 (6).
+- [ ] **L7.1a07** Industrial · smart 002–007 (6).
+- [ ] **L7.1a08** Industrial · smart 008–014 (7).
+- [ ] **L7.1a09** Industrial · mask 002–010 (9).
+- [ ] **L7.1a10** Industrial · generator 002–006 (5).
+- [ ] **L7.1a11** Industrial · brush 002–008 (7).
+- [ ] **L7.1a12** Industrial · brush 009–015 (7).
+- [ ] **L7.1a13** Industrial · grunge 002–010 (9).
+- [ ] **L7.1a14** Industrial · grunge 011–019 (9).
+- [ ] **L7.1a15** Industrial · grunge 020–028 (9).
+- [ ] **L7.1a16** Industrial · filter 002–006 (5).
+- [ ] **L7.1a17** Industrial · pattern 002–010 (9).
+- [ ] **L7.1a18** Industrial · pattern 011–020 (10).
 - [ ] **L7.1 Industrial · 237.** Cover machine finishes, brushed and cast metals, painted steel, welding, primer, oxidation, oil, bolts, vents, fasteners, concrete and ceramic. Demonstrate a clean tool, a worn factory prop and a hard-surface panel with crisp normal details.
+- [ ] **L7.2a01** Nature · review one prototype for each of the ten source types (10).
+- [ ] **L7.2a02** Nature · base 002–008 (7).
+- [ ] **L7.2a03** Nature · base 009–016 (8).
+- [ ] **L7.2a04** Nature · base 017–024 (8).
+- [ ] **L7.2a05** Nature · base 025–028, environment 002–005 (8).
+- [ ] **L7.2a06** Nature · procedural 002–006 (5).
+- [ ] **L7.2a07** Nature · procedural 007–012 (6).
+- [ ] **L7.2a08** Nature · smart 002–010 (9).
+- [ ] **L7.2a09** Nature · mask 002–008 (7).
+- [ ] **L7.2a10** Nature · generator 002–006 (5).
+- [ ] **L7.2a11** Nature · brush 002–008 (7).
+- [ ] **L7.2a12** Nature · brush 009–015 (7).
+- [ ] **L7.2a13** Nature · grunge 002–010 (9).
+- [ ] **L7.2a14** Nature · grunge 011–019 (9).
+- [ ] **L7.2a15** Nature · grunge 020–028 (9).
+- [ ] **L7.2a16** Nature · filter 002–006 (5).
+- [ ] **L7.2a17** Nature · pattern 002–010 (9).
+- [ ] **L7.2a18** Nature · pattern 011–020 (10).
 - [ ] **L7.2 Nature · 213.** Cover wood, bark, sandstone, granite, gravel, mud, moss, snow, wet surfaces, roots, leaves and runoff. Demonstrate slope-dependent accumulation, water staining and tiling at three distances.
+- [ ] **L7.3a01** Character · review one prototype for each of the ten source types (10).
+- [ ] **L7.3a02** Character · base 002–008 (7).
+- [ ] **L7.3a03** Character · base 009–015 (7).
+- [ ] **L7.3a04** Character · base 016–020, environment 002–004 (8).
+- [ ] **L7.3a05** Character · procedural 002–010 (9).
+- [ ] **L7.3a06** Character · smart 002–010 (9).
+- [ ] **L7.3a07** Character · mask 002–008 (7).
+- [ ] **L7.3a08** Character · generator 002–006 (5).
+- [ ] **L7.3a09** Character · brush 002–009 (8).
+- [ ] **L7.3a10** Character · brush 010–017 (8).
+- [ ] **L7.3a11** Character · brush 018–025 (8).
+- [ ] **L7.3a12** Character · grunge 002–008 (7).
+- [ ] **L7.3a13** Character · grunge 009–016 (8).
+- [ ] **L7.3a14** Character · filter 002–006 (5).
+- [ ] **L7.3a15** Character · pattern 002–008 (7).
+- [ ] **L7.3a16** Character · pattern 009–016 (8).
+- [ ] **L7.3a17** Character · pattern 017–024 (8).
 - [ ] **L7.3 Character · 209.** Cover skin variation, pores, wrinkles, scales, fur, horn, eyes, leather, canvas, denim, knit, embroidered seams and repairs. Demonstrate a creature and satchel across seams, UDIMs and deformed poses.
+- [ ] **L7.4a01** Stylized · review one prototype for each of the ten source types (10).
+- [ ] **L7.4a02** Stylized · base 002–010 (9).
+- [ ] **L7.4a03** Stylized · base 011–016, environment 002–004 (9).
+- [ ] **L7.4a04** Stylized · procedural 002–010 (9).
+- [ ] **L7.4a05** Stylized · smart 002–010 (9).
+- [ ] **L7.4a06** Stylized · mask 002–008 (7).
+- [ ] **L7.4a07** Stylized · generator 002–006 (5).
+- [ ] **L7.4a08** Stylized · brush 002–009 (8).
+- [ ] **L7.4a09** Stylized · brush 010–017 (8).
+- [ ] **L7.4a10** Stylized · brush 018–025 (8).
+- [ ] **L7.4a11** Stylized · grunge 002–010 (9).
+- [ ] **L7.4a12** Stylized · grunge 011–020 (10).
+- [ ] **L7.4a13** Stylized · filter 002–006 (5).
+- [ ] **L7.4a14** Stylized · pattern 002–010 (9).
+- [ ] **L7.4a15** Stylized · pattern 011–020 (10).
 - [ ] **L7.4 Stylized · 191.** Cover hand-painted wood and metal, graphic edge accents, broken color, ink, watercolor, gouache, fantasy surfaces, handmade ornaments and stylized foliage. Demonstrate control of baked lighting in unlit and lit views.
 - [ ] **L7.5** Run cross-pack review. Merge duplicate sources, update dependency pins and replace rejected items. Verify each pack installs alone with declared dependencies and in arbitrary order. Count shared items once.
 
@@ -329,3 +400,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L5.5** — [Offline guide](materials/OFFLINE.md). Release d36aa08f6e1a with checkout scripts passed `offline.py`, `certify.py`, `pack_install.py`, `browser_test.py` and all four library tests. The local ZIP contains 84 original and 36 existing assets across twelve catalogs. All 120 native actions succeeded. Two separate offline factory profiles verified installation, removal, reopening without the installation and regeneration with six distinct presets. Stored 136,690,939 compressed bytes and 138,107,487 installed file bytes. See `Stage4/OfflineReview/Tiles.png` and `report.json`. Remove Pack detaches only the selected active revision and preserves the files. Release approvals remain zero.
 
 **L5.1a** — Release e8e52fdffba7 with checkout scripts passed `library_publish.py`, `browser_test.py`, `shelf.py` and `shelf_apply.py`. The Mesh Generator template attached a graph mask to the active layer and Brush Alpha produced a packed tip for the active Draw brush. Native brush activation and blocked layer targets remained intact. At 1280 × 940, `Stage4/publish-brush.png` shows Brush Alpha Graph, its mask output and a new revision ID. Changing the source resets the proposed revision to that asset.
+
+**L7.0a** — `launch_orders.py` validated ledger revision 1. The 68 work orders allocate each of 532 IDs exactly once in groups of 5–10. Each pack starts with a ten-item pilot. Stamp and decal orders account for the remaining 318 IDs. Development counts are separate from release approval.
