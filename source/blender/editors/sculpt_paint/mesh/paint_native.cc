@@ -1,0 +1,88 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+
+#include "BKE_context.hh"
+#include "BKE_image.hh"
+#include "BKE_lib_id.hh"
+#include "BKE_material.hh"
+#include "BKE_material_paint_eval.hh"
+#include "BKE_report.hh"
+
+#include "DNA_image_types.h"
+#include "DNA_material_types.h"
+#include "DNA_object_types.h"
+#include "IMB_imbuf_types.hh"
+#include "RNA_access.hh"
+#include "RNA_define.hh"
+#include "WM_types.hh"
+
+#include "../paint_intern.hh"
+
+namespace blender {
+
+static wmOperatorStatus native_evaluate_exec(bContext *C, wmOperator *op)
+{
+  Main *main = CTX_data_main(C);
+  Object *ob = CTX_data_active_object(C);
+  Material *material = ob ? BKE_object_material_get(ob, ob->actcol) : nullptr;
+  if (!material || !material->native_paint.version) {
+    return OPERATOR_CANCELLED;
+  }
+  const MaterialPaintData &stack = material->native_paint;
+  const int size = stack.resolution;
+  const int block = RNA_int_get(op->ptr, "block");
+  const int tile = RNA_int_get(op->ptr, "tile");
+  const std::string name = RNA_string_get(op->ptr, "output");
+  const std::string role = RNA_string_get(op->ptr, "channel");
+  if (name.empty() || BKE_libblock_find_name(main, ID_IM, name.c_str()) || size < 1 ||
+      size > 8192)
+  {
+    BKE_report(op->reports, RPT_ERROR, "Need an unused output name and resolution up to 8192");
+    return OPERATOR_CANCELLED;
+  }
+
+  const float clear[4] = {};
+  Image *image = BKE_image_add_generated(main,
+                                         size,
+                                         size,
+                                         name.c_str(),
+                                         32,
+                                         true,
+                                         IMA_GENTYPE_BLANK,
+                                         clear,
+                                         false,
+                                         role != "color",
+                                         false);
+  ImBuf *buf = BKE_image_acquire_ibuf(image, nullptr, nullptr);
+  const char *error = "Cannot allocate output buffer";
+  if (buf && buf->float_data()) {
+    MutableSpan<float4> output(reinterpret_cast<float4 *>(buf->float_data_for_write()),
+                               int64_t(size) * size);
+    const float strength = RNA_float_get(op->ptr, "normal_strength");
+    error = bke::material_paint::evaluate(
+        stack, role, tile, block ? block : size, output, strength);
+  }
+  BKE_image_release_ibuf(image, buf, nullptr);
+  if (error) {
+    BKE_id_free(main, image);
+    BKE_report(op->reports, RPT_ERROR, error);
+    return OPERATOR_CANCELLED;
+  }
+  id_us_min(&image->id);
+  return OPERATOR_FINISHED;
+}
+
+void PAINT_OT_native_evaluate(wmOperatorType *ot)
+{
+  ot->name = "Evaluate Paint Channel";
+  ot->idname = "PAINT_OT_native_evaluate";
+  ot->description = "Composite a native stack tile into a disposable float image";
+  ot->exec = native_evaluate_exec;
+  ot->flag = OPTYPE_INTERNAL;
+  RNA_def_string(ot->srna, "output", "Composite", 63, "Output", "New image name");
+  RNA_def_string(ot->srna, "channel", "color", 32, "Channel", "Channel role");
+  RNA_def_float(ot->srna, "normal_strength", 4, 0, 128, "Strength", "Height scale", 0, 128);
+  RNA_def_int(ot->srna, "tile", 1001, 1001, 2000, "Tile", "Source UDIM", 1001, 2000);
+  RNA_def_int(ot->srna, "block", 0, 0, 8192, "Block", "Zero evaluates a full frame", 0, 8192);
+}
+
+}  // namespace blender

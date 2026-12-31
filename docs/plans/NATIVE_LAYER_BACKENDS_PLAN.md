@@ -56,13 +56,14 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 ### 16. Replace stroke routing and layer editing
 
 - [x] 16.1 Resolve a native paint target from object, material, stack, layer, channel and UDIM. Route Image Editor and 3D strokes without active shader nodes. Keep ordinary Blender image painting working. Test shared materials, independent copies, seams and multi-material strokes.
-- [ ] 16.2 Port layer commands and selection to native operators. Cover paint, fills, masks, locks, clipping, groups, reorder, duplicate, merge and flatten. Preserve shared coverage and independent canvases, scalar targets, signed height, custom outputs and pressure-sensitive erase.
+- [ ] 16.2a Port layer commands and selection to native operators. Cover paint, fills, masks, locks, clipping, groups, reorder, duplicate, merge and flatten. Preserve shared coverage and independent canvases, scalar targets, signed height, custom outputs and pressure-sensitive erase.
+- [ ] 16.2b Finish independent/multi-tile canvas duplication, merge, flatten and calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
 - [ ] 16.3 Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on cancel or partial failure. Test replay, undo after a save, redo, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
 - [ ] 16.4 Move history, brush replay and surface painting tools onto the same transaction API. Exercise clone, projection, stamps, paths, restrictions and editable stroke records. Verify that changing a brush later cannot alter an old stroke.
 
 ### 17. Deliver one native evaluator
 
-- [ ] 17.1 Implement deterministic tiled CPU evaluation with a full-frame reference path. Preserve straight sRGB source bytes, premultiplied scene-linear color during blending, linear data channels, HDR, signed values and normal conventions. Compare isolated operations and whole stacks with frozen fixtures.
+- [x] 17.1 Implement deterministic tiled CPU evaluation with a full-frame reference path. Preserve straight sRGB source bytes, premultiplied scene-linear color during blending, linear data channels, HDR, signed values and normal conventions. Compare isolated operations and whole stacks with frozen fixtures.
 - [ ] 17.2 Port dependency ordering, masks, blends, adjustments, linked patterns, anchors and channel effects. Test reorder, disabled inputs, group boundaries and cycles. Track sampling footprints across tile borders and expand invalidation for global operations.
 - [ ] 17.3 Port procedural sources, mesh maps, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [ ] 17.4 Replace whole-image polling with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
@@ -98,6 +99,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 15.4a — The isolated tools/painting/native_import.py reader passed native_import_test.py against the frozen corpus and a fresh V1 stack. Verified isolated repeated copies, unchanged original, stable IDs, packed imagery, artist IOR link and reopen. Edited mapping, broken coverage, missing tiles and unknown versions refused. Limited to basic packed raster stacks. Managed nodes remain on the copy pending output integration.
 
 16.1 — Native stacks resolve through a transient projection slot on the active UV map. multi_test.py passed independent materials, one shared material across two UDIM tiles, and ordinary legacy painting with erase, exact undo and redo. native_target.py passed Image Editor pin, lock and stroke checks. Explicit copies through conversion have separate canvases. Standard Material.copy shares Image IDs. Custom mapping and tablet input remain outside this check.
+
+17.1 — native_eval.py passed HDR and signed float pixels, missing input refusal, OpenGL and DirectX normals including block borders, and frozen color, roughness, metallic and height maps after clearing all nodes. Full frames matched blocks of 1, 7 and 16 exactly. The synchronous diagnostic output is disposable and limited to 8192 square. Both modes use the same pixel math, cross-checked against the independent frozen evaluator.
 
 ## Part II — Harden and optimize native sculpt layers
 
