@@ -103,11 +103,18 @@ class Handles:
                 points.pop()
             points.append(self.surface.pick(context, region, mouse))
             points[-1]['pressure'] = float(event.pressure) if event.is_tablet else 1.
-            self.drag = (len(points)-1, 'tangent' if event.shift else '')
+            if len(points) > 1 and context.scene.material_surface.tool == 'CLONE':
+                self.drag = (len(points)-1, 'stroke')
+            else:
+                self.drag = (len(points)-1, 'tangent' if event.shift else '')
         if event.type == 'MOUSEMOVE' and self.drag:
             index, key = self.drag
             hit = self.surface.pick(context, region, mouse)
-            if key:
+            if key == 'stroke':
+                width = context.scene.material_surface.width
+                if (Vector(hit['point'])-Vector(points[-1]['point'])).length > width*.25:
+                    points.append(hit)
+            elif key:
                 points[index][key] = hit
             else:
                 points[index].update(hit)

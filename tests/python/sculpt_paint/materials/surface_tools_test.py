@@ -295,6 +295,48 @@ class Projection(unittest.TestCase):
         self.assertLess(alpha(obj)[4, 32], alpha(obj)[61, 32])
 
 
+class Clone(unittest.TestCase):
+    def test_aligned_snapshot_mirrored_uv(self):
+        from bl_operators import material_channels, material_eval, material_flatten
+        from bl_operators import material_surface_source as source
+        obj = setup()
+        for loop in list(obj.data.loops)[8:]:
+            coord = obj.data.uv_layers.active.uv[loop.index].vector
+            coord.x = 1.5-coord.x
+        stack = obj.active_material.paint_stack
+        primary = stack.active
+        primary.fill = True
+        primary.name = "Engraving"
+        primary.roughness, primary.metallic, primary.height = .2, .8, -.35
+        primary.color = (.14, .3, .7)
+        item = material_channels.add_output(primary, 'normal')
+        item.vector = (.6, 0., .8)
+        surface = surf.Surface(obj, obj.data)
+        pts = [handle(surface, x, .5) for x in (.5, 2.5, 3.5)]
+        options = dict(width=.4, opacity=1., source_layer='Engraving')
+        clone = source.create(obj, surface, pts, options, 'CLONE')
+        primary = stack.layers[0]
+        self.assertTrue(clone.raster)
+        self.assertGreater(alpha(obj)[32, 54], .9)
+        self.assertGreater(alpha(obj)[32, 42], .9)
+        self.assertAlmostEqual(alpha(obj)[32, 20], 0.)
+        stored = material_flatten.stored(clone)
+        np.testing.assert_allclose(surf.pixels(stored['color'], 1001)[32, 54, :3], primary.color)
+        for key in ('height', 'roughness', 'metallic'):
+            self.assertAlmostEqual(surf.pixels(stored[key], 1001)[32, 54, 0], getattr(primary, key), places=5)
+        self.assertTrue(clone['gu_clone_color'].packed_file)
+        result = material_eval.evaluate(stack, 'height')[0]
+        self.assertAlmostEqual(result[32, 54, 0], -.35, places=5)
+        normal = surf.pixels(clone.material_outputs['normal'].image, 1001)
+        np.testing.assert_allclose(normal[32, 54, :3], [.2, .5, .9], atol=1e-5)
+        original = surf.pixels(stored['color'], 1001)
+        primary.color = (1., 0., 0.)
+        source.rebuild(obj, clone)
+        np.testing.assert_array_equal(original, surf.pixels(material_flatten.stored(clone)['color'], 1001))
+        with self.assertRaisesRegex(ValueError, "source layer"):
+            source.create(obj, surface, pts, dict(options, source_layer="Absent"), 'CLONE')
+
+
 if __name__ == '__main__':
     if not unittest.main(argv=[__file__], exit=False).result.wasSuccessful():
         raise AssertionError("Surface tool checks failed")

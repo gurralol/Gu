@@ -31,3 +31,9 @@ Select a single source image with alpha. Choose the material channels to affect.
 Choose **Projection** in the 3D View, select an image and set Scale, Rotation and flips. Overlay Opacity controls the reference while placing. Opacity controls the painted layer. Drag the reference to move it. Lock View suppresses zoom and orbit. Esc exits with the previous view and paint intact. Enter uses the view projection to place color through the source alpha. Only forward-facing, unoccluded texels of the visible active set receive paint. Other objects do not block this projector.
 
 **Use as Stencil** projects linear luminance through the same alpha and uses the layer's color. Apply Settings reuses the saved projection. Edit Points starts a fresh placement from the current view.
+
+## Aligned Clone
+
+Choose a source layer in the active set. Leave the field blank for the current layer. Start a clone, click the source, then click or drag the destination. Subsequent points extend the aligned stroke. Enter saves a new layer. Ctrl Z undoes that insertion. The offset is measured in world space with the initial surface normals aligned. Mirrored or rotated UVs change the destination tangent basis for copied normal details.
+
+The tool takes a packed snapshot of the isolated layer's color, roughness, metallic, signed height, coverage and optional authored normal. It excludes the parent folder blend. Edits use that snapshot even after the original changes. Start another clone to sample the source again. The snapshot keeps the original resolution and adds several full-resolution floating-point images to the file.

@@ -8,7 +8,7 @@ import numpy as np
 from . import material_recipe, paint_stack, material_surface_mesh as surf, material_surface_paths as paths
 
 
-from . import material_surface_projection as projection
+from . import material_surface_projection as projection, material_surface_clone as clone
 
 
 LABELS = {'STITCHES': "Stitches", 'RIBBON': "Ribbon", 'DECAL': "Decal"}
@@ -24,6 +24,29 @@ LABELS['PROJECTION'] = "Projection"
 FIELDS['PROJECTION'] = ('scale', 'rotation', 'flip_x', 'flip_y', 'lock_view', 'reference_opacity',
                         'stencil', 'invert', 'opacity')
 RENDER['PROJECTION'] = projection.paint_projection
+
+
+LABELS['CLONE'] = "Clone"
+FIELDS['CLONE'] = ('source_layer', 'width', 'opacity')
+RENDER['CLONE'] = clone.paint_clone
+
+
+def bind_raster(layer, images):
+    from . import material_channels, material_flatten
+    normal = images.pop('normal', None)
+    if normal:
+        item = layer.material_outputs.get('normal') or material_channels.add_output(layer, 'normal')
+        item.source = 'IMAGE'
+        item.enabled = True
+        item.image = normal
+    elif 'normal' in layer.material_outputs:
+        layer.material_outputs['normal'].enabled = False
+    if layer.raster:
+        for node in layer.id_data.node_tree.nodes:
+            if node.get("paint_uid") == layer.uid and node.get("paint_role", "").startswith("raster_"):
+                node.image = images[node.get("paint_role")[7:]]
+    else:
+        material_flatten.connect(layer, images)
 
 
 def description(layer):
@@ -58,6 +81,11 @@ def create(obj, surface, handles, options, tool, layer=None, *, image=None):
     source_image = image
     if tool in IMAGE_TOOLS:
         options = dict(options, _pixels=projection.linear(image))
+    snapshot = {}
+    fresh = False
+    if tool == 'CLONE':
+        snapshot, fresh = clone.snapshot(stack, options['source_layer'], layer)
+        options = dict(options, _snapshot=snapshot)
     images = {}
     seen = False
     try:
@@ -73,6 +101,8 @@ def create(obj, surface, handles, options, tool, layer=None, *, image=None):
                 rgba = np.ones((*alpha.shape, 4), np.float32)
                 if role == 'coverage':
                     rgba[..., 3] = value
+                elif value.ndim == 3 and value.shape[2] == 4:
+                    rgba = value
                 else:
                     rgba[..., :3] = value if value.ndim == 3 else value[..., None]
                 paint_stack.tile_buffer(images[role], tile).pixels.foreach_set(rgba.ravel())
@@ -82,6 +112,9 @@ def create(obj, surface, handles, options, tool, layer=None, *, image=None):
             image.update()
             image.pack()
     except Exception:
+        if fresh:
+            for image in snapshot.values():
+                bpy.data.images.remove(image)
         for image in images.values():
             bpy.data.images.remove(image)
         raise
@@ -109,6 +142,15 @@ def create(obj, surface, handles, options, tool, layer=None, *, image=None):
                                           (mix.location.x-620, mix.location.y+400))
             tree.links.new(node.outputs['Color'], mix.inputs[7])
         layer.pigment = node.image = images.pop('pigment')
+    if images:
+        bind_raster(layer, images)
+    if fresh:
+        for key in list(layer.keys()):
+            if key.startswith('gu_clone_'):
+                del layer[key]
+        for role, snapshot_image in snapshot.items():
+            layer['gu_clone_'+role] = snapshot_image
+        layer['gu_clone_name'] = options['source_layer']
     if 'opacity' in options:
         layer.opacity = options['opacity']
     if 'use_color' in options:

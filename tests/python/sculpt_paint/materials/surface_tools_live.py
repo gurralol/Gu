@@ -50,6 +50,10 @@ def run():
     opt.tool = tool
     opt.width = .26
     opt.spacing = .33
+    if tool == 'CLONE':
+        target().fill = True
+        target().name = "Source"
+        opt.source_layer = "Source"
     if tool in {'DECAL', 'PROJECTION'}:
         opt.image = bpy.data.images.new("Registration", 12, 12, alpha=True)
         opt.image.generated_color = (.8, .25, .1, 1.)
