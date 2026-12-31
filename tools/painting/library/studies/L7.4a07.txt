@@ -1,0 +1,5 @@
+Brush Clusters | blades 7 11 .16 .43 .022 .01 horizontal 1.24 | grain 8 13 rising | multiply .81 .77
+Shadow Bands | @normal.B | rib 3 8 .24 0 .025 .09 | multiply .79 1.22 .26 .65
+Halftone Density | stud 24 24 .15 .5 | @cavity | union .77 1.26
+Contour Lines | @position.G | sine 2 17 .094 .1 .16 .019 | multiply .88 .65 .092 .57
+Sparkle Scatter | star 12 13 .06 .39 .018 .02 horizontal 1.42 | island 16 | multiply .84 .71
