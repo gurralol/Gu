@@ -85,6 +85,36 @@ def industrial(scene, out):
     return dict(surface_change=float(np.mean(np.abs(worn-bare))), panel_normal_change=change)
 
 
+def nature(scene, out):
+    wall, slate = scene.objects['Garden wall'], scene.objects['Runoff']
+    for n in (1, 3, 8):
+        tile = scene.objects[f"Sandstone · {n} repeats"]
+        nodes = tile.active_material.node_tree.nodes
+        mapping = next(node for node in nodes if node.type == 'VECT_MATH')
+        assert mapping.inputs['Scale'].default_value == n
+        assert all(node.inputs[0].is_linked for node in nodes if node.type == 'TEX_IMAGE')
+    changes = {}
+    for obj, title in ((wall, 'Growth'), (slate, 'Water')):
+        masked = signal(obj)
+        layer = next(layer for layer in obj.active_material.paint_stack.layers if layer.name == title)
+        layer.visible = False
+        difference = float(np.max(np.abs(masked - signal(obj))))
+        assert difference > .01, (title, difference)
+        changes[title] = difference
+        layer.visible = True
+    camera = scene.camera
+    camera.data.type = 'PERSP'
+    camera.data.lens = 52
+    aim = camera.location.copy()
+    aim.z = 1.53
+    aim.x = aim.y = 0
+    direction = (camera.location - aim).normalized()
+    for distance in (7, 11, 17):
+        camera.location = aim + distance * direction
+        frame(scene, out, 'nature-distance-' + str(distance))
+    return dict(distances=[7, 11, 17], repeats=[1, 3, 8], changes=changes)
+
+
 if __name__ == '__main__':
     args = sys.argv[sys.argv.index('--') + 1:]
     scene_check(Path(args[0]), args[1])

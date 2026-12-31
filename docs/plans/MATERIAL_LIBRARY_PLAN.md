@@ -265,7 +265,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.2d07** Nature · Ice Lens to Beetle Trail (9).
 - [x] **L7.2d08** Nature · Maple Seed Pair to Pebble Cluster (8).
 - [x] **L7.2d09** Nature · Salt Rim to Pine Needle Fan (9).
-- [ ] **L7.2 Nature · 213.** Cover wood, bark, sandstone, granite, gravel, mud, moss, snow, wet surfaces, roots, leaves and runoff. Demonstrate slope-dependent accumulation, water staining and tiling at three distances.
+- [x] **L7.2 Nature · 213.** Cover wood, bark, sandstone, granite, gravel, mud, moss, snow, wet surfaces, roots, leaves and runoff. Demonstrate slope-dependent accumulation, water staining and tiling at three distances.
 - [x] **L7.3a01** Character · review one prototype for each of the ten source types (10).
 - [x] **L7.3a02** Character · base 002–008 (7).
 - [x] **L7.3a03** Character · base 009–015 (7).
@@ -695,3 +695,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L6.6** — remote_lifecycle.py passed twice in f50030167c5e with checkout scripts. A disposable online factory process connected only to an ephemeral 127.0.0.1 fixture. Installed v1, edited roughness, saved, refused stale selection, upgraded to v2 and withdrew the listing. Only two ZIPs transferred. Discovery became empty, installed v2 remained usable at roughness .5, saved v1 reopened with the local .125 edit after server shutdown. [Replacement and repair](materials/ONLINE.md) documented. No external publication.
 
 **L8.3** — launch_examples.py -- Stage5 used 26 catalog IDs on a chipped compressor with handheld lamp, moss wall, courier dragon with a two-tile satchel and a gilded flask. Both renderers wrote 912 × 752 views, all four packed stacks reopened. Full-size inspection revealed discontinuous flask panels. Preserving the continuous spherical UVs removed the artifact in the fresh render. Native thumbnail review, near neighbors and graph rebuilds are under L8.3a, L7.5 and L9.3.
+
+**L7.2** — All 213 Nature candidates and both demonstration renders verified. Reopened the wall and slate stacks. Disabling growth or water changed peak color by 0.138 and 0.125 respectively. Inspected sandstone at one, three and eight repeats in perspective from 7, 11 and 17 units, including fine distant bands. See `Stage5/Probes/nature.json` and the three distance renders.
