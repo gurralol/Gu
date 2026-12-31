@@ -114,6 +114,39 @@ class Evaluation(unittest.TestCase):
                     for a, b in zip(cpu.evaluate(self.stack, role, base=base), expected):
                         np.testing.assert_allclose(a, b, atol=1e-6, rtol=0, err_msg=blend + role)
 
+    def test_regions(self):
+        # Non-power-of-two, crossing four blocks, and final single texel.
+        self.obj.active_material = bpy.data.materials.new("Odd")
+        self.stack = self.obj.active_material.paint_stack
+        self.stack.resolution = 513
+        self.assertEqual(bpy.ops.material.paint_stack_setup(editable=True), {'FINISHED'})
+        layer = self.stack.active
+        layer.fill = True
+        layer.color_settings.pattern = 'WEAVE'
+        layer.color_settings.scale = 5.3
+        layer.opacity = .42
+        layer.fill = False
+        write_alpha(layer.coverage, np.arange(513) / 512)
+        base = np.random.default_rng(42).random((513, 513, 3), dtype=np.float32)
+        for mip in (0, 1, 2, 10):
+            stride = 1 << mip
+            background = base[::stride, ::stride]
+            full = v1.composite(self.stack, 'color', stride=stride, base=background)
+            n = len(background)
+            for x0, y0, x1, y1 in [(0, 0, n, n), (n-1, n-1, n, n), (n//3, n//4, n, n)]:
+                result = cpu.evaluate(self.stack, 'color', mip=mip, rect=(x0, y0, x1, y1), base=background)
+                for image, expected in zip(result, full):
+                    np.testing.assert_array_equal(image, expected[y0:y1, x0:x1])
+        for options in (dict(rect=(-1, 0, 10, 4)), dict(rect=(2, 1, 2, 3)), dict(mip=-1), dict(tile=1002)):
+            with self.assertRaises(ValueError):
+                cpu.evaluate(self.stack, 'color', **options)
+
+    def test_negative_uv_motif(self):
+        motif = cpu._Motif('WEAVE', 4)
+        negative = v1.pattern_pixels(motif, np.s_[-32:0, -32:0], 32, 1, 1001)
+        positive = v1.pattern_pixels(motif, np.s_[0:32, 0:32], 32, 1, 1001)
+        np.testing.assert_allclose(negative, positive, atol=2e-6, rtol=0)
+
     def test_pigment(self):
         layer = self.stack.active
         layer.fill = True
