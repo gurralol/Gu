@@ -120,6 +120,17 @@ def more(stack):
     ops.paint_effect_remove(uid=e.uid)
     print("PASS Blur")
 
+    ops.paint_effect(kind='BLUR')
+    layer.effects[-1].radius = 1
+    ops.paint_effect(kind='SHARPEN')
+    # A three-sample kernel cannot distinguish the center of this linear ramp.
+    layer.effects[-1].radius = 2
+    alpha = ev.effective_mask(stack, layer)
+    assert alpha[31, 0] > 2/3 and alpha[32, 0] < 1/3 and alpha.min() >= 0 and alpha.max() <= 1
+    ops.paint_effect_remove(uid=layer.effects[-1].uid)
+    ops.paint_effect_remove(uid=layer.effects[-1].uid)
+    print("PASS Sharpen")
+
 
 def live():
     try:

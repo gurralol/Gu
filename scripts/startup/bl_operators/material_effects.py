@@ -8,6 +8,7 @@ from . import material_stack_v2 as v2, material_generators
 
 
 KINDS = [
+    ('SHARPEN', "Sharpen", "Adjust the accumulated mask or a layer channel"),
     ('BLUR', "Blur", "Adjust the accumulated mask or a layer channel"),
     ('CURVE', "Curves", "Adjust the accumulated mask or a layer channel"),
     ('LEVELS', "Levels", "Adjust the accumulated mask or a layer channel"),
@@ -17,6 +18,7 @@ KINDS = [
 
 
 FILTERS = {
+    'SHARPEN': ("radius", "amount", "wrap"),
     'BLUR': ("radius", "wrap"),
     'CURVE': (),
     'LEVELS': ("black", "white", "gamma"),
@@ -54,6 +56,14 @@ def filter_image(effect, pixels):
         radius = effect.radius
         op = material_filters.Op(lambda block: material_filters.box_blur(block, radius), radius)
         return material_filters.apply(pixels, [op], wrap=effect.wrap)
+    if effect.kind == 'SHARPEN':
+        radius = effect.radius
+        op = material_filters.Op(lambda block: material_filters.box_blur(block, radius), radius)
+        low = material_filters.apply(pixels, [op], wrap=effect.wrap)
+        sharpened = pixels + effect.amount * (pixels - low)
+        if effect.target == 'LAYER' and effect.channel == 'height':
+            return sharpened
+        return np.clip(sharpened, 0, 1)
     raise ValueError("Unsupported filter")
 
 
