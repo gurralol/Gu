@@ -1,0 +1,5 @@
+Weld Ripple | scallop 3 25 .17 .02 | fractal 16 | union .21 1.45
+Corrosion Pits | !cells 31 | clouds 8 1.3 | multiply .83 1.6 .37 .68
+Gravity Drips | drop 20 5 .068 .45 | @position.B | union .36 .8 .16 .82
+Radial Tool Marks | sunburst 1 1 .17 | concentric 1 1 .03 | multiply .87 1.04
+Panel Divisions | !panel 4 3 .043 | !panel 8 6 .032 | max .37 .93

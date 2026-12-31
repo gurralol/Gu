@@ -216,7 +216,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.1a07** Industrial · smart 002–007 (6).
 - [x] **L7.1a08** Industrial · smart 008–014 (7).
 - [x] **L7.1a09** Industrial · mask 002–010 (9).
-- [ ] **L7.1a10** Industrial · generator 002–006 (5).
+- [x] **L7.1a10** Industrial · generator 002–006 (5).
 - [ ] **L7.1a11** Industrial · brush 002–008 (7).
 - [ ] **L7.1a12** Industrial · brush 009–015 (7).
 - [ ] **L7.1a13** Industrial · grunge 002–010 (9).
@@ -478,3 +478,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.3d01** — Reviewed 7 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.3d01/report.json.
 
 **L7.4d01** — Reviewed 7 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.4d01/report.json.
+
+**L7.1a10** — f50030167c5e · ledger 1 · 5 local candidates, 0 release approvals · 4.29 s · 2,366,307 bytes. Reviewed welding, pitting, vertical droplet, radial and panel masks. Threshold and inversion remain editable. See `Stage5/Review/L7.1a10/report.json` and `sheet.png`.
