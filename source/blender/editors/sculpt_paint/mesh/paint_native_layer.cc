@@ -8,6 +8,7 @@
 #include "BKE_material_paint.hh"
 #include "BKE_report.hh"
 #include "BLI_listbase.hh"
+#include "BLI_map.hh"
 #include "BLI_string_utf8.hh"
 #include "BLI_vector.hh"
 #include "DEG_depsgraph.hh"
@@ -39,6 +40,7 @@ enum LayerAction {
   ToggleHidden,
   Raise,
   Lower,
+  Duplicate,
 };
 
 static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, bool up)
@@ -78,6 +80,98 @@ static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, b
   return nullptr;
 }
 
+static Image *copy_canvas(Main &main, Image &image)
+{
+  if (!BKE_image_has_packedfile(&image) || BKE_image_is_multiview(&image)) {
+    return nullptr;
+  }
+  /* A regular ID copy only contains the last packed revision. Snapshot newer pixels
+   * without clearing the source's dirty flag or replacing its last good revision. */
+  const bool dirty = BKE_image_is_dirty(&image);
+  if (dirty && !BKE_image_autosave_memorypack(&image)) {
+    return nullptr;
+  }
+  Image *copy = id_cast<Image *>(BKE_id_copy(&main, &image.id));
+  if (dirty) {
+    BKE_image_clear_autosave(&image);
+    BKE_image_free_packedfiles(copy);
+    std::swap(copy->packedfiles, copy->autosave_packedfiles);
+  }
+  BKE_image_clear_autosave(copy);
+  return copy;
+}
+
+static const char *duplicate_layer(Main &main, MaterialPaintData &stack, PaintStackItem &layer)
+{
+  if (layer.kind != PAINT_STACK_LAYER) {
+    return "Select a layer to duplicate";
+  }
+  Map<StringRef, PaintStackItem *> copied;
+  Map<Image *, Image *> images;
+  PaintStackItem *last = stack.items.last();
+  PaintStackItem *selected = nullptr;
+  const auto duplicate = [&]() -> const char * {
+    for (PaintStackItem *item = &layer; item; item = item->next) {
+      PaintStackItem *parent = copied.lookup_default(item->parent_uid, nullptr);
+      if (item == &layer || parent) {
+        Image *image = nullptr;
+        if (item->image) {
+          image = images.lookup_or_add_cb(item->image,
+                                          [&]() { return copy_canvas(main, *item->image); });
+          if (!image) {
+            return "Cannot copy this canvas, check packed tiles";
+          }
+        }
+        PaintStackItem *copy;
+        PaintStackItem *source = copied.lookup_default(item->source_uid, nullptr);
+        if (const char *error = append(stack,
+                                       item->kind,
+                                       item->name,
+                                       parent ? parent->uid : item->parent_uid,
+                                       source ? source->uid : item->source_uid,
+                                       item->role,
+                                       image,
+                                       nullptr,
+                                       copy))
+        {
+          return error;
+        }
+        copied.add_new(item->uid, copy);
+        copy->flags = item->flags;
+        copy->opacity = item->opacity;
+        copy->blend = item->blend;
+        std::copy_n(item->value, 4, copy->value);
+        if (STREQ(stack.active_uid, item->uid) || (!selected && image)) {
+          selected = copy;
+        }
+      }
+      if (item == last) {
+        break;
+      }
+    }
+    return nullptr;
+  };
+  if (const char *error = duplicate()) {
+    while (stack.items.last() != last) {
+      remove(stack, *stack.items.last());
+    }
+    for (Image *image : images.values()) {
+      if (image) {
+        BKE_id_free(&main, image);
+      }
+    }
+    return error;
+  }
+  for (Image *image : images.values()) {
+    id_us_min(&image->id);
+  }
+  if (!selected) {
+    selected = copied.lookup(layer.uid);
+  }
+  STRNCPY_UTF8(stack.active_uid, selected->uid);
+  return nullptr;
+}
+
 static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &op)
 {
   const auto action = LayerAction(RNA_enum_get(op.ptr, "action"));
@@ -87,6 +181,9 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
   PaintStackItem *owner = uid.empty() ? nullptr : find(stack, uid.c_str());
   if (!owner && (!uid.empty() || !ELEM(action, AddPaint, AddFill, AddGroup))) {
     return "Missing paint owner";
+  }
+  if (action == Duplicate) {
+    return duplicate_layer(main, stack, *owner);
   }
   if (action == Select) {
     STRNCPY_UTF8(stack.active_uid, owner->uid);
@@ -241,6 +338,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {ToggleClip, "CLIP", 0, "Toggle Clipping", ""},
       {ToggleHidden, "HIDE", 0, "Toggle Visibility", ""},
       {Raise, "UP", 0, "Move Up", ""},
+      {Duplicate, "DUPLICATE", 0, "Duplicate Layer", ""},
       {Lower, "DOWN", 0, "Move Down", ""},
       {0, nullptr, 0, nullptr, nullptr},
   };
