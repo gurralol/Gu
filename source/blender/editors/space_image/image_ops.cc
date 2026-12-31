@@ -2287,7 +2287,10 @@ static wmOperatorStatus image_save_exec(bContext *C, wmOperator *op)
 
   if (BKE_image_has_packedfile(image)) {
     /* Save packed files to memory. */
-    BKE_image_memorypack(image);
+    if (!BKE_image_memorypack(image)) {
+      BKE_reportf(op->reports, RPT_ERROR, "Could not pack image '%s'", image->id.name + 2);
+      return OPERATOR_CANCELLED;
+    }
     /* Report since this can be called from key shortcuts. */
     BKE_reportf(op->reports, RPT_INFO, "Packed to memory image \"%s\"", image->filepath);
     return OPERATOR_FINISHED;
@@ -2554,7 +2557,10 @@ bool ED_image_save_all_modified(const bContext *C, ReportList *reports)
 
     if (image_should_be_saved(ima, &is_format_writable)) {
       if (BKE_image_has_packedfile(ima) || image_should_pack_during_save_all(ima)) {
-        BKE_image_memorypack(ima);
+        if (!BKE_image_memorypack(ima)) {
+          BKE_reportf(reports, RPT_ERROR, "Could not pack image '%s'", ima->id.name + 2);
+          ok = false;
+        }
       }
       else if (is_format_writable) {
         if (image_has_valid_path(ima)) {
@@ -2595,8 +2601,7 @@ static bool image_save_all_modified_poll(bContext *C)
 
 static wmOperatorStatus image_save_all_modified_exec(bContext *C, wmOperator *op)
 {
-  ED_image_save_all_modified(C, op->reports);
-  return OPERATOR_FINISHED;
+  return ED_image_save_all_modified(C, op->reports) ? OPERATOR_FINISHED : OPERATOR_CANCELLED;
 }
 
 void IMAGE_OT_save_all_modified(wmOperatorType *ot)
@@ -3521,7 +3526,10 @@ static wmOperatorStatus image_pack_exec(bContext *C, wmOperator *op)
   }
 
   if (BKE_image_is_dirty(ima)) {
-    BKE_image_memorypack(ima);
+    if (!BKE_image_memorypack(ima)) {
+      BKE_reportf(op->reports, RPT_ERROR, "Could not pack image '%s'", ima->id.name + 2);
+      return OPERATOR_CANCELLED;
+    }
   }
   else {
     BKE_image_packfiles(op->reports, ima, ID_BLEND_PATH(bmain, &ima->id));
