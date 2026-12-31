@@ -263,7 +263,7 @@ template. External assets must be cleared for the actual distribution method.
 - [ ] **L7.3a16** Character · pattern 009–016 (8).
 - [ ] **L7.3a17** Character · pattern 017–024 (8).
 - [ ] **L7.3 Character · 209.** Cover skin variation, pores, wrinkles, scales, fur, horn, eyes, leather, canvas, denim, knit, embroidered seams and repairs. Demonstrate a creature and satchel across seams, UDIMs and deformed poses.
-- [ ] **L7.4a01** Stylized · review one prototype for each of the ten source types (10).
+- [x] **L7.4a01** Stylized · review one prototype for each of the ten source types (10).
 - [ ] **L7.4a02** Stylized · base 002–010 (9).
 - [ ] **L7.4a03** Stylized · base 011–016, environment 002–004 (9).
 - [ ] **L7.4a04** Stylized · procedural 002–010 (9).
@@ -412,3 +412,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.2a01** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 12.128 s · 12,539,922 bytes. Softened the moss breakup and increased tuft size for visibility at shelf scale. Snow responds to upward faces. See `Stage5/Review/L7.2a01/report.json` and `sheet.png`.
 
 **L7.3a01** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 12.372 s · 12,808,588 bytes. Reduced freckle size and contrast. The three portrait studies preserve distinct pores, pigmentation and broad skin tone. See `Stage5/Review/L7.3a01/report.json` and `sheet.png`.
+
+**L7.4a01** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 12.108 s · 12,265,431 bytes. Replaced overlapping dots with clear offset tile edges. Checked ink falloff and gold edge accents. See `Stage5/Review/L7.4a01/report.json` and `sheet.png`.

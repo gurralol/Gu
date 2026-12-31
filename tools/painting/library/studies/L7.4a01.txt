@@ -1,0 +1,10 @@
+Cold Press Paper | grunge 43 2.8 | grain 11 8 | multiply .8 1.35 .11 .77 | b39973 dbc49b ffeecf | .22 .00009 .91 .72 0
+Inked Flagstones | edge 7 | island 7 | union .41 .58 .14 .43 | 241f35 97778a e6c39d | 1.5 .012 .87 .66 0
+Battle-Worn Fantasy Armor | Blue_iron 30457d .42 1 - 0 | Violet_reflex 38204e .36 1 DIRECTIONAL .012 | Gouges 111825 .72 .6 SCRATCH -.025 | Gold_rim f6b34c .21 1 CHIPS .047
+Broken Highlights | @normal.B | grain 12 4 | multiply .63 1.05 .51 .79
+Hatch Angle | rib 1 36 .2 0 0 0 rising | @curvature | multiply .42 1.65
+Sumi Ink | drop 1 1 .054 0 | .64 .89 .48 .33 .024 | 98 7 .9 rake 0
+Paper Tooth | !island 139 | grain 26 6 | union .46 .89 .24 .86
+Posterize Shadows | !source G | !source R | max .69 .72 .34 .38 | -.61 1.62 .86 18 .95
+Scalloped Shingles | !scallop 7 8 .115 .5 | sine 1 4 .1 | multiply .38 1.23 | 342b5a 695688 c4abce
+Painted Cyclorama | 684369 372a3e ffb664 5499ff | 2 .55 .73 .081 .092 5 .28 0
