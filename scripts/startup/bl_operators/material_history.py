@@ -2,6 +2,8 @@
 """Paint history belongs to a canvas. A mask and the layer it covers have separate originals."""
 import hashlib
 import bpy
+from bpy.props import EnumProperty, FloatProperty, IntProperty
+from . import material_strokes as strokes
 from .paint_stack import layer_canvas, new_canvas, tile_buffer, tile_numbers
 from .material_stack_v2 import binding_error
 
@@ -120,6 +122,8 @@ def draw(layout, layer):
     history = layer_canvas(layer).get(KEY)
     if history:
         body.label(text="Original · %d × %d" % tuple(history["base"].size))
+    if history:
+        body.operator("material.stroke_checkpoint", text="Capture Raster Edits", icon='IMAGE_DATA')
     draw_records(body, layer_canvas(layer), history)
     if state == 'Recorded':
         body.label(text=("Draw · Ctrl erases" if supported(bpy.context) else "Raster brush · capture after use"),
@@ -129,9 +133,6 @@ def draw(layout, layer):
 
 
 classes = (MATERIAL_OT_paint_record,)
-
-from . import material_strokes as strokes
-
 
 def target(layer, image):
     for key in ("coverage", "pigment", "mask"):
@@ -182,10 +183,10 @@ def publish(stack, layer, image, history, render):
     return copy
 
 
-def verify(image):
+def verify(image, *, allow_dirty=False):
     if not (history := image.get(KEY)) or history.get('version') != VERSION or not history.get("base"):
         raise ValueError("Restore the original image first")
-    if history["result"] != signature(image):
+    if not allow_dirty and history["result"] != signature(image):
         raise ValueError("Capture the new raster edits before replaying")
     if history["start"] != signature(history["base"]):
         raise ValueError("The original changed. Restore it before replaying")
@@ -215,7 +216,9 @@ def replay(history, number, floating=False):
     data = pixels(history["base"], number)
     for index in range(history["count"]):
         record = history[entry(index)]
-        if record["enabled"]:
+        if "checkpoint" in record:
+            data = pixels(checkpoint(record), number)
+        elif record["enabled"]:
             strokes.apply(strokes.decode(record), data, number, floating=floating)
     return data
 
@@ -329,8 +332,6 @@ def listen(enable):
 
 classes += (MATERIAL_OT_record_draw,)
 
-from bpy.props import EnumProperty, FloatProperty, IntProperty
-
 
 def rebuild(stack, layer, image, history):
     return publish(stack, layer, image, history, lambda n: (replay(history, n, image.is_float), True))
@@ -376,6 +377,8 @@ class MATERIAL_OT_stroke_edit(bpy.types.Operator):
                 raise ValueError("Select the stroke again")
             key = entry(self.index)
             record = history[key]
+            if self.index <= last_checkpoint(history):
+                raise ValueError("An exact raster checkpoint fixes this part of the history")
             if self.action == 'DELETE':
                 history["count"] -= 1
                 for i in range(self.index, history["count"]):
@@ -403,11 +406,15 @@ def draw_records(body, image, history):
     if first:
         body.prop(image, '["gu_stroke_end"]', text="Through Stroke")
     end = max(1, min(history["count"], image.get("gu_stroke_end", history["count"])))
+    fixed = last_checkpoint(history)
     for index in reversed(range(max(0, end-step), end)):
         record = history.get(entry(index))
         if not record:
             body.label(text="Incomplete stroke", icon='ERROR')
             return
+        if index <= fixed:
+            body.label(text=f"{index+1} · {record['label']}", icon='LOCKED', translate=False)
+            continue
         row = body.row(align=True)
         for action, icon, text in (
                 ('TOGGLE', 'HIDE_OFF' if record['enabled'] else 'HIDE_ON', ""),
@@ -418,3 +425,52 @@ def draw_records(body, image, history):
 
 
 classes += (MATERIAL_OT_stroke_edit,)
+
+
+def checkpoint(record):
+    image = record.get("checkpoint")
+    if not image or signature(image) != record['token']:
+        raise ValueError("Restore the missing or altered raster checkpoint")
+    return image
+
+
+def last_checkpoint(history):
+    return next((i for i in reversed(range(history["count"])) if "checkpoint" in history[entry(i)]), -1)
+
+
+class MATERIAL_OT_stroke_checkpoint(bpy.types.Operator):
+    """Keep the current raster result at its actual resolution and lock all earlier strokes"""
+    bl_idname = "material.stroke_checkpoint"
+    bl_label = "Capture Raster Edits"
+    bl_options = {'UNDO'}
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_confirm(
+            self, event, title="Lock earlier strokes at this resolution?",
+            message="Capture pixels from clone, smudge, textured tips or other raster edits.")
+
+    def execute(self, context):
+        try:
+            stack, layer, image = active(context)
+            history = verify(image, allow_dirty=True)
+            stamp = signature(image)
+            if history["result"] == stamp:
+                raise ValueError("No new raster edits on this canvas")
+            brush = context.tool_settings.image_paint.brush
+            base = snapshot(stack, image, image.name+" Raster")
+            image.pack()
+            history[entry(history['count'])] = dict(
+                checkpoint=base, token=stamp, label=f"Raster · {stack.resolution} px",
+                tool=brush.name_full if brush else "External", resolution=stack.resolution)
+            history["count"] += 1
+            history["result"] = stamp
+            image[KEY] = history
+            image["gu_stroke_end"] = history["count"]
+            image.id_properties_ui("gu_stroke_end").update(min=1, max=history["count"])
+            return {'FINISHED'}
+        except (RuntimeError, ValueError, KeyError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+
+
+classes += (MATERIAL_OT_stroke_checkpoint,)

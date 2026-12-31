@@ -144,10 +144,31 @@ def revisions():
     np.testing.assert_array_equal(h.pixels(layer.coverage), h.replay(j, 1001))
 
 
+def external():
+    image = stack().active.coverage
+    image.pixels[3] = 1.
+    image.update()
+    assert bpy.ops.material.stroke_edit(action='DELETE', index=0) == {'CANCELLED'}
+    assert bpy.ops.material.stroke_checkpoint() == {'FINISHED'}
+    assert bpy.ops.material.stroke_checkpoint() == {'CANCELLED'}
+    assert bpy.ops.material.stroke_edit(action='DELETE', index=0) == {'CANCELLED'}
+    record = image[h.KEY][h.entry(1)]
+    assert record["resolution"] == 64 and record['checkpoint'].packed_file
+    np.testing.assert_array_equal(h.replay(h.verify(image), 1001), h.pixels(image))
+    record["checkpoint"].pixels[3] = 0.
+    try:
+        h.replay(h.verify(image), 1001)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Corrupt checkpoint accepted")
+
+
 if __name__ == "__main__":
     original()
     chunks()
     project()
     uv_draw()
     revisions()
+    external()
     print("PASS immutable source and independent histories")

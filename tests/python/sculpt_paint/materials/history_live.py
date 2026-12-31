@@ -115,6 +115,11 @@ def revert():
 
 def edited():
     assert stack().active.coverage[h.KEY][h.entry(1)]['enabled']
+    image = stack().active.coverage
+    image.pixels[3] = 1.
+    image.update()
+    assert bpy.ops.material.stroke_checkpoint() == {'FINISHED'}
+    assert bpy.ops.material.stroke_checkpoint() == {'CANCELLED'}
     print("PASS canvas history workspace, lock and undo, 2D and 3D strokes, edit and redo")
     bpy.ops.wm.quit_blender()
 
