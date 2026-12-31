@@ -203,7 +203,7 @@ adding more generator types.
   - [x] **5.4a** Paint masks and common stack controls.
   - [x] **5.4b** Fill and channel routing.
   - [x] **5.4c** Generator picker and controls.
-  - [ ] **5.4d** Levels.
+  - [x] **5.4d** Levels.
   - [ ] **5.4e** Curves.
   - [ ] **5.4f** Blur.
   - [ ] **5.4g** Sharpen.
@@ -498,3 +498,5 @@ measurements where relevant, limitations and the path to any external review fil
 **5.4b** — Headless and foreground effect tests distinguish Add before and after a paint mask, compare the live float texture with the evaluated tint, switch to roughness and remove the effect. Layer effects operate on the selected channel before compositing.
 
 **5.4c** — Added Convex Wear from a clean stack in the foreground and in background. The required curvature baked on demand, reset restored its authored threshold and the independent brush slot remained available.
+
+**5.4d** — Foreground and background tests cover equal endpoints, RGB gamma adjustment, evaluation order and removal. Equal black and white points give a hard threshold.

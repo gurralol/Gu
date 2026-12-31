@@ -82,6 +82,18 @@ def more(stack):
     ops.paint_effect_remove(uid=e.uid)
     print("PASS mesh generator binding and reset")
 
+    ops.paint_effect(kind='LEVELS')
+    e = layer.effects[-1]
+    e.black = e.white = .5
+    np.testing.assert_array_equal(ev.effective_mask(stack, layer), np.indices((64,64))[0] < 32)
+    e.target = 'LAYER'
+    layer.color = (.25, .75, .5)
+    np.testing.assert_array_equal(ev.evaluate(stack, 'color')[0][0, 0], [0, 1, 1])
+    e.black, e.white, e.gamma = 0, 1, 2
+    np.testing.assert_allclose(ev.evaluate(stack, 'color')[0][0, 0], np.sqrt(layer.color[:]), atol=1e-5)
+    ops.paint_effect_remove(uid=e.uid)
+    print("PASS Levels")
+
 
 def live():
     try:

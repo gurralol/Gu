@@ -8,9 +8,25 @@ from . import material_stack_v2 as v2, material_generators
 
 
 KINDS = [
+    ('LEVELS', "Levels", "Adjust the accumulated mask or a layer channel"),
     ('FILL', "Fill", "Supply a uniform value or color"),
     ('PAINT', "Paint", "Paint a separate mask image using Draw and Erase Alpha"),
 ]
+
+
+FILTERS = {
+    'LEVELS': ("black", "white", "gamma"),
+}
+
+
+def filter_image(effect, pixels):
+    from . import material_filters
+    if effect.kind == 'LEVELS':
+        span = effect.white - effect.black
+        if abs(span) < 1e-7:
+            return (pixels >= effect.black).astype(np.float32)
+        return np.clip((pixels - effect.black) / span, 0, 1) ** (1 / effect.gamma)
+    raise ValueError("Unsupported filter")
 
 
 def masks(inputs, layer):
@@ -21,6 +37,12 @@ def masks(inputs, layer):
             continue
         if effect.version != 1:
             raise ValueError(f"{effect.name}: unsupported effect version")
+        if effect.kind in FILTERS:
+            if result is None:
+                result = np.ones((inputs.size, inputs.size), np.float32)
+            value = filter_image(effect, result)
+            result += effect.mix * (value - result)
+            continue
         if effect.kind == 'GENERATOR':
             value = material_generators.evaluate(inputs, effect)
         elif effect.kind == 'FILL':
@@ -253,6 +275,13 @@ def draw(layout, stack):
         row.prop(e, "mix", slider=True)
         button(row, 'COPY', 'DUPLICATE')
         button(row, 'RESET', 'LOOP_BACK')
+        if e.kind in FILTERS:
+            box.prop(e, "target", expand=True)
+            if e.target == 'LAYER':
+                box.prop(e, "channel")
+            for prop in FILTERS[e.kind]:
+                box.prop(e, prop)
+            continue
         if e.kind == 'FILL':
             box.prop(e, "target", expand=True)
             if e.target == 'LAYER':
@@ -332,7 +361,9 @@ def channels(inputs, layer, channel, images, stride):
         low = np.asarray(paint.adjusted_value(layer, channel, low=True), np.float32)
         value = low + (offset + scale * signal) * (value - low)
     for effect in operations:
-        if effect.kind == 'FILL':
+        if effect.kind in FILTERS:
+            high = filter_image(effect, value)
+        elif effect.kind == 'FILL':
             high = np.asarray(effect.tint if channel == 'color' else effect.value, np.float32)
         else:
             raise ValueError(f"{effect.name}: select a mask target")

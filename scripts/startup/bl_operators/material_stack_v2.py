@@ -36,6 +36,9 @@ class MaterialPaintEffect(PropertyGroup):
     value: FloatProperty(name="Value", default=.5, min=0, max=1, update=update_effect)
     tint: FloatVectorProperty(name="Color", subtype='COLOR', default=(.5, .5, .5), min=0, soft_max=1,
                               update=update_effect)
+    black: FloatProperty(name="Black Point", min=0, max=1, update=update_effect)
+    white: FloatProperty(name="White Point", default=1, min=0, max=1, update=update_effect)
+    gamma: FloatProperty(name="Gamma", default=1, min=.01, soft_max=4, update=update_effect)
     expanded: BoolProperty(default=True)
     target: EnumProperty(name="Affect", items=[('MASK', "Mask", ""), ('LAYER', "Layer", "")], update=update_effect)
     operation: EnumProperty(name="Combine", items=[
