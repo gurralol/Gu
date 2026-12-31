@@ -58,3 +58,27 @@ assert layer.clip and fill.hidden
 assert edit('SELECT', target.uid) == target
 assert not mat.node_tree.nodes
 print("PASS native group, paint, fill, reorder, selection, clipping, mask and canvases")
+
+# Operators preserve brush targeting. A rejected reference or removal cannot alter the stack.
+base = edit('FILL', name='Anchor Source', color=(.9, .8, .7, 1))
+destination = edit('PAINT', name='With filters')
+owner = stack.entries[stack.entries[destination.parent_uid].parent_uid]
+for operation in ('BLUR', 'SHARPEN', 'FILL', 'COLOR', 'LEVELS'):
+    for channel in ('MASK', 'color', 'height'):
+        assert edit('FILTER', owner.uid, channel=channel, effect=operation) == destination
+        effect = stack.entries[-1]
+        assert effect.role == channel + '.' + operation
+        assert edit('REMOVE_EFFECT', effect.uid) == destination
+assert edit('ANCHOR', owner.uid, channel='coverage', source_uid=base.uid) == destination
+effect = stack.entries[-1]
+assert effect.role == 'anchor.coverage' and effect.source_uid == base.uid
+rejected('ANCHOR', base.uid, channel='color', source_uid=owner.uid)
+rejected('ANCHOR', owner.uid, channel='missing', source_uid=base.uid)
+rejected('FILTER', owner.uid, channel='missing', effect='BLUR')
+rejected('FILTER', owner.uid, effect='UNKNOWN')
+rejected('REMOVE_EFFECT', destination.uid)
+owner.locked = True
+rejected('REMOVE_EFFECT', effect.uid)
+owner.locked = False
+assert edit('REMOVE_EFFECT', effect.uid) == destination
+print("PASS native filter and anchor commands preserve active canvas and reject invalid edits")

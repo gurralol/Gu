@@ -29,11 +29,21 @@ def exercise():
         # Force the panel content through actual UILayout instances, independent of panel collapse.
         def popup(self, context):
             draw_native_paint(self.layout, context, mat)
+            if stack.entries[stack.active_uid].kind == 'LAYER':
+                self.layout.menu_contents('MATERIAL_MT_native_anchor')
+                self.layout.menu_contents('MATERIAL_MT_native_filter')
             drawn.append(stack.active_uid)
 
         for action in ('PAINT', 'MASK', 'FILL', 'GROUP'):
             if action == 'MASK':
                 assert bpy.ops.paint.native_layer(action=action, uid=layer.uid) == {'FINISHED'}
+            elif action == 'FILL':
+                assert bpy.ops.paint.native_layer(action='FILL') == {'FINISHED'}
+                uid = stack.active_uid
+                for kind in ('LEVELS', 'COLOR', 'SHARPEN', 'BLUR', 'FILL'):
+                    assert bpy.ops.paint.native_layer(action='FILTER', uid=uid, effect=kind) == {'FINISHED'}
+                assert bpy.ops.paint.native_layer(action='ANCHOR', channel='coverage',
+                                                  uid=uid, source_uid=layer.uid) == {'FINISHED'}
             elif action != 'PAINT':
                 assert bpy.ops.paint.native_layer(action=action) == {'FINISHED'}
             drawn.clear()

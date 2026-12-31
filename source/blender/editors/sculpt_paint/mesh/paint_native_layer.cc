@@ -46,6 +46,9 @@ enum LayerAction {
   MergeVisible,
   Flatten,
   Start,
+  AddFilter,
+  AddAnchor,
+  RemoveEffect,
 };
 
 static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, bool up)
@@ -275,6 +278,73 @@ static const char *flatten_copy(
   return nullptr;
 }
 
+static bool has_channel(const MaterialPaintData &stack,
+                        const PaintStackItem &layer,
+                        const StringRef role)
+{
+  for (const PaintStackItem &item : stack.items) {
+    if (item.kind == PAINT_STACK_CHANNEL && STREQ(item.parent_uid, layer.uid) && role == item.role) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static const char *add_effect(MaterialPaintData &stack,
+                              PaintStackItem &layer,
+                              const StringRef role,
+                              wmOperator &op,
+                              const bool anchor)
+{
+  if (layer.kind != PAINT_STACK_LAYER) {
+    return "Select a paint layer";
+  }
+  PaintStackItem *item = nullptr;
+  if (anchor) {
+    const std::string uid = RNA_string_get(op.ptr, "source_uid");
+    const PaintStackItem *source = find(stack, uid.c_str());
+    if (!source || source->kind != PAINT_STACK_LAYER ||
+        !has_channel(stack, *source, role == "coverage" ? StringRef("color") : role))
+    {
+      return "Select an existing channel on a lower layer";
+    }
+    const std::string key = "anchor." + std::string(role);
+    if (const char *error = append(stack, PAINT_STACK_REFERENCE, "Anchor", layer.uid, source->uid,
+                                   key.c_str(), nullptr, nullptr, item))
+    {
+      return error;
+    }
+    item->value[0] = 0.5f;
+    item->value[1] = 0.2f;
+    item->value[3] = 1;
+    return nullptr;
+  }
+  if (role != "MASK" && !has_channel(stack, layer, role)) {
+    return "Select an existing channel or the layer mask";
+  }
+  const std::string kind = RNA_string_get(op.ptr, "effect");
+  if (!ELEM(kind, "FILL", "LEVELS", "COLOR", "BLUR", "SHARPEN")) {
+    return "Unsupported paint filter";
+  }
+  const std::string key = std::string(role) + "." + kind;
+  if (const char *error = append(stack, PAINT_STACK_EFFECT, kind.c_str(), layer.uid, nullptr,
+                                 key.c_str(), nullptr, nullptr, item))
+  {
+    return error;
+  }
+  if (kind == "FILL") {
+    item->value[0] = item->value[1] = item->value[2] = 0.5f;
+  }
+  else if (ELEM(kind, "BLUR", "SHARPEN")) {
+    item->value[0] = 2;
+    item->value[1] = 1;
+  }
+  else {
+    item->value[1] = item->value[2] = 1;
+  }
+  return nullptr;
+}
+
 static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &op)
 {
   auto action = LayerAction(RNA_enum_get(op.ptr, "action"));
@@ -320,6 +390,19 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
     return "Paint owner is locked";
   }
 
+  /* Effects do not change the active paint canvas. */
+  if (ELEM(action, AddFilter, AddAnchor)) {
+    return add_effect(stack, *owner, role, op, action == AddAnchor);
+  }
+  if (action == RemoveEffect) {
+    const PaintStackItem *layer = find(stack, owner->parent_uid);
+    if (!layer || layer->kind != PAINT_STACK_LAYER || (layer->flags & Locked) ||
+        !ELEM(owner->kind, PAINT_STACK_EFFECT, PAINT_STACK_REFERENCE))
+    {
+      return "Select an effect on an unlocked layer";
+    }
+    return remove(stack, *owner);
+  }
   PaintStackItem *last = stack.items.last();
   PaintStackItem *selected = nullptr;
   Image *created = nullptr;
@@ -482,6 +565,9 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {AddFill, "FILL", 0, "Add Fill Layer", ""},
       {AddGroup, "GROUP", 0, "Add Group", ""},
       {AddMask, "MASK", 0, "Add Mask", ""},
+      {AddFilter, "FILTER", 0, "Add Filter", ""},
+      {AddAnchor, "ANCHOR", 0, "Add Anchor", ""},
+      {RemoveEffect, "REMOVE_EFFECT", 0, "Remove Effect", ""},
       {AddCanvas, "CANVAS", 0, "Add Channel Canvas", ""},
       {Select, "SELECT", 0, "Select", ""},
       {ToggleLock, "LOCK", 0, "Toggle Lock", ""},
@@ -503,6 +589,8 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_int(ot->srna, "resolution", 2048, 32, 8192, "Resolution", "Canvas size", 32, 8192);
   RNA_def_string(ot->srna, "uid", nullptr, 64, "Item", "Edited item or parent identifier");
   RNA_def_string(ot->srna, "name", "Paint", 64, "Name", "New item name");
+  RNA_def_string(ot->srna, "source_uid", nullptr, 64, "Source", "Lower layer for an anchor");
+  RNA_def_string(ot->srna, "effect", "LEVELS", 32, "Effect", "Native filter type");
   RNA_def_string(ot->srna, "channel", "color", 64, "Channel", "Canvas role");
   static const float color[4] = {0.5f, 0.5f, 0.5f, 1};
   RNA_def_float_color(ot->srna, "color", 4, color, 0, 1, "Color", "Fill color", 0, 1);

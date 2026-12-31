@@ -437,6 +437,105 @@ class MATERIAL_PT_animation(MaterialButtonsPanel, Panel, PropertiesAnimationMixi
             self.draw_action_and_slot_selector(context, col, node_tree)
 
 
+def native_selection(stack):
+    selected = stack.entries.get(stack.active_uid)
+    while selected and selected.kind not in {'LAYER', 'GROUP'}:
+        selected = stack.entries.get(selected.parent_uid)
+    return selected
+
+
+_NATIVE_FILTERS = {
+    'FILL': ("Value",), 'LEVELS': ("Black", "White", "Gamma"),
+    'COLOR': ("Exposure", "Contrast", "Saturation"),
+    'BLUR': ("Radius",), 'SHARPEN': ("Radius", "Amount"),
+}
+
+
+class MATERIAL_MT_native_filter(Menu):
+    bl_label = "Add Filter"
+
+    def draw(self, context):
+        stack = context.object.active_material.native_paint
+        layer = native_selection(stack)
+        if not layer or layer.kind != 'LAYER':
+            return
+        channels = [item.role for item in stack.entries
+                    if item.kind == 'CHANNEL' and item.parent_uid == layer.uid]
+        row = self.layout.row()
+        for role in ['MASK', *channels]:
+            col = row.column()
+            col.label(text=role.title())
+            for kind in _NATIVE_FILTERS:
+                op = col.operator('paint.native_layer', text=kind.title())
+                op.action, op.uid, op.channel, op.effect = 'FILTER', layer.uid, role, kind
+
+
+class MATERIAL_MT_native_anchor(Menu):
+    bl_label = "Add Anchor"
+
+    def draw(self, context):
+        stack = context.object.active_material.native_paint
+        layer = native_selection(stack)
+        if not layer or layer.kind != 'LAYER':
+            return
+        any_source = False
+        for source in stack.entries:
+            if source == layer:
+                break
+            if source.kind != 'LAYER':
+                continue
+            any_source = True
+            self.layout.label(text=source.name or "Layer", translate=False)
+            channels = [item.role for item in stack.entries
+                        if item.kind == 'CHANNEL' and item.parent_uid == source.uid]
+            for role in ['coverage', *channels]:
+                op = self.layout.operator('paint.native_layer', text=role.title())
+                op.action, op.uid, op.source_uid, op.channel = 'ANCHOR', layer.uid, source.uid, role
+        if not any_source:
+            self.layout.label(text="Add a layer below this one first")
+
+
+def draw_native_effects(layout, stack, layer):
+    col = layout.column()
+    col.enabled = not layer.locked
+    row = col.row(align=True)
+    row.menu("MATERIAL_MT_native_filter", text="Add Filter", icon='ADD')
+    row.menu("MATERIAL_MT_native_anchor", text="Add Anchor", icon='LINKED')
+    for item in stack.entries:
+        if item.parent_uid != layer.uid:
+            continue
+        target, _, kind = item.role.partition('.')
+        anchor = item.kind == 'REFERENCE' and (target == 'anchor' or item.role == 'coverage')
+        if anchor:
+            source = stack.entries.get(item.source_uid)
+            title = f"{source.name} · {(kind or 'coverage').title()}"
+            labels = ("Threshold", "Width", "Edge", "Mix") if kind else ("Threshold", "Width", "Edge")
+        elif item.kind == 'EFFECT' and kind in _NATIVE_FILTERS:
+            title = f"{target.title()} · {kind.title()}"
+            labels = _NATIVE_FILTERS[kind]
+            if target == 'color' and kind == 'FILL':
+                labels = ("Red", "Green", "Blue")
+            if target != 'color' and kind == 'COLOR':
+                labels = labels[:2]
+        else:
+            continue
+        box = col.box()
+        row = box.row(align=True)
+        row.prop(item, 'hidden', text="", icon='HIDE_ON' if item.hidden else 'HIDE_OFF', emboss=False)
+        row.label(text=title, translate=False)
+        op = row.operator('paint.native_layer', text="", icon='X', emboss=False)
+        op.action, op.uid = 'REMOVE_EFFECT', item.uid
+        settings = box.column(align=True)
+        settings.active = not item.hidden
+        settings.prop(item, 'opacity', text="Strength" if anchor else "Mix", slider=True)
+        if anchor or (target == 'MASK' and kind == 'FILL'):
+            settings.prop(item, 'mask_operation', text="Combine")
+        if anchor:
+            settings.prop(item, 'invert', text="Invert")
+        for index, label in enumerate(labels):
+            settings.prop(item, 'value', index=index, text=label)
+
+
 def draw_native_paint(layout, context, material):
     """Thin panel for native stacks. All edits, evaluation and publication run in C++."""
     stack = material.native_paint
@@ -456,9 +555,7 @@ def draw_native_paint(layout, context, material):
             setattr(op, key, value)
 
     active = stack.entries.get(stack.active_uid)
-    selected = active
-    while selected and selected.kind not in {'LAYER', 'GROUP'}:
-        selected = stack.entries.get(selected.parent_uid)
+    selected = native_selection(stack)
     parent = selected.uid if selected and selected.kind == 'GROUP' else ""
     row = layout.row(align=True)
     command(row, 'PAINT', "Paint", parent, 'ADD', name="Paint")
@@ -509,6 +606,7 @@ def draw_native_paint(layout, context, material):
                     row = layout.row(align=True)
                     for index in range(3 if channel.role == 'color' else 1):
                         row.prop(channel, 'value', index=index, text="" if channel.role == 'color' else "Value")
+            draw_native_effects(layout, stack, selected)
     if active and active.image:
         layout.label(text=active.image.name, icon='IMAGE_DATA', translate=False)
     if material.get("_gu_native_live_v1"):
@@ -1073,6 +1171,8 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
 
 
 classes = (
+    MATERIAL_MT_native_filter,
+    MATERIAL_MT_native_anchor,
     MATERIAL_PT_slot_sets,
     MATERIAL_PT_paint_stack,
     MATERIAL_MT_context_menu,

@@ -97,7 +97,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 18.2b Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
-- [ ] 18.3c Switch the UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
+- [ ] 18.3d Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -242,6 +243,14 @@ snapshot runs in a worker. Source decoding and filter preparation still run
 on the main thread. Stroke updates still use synchronous dirty blocks.
 native_live, native_incremental, native_publish, native_independent and
 native_save passed.
+
+18.3c — Added Add Filter and Add Anchor menus and per-effect controls to
+the experimental panel. The C++ layer operator retains the brush canvas and
+checks ownership, locks, channel existence and reference order. Foreground
+native_ui drew the menus and effects with no shader. native_layer,
+native_duplicate, native_anchor and native_filters passed. Raw numeric fields
+still allow settings that stop evaluation until corrected. See the preview
+guide for ranges. Advanced pattern, mapping and history controls remain open.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -27,6 +27,26 @@ existing painting workflow available.
    Flatten keeps the baked canvases. Both support standard channels and sparse
    tiles with available sources. Check the original before discarding any copy.
 
+## Filters and anchors
+
+In the selected layer, **Add Filter** offers a column for the layer mask and
+each channel. Choose Fill, Levels, Color, Blur or Sharpen. Filters run in list
+order. Use whole pixels from 1 to 512 for the radius, positive gamma and
+exposures from −16 to 16. The experimental controls expose raw values.
+An invalid setting stops evaluation until corrected.
+
+Choose **Add Anchor** on an upper layer to use a lower layer's coverage or
+channel contribution as a mask. Color uses luminance. Adjust the threshold,
+transition width and strength. Edge is an outer band from 0 to 32 pixels.
+Mix ranges from 0 to 1. The eye temporarily disables an effect and the X
+removes it. Each command keeps the current brush target selected.
+
+For scripted changes to source pixels, update the image and run
+`bpy.ops.paint.native_schedule(live=True, tile=1001)` in a window with Live
+enabled. This refreshes all three shader outputs for that tile. A later source
+edit, a shared output or a disconnected adapter can discard the pending job.
+Use a synchronous export for a standalone deliverable.
+
 The shader can be disconnected throughout painting and export. To inspect the
 active material in Gu's Python console, supply a new image name and an unused
 absolute directory. Export writes EXR maps including height and derived normals.
