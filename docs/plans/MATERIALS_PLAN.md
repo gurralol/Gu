@@ -254,7 +254,7 @@ adding more generator types.
 - [x] **8.7** Expose parameters with stable IDs, units, range, default, grouping, descriptions and optional visibility conditions. Support nested graphs and local overrides. Test rename, reorder, removed inputs and migration of saved instances.
 - [x] **8.8** Allow a graph to act as a fill, mask, filter, brush alpha or multi-channel material. Bind required mesh maps from the active set. Evaluate the same graph in Designer, Paint and background export and compare all channels.
 - [ ] **8.9** Add node timing, cache status, preview quality indicator, missing input diagnostics and cancel. Editing an unrelated branch must not regenerate a pinned preview.
-- [ ] **8.10** Publish an editable graph through L5 with presets, thumbnails, version and dependency list. Reopen on another profile, edit an exposed parameter and regenerate without a source scene.
+- [x] **8.10** Publish an editable graph through L5 with presets, thumbnails, version and dependency list. Reopen on another profile, edit an exposed parameter and regenerate without a source scene.
 
 ### 9. Procedural node library
 
@@ -573,3 +573,5 @@ measurements where relevant, limitations and the path to any external review fil
 **9.5** — Sixteen factory Blender source tests passed after correcting the ID assertion's channel dimension. Checked all five families, center density, clipping, missing Pattern, exact ID continuity on wrapped bricks, clamped borders, reverse visitation, deterministic overlap and a smaller scratch budget. The compiled star sampler matched the reference. Stage4/example-distribution.png and JSON recorded a 31.28 ms median at 512².
 
 **8.8** — designer_paint.py matched all eight authored channels at 64² including signed height and encoded normals before optional height-detail blending. Checked mask sampling against bound curvature, failed insertion rollback, independent overrides, retained coverage, filter inputs and a reopened background evaluation. designer_paint_live.py checked the missing Draw-brush message, alpha, mask and regenerate at 125% (graph_paint.png). Graph instances use explicit Regenerate and packed images on one UV tile. Brush alphas are snapshots. Inputs beyond the quick mesh maps require an existing bake.
+
+**8.10** — `library_editable.py` on d36aa08f6e1a published Glazed Lacquer v4, a child graph, a packed image, an adjustable roughness, the Matte preset, thumbnail and detail view. A new offline factory process with a private configuration applied the asset through the Texture Paint shelf and verified the image digest. After moving the pack out of reach, the layer regenerated at roughness 0.83 and the graph evaluated independently at 0.51. No authoring scene was opened.

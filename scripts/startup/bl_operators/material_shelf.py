@@ -251,7 +251,7 @@ def apply_material(context, path, item, *, insert, resolution):
     kind = item["kind"]
     if item['type'] == 'NODETREE':
         from .material_publish import apply_graph
-        return apply_graph(context, path, item, resolution)
+        return apply_graph(context, path, item, resolution, insert=insert)
     if kind == 'template':
         from .material_publish import apply_template
         return apply_template(context, path, item)

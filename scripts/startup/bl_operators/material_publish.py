@@ -198,6 +198,8 @@ def prepare(source, *, uid='local-graph', kind='procedural', title=None, version
         if block.library or not block.is_editable:
             raise ValueError("Choose a local editable asset")
         refs = pack.dependencies(block)
+        if block.id_type == 'NODETREE':
+            block["publication_dependencies"] = json.dumps(graphs.embedded(block, refs['images']))
         metadata.update(style=style, source=dict(origin='existing', author=author or None, record=record or None,
                         acquired=None, license=license or None, credit=None, permissions=[], evidence=None))
         local = metadata.pop('local', [])
@@ -315,13 +317,13 @@ def load(root, uid, *, track=False):
         raise
 
 
-def apply_graph(context, path, item, resolution):
+def apply_graph(context, path, item, resolution, *, insert):
     from . import material_designer as md
     kept = set(bpy.data.user_map())
     try:
         tree = load(path.parents[2], item['id'])
         kind = {'procedural': 'material', 'mask': 'mask', 'filter': 'filter'}[item['kind']]
-        return md.apply(context, tree, kind=kind, resolution=resolution)
+        return md.apply(context, tree, kind=kind, resolution=resolution, insert=insert)
     except Exception:
         created = {b for b in set(bpy.data.user_map())-kept if b.id_type in {'NODETREE', 'IMAGE'}}
         if created:

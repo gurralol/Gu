@@ -12,6 +12,21 @@ FEATURE = 'material-designer-v1'
 TREE = 'MaterialDesignerTree'
 
 
+def embedded(tree, images):
+    """Describe the exact nested resources carried by the standalone blend payload."""
+    from . import material_designer as md
+    children = {}
+    pending = [tree]
+    while pending:
+        for node in pending.pop().nodes:
+            child = getattr(node, 'child', None)
+            if child and child not in children:
+                children[child] = dict(name=child.name, outputs=md.outputs(child))
+                pending.append(child)
+    return dict(graphs=list(children.values()), images=[dict(name=i['name'], sha256=i['sha256']) for i in images],
+                required_maps=sorted(md.required_maps(tree)))
+
+
 def clone(tree, image_copy, seen=None):
     """Own every nested graph and packed input. Published trees never point to a previous revision."""
     if seen is None:
