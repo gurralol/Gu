@@ -7,7 +7,7 @@ import bpy
 import bpy.utils.previews
 from bpy.props import BoolProperty, EnumProperty, IntProperty, PointerProperty, StringProperty
 
-from . import material_browser_preview as preview, material_catalog, material_pack
+from . import material_browser_io as io, material_browser_preview as preview, material_catalog, material_pack
 
 _catalog = None
 _icons = None
@@ -19,6 +19,9 @@ def catalog():
     global _catalog
     if _catalog is None:
         _catalog = material_catalog.Catalog(Path(bpy.utils.user_resource('CONFIG')) / 'material_library')
+        _catalog.remember = io.remember
+        if getattr(bpy.context, "preferences", None):
+            refresh(bpy.context)
     return _catalog
 
 
@@ -44,6 +47,7 @@ class MaterialBrowserState(bpy.types.PropertyGroup):
     filters: BoolProperty(name="Show Filters")
     selected: StringProperty(options={'HIDDEN'})
     details: StringProperty(options={'HIDDEN'})
+    location: StringProperty(name="Install Folder", subtype='DIR_PATH')
     page: IntProperty(min=0, options={'HIDDEN'})
 
 
@@ -124,6 +128,9 @@ def scan(libraries):
                 yield from index.incremental(root, report, status="Available" if enabled else "Disabled")
             except (ValueError, OSError) as exc:
                 index.message = str(exc)
+                io.restore(index, root, "Damaged")
+        else:
+            io.restore(index, root, "Missing")
         yield 1
 
 
@@ -237,8 +244,15 @@ def draw_selection(layout, context, entry):
     layout.operator("material.browser_details", text="Details", icon='INFO').token = entry.token
     preview_button(layout, context, entry)
     lib = available(context, entry)
-    if not lib:
-        layout.label(text="Library unavailable", icon='ERROR')
+    if not lib or entry.status != 'Available':
+        layout.label(text=entry.status + " · " + entry.root.name, icon='ERROR', translate=False)
+        if entry.status in {'Damaged', 'Missing'}:
+            row = layout.row(align=True)
+            relink = row.operator("material.browser_install", text="Relink", icon='FILE_FOLDER')
+            relink.token, relink.mode = entry.token, 'RELINK'
+            if entry.installed:
+                repair = row.operator("material.browser_install", text="Repair", icon='FILE_REFRESH')
+                repair.token, repair.mode = entry.token, 'REPAIR'
     elif entry.item['type'] not in material_shelf._GROUPS:
         layout.label(text="Open in the Asset Browser", icon='INFO')
     elif not getattr(context, 'image_paint_object', None):
@@ -260,6 +274,7 @@ def draw(layout, context):
     row.prop(state, "view", text="")
     action(row, 'REFRESH', 'FILE_REFRESH')
     row.operator("material.paint_library_add", icon='FILE_FOLDER', text="")
+    row.operator("material.browser_install", icon='IMPORT', text="").mode = 'INSTALL'
     row = layout.row(align=True)
     row.prop(state, "query", icon='VIEWZOOM', text="")
     row.prop(state, "filters", text="", icon='FILTER')
@@ -330,6 +345,7 @@ class VIEW3D_PT_material_browser(bpy.types.Panel):
 
 classes = (
     MaterialBrowserState,
+    io.MATERIAL_OT_browser_install,
     preview.MATERIAL_OT_browser_details,
     preview.VIEW3D_PT_material_browser_details,
     preview.MATERIAL_OT_browser_preview,

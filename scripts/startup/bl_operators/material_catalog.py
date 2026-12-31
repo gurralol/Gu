@@ -103,6 +103,7 @@ class Catalog:
         self.message = ""
         self.generation = 0
         self.entries = {}
+        self.remember = None
         self.favorites = set()
         self.recent = []
         self.rebuild()
@@ -161,6 +162,8 @@ class Catalog:
         self.entries = {key: entry for key, entry in self.entries.items() if entry.root != root}
         self.entries.update(rows)
         self.rebuild()
+        if self.remember and status in {'Available', 'Disabled'}:
+            self.remember(self, root, report)
 
     def rebuild(self):
         self.generation += 1

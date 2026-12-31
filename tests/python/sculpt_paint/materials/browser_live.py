@@ -95,7 +95,18 @@ def filters():
     state.query = "impossible"
     state.filters = True
     bpy.context.preferences.view.ui_scale = 1.25
-    step(lambda: show("browser-filters", finish))
+    step(lambda: show("browser-filters", missing))
+
+
+def missing():
+    # Simulate the disconnected UI without modifying the source. Real moves are covered by browser_test.
+    state = bpy.context.window_manager.material_browser
+    state.query = "Aluminum"
+    state.filters = False
+    index = material_browser.catalog()
+    first = material_browser.matches(state)[0]
+    index.add(first.root, dict(id=first.pack, items=[first.item]), status="Missing")
+    step(lambda: show("browser-missing", finish))
 
 
 def finish():

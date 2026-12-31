@@ -3,6 +3,7 @@
 from pathlib import Path
 import sys
 import tempfile
+import zipfile
 
 import bpy
 from bl_operators import material_browser as browser, material_catalog as catalog, material_pack, material_shelf
@@ -126,10 +127,82 @@ def test_preview(folder):
     print("PASS material previews, cancel rollback, asset details, apply and isolated mask")
 
 
+def test_sources(folder):
+    ctx = bpy.context
+    index = browser.catalog()
+    index.remember = browser.io.remember
+    root = folder / 'Älvsjö Drive'
+    root.mkdir()
+    item, _ = make_pack(root)
+    library = material_shelf.register_library(ctx, root)
+    key = index.entries[str(root) + '/' + item['id']].key
+    if key not in index.favorites:
+        index.toggle(key)
+    archive = folder / 'Étude sample.zip'
+    with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED) as out:
+        for path in root.rglob('*'):
+            if path.is_file():
+                out.write(path, path.relative_to(root))
+    relocated = folder / 'älvsjö drive'
+    root.rename(relocated)
+    browser.refresh(ctx)
+    assert len(index.search(filters={'Availability': 'Missing'})) == 2
+    # Fresh session while the drive is disconnected.
+    browser._catalog = index = catalog.Catalog(index.directory)
+    index.remember = browser.io.remember
+    browser.refresh(ctx)
+    missing = index.entries[str(root) + '/' + item['id']]
+    assert missing.status == 'Missing' and missing.key in index.favorites
+    parent = folder / 'Local packs'
+    wrong = folder / 'preview'
+    try:
+        browser.io.install(ctx, wrong, parent, mode='RELINK', entry=missing)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Relink accepted a different library")
+    assert Path(library.path) == root
+    browser.io.install(ctx, relocated / 'pack.json', parent, mode='RELINK', entry=missing)
+    assert Path(library.path) == relocated
+    assert not index.search(filters={'Availability': 'Missing'})
+    assert index.entries[str(relocated) + '/' + item['id']].key == missing.key
+    ctx.window_manager.material_browser.location = str(parent)
+    assert bpy.ops.material.browser_install(filepath=str(archive), mode='INSTALL') == {'FINISHED'}
+    first = material_pack.current('shelf-test', parent)
+    installed = index.entries[str(first) + '/' + item['id']]
+    assert installed.installed
+    (first / item['path']).write_bytes(b"damaged")
+    browser.refresh(ctx)
+    damaged = index.entries[installed.token]
+    assert damaged.status == 'Damaged'
+    assert bpy.ops.material.browser_install(filepath=str(archive), mode='REPAIR', token=damaged.token) == {'FINISHED'}
+    second = material_pack.current('shelf-test', parent)
+    assert first != second and installed.token not in index.entries
+    assert (first / item['path']).read_bytes() == b"damaged"
+    assert index.entries[str(second) + '/' + item['id']].key == missing.key
+    assert len(index.search('Installed')) == 2
+    for i, bad in enumerate(('../escape', '/absolute', 'PACK.JSON', 'assets/../asset.blend',
+                             'assets\\x\\asset.blend', 'assets/x/asset.blend')):
+        invalid = folder / f"bad{i}.zip"
+        with zipfile.ZipFile(invalid, 'w') as out:
+            out.writestr('pack.json', '{}')
+            info = zipfile.ZipInfo(bad)
+            if i == 5:
+                info.external_attr = 0o120777 << 16
+            out.writestr(info, "bad member")
+        try:
+            with browser.io.source_folder(invalid):
+                raise AssertionError("Unsafe pack member accepted")
+        except ValueError:
+            pass
+    print("PASS ZIP, removable media, Unicode path, damaged payload repair and unsafe archives")
+
+
 def main():
     with tempfile.TemporaryDirectory() as output:
         test_views(Path(output))
         test_preview(Path(output))
+        test_sources(Path(output))
 
 
 if __name__ == '__main__':
