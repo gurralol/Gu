@@ -359,7 +359,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 
 - [x] **16.1** Review artist task failures, slowest graph operations, export requests and catalog gaps. Rank the next work by observed impact. Keep optional projects independent of file compatibility.
 - [x] **16.2** Evaluate additional graph math, OpenPBR channels, vector inputs, third-party interchange and advanced brush import in separate feasibility notes. Record format coverage, dependencies, redistribution constraints and test fixtures before selecting any implementation.
-- [ ] **16.3a** Archive reproducible release-candidate instructions, current checks and a reusable gate for later waves.
+- [x] **16.3a** Archive reproducible release-candidate instructions, current checks and a reusable gate for later waves.
 - [ ] **16.3** Repeat L9 release reviews for each content wave. Archive reproducible build instructions and migration tests for earlier catalog versions.
 
 ## Verification and performance contract
@@ -700,3 +700,5 @@ measurements where relevant, limitations and the path to any external review fil
 **16.1** — [Priority review](materials/NEXT_STEPS.md) ties the failed template setup, transfer recovery, output checks, remaining search misses, family timings and 4K stalls to acceptance checks. No external artist feedback or engine results inferred.
 
 **16.2** — Scoped feasibility notes for [math](materials/feasibility/MATH.md), [OpenPBR](materials/feasibility/OPENPBR.md), [vector inputs](materials/feasibility/VECTOR.md), [interchange](materials/feasibility/INTERCHANGE.md) and [brushes](materials/feasibility/BRUSHES.md). Each separates coverage, dependencies, redistribution review and evidence needed. No new runtime or reader added.
+
+**16.3a** — [Release checklist](materials/RELEASE_CHECKLIST.md) links the five-pack rebuild and includes discovery, regression, native examples, pinned migration, telemetry-free search probes and later review gates. 16.3 is ongoing for future waves.
