@@ -6,6 +6,7 @@ import csv
 from math import isfinite
 from pathlib import Path
 
+from review import validate_history
 from vocabulary import matches
 
 HERE = Path(__file__).resolve().parent
@@ -14,9 +15,9 @@ KINDS = ('base', 'procedural', 'smart', 'mask', 'generator', 'brush',
          'stamp', 'grunge', 'decal', 'filter', 'pattern', 'environment')
 
 
-def read_rows(path):
+def read_rows(path, delimiter=","):
     with path.open(encoding='utf-8', newline='') as file:
-        for index, row in enumerate(csv.DictReader(file), 2):
+        for index, row in enumerate(csv.DictReader(file, delimiter=delimiter), 2):
             if None in row or None in row.values():
                 raise ValueError(f"{path}:{index} incomplete or extra fields")
             yield row
@@ -42,6 +43,10 @@ def load_assets(path=HERE / 'ledger.csv'):
     return assets
 
 
+def active_assets(assets):
+    return {uid: a for uid, a in assets.items() if a['status'] not in {'retired', 'rejected'}}
+
+
 def progress(assets, approved):
     approved = set(approved)
     if approved - assets.keys():
@@ -59,6 +64,7 @@ def main():
     parser.add_argument('--search', help='Match title, type or family tags')
     args = parser.parse_args()
     assets = load_assets()
+    validate_history(assets, read_rows(HERE / "history.tsv", delimiter="\t"))
     if args.search is not None:
         for uid, row in assets.items():
             if matches(row['kind'], row['brief'], args.search):
@@ -66,7 +72,7 @@ def main():
         return
     print(f"{'Group':16}{'Plan':>10}{'Approved':>10}{'Remaining':>12}")
     reviewed = {uid for uid, a in assets.items() if a['status'] in {'reviewed', 'released'}}
-    for name, count, approved, remaining in progress(assets, reviewed):
+    for name, count, approved, remaining in progress(active_assets(assets), reviewed):
         print(f"{name:16}{count:10}{approved:10}{remaining:12}")
 
 

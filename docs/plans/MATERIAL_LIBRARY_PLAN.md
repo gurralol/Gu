@@ -129,7 +129,7 @@ control according to the checkout's existing content policy.
 - [x] **L0.1** Enumerate existing installed brushes, pattern kinds, UV motifs, material and style presets, examples and portable assets using a clean Blender profile. Record paths, hashes, capabilities, provenance and missing dependencies. Compare to the existing twenty-brush regression test.
 - [x] **L0.2** Create a production ledger with one row per intended asset. Track brief, type, pack, owner, status, blockers, source, estimates, actual authoring and review time, file sizes and revision. Generate remaining counts from approved IDs.
 - [x] **L0.3** Establish naming and tags. Use artist-facing nouns, controlled material families and synonyms such as metal/steel and cloth/fabric. Test search with alternate spellings and non-ASCII names.
-- [ ] **L0.4** Define status transitions from proposed through sourced, authored, validated, visually reviewed and released. Add rejected, needs revision and retired states. Require reasons and keep prior version records.
+- [x] **L0.4** Define status transitions from proposed through sourced, authored, validated, visually reviewed and released. Add rejected, needs revision and retired states. Require reasons and keep prior version records.
 - [ ] **L0.5** Build a source register for original work, existing assets, third-party maps and community submissions. Record rights separately for local use, modification, redistribution and previews. Quarantine uncertain items from release builds.
 
 ## Stage 2 · First editable material
@@ -257,3 +257,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L0.2** — [Launch ledger](../../tools/painting/library/ledger.csv) lists 970 proposed items. `python3 tools/painting/library/ledger.py` reported zero approved. All 60 type-by-pack allocations matched the plan. Blank hours, owners and byte sizes mean unknown. Twenty brushes and sixteen patterns are audit candidates.
 
 **L0.3** — [Naming conventions](../../tools/painting/library/NAMING.md). Seven Python tests passed, including accented and non-Latin titles. `python3 tools/painting/library/ledger.py --search 'weathered metal'` finds Weathered Painted Steel. These tags are suggestions for artist review.
+
+**L0.4** — [Review workflow](../../tools/painting/library/README.md) and `python3 -m unittest discover -s tools/painting/library` passed 11 tests. Checked invalid shortcuts, missing reviewers, evidence, rejection, retirement and re-review with a new revision. History starts empty for 970 proposals.

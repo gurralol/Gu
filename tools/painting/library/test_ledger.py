@@ -11,7 +11,7 @@ class LedgerTest(unittest.TestCase):
         plan = (ledger.HERE.parents[2] / 'docs/plans/MATERIAL_LIBRARY_PLAN.md').read_text(encoding='utf-8')
         table = plan.split('| Primary type |')[1].split('| **Total**')[0].splitlines()[2:]
         self.assertEqual(len(table), len(ledger.KINDS))
-        assets = ledger.load_assets()
+        assets = ledger.active_assets(ledger.load_assets())
         for kind, line in zip(ledger.KINDS, table):
             quotas = [int(n) for n in line.split('|')[2:8]]
             counts = [sum(a['kind'] == kind and a['pack'] == pack for a in assets.values())
@@ -21,7 +21,7 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(len({(a['kind'], a['brief'].casefold()) for a in assets.values()}), len(assets))
 
     def test_unique_approval(self):
-        assets = ledger.load_assets()
+        assets = ledger.active_assets(ledger.load_assets())
         uid = next(iter(assets))
         self.assertEqual(list(ledger.progress(assets, [uid, uid]))[-1], ('Total', 970, 1, 969))
         with self.assertRaises(ValueError):
