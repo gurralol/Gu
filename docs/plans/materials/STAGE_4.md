@@ -9,7 +9,7 @@ The example projects include their inputs and work without installing the pack.
 
 | Open | First edit | What to look for |
 | --- | --- | --- |
-| `Showcase/Brick.blend` | Select **Height** in the image header. Change **Brick Size** and **Chip Depth** under Parameters. | The pinned height view and lit cube respond. Set Tiles to 3 to check the joints across repeats. Switch to Layout for the painted panel. |
+| `Showcase/Brick.blend` | Select **Height** in the image header. Change **Brick Size** and **Chip Depth** under Parameters. | The pinned height view and lit cube respond. Set **Repeats** to 3 to check the joints in the preview. This leaves the paint tiles unchanged. Switch to Layout for the painted panel. |
 | `Showcase/Smart.blend` | Change **Edge Wear** and **Dust Amount** on Cobalt and bronze. | The helmet uses curvature and ambient occlusion baked with the fittings present. Its racing stripes are separate paint layers. |
 | `Clay/Glazed Clay.blend` | Inspect the **Gold inlay** mask in Material Paint, then switch to Material Designer and change **Glaze** or **Crack Density**. | The painted mask stays on the project layer. `Clay/Glaze` contains the published source and frozen maps. `Clay/Painted` contains the final exports. |
 

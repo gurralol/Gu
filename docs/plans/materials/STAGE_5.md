@@ -6,16 +6,19 @@ You can open the examples without installing the library.
 
 ## Three ways to start
 
-**Paint a prop.** On the factory cube, open Material Properties → Material
-Painting and choose **Weathered Painted Steel**. Use **F3 → Material Paint
-Workspace**. In Texture Paint, select Scratches and draw in the viewport or
-the UV editor. Check the canvas name before painting. Adjust **Steel Settings
-→ Wear** and try **Rebake Material Maps**. Your scratches should stay in place.
-For a blank UV-unwrapped mesh with a Principled material, use **Set Up Editable
-Stack**. [Layers, references, masks and inspection](STAGE_3.md) explains the
-remaining controls.
+**Paint a prop.** On the factory cube, open **Material Properties → Material
+Painting → Material Paint Workspace**. Choose **Resolution** and **UDIM Tiles**,
+then **Start Painting**. Draw in the viewport or the UV editor. Check the
+canvas name in both headers. See [layers, masks and inspection](STAGE_3.md).
 
-**Build a material.** Choose **F3 → Material Designer Workspace**. Try a graph
+To start with the example finish instead, leave **UDIM Tiles** at one and
+choose **More Options → Weathered Painted Steel** before starting a layer.
+Select Scratches and paint a mark. Adjust **Steel Settings → Wear** and
+try **Rebake Material Maps**. Your scratches should stay in place.
+
+**Build a material.** Choose **Material Designer Workspace** in the same
+Material Painting panel or find it with F3. The graph has its own resolution.
+**Repeats** affects the preview mesh only. Try a graph
 from **Templates** or start with **New Material Graph**. Add Gradient Noise,
 Gradient Map and Material Output with Shift A. Connect Height to Value, then
 Color to Result. Name that output `color`. Connect Height to another Material

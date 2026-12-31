@@ -459,7 +459,7 @@ def header(self, context):
         row.label(text="Preview unavailable", icon='ERROR')
     if context.area.type == 'VIEW_3D':
         row.prop(tree, "preview_shape", text="")
-        row.prop(tree, "repeats", text="Tiles")
+        row.prop(tree, "repeats", text="Repeats")
         return
     row.operator("material.graph_scopes", text="", icon='FCURVE')
     row.operator("material.inspect_graph", text="", icon='PINNED' if tree.pinned else 'UNPINNED',

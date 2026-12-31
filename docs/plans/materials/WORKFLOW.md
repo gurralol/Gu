@@ -8,8 +8,9 @@ their own finishes. Use Material Preview or Rendered shading to see the result.
 
 1. Select the mesh and the slot to paint. Use an editable object with a UV map
    in tile 1001. Overlapping faces share paint. The recipe currently uses one tile.
-2. Open **Material Properties → Material Painting**. On a plain material, set
-   **Resolution** to 1024 or 2048, then click **Weathered Painted Steel**.
+2. Open **Material Properties → Material Painting → Material Paint Workspace**.
+   On a plain material, set **Resolution** to 1024 or 2048. Leave **UDIM Tiles**
+   at one and choose **More Options → Weathered Painted Steel**.
    This assigns a new local material in the active slot and bakes curvature,
    cavities and ambient occlusion. On an existing paint stack, use **Layer
    Operations → Weathered Painted Steel** to insert on a copy at its current
@@ -41,11 +42,12 @@ Choose a parent directory. Each save creates a new local pack. In Texture
 Paint, open **Layers** and use the folder beside **Material Assets** to
 **Add Material Library**. Select the new pack directory containing `pack.json`.
 
-On the second object, set **Resolution** before opening **Material Assets**
-and choosing the steel thumbnail. On a plain material, check the object and
-material names before confirming **Replace**. To keep the current shader,
-cancel and choose **Set Up Editable Stack** first. On an existing paint stack,
-applying the recipe inserts its group above the selected row.
+On the second object, open Material Paint and set **Resolution**. To keep
+the current shader, choose **Start Painting**, open **Material Assets** and
+select the steel thumbnail. The recipe inserts its group above the selected
+layer. To replace a plain material instead, choose the thumbnail from
+**More Options → Material Assets** before creating a layer. Check the object
+and material names before confirming **Replace**.
 
 The saved recipe carries the five group settings. Each new destination gets
 its own geometry maps and an empty Scratches layer. Keep a working `.blend`
@@ -85,17 +87,17 @@ outside its range. Choose EXR to retain linear values beyond that range.
 
 ## Interaction notes
 
-Click counts assume a selected mesh, the Material Painting panel or Layers
-popover already open and the file picker at the desired directory. They count
+Click counts start in the Material Paint workspace with the mesh selected,
+the Material Paint panel open and the file picker at the desired directory. They count
 menu and dialog choices, excluding scrolls, strokes and text entry.
 
 | Task | Clicks |
 | --- | ---: |
-| Apply steel to a plain material at the displayed resolution | 1 |
+| Apply steel to a plain material at the displayed resolution | 2 |
 | Save the recipe to a visible folder | 2 |
 | Register a visible local pack directory with the folder icon | 2 |
 | Insert a registered steel recipe above an existing layer | 2 |
-| Replace a plain material with a registered recipe, including confirmation | 3 |
+| Replace a plain material with a registered recipe, including confirmation | 4 |
 | Expand Output and Export from the live stack | 2 |
 | Preview a channel with Export open | 2 |
 | Export all four maps with the destination visible | 2 |

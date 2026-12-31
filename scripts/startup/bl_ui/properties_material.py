@@ -437,19 +437,52 @@ class MATERIAL_PT_animation(MaterialButtonsPanel, Panel, PropertiesAnimationMixi
             self.draw_action_and_slot_selector(context, col, node_tree)
 
 
-def draw_paint_setup(layout, stack):
-    if not bpy.ops.material.paint_stack_setup.poll():
-        layout.label(text="Connect a Principled BSDF to Surface", icon='INFO')
+def draw_paint_setup(layout, context, stack):
+    """Keep the first canvas decision separate from choosing a workspace."""
+    from bl_operators.material_stack_v2 import tile_ids
+    obj = context.object
+    if not obj.is_editable or not stack.id_data.is_editable:
+        layout.label_multiline(text="Make the object and material local to paint", icon='INFO')
         return
+    if not obj.data.uv_layers.active:
+        layout.label_multiline(text="Unwrap the mesh before painting", icon='INFO')
+        return
+    if not bpy.ops.material.paint_stack_setup.poll():
+        layout.label_multiline(text="Connect a Principled BSDF to Surface", icon='INFO')
+        return
+    mat = stack.id_data
+    shared_mesh = obj.data.users > 1 and obj.material_slots[obj.active_material_index].link == 'DATA'
+    if mat.users - int(mat.use_fake_user) > 1 or shared_mesh:
+        layout.label_multiline(text="Painting affects all users of this material", icon='INFO')
+    explicit = bool(stack.tile_list.strip())
     layout.prop(stack, "resolution")
-    row = layout.row()
-    row.enabled = not stack.tile_list.strip()
-    row.prop(stack, "tile_count")
-    layout.prop(stack, "tile_list", text="UDIM List", placeholder="Optional · 1001, 1002, 1011")
-    layout.operator("material.paint_stack_setup", text="Set Up Editable Stack").editable = True
-    row = layout.row()
-    row.enabled = not stack.tile_list.strip()
-    row.operator("material.paint_stack_setup", text="Set Up Classic Stack").editable = False
+    if explicit:
+        layout.label(text="UDIM List")
+        layout.prop(stack, "tile_list", text="")
+    else:
+        layout.prop(stack, "tile_count")
+    try:
+        tile_ids(stack)
+    except ValueError as error:
+        layout.label_multiline(text=str(error), icon='ERROR', translate=False)
+    else:
+        layout.operator("material.paint_stack_setup", text="Start Painting", icon='TPAINT_HLT').editable = True
+
+    header, panel = layout.panel("paint_setup_options", default_closed=True)
+    header.label(text="More Options")
+    if panel:
+        if not explicit:
+            panel.label(text="UDIM List")
+            panel.prop(stack, "tile_list", text="", placeholder="1001, 1002, 1011")
+        else:
+            panel.label_multiline(text="Clear the list for consecutive tiles", icon='INFO')
+        panel.operator("wm.call_panel", text="Texture Sets", icon='MATERIAL').name = "MATERIAL_PT_texture_sets"
+        if context.image_paint_object:
+            from bl_operators.material_shelf import draw_material_shelf
+            draw_material_shelf(panel, context)
+        if not explicit:
+            panel.operator("material.paint_stack_setup", text="Set Up Classic Stack").editable = False
+            draw_steel_action(panel, obj, stack)
 
 
 def draw_paint_canvas(layout, context, stack):
@@ -759,11 +792,16 @@ def draw_material_layers(layout, context, material, *, viewport=False):
 
     obj = context.object
     stack = material.paint_stack
+    if context.scene.paint_stencil.generated:
+        layout.operator("material.paint_map_restrict", text="Restore Previous Stencil")
+    if not stack.version:
+        draw_paint_setup(layout, context, stack)
+        if viewport:
+            draw_brush_stencil(layout, context)
+        return
     if not viewport and context.mode != 'SCULPT':
         from bl_operators.surface_patterns import draw_picker
         draw_picker(layout, context, layer=True)
-    if context.scene.paint_stencil.generated:
-        layout.operator("material.paint_map_restrict", text="Restore Previous Stencil")
     if stack.version != 1:
         layout.operator("wm.call_panel", text="Texture Sets", icon='MATERIAL').name = "MATERIAL_PT_texture_sets"
         if stack.delivery.locked:
@@ -798,12 +836,6 @@ def draw_material_layers(layout, context, material, *, viewport=False):
             from bl_operators.material_graph_paint import active_tile
             layout.operator_menu_enum("material.paint_udim", "tile", text=f"UDIM {active_tile(stack)}")
     layout.enabled = material.is_editable
-    if not stack.version:
-        draw_paint_setup(layout, stack)
-        draw_steel_action(layout, obj, stack)
-        if viewport:
-            draw_brush_stencil(layout, context)
-        return
     if stack.version not in {1, 2} or not stack.active:
         layout.label(text="Unsupported or empty paint stack", icon='ERROR')
         return
@@ -910,7 +942,8 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
     def draw(self, context):
         self.layout.operator("material.paint_workspace", icon='TPAINT_HLT')
         self.layout.operator("material.designer_workspace", icon='NODETREE')
-        draw_material_layers(self.layout, context, context.material)
+        if context.material.paint_stack.version:
+            draw_material_layers(self.layout, context, context.material)
 
 
 classes = (

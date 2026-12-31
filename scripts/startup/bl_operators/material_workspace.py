@@ -193,7 +193,7 @@ class MATERIAL_PT_workspace(bpy.types.Panel):
             layout.label(text="Select or create a material", icon='INFO')
             layout.operator("material.new")
             return
-        if context.image_paint_object:
+        if context.image_paint_object and obj.active_material.paint_stack.version:
             draw_material_shelf(layout, context)
         draw_material_layers(layout, context, obj.active_material)
 
@@ -210,7 +210,11 @@ def current_target(context):
     if not obj.data.uv_layers.active:
         return None, None, "Unwrap the mesh"
     mat = obj.active_material
-    if not mat or not mat.paint_stack.active:
+    if not mat:
+        return None, None, "Select a material"
+    if not mat.paint_stack.version:
+        return None, None, mat.name
+    if not mat.paint_stack.active:
         return None, None, "Select a paint layer"
     stack = mat.paint_stack
     problem = binding_error(stack, obj) if stack.version == 2 else None

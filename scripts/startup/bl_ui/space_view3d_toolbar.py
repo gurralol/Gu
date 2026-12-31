@@ -1303,14 +1303,15 @@ class VIEW3D_PT_paint_layers(Panel, View3DPaintPanel):
         layout = self.layout
         from bl_operators.material_shelf import draw_material_shelf
         from bl_operators.surface_patterns import draw_picker
-        draw_material_shelf(layout, context)
-        draw_picker(layout, context, layer=True)
         obj = context.image_paint_object
         material = obj.active_material
         if not material:
             layout.label(text="Select a material to paint layers", icon='INFO')
             draw_brush_stencil(layout, context)
             return
+        if material.paint_stack.version:
+            draw_material_shelf(layout, context)
+            draw_picker(layout, context, layer=True)
         if len(obj.material_slots) > 1:
             layout.label(text=material.name, translate=False, icon='MATERIAL')
         material_ui.draw_material_layers(layout, context, material, viewport=True)

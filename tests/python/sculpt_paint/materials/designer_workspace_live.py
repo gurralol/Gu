@@ -17,6 +17,7 @@ def run():
     assert bpy.ops.material.designer_workspace() == {'FINISHED'}
     yield 1.8
     assert space.enabled(ctx) and original in bpy.data.workspaces[:]
+    assert not ctx.view_layer.objects.active.active_material.paint_stack.version
     tree = md.active(ctx)
     assert tree and tree.bl_idname == md.TREE
     state = space.view(ctx)

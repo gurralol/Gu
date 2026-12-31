@@ -17,9 +17,13 @@ library. Add the library to browse and reuse the individual assets.
 ## On a new object
 
 Start with a UV-unwrapped mesh and a material connected to a Principled BSDF.
-Choose **Set Up Editable Stack** for the Stage 3 controls. **Set Up Classic Stack**
-keeps the previous painting workflow available. Convert an old stack on a copy.
-For nonconsecutive tiles, enter a list such as `1001, 1002, 1011` before setup.
+Open **Material Properties → Material Painting → Material Paint Workspace**.
+Choose **Resolution** per tile and **UDIM Tiles**. Leave the count at one for a
+single image. For nonconsecutive tiles, use **More Options → UDIM List** and
+enter a list such as `1001, 1002, 1011`. Clear the list to use the count again.
+Choose **Start Painting** to create and select the first editable layer.
+**More Options → Set Up Classic Stack** keeps the previous workflow available.
+Convert an old stack on a copy.
 The current live effects and reusable smart assets need a single tile. Sparse tiles
 are available for canvas selection, mesh maps and evaluation.
 

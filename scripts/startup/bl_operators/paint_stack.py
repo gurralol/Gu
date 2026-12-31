@@ -1491,7 +1491,8 @@ class MaterialPaintStack(PropertyGroup):
                ('mask', "Layer Mask", "Inspect mask coverage in the material output, white reveals the layer")],
     )
     version: IntProperty(default=0, options={'HIDDEN'})
-    resolution: IntProperty(name="Resolution", default=2048, min=32, max=8192)
+    resolution: IntProperty(name="Resolution", default=2048, min=32, max=8192,
+                            description="Width and height of each paint tile in pixels")
     groups: CollectionProperty(type=MaterialPaintGroup)
     layers: CollectionProperty(type=MaterialPaintLayer)
     active_index: IntProperty(default=0, min=0, update=activate_layer)

@@ -117,7 +117,8 @@ class MaterialDesignerTree(bpy.types.NodeTree):
         for k in ('SPHERE', 'PLANE', 'CYLINDER', 'CUBE', 'SELECTED')])
     preview_size: EnumProperty(name="Preview", default='256',
                                items=[(s, s + " px", "") for s in ('128', '256', '512', '1024')])
-    repeats: IntProperty(name="Tiles", min=1, max=16, default=1)
+    repeats: IntProperty(name="Preview Repeats", min=1, max=16, default=1,
+                         description="Repeat the pattern on the preview mesh only")
     presets: CollectionProperty(type=controls.MaterialGraphPreset)
     seed: IntProperty(name="Seed", min=0, description="Seed offset inherited by nested graphs")
     size: FloatProperty(name="Tile Width", subtype='DISTANCE', min=.00001, default=1.)
