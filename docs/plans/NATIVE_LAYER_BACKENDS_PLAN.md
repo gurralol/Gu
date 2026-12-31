@@ -68,7 +68,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.2f Finish calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
 - [x] 16.3a Verify one native projected gesture across material and tile boundaries, undo after saving, redo and a fresh history after reload.
 - [x] 16.3b Verify Escape cancels a pending fill in the Image Editor and 3D viewport. Check a subsequent completed fill and undo.
-- [ ] 16.3c Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on cancel or partial failure. Test replay, undo after a save, redo, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
+- [x] 16.3c Cancel real brush drags after pixels change in both editors. Verify exact source restoration, the next gesture, undo and redo with the same target.
+- [ ] 16.3d Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on partial failure. Test replay, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
 - [ ] 16.4 Move history, brush replay and surface painting tools onto the same transaction API. Exercise clone, projection, stamps, paths, restrictions and editable stroke records. Verify that changing a brush later cannot alter an old stroke.
 
 ### 17. Deliver one native evaluator
@@ -251,6 +252,14 @@ native_ui drew the menus and effects with no shader. native_layer,
 native_duplicate, native_anchor and native_filters passed. Raw numeric fields
 still allow settings that stop evaluation until corrected. See the preview
 guide for ranges. Advanced pattern, mapping and history controls remain open.
+
+16.3c — native_cancel passed four isolated foreground sessions. Paint Hard
+changed pixels during an actual modal drag before Escape, then restored them
+exactly in the Image Editor and viewport. Pending Fill also cancelled cleanly
+in both editors. Each test committed the next gesture, undid and redid it
+with exact active target IDs and pixels. Input was simulated. The mixed timed
+autosave passed at 60.16 s and cold recovery matched the hidden sources. The
+preserved V1/V2 corpus, reference maps and Cycles image also matched.
 
 ## Part II — Harden and optimize native sculpt layers
 
