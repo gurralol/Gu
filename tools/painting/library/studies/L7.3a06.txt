@@ -1,0 +1,9 @@
+Sunburned Nose | Skin c48761 .59 0 - 0 | Blush c34f3d .56 0 EDGE .01 | Peeling e5b590 .7 0 CHIPS .015 | Hot_spots db604b .48 0 SLOPE .003
+Horn Tip Wear | Keratin 35241d .51 0 - 0 | Growth b0824f .75 0 WOOD .012 | Damage 463b35 .84 0 SCRATCH -.04 | Polish f0cb8b .23 0 ELEVATION -.01
+Scaled Dragon Hide | Green_hide 145b4e .49 0 - 0 | Pigment 319672 .66 0 SKIN .004 | Raised_plates 95aa37 .33 0 RIDGES .03 | Highlights f1bd66 .22 .1 EDGE .017
+Frayed Denim | Indigo 1c354e .87 0 - 0 | Weft 516584 .67 0 WEAVE .002 | Threads c0bbb2 .82 0 SEAM .024 | Worn_white e1d2b9 .9 0 CHIPS -.02
+Rain-Soaked Cloak | Wool 793749 .85 0 - 0 | Felt 953957 .78 0 SKIN .011 | Saturation 442337 .38 0 MUD .01 | Runoff 271624 .14 0 RUNOFF .012
+Polished Boot Leather | Calfskin 341909 .34 0 - 0 | Wax 541f11 .25 0 OXIDE .004 | Fine_marks 99523a .51 0 SCRATCH -.004 | Shine c1754f .16 0 HIGHLIGHT .002
+Dusty Travel Pack | Canvas 525633 .76 0 - 0 | Weft 727853 .83 0 WEAVE .01 | Pocket_soil 362718 .95 0 RECESS .008 | Dust b6905e .82 0 DUST .02
+Snagged Wool | Wool 664e76 .89 0 - 0 | Knots 846e8e .84 0 WEAVE .02 | Snags d9bfc4 .92 0 SEAM .05 | Tears 332741 .91 0 SCRATCH -.02
+Faded Embroidery | Silk 7a162b .51 0 - 0 | Braid b15523 .46 0 RIDGES .021 | Gold e7b451 .39 .44 SEAM .03 | Scuff c0867a .84 0 DUST .016
