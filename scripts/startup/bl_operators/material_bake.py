@@ -17,6 +17,7 @@ MAPS = {
     'ATTRIBUTE': "Named Attribute",
     'BENT_NORMAL': "Bent Normal", 'THICKNESS': "Thickness",
     'HEIGHT': "Signed Height", 'DISPLACEMENT': "Displacement",
+    'SCULPT_MASK': "Sculpt Layer Mask", 'SCULPT_RELIEF': "Sculpt Relief", 'SCULPT_COLOR': "Sculpt Color",
     'CURVATURE': "Curvature", 'CAVITY': "Cavity", 'AO': "Ambient Occlusion",
 }
 DEFAULTS = {'NORMAL', 'CURVATURE', 'AO'}
@@ -27,6 +28,8 @@ def mesh_only(_self, obj):
 
 
 class MaterialBakeSettings(PropertyGroup):
+    sculpt_layer: StringProperty(name="Sculpt Layer", description="Leave blank to use the active sculpt layer")
+    color: StringProperty(name="Color Attribute", description="Leave blank to use the active paint color attribute")
     curvature_source: EnumProperty(name="Curvature From", items=[
         ('GEOMETRY', "Geometry", "Measure bends along connected edges, including UV seams"),
         ('NORMAL', "Object Normal Map", "Measure variation in the baked object-space normal map")])
@@ -306,6 +309,7 @@ def map_key(role, tile=1001):
 def bake(context, *, cancel=None, progress=None, requested=None):
     """Run on Blender's main thread. Stage every image before updating paint bindings."""
     from .material_bake_surface import render
+    from .material_bake_signatures import signatures
     context.view_layer.update()
     options = configuration(context, requested)
     selected = roles(options)
@@ -321,10 +325,11 @@ def bake(context, *, cancel=None, progress=None, requested=None):
                 todo = [r for r in selected if not stack.maps.get(r) or stack.maps[r].stale]
             if not todo:
                 continue
-            outputs, signature = render(context, target, options, todo)
+            keys = signatures(context, target, options, todo, automatic=requested is not None)
+            outputs = render(context, target, options, todo)
             for role, pixels in outputs.items():
                 image = paint_maps.packed_map(target.mat.name + " " + role.title(), pixels)
-                staged.append((stack, role, image, signature))
+                staged.append((stack, role, image, keys[role]))
                 if role == 'RAY_ERRORS':
                     result['misses'] += int(pixels[..., 0].sum())
                     result['wrong'] += int(pixels[..., 1].sum())
@@ -393,6 +398,10 @@ def draw_settings(layout, context):
             grid.prop(options, switch(role))
         if options.use_attribute:
             layout.prop(options, "attribute")
+        if options.use_sculpt_mask:
+            layout.prop(options, "sculpt_layer")
+        if options.use_sculpt_color:
+            layout.prop(options, "color")
         if options.use_object_id or options.use_material_id:
             layout.label(text="IDs use the object's or material's Pass Index", icon='INFO')
         if options.use_ao or options.use_bent_normal:

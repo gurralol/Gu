@@ -271,6 +271,72 @@ class BakeTest(unittest.TestCase):
         self.assertGreater(cavity[16, 20, 0], .3)
         self.assertFalse(cavity[:, 12:20, 3].any())
 
+    def test_sculpt_inputs(self):
+        from bl_operators import paint_maps
+        data = self.low.data
+        bpy.ops.ed.undo_push(message="Before Sculpt")
+        self.assertEqual(bpy.ops.sculpt.sculptmode_toggle(), {'FINISHED'})
+        self.assertEqual(bpy.ops.sculpt.layer_edit(action='ADD'), {'FINISHED'})
+        bpy.ops.paint.mask_flood_fill(mode='VALUE', value=.25)
+        bpy.ops.sculpt.layer_edit(action='MASK')
+        bpy.ops.sculpt.sculptmode_toggle()
+        layers = data["_bp_sculpt_layers"]
+        item = layers["layer_1"]
+        self.options.sculpt_layer = item['name']
+        color = data.color_attributes.new("Pigment", 'FLOAT_COLOR', 'POINT')
+        data.color_attributes.active_color = color
+        for value in color.data:
+            value.color = (.13, .25, .6, 1)
+        for v in data.vertices:
+            v.co.z = .125
+        data.update()
+        self.choose('SCULPT_MASK', 'SCULPT_COLOR', 'SCULPT_RELIEF')
+        bake.bake(self.context)
+        np.testing.assert_allclose(self.image('SCULPT_MASK')[..., 0], item['mask'][0])
+        np.testing.assert_allclose(self.image('SCULPT_COLOR')[7, 7], [.13, .25, .6, 1], atol=1e-5)
+        np.testing.assert_allclose(self.image('SCULPT_RELIEF')[..., 0], .125)
+        paint_maps.validate_maps(self.context)
+        self.assertFalse(any(m.stale for m in self.stack.maps))
+        item['mask'][0] = 1 - item['mask'][0]
+        data.update()
+        self.context.view_layer.update()
+        paint_maps.validate_maps(self.context)
+        self.assertTrue(self.stack.maps['SCULPT_MASK'].stale)
+        self.assertFalse(self.stack.maps['SCULPT_COLOR'].stale)
+        paint_maps.sculpt_bake(data, {0}, self.stack, 'RELIEF')
+        self.assertEqual(paint_maps.sculpt_refresh(data, {0}, self.stack, False), 0)
+        data.vertices[0].co.z += .1
+        data.update()
+        self.assertEqual(paint_maps.sculpt_refresh(data, {0}, self.stack, True), 1)
+        self.assertEqual(paint_maps.sculpt_refresh(data, {0}, self.stack, False), 0)
+        self.low.modifiers.new("Topology", 'TRIANGULATE')
+        with self.assertRaisesRegex(ValueError, "matching Mesh"):
+            bake.bake(self.context)
+
+    def test_stale(self):
+        from bl_operators import paint_maps
+        self.choose('NORMAL')
+        self.options.high = plane('High', .015)
+        bake.bake(self.context)
+        entry = self.stack.maps['NORMAL']
+        first = entry.image
+        self.assertFalse(material_recipe.bind_maps(self.context, self.stack, ['NORMAL']))
+        self.assertEqual(entry.image, first)
+        for changed in ('transform', 'modifier', 'topology', 'source'):
+            if changed == 'transform':
+                self.options.high.location.z = .001
+            elif changed == 'modifier':
+                self.options.high.modifiers.new("Displace", 'DISPLACE').strength = .01
+            elif changed == 'topology':
+                self.low.modifiers.new("Triangulate", 'TRIANGULATE')
+            else:
+                self.options.high = plane("New source", .015)
+            self.context.view_layer.update()
+            paint_maps.validate_maps(self.context)
+            self.assertTrue(entry.stale, changed)
+            bake.bake(self.context)
+            self.assertFalse(entry.stale)
+
 
 if __name__ == "__main__":
     if not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(BakeTest)).wasSuccessful():

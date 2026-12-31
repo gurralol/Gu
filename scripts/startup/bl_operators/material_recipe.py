@@ -114,6 +114,9 @@ def bind_maps(context, stack, roles=MAPS, *, force=False):
         raise ValueError("Use a single tile for geometry masks")
     slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == stack.id_data}
     context.view_layer.update()
+    if not force and any(entry.signature.startswith(('MB3/', 'GEN3/')) for entry in stack.maps):
+        from .paint_maps import validate_maps
+        validate_maps(context)
     evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
     mesh = evaluated.to_mesh()
     staged = {}
@@ -121,7 +124,8 @@ def bind_maps(context, stack, roles=MAPS, *, force=False):
         key = fingerprint(mesh, slots, stack.resolution)
         for role in roles:
             entry = stack.maps.get(role)
-            if not force and entry and entry.image and entry.signature == key and not entry.stale:
+            if not force and entry and entry.image and not entry.stale and (
+                    entry.signature == key or entry.signature.startswith(('MB3/', 'GEN3/'))):
                 continue
             rgba = rasterize(mesh, slots, stack.resolution, role)
             staged[role] = packed_map(stack.id_data.name + " " + role.title(), rgba)

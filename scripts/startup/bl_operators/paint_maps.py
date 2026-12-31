@@ -153,8 +153,8 @@ def validate_maps(context):
         current = fingerprint(mesh, slots, stack.resolution)
     finally:
         obj.to_mesh_clear()
-    for entry in stack.maps:
-        entry.stale = not entry.image or entry.signature != current
+    from .material_bake_signatures import validate
+    validate(context, stack, current)
 
 
 def map_values(stack, kind, tile=1001):

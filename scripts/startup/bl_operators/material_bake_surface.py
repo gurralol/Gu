@@ -146,8 +146,43 @@ def project(low, high, cage, options, overlay, tri, weights, y, x):
                    (y[indices], x[indices]), weights[indices])
 
 
+def sculpt_values(source, role, options):
+    """Read mesh-layer controls without mutating or applying the original sculpt stack."""
+    if role == 'SCULPT_COLOR':
+        name = options.color or source.obj.data.color_attributes.active_color_name
+        if not name or name not in source.mesh.color_attributes:
+            raise ValueError(f"{source.obj.name}: choose a sculpt color attribute")
+        return source.attribute(name)
+    if role in source.attrs:
+        return source.attrs[role]
+    original = source.obj.data
+    stack = original.get("_bp_sculpt_layers", {})
+    basis = stack.get("basis", ())
+    mesh = source.mesh
+    if (stack.get('grid_area') or len(basis) != len(mesh.vertices)*3 or
+            len(mesh.loops) != len(original.loops) or
+            any(a.vertex_index != b.vertex_index for a, b in zip(mesh.loops, original.loops))):
+        raise ValueError(f"{source.obj.name}: restore a matching Mesh sculpt stack before baking")
+    if role == 'SCULPT_RELIEF':
+        offsets = vectors(mesh.vertices, "co") - np.asarray(basis, np.float32).reshape(-1, 3)
+        values = np.sum(offsets * vectors(mesh.vertices, "normal"), axis=1)
+    else:
+        ids = stack.get("order", ()) if options.sculpt_layer else (stack.get("active"),)
+        layers = [stack.get(f"layer_{uid}", {}) for uid in ids]
+        if options.sculpt_layer:
+            layers = [layer for layer in layers if layer.get('name') == options.sculpt_layer]
+        if len(layers) != 1 or len(layers[0].get('mask', ())) != len(mesh.vertices):
+            raise ValueError(f"{source.obj.name}: select one sculpt layer with a stored mask")
+        values = np.asarray(layers[0]["mask"], np.float32)
+    source.attrs[role] = 'POINT', values[:, None], False
+    return source.attrs[role]
+
+
 def shade(hits, low, tri, role, options, stack):
     source = hits.source
+    if role.startswith('SCULPT_'):
+        domain, values, discrete = sculpt_values(source, role, options)
+        return hits.interpolate(values, domain, discrete)
     if role in {'HEIGHT', 'DISPLACEMENT'}:
         delta = (hits.position - hits.base) @ low.inverse.T
         if role == 'DISPLACEMENT':
@@ -372,4 +407,4 @@ def render(context, target, options, selected, tile=1001):
                 outputs[role][..., 3] = (step > 0)*normals[..., 3]
         if high:
             outputs['RAY_ERRORS'] = overlay
-        return outputs, paint_maps.fingerprint(low.mesh, target.slots, size)
+        return outputs
