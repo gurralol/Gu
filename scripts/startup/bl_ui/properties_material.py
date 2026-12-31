@@ -706,6 +706,17 @@ def draw_material_layers(layout, context, material, *, viewport=False):
         draw_picker(layout, context, layer=True)
     if context.scene.paint_stencil.generated:
         layout.operator("material.paint_map_restrict", text="Restore Previous Stencil")
+    if stack.version == 2:
+        from bl_operators.material_stack_v2 import binding_error
+        problem = binding_error(stack, obj)
+        if problem or not material.is_editable:
+            layout.label(text=problem or "Linked material", icon='ERROR')
+            if not obj.data.uv_layers.active:
+                layout.label(text="Add a UV map first", icon='INFO')
+            else:
+                layout.operator("material.paint_local_copy", icon='DUPLICATE')
+            return
+        layout.label(text=f"{stack.uv_map}  ·  {stack.resolution} px  ·  {len(stack.tiles)} tile(s)", icon='GROUP_UVS')
     layout.enabled = material.is_editable
     if not stack.version:
         draw_paint_setup(layout, stack)

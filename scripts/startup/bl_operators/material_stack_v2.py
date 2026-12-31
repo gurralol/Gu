@@ -81,3 +81,89 @@ def remap_copy(material):
         if node.get("paint_uid") in replacements:
             node["paint_uid"] = replacements[node["paint_uid"]]
     return replacements
+
+
+class MaterialTile(PropertyGroup):
+    number: IntProperty(min=1001)
+    size: IntProperty(min=1)
+
+
+def bind(stack, obj):
+    if not obj or obj.type != 'MESH' or not obj.data.uv_layers.active:
+        raise ValueError("Select a mesh with an active UV map")
+    stack.source_object = obj
+    stack.uv_map = obj.data.uv_layers.active.name
+    stack.tiles.clear()
+    for number in range(1001, 1001 + stack.tile_count):
+        tile = stack.tiles.add()
+        tile.number, tile.size = number, stack.resolution
+
+
+def binding_error(stack, obj):
+    if not obj or obj.type != 'MESH' or obj.active_material != stack.id_data:
+        return "Select the mesh and material for this texture set"
+    if stack.source_object != obj:
+        return "Paint maps belong to another object" if stack.source_object else "Missing source object"
+    uv = obj.data.uv_layers.active
+    if not uv or uv.name != stack.uv_map:
+        return "Restore the active UV map: " + stack.uv_map
+    if [(t.number, t.size) for t in stack.tiles] != [
+            (1001 + i, stack.resolution) for i in range(stack.tile_count)]:
+        return "Tile settings differ from the bound images"
+    return ""
+
+
+def assign_material(obj, mat):
+    # Avoid changing a shared mesh's other users or a linked mesh.
+    if not obj.is_editable:
+        raise ValueError("Make the object local before assigning a material")
+    if obj.material_slots:
+        slot = obj.material_slots[obj.active_material_index]
+        if obj.data.users > 1 or not obj.data.is_editable:
+            slot.link = 'OBJECT'
+        slot.material = mat
+    elif obj.data.users == 1 and obj.data.is_editable:
+        obj.data.materials.append(mat)
+    else:
+        raise ValueError("Make the mesh single-user before adding a material slot")
+
+
+def local_copy(context, material):
+    obj = context.object
+    if not obj.is_editable or not obj.data.uv_layers.active:
+        raise ValueError("Select an editable mesh with an active UV map")
+    result = material.copy()
+    try:
+        remap_copy(result)
+        stack = result.paint_stack
+        if stack.source_object != obj or stack.uv_map != obj.data.uv_layers.active.name:
+            for entry in (*stack.maps, *stack.sculpt_maps):
+                entry.stale = True
+        bind(stack, obj)
+        assign_material(obj, result)
+    except Exception:
+        bpy.data.materials.remove(result)
+        raise
+    context.view_layer.update()
+    return result
+
+
+class MATERIAL_OT_paint_local_copy(bpy.types.Operator):
+    """Bind a separate material to this object and mark incompatible maps for rebaking"""
+    bl_idname = "material.paint_local_copy"
+    bl_label = "Make Local Paint Copy"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.object
+        return bool(obj and obj.type == 'MESH' and obj.is_editable and obj.active_material and
+                    obj.active_material.paint_stack.version == 2 and obj.data.uv_layers.active)
+
+    def execute(self, context):
+        try:
+            local_copy(context, context.object.active_material)
+        except (ValueError, RuntimeError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}

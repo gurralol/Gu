@@ -1356,6 +1356,9 @@ class MATERIAL_OT_paint_map_mask(bpy.types.Operator):
 
 
 class MaterialPaintStack(PropertyGroup):
+    source_object: PointerProperty(type=bpy.types.Object)
+    uv_map: StringProperty(name="UV Map")
+    tiles: CollectionProperty(type=v2.MaterialTile)
     uid: StringProperty(options={'HIDDEN'})
     cache_mib: IntProperty(name="Preview Cache (MiB)", default=128, min=0, max=2048,
                            description="Maximum retained source composite. Zero disables reuse")
@@ -1483,7 +1486,8 @@ class MATERIAL_OT_paint_layer_add(bpy.types.Operator):
     def poll(cls, context):
         mat = getattr(context.object, "active_material", None)
         return bool(mat and mat.is_editable and mat.paint_stack.version in {1, 2} and
-                    mat.paint_stack.inspection == 'MATERIAL' and principled(mat))
+                    mat.paint_stack.inspection == 'MATERIAL' and principled(mat) and
+                    (mat.paint_stack.version == 1 or not v2.binding_error(mat.paint_stack, context.object)))
 
     def execute(self, context):
         mat = context.object.active_material
@@ -1658,6 +1662,12 @@ class MATERIAL_OT_paint_stack_setup(bpy.types.Operator):
         mat = context.object.active_material
         stack = mat.paint_stack
         shader = principled(mat)
+        if self.editable:
+            try:
+                v2.bind(stack, context.object)
+            except ValueError as error:
+                self.report({'WARNING'}, str(error))
+                return {'CANCELLED'}
         append_layer(mat, shader)
         stack.version = 2 if self.editable else 1
         if self.editable:
@@ -1873,6 +1883,8 @@ classes = (
     MATERIAL_OT_paint_refine,
     MATERIAL_OT_paint_style_convert,
     MATERIAL_OT_paint_style_preset,
+    v2.MaterialTile,
+    v2.MATERIAL_OT_paint_local_copy,
     v2.MaterialPaintEffect,
     MaterialPaintGroup,
     MaterialPaintChannel,

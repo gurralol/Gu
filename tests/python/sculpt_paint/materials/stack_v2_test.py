@@ -43,3 +43,46 @@ def identities():
 
 if __name__ == "__main__":
     identities()
+
+
+def bindings():
+    bpy.ops.wm.read_factory_settings()
+    obj = bpy.context.object
+    mat = obj.active_material
+    stack = mat.paint_stack
+    stack.resolution = 64
+    stack.tile_count = 2
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    assert stack.source_object == obj and stack.uv_map == obj.data.uv_layers.active.name
+    assert [(t.number, t.size) for t in stack.tiles] == [(1001, 64), (1002, 64)]
+    copy = obj.copy()
+    bpy.context.collection.objects.link(copy)
+    bpy.context.view_layer.objects.active = copy
+    assert v2.binding_error(stack, copy) and not bpy.ops.material.paint_layer_add.poll()
+    assert bpy.ops.material.paint_local_copy() == {'FINISHED'}
+    assert copy.active_material != mat and obj.active_material == mat
+    assert not v2.binding_error(copy.active_material.paint_stack, copy)
+    obj.data.uv_layers.active.name = 'Second'
+    assert stack.uv_map in v2.binding_error(stack, obj)
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / "library.blend")
+        bpy.data.libraries.write(path, {obj}, fake_user=True)
+        bpy.ops.wm.read_factory_settings()
+        with bpy.data.libraries.load(path, link=True) as (source, dest):
+            dest.objects = source.objects
+        linked = dest.objects[0]
+        bpy.context.collection.objects.link(linked)
+        bpy.context.view_layer.update()
+        bpy.context.view_layer.objects.active = linked
+        assert not linked.is_editable and not bpy.ops.material.paint_local_copy.poll()
+        override = linked.override_create(remap_local_usages=True)
+        bpy.context.view_layer.update()
+        bpy.context.view_layer.objects.active = override
+        assert override.override_library and override.is_editable and not override.data.is_editable
+        assert bpy.ops.material.paint_local_copy() == {'FINISHED'}
+        assert override.active_material.is_editable and override.active_material != linked.active_material
+    print("PASS object, UV, tile, shared, linked and override bindings")
+
+
+if __name__ == "__main__":
+    bindings()
