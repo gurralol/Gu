@@ -1,0 +1,8 @@
+Waxed Cotton | weave 44 42 .1 | clouds 8 1.44 | union .59 .73 | 202d25 526444 778461 | .14 .00026 .63 .32 0
+Braided Cord | braid 9 6 .151 | grain 28 8 rising | union .55 1.17 | 483018 97775a d8b77c | .1 .0014 .8 .58 0
+Ivory Enamel | noise 4 | !grain 8 16 vertical | multiply .39 1.27 .16 .77 | b89d73 e7dbbd f6eed8 | .069 .00007 .44 .17 0
+Ram Horn | sine 2 17 .13 0 .051 .046 | grain 6 17 vertical | multiply .86 .75 | 2b1d13 835b34 cbab73 | .36 .003 .67 .35 0
+Claw Keratin | grain 6 12 vertical | !clouds 11 | union .49 1.28 .31 .86 | 14100d 544837 a08d76 | .084 .00016 .64 .26 0
+Window Fill | bec7cc 454142 bed5ff fff1de | 2 .46 .66 .05 .14 8 .33 .14
+Fitting Room Mirrors | 9b938a 514641 ffe7cc fbc29c | 4 .24 .692 .025 .197 6 .448 .1
+Backstage Rim Lights | 4c3a5a 120c22 b18cff ff634c | 2 .062 .61 .029 .136 13 .903 .15
