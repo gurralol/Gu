@@ -1,0 +1,6 @@
+Marble Veining | !edge 3 | clouds 6 3.8 | multiply .44 .81 .42 .84 | 595969 d4c2b9 f9f2d9 | 1.1 .0005 .37 .24 0
+Spruce Bark | grain 5 9 vertical | !clouds 15 | multiply .77 .86 .14 .62 | 2a1a14 674637 9d7051 | .42 .012 .87 .69 0
+Root Network | tendril 7 3 .096 .36 .15 .04 vertical 3.5 | !edge 8 | union .37 1.04 | 28201a 745538 c08c56 | 1.4 .021 .84 .6 0
+Lichen Colonies | island 35 | clouds 13 1.83 | min .57 1.47 .21 .62 | 38452b 82934b d3c966 | .37 .002 .92 .72 0
+Forest Mulch | !grain 16 6 falling | chip 12 13 .06 .37 .03 .02 rising 2.43 | max .81 1.31 | 1b1716 614429 b69164 | .65 .009 .88 .73 0
+Reef Coral | !edge 26 | ring 11 13 .1 .5 | max .87 1.21 .57 .99 | 651c20 ec745b ffe2ad | .33 .006 .71 .54 0
