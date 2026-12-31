@@ -229,7 +229,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.1d01** Industrial · Phillips Screw to Arrow Pair (7).
 - [x] **L7.1d02** Industrial · Castle Nut to Eye Bolt (8).
 - [x] **L7.1d03** Industrial · Blind Plug to Raised Boss (9).
-- [ ] **L7.1d04** Industrial · Grommet to Wire Clip (9).
+- [x] **L7.1d04** Industrial · Grommet to Wire Clip (9).
 - [ ] **L7.1d05** Industrial · Cable Tie to Weld Pool (8).
 - [ ] **L7.1d06** Industrial · Spot Weld to Acid Pit (9).
 - [ ] **L7.1d07** Industrial · Hammer Dent to Skid Mark (9).
@@ -500,3 +500,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.1d02** — Reviewed 8 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.1d02/report.json.
 
 **L7.1d03** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.1d03/report.json.
+
+**L7.1d04** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.1d04/report.json.
