@@ -44,3 +44,9 @@ An interrupted download can resume on the next explicit install of the same vers
 2. A host retires a listing by removing it in a higher index revision. The next successful refresh removes it from discovery. Installed material packs and open or saved projects are left alone. While offline, consult the age of the listing. Contact the publisher for a replacement pack if needed.
 3. For an exact repair, use **Material Library → Library Storage → Repair** with a local copy of the same pack and version. If that package is unavailable, install the publisher's new revision instead. To replace a material in a project, keep the current file, apply the replacement to a copy and compare the results. Only remove older managed libraries after checking dependent work.
 4. These steps install local copies. Neither the browser nor the tests publish anything externally. Public distribution requires separate approval and a completed release review.
+
+## Combined installation check
+
+Run `tests/python/sculpt_paint/materials/remote_install.py` in factory Blender with `--disable-autoexec --offline-mode --python-exit-code 1`. Its automated test creates a temporary studio pack. For the launch gate append `-- Stage5/Packs/stylized.zip Stage5/Install/Hosted.json` using absolute paths. The controlled child process enables online access only for the loopback fixture, without changing global preferences. A second process checks the local installation offline after the host stops.
+
+For the matching offline check use `tools/painting/library/launch_migrate.py`. Compare the project digest in `Install/Migration.json` with `Migration.blend`, the download digest in `Install/Hosted.json` with `Packs/stylized.zip`, and the hosted ID count with the Stylized install report. Each run should indicate a fresh offline reopen. Combine the five per-pack ID lists from the migration order. Check that the six pilot IDs remain present and that the list and its distinct IDs both total 970.
