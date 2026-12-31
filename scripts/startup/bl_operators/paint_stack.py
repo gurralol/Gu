@@ -119,6 +119,15 @@ def copy_pixels(stack, source, target):
     target.update()
 
 
+def painted_rgb(pixels):
+    """Byte paint canvases store straight sRGB. Coverage is applied once, during blending."""
+    import numpy as np
+    # Convert the 256 possible channel values once per read, even for large UDIM tiles.
+    values = np.arange(256, dtype=np.float32) / 255
+    linear = np.where(values <= .04045, values / 12.92, ((values + .055) / 1.055) ** 2.4)
+    return linear[np.rint(pixels[..., :3] * 255).astype(np.uint8)]
+
+
 def coverage_alpha(image, resolution, tile=1001, stride=1):
     if image:
         image = tile_buffer(image, tile)
@@ -290,12 +299,19 @@ class CompositeCache:
                     owner = pattern_owner(layer, channel)
                     raise ValueError(f"Bake the {CHANNELS[owner]} pattern on {layer.name} before compositing")
                 sources[layer.uid, "surface"] = coverage_alpha(settings.baked, full, tile, stride)
-            if channel == "color" and layer.pigment:
-                data = np.empty(full*full*4, dtype=np.float32)
-                tile_buffer(layer.pigment, tile).pixels.foreach_get(data)
-                sources[layer.uid, "pigment"] = data.reshape(full, full, 4)[::stride, ::stride, :3].copy()
-            if not layer.fill:
-                sources[layer.uid, "paint"] = coverage_alpha(layer.coverage, full, tile, stride)
+            if channel == "color" and layer.paint_rgb:
+                data = np.empty((full, full, 4), dtype=np.float32)
+                tile_buffer(layer.coverage, tile).pixels.foreach_get(data.ravel())
+                samples = data[::stride, ::stride]
+                sources[layer.uid, "pigment"] = painted_rgb(samples)
+                sources[layer.uid, "paint"] = samples[..., 3].copy()
+            else:
+                if channel == "color" and layer.pigment:
+                    data = np.empty((full, full, 4), dtype=np.float32)
+                    tile_buffer(layer.pigment, tile).pixels.foreach_get(data.ravel())
+                    sources[layer.uid, "pigment"] = data[::stride, ::stride, :3].copy()
+                if not layer.fill:
+                    sources[layer.uid, "paint"] = coverage_alpha(layer.coverage, full, tile, stride)
             if layer.baked_mask:
                 sources[layer.uid, "local"] = coverage_alpha(layer.baked_mask, full, tile, stride)
             if layer.mask and layer.use_mask:
@@ -340,7 +356,7 @@ class CompositeCache:
                         weight *= response * getattr(layer, "amount_" + channel)
                     if getattr(layer, "lock_" + channel):
                         continue
-                    value = (sources[layer.uid, "pigment"][region] if channel == "color" and layer.pigment
+                    value = (sources[layer.uid, "pigment"][region] if (layer.uid, "pigment") in sources
                              else np.asarray(adjusted_value(layer, channel), dtype=np.float32))
                     settings = channels[layer.uid]
                     pattern = patterns[layer.uid]
@@ -526,6 +542,8 @@ def connect_channels(tree, shader, layer, canvas):
     for i, (role, channel) in enumerate(CHANNELS.items()):
         mix = layer_node(tree, layer, "ShaderNodeMix", role, (x-360, y-260*i))
         mix.data_type = 'RGBA' if role == "color" else 'FLOAT'
+        if role == "color" and layer.paint_rgb:
+            tree.links.new(canvas.outputs["Color"], mix.inputs[7])
         if role == "height":
             normal = shader.inputs["Normal"]
             bump = normal.links[0].from_node if normal.is_linked else None
@@ -886,10 +904,11 @@ def sync_channel(layer, role, settings, context):
                     tree.links.remove(link)
             if not socket.is_linked or socket.links[0].from_socket != source:
                 tree.links.new(source, socket)
-    if role == "color" and nodes.get("pigment"):
+    if role == "color" and (layer.paint_rgb or nodes.get("pigment")):
         high = output.inputs[7] if interpolate else mix.inputs[7]
         if not high.is_linked:
-            tree.links.new(nodes["pigment"].outputs["Color"], high)
+            source = nodes["canvas" if layer.paint_rgb else "pigment"]
+            tree.links.new(source.outputs["Color"], high)
     sync_layer(layer, context)
 
 
@@ -1064,6 +1083,7 @@ class MaterialPaintLayer(PropertyGroup):
     edit_mask: BoolProperty(name="Paint Mask", update=select_layer_target)
     invert_mask: BoolProperty(name="Invert Mask", update=sync_layer)
     uid: StringProperty(options={'HIDDEN'})
+    paint_rgb: BoolProperty(description="Use the coverage canvas RGB for Base Color", options={'HIDDEN'})
     coverage: PointerProperty(type=bpy.types.Image)
     color: FloatVectorProperty(name="Base Color", subtype='COLOR', size=3, min=0, max=1,
                                default=(.32, .12, .04), update=sync_layer)
@@ -1561,7 +1581,7 @@ def select_canvas(material):
     return True
 
 
-def append_layer(mat, shader, pattern=None):
+def append_layer(mat, shader, pattern=None, *, paint_rgb=False):
     stack = mat.paint_stack
     tree = mat.node_tree
     for node in tree.nodes:
@@ -1580,12 +1600,17 @@ def append_layer(mat, shader, pattern=None):
         node = layer_node(tree, layer, "ShaderNodeGroup", "pattern", (0, 0))
         node.node_tree = surface_patterns.pattern_group(layer)
     else:
-        image = new_canvas(stack, mat.name + " Coverage")
+        layer.paint_rgb = paint_rgb
+        if paint_rgb:
+            # Color strokes should leave the material underneath intact on other channels.
+            layer.lock_roughness = layer.lock_metallic = layer.lock_height = True
+        suffix = " Base Color" if paint_rgb else " Coverage"
+        image = new_canvas(stack, mat.name + suffix, color=paint_rgb)
         image.pack()
         layer.name = "Paint " + str(len(stack.layers))
         layer.coverage = image
         node = layer_node(tree, layer, "ShaderNodeTexImage", "canvas", (0, 0))
-        node.label = layer.name + " Coverage"
+        node.label = layer.name + suffix
         node.image = image
     node.location = shader.location.x - 1000, shader.location.y - 400
     connect_channels(tree, shader, layer, node)
@@ -1593,10 +1618,31 @@ def append_layer(mat, shader, pattern=None):
         material_layers.lock(layer, None)
 
 
+class MATERIAL_MT_paint_layer_add(bpy.types.Menu):
+    bl_idname = "MATERIAL_MT_paint_layer_add"
+    bl_label = "Add Layer"
+
+    def draw(self, context):
+        self.layout.operator("material.paint_layer_add", text="Add Paint Layer", icon='BRUSH_DATA').kind = 'PAINT'
+        self.layout.operator("material.paint_layer_add", text="Add Fill Layer", icon='COLOR').kind = 'FILL'
+
+
 class MATERIAL_OT_paint_layer_add(bpy.types.Operator):
     bl_idname = "material.paint_layer_add"
     bl_label = "Add Paint Layer"
     bl_options = {'UNDO'}
+
+    # Keep calls from existing scripts and recipes compatible with coverage-only layers.
+    kind: EnumProperty(name="Layer Type", options={'SKIP_SAVE'}, items=[
+        ('COVERAGE', "Coverage", "Paint the coverage of one material color"),
+        ('PAINT', "Paint", "Paint brush colors on a transparent layer"),
+        ('FILL', "Fill", "Cover the surface with editable material values"),
+    ], default='COVERAGE')
+
+    @classmethod
+    def description(cls, context, properties):
+        values = bpy.ops.material.paint_layer_add.get_rna_type().properties["kind"].enum_items
+        return values[properties.kind].description
 
     @classmethod
     def poll(cls, context):
@@ -1608,14 +1654,20 @@ class MATERIAL_OT_paint_layer_add(bpy.types.Operator):
 
     def execute(self, context):
         mat = context.object.active_material
-        if mat.paint_stack.version == 2:
+        stack = mat.paint_stack
+        fill = self.kind == 'FILL'
+        paint_rgb = self.kind == 'PAINT'
+        name = f"{'Fill' if fill else 'Paint'} {len(stack.layers) + 1}"
+        if stack.version == 2:
             try:
-                material_recipe.insert_layer(mat, f"Paint {len(mat.paint_stack.layers) + 1}", fill=False)
+                material_recipe.insert_layer(mat, name, fill=fill, paint_rgb=paint_rgb)
             except ValueError as ex:
                 self.report({'WARNING'}, str(ex))
                 return {'CANCELLED'}
         else:
-            append_layer(mat, principled(mat))
+            append_layer(mat, principled(mat), paint_rgb=paint_rgb)
+            stack.active.name = name
+            stack.active.fill = fill
         context.view_layer.update()
         select_canvas(mat)
         return {'FINISHED'}
@@ -1755,7 +1807,7 @@ class MATERIAL_OT_paint_layer_edit(bpy.types.Operator):
             if not source.coverage:
                 return {'CANCELLED'}
             import numpy as np
-            append_layer(mat, principled(mat))
+            append_layer(mat, principled(mat), paint_rgb=source.paint_rgb)
             layer = stack.active
             source = stack.layers[index]
             layer.name = source.name + " Copy"
@@ -1832,6 +1884,7 @@ class MATERIAL_OT_paint_all_slots(bpy.types.Operator):
 class MATERIAL_OT_paint_stack_setup(bpy.types.Operator):
     bl_idname = "material.paint_stack_setup"
     bl_label = "Set Up Material Painting"
+    paint_rgb: BoolProperty(name="Paint Brush Colors", options={'SKIP_SAVE'})
     editable: BoolProperty(name="Editable Material Stack", default=False, options={'SKIP_SAVE'})
     bl_options = {'REGISTER', 'UNDO'}
 
@@ -1851,7 +1904,7 @@ class MATERIAL_OT_paint_stack_setup(bpy.types.Operator):
             except ValueError as error:
                 self.report({'WARNING'}, str(error))
                 return {'CANCELLED'}
-        append_layer(mat, shader)
+        append_layer(mat, shader, paint_rgb=self.paint_rgb)
         stack.version = 2 if self.editable else 1
         if self.editable:
             stack.uid = uuid4().hex
@@ -2098,6 +2151,7 @@ classes = (
     MATERIAL_OT_paint_stack_setup,
     MATERIAL_OT_paint_all_slots,
     MATERIAL_OT_paint_stack_select,
+    MATERIAL_MT_paint_layer_add,
     MATERIAL_OT_paint_layer_add,
     MATERIAL_OT_paint_layer_mask,
     MATERIAL_OT_paint_layer_mask_clear,

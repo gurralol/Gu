@@ -63,6 +63,23 @@ class Fill(unittest.TestCase):
             self.assertEqual(layer.effects[0].frozen, first)
             self.assertEqual(surf.pixels(first, 1001)[..., 3].min(), 1.)
 
+    def test_color_fill(self):
+        obj = setup()
+        bpy.ops.paint.texture_paint_toggle()
+        bpy.ops.material.paint_layer_add(kind='PAINT')
+        layer = obj.active_material.paint_stack.active
+        brush = bpy.context.tool_settings.image_paint.brush
+        brush.use_unified_color = False
+        brush.color = (1, 0, 0)
+        surf.fill(obj, obj.data, 0, None)
+        brush.color = (0, 0, 1)
+        surf.fill(obj, obj.data, 1, None)
+        self.assertEqual(layer.coverage.colorspace_settings.name, 'sRGB')
+        colors = surf.pixels(layer.coverage, 1001)
+        np.testing.assert_array_equal(colors[32, 8], (1, 0, 0, 1))
+        np.testing.assert_array_equal(colors[32, 24], (0, 0, 1, 1))
+        self.assertFalse(colors[:, 32:].any())
+
     def test_fill(self):
         obj = setup()
         mesh = obj.data

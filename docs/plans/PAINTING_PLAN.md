@@ -154,6 +154,7 @@ Compare legacy timings within 5%. Profile CPU before GPU work.
 ## 13. Layer painting
 
 - [x] 13.1 Ctrl-drag to erase alpha with the active Draw brush
+- [x] 13.2 Add transparent multicolor Paint Layers and uniform Fill Layers from a split button
 
 ## Findings
 
@@ -243,3 +244,10 @@ with a working display. Four foreground tests passed, including compute comparis
 (maximum absolute error 3.25e-6) and simulated device failure. All three demo
 files reopened with two audited material stacks each. WITH_GTESTS was off.
 Frame-rate targets and physical tablet performance have not been verified.
+
+13.2 — Start Painting and the + button create a transparent Base Color canvas. The
+arrow offers Add Paint Layer and Add Fill Layer. New Folder stays in Organize Paint
+Layers. Paint layers use the brush color and store straight sRGB and coverage in
+one RGBA image. Roughness, metallic and height start locked. Existing layers and
+calls to paint_layer_add() without a kind retain their previous coverage behavior.
+Use kind='PAINT' or kind='FILL' to request either new toolbar action from Python.

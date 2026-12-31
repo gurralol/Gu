@@ -219,6 +219,11 @@ class MATERIAL_OT_organize(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def draw_add(row):
+    row.operator("material.paint_layer_add", text="", icon='ADD').kind = 'PAINT'
+    row.menu("MATERIAL_MT_paint_layer_add", text="", icon='DOWNARROW_HLT')
+
+
 def draw(layout, stack):
     def action(row, mode, icon, text="", **kwargs):
         row.operator_context = 'INVOKE_REGION_WIN'
@@ -275,7 +280,7 @@ def draw(layout, stack):
         column.ui_units_x = 3
         column.prop(layer, "opacity", text="")
     row = layout.row(align=True)
-    row.operator("material.paint_layer_add", text="", icon='ADD')
+    draw_add(row)
     action(row, 'FOLDER', 'NEWFOLDER')
     action(row, 'DUPLICATE', 'DUPLICATE')
     action(row, 'DOWN', 'TRIA_DOWN')
@@ -317,7 +322,11 @@ def thumbnail(layer):
             samples = pixels.reshape(16,w,4)[:,cols]
             return samples[..., 3:] if alpha else samples[..., :3]
 
-        if layer.pigment:
+        if layer.paint_rgb:
+            rgb = sample(layer.coverage, False)
+            if rgb is not None:
+                rgba[..., :3] = rgb
+        elif layer.pigment:
             rgb = sample(layer.pigment, False)
             if rgb is not None:
                 rgba[..., :3] = np.maximum(0, rgb) ** (1/2.2)

@@ -151,7 +151,14 @@ def fill(obj, mesh, seed, uv, *, mode='FACE', action='ADD', sets=False, role='MA
             if not node:
                 raise ValueError(f"{mat.name} has a missing canvas link")
             slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == mat}
-            result = paint_stack.new_canvas(stack, image.name + " Fill", floating=image.is_float)
+            painted = key == 'coverage' and layer.paint_rgb
+            if painted and action != 'SUBTRACT':
+                paint = bpy.context.tool_settings.image_paint
+                brush = paint.brush
+                if not brush:
+                    raise ValueError("Select a texture paint brush")
+                color = np.asarray((paint.unified_paint_settings if brush.use_unified_color else brush).color)
+            result = paint_stack.new_canvas(stack, image.name + " Fill", floating=image.is_float, color=painted)
             pending.append((owner, key, node, result))
             for tile in paint_stack.tile_numbers(stack):
                 rgba = pixels(image, tile)
@@ -172,6 +179,11 @@ def fill(obj, mesh, seed, uv, *, mode='FACE', action='ADD', sets=False, role='MA
                     alpha[scope] = 0
                 if action == 'SUBTRACT':
                     alpha[active] *= 1-strength
+                elif painted:
+                    old = alpha[active, None] * (1-strength)
+                    weight = old + strength
+                    rgba[active, :3] = (rgba[active, :3]*old + color*strength) / np.maximum(weight, 1.e-12)
+                    alpha[active] = weight[:, 0]
                 else:
                     alpha[active] += (1-alpha[active])*strength
                     rgba[active, :3] = 1

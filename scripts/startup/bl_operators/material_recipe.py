@@ -73,16 +73,16 @@ def destination(context, name, insert, resolution, *, tiled=False):
         raise
 
 
-def insert_layer(mat, name, *, group='', role='', fill=True):
+def insert_layer(mat, name, *, group='', role='', fill=True, paint_rgb=False):
     from .paint_stack import append_layer, principled, reorder_layers
     stack = mat.paint_stack
     index = stack.active_index + 1 if stack.layers else 0
-    append_layer(mat, principled(mat))
+    append_layer(mat, principled(mat), paint_rgb=paint_rgb)
     if stack.active_index != index and not reorder_layers(mat, stack.active_index, index):
         raise ValueError("Restore the managed paint links before inserting a layer")
     layer = stack.active
     layer.name = name
-    layer.coverage.name = name + " Coverage"
+    layer.coverage.name = name + (" Base Color" if paint_rgb else " Coverage")
     layer.recipe_role = role
     layer.fill = fill
     layer.group = group

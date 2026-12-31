@@ -205,6 +205,7 @@ def capture(block, stack, kind, freeze, *, template=False):
                     dest.recipe = group.recipe
                 if group.uid == root:
                     break
+            layer.paint_rgb = source.paint_rgb
             layer_data(source, layer, freeze)
             layer.group = source.group
             layer.group_uid = source.group_uid
@@ -467,7 +468,8 @@ def apply(context, path, item, *, insert, resolution):
             for src in data.layers:
                 if src.group_uid not in folders:
                     raise ValueError("Missing layer folder")
-                layer = recipe.insert_layer(mat, src.name, group=folders[src.group_uid])
+                layer = recipe.insert_layer(mat, src.name, group=folders[src.group_uid], paint_rgb=src.paint_rgb,
+                                            fill=src.fill)
                 initialize(layer, src, ids, key)
             owner = stack.groups[folders[roots[0].uid]]
         owner["smart_base"] = base
@@ -498,7 +500,7 @@ def pairs(stack, owner, base):
     for layer, src in zip(current, base.paint_stack.layers):
         effects = [e for e in layer.effects if e.get("recipe_instance") == key]
         if ([(e.kind, bool(e.anchor_uid), e.generator, e.map_role) for e in effects] != layout_signature(src)
-                or (not mask and layer.recipe_role != src.recipe_role)):
+                or (not mask and (layer.recipe_role != src.recipe_role or layer.paint_rgb != src.paint_rgb))):
             raise ValueError(f"{layer.name} changed structure. Insert separately to keep local work")
         yield layer, src, effects
 

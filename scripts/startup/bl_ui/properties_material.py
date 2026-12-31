@@ -468,7 +468,9 @@ def draw_paint_setup(layout, context, stack):
     except ValueError as error:
         layout.label_multiline(text=str(error), icon='ERROR', translate=False)
     else:
-        layout.operator("material.paint_stack_setup", text="Start Painting", icon='TPAINT_HLT').editable = True
+        op = layout.operator("material.paint_stack_setup", text="Start Painting", icon='TPAINT_HLT')
+        op.editable = True
+        op.paint_rgb = True
 
 
 def draw_paint_canvas(layout, context, stack):
@@ -494,7 +496,7 @@ def draw_paint_canvas(layout, context, stack):
         canvas = target.name
     elif target == layer.mask:
         painting = "Layer Mask"
-    elif target == layer.pigment:
+    elif layer.paint_rgb or target == layer.pigment:
         painting = "Image Color"
     else:
         painting = "Layer Coverage"
@@ -552,7 +554,7 @@ def draw_paint_settings(layout, stack, context):
             row.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
         return
     layout.operator_menu_enum("material.paint_stack_preset", "preset", text="Material Presets")
-    if layer.pattern.kind == 'NONE' and not layer.baked_mask:
+    if not layer.paint_rgb and layer.pattern.kind == 'NONE' and not layer.baked_mask:
         layout.prop(layer, "fill")
     for prop, label in CHANNELS.items():
         box = layout.box()
@@ -579,7 +581,16 @@ def draw_paint_settings(layout, stack, context):
             if wide:
                 value.ui_units_x = 4.2
             value.enabled = not locked and not (prop == "color" and layer.pigment)
-            value.prop(layer, prop, text="", slider=prop != "color")
+            if prop == "color" and layer.paint_rgb:
+                paint = context.tool_settings.image_paint
+                brush = paint.brush
+                if brush and context.mode == 'PAINT_TEXTURE':
+                    owner = paint.unified_paint_settings if brush.use_unified_color else brush
+                    value.prop(owner, "color", text="")
+                else:
+                    value.label(text="Painted", icon='BRUSH_DATA')
+            else:
+                value.prop(layer, prop, text="", slider=prop != "color")
         if not locked:
             row = top if wide else controls.row()
             blend = row.row()
@@ -602,7 +613,7 @@ def draw_paint_settings(layout, stack, context):
         if interpolate:
             endpoints = box.row(align=True)
             endpoints.prop(layer, "low_" + prop, text="Low")
-            if prop == "color" and layer.pigment:
+            if prop == "color" and (layer.paint_rgb or layer.pigment):
                 endpoints.label(text="High: Image", icon='IMAGE_DATA')
             else:
                 endpoints.prop(layer, prop, text="High")
@@ -884,7 +895,7 @@ def draw_material_layers(layout, context, material, *, viewport=False):
                            icon='ASSET_MANAGER').kind = 'smart'
         if len(obj.material_slots) > 1:
             panel.operator("material.paint_all_slots")
-        for prop in (("roughness_offset",) if layer.pigment else ("exposure", "saturation", "roughness_offset")):
+        for prop in (("roughness_offset",) if layer.pigment or layer.paint_rgb else ("exposure", "saturation", "roughness_offset")):
             panel.prop(layer, prop)
     if viewport:
         panel = layer_section(layout, "transfer", "Transfer")

@@ -149,6 +149,70 @@ def stroke():
     np.testing.assert_array_equal(snapshot(), after)
 
 
+def painted_layers():
+    from bl_operators import material_eval, paint_stack
+    bpy.ops.wm.read_factory_settings()
+    mat = bpy.context.object.active_material
+    stack = mat.paint_stack
+    stack.resolution = 256
+    assert bpy.ops.material.paint_stack_setup(editable=True, paint_rgb=True) == {'FINISHED'}
+    assert stack.active.paint_rgb
+    assert bpy.ops.material.paint_layer_add(kind='FILL') == {'FINISHED'}
+    assert stack.active.fill and not stack.active.paint_rgb
+    stack.active.color = (.15, .3, .7)
+    rgb, alpha = material_eval.evaluate(stack, 'color')
+    assert np.all(alpha == 1) and np.allclose(rgb, stack.active.color)
+    stack.active.visible = False
+    ctx = bpy.context.copy()
+    set_view3d_context_override(ctx)
+    with bpy.context.temp_override(**ctx):
+        bpy.ops.view3d.view_axis(type='FRONT')
+        bpy.ops.view3d.view_selected()
+    bpy.ops.paint.texture_paint_toggle()
+    assert bpy.ops.material.paint_layer_add(kind='PAINT') == {'FINISHED'}
+    layer = stack.active
+    assert layer.paint_rgb and not layer.fill
+    image = layer.coverage
+    assert image.colorspace_settings.name == 'sRGB' and not pixels(image).any()
+    nodes = {n.get("paint_role"): n for n in mat.node_tree.nodes if n.get("paint_uid") == layer.uid}
+    assert nodes["color"].inputs[7].links[0].from_socket == nodes["canvas"].outputs["Color"]
+    assert nodes["fill"].inputs[0].links[0].from_socket == nodes["canvas"].outputs["Alpha"]
+    assert layer.lock_roughness and layer.lock_metallic and layer.lock_height
+    assert mat.texture_paint_images[mat.paint_active_slot] == image
+    ctx = bpy.context.copy()
+    set_view3d_context_override(ctx)
+    brush = activate(ctx, 'Gouache')
+    brush.use_alpha = True
+    brush.use_unified_color = False
+    region = ctx['region']
+    for y, color in ((.42, (1, 0, 0)), (.58, (0, 0, 1))):
+        brush.color = color
+        paint(ctx, samples(lambda x, _: (region.width*x, region.height*y), 'line', 48))
+    rgb, alpha = material_eval.evaluate(stack, 'color')
+    assert np.any(rgb[..., 0] > .1) and np.any(rgb[..., 2] > .1)
+    assert np.any(alpha == 0)
+    np.testing.assert_allclose(paint_stack.composite(stack, 'color')[0], rgb)
+    with bpy.context.temp_override(**ctx):
+        events = samples(lambda x, _: (region.width*x, region.height*.58), 'line', 48)
+        assert bpy.ops.paint.image_paint(stroke=events, mode='INVERT') == {'FINISHED'}
+    assert material_eval.evaluate(stack, 'color')[1].sum() < alpha.sum()
+    bpy.ops.paint.texture_paint_toggle()
+    image.pixels[:4] = (.5, 0, 0, .5)
+    rgb, alpha = material_eval.evaluate(stack, 'color')
+    np.testing.assert_allclose(rgb[0, 0], (.10835, 0, 0), atol=.001)
+    assert bpy.ops.material.paint_layer_edit(action='COPY') == {'FINISHED'}
+    assert stack.active.paint_rgb and stack.active.coverage != image
+    np.testing.assert_array_equal(pixels(stack.active.coverage), pixels(image))
+    stack.layers[stack.active_index - 1].visible = False
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / "painted.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        stack = bpy.context.object.active_material.paint_stack
+        assert stack.active.paint_rgb and stack.active.coverage.packed_file
+        np.testing.assert_allclose(material_eval.evaluate(stack, 'color')[0][0, 0], (.10835, 0, 0), atol=.001)
+
+
 def layers():
     bpy.ops.paint.texture_paint_toggle()
     mat = bpy.context.object.active_material
@@ -912,3 +976,4 @@ if __name__ == '__main__':
     channel_picker()
     channel_surfaces()
     linked_channels()
+    painted_layers()

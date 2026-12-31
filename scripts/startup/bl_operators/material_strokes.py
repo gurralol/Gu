@@ -24,7 +24,7 @@ def describe(context, stack, layer, *, seed, erase=False):
             tips.append(dict(name=texture.name_full, type=texture.type, mapping=slot.map_mode, rotation=slot.angle,
                              image=image.name_full if image else "", file=image.filepath if image else ""))
     role = ('Effect' if layer.edit_effect else 'Mask' if layer.edit_mask else
-            'Pigment' if layer.edit_color else 'Coverage')
+            'Pigment' if layer.edit_color or layer.paint_rgb else 'Coverage')
     return dict(v=VERSION, id=uuid4().hex, seed=int(seed), erase=bool(erase or brush.blend == 'ERASE_ALPHA'),
                 tool=brush.image_brush_type, brush=brush.name_full, build=list(bpy.app.version),
                 blend=brush.blend, tips=tips, color=list((un if brush.use_unified_color else brush).color),

@@ -226,7 +226,7 @@ def current_target(context):
     image = layer_canvas(layer)
     if not image:
         return mat, None, layer.name + " · Procedural"
-    kind = "Mask" if image == layer.mask else "Color" if image == layer.pigment else "Coverage"
+    kind = "Mask" if image == layer.mask else "Color" if layer.paint_rgb or image == layer.pigment else "Coverage"
     if layer.edit_effect:
         kind = next((e.name for e in layer.effects if e.uid == layer.edit_effect), "Paint Mask")
     number = f" · {image.tiles.active.number}" if image.source == 'TILED' else ""

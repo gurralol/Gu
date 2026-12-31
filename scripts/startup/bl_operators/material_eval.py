@@ -356,7 +356,12 @@ def _extract(inputs, channel, stride, selection=None, *, coverage_only=False):
             if not layer.fill:
                 if not layer.coverage:
                     raise ValueError(f"{layer.name}: missing paint coverage")
-                images[uid, "coverage"] = inputs.plane(layer.coverage, stride)
+                if layer.paint_rgb and channel == 'color' and not coverage_only:
+                    samples = _read(layer.coverage, inputs.size, inputs.tile)[::stride, ::stride]
+                    images[uid, "pigment"] = paint.painted_rgb(samples)
+                    images[uid, "coverage"] = Plane(samples[..., 3:])
+                else:
+                    images[uid, "coverage"] = inputs.plane(layer.coverage, stride)
         if layer.mask and layer.use_mask:
             images[uid, "mask"] = inputs.plane(layer.mask, stride)
         if channel == 'color' and layer.pigment:

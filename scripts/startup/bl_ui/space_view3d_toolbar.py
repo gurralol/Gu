@@ -1079,7 +1079,8 @@ def draw_layer_stack(layout, stack, *, sculpt):
         if sculpt:
             sculpt_layer_button(button, action, icon=icon)
         elif action == 'ADD':
-            button.operator("material.paint_layer_add", text="", icon=icon)
+            from bl_operators.material_layers import draw_add
+            draw_add(button)
         else:
             op = button.operator("material.paint_layer_edit", text="", icon=icon)
             op.action = 'COPY' if action == 'DUPLICATE' else action

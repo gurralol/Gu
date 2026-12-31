@@ -212,6 +212,19 @@ def check_first_material():
     assert paint.order == ['resolution', 'tile_count', 'custom_tiles']
     assert [(name, kw['text'], op.editable) for name, kw, op in paint.buttons] == [
         ('material.paint_stack_setup', 'Start Painting', True)]
+    assert paint.buttons[0][2].paint_rgb
+    from bl_operators.material_layers import draw_add
+    from bl_operators.paint_stack import MATERIAL_MT_paint_layer_add
+    toolbar = LayerLayout()
+    toolbar.menu = lambda name, **kw: toolbar.buttons.append((name, kw, None))
+    draw_add(toolbar)
+    plus, arrow = toolbar.buttons
+    assert plus[0] == 'material.paint_layer_add' and plus[2].kind == 'PAINT'
+    assert arrow[0] == MATERIAL_MT_paint_layer_add.bl_idname
+    menu = LayerLayout()
+    MATERIAL_MT_paint_layer_add.draw(SimpleNamespace(layout=menu), bpy.context)
+    assert [(kw['text'], op.kind) for _, kw, op in menu.buttons] == [
+        ('Add Paint Layer', 'PAINT'), ('Add Fill Layer', 'FILL')]
     assert not paint.sections and 'More Options' not in paint.labels
     assert not stack.version and not stack.active
 
