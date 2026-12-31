@@ -41,6 +41,73 @@ def group_issues(stack):
 
 
 
+def original_inputs(material):
+    """Trace legacy outputs back to the artist sockets. Never guess through edited wiring."""
+    tree = material.node_tree
+    shader = paint_stack.principled(material)
+    if not shader:
+        raise ValueError("Restore the original Principled connection before migration")
+    stack = material.paint_stack
+    managed = {n for n in tree.nodes if n.get("paint_uid")}
+    owned = {layer.uid for layer in stack.layers}
+    if any(n.get("paint_uid") not in owned or not n.get("paint_role") for n in managed):
+        raise ValueError("Unknown paint nodes require manual review")
+
+    def source(socket):
+        if len(socket.links) != 1 or socket.links[0].is_muted or not socket.links[0].is_valid:
+            raise ValueError(f"Missing or muted paint link to {socket.node.name}")
+        return socket.links[0].from_socket
+
+    normal = shader.inputs["Normal"]
+    bump = source(normal).node
+    if bump.type != 'BUMP' or bump.get("paint_role") != "bump" or bump.mute:
+        raise ValueError("The managed height connection was edited")
+    managed.add(bump)
+    restore = [(normal, bump.inputs["Normal"])]
+    for role, name in paint_stack.CHANNELS.items():
+        target = bump.inputs["Height"] if role == "height" else shader.inputs[name]
+        base = target
+        for layer in reversed(stack.layers):
+            output = source(base)
+            mix = output.node
+            if (mix.type != 'MIX' or mix.mute or mix.get("paint_uid") != layer.uid or
+                    mix.get("paint_role") != role or mix.data_type not in {'RGBA', 'FLOAT'}):
+                raise ValueError(f"Edited {role} chain at {layer.name}")
+            rgba = mix.data_type == 'RGBA'
+            if output != mix.outputs[2 if rgba else 0] or (role == 'color' and not rgba):
+                raise ValueError(f"Unexpected {role} mix socket at {layer.name}")
+            base = mix.inputs[6 if rgba else 2]
+        if role == "height":
+            if base.is_linked:
+                raise ValueError("An external height input needs a separate adapter")
+        else:
+            restore.append((target, base))
+    allowed = {target for target, _ in restore}
+    artist = {base for _, base in restore}
+    for link in tree.links:
+        if link.from_node in managed and link.to_node not in managed and link.to_socket not in allowed:
+            raise ValueError("A managed output feeds additional artist nodes")
+        if link.from_node not in managed and link.to_node in managed and link.to_socket not in artist:
+            raise ValueError("An artist link enters a managed operation")
+        if link.to_socket in artist and (link.from_node in managed or link.is_muted):
+            raise ValueError("Ambiguous original shader connection")
+    return managed, restore
+
+
+def detach_outputs(material):
+    managed, restore = original_inputs(material)
+    tree = material.node_tree
+    for target, base in restore:
+        if base.is_linked:
+            tree.links.new(base.links[0].from_socket, target)
+        elif target.type == 'VALUE' and base.type == 'RGBA':
+            target.default_value = base.default_value[0]
+        else:
+            target.default_value = base.default_value
+    for node in managed:
+        tree.nodes.remove(node)
+
+
 def issues(material):
     """Report unsupported features before allocating IDs or changing any source."""
     if material.native_paint.version:
@@ -71,6 +138,10 @@ def issues(material):
                 yield f"{node.name} has edited image mapping"
             if not any(output.is_linked for output in node.outputs):
                 yield f"{node.name} is disconnected"
+    try:
+        original_inputs(material)
+    except ValueError as error:
+        yield str(error)
     yield from group_issues(stack)
     ids = {group_id(group) for group in stack.groups}
     for layer in stack.layers:
@@ -102,7 +173,8 @@ def key(uid, role):
     return uuid5(NAMESPACE_URL, f"gu-paint/{uid}/{role}").hex
 
 
-def convert_copy(material):
+def convert_copy(material, *, detach=True):
+    """Detach verified legacy outputs on the copy. Use detach=False only for graph comparisons."""
     errors = tuple(issues(material))
     if errors:
         raise ValueError('\n'.join(errors))
@@ -119,6 +191,8 @@ def convert_copy(material):
 
     try:
         legacy = material.paint_stack
+        if detach:
+            detach_outputs(result)
         result.property_unset("paint_stack")
         native = result.native_paint
         native.initialize(resolution=legacy.resolution)
@@ -195,7 +269,7 @@ def convert_copy(material):
                     native.select(mask.uid)
         if not native.is_valid or not native.active_uid:
             raise ValueError("No matching paint target")
-        # Retain the artist's wiring on the copy until the adapter can replace managed paths.
+        # Graph comparisons must reference the copied canvases, never the originals.
         for node in result.node_tree.nodes:
             if node.get('paint_uid') and node.type == 'TEX_IMAGE' and node.image in duplicates:
                 node.image = duplicates[node.image]

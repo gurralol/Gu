@@ -54,7 +54,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4a Build a non-destructive V1/V2 importer with a dry-run report. Preserve stable references, hidden data, original packed bytes and user shader wiring. Isolate ambiguous or unsupported stacks for recovery, retain their legacy data and block destructive conversion. Test repeated migration, future versions and rollback using an untouched original.
 - [x] 15.4b Preserve ordered group membership, visibility, opacity and isolation. Reject ambiguous group hierarchies.
 - [x] 15.4c Prevent native and legacy setup from attaching competing stacks to the same material.
-- [ ] 15.4d Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit all managed links and require fixture parity before cutover.
+- [x] 15.4d Check the managed output chains and provide a detached copy with original artist inputs restored.
+- [ ] 15.4e Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit all managed links and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -170,6 +171,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 18.1b — The adapter and merge/flatten now share a single native bake implementation. native_publish.py passed all three outputs on tiles 1001 and 1011 after reload and preserved the old connection on failed publication. Single-tile Cycles and EEVEE renders passed. Live refresh, animated bindings and per-instance mapping remain open.
 
 19.3b — native_io.py measured six alternating 128 px patch and dense saves of two noisy 2048² tiles with decoding and exact checksums after every reopen. Excluding the first sample, median patch save fell from 1155.7 to 583.5 ms, dense from 1179.3 to 1149.5 ms, patch open from 11.8 to 11.5 ms and patch decode plus checksum from 134.0 to 132.9 ms. These are local temporary files, uncompressed. The changed tile is still encoded in full. Failed saves, duplication, merge, publish and export tests passed.
+
+15.4d — native_import.convert_copy now detaches the four verified legacy output chains on the new material by default, preserving the original shader inputs. detach=False retains the graph for comparison only. Frozen V1/V2, groups, patterns, direct anchors, artist RGB and IOR connections, adapter attach/disconnect and four map comparisons passed. Muted, rewired and externally consumed outputs refused before allocation. Internal operation links still need a full audit.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -28,7 +28,7 @@ def check(mat):
     else:
         raise AssertionError("Native setup accepted a material with a legacy stack")
     assert snapshot(mat) == before
-    result = native_import.convert_copy(mat)
+    result = native_import.convert_copy(mat, detach=False)
     assert snapshot(mat) == before
     assert mat.native_paint.version == 0
     assert result.native_paint.is_valid and not result.paint_stack.layers
@@ -44,10 +44,63 @@ def check(mat):
         target = result.native_paint.entries[native_import.key(layer.uid, 'target/color')]
         assert target.image != layer.coverage
         assert target.image.packed_file.data == layer.coverage.packed_file.data
-    other = native_import.convert_copy(mat)
+    other = native_import.convert_copy(mat, detach=False)
     assert inspect(other) == inspect(result)
     assert list(native_import.issues(result)) == ["Already converted"]
     return result
+
+
+def detached(mat):
+    from backend_corpus import maps
+    from native_eval import compare
+    obj = bpy.context.object
+    before = snapshot(mat)
+    expected = dict(maps(mat))
+    result = native_import.convert_copy(mat, detach=True)
+    assert snapshot(mat) == before and obj.active_material == mat
+    assert all(not n.get('paint_role') for n in result.node_tree.nodes)
+    shader = native_import.paint_stack.principled(result)
+    assert shader.inputs['IOR'].is_linked
+    obj.active_material = result
+    for role, value in expected.items():
+        compare(role, value)
+    assert bpy.ops.paint.native_publish() == {'FINISHED'}
+    assert bpy.ops.paint.native_publish(disconnect=True) == {'FINISHED'}
+    assert shader.inputs['IOR'].is_linked
+    obj.active_material = mat
+    assert snapshot(mat) == before
+    copy = mat.copy()
+    tree = copy.node_tree
+    _, restore = native_import.original_inputs(copy)
+    base = next(base for target, base in restore if target.name == 'Base Color')
+    artist = tree.nodes.new('ShaderNodeRGB')
+    artist.name = 'Original RGB'
+    tree.links.new(artist.outputs[0], base)
+    converted = native_import.convert_copy(copy)
+    socket = native_import.paint_stack.principled(converted).inputs['Base Color']
+    assert socket.links[0].from_node.name == artist.name
+    assert base.links[0].from_node == artist
+    bpy.data.materials.remove(copy)
+    for mode in ('muted', 'rewired', 'extra'):
+        copy = mat.copy()
+        tree = copy.node_tree
+        shader = native_import.paint_stack.principled(copy)
+        link = shader.inputs['Base Color'].links[0]
+        if mode == 'muted':
+            link.from_node.mute = True
+        elif mode == 'rewired':
+            tree.links.new(shader.inputs['Roughness'].links[0].from_socket, link.to_socket)
+        else:
+            tree.links.new(link.from_socket, shader.inputs['Emission Color'])
+        count = len(bpy.data.materials), len(bpy.data.images)
+        try:
+            native_import.convert_copy(copy, detach=True)
+        except ValueError:
+            assert count == (len(bpy.data.materials), len(bpy.data.images))
+        else:
+            raise AssertionError(mode)
+        bpy.data.materials.remove(copy)
+    print("PASS detached migration, artist input, native maps, adapter and edited link refusals")
 
 
 def test(folder):
@@ -73,6 +126,7 @@ def test(folder):
     bpy.ops.wm.open_mainfile(filepath=str(folder / 'mixed.blend'), load_ui=False)
     mat = bpy.context.object.active_material
     result = check(mat)
+    detached(mat)
     assert snapshot(result)['links'] == snapshot(mat)['links']
     from bl_operators import material_layers
     from backend_corpus import maps
