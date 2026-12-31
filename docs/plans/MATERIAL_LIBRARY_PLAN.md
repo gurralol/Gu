@@ -226,7 +226,7 @@ template. External assets must be cleared for the actual distribution method.
 - [ ] **L7.1a17** Industrial · pattern 002–010 (9).
 - [ ] **L7.1a18** Industrial · pattern 011–020 (10).
 - [ ] **L7.1 Industrial · 237.** Cover machine finishes, brushed and cast metals, painted steel, welding, primer, oxidation, oil, bolts, vents, fasteners, concrete and ceramic. Demonstrate a clean tool, a worn factory prop and a hard-surface panel with crisp normal details.
-- [ ] **L7.2a01** Nature · review one prototype for each of the ten source types (10).
+- [x] **L7.2a01** Nature · review one prototype for each of the ten source types (10).
 - [ ] **L7.2a02** Nature · base 002–008 (7).
 - [ ] **L7.2a03** Nature · base 009–016 (8).
 - [ ] **L7.2a04** Nature · base 017–024 (8).
@@ -408,3 +408,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.0c** — `launch_build.py` rebuilt four ten-item prototypes after visual corrections. `studies/README.md` documents the local recipe format. Each order passed native reimport, isolated content inspection and thumbnail comparison. Graphs passed 64, 127, 256 and 1024 px checks. Smart layer recipes were exercised on two unrelated meshes. Work-order results give wall times and file sizes. Technical candidates alone confer no art or distribution approval.
 
 **L7.1a01** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 11.777 s · 13,380,208 bytes. Corrected elongated rivets to round heads before scaling. Verified the distinct perforation and hex profiles. See `Stage5/Review/L7.1a01/report.json` and `sheet.png`.
+
+**L7.2a01** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 12.128 s · 12,539,922 bytes. Softened the moss breakup and increased tuft size for visibility at shelf scale. Snow responds to upward faces. See `Stage5/Review/L7.2a01/report.json` and `sheet.png`.
