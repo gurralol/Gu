@@ -5,7 +5,7 @@ import bpy
 from bpy.props import (
     BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty,
 )
-from .material_graph import connection, outputs
+from .material_graph import connection, outputs, validate, evaluate, snapshot, required_maps
 from .material_nodes import OPERATIONS, COMPONENTS
 from . import material_sources, material_filters_nodes  # Register CPU operations.
 
@@ -152,6 +152,25 @@ class MaterialDesignerOutput(_Node, bpy.types.Node):
         layout.prop(self, "channel", text="")
 
 
+class MaterialDesignerGroup(_Node, bpy.types.Node):
+    """Use the outputs of a nested material graph"""
+    bl_label = "Material Group"
+    child: PointerProperty(type=bpy.types.NodeTree, poll=lambda self, tree: tree.bl_idname == TREE)
+
+    def draw_buttons(self, context, layout):
+        layout.label(text=self.child.name if self.child else "Missing graph", icon='NODETREE')
+
+
+def group(tree, child, *, x=0, y=0):
+    fields = outputs(child)
+    node = tree.nodes.new("MaterialDesignerGroup")
+    node.location = (x, y)
+    node.child = child
+    for name, kind in fields.items():
+        node.outputs.new(socket_id(kind), name)
+    return node
+
+
 def _property(key, spec):
     args = dict(name=label(key), description=spec.description, default=spec.default)
     if spec.choices:
@@ -239,7 +258,7 @@ def register(enable):
 classes = (
     MaterialDesignerTree,
     *(_socket_class(k, rgb) for k, rgb in SOCKETS.items()),
-    MaterialDesignerOutput,
+    MaterialDesignerOutput, MaterialDesignerGroup,
     *(_node_class(op) for op in OPERATIONS.values()),
     *_menus,
     MATERIAL_OT_designer_new,
