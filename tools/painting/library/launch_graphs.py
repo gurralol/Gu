@@ -17,7 +17,15 @@ class Studio(material_examples._Surface):
         inv = kind.startswith('!')
         kind = kind.lstrip('!')
         name, y = (("Detail", -440) if branch else ("Structure", 175))
-        if kind.startswith('@'):
+        if kind == 'SEAMS':
+            uv = self.node('MESH_MAP', "UV coverage", -1, y, Role='COVERAGE')
+            distance = self.node('DISTANCE', "Island boundary", 0, y, Mask=(uv, 'Value'), Units='METERS')
+            magnitude = self.node('MATH', "Both sides", 1, y, A=(distance, 'Distance'), Operation='ABS')
+            taper = self.node('REMAP', "Seam width", 2, y, Value=(magnitude, 'Value'),
+                              FromMax=float(data[0]), ToMin=1., ToMax=0.)
+            self.control(taper, 'FromMax', "Seam Width", .001, .1, "Stitching", "Falloff in meters")
+            value = taper, 'Value'
+        elif kind.startswith('@'):
             role, _, channel = kind[1:].partition('.')
             node = self.node('MESH_MAP', role.title(), 0, y, Role=role)
             if channel:

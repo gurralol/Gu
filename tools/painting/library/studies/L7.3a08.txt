@@ -1,0 +1,5 @@
+Vascular Branches | !edge 7 | tendril 8 5 .056 .17 .02 .14 rising .94 | max .93 .54 .72 .96
+Iris Striations | fan 1 1 .092 | sunburst 1 1 .207 .02 .003 .007 | union .74 1.55
+Seam Distance | seams .018 | noise 17 | multiply .18 1.15
+Thread Direction | thread 13 38 .04 | grain 11 14 rising | multiply .68 .87
+Tuft Length | grain 11 8 vertical | island 25 | union .68 1.55 .42 .87
