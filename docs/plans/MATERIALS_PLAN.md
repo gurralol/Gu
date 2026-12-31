@@ -332,7 +332,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 
 ### 14. Release qualification
 
-- [ ] **14.1a** Register all Stage 5 workflow checks in the installed build and exercise them offline.
+- [x] **14.1a** Register all Stage 5 workflow checks in the installed build and exercise them offline.
 - [x] **14.1b** Fix endpoint rounding when exposing floating-point Designer parameters discovered during pack authoring.
 - [x] **14.1c** Keep repeated material slots together during resize, protect the source name and test rollback.
 - [x] **14.1d** Catch unrecorded paint before resuming Draw. Check bounded diameter edits, normal falloff and seam padding in projected replay.
@@ -688,3 +688,5 @@ measurements where relevant, limitations and the path to any external review fil
 **14.1e** — Factory db331e0ce8e0 with checkout scripts. Reproduced an unchanged projected HEIGHT and DISPLACEMENT pair refusing resize because automatic RAY_ERRORS could not be selected. resolution_test.py verified original signatures before staging, unchanged source after removing the high mesh or changing ray range, a 32→64 resize with projected relief and diagnostics, and a 96 px low-only rebake without obsolete diagnostics. transfer_test.py, all 15 bake_test.py cases and resolution_test.py -- large at 1024→4096→1024 passed.
 
 **15.6** — All six Paint Style presets matched the legacy filter within 2e-6 including transparent pixels. All 15 templates, integration tests, graph paint, budget checks and a foreground Pastel preview passed. Stage5/Integrations/Lit Gouache.blend has a 1K lighting bake, editable directional grain and two correction layers. Replayed authored pressure paths through native Texture Paint with Tapered Ink, then reopened and regenerated the filter. All 1,402 cheek and 811 accent pixels persisted. Cycles and Eevee rendered the character. The paths used simulated pressure without physical tablet testing.
+
+**14.1a** — CTest discovered all 20 new workflow tests in the installed build including the separate library install, transfer and style integration cases. 20/20 passed in 12.19 s. The remote install fixture serves only temporary files on loopback.

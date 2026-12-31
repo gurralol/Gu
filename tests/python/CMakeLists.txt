@@ -2512,6 +2512,91 @@ if(TEST_SRC_DIR_EXISTS)
   )
 
   add_blender_test(
+    bl_material_paint_surface_tools
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/surface_tools_test.py
+  )
+
+  add_blender_test(
+    bl_material_paint_integrations
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/integrations_test.py
+  )
+
+  add_blender_test(
+    bl_material_paint_delivery_tiles
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/delivery_tiles.py
+  )
+
+  add_blender_test(
+    bl_material_paint_delivery_sets
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/delivery_sets.py
+  )
+
+  add_blender_test(
+    bl_material_paint_delivery_templates
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/delivery_templates.py
+  )
+
+  add_blender_test(
+    bl_material_paint_delivery_presets
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/delivery_presets.py
+  )
+
+  add_blender_test(
+    bl_material_paint_delivery_sources
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/delivery_sources.py
+  )
+
+  add_blender_test(
+    bl_material_paint_delivery_publish
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/delivery_publish.py
+  )
+
+  add_blender_test(
+    bl_material_paint_delivery_portable
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/delivery_portable.py
+  )
+
+  add_blender_test(
+    bl_material_paint_delivery_character
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/delivery_character.py
+  )
+
+  add_blender_test(
+    bl_material_library_motifs
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/library_motifs.py
+  )
+
+  add_blender_test(
+    bl_material_library_remote_metadata
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/remote_metadata.py
+  )
+
+  add_blender_test(
+    bl_material_library_remote_adapter
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/remote_adapter.py
+  )
+
+  add_blender_test(
+    bl_material_library_remote_download
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/remote_download.py
+  )
+
+  add_blender_test(
+    bl_material_library_remote_lifecycle
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/remote_lifecycle.py
+  )
+
+  add_blender_test(
+    bl_material_library_remote_install
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/remote_install.py
+  )
+
+  add_blender_test(
+    bl_material_paint_integrations_style
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/integrations_style.py
+  )
+
+  add_blender_test(
     bl_paint_stack_udim
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/stylized/udim_test.py
   )
