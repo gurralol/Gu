@@ -239,6 +239,7 @@ adding more generator types.
 
 - [ ] **7.7b** Preserve image tile undo data when replaying from a fresh background Blender session.
 - [ ] **7.7c** Verify the combined Stage 3 interface, install and regression suites.
+- [x] **7.7a** Paint both a character and a prop with Core assets, rebake without losing strokes, save, reopen and inspect the exported maps.
 
 ## Stage 4 · Procedural authoring
 
@@ -530,3 +531,5 @@ measurements where relevant, limitations and the path to any external review fil
 **4.8** — [Runtime matrix](materials/RUNTIME.md) records all trials, main-thread stalls, transfers and memory. Kept 256 px blocks. Four dense 2K layers favored CPU and eight favored compute. Legacy median through swap 88.35 ms versus 88.44 ms baseline. Reduced previews at 2K met 100 ms p95. Full 4K refinement still took 1.15 s median. Synthetic redraws do not certify physical display FPS. At 4K with 20 layers, peak RSS reached 2,379 MiB. Sparse 8K requests across four UDIMs reached 2,618 MiB. The first endurance process received SIGTERM after 1,252 s. A second completed 601 s. Across both, 3,800 edits and 380 reloads kept 15 images, zero pending jobs and zero retained preview bytes at each sample. The alternating-file variant also passed. Continuous 30-minute verification remains open. Release 43afb19dc828 passed runtime 14/14, evaluator 10/10 and foreground GPU recovery and eligibility checks.
 
 **5.9a** — A fixed 40 px crop could fit inside one UV check at 1280×940. `view_window.py` now samples the projected cube and leaves an active inspector on exit. Unregistration releases the draw handler without traversing screens once file access is restricted. Both 1120×780 and 1280×940 passed with 125% UI and the guarded allocator. No shutdown errors or leaked blocks. See `Stage3/Inspection/1120` and `Stage3/Inspection/1280`.
+
+**7.7a** — Factory 43afb19dc828 with checkout scripts, offline `stage_three.py -- ~/Documents/ChatGPT/BlendPhys/Materials/Stage3`. Applied Weathered Painted Steel and Glazed Pottery, activated Core Gouache and Tapered Ink in the UV editor and replayed pressure samples on five paint layers. All coverage samples survived replacement of five mesh maps per set and save/reopen, then each unchanged rebake skipped all five. At 1024², color, ORM, signed height and tangent normals matched preview-derived values within 1e-5 for EXR or one code for 16-bit PNG. Fresh Blender also reopened both projects without linked libraries and checked EXR color and height. Inspect the editable blends, Cycles renders, exported maps and checks.json for Racing Helmet and Jade Newt under Stage3/Projects. This is scripted input, not a physical tablet test.
