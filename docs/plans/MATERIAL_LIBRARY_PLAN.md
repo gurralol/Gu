@@ -258,7 +258,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.2a18** Nature · pattern 011–020 (10).
 - [x] **L7.2d01** Nature · Maple Leaf to Fallen Twig (7).
 - [x] **L7.2d02** Nature · Clover Sprig to Dandelion Head (8).
-- [ ] **L7.2d03** Nature · Mushroom Cap to Crust Lichen (9).
+- [x] **L7.2d03** Nature · Mushroom Cap to Crust Lichen (9).
 - [ ] **L7.2d04** Nature · Cup Fungus to Sea Star (8).
 - [ ] **L7.2d05** Nature · Sea Fan to Mud Curl (9).
 - [ ] **L7.2d06** Nature · Mud Splash to Frost Fern (8).
@@ -552,3 +552,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.2a18** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 9.358 s · 10,630,310 bytes. Checked cobbles, bands, lava, facets, coral, shells, foam and ice. Mud margins and water highlights remain distinct. See `Stage5/Review/L7.2a18/report.json` and `sheet.png`.
 
 **L7.2d02** — Reviewed 8 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.2d02/report.json.
+
+**L7.2d03** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.2d03/report.json.
