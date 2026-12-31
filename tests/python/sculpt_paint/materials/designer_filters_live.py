@@ -70,4 +70,5 @@ def capture():
         bpy.ops.wm.quit_blender()
 
 
-step(start)
+if __name__ == '__main__':
+    step(start)

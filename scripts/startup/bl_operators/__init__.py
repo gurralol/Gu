@@ -45,6 +45,7 @@ _modules = [
     "material_workspace",
     "material_designer",
     "material_publish",
+    "material_exchange",
     "presets",
     "references",
     "render",
