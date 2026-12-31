@@ -3,6 +3,7 @@
 from pathlib import Path
 import sys
 import traceback
+from unittest.mock import patch
 
 import bpy
 import gpu
@@ -76,11 +77,48 @@ def compare(stack):
     cache.clear()
 
 
+def faults(stack):
+    reference = cpu.evaluate_all(stack)
+    cache = cpu.Cache()
+    original = material_gpu.Engine._dispatch
+    with patch.object(material_gpu, "engine", return_value=None):
+        on_cpu = cpu.evaluate(stack, 'height', backend='GPU')
+    for actual, expected in zip(on_cpu, reference['height']):
+        np.testing.assert_array_equal(actual, expected)
+
+    def small_batches(engine, code, size, *args):
+        if size[0] > 132:
+            raise MemoryError("Simulated small device")
+        return original(engine, code, size, *args)
+
+    with patch.object(material_gpu.Engine, "_dispatch", small_batches):
+        recovered = cpu.evaluate(stack, 'height', backend='GPU', cache=cache)
+    assert cache.stats.retries > 0 and not cache.stats.fallbacks
+    for actual, expected in zip(recovered, reference['height']):
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-5)
+    cache.clear()
+
+    def lost(engine, *args):
+        if engine.stats.dispatches >= 2:
+            raise RuntimeError("Simulated device loss")
+        return original(engine, *args)
+
+    with patch.object(material_gpu.Engine, "_dispatch", lost):
+        restored = cpu.evaluate_all(stack, backend='AUTO', cache=cache)
+    assert cache.stats.dispatches == 2 and cache.stats.fallbacks == 1
+    assert cache.last_fallback == "Simulated device loss" and cache.gpu.used == 0
+    for role in reference:
+        for actual, expected in zip(restored[role], reference[role]):
+            np.testing.assert_array_equal(actual, expected)
+    print("PASS unavailable device, smaller batches and complete CPU replay after simulated device loss")
+
+
 def check():
     try:
         print(gpu.platform.backend_type_get(), gpu.platform.renderer_get(), gpu.platform.version_get())
         stack = fixture()
         compare(stack)
+        faults(stack)
         print("PASS material compute", flush=True)
     except Exception:
         traceback.print_exc()

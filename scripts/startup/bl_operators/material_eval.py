@@ -101,6 +101,8 @@ class Cache:
         self.disk = material_cache.Budget()
         self._limits = (cpu_bytes, gpu_bytes, disk_bytes)
         self.dirty = set()
+        self.stats = None
+        self.last_fallback = ""
 
     @property
     def _tiles(self):
@@ -163,11 +165,12 @@ class _Inputs:
         if backend not in {'CPU', 'GPU', 'AUTO'}:
             raise ValueError("Unknown material evaluation backend")
         self.gpu = None
-        if backend == 'GPU':
+        if backend != 'CPU':
             from . import material_gpu
-            self.gpu = material_gpu.engine(stack, self.cache)
+            self.gpu = material_gpu.engine(stack, self.cache, automatic=backend == 'AUTO')
             if self.gpu and self.cache:
                 self.cache.stats = self.gpu.stats
+                self.cache.last_fallback = ""
         self.stack = stack
         self.obj = obj or stack.source_object
         self.tile = tile
@@ -451,6 +454,23 @@ def _sample_motifs(layers, samples, region, full, stride, tile, *, procedural=Fa
             samples[layer.uid, "pattern"] = paint.pattern_pixels(layer.motif, region, full, stride, tile)
 
 
+def _attempt(inputs, compute):
+    """Retry the complete request including earlier channels so no mixed generation is published."""
+    if not inputs.gpu:
+        return compute(inputs)
+    from .material_gpu import Unavailable
+    try:
+        return compute(inputs)
+    except Unavailable as error:
+        cache = inputs.cache
+        if cache is not None:
+            cache.clear()
+            cache.last_fallback = str(error)
+        retry = _Inputs(inputs.stack, inputs.obj, inputs.tile, quality=inputs.quality, cache=cache)
+        retry.mask_stride = inputs.mask_stride
+        return compute(retry)
+
+
 def effective_mask(stack, layer, *, obj=None, tile=1001, mip=0, backend='CPU'):
     """Return only the product of live effects, excluding layer coverage and the painted mask."""
     inputs = _Inputs(stack, obj, tile, backend=backend)
@@ -459,7 +479,7 @@ def effective_mask(stack, layer, *, obj=None, tile=1001, mip=0, backend='CPU'):
         if not 0 <= mip <= preview_mip(stack, layer):
             raise ValueError("This effect requires full resolution")
         inputs.mask_stride = 1 << mip
-    result = inputs.effects(layer)
+    result = _attempt(inputs, lambda state: state.effects(layer))
     size = (stack.resolution + inputs.mask_stride - 1) // inputs.mask_stride
     return result if result is not None else np.ones((size, size), np.float32)
 
@@ -474,7 +494,8 @@ def evaluate_all(stack, *, obj=None, tile=1001, mip=0, rect=None, bases=None, ca
     """Compute all material channels in one pass over source data."""
     inputs = _Inputs(stack, obj, tile, quality=quality, cache=cache, backend=backend)
     bases = bases or {}
-    return {role: _evaluate(inputs, role, bases.get(role), mip, rect) for role in CHANNELS}
+    return _attempt(inputs, lambda state: {
+        role: _evaluate(state, role, bases.get(role), mip, rect) for role in CHANNELS})
 
 
 def evaluate(stack, channel, *, obj=None, tile=1001, base=None, mip=0, rect=None, cache=None,
@@ -485,7 +506,7 @@ def evaluate(stack, channel, *, obj=None, tile=1001, base=None, mip=0, rect=None
     decimation rule, sampling full-resolution texel centers including odd edges.
     """
     inputs = _Inputs(stack, obj, tile, quality=quality, cache=cache, backend=backend)
-    return _evaluate(inputs, channel, base, mip, rect)
+    return _attempt(inputs, lambda state: _evaluate(state, channel, base, mip, rect))
 
 
 def _evaluate(inputs, channel, base, mip, rect):

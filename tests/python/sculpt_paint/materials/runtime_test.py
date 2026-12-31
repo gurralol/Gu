@@ -181,6 +181,17 @@ class FilterTest(unittest.TestCase):
 
 
 class RuntimeTest(unittest.TestCase):
+    def test_headless_fallback(self):
+        stack = setup(64)
+        stack.active.fill = True
+        expected = cpu.evaluate(stack, 'color')
+        for backend in ('GPU', 'AUTO'):
+            cache = cpu.Cache()
+            actual = cpu.evaluate(stack, 'color', backend=backend, cache=cache)
+            for image, reference in zip(actual, expected):
+                np.testing.assert_array_equal(image, reference)
+            self.assertEqual(cache.gpu.used, 0)
+
     def test_priority_and_cancellation(self):
         scheduler = material_runtime.Scheduler()
         hidden = scheduler.submit(1, 2, "one", "a", brush=True, now=0)

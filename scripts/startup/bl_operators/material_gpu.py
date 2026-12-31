@@ -95,13 +95,20 @@ class Stats:
     uploads: int = 0
     downloaded: int = 0
     uploaded: int = 0
+    retries: int = 0
+    fallbacks: int = 0
+
+
+class Unavailable(RuntimeError):
+    """Only raised at the device boundary. A caller may recompute the entire job on CPU."""
 
 
 class Engine:
     """Cache only read-only uploads. An output must finish readback before publication."""
 
-    def __init__(self, budget):
+    def __init__(self, budget, *, automatic=False):
         self.textures = budget
+        self.automatic = automatic
         self.shaders = {}
         self.stats = Stats()
 
@@ -145,7 +152,31 @@ class Engine:
             raise ValueError("Nonfinite GPU output")
         return rgba
 
+    def _batch(self, run, rows):
+        """Retry an allocation failure once at half height. Never return an incomplete image."""
+        try:
+            try:
+                return run(slice(0, rows))
+            except MemoryError:
+                if rows < 2:
+                    raise
+                self.textures.clear()
+                self.stats.retries += 1
+                return np.concatenate([run(slice(0, rows//2)), run(slice(rows//2, rows))])
+        except (MemoryError, RuntimeError, SystemError, ValueError, ReferenceError) as error:
+            self.textures.clear()
+            self.shaders.clear()
+            self.stats.fallbacks += 1
+            raise Unavailable(str(error) or "Graphics allocation failed") from error
+
     def levels(self, source, effect, validity):
+        def run(rows):
+            valid = None if validity is None else validity[rows]
+            return self._levels(source[rows], effect, valid)
+
+        return self._batch(run, len(source))
+
+    def _levels(self, source, effect, validity):
         data = np.ones((*source.shape, 4), np.float32)
         data[..., 0] = source
         if validity is not None:
@@ -154,13 +185,24 @@ class Engine:
         result = self._dispatch(LEVELS, source.shape, {'fields': data}, 'parameters', params)
         return result[..., 0].copy()
 
-    @staticmethod
-    def eligible(layers, samples, shape):
+    def eligible(self, layers, samples, shape):
+        if self.automatic and (len(layers) < 3 or shape[0]*shape[1] < 4096):
+            return False
         return (shape[2] in {1, 3} and shape[0]*len(layers) <= 8192 and
                 all(not layer.isolated and layer.blend in MODES for layer in layers) and
                 all(name in {'mask', 'coverage', 'effects', 'pattern'} for _, name in samples))
 
     def compose(self, layers, samples, shape, base, uv):
+        def run(rows):
+            fields = {key: data[rows] if data.shape[0] > 1 else data for key, data in samples.items()}
+            area = (rows.stop-rows.start, *shape[1:])
+            coords = (uv[0], uv[1]+rows.start, *uv[2:]) if uv else None
+            return self._compose(layers, fields, area, None if base is None else base[rows], coords)
+
+        rgba = self._batch(run, shape[0])
+        return rgba[..., :shape[2]].copy(), rgba[..., 3:].copy()
+
+    def _compose(self, layers, samples, shape, base, uv):
         h, w, channels = shape
         table = np.zeros((len(layers), 4, 4), np.float32)
         planes = []
@@ -192,15 +234,22 @@ class Engine:
                 base = base[:1, :1]
             backdrop = np.ones((*base.shape[:2], 4), np.float32)
             backdrop[..., :3] = base
-        rgba = self._dispatch(BLEND, (h, w), {'layerData': table, 'fields': atlas, 'backdrop': backdrop},
+        return self._dispatch(BLEND, (h, w), {'layerData': table, 'fields': atlas, 'backdrop': backdrop},
                               'uvParams', uv or (0, 0, 1, 1))
-        return rgba[..., :channels].copy(), rgba[..., 3:].copy()
 
 
-def engine(stack, cache):
+def engine(stack, cache, *, automatic=False):
     import bpy
     if bpy.app.background or current_thread() is not main_thread():
         return None
+    try:
+        import gpu
+        if gpu.platform.backend_type_get() == 'NONE':
+            return None
+    except (ImportError, RuntimeError):
+        return None
     budget = cache.gpu if cache is not None else material_cache.Budget(
         getattr(stack, 'cache_gpu_mib', 128)*material_cache.MIB)
-    return Engine(budget)
+    if automatic and not budget.limit:
+        return None
+    return Engine(budget, automatic=automatic)
