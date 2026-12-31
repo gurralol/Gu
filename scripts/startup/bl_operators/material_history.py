@@ -9,6 +9,9 @@ from .material_stack_v2 import binding_error
 
 KEY = "_gu_history"
 VERSION = 1
+MAX_STROKES = 2048
+MAX_CHECKPOINTS = 8
+MAX_STORAGE = 1024**3
 
 
 def pixels(image, number=1001):
@@ -126,6 +129,8 @@ def draw(layout, layer):
     if history:
         body.operator("material.stroke_checkpoint", text="Capture Raster Edits", icon='IMAGE_DATA')
     draw_records(body, layer_canvas(layer), history)
+    if history and history["count"]:
+        body.operator("material.stroke_compact", icon='PACKAGE')
     if state == 'Recorded':
         body.label(text=("Draw · Ctrl erases" if supported(bpy.context) else "Raster brush · capture after use"),
                    icon='BRUSH_DATA' if supported(bpy.context) else 'INFO')
@@ -202,11 +207,40 @@ def entry(index):
     return "stroke_%06d" % index
 
 
+def footprint(history):
+    total = 0
+    count = 0
+    for index in range(history["count"]):
+        record = history[entry(index)]
+        if "checkpoint" in record:
+            count += 1
+            base = record["checkpoint"]
+            if not base:
+                raise ValueError("Restore the missing raster checkpoint")
+            total += image_bytes(base)
+        else:
+            total += record["length"]
+    return count, total
+
+
+def image_bytes(image):
+    from .paint_stack import image_tiles
+    return sum(len(tile_buffer(image, n).pixels) for n in image_tiles(image))*(4 if image.is_float else 1)
+
+
+def capacity(history, *, image=None, length=0):
+    count, current = footprint(history)
+    if (history["count"] >= MAX_STROKES or (image and count >= MAX_CHECKPOINTS)
+            or current + length + (image_bytes(image) if image else 0) > MAX_STORAGE):
+        raise ValueError("History full. Compact this canvas or start a new layer")
+
+
 def commit(stack, layer, image, tx):
     history = verify(image)
     if not history["record"] or tx["target"]['set'] != stack.uid or tx["target"]['layer'] != layer.uid:
         raise ValueError("Restore the recorded layer")
     record = strokes.encode(tx)
+    capacity(history, length=record["length"])
     history[entry(history['count'])] = record
     history["count"] += 1
 
@@ -463,6 +497,7 @@ class MATERIAL_OT_stroke_checkpoint(bpy.types.Operator):
             if history["result"] == stamp:
                 raise ValueError("No new raster edits on this canvas")
             brush = context.tool_settings.image_paint.brush
+            capacity(history, image=image)
             base = snapshot(stack, image, image.name+" Raster")
             image.pack()
             history[entry(history['count'])] = dict(
@@ -480,3 +515,47 @@ class MATERIAL_OT_stroke_checkpoint(bpy.types.Operator):
 from . import material_resolution, material_transfer
 
 classes += (MATERIAL_OT_stroke_checkpoint,) + material_resolution.classes + material_transfer.classes
+
+
+class MATERIAL_OT_stroke_compact(bpy.types.Operator):
+    """Replace editable stroke records with one packed raster checkpoint, retaining the original"""
+    bl_idname = "material.stroke_compact"
+    bl_label = "Compact Stroke History"
+    bl_options = {'UNDO'}
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_confirm(
+            self, event, title="Replace editable strokes with the current pixels?",
+            message="The locked original stays packed. Earlier strokes will no longer be editable.",
+            confirm_text="Compact History", icon='WARNING')
+
+    def execute(self, context):
+        try:
+            stack, layer, image = active(context)
+            history = verify(image, allow_dirty=True)
+            if not history['count']:
+                raise ValueError("There are no strokes to compact")
+            if image_bytes(image) > MAX_STORAGE:
+                raise ValueError("This checkpoint exceeds 1 GiB. Keep painting on a new layer")
+            stamp = signature(image)
+            base = snapshot(stack, image, image.name+" Compact")
+            previous = set()
+            for i in range(history['count']):
+                record = history.pop(entry(i))
+                if record.get('checkpoint'):
+                    previous.add(record['checkpoint'])
+            image.pack()
+            history.update(count=1, result=stamp)
+            history[entry(0)] = dict(checkpoint=base, token=stamp, resolution=stack.resolution,
+                                     label=f"Compact · {stack.resolution} px")
+            attach(image, history)
+            for item in previous:
+                if not item.users:
+                    bpy.data.images.remove(item)
+            return {'FINISHED'}
+        except (ValueError, KeyError, RuntimeError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+
+
+classes += (MATERIAL_OT_stroke_compact,)

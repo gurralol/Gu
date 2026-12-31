@@ -118,8 +118,16 @@ def edited():
     image = stack().active.coverage
     image.pixels[3] = 1.
     image.update()
-    assert bpy.ops.material.stroke_checkpoint() == {'FINISHED'}
+    assert bpy.ops.material.stroke_checkpoint('EXEC_DEFAULT', True) == {'FINISHED'}
     assert bpy.ops.material.stroke_checkpoint() == {'CANCELLED'}
+    assert bpy.ops.material.stroke_compact('EXEC_DEFAULT', True) == {'FINISHED'}
+    assert image[h.KEY]['count'] == 1
+    bpy.ops.ed.undo()
+    later(uncompact)
+
+
+def uncompact():
+    assert stack().active.coverage[h.KEY]['count'] == 3
     print("PASS canvas history workspace, lock and undo, 2D and 3D strokes, edit and redo")
     bpy.ops.wm.quit_blender()
 

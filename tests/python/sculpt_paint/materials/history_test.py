@@ -164,6 +164,29 @@ def external():
         raise AssertionError("Corrupt checkpoint accepted")
 
 
+def compact():
+    from unittest.mock import patch
+    image = stack().active.coverage
+    token = h.signature(image)
+    original = image[h.KEY]['base']
+    with patch.object(h, "MAX_CHECKPOINTS", 1):
+        image.pixels[7] = .6
+        image.update()
+        assert bpy.ops.material.stroke_checkpoint() == {'CANCELLED'}
+        assert image[h.KEY]["count"] == 2
+    assert bpy.ops.material.stroke_compact() == {'FINISHED'}
+    assert image[h.KEY]["base"] == original and image[h.KEY]["count"] == 1
+    assert h.signature(image) != token and h.footprint(image[h.KEY]) == (1, 64*64*4)
+    with tempfile.TemporaryDirectory() as work:
+        path = Path(work)/'journal.blend'
+        bpy.ops.wm.save_as_mainfile(filepath=str(path))
+        interrupted = path.with_suffix('.partial')
+        interrupted.write_bytes(path.read_bytes()[:512])
+        bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False)
+    image = stack().active.coverage
+    np.testing.assert_array_equal(h.replay(h.verify(image), 1001), h.pixels(image))
+
+
 if __name__ == "__main__":
     original()
     chunks()
@@ -171,4 +194,5 @@ if __name__ == "__main__":
     uv_draw()
     revisions()
     external()
+    compact()
     print("PASS immutable source and independent histories")

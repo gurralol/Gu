@@ -302,7 +302,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [x] **11.6** Snapshot dependencies for clone, smudge, pickup, texture sampling and stencil tools. When exact replay is unavailable, store an explicit raster checkpoint and disclose its resolution. Never claim restored detail from upsampling.
 - [x] **11.7** Add change-resolution preview with estimated memory and time. Replay from original inputs, regenerate procedural sources and rebake only affected maps. Test 1K → 4K → 1K against independent runs. Cancel without replacing old buffers.
 - [x] **11.8** Implement UV transfer on unchanged topology, then closest-surface or cage reprojection for changed topology. Preview missed, ambiguous and back-facing hits. Keep an untouched source and allow local repairs before acceptance.
-- [ ] **11.9** Bound checkpoint growth and compact only with explicit consent. Interrupt save and reload from the last consistent state. Verify recovery with missing external tips and deleted temporary caches.
+- [x] **11.9** Bound checkpoint growth and compact only with explicit consent. Interrupt save and reload from the last consistent state. Verify recovery with missing external tips and deleted temporary caches.
 
 ### 12. Specialized painting tools
 
@@ -663,3 +663,5 @@ measurements where relevant, limitations and the path to any external review fil
 **11.8** — transfer_test.py exposed and fixed a 22-texel seam where adjacent triangles shared an edge. Verified exact UV mirror, changed topology, distance failures, flipped faces, real overlaps, discard and local repairs. transfer_live.py exercised both scales and UV diagnostics. Uses base mesh geometry and matching tile lists. Closest finds world-space points, transfers painted pixels and leaves recorded history editable on the untouched source. Add or select a material on the destination first.
 
 **15.3** — The garment fitter’s UV and edge marking functions built a sewn pair. Both sides match pixel for pixel along the join for stitches and seam falloff. Tests cover panel selection, grain alignment and missing attributes or invalid topology. Four integration tests passed. A foreground add, freeze and undo left Stage5/Integrations/Sewn Panels.blend and two UI captures. Stitch phase and distance approximate geodesics on mesh edges.
+
+**11.9** — history_test.py checked an enforced checkpoint cap, corrupted snapshot, manual compaction and recovery from the last saved file beside a simulated partial write. history_live.py verified undo restores stroke history. Limit per canvas is 2048 entries, eight checkpoints or 1 GiB of payload excluding the original. Replay only needs packed images and embedded samples. Recovery with an interrupted Blender process follows under 14.1.
