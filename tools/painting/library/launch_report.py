@@ -90,6 +90,8 @@ def report(root):
 def write(root):
     data = report(root)
     target = root / 'ReleaseCandidate'
+    if (target / "Freeze").exists():
+        raise ValueError("Choose a fresh candidate directory. The inventory is frozen")
     target.mkdir(exist_ok=True)
     (target / 'inventory.json').write_text(json.dumps(data, indent=2, sort_keys=True))
     lines = ["# Local candidate inventory", "",
