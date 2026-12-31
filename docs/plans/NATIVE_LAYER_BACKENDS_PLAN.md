@@ -84,7 +84,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [ ] 17.4c Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
 - [x] 17.5a Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
-- [ ] 17.5b Connect job publication to visible production outputs. Measure end-to-end memory, including decoded image buffers and all active channels.
+- [x] 17.5b Connect job publication to visible production outputs. Measure end-to-end memory, including decoded image buffers and all active channels.
 - [x] 17.6a Measure a bounded GPU compositor on dense sRGB layers and verify full-frame CPU parity with explicit CPU-only fallback.
 - [ ] 17.6b Reuse resident tiles across edits. Verify device loss and fallback without losing a stroke. Keep committed source data recoverable without the GPU.
 
@@ -230,6 +230,18 @@ native_patterns, native_eval, native_incremental, native_custom and
 native_flatten. Filtered layers still allocate tile-sized temporary planes.
 Wrapped neighborhood changes conservatively invalidate the entire tile.
 Curve mappings, projected fills and effect folders remain separate work.
+
+17.5b — native_schedule(live=True) publishes color, roughness and metallic
+together for one selected UDIM. It stages private pixels and checks source
+versions and ownership of all three destinations before applying any result.
+Foreground native_jobs passed budget refusal at 16 MiB, supersession,
+cancellation, stale sources, file switches, restart and editing a destination.
+Process peak was 909 MiB for the 512px run including GUI, decoded sources and
+three outputs. The budget limits pixel buffers only. Rendering a requested
+snapshot runs in a worker. Source decoding and filter preparation still run
+on the main thread. Stroke updates still use synchronous dirty blocks.
+native_live, native_incremental, native_publish, native_independent and
+native_save passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -66,6 +66,12 @@ const char *snapshot_create(const MaterialPaintData &stack,
                             int tile,
                             int64_t budget,
                             std::shared_ptr<Snapshot> &snapshot);
+/** Stage all three live channels together and validate their ownership again on completion. */
+const char *snapshot_live(Material &material,
+                          int tile,
+                          int64_t budget,
+                          Vector<std::shared_ptr<Snapshot>> &jobs);
+bool publish_live(Material &material, Span<std::shared_ptr<Snapshot>> jobs);
 bool render_snapshot(Snapshot &snapshot, int2 focus, FunctionRef<bool()> stop);
 bool snapshot_current(const Snapshot &snapshot, const MaterialPaintData &stack);
 Span<float4> snapshot_pixels(const Snapshot &snapshot);

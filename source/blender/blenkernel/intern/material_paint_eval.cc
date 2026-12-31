@@ -1131,7 +1131,9 @@ static int marker(const IDProperty *props, const char *name)
   return props ? IDP_group_lookup_int(*props, name).value_or(0) : 0;
 }
 
-const char *refresh_live(Material &material, const bool pack)
+static constexpr const char *live_roles[] = {"color", "roughness", "metallic"};
+
+static const char *live_images(Material &material, Image *(&outputs)[3])
 {
   const MaterialPaintData &stack = material.native_paint;
   if (!stack.version || !BLI_thread_is_main() || !material.nodetree || !ID_IS_EDITABLE(&material) ||
@@ -1143,7 +1145,6 @@ const char *refresh_live(Material &material, const bool pack)
   if (!token) {
     return nullptr;
   }
-  Image *outputs[3] = {};
   int count = 0;
   for (const bNode &node : material.nodetree->nodes) {
     const int role = marker(node.prop, output_tag);
@@ -1166,14 +1167,27 @@ const char *refresh_live(Material &material, const bool pack)
     count++;
   }
   if (count != 3) {
+    outputs[0] = nullptr;
     return count ? "Missing live paint output" : nullptr;
   }
-  const char *roles[] = {"color", "roughness", "metallic"};
   for (const PaintStackItem &item : stack.items) {
     if (item.image && ELEM(item.image, outputs[0], outputs[1], outputs[2])) {
       return "Live outputs cannot be paint sources";
     }
   }
+  return nullptr;
+}
+
+const char *refresh_live(Material &material, const bool pack)
+{
+  Image *outputs[3] = {};
+  if (const char *error = live_images(material, outputs)) {
+    return error;
+  }
+  if (!outputs[0]) {
+    return nullptr;
+  }
+  const MaterialPaintData &stack = material.native_paint;
   for (int i = 0; i < 3; i++) {
     Image &image = *outputs[i];
     bool changed = false;
@@ -1186,7 +1200,7 @@ const char *refresh_live(Material &material, const bool pack)
         return "Unavailable live output tile";
       }
       int blocks = 0;
-      const char *error = refresh_tile(stack, roles[i], user.tile, std::min(stack.resolution, 128),
+      const char *error = refresh_tile(stack, live_roles[i], user.tile, std::min(stack.resolution, 128),
                                        4, image, *buf, false, blocks, true);
       BKE_image_release_ibuf(&image, buf, nullptr);
       if (error) {
@@ -1226,6 +1240,8 @@ struct Snapshot {
   Vector<Array<float, 0>> floats;
   Vector<Array<uint8_t, 0>> bytes;
   Array<float4> output;
+  uint32_t destination_uid = 0;
+  int64_t pixel_bytes = 0;
 };
 
 const char *snapshot_create(const MaterialPaintData &stack,
@@ -1290,8 +1306,120 @@ const char *snapshot_create(const MaterialPaintData &stack,
   }
   snapshot->revision = IMB_partial_update_changeset_id_current();
   snapshot->output.reinitialize(count);
+  snapshot->pixel_bytes = budget - remaining;
   result = std::move(snapshot);
   return nullptr;
+}
+
+const char *snapshot_live(Material &material,
+                          const int tile,
+                          int64_t budget,
+                          Vector<std::shared_ptr<Snapshot>> &jobs)
+{
+  Image *outputs[3] = {};
+  if (const char *error = live_images(material, outputs)) {
+    return error;
+  }
+  if (!outputs[0]) {
+    return "Enable live paint before scheduling a refresh";
+  }
+  const MaterialPaintData &stack = material.native_paint;
+  const int64_t count = int64_t(stack.resolution) * stack.resolution;
+  ImageUser user{};
+  BKE_imageuser_default(&user);
+  user.tile = tile;
+  /* Include the decoded input tiles once. Each channel separately reserves its
+   * private copies, effect intermediates, result and publication buffer. */
+  Set<Image *> sources;
+  for (const PaintStackItem &item : stack.items) {
+    if (!item.image || !sources.add(item.image)) {
+      continue;
+    }
+    ImBuf *buf = BKE_image_acquire_ibuf(item.image, &user, nullptr);
+    if (!buf) {
+      return "Cannot decode paint source";
+    }
+    budget -= count * ((buf->float_data() ? 16 : 0) + (buf->byte_data() ? 4 : 0));
+    BKE_image_release_ibuf(item.image, buf, nullptr);
+    if (budget < 0) {
+      return "Decoded sources exceed the job memory budget";
+    }
+  }
+  for (int i = 0; i < 3; i++) {
+    Image &image = *outputs[i];
+    const ImageTile *target = BKE_image_get_tile(&image, tile);
+    if (!target || target->tile_number != tile) {
+      return "Missing live output tile";
+    }
+    std::shared_ptr<Snapshot> snapshot;
+    if (const char *error = snapshot_create(stack, live_roles[i], tile, budget, snapshot)) {
+      return error;
+    }
+    budget -= snapshot->pixel_bytes;
+    snapshot->destination_uid = image.id.session_uid;
+    jobs.append(std::move(snapshot));
+  }
+  return nullptr;
+}
+
+bool publish_live(Material &material, const Span<std::shared_ptr<Snapshot>> jobs)
+{
+  Image *outputs[3] = {};
+  if (jobs.size() != 3 || live_images(material, outputs) || !outputs[0]) {
+    return false;
+  }
+  /* The main thread acquires and validates all buffers before changing any of them. */
+  const MaterialPaintData &stack = material.native_paint;
+  std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
+                                                                  BKE_image_pool_free);
+  ImBuf *buffers[3] = {};
+  for (const int64_t i : jobs.index_range()) {
+    const Snapshot &job = *jobs[i];
+    Image &image = *outputs[i];
+    if (job.destination_uid != image.id.session_uid || job.role != live_roles[i] ||
+        !snapshot_current(job, stack))
+    {
+      return false;
+    }
+    ImageUser user{};
+    BKE_imageuser_default(&user);
+    user.tile = job.tile;
+    ImBuf *buffer = BKE_image_pool_acquire_ibuf(&image, &user, pool.get());
+    if (!buffer || buffer->x != job.size || buffer->y != job.size || !buffer->float_data() ||
+        buffer->channels != 4)
+    {
+      return false;
+    }
+    IMB_partial_update_flush(buffer);
+    const auto &cache = image.runtime->paint_preview;
+    const TilePreview *state = cache ? cache->tiles.lookup_ptr(job.tile) : nullptr;
+    if ((cache && !cache->managed) ||
+        IMB_partial_update_collect(buffer, state ? state->revision : job.revision).kind !=
+            imbuf::partial_update::Changes::Kind::None)
+    {
+      return false;
+    }
+    buffers[i] = buffer;
+  }
+  for (const int64_t i : jobs.index_range()) {
+    const Snapshot &job = *jobs[i];
+    Image &image = *outputs[i];
+    ImBuf &buffer = *buffers[i];
+    memcpy(buffer.float_data_for_write(), job.output.data(), job.output.as_span().size_in_bytes());
+    IMB_partial_update_mark_full(&buffer);
+    IMB_partial_update_flush(&buffer);
+    auto &cache = image.runtime->paint_preview;
+    if (!cache) {
+      cache = std::make_shared<PreviewState>();
+    }
+    cache->managed = true;
+    cache->needs_pack = true;
+    TilePreview &state = cache->tiles.lookup_or_add_default(job.tile);
+    state.settings = settings_key(stack, job.role, job.tile, 4);
+    state.revision = IMB_partial_update_changeset_id_current();
+    DEG_id_tag_update(&image.id, ID_RECALC_SOURCE);
+  }
+  return true;
 }
 
 bool render_snapshot(Snapshot &snapshot, const int2 focus, const FunctionRef<bool()> stop)
@@ -1318,7 +1446,11 @@ bool render_snapshot(Snapshot &snapshot, const int2 focus, const FunctionRef<boo
     for (int y = start.y; y < std::min(start.y + block, size); y++) {
       for (int x = start.x; x < std::min(start.x + block, size); x++) {
         const int64_t pixel = int64_t(y) * size + x;
-        snapshot.output[pixel] = composite_pixel(snapshot.passes, pixel, color, height);
+        float4 value = composite_pixel(snapshot.passes, pixel, color, height);
+        if (snapshot.destination_uid && !color && value.w > 0) {
+          value = float4(value.xyz() / value.w, value.w);
+        }
+        snapshot.output[pixel] = value;
       }
     }
   }

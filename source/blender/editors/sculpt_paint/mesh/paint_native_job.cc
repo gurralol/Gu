@@ -27,6 +27,7 @@ struct NativeJob {
   Main *main;
   uint32_t material_uid;
   std::shared_ptr<bke::material_paint::Snapshot> snapshot;
+  Vector<std::shared_ptr<bke::material_paint::Snapshot>> live;
   std::string output;
   int2 focus;
   bool color;
@@ -36,7 +37,12 @@ struct NativeJob {
 static void compute(void *data, wmJobWorkerStatus *status)
 {
   NativeJob &job = *static_cast<NativeJob *>(data);
-  job.finished = bke::material_paint::render_snapshot(
+  for (auto &channel : job.live) {
+    if (!bke::material_paint::render_snapshot(*channel, job.focus, [&]() { return status->stop; })) {
+      return;
+    }
+  }
+  job.finished = !job.live.is_empty() || bke::material_paint::render_snapshot(
       *job.snapshot, job.focus, [&]() { return status->stop; });
 }
 
@@ -44,12 +50,18 @@ static void publish(void *data)
 {
   NativeJob &job = *static_cast<NativeJob *>(data);
   if (!job.finished || G_MAIN != job.main ||
-      BKE_libblock_find_name(job.main, ID_IM, job.output.c_str()))
+      (job.live.is_empty() && BKE_libblock_find_name(job.main, ID_IM, job.output.c_str())))
   {
     return;
   }
   ID *id = BKE_libblock_find_session_uid(job.main, ID_MA, job.material_uid);
   if (!id) {
+    return;
+  }
+  if (!job.live.is_empty()) {
+    if (bke::material_paint::publish_live(*id_cast<Material *>(id), job.live)) {
+      WM_main_add_notifier(NC_MATERIAL | ND_SHADING, id);
+    }
     return;
   }
   const MaterialPaintData &stack = id_cast<Material *>(id)->native_paint;
@@ -102,7 +114,8 @@ static wmOperatorStatus native_schedule_exec(bContext *C, wmOperator *op)
   }
   const std::string name = RNA_string_get(op->ptr, "output");
   const std::string role = RNA_string_get(op->ptr, "channel");
-  if (name.empty() || BKE_libblock_find_name(main, ID_IM, name.c_str())) {
+  const bool live = RNA_boolean_get(op->ptr, "live");
+  if (!live && (name.empty() || BKE_libblock_find_name(main, ID_IM, name.c_str()))) {
     BKE_report(op->reports, RPT_ERROR, "Choose an unused preview name");
     return OPERATOR_CANCELLED;
   }
@@ -112,9 +125,12 @@ static wmOperatorStatus native_schedule_exec(bContext *C, wmOperator *op)
   const int tile = RNA_int_get(op->ptr, "tile");
   const int64_t budget = int64_t(RNA_int_get(op->ptr, "budget")) * 1024 * 1024;
   std::shared_ptr<bke::material_paint::Snapshot> snapshot;
-  if (const char *error = bke::material_paint::snapshot_create(
-          material->native_paint, role, tile, budget, snapshot))
-  {
+  Vector<std::shared_ptr<bke::material_paint::Snapshot>> channels;
+  const char *error = live ?
+                          bke::material_paint::snapshot_live(*material, tile, budget, channels) :
+                          bke::material_paint::snapshot_create(
+                              material->native_paint, role, tile, budget, snapshot);
+  if (error) {
     BKE_report(op->reports, RPT_ERROR, error);
     return OPERATOR_CANCELLED;
   }
@@ -122,6 +138,7 @@ static wmOperatorStatus native_schedule_exec(bContext *C, wmOperator *op)
   data->main = main;
   data->material_uid = material->id.session_uid;
   data->snapshot = std::move(snapshot);
+  data->live = std::move(channels);
   data->output = name;
   data->color = bke::material_paint::color_channel(role);
   data->focus = int2(RNA_int_get(op->ptr, "x"), RNA_int_get(op->ptr, "y"));
@@ -147,6 +164,7 @@ void PAINT_OT_native_schedule(wmOperatorType *ot)
   ot->description = "Render an immutable paint snapshot into a new disposable image";
   ot->exec = native_schedule_exec;
   ot->flag = OPTYPE_INTERNAL;
+  RNA_def_boolean(ot->srna, "live", false, "Live", "Refresh all live shader outputs on this tile");
   RNA_def_string(ot->srna, "output", "Preview", 63, "Output", "New preview name");
   RNA_def_string(ot->srna, "channel", "color", 32, "Channel", "Channel role");
   RNA_def_int(ot->srna, "tile", 1001, 1001, 2000, "Tile", "Source UDIM", 1001, 2000);

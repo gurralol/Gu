@@ -10,6 +10,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from native_eval import evaluate
+from native_publish import publish, outputs, verify
 
 folder = Path(sys.argv[-1]).resolve()
 schedule = bpy.ops.paint.native_schedule
@@ -17,7 +18,7 @@ schedule = bpy.ops.paint.native_schedule
 
 def exercise():
     mat = bpy.context.object.active_material
-    mat.node_tree.nodes.clear()
+    assert mat.node_tree
     stack = mat.native_paint
     stack.initialize(resolution=512)
     assert bpy.ops.paint.native_layer() == {'FINISHED'}
@@ -64,6 +65,63 @@ def exercise():
     yield .55
     np.testing.assert_array_equal(evaluate('color'), expected)
     print("PASS bounded scheduling, supersession, stale pixels and metadata, save and file switch", flush=True)
+
+    stack = bpy.context.object.active_material.native_paint
+    for channel in stack.entries:
+        if channel.role in ('roughness', 'metallic'):
+            channel.locked = False
+            channel.value = (.68, .68, .68, 1)
+    assert publish(live=True) == {'FINISHED'}
+    verify()
+    managed = outputs()
+    source = stack.entries[stack.active_uid].image
+
+    def change(seed):
+        source.pixels.foreach_set(np.random.default_rng(seed).random(len(source.pixels), dtype=np.float32))
+        source.update()
+
+    def sample():
+        return [tuple(managed[index].pixels[:8]) for index in (1, 2, 3)]
+
+    original = sample()
+    change(101)
+    try:
+        # Fits a single 512px preview but cannot stage three outputs together.
+        schedule(live=True, budget=16)
+    except RuntimeError as err:
+        assert 'budget' in str(err)
+    else:
+        raise AssertionError('Live channel budget not enforced')
+    assert schedule(live=True) == {'FINISHED'}
+    change(102)
+    yield .6
+    assert sample() == original
+    assert schedule(live=True) == {'FINISHED'}
+    start = time.monotonic()
+    while sample() == original:
+        assert time.monotonic() - start < 8
+        yield .05
+    assert all(a != b for a, b in zip(sample(), original))
+    verify()
+    if sys.platform.startswith("linux"):
+        import resource
+        print("PEAK RSS MiB", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, flush=True)
+    path = str(folder / 'live.blend')
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    yield .55
+    verify()
+    stack = bpy.context.object.active_material.native_paint
+    managed = outputs()
+    source = stack.entries[stack.active_uid].image
+    change(103)
+    assert schedule(live=True) == {'FINISHED'}
+    managed[3].pixels[0] = .25
+    managed[3].update()
+    edited = sample()
+    yield .65
+    assert sample() == edited
+    print("PASS three live shader outputs, budget, stale source, reload and edited destination", flush=True)
 
 
 def poll():
