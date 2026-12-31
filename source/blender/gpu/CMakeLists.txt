@@ -548,6 +548,7 @@ set(GLSL_SRC
   shaders/gpu_shader_widget_shadow.bsl.hh
 
   shaders/gpu_shader_keyframe_shape.bsl.hh
+  shaders/gpu_shader_material_paint.bsl.hh
   shaders/gpu_shader_text.bsl.hh
 
   shaders/gpu_shader_sequencer_scope.bsl.hh

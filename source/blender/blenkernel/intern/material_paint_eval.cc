@@ -2,30 +2,42 @@
 
 /** Deterministic reference compositor for native paint canvases. */
 
-#include "BKE_material_paint_eval.hh"
-#include "BKE_image.hh"
+#include <bit>
+
+#include "BKE_global.hh"
 #include "BKE_idprop.hh"
+#include "BKE_image.hh"
 #include "BKE_library.hh"
 #include "BKE_main.hh"
+#include "BKE_material_paint.hh"
+#include "BKE_material_paint_eval.hh"
 #include "BKE_node.hh"
 #include "BKE_node_runtime.hh"
-#include "BLI_threads.hh"
-#include "BLI_map.hh"
-#include "DEG_depsgraph.hh"
-#include "DNA_node_types.h"
-#include "BKE_material_paint.hh"
 
 #include "BLI_array.hh"
 #include "BLI_listbase.hh"
+#include "BLI_map.hh"
 #include "BLI_math_color_c.hh"
 #include "BLI_math_vector.hh"
 #include "BLI_set.hh"
 #include "BLI_string.hh"
 #include "BLI_task.hh"
+#include "BLI_threads.hh"
 #include "BLI_uuid.hh"
 #include "BLI_vector.hh"
 
+#include "DEG_depsgraph.hh"
+
 #include "DNA_image_types.h"
+#include "DNA_node_types.h"
+
+#include "GPU_capabilities.hh"
+#include "GPU_compute.hh"
+#include "GPU_context.hh"
+#include "GPU_shader.hh"
+#include "GPU_state.hh"
+#include "GPU_storage_buffer.hh"
+
 #include "IMB_imbuf_types.hh"
 #include "IMB_partial_update.hh"
 
@@ -526,6 +538,106 @@ static const char *compile_passes(const MaterialPaintData &stack,
   }
 
   return nullptr;
+}
+
+/* This path is optional and reads only immutable source spans. A caller can always
+ * discard the scratch output and run the reference evaluator instead. */
+bool evaluate_gpu(const MaterialPaintData &stack,
+                  const StringRef role,
+                  const int tile,
+                  MutableSpan<float4> output)
+{
+  if (G.background || role != "color" || !BLI_thread_is_main() || !GPU_context_active_get() ||
+      std::endian::native != std::endian::little || validate(stack) || stack.resolution < 1 ||
+      output.size() != int64_t(stack.resolution) * stack.resolution ||
+      GPU_max_compute_shader_storage_blocks() < 3 || GPU_max_work_group_size(0) < 128)
+  {
+    return false;
+  }
+  std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
+                                                                  BKE_image_pool_free);
+  Vector<Pass> passes;
+  if (compile_passes(stack, role, tile, pool.get(), passes) || passes.is_empty()) {
+    return false;
+  }
+  for (const Pass &pass : passes) {
+    if (pass.group_size || pass.disabled || pass.opacity != 1.0f || pass.blend ||
+        !(pass.flags & PaintRGB) || (pass.flags & (Fill | Clip)) || !pass.source.bytes ||
+        pass.source.floats || !pass.mask.empty() || pass.anchor.size ||
+        pass.pattern.kind != Motif::None)
+    {
+      return false;
+    }
+  }
+
+  /* Keep a single pair of buffers resident for the whole evaluation, even on 8K stacks. */
+  const int64_t limit = std::min<int64_t>(64LL << 20, GPU_max_storage_buffer_size());
+  const int64_t count = std::min({(output.size() + 127) / 128 * 128,
+                                  int64_t(GPU_max_work_group_count(0)) * 128,
+                                  limit / 16,
+                                  limit / 4 / passes.size()}) / 128 * 128;
+  if (count < 128) {
+    return false;
+  }
+  using Shader = std::unique_ptr<gpu::Shader, decltype(&GPU_shader_free)>;
+  using Buffer = std::unique_ptr<gpu::StorageBuf, decltype(&GPU_storagebuf_free)>;
+  Shader shader(GPU_shader_create_from_info_name("gpu_shader_material_paint"), GPU_shader_free);
+  if (!shader) {
+    return false;
+  }
+  const int planes = GPU_shader_get_ssbo_binding(shader.get(), "planes");
+  const int table = GPU_shader_get_ssbo_binding(shader.get(), "linear_table");
+  const int result = GPU_shader_get_ssbo_binding(shader.get(), "composite");
+  if (std::min({planes, table, result}) < 0) {
+    return false;
+  }
+  float lut[256];
+  for (int i = 0; i < 256; i++) {
+    const uchar sample[4] = {uchar(i), 0, 0, 255};
+    float4 value;
+    srgb_to_linearrgb_uchar4(value, sample);
+    lut[i] = value.x;
+  }
+  Array<uint32_t> input(count * passes.size(), 0);
+  Buffer src(GPU_storagebuf_create_ex(
+                 input.as_span().size_in_bytes(), nullptr, GPU_USAGE_DYNAMIC, "Paint sources"),
+             GPU_storagebuf_free);
+  Buffer colors(GPU_storagebuf_create_ex(sizeof(lut), lut, GPU_USAGE_STATIC, "Paint linear table"),
+                GPU_storagebuf_free);
+  Buffer dst(GPU_storagebuf_create_ex(
+                 count * sizeof(float4), nullptr, GPU_USAGE_DEVICE_ONLY, "Paint output"),
+             GPU_storagebuf_free);
+  if (!src || !colors || !dst) {
+    return false;
+  }
+  GPU_shader_bind(shader.get());
+  GPU_shader_uniform_1i(shader.get(), "layer_count", int(passes.size()));
+  GPU_storagebuf_bind(colors.get(), table);
+  GPU_storagebuf_bind(dst.get(), result);
+  for (int64_t start = 0; start < output.size(); start += count) {
+    const int64_t n = std::min(output.size() - start, count);
+    for (const int64_t i : passes.index_range()) {
+      memcpy(input.data() + i * n, passes[i].source.bytes + 4 * start, n * 4);
+    }
+    GPU_storagebuf_update(src.get(), input.data());
+    GPU_storagebuf_bind(src.get(), planes);
+    GPU_shader_uniform_1i(shader.get(), "pixel_count", int(n));
+    GPU_compute_dispatch(shader.get(), int((n + 127) / 128), 1, 1);
+    GPU_memory_barrier(GPU_BARRIER_SHADER_STORAGE | GPU_BARRIER_BUFFER_UPDATE);
+    if (n == count) {
+      GPU_storagebuf_read(dst.get(), output.data() + start);
+    }
+    else {
+      Array<float4> tail(count);
+      GPU_storagebuf_read(dst.get(), tail.data());
+      output.slice(start, n).copy_from(tail.as_span().take_front(n));
+    }
+  }
+  GPU_storagebuf_unbind(src.get());
+  GPU_storagebuf_unbind(colors.get());
+  GPU_storagebuf_unbind(dst.get());
+  GPU_shader_unbind();
+  return true;
 }
 
 static const char *evaluate_impl(const MaterialPaintData &stack,

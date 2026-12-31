@@ -83,7 +83,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 17.4c Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
 - [x] 17.5a Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
 - [ ] 17.5b Connect job publication to visible production outputs. Measure end-to-end memory, including decoded image buffers and all active channels.
-- [ ] 17.6 Accelerate measured hotspots through Blender GPU APIs. Batch uploads and reuse resident tiles. Verify CPU/GPU parity, device loss, CPU-only rendering and fallback without losing a stroke. Keep committed source data recoverable without the GPU.
+- [x] 17.6a Measure a bounded GPU compositor on dense sRGB layers and verify full-frame CPU parity with explicit CPU-only fallback.
+- [ ] 17.6b Reuse resident tiles across edits. Verify device loss and fallback without losing a stroke. Keep committed source data recoverable without the GPU.
 
 ### 18. Connect the renderer and existing workflows
 
@@ -189,6 +190,15 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 16.2f — Calibrated scalar brush samples per target in projection and the Image Editor. New signed float height canvases carry associated values through coverage and erase. native_scalar.py painted red 0.2 as −0.6 height and 0.2 roughness, compared 0.2 and 0.9 simulated pressure, restored the pre-erase revision exactly and verified redo after reload. Deposition, targeting, multi-material, export, flatten and incremental checks passed. Physical pen pressure remains unmeasured.
 
 17.4b — Live is an optional incremental shader connection. native_live.py passed projection, undo, redo, hidden layer changes, edited-output protection, shader deletion, packed reload and sparse tile edits. Both Cycles and EEVEE renders changed with visibility. The panel, diagnostic previews and independent stack tests passed. Direct pixel scripts still need a refresh or file write. Automatic updates pause on shared outputs.
+
+17.6a — native_gpu passed in background and on an RTX 4070 under Vulkan and OpenGL.
+Every pixel matched the CPU within 1e-4 for irregular and 2K images, including
+partial last batches. Tests checked original bytes and exact opacity fallback.
+At 2K / 8 layers CPU took 95–102 ms, OpenGL 221 ms and Vulkan 1776–3236 ms.
+At 20 layers CPU took 191 ms, OpenGL 267 ms and the first Vulkan run 7044 ms.
+These include packing and synchronous readback. This is a diagnostic operator
+option only. Keep CPU as default. Persistent GPU storage, allocation failure
+and device reset recovery still need separate testing.
 
 ## Part II — Harden and optimize native sculpt layers
 
