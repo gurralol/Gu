@@ -142,37 +142,13 @@ static bool inspect(bNodeTree &tree, bNode &shader, OutputChannel &channel)
 
 static const char *stage(Main &main, const MaterialPaintData &stack, OutputChannel &channel)
 {
-  const int size = stack.resolution;
-  const float clear[4] = {};
-  const bool color = channel.id == 1;
-  Image *image = BKE_image_add_generated(&main, size, size, channel.socket, 32, true,
-                                         IMA_GENTYPE_BLANK, clear, false, !color, false);
-  channel.staged = image;
-  if (!image) {
-    return "Could not allocate paint output";
-  }
-  image->alpha_mode = color ? IMA_ALPHA_PREMUL : IMA_ALPHA_CHANNEL_PACKED;
-  IDP_AddToGroup(IDP_EnsureProperties(&image->id), IDP_NewInt(channel.id, output_tag));
-  ImBuf *buf = BKE_image_acquire_ibuf(image, nullptr, nullptr);
-  if (!buf || !buf->float_data()) {
-    BKE_image_release_ibuf(image, buf, nullptr);
-    return "Could not allocate paint output pixels";
-  }
-  MutableSpan<float4> pixels(reinterpret_cast<float4 *>(buf->float_data_for_write()),
-                             int64_t(size) * size);
-  const char *error = bke::material_paint::evaluate(
-      stack, channel.role, 1001, std::min(size, 128), pixels);
-  if (!error && !color) {
-    for (float4 &pixel : pixels) {
-      if (pixel.w > 0) {
-        pixel.x = pixel.y = pixel.z = pixel.x / pixel.w;
-      }
-    }
-  }
-  BKE_image_release_ibuf(image, buf, nullptr);
-  if (error) {
+  if (const char *error = bke::material_paint::bake_output(
+          main, stack, channel.role, channel.socket, channel.staged))
+  {
     return error;
   }
+  Image *image = channel.staged;
+  IDP_AddToGroup(IDP_EnsureProperties(&image->id), IDP_NewInt(channel.id, output_tag));
   return BKE_image_memorypack(image) ? nullptr : "Could not pack paint output";
 }
 
@@ -250,17 +226,6 @@ static wmOperatorStatus publish_exec(bContext *C, wmOperator *op)
   }
   const bool remove = RNA_boolean_get(op->ptr, "disconnect");
   const MaterialPaintData &stack = material->native_paint;
-  if (!remove) {
-    if (stack.resolution < 1 || stack.resolution > 8192) {
-      return OPERATOR_CANCELLED;
-    }
-    for (const PaintStackItem &item : stack.items) {
-      if (item.image && item.image->source == IMA_SRC_TILED) {
-        BKE_report(op->reports, RPT_ERROR, "Multi-tile publication is unavailable");
-        return OPERATOR_CANCELLED;
-      }
-    }
-  }
   bNodeTree &tree = *material->nodetree;
   tree.ensure_topology_cache();
   const Span<bNode *> shaders = tree.nodes_by_type("ShaderNodeBsdfPrincipled"_ustr);

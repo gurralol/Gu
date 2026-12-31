@@ -85,7 +85,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 ### 18. Connect the renderer and existing workflows
 
 - [x] 18.1a Publish packed single-tile color, roughness and metallic outputs with a reversible Principled connection. Verify constant node count, Cycles and EEVEE.
-- [ ] 18.1b Share sparse output generation with flatten. Verify UDIM publication, missing-tile rollback and cold reload.
+- [x] 18.1b Share sparse output generation with flatten. Verify UDIM publication, missing-tile rollback and cold reload.
 - [ ] 18.1c Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
 - [x] 18.2a Export standard and sparse tiled EXR maps from native data to a new directory without a shader.
 - [ ] 18.2b Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
@@ -165,6 +165,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 15.3d — Reproduced skipped autosave after returning to Object Mode with a completed sculpt undo step. Allow completed, applied sculpt steps and set the saved flag before save-post handlers, so subsequent edits survive notifier dispatch. native_autosave.py --immediate recovered at 60.20 s in an isolated window. A separate process verified both revisions, hidden bytes, float pixels, mask, sculpt layer properties and absence of canceled output. Failed save, Save Copy and legacy pack failures also passed.
 
 19.1b — Reproduced reading absent 1012 clearing both 1001 and 1011 packed files. Look up packed tiles individually and preserve packed siblings when reload finds only part of the set. native_export.py checked exact packed bytes and all EXR outputs after reloading with only 1001 on disk. Missing tile publication, duplicate and failed save tests passed.
+
+18.1b — The adapter and merge/flatten now share a single native bake implementation. native_publish.py passed all three outputs on tiles 1001 and 1011 after reload and preserved the old connection on failed publication. Single-tile Cycles and EEVEE renders passed. Live refresh, animated bindings and per-instance mapping remain open.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -10,10 +10,18 @@
 #include "BLI_string_ref.hh"
 
 namespace blender {
+struct Main;
 struct MaterialPaintData;
 struct Image;
 struct ImBuf;
 namespace bke::material_paint {
+
+/** Bake all tiles of one channel. Caller owns any allocated image, even on failure. */
+const char *bake_output(Main &main,
+                        const MaterialPaintData &input,
+                        const char *role,
+                        const char *name,
+                        Image *&image);
 
 /** Write premultiplied scene-linear RGBA, or a replicated data value plus coverage. */
 const char *evaluate(const MaterialPaintData &stack,

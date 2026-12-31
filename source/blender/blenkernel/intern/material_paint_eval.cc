@@ -10,7 +10,10 @@
 #include "BLI_listbase.hh"
 #include "BLI_math_color_c.hh"
 #include "BLI_math_vector.hh"
+#include "BLI_set.hh"
+#include "BLI_string.hh"
 #include "BLI_task.hh"
+#include "BLI_uuid.hh"
 #include "BLI_vector.hh"
 
 #include "DNA_image_types.h"
@@ -840,6 +843,102 @@ bool snapshot_current(const Snapshot &snapshot, const MaterialPaintData &stack)
 Span<float4> snapshot_pixels(const Snapshot &snapshot)
 {
   return snapshot.output;
+}
+
+const char *bake_output(Main &main,
+                        const MaterialPaintData &input,
+                        const char *role,
+                        const char *name,
+                        Image *&image)
+{
+  image = nullptr;
+  if (input.resolution < 1 || input.resolution > 8192) {
+    return "Invalid output dimensions";
+  }
+  Set<int> numbers;
+  bool tiled = false;
+  for (const PaintStackItem &item : input.items) {
+    if (item.image && BKE_image_is_multiview(item.image)) {
+      return "Cannot flatten multi-view stacks";
+    }
+    if (item.image && item.image->source == IMA_SRC_TILED) {
+      tiled = true;
+      for (const ImageTile &tile : item.image->tiles) {
+        numbers.add(tile.tile_number);
+      }
+    }
+    if (item.kind == PAINT_STACK_CHANNEL &&
+        !ELEM(StringRef(item.role), "color", "height", "roughness", "metallic"))
+    {
+      return "Cannot flatten a custom output";
+    }
+  }
+  if (!tiled) {
+    numbers.add(1001);
+  }
+  if (numbers.is_empty()) {
+    return "No paint tiles available";
+  }
+  const int base_tile = *std::min_element(numbers.begin(), numbers.end());
+  const float clear[4] = {};
+  const int size = input.resolution;
+  const bool color = STREQ(role, "color");
+  image = BKE_image_add_generated(&main, size, size, name, 32, true, IMA_GENTYPE_BLANK,
+                                         clear, false, !color, tiled);
+  if (!image) {
+    return "Cannot allocate flattened canvas";
+  }
+  image->alpha_mode = color ? IMA_ALPHA_PREMUL : IMA_ALPHA_CHANNEL_PACKED;
+  if (tiled) {
+    char uid[37];
+    BLI_uuid_format(uid, BLI_uuid_generate_random());
+    BLI_snprintf(image->filepath,
+                 sizeof(image->filepath),
+                 "//paint/%s-%s.<UDIM>.exr",
+                 uid,
+                 role);
+    if (base_tile != 1001) {
+      BKE_image_reassign_tile(image, image->tiles.first(), base_tile);
+    }
+  }
+  ImageUser user{};
+  BKE_imageuser_default(&user);
+  for (const int number : numbers) {
+    if (number != base_tile) {
+      ImageTile *tile = BKE_image_add_tile(image, number, nullptr);
+      if (!tile) {
+        return "Cannot create flattened tile";
+      }
+      tile->gen_x = tile->gen_y = size;
+      tile->gen_depth = 32;
+      tile->gen_flag = IMA_GEN_FLOAT | IMA_GEN_TILE;
+      if (!BKE_image_fill_tile(image, tile)) {
+        return "Cannot fill flattened tile";
+      }
+    }
+    user.tile = number;
+    ImBuf *buf = BKE_image_acquire_ibuf(image, &user, nullptr);
+    if (!buf || !buf->float_data() || buf->x != size || buf->y != size) {
+      BKE_image_release_ibuf(image, buf, nullptr);
+      return "Cannot write flattened canvas";
+    }
+    MutableSpan<float4> pixels(reinterpret_cast<float4 *>(buf->float_data_for_write()),
+                               int64_t(size) * size);
+    const char *error = evaluate(input, role, number, std::min(size, 128), pixels);
+    if (!error && !color) {
+      /* Data planes store their straight scalar separately from coverage. */
+      for (float4 &pixel : pixels) {
+        if (pixel.w > 0) {
+          pixel.x = pixel.y = pixel.z = pixel.x / pixel.w;
+        }
+      }
+    }
+    BKE_image_release_ibuf(image, buf, nullptr);
+    if (error) {
+      return error;
+    }
+  }
+  return nullptr;
 }
 
 }  // namespace blender::bke::material_paint

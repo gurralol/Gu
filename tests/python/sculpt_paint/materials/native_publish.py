@@ -112,6 +112,53 @@ def test(folder):
     print("PASS reversible constant-size adapter, artist link, reopen and render", engines)
 
 
+def tiled(folder):
+    mat = bpy.context.object.active_material = bpy.data.materials.new('UDIM')
+    stack = mat.native_paint
+    stack.initialize(resolution=32)
+    layer = stack.add('LAYER')
+    layer.paint_rgb = True
+    image = bpy.data.images.new("Tiles", 32, 32, tiled=True, alpha=True)
+    image.filepath_raw = "//Authored.<UDIM>.png"
+    with bpy.context.temp_override(edit_image=image):
+        bpy.ops.image.tile_add(number=1011, width=32, height=32, fill=True, alpha=True)
+    for index, tile in enumerate(image.tiles):
+        tile.pixels.foreach_set(np.random.default_rng(index).random(32 * 32 * 4, dtype=np.float32))
+    image.update()
+    image.pack()
+    for role in ('color', 'roughness', 'metallic'):
+        channel = stack.add('CHANNEL', role=role, parent_uid=layer.uid)
+        channel.value = (.25, .25, .25, 1)
+        if role == 'color':
+            stack.add('TARGET', image=image, parent_uid=channel.uid)
+    assert publish() == {'FINISHED'}
+    before = outputs(), set(bpy.data.images)
+    image.tiles.new(1012)
+    try:
+        publish()
+    except RuntimeError:
+        assert before == (outputs(), set(bpy.data.images))
+    else:
+        raise AssertionError("Published an incomplete UDIM")
+    image.tiles.remove(image.tiles[-1])
+    path = str(folder / "published-tiles.blend")
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    for key, role in enumerate(('color', 'roughness', 'metallic'), 1):
+        output = outputs()[key]
+        assert len(output.packed_files) == 2
+        assert [t.number for t in output.tiles] == [1001, 1011]
+        for tile in output.tiles:
+            pixels = np.array(tile.pixels[:], dtype=np.float32).reshape(32, 32, 4)
+            if key != 1:
+                pixels[..., :3] *= pixels[..., 3:]
+            np.testing.assert_allclose(pixels, evaluate(role, tile=tile.number), atol=1e-5, rtol=0)
+    assert publish(disconnect=True) == {'FINISHED'}
+    assert not outputs()
+    print("PASS packed UDIM publication, missing tile rollback and reload")
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         test(Path(tmp))
+        tiled(Path(tmp))
