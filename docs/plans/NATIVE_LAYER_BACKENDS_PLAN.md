@@ -86,7 +86,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 ### 19. Qualify and complete the replacement
 
 - [ ] 19.1 Run the recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
-- [ ] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
+- [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [ ] 19.2b Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [ ] 19.3 Verify a continuous 30-minute edit and reload session with bounded memory. Compare save and reopen against 14.3 for both small strokes and dense rewrites. Profile unchanged tile reuse. Keep ordinary painting within 5% of baseline. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
 - [ ] 19.4 Make native painting the sole production path for supported stacks. Remove generated per-layer shader construction, Python compositing and duplicate runtime state. Retain isolated import and recovery tooling. Repeat the full suite with legacy evaluation unavailable. Document compatibility, backups, recovery and release measurements.
@@ -122,6 +122,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 15.4b — Imported ordered folder chains with stable group IDs. native_import_test.py compared all four grouped outputs against legacy maps at 35% folder opacity with isolation off and on. Cyclic membership refused. Empty, discontiguous, nested isolated and recipe folders remain in recovery until supported. Cleared legacy lock flags only on copied images so the native lock can be released.
 
 14.3b — Legacy runtime_endurance.py passed 1,801.89 seconds with 3,610 projected paint/undo cycles, 361 project reloads and repeated injected export failures. All checkpoints had 15 images, zero pending jobs and zero cache bytes. RSS began at 358,148 KiB and peaked at 403,448 KiB. The last 60 checkpoints ranged from 402,712 to 403,448 KiB. This is the pre-change binary 90310ea9631b only.
+
+19.2a — The sRGB lookup table reduced the eight-layer 2K full-frame median from 346.1 to 99.3 ms. All byte codes and frozen channels passed. See [CPU timings and limits](materials/NATIVE_BASELINE.md). No brush FPS claim.
 
 ## Part II — Harden and optimize native sculpt layers
 

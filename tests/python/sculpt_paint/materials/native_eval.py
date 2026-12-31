@@ -61,6 +61,27 @@ def analytic():
     print("PASS native tiled HDR, signed, hidden, opacity and missing inputs")
 
 
+def srgb():
+    mat = bpy.data.materials.new('Encoding')
+    bpy.context.object.active_material = mat
+    mat.node_tree.nodes.clear()
+    stack = mat.native_paint
+    stack.initialize(resolution=32)
+    assert bpy.ops.paint.native_layer(action='PAINT') == {'FINISHED'}
+    image = stack.entries[stack.active_uid].image
+    codes = np.arange(256, dtype=np.float32) / 255
+    rgba = np.stack((codes, codes[::-1], np.roll(codes, 32), np.ones_like(codes)), axis=-1)
+    rgba = np.tile(rgba, (4, 1)).reshape(32, 32, 4)
+    rgba[8:, :, 3] = np.tile(codes, 3).reshape(24, 32)
+    image.pixels.foreach_set(rgba.ravel())
+    image.update()
+    rgb = rgba[..., :3].astype(np.float64)
+    linear = np.where(rgb <= .04045, rgb / 12.92, ((rgb + .055) / 1.055) ** 2.4)
+    alpha = rgba[..., 3:]
+    compare('color', np.concatenate((linear * alpha, alpha), axis=-1))
+    print("PASS all sRGB codes and varying coverage")
+
+
 def frozen(folder):
     sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools/painting'))
     import native_import
@@ -76,5 +97,6 @@ def frozen(folder):
 
 if __name__ == '__main__':
     analytic()
+    srgb()
     if '--' in sys.argv:
         frozen(Path(sys.argv[-1]).resolve())

@@ -57,3 +57,30 @@ error 1e-5 for linear CPU maps and 1e-4 for GPU maps against the CPU reference.
 For deterministic 8-bit renders allow one code value per channel. Match color
 configuration, sample count, seed and output transform. Investigate any excess
 before enabling a new path. Retain the fixtures and differences.
+
+## Native CPU dense evaluation (19.2a)
+
+Gu Release, four threads, background. Run `materials/native_benchmark.py -- SIZE 50 OUT.jsonl`
+for each size. Each layer has an independent dense random sRGB canvas and coverage.
+Time includes allocating a disposable float result and evaluating every pixel of
+one color channel in 128 px blocks. Each row has a first run and five warm runs.
+Peak RSS is cumulative within a size. Some runs overlapped the endurance test.
+These timings exclude presentation, brush input and shader integration.
+
+| Size | Layers | First ms | Median ms | p95 ms | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2K | 1 | 60.6 | 52.9 | 55.9 | 444 |
+| 2K | 8 | 97.6 | 99.3 | 101.8 | 557 |
+| 2K | 20 | 189.4 | 188.7 | 193.1 | 750 |
+| 2K | 50 | 419.2 | 413.8 | 418.2 | 1233 |
+| 4K | 1 | 216.4 | 214.6 | 225.1 | 876 |
+| 4K | 8 | 382.5 | 380.9 | 387.0 | 1326 |
+| 4K | 20 | 740.3 | 735.5 | 749.4 | 2098 |
+| 4K | 50 | 1603.1 | 1535.7 | 1545.7 | 4028 |
+
+The same 2K test before using Blender's byte-to-linear table took 92.4 ms
+for one layer and 346.1 ms for eight. All 256 byte codes, variable alpha and
+frozen maps passed the existing 1e-5 tolerance. Four sampled pixels differed
+by at most 2.39e-7 across the two binaries. The expensive full-frame path still
+needs dirty regions for interactive use. The earlier legacy 4K test includes
+effects and different source content, so its timings cannot establish a speedup here.

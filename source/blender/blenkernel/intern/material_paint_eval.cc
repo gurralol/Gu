@@ -38,11 +38,9 @@ struct Plane {
       const float a = alpha(pixel);
       return a > 0 ? float3(floats + pixel * 4) / a : float3(0);
     }
-    float3 linear;
-    for (int c = 0; c < 3; c++) {
-      linear[c] = srgb_to_linearrgb(bytes[pixel * 4 + c] / 255.0f);
-    }
-    return linear;
+    float4 linear;
+    srgb_to_linearrgb_uchar4(linear, bytes + pixel * 4);
+    return linear.xyz();
   }
 
   float scalar(const int64_t pixel, const bool height) const
