@@ -1,0 +1,9 @@
+Flocked Velvet | grain 27 7 vertical | grunge 26 .83 | multiply .64 1.15 .21 .69 | 25162b 5a193c ae2857 | .14 .00018 .61 .47 0
+Painted Foam | !edge 63 | clouds 6 1.55 | multiply .73 1.22 .3 .72 | 0b453b 148473 62cab8 | .25 .00068 .73 .58 0
+Gold Leaf | island 18 | clouds 17 2.3 | difference .33 1.29 | 9c611c e8aa33 f8df8a | .17 .00011 .43 .19 1
+Dyed Parchment | !fractal 7 | !edge 19 | multiply .54 .92 .18 .61 | 734133 b2774a e1b070 | .37 .00018 .81 .62 0
+Woodcut Block | grain 7 11 vertical | sine 3 21 .093 0 .11 0 vertical .83 | max .64 1.13 | 3b2119 834324 dd9654 | .41 .00093 .75 .49 0
+Enamel Paint | clouds 6 2.1 | grain 12 6 rising | multiply .28 1.32 .19 .72 | 15316c 2561ab 69bcd8 | .16 .00022 .31 .18 0
+Lantern Courtyard | 4b366d 382339 ffaf3e 74bdd6 | 7 .65 .605 .016 .053 11 .26 .23
+Prismatic Softboxes | 3f2755 261735 6affed ff55bb | 3 .341 .72 .043 .17 8 .56 .041
+Sunlit Art Studio | dec4ae 816457 fff5d7 9fc7f9 | 2 .22 .71 .074 .125 7 .794 .11
