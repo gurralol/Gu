@@ -261,7 +261,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.2d03** Nature · Mushroom Cap to Crust Lichen (9).
 - [x] **L7.2d04** Nature · Cup Fungus to Sea Star (8).
 - [x] **L7.2d05** Nature · Sea Fan to Mud Curl (9).
-- [ ] **L7.2d06** Nature · Mud Splash to Frost Fern (8).
+- [x] **L7.2d06** Nature · Mud Splash to Frost Fern (8).
 - [ ] **L7.2d07** Nature · Ice Lens to Beetle Trail (9).
 - [ ] **L7.2d08** Nature · Maple Seed Pair to Pebble Cluster (8).
 - [ ] **L7.2d09** Nature · Salt Rim to Pine Needle Fan (9).
@@ -558,3 +558,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.2d04** — Reviewed 8 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.2d04/report.json.
 
 **L7.2d05** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.2d05/report.json.
+
+**L7.2d06** — Reviewed 8 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.2d06/report.json.
