@@ -1,15 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """User-editable per-material texture export templates. Each output owns its RGBA routes."""
-from pathlib import Path
 import re
-import shutil
 import struct
-import tempfile
 
 import bpy
 import numpy as np
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 
+from .material_delivery_batch import MATERIAL_OT_export_template
 from .material_delivery_presets import MATERIAL_OT_export_preset
 
 FORMATS = [('PNG8', "PNG · 8-bit", ""), ('PNG16', "PNG · 16-bit", ""),
@@ -201,57 +199,10 @@ def write(path, item, rgba):
 
 
 def export(stack, parent):
-    from .material_output import validate_output
-    from .paint_stack import tile_numbers
-    from .material_delivery_sources import preflight
-    validate_output(stack, bpy.context)
-    preflight(stack)
-    items = [m for m in stack.template.maps if m.enabled]
-    if not items:
-        raise ValueError("Add or enable at least one output")
-    directory = Path(tempfile.mkdtemp(prefix="Textures_", dir=parent))
-    warnings = []
-    try:
-        for tile in tile_numbers(stack):
-            fields = inputs(stack, tile)
-            for item in items:
-                path = directory / filename(stack, item, tile)
-                warning = write(path, item, routed(stack.template, item, fields))
-                if warning:
-                    warnings.append(warning)
-        return directory, warnings
-    except Exception:
-        shutil.rmtree(directory)
-        raise
-
-
-class MATERIAL_OT_export_template(bpy.types.Operator):
-    """Export the active set using its editable file and channel assignments"""
-    bl_idname = "material.export_template"
-    bl_label = "Export Textures"
-    directory: StringProperty(name="Directory", subtype='DIR_PATH')
-
-    @classmethod
-    def poll(cls, context):
-        mat = getattr(context.object, 'active_material', None)
-        return bool(mat and mat.paint_stack.version == 2)
-
-    def invoke(self, context, _event):
-        context.window_manager.fileselect_add(self)
-        return {'RUNNING_MODAL'}
-
-    def execute(self, context):
-        try:
-            if not self.directory:
-                return {'CANCELLED'}
-            path, warnings = export(context.object.active_material.paint_stack, bpy.path.abspath(self.directory))
-        except (ValueError, RuntimeError, OSError, MemoryError) as error:
-            self.report({'WARNING'}, str(error))
-            return {'CANCELLED'}
-        for warning in warnings:
-            self.report({'WARNING'}, warning)
-        self.report({'INFO'}, f"Exported textures to {path}")
-        return {'FINISHED'}
+    from .material_delivery_batch import publish
+    if bpy.context.object.active_material != stack.id_data:
+        raise ValueError("Activate the texture set to export")
+    return publish(bpy.context, parent)
 
 
 class MATERIAL_OT_template_map(bpy.types.Operator):

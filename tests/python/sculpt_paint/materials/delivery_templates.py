@@ -52,7 +52,7 @@ def test(folder):
     stack = bpy.context.object.active_material.paint_stack
     out, warnings = delivery.export(stack, folder)
     assert len(warnings) == 1 and 'Warn' in warnings[0] and 'clipped' in warnings[0], warnings
-    assert len(list(out.iterdir())) == 5
+    assert len(list(out.iterdir())) == 6 and (out/"manifest.json").is_file()
     pixels = {}
     for item in stack.template.maps:
         name = delivery.filename(stack, item, 1001)
