@@ -44,6 +44,7 @@ _modules = [
     "material_bake",
     "material_workspace",
     "material_designer",
+    "material_publish",
     "presets",
     "references",
     "render",

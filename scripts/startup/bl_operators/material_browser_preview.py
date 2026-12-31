@@ -7,7 +7,7 @@ from bpy.props import StringProperty
 
 from . import material_shelf
 
-OBJECT_TYPES = {'base', 'smart', 'pattern', 'mask', 'generator', 'filter'}
+OBJECT_TYPES = {'base', 'smart', 'pattern', 'mask', 'generator', 'filter', 'procedural'}
 _USES = {
     'base': "Insert a layer or replace the active material",
     'smart': "Apply an editable group",
@@ -20,6 +20,8 @@ _USES = {
     'grunge': "Paint with a textured brush alpha",
     'decal': "Paint a decal",
     'environment': "Preview viewport lighting",
+    'procedural': "Apply an editable graph",
+    'template': "Apply export settings to the active paint stack",
 }
 
 
@@ -128,7 +130,7 @@ class Trial:
         item = self.entry.item
         report = material_shelf.checked_pack(self.entry.root)
         if item not in report['items'] or item['kind'] not in OBJECT_TYPES or (
-                material_shelf._TYPES.get(item['kind']) != item['type']):
+                not material_shelf.accepts(item['kind'], item['type'])):
             raise ValueError("This asset changed or can't be previewed. Refresh the library")
         groups = (bpy.data.materials, bpy.data.node_groups, bpy.data.images)
         original = {block.session_uid for group in groups for block in group}

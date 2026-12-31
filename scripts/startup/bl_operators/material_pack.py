@@ -14,7 +14,7 @@ import uuid
 
 SCHEMA = 1
 KINDS = {'base', 'procedural', 'smart', 'mask', 'generator', 'brush',
-         'stamp', 'grunge', 'decal', 'filter', 'pattern', 'environment'}
+         'stamp', 'grunge', 'decal', 'filter', 'pattern', 'environment', 'template'}
 ID_TYPES = {'MATERIAL', 'BRUSH', 'NODETREE', 'IMAGE', 'WORLD'}
 CATALOG = "blender_assets.cats.txt"
 MAX_ITEMS = 10000

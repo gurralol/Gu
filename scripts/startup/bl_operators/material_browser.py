@@ -286,6 +286,7 @@ def draw(layout, context):
     row.prop(state, "view", text="")
     action(row, 'REFRESH', 'FILE_REFRESH')
     row.operator("material.paint_library_add", icon='FILE_FOLDER', text="")
+    row.operator("material.publish_asset", icon='EXPORT', text="")
     row.prop(state, "storage", text="", icon='PREFERENCES')
     row = layout.row(align=True)
     row.prop(state, "query", icon='VIEWZOOM', text="")

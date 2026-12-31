@@ -14,9 +14,15 @@ from .material_shelf_io import save_recipe, apply_recipe  # noqa: F401
 _LIBRARIES = [(item.identifier, item.name, "", item.value) for item in
               bpy.types.AssetWeakReference.bl_rna.properties['asset_library_type'].enum_items]
 _TYPES = {'base': 'MATERIAL', 'smart': 'MATERIAL', 'brush': 'BRUSH', 'grunge': 'IMAGE',
+          'procedural': 'NODETREE', 'template': 'MATERIAL',
           'decal': 'IMAGE', 'pattern': 'MATERIAL', 'filter': 'MATERIAL',
           'stamp': 'IMAGE', 'generator': 'MATERIAL', 'mask': 'MATERIAL', 'environment': 'WORLD'}
-_GROUPS = {'MATERIAL': 'Material', 'IMAGE': 'Image', 'BRUSH': 'Brush', 'WORLD': 'World'}
+_GROUPS = {'MATERIAL': 'Material', 'IMAGE': 'Image', 'BRUSH': 'Brush', 'WORLD': 'World', 'NODETREE': 'NodeTree'}
+
+
+def accepts(kind, id_type):
+    return (_TYPES.get(kind) == id_type or
+            (kind in {'mask', 'filter'} and id_type == 'NODETREE'))
 
 
 _inspected = {}
@@ -185,9 +191,10 @@ def resolve_asset(context, ref):
     root = Path(library.path).resolve()
     identifier = ref.relative_asset_identifier.replace('\\', '/')
     for item in checked_pack(root)['items']:
-        if _TYPES.get(item['kind']) != item['type']:
+        if not accepts(item['kind'], item['type']):
             continue
-        if item['kind'] in {'pattern', 'filter'} and item['features'] != ['material-paint-core-v1']:
+        if (item['kind'] in {'pattern', 'filter'} and item['type'] != 'NODETREE' and
+                item['features'] != ['material-paint-core-v1']):
             continue
         if identifier == "/".join((item['path'], _GROUPS[item['type']], item['title'])):
             return root / item['path'], item
@@ -214,6 +221,10 @@ def target_label(context, kind, replace):
         return "Set mask texture on " + brush.name
     if kind == 'environment':
         return "Preview lighting in the 3D Viewport"
+    if kind == 'template':
+        if not layer:
+            raise ValueError("Select a paint layer before applying an export template")
+        return "Set export options on " + obj.active_material.name
     if not obj.data.uv_layers.active:
         raise ValueError("Create a UV map on " + obj.name + " before painting")
     if kind == 'filter':
@@ -238,6 +249,12 @@ def target_label(context, kind, replace):
 
 def apply_material(context, path, item, *, insert, resolution):
     kind = item["kind"]
+    if item['type'] == 'NODETREE':
+        from .material_publish import apply_graph
+        return apply_graph(context, path, item, resolution)
+    if kind == 'template':
+        from .material_publish import apply_template
+        return apply_template(context, path, item)
     if item['features'] == [material_smart.FEATURE]:
         return material_smart.apply(context, path, item, insert=insert, resolution=resolution)
     if item['features'] == ['material-paint-core-v1']:
@@ -277,7 +294,7 @@ class MATERIAL_OT_paint_asset(AssetReference, bpy.types.Operator):
             path, item = resolve_asset(context, self)
             kind = item['kind']
             target_label(context, kind, False)
-            if kind in {'base', 'smart', 'pattern'} and context.object.active_material:
+            if kind in {'base', 'smart', 'pattern', 'procedural'} and context.object.active_material:
                 if not stack_target(context):
                     self.action = 'REPLACE'
                     return context.window_manager.invoke_props_dialog(self, title=item['title'], confirm_text="Replace")
@@ -450,11 +467,10 @@ class VIEW3D_AST_material_paint(bpy.types.AssetShelf):
     @classmethod
     def asset_poll(cls, asset):
         kind = asset.metadata.get("material_paint_kind")
-        if kind in {'pattern', 'filter'}:
+        if kind in {'pattern', 'filter'} and asset.id_type != 'NODETREE':
             if not asset.metadata.get("material_paint_uid", "").startswith("offline-" + kind + "-"):
                 return False
-        return (asset.owner_asset_library.type == 'CUSTOM' and
-                _TYPES.get(kind) == asset.id_type)
+        return asset.owner_asset_library.type == 'CUSTOM' and accepts(kind, asset.id_type)
 
     @classmethod
     def draw_context_menu(cls, context, asset, layout):

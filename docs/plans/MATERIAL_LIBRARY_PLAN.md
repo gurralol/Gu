@@ -178,7 +178,7 @@ control according to the checkout's existing content policy.
 
 ### L5. Graph and community authoring
 
-- [ ] **L5.1** Add publish actions for graph, material group, mask, brush, stamp, filter, environment and export template. Require type-specific fields and provide a validation report before writing.
+- [x] **L5.1** Add publish actions for graph, material group, mask, brush, stamp, filter, environment and export template. Require type-specific fields and provide a validation report before writing.
 - [ ] **L5.2** Implement portable input roles and graph defaults. Bundle a preview asset for missing external geometry. Validate graph instances with default, minimum, maximum and randomized valid controls on a clean profile.
 - [ ] **L5.3** Offer independent local copies by default and explicit version tracking. Update on a copy, show changed inputs and unresolved overrides, preview and allow rollback. Old projects retain pinned dependencies.
 - [ ] **L5.4** Provide an author kit with example pack, submission checklist, metadata editor, preview rig, offline validator and migration guide. Test a pack built from the guide by a second author.
@@ -316,3 +316,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L4.5** — `browser_test.py` checked exact active pack sizes, queue deduplication, cancellation, installation and cleanup with unrelated files, symlinks, mismatched hashes and installed originals preserved. `browser_live.py` verified a filtered Aluminum preview, Escape, insertion, Undo and retained selection. Inspected Stage3/browser-storage.png at 125% with the 122.75 MiB Core and 3.17 MiB removable previews. The queue handles downloaded ZIPs and local pack files. Network discovery and transfers belong to L6. See [Material Library](materials/LIBRARY.md) for user steps.
 
 **L3.8a** — 43afb19dc828 with checkout scripts passed `core_actions.py` and `shelf_apply.py`. Stamps now use anchored view-plane masks on a separate local brush. Switching from decal to stamp clears the previous pigment, switching to grunge restores the pre-placement stroke method, and Undo reselects the stamp. The original Draw brush is unchanged.
+
+**L5.1** — Factory d36aa08f6e1a with checkout scripts. `library_publish.py` validated all eight asset kinds, checked native icons, catalog metadata, standalone packed copies, retained dirty source images and export template reuse. Invalid filter wiring, mismatched source types, duplicate tags and unsafe paths were rejected. `browser_test.py` passed. The Material Library publish action writes a new local revision only after validation. External distribution remains outside these local authoring tools.
