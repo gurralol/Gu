@@ -286,7 +286,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.3d01** Character · Nose Pores to Nose Bandage (7).
 - [x] **L7.3d02** Character · Crow's Feet to Knuckle Wrinkle (9).
 - [x] **L7.3d03** Character · Nail Bed to Fur Collar (9).
-- [ ] **L7.3d04** Character · Feather Tip to Hoof Ridge (10).
+- [x] **L7.3d04** Character · Feather Tip to Hoof Ridge (10).
 - [ ] **L7.3d05** Character · Shell Scute to Buttonhole (9).
 - [ ] **L7.3d06** Character · Four-Hole Button to Herringbone Stitch (9).
 - [ ] **L7.3d07** Character · Darning Grid to Cord Tassel (10).
@@ -602,3 +602,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.3d02** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.3d02/report.json.
 
 **L7.3d03** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.3d03/report.json.
+
+**L7.3d04** — Reviewed 10 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.3d04/report.json.
