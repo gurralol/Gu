@@ -104,6 +104,17 @@ class MaterialDesignerTree(bpy.types.NodeTree):
     """Author reusable texture graphs for Material Paint"""
     bl_label = "Material Designer"
     bl_icon = 'NODETREE'
+    seed: IntProperty(name="Seed", min=0, description="Seed offset inherited by nested graphs")
+    size: FloatProperty(name="Tile Width", subtype='DISTANCE', min=.00001, default=1.)
+    wrap: BoolProperty(name="Repeat Edges", default=True)
+    sizing: EnumProperty(name="Resolution", items=[
+        ('RELATIVE', "Relative to Parent", "Scale the requested dimensions"),
+        ('ABSOLUTE', "Absolute", "Generate at a fixed size and resample to the parent")])
+    scale: IntProperty(name="Resolution Steps", default=0, min=-8, max=4,
+                       description="Each positive step doubles both dimensions")
+    width_px: IntProperty(name="Width", min=1, max=8192, default=512)
+    height_px: IntProperty(name="Height", min=1, max=8192, default=512)
+    budget_mib: IntProperty(name="Working Memory (MiB)", default=512, min=8, max=32768)
 
 
 def _socket_class(kind, rgb):

@@ -98,5 +98,46 @@ class DesignerTest(unittest.TestCase):
         child.nodes.remove(group)
 
 
+    def test_scale(self):
+        from bl_operators.material_graph import resize
+        t = self.tree
+        src = md.add(t, 'COORDINATES')
+        md.output(t, src, 0, 'position')
+        pos = md.evaluate(t, 6, 3, size=3.)['position']
+        np.testing.assert_allclose(pos[0, 0], (.25, .25, 0))
+        np.testing.assert_allclose(pos[-1, -1], (2.75, 1.25, 0))
+        t.sizing, t.width_px, t.height_px = 'ABSOLUTE', 1, 1
+        np.testing.assert_allclose(md.evaluate(t, 7, 3, size=2.)['position'][1, 6], [1, 1, 0])
+        t.sizing, t.scale = 'RELATIVE', -1
+        np.testing.assert_allclose(md.evaluate(t, 4, 2, size=2., wrap=False)['position'][0, 0], [.5, .5, 0])
+        arr = np.array([[[0.], [1.]]], np.float32)
+        np.testing.assert_array_equal(resize(arr, 4, 1, True)[0, :, 0], [.25, .25, .75, .75])
+        np.testing.assert_array_equal(resize(arr, 4, 1, True, True)[0, :, 0], [0, 0, 1, 1])
+        for options in ({'width': 0}, {'height': -1}, {'size': 0}, {'budget': 1}):
+            with self.assertRaises(ValueError):
+                md.evaluate(t, **options)
+
+
+    def test_seed_inheritance(self):
+        from unittest.mock import patch
+        from dataclasses import replace
+        from bl_operators.material_nodes import OPERATIONS
+        # Probe the context at the CPU operation boundary independently of any noise algorithm.
+        def probe(ctx, data, settings):
+            return {'Value': np.random.default_rng(ctx.seed).random((ctx.height, ctx.width, 1), dtype=np.float32)}
+        child = md.new()
+        self.addCleanup(bpy.data.node_groups.remove, child)
+        child.seed = 13
+        md.output(child, md.add(child, 'CONSTANT'), 'Value', 'height')
+        parent = self.tree
+        parent.seed = 41
+        md.output(parent, md.group(parent, child), 0, 'height')
+        with patch.dict(OPERATIONS, CONSTANT=replace(OPERATIONS['CONSTANT'], fn=probe)):
+            first = md.evaluate(parent)['height']
+            np.testing.assert_array_equal(first, md.evaluate(child, seed=54)['height'])
+            self.assertFalse(np.array_equal(first, md.evaluate(parent, seed=0)['height']))
+            np.testing.assert_array_equal(first, md.evaluate(parent)['height'])
+
+
 if __name__ == "__main__":
     unittest.main(argv=["designer"], exit=False).result.wasSuccessful() or sys.exit(1)

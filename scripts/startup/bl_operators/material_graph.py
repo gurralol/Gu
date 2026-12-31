@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Material graph typing and compilation."""
+from collections import Counter
+from dataclasses import replace
 import numpy as np
+from .material_nodes import Context, OPERATIONS, COMPONENTS
 
 
 NUMERIC = {'SCALAR', 'HEIGHT', 'MASK'}
@@ -64,11 +67,6 @@ def _outputs(tree, selected=None):
 def outputs(tree):
     return {name: port.kind for name, port in _outputs(tree).items()}
 
-from collections import Counter
-from dataclasses import replace
-from .material_nodes import Context, OPERATIONS, COMPONENTS
-
-
 class Plan:
     """Topological order and last-use counts for one set of requested graph sinks."""
 
@@ -117,7 +115,18 @@ class Plan:
             self.roles.update(child.roles)
             self.dependencies.update(child.dependencies)
 
-    def run(self, ctx, overrides, stats):
+    def run(self, parent, overrides, stats):
+        tree = self.tree
+        if tree.sizing == 'RELATIVE':
+            w, h = [max(1, round(d * 2.**tree.scale)) for d in (parent.width, parent.height)]
+        else:
+            w, h = tree.width_px, tree.height_px
+        if max(w, h) > 8192 or w*h*4 > parent.budget:
+            raise ValueError(f"{tree.name} · Reduce resolution or increase working memory")
+        ctx = replace(parent, width=w, height=h)
+        ctx = replace(ctx, maps={k: resize(v, w, h, ctx.wrap, k.endswith('_ID'))
+                                 for k, v in ctx.maps.items() if k in self.roles},
+                      source=resize(ctx.source, w, h, ctx.wrap))
         readers = self.readers.copy()
         buffers = {}
 
@@ -138,12 +147,13 @@ class Plan:
                 data[socket.name] = value
             try:
                 if node in self.groups:
-                    result = self.groups[node].run(ctx, {}, stats)
+                    child = replace(ctx, seed=(ctx.seed + node.child.seed) & 0x7fffffff)
+                    result = self.groups[node].run(child, {}, stats)
                 else:
                     spec = OPERATIONS[node.op]
                     params = {name: getattr(node, 'p_' + name) for name in spec.params}
                     image = pixels(node.image) if node.op == 'IMAGE' and node.image else None
-                    result = spec.fn(replace(ctx, image=image), data, params)
+                    result = spec.fn(replace(ctx, image=resize(image, w, h, ctx.wrap)), data, params)
             except (ValueError, ArithmeticError, MemoryError) as error:
                 raise ValueError(f"{node.name} · {error}") from error
             if stats is not None:
@@ -158,7 +168,42 @@ class Plan:
                         raise ValueError(f"{node.name} returned invalid {port.name} data")
                 buffers[port] = value
             del result, data
-        return {name: read(port) for name, port in self.sinks.items()}
+        return {name: resize(read(port), parent.width, parent.height, ctx.wrap, port.kind == 'ID')
+                for name, port in self.sinks.items()}
+
+
+def resize(field, w, h, wrap=True, nearest=False):
+    """Sample pixel centers bilinearly. IDs always use nearest samples, including on seams."""
+    if field is None:
+        return None
+    if isinstance(field, dict):
+        return {k: resize(v, w, h, wrap) for k, v in field.items()}
+    if field.ndim != 3 or not min(field.shape):
+        raise ValueError("Provide a nonempty image with a channel axis")
+    if field.shape[:2] == (h, w):
+        return field
+    rows, cols, depth = field.shape
+    x = (np.arange(w, dtype=np.float64) + .5) * (cols / w)
+    y = (np.arange(h, dtype=np.float64) + .5) * (rows / h)
+    if nearest:
+        return field[y.astype(int)[:, None], x.astype(int)]
+
+    def indices(pos, n):
+        base = np.floor(pos-.5).astype(int)
+        bound = lambda i: i % n if wrap else i.clip(0, n-1)
+        return bound(base), bound(base+1), (pos-.5-base).astype(np.float32)
+
+    x0, x1, fx = indices(x, cols)
+    y0, y1, fy = indices(y, rows)
+    out = np.empty((h, w, depth), np.float32)
+    for start in range(0, h, 64):
+        slab = slice(start, start+64)
+        def row(index):
+            j = index[slab, None]
+            return field[j, x0]*(1-fx[:, None]) + field[j, x1]*fx[:, None]
+        blend = fy[slab, None, None]
+        out[slab] = row(y0)*(1-blend) + row(y1)*blend
+    return out
 
 
 def pixels(image):
@@ -179,11 +224,19 @@ def validate(tree):
     return True
 
 
-def evaluate(tree, width=256, height=256, *, outputs=None, overrides=None, seed=0, size=1., wrap=True,
-             maps=None, source=None, budget=512 << 20, stats=None):
+def evaluate(tree, width=256, height=256, *, outputs=None, overrides=None, seed=None, size=None, wrap=None,
+             maps=None, source=None, budget=None, stats=None):
     if isinstance(outputs, str):
         outputs = (outputs,)
-    ctx = Context(width, height, seed, size, wrap, maps or {}, source=source, budget=budget)
+    size = tree.size if size is None else size
+    seed = tree.seed if seed is None else seed
+    budget = tree.budget_mib << 20 if budget is None else budget
+    if not all(isinstance(d, int) and 1 <= d <= 8192 for d in (width, height)):
+        raise ValueError("Choose dimensions from 1 to 8192")
+    if not np.isfinite(size) or size <= 0 or budget < width*height*4:
+        raise ValueError("Use positive tile width and enough memory for one channel")
+    ctx = Context(width, height, seed, size, tree.wrap if wrap is None else wrap,
+                  maps or {}, source=source, budget=budget)
     return Plan(tree, outputs).run(ctx, overrides or {}, stats)
 
 
