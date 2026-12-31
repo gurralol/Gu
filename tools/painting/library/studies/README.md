@@ -90,3 +90,22 @@ Designer copies pin ID, revision and payload hash locally. Enable tracking
 only on copies that should receive explicit update previews. Handle changed
 control units, ranges and missing fields before accepting an upgrade. Existing
 projects retain the prior source even when the new graph is accepted.
+
+## Storage review
+
+Run `python3 tools/painting/library/launch_storage.py "$stage5"` after a clean
+migration test. Review `Storage.json` by pack and longest packed image edge.
+A preliminary 256 MiB review threshold leaves each current themed pack intact.
+Revisit that choice against measured installation times at every gate.
+The report groups all maps for one ID together, separates the fixed resolutions
+from items without an image and proposes further partitions by size. Verify
+header and manifest overhead, unsplittable items and dependency closure before
+creating new pack IDs. Preserve the previous archives for rollback. Never
+count a resolution-only alternative toward a new allocation.
+
+The actual index timer excludes file validation. The ZIP installation timer
+includes unpacking, private copying, validation and isolated native inspection.
+Warm query samples exclude decoding thumbnails. Future gate samples measure
+synthetic metadata in separate Linux Python processes. Repeat these checks on
+new payloads before each gate. Existing projects must reopen and evaluate in a
+fresh offline profile after all installed catalogs have been taken away.
