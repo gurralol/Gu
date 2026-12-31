@@ -309,7 +309,7 @@ def draw(layout, stack):
     layout.operator("material.paint_reference", icon='LINKED')
     from .material_anchors import draw_links
     draw_links(layout, stack)
-    layout.operator_menu_enum("material.paint_create_smart", "kind", text="Create Smart Asset", icon='ASSET_MANAGER')
+    layout.operator("material.paint_create_smart", text="Create Smart Mask", icon='ASSET_MANAGER').kind = 'mask'
     for index in reversed(range(len(layer.effects))):
         e = layer.effects[index]
         box = layout.box()

@@ -88,6 +88,9 @@ def apply_recipe(context, path, *, insert=False, resolution=1024):
     root = path.parent.parent.parent
     for item in material_pack.validate_pack(root, app_version=bpy.app.version)['items']:
         if item['kind'] == 'smart' and path == root / item['path']:
+            from . import material_smart
+            if item['features'] == [material_smart.FEATURE]:
+                return material_smart.apply(context, path, item, insert=insert, resolution=resolution)
             if item['features'] == ['material-paint-core-v1']:
                 from .material_shelf_core import apply
                 return apply(context, path, item, insert=insert, resolution=resolution)

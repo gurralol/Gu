@@ -62,8 +62,8 @@ def destination(context, name, insert, resolution):
             slot.link = old_link
             if slot.material != old:
                 slot.material = old
-        elif obj.material_slots:
-            obj.data.materials.pop(index=0)
+        elif len(obj.material_slots) == 1:
+            obj.data.materials.clear()
         if mat and not mat.users:
             bpy.data.materials.remove(mat)
         for collection in (bpy.data.node_groups, bpy.data.images):

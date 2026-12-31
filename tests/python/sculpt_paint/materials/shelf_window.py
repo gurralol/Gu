@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from shelf import make_pack
 
 folder = tempfile.TemporaryDirectory()
-pilot = Path(sys.argv[-1]) if '--' in sys.argv else None
+custom = '--' in sys.argv and sys.argv[-1] == 'custom'
+pilot = Path(sys.argv[-1]) if '--' in sys.argv and not custom else None
 
 
 def step(callback, interval=.75):
@@ -46,11 +47,19 @@ def setup():
     with viewport():
         obj = bpy.context.object
         obj.active_material.paint_stack.resolution = 128
+        if custom:
+            from bl_operators.material_smart import save
+            original = obj.active_material
+            bpy.ops.material.apply_steel()
+            saved = save(bpy.context, Path(folder.name), "Weathered Local", "smart")
+            obj.active_material = original
         bpy.ops.material.paint_stack_setup()
         bpy.ops.paint.texture_paint_toggle()
         bpy.ops.material.paint_stack_select()
         root = pilot or Path(folder.name)
-        if not pilot:
+        if custom:
+            root = saved.parents[2]
+        elif not pilot:
             make_pack(root)
         register_library(bpy.context, root)
         bpy.ops.ed.undo_push(message="Before using the material shelf")
@@ -61,7 +70,7 @@ def setup():
 def show():
     with viewport():
         assert bpy.ops.wm.call_asset_shelf_popover('INVOKE_DEFAULT', name='VIEW3D_AST_material_paint') == {'INTERFACE'}
-    step(search if pilot else click)
+    step(search if pilot or custom else click)
 
 
 def click():
@@ -109,7 +118,12 @@ def release(cancel):
 
 def verify_drop():
     stack = bpy.context.object.active_material.paint_stack
-    assert len(stack.layers) == 7 and stack.active.recipe_role == 'scratch'
+    assert len(stack.layers) == 7
+    if custom:
+        from bl_operators.material_smart import owners
+        assert next(owners(stack))['smart_base']['title'] == 'Weathered Local'
+    else:
+        assert stack.active.recipe_role == 'scratch'
     with viewport():
         assert bpy.ops.ed.undo() == {'FINISHED'}
     assert len(bpy.context.object.active_material.paint_stack.layers) == 1

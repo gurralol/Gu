@@ -236,6 +236,8 @@ def target_label(context, kind, replace):
 
 def apply_material(context, path, item, *, insert, resolution):
     kind = item["kind"]
+    if item['features'] == [material_smart.FEATURE]:
+        return material_smart.apply(context, path, item, insert=insert, resolution=resolution)
     if item['features'] == ['material-paint-core-v1']:
         from .material_shelf_core import apply
         apply(context, path, item, insert=insert, resolution=resolution)
@@ -499,7 +501,9 @@ def draw_material_shelf(layout, context):
     picker = row.operator("wm.call_asset_shelf_popover", text="Material Assets", icon='ASSET_MANAGER')
     picker.name = "VIEW3D_AST_material_paint"
     if hasattr(context.window_manager, 'material_browser'):
-        row.popover(panel="VIEW3D_PT_material_browser", text="", icon='FILEBROWSER')
+        browse = row.operator("wm.call_panel", text="", icon='FILEBROWSER')
+        browse.name = "VIEW3D_PT_material_browser"
+        browse.keep_open = True
     row.operator("material.paint_library_add", text="", icon='FILE_FOLDER')
     obj = getattr(context, 'image_paint_object', None)
     mat = obj and obj.active_material

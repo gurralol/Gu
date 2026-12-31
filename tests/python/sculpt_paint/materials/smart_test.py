@@ -30,6 +30,7 @@ def check(root):
     a = smart.save(ctx, root, "Stitched steel", "smart")
     b = smart.save(ctx, root, "Frozen steel", "smart", True)
     assert image.is_dirty and image.pixels[3] == 1.
+    assert item(a)['preview']['sha256'] != item(b)['preview']['sha256']
     for path in (a, b):
         with io.temporary_asset(path, item(path)) as block:
             data = block.paint_stack
@@ -59,7 +60,47 @@ def run():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         paths = check(root)
-        assert len(paths) == 3
+        a, b, m = paths
+        ctx = bpy.context
+        first = io.apply_recipe(ctx, a, resolution=64)
+        assert not first.paint_stack.layers[-2].coverage.pixels[3]
+        second = io.apply_recipe(ctx, b, resolution=64, insert=True)
+        assert len(stack().layers) == 12
+        assert stack().layers[-2].coverage.pixels[3] == 1
+        assert not stack().layers[4].coverage.pixels[3]
+        owner = next(smart.owners(stack()))
+        key = owner["recipe_instance"]
+        old = owner["smart_base"]
+        stack().layers[-2].coverage.pixels[7] = 1.
+        stack().layers[-2].color = (.8, .4, .4)
+        revision = smart.save(ctx, root, "Revised", "smart", uid=old["asset_id"], version=2)
+        assert bpy.ops.material.paint_instance(action='RESET', key=key) == {'FINISHED'}
+        assert stack().layers[-2].coverage.pixels[7] == 1.
+        assert stack().layers[-2].color[0] < .6
+        assert bpy.ops.material.paint_instance(action='UPDATE', key=key, filepath=str(revision)) == {'FINISHED'}
+        assert abs(stack().layers[-2].color[0] - .8) < 1e-5
+        assert stack().layers[-2].coverage.pixels[7] == 1.
+        original = stack().id_data
+        assert bpy.ops.material.paint_instance(action='UPDATE', key=key, filepath=str(revision)) == {'CANCELLED'}
+        assert original == stack().id_data
+        assert bpy.ops.material.paint_instance(action='REPLACE', key=key, filepath=str(a)) == {'FINISHED'}
+        assert stack().layers[-2].coverage.pixels[7] == 1.
+        assert bpy.ops.material.paint_instance(action='LOCAL', key=key) == {'FINISHED'}
+        assert not list(smart.owners(stack()))
+        assert stack().layers[4].coverage.pixels[7] == 0.
+        smart.apply(ctx, m, item(m), insert=True, resolution=64)
+        assert stack().active.effects[-1].frozen
+        owner = next(smart.owners(stack()))
+        assert owner["smart_base"]["recipe_kind"] == 'mask'
+        assert bpy.ops.material.paint_instance(action='REPLACE', key=owner['recipe_instance'],
+                                               filepath=str(a)) == {'CANCELLED'}
+        file = str(root / "Reusable.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=file)
+        if bpy.app.background:
+            bpy.ops.wm.open_mainfile(filepath=file)
+            assert next(smart.owners(stack()))["smart_base"]["recipe_kind"] == 'mask'
+            assert bpy.ops.material.paint_instance(action='RESET', key=key) == {'CANCELLED'}
+        print("PASS independent inserts, revision, downgrade protection, replace, reset, local copy and mask")
 
 
 def live():

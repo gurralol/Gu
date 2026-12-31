@@ -7,7 +7,7 @@ import tempfile
 
 import bpy
 import numpy as np
-from bpy.props import EnumProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, StringProperty
 
 from . import material_anchors, material_eval, material_generators, material_layers
 from . import material_pack, material_recipe as recipe, material_stack_v2 as v2, paint_stack as paint
@@ -114,6 +114,8 @@ def effect_data(source, target, refs, freeze, *, size=None):
     if source.version != 1 or source.kind not in {'SOURCE', 'GENERATOR', *(k for k, _, _ in material_effects.KINDS)}:
         raise ValueError(f"{source.name}: incompatible effect")
     external = source.anchor_uid and source.anchor_uid not in refs
+    if external and size is not None:
+        raise ValueError(f"{source.name}: missing internal reference")
     if external and not freeze:
         return None
     item = v2.add_effect(target, source.name)
@@ -171,12 +173,22 @@ def layer_data(source, layer, freeze, *, size=None):
             getattr(layer, role + "_settings").pattern_source = src.pattern_source
 
 
-def capture(block, stack, kind, freeze):
-    layers, roles, _, _ = describe(stack, kind, freeze)
+def capture(block, stack, kind, freeze, *, template=False):
+    if template:
+        layers = list(stack.layers)
+        known = set()
+        for layer in layers:
+            if not layer.uid or layer.uid in known or any(e.anchor_uid and e.anchor_uid not in known
+                                                       for e in layer.effects):
+                raise ValueError("Invalid local reference in recipe")
+            known.add(layer.uid)
+        roles = list(filter(None, stack.id_data["recipe_maps"].split(',')))
+    else:
+        layers, roles, _, _ = describe(stack, kind, freeze)
     data = block.paint_stack
     data.resolution = stack.resolution
     refs = {}
-    root = stack.active.group_uid
+    root = "" if template else stack.active.group_uid
     for source in layers:
         layer = data.layers.add()
         layer.uid = uuid4().hex
@@ -209,13 +221,26 @@ def capture(block, stack, kind, freeze):
 
 
 def swatch(block, stack, kind):
-    """Preview the selected source subset in UV space, including its current painted response."""
-    layer = stack.active
+    """Preview the included fields in the current UV layout."""
+    inputs = material_eval._Inputs(stack, stack.source_object, 1001)
+    # Only use captured content. An excluded stroke must not leak into a public thumbnail.
+    inputs.layers = list(block.paint_stack.layers)
+    inputs.index = {l.uid: i for i, l in enumerate(inputs.layers)}
     if kind == 'mask':
-        values = material_eval.effective_mask(stack, layer)[..., None]
+        mask = inputs.effects(inputs.layers[0])
+        values = (np.ones((inputs.size, inputs.size), np.float32) if mask is None else mask)[..., None]
     else:
-        inputs = material_eval._Inputs(stack, stack.source_object, 1001)
-        layers, samples = material_eval._extract(inputs, 'color', 1, selection(stack, kind))
+        blank = None
+        for layer in inputs.layers:
+            if not layer.fill and not layer.coverage:
+                if not blank:
+                    blank = paint.new_canvas(stack, "Blank Recipe Preview")
+                    blank.pack()
+                layer.coverage = blank
+        layers, samples = material_eval._extract(inputs, 'color', 1)
+        for layer in inputs.layers:
+            if blank and layer.coverage == blank:
+                layer.coverage = None
         region = np.s_[:stack.resolution, :stack.resolution]
         samples = {key: pixels.dense() if isinstance(pixels, material_eval.Plane) else pixels[region]
                    for key, pixels in samples.items()}
@@ -265,6 +290,7 @@ class MATERIAL_OT_create_smart(bpy.types.Operator):
     bl_idname = "material.paint_create_smart"
     bl_label = "Create Smart Asset"
 
+    revision: BoolProperty(name="Publish Next Revision", options={'SKIP_SAVE'})
     kind: EnumProperty(items=KINDS, name="Asset")
     name: StringProperty(name="Name")
     directory: StringProperty(name="Library Folder", subtype='DIR_PATH')
@@ -288,6 +314,8 @@ class MATERIAL_OT_create_smart(bpy.types.Operator):
         box.prop(self, "kind")
         box.prop(self, "name")
         box.prop(self, "directory")
+        if self.previous(context):
+            box.prop(self, "revision")
         box.prop(self, "paint", expand=True)
         try:
             _, roles, items, local = describe(context.object.active_material.paint_stack, self.kind,
@@ -305,14 +333,319 @@ class MATERIAL_OT_create_smart(bpy.types.Operator):
         except ValueError as ex:
             box.label(text=str(ex), icon='ERROR')
 
+    def previous(self, context):
+        return next((o["smart_base"] for o in owners(context.object.active_material.paint_stack)
+                     if o["smart_base"]["recipe_kind"] == self.kind), None)
+
     def execute(self, context):
         try:
-            path = save(context, bpy.path.abspath(self.directory), self.name, self.kind, self.paint == 'FREEZE')
+            previous = self.previous(context) if self.revision else None
+            if self.revision and not previous:
+                raise ValueError("Select an existing recipe to publish a revision")
+            path = save(context, bpy.path.abspath(self.directory), self.name, self.kind, self.paint == 'FREEZE',
+                        uid=previous["asset_id"] if previous else None, version=previous["revision"]+1 if previous else 1)
         except (ValueError, OSError, RuntimeError) as ex:
             self.report({'WARNING'}, str(ex))
             return {'CANCELLED'}
+        from .material_shelf import register_library
+        try:
+            register_library(context, path.parents[2])
+        except (ValueError, RuntimeError, OSError) as exc:
+            self.report({'WARNING'}, f"Saved in {path.parents[2]}. {exc}")
+            return {'FINISHED'}
         self.report({'INFO'}, f"Saved {path}")
         return {'FINISHED'}
 
 
-classes = (MATERIAL_OT_create_smart,)
+
+
+def load(path, item):
+    """Retain a local reset point made of known data fields, without importing a shader."""
+    from .material_shelf_io import temporary_asset
+    if item['features'] != [FEATURE] or item['kind'] not in {'mask', 'smart'}:
+        raise ValueError("Select an editable Smart Material or Smart Mask recipe")
+    with temporary_asset(path, item) as block:
+        data = block.paint_stack
+        if (block.get("recipe_format") != 1 or block.get("recipe_kind") != item['kind'] or
+                not data.layers or data.source_object or data.maps or data.version or
+                (item['kind'] == 'mask' and len(data.layers) != 1)):
+            raise ValueError("Invalid or newer recipe data")
+        local = bpy.data.materials.new(".Recipe · " + item['title'])
+        try:
+            roles = capture(local, data, item['kind'], True, template=True)
+            if set(roles) != set(item['required_maps']):
+                raise ValueError("Recipe dependencies changed. Rebuild the asset")
+            local["asset_id"] = item["id"]
+            local["revision"] = item["version"]
+            local["title"] = item["title"]
+            return local
+        except Exception:
+            bpy.data.materials.remove(local)
+            raise
+
+
+def bind(context, stack, base):
+    required = base['recipe_maps']
+    if required:
+        material_generators.bind(context, stack, required.split(','))
+
+
+def initialize(layer, src, ids, key, *, mask=False):
+    from . import paint_style
+    stack = layer.id_data.paint_stack
+    size = stack.resolution
+    if not mask:
+        layer_data(src, layer, True, size=size)
+        if src.coverage:
+            restored = image_copy(src.coverage, size)
+            paint.copy_pixels(stack, restored, layer.coverage)
+            bpy.data.images.remove(restored)
+            layer.coverage.pack()
+        if src.mask:
+            restored = image_copy(src.mask, size)
+            paint.add_mask(layer, restored)
+            bpy.data.images.remove(restored)
+        if src.pigment:
+            restored = image_copy(src.pigment, size)
+            color = material_eval._read(restored, size, 1001)
+            paint_style.store_color(layer, color[..., :3])
+            bpy.data.images.remove(restored)
+        layer["recipe_instance"] = key
+    for e in src.effects:
+        if e.anchor_uid and e.anchor_uid not in ids:
+            raise ValueError("Missing or forward reference in recipe")
+        attached = effect_data(e, layer, ids, True, size=size)
+        attached["recipe_instance"] = key
+    if layer.effects:
+        recipe.sync_effects(layer)
+    ids[src.uid] = layer.uid
+
+
+def apply(context, path, item, *, insert, resolution):
+    """Use the same staged operation for a shelf drop, browser trial or background insert."""
+    mask = item["kind"] == 'mask'
+    old = recipe.target(context).active_material
+    if mask and (not old or not old.paint_stack.active or old.paint_stack.active.locked):
+        raise ValueError("Select an unlocked paint layer")
+    key = uuid4().hex
+    with recipe.destination(context, item['title'], insert or mask, resolution) as mat:
+        base = load(path, item)
+        data, stack = base.paint_stack, mat.paint_stack
+        bind(context, stack, base)
+        if mask:
+            src = data.layers[0]
+            if not src.effects:
+                raise ValueError("Empty Smart Mask")
+            start = len(stack.active.effects)
+            initialize(stack.active, src, {}, key, mask=True)
+            owner = stack.active.effects[start]
+        else:
+            folders, ids = {}, {}
+            for group in data.groups:
+                dst = recipe.new_group(stack, group.name)
+                fields(group, dst, FOLDER)
+                dst.recipe = group.recipe
+                dst["recipe_instance"] = key
+                folders[group.uid] = dst.name
+            roots = [g for g in data.groups if not g.parent_uid]
+            if len(roots) != 1:
+                raise ValueError("Choose one recipe folder")
+            for group in data.groups:
+                if group.parent_uid:
+                    if group.parent_uid not in folders:
+                        raise ValueError("Missing parent in the recipe")
+                    stack.groups[folders[group.uid]].parent_uid = stack.groups[folders[group.parent_uid]].uid
+            for src in data.layers:
+                if src.group_uid not in folders:
+                    raise ValueError("Missing layer folder")
+                layer = recipe.insert_layer(mat, src.name, group=folders[src.group_uid])
+                initialize(layer, src, ids, key)
+            owner = stack.groups[folders[roots[0].uid]]
+        owner["smart_base"] = base
+        v2.validate(stack, context.object)
+    return mat
+
+
+def owners(stack):
+    if stack.active:
+        for item in (*material_layers.ancestors(stack.active), *stack.active.effects):
+            if item.get("smart_base"):
+                yield item
+
+
+def layout_signature(layer):
+    return [(e.kind, bool(e.anchor_uid), e.generator, e.map_role) for e in layer.effects]
+
+
+def pairs(stack, owner, base):
+    """Reject structural conflicts before changing a single value or paint image."""
+    key = owner["recipe_instance"]
+    mask = base["recipe_kind"] == 'mask'
+    if mask != (owner["smart_base"]["recipe_kind"] == 'mask'):
+        raise ValueError("Use the same kind of recipe")
+    current = [stack.active] if mask else [l for l in stack.layers if l.get("recipe_instance") == key]
+    if len(current) != len(base.paint_stack.layers):
+        raise ValueError("Layer count changed. Insert a separate copy to compare")
+    for layer, src in zip(current, base.paint_stack.layers):
+        effects = [e for e in layer.effects if e.get("recipe_instance") == key]
+        if ([(e.kind, bool(e.anchor_uid), e.generator, e.map_role) for e in effects] != layout_signature(src)
+                or (not mask and layer.recipe_role != src.recipe_role)):
+            raise ValueError(f"{layer.name} changed structure. Insert separately to keep local work")
+        yield layer, src, effects
+
+
+def differences(stack, owner, base):
+    previous = owner["smart_base"]
+    yield f"{previous['title']} v{previous['revision']} → {base['title']} v{base['revision']}"
+    for layer, src, effects in pairs(stack, owner, base):
+        changes = []
+        if base["recipe_kind"] == 'smart':
+            changes = [k.replace('_', ' ') for k in LAYER if str(getattr(src, k)) != str(getattr(layer, k))]
+        for e, item in zip(effects, src.effects):
+            if any(str(getattr(e, k)) != str(getattr(item, k)) for k in EFFECT):
+                changes.append(e.name)
+        if changes:
+            yield layer.name + " · " + ", ".join(changes)
+    yield "Keep local paint, masks and extra effects"
+
+
+def update_instance(context, key, action, base=None):
+    """Reset, replace or apply a revision on a copy, leaving the previous material recoverable."""
+    from . import material_effects
+    old = context.object.active_material
+    stack = old.paint_stack
+    origin = next((o for o in owners(stack) if o.get('recipe_instance') == key), None)
+    if not origin:
+        raise ValueError("Select a recipe instance")
+    previous = origin["smart_base"]
+    if action == 'LOCAL':
+        del origin['smart_base']
+        return old
+    if action == 'RESET':
+        base = previous
+    if not base:
+        raise ValueError("Select a recipe")
+    if action == 'UPDATE' and (base['asset_id'] != previous['asset_id'] or base['revision'] <= previous['revision']):
+        raise ValueError("Select a newer revision of this asset or choose Replace")
+    list(pairs(stack, origin, base))
+    with recipe.destination(context, old.name, True, stack.resolution) as mat:
+        stack = mat.paint_stack
+        owner = next(o for o in owners(stack) if o.get('recipe_instance') == key)
+        bind(context, stack, base)
+        mask = base["recipe_kind"] == 'mask'
+        if not mask:
+            groups = [g for g in stack.groups if g.get('recipe_instance') == key]
+            if len(groups) != len(base.paint_stack.groups):
+                raise ValueError("Folder layout changed. Insert separately")
+            for target, src in zip(groups, base.paint_stack.groups):
+                fields(src, target, FOLDER)
+                target.recipe = src.recipe
+        ids = {}
+        for layer, src, effects in pairs(stack, owner, base):
+            if not mask:
+                layer.material_outputs.clear()
+                layer_data(src, layer, True, size=stack.resolution)
+            for dst, e in zip(effects, src.effects):
+                fields(e, dst, EFFECT)
+                if dst.kind == 'CURVE':
+                    material_effects.new_curve(dst)
+                    copy_curve(material_effects.curve_node(e).mapping, material_effects.curve_node(dst).mapping)
+                if dst.kind != 'PAINT':
+                    dst.frozen = image_copy(e.frozen, stack.resolution)
+                dst.texture = image_copy(e.texture)
+                if e.anchor_uid:
+                    if e.anchor_uid not in ids:
+                        raise ValueError("Reference order changed")
+                    dst.anchor_uid = ids[e.anchor_uid]
+            ids[src.uid] = layer.uid
+            recipe.sync_effects(layer)
+        owner["smart_base"] = base
+        v2.validate(stack, context.object)
+    return mat
+
+
+def from_path(path):
+    path = Path(path).resolve()
+    if len(path.parents) >= 3 and path.name == "asset.blend":
+        root = path.parents[2]
+        data = material_pack.validate_pack(root, app_version=bpy.app.version)
+        for item in data["items"]:
+            if path == root / item["path"]:
+                return load(path, item)
+    raise ValueError("Select asset.blend inside a local recipe pack")
+
+
+class MATERIAL_OT_smart_instance(bpy.types.Operator):
+    """Preview and apply a recipe change, retaining local paint"""
+    bl_idname = "material.paint_instance"
+    bl_label = "Edit Smart Asset"
+    bl_options = {'UNDO'}
+
+    key: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    action: EnumProperty(items=[('RESET', "Reset", ""), ('LOCAL', "Make Local", ""),
+                                ('UPDATE', "Update", ""), ('REPLACE', "Replace", "")])
+    filepath: StringProperty(name="Asset", subtype='FILE_PATH', options={'SKIP_SAVE'})
+
+    def owner(self, context):
+        stack = context.object.active_material.paint_stack
+        return next((o for o in owners(stack) if o['recipe_instance'] == self.key), None)
+
+    def invoke(self, context, _event):
+        if not self.owner(context):
+            return {'CANCELLED'}
+        self.check(context)
+        return context.window_manager.invoke_props_dialog(self, width=440, confirm_text=self.action.title())
+
+    def check(self, context):
+        owner = self.owner(context)
+        if not owner:
+            return False
+        temp = None
+        try:
+            base = owner["smart_base"]
+            if self.action in {'UPDATE', 'REPLACE'}:
+                temp = base = from_path(bpy.path.abspath(self.filepath))
+            self._changes = list(differences(context.object.active_material.paint_stack, owner, base))
+        except (ValueError, RuntimeError, OSError) as exc:
+            self._changes = [str(exc)]
+        finally:
+            if temp:
+                bpy.data.materials.remove(temp)
+        return True
+
+    def draw(self, context):
+        if self.action == 'LOCAL':
+            self.layout.label(text="Keep these edits and disconnect the recipe?")
+            return
+        if self.action in {'UPDATE', 'REPLACE'}:
+            self.layout.prop(self, "filepath")
+        for line in getattr(self, "_changes", ()):
+            self.layout.label(text=line, translate=False)
+
+    def execute(self, context):
+        base = None
+        try:
+            if self.action in {'UPDATE', 'REPLACE'}:
+                base = from_path(bpy.path.abspath(self.filepath))
+            update_instance(context, self.key, self.action, base)
+        except (RuntimeError, ValueError, OSError) as exc:
+            if base and not base.users:
+                bpy.data.materials.remove(base)
+            self.report({'WARNING'}, str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+def draw_instances(layout, stack):
+    for owner in owners(stack):
+        base = owner["smart_base"]
+        box = layout.box()
+        box.label(text=f"{base['title']} · v{base['revision']}", icon='ASSET_MANAGER', translate=False)
+        for row in (('RESET', 'LOCAL'), ('UPDATE', 'REPLACE')):
+            buttons = box.row(align=True)
+            for action in row:
+                op = buttons.operator("material.paint_instance", text="Make Local" if action == 'LOCAL' else action.title())
+                op.action, op.key = action, owner["recipe_instance"]
+
+
+classes = (MATERIAL_OT_create_smart, MATERIAL_OT_smart_instance)

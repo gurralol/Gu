@@ -811,6 +811,9 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     steel = group and group.recipe == 'STEEL'
     if steel:
         draw_steel_controls(layout, group)
+    if stack.version == 2:
+        from bl_operators.material_smart import draw_instances
+        draw_instances(layout, stack)
     header, channels = layout.panel("paint_layer_channels", default_closed=bool(steel))
     header.label(text="Material Channels")
     if channels:
@@ -833,6 +836,9 @@ def draw_material_layers(layout, context, material, *, viewport=False):
             draw_effects(panel, stack)
     panel = layer_section(layout, "operations", "Layer Operations")
     if panel:
+        if stack.version == 2 and group:
+            panel.operator("material.paint_create_smart", text="Create Smart Material",
+                           icon='ASSET_MANAGER').kind = 'smart'
         draw_steel_action(panel, obj, stack)
         if len(obj.material_slots) > 1:
             panel.operator("material.paint_all_slots")
