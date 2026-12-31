@@ -45,7 +45,7 @@ def signatures(context, target, options, selected, *, automatic=False, tile=1001
     from .material_bake import Source, sources, instances
     high = sources(target, options)
     base = blake2b(digest_size=24)
-    _tag(base, target.size, target.uv, tile)
+    _tag(base, target.size, target.uv, tile, options.supersample, options.padding)
     fields = {role: blake2b(digest_size=24) for role in selected}
     if high:
         fields['RAY_ERRORS'] = blake2b(digest_size=24)

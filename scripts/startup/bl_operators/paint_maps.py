@@ -110,10 +110,12 @@ def rasterize(mesh, slots, size, mode):
     return rgba
 
 
-def packed_map(name, rgba):
+def packed_map(name, rgba, *, channel_packed=False):
     height, width = rgba.shape[:2]
     image = bpy.data.images.new(name, width, height, alpha=True, float_buffer=True)
     image.colorspace_settings.name = 'Non-Color'
+    if channel_packed:
+        image.alpha_mode = 'CHANNEL_PACKED'
     image.pixels.foreach_set(rgba.ravel())
     image.update()
     image.pack()

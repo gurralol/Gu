@@ -32,7 +32,9 @@ def start():
     settings.high.name = "Cube_high"
     bpy.context.collection.objects.link(settings.high)
     settings.match = 'NAME'
-    settings.page = 'MAPS'
+    settings.page = 'COMMON'
+    settings.supersample = '2'
+    settings.padding = 2
     settings.use_material_id = True
     settings.use_thickness = True
     settings.use_bent_normal = True

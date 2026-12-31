@@ -8,6 +8,7 @@ from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, Po
 from bpy.types import Operator, PropertyGroup
 
 from . import paint_maps
+from .material_bake_tiles import filter_tiles, numbers, resolve
 
 classes = ()  # Registered explicitly, after paint_stack.
 MAPS = {
@@ -28,6 +29,12 @@ def mesh_only(_self, obj):
 
 
 class MaterialBakeSettings(PropertyGroup):
+    tiles: StringProperty(name="UV Tiles", description="Comma-separated UDIMs, empty for all bound tiles")
+    supersample: EnumProperty(name="Supersampling", items=[
+        ('1', "Off", "One sample per pixel"), ('2', "2 × 2", "Four samples per pixel"),
+        ('4', "4 × 4", "Sixteen samples per pixel")])
+    padding: IntProperty(name="Edge Padding", min=0, max=64, subtype='PIXEL', default=0,
+                         description="Extend RGB into unused pixels while keeping the original coverage alpha")
     sculpt_layer: StringProperty(name="Sculpt Layer", description="Leave blank to use the active sculpt layer")
     color: StringProperty(name="Color Attribute", description="Leave blank to use the active paint color attribute")
     curvature_source: EnumProperty(name="Curvature From", items=[
@@ -277,13 +284,14 @@ def prepare(context, options):
         raise ValueError("Select at least one mesh map")
     result = list(targets(context, options))
     for target in result:
+        numbers(target, options)
         check_target(context, target, options)
     return result
 
 
-def estimate(sets, selected):
+def estimate(sets, selected, options=None):
     """Lower bound for the uncompressed output images."""
-    return sum(t.size**2 for t in sets) * len(selected) * 16
+    return sum(t.size**2 * (len(numbers(t, options)) if options else 1) for t in sets) * len(selected) * 16
 
 
 def configuration(context, requested=None):
@@ -319,22 +327,33 @@ def bake(context, *, cancel=None, progress=None, requested=None):
     try:
         for target in sets:
             stack = target.mat.paint_stack
-            todo = selected
             if requested is not None:
                 paint_maps.validate_maps(context)
-                todo = [r for r in selected if not stack.maps.get(r) or stack.maps[r].stale]
-            if not todo:
-                continue
-            keys = signatures(context, target, options, todo, automatic=requested is not None)
-            outputs = render(context, target, options, todo)
-            for role, pixels in outputs.items():
-                image = paint_maps.packed_map(target.mat.name + " " + role.title(), pixels)
-                staged.append((stack, role, image, keys[role]))
-                if role == 'RAY_ERRORS':
-                    result['misses'] += int(pixels[..., 0].sum())
-                    result['wrong'] += int(pixels[..., 1].sum())
-                else:
-                    result['maps'] += 1
+            batches = {}
+            keys = {}
+            for tile in numbers(target, options):
+                todo = selected
+                if requested is not None:
+                    todo = [r for r in selected if not stack.maps.get(map_key(r, tile)) or
+                            stack.maps[map_key(r, tile)].stale]
+                if not todo:
+                    continue
+                keys[tile] = signatures(context, target, options, todo, automatic=requested is not None, tile=tile)
+                images = render(context, target, options, todo, tile)
+                for role in images:
+                    images[role] = resolve(images[role], role, target.size)
+                batches[tile] = images
+            filter_tiles(batches, options)
+            for tile, outputs in batches.items():
+                for role, pixels in outputs.items():
+                    name = map_key(role, tile)
+                    image = paint_maps.packed_map(target.mat.name + " " + name.title(), pixels, channel_packed=True)
+                    staged.append((stack, name, image, keys[tile][role]))
+                    if role == 'RAY_ERRORS':
+                        result['misses'] += int(pixels[..., 0].sum())
+                        result['wrong'] += int(pixels[..., 1].sum())
+                    else:
+                        result['maps'] += 1
     except Exception:
         for _, _, image, _ in staged:
             bpy.data.images.remove(image)
@@ -384,8 +403,16 @@ def draw_settings(layout, context):
         layout.prop(options, "scope")
         if obj and obj.type == 'MESH':
             layout.prop_search(options, "uv", obj.data, "uv_layers", text="UV Map")
-        layout.prop(options, "resolution")
-        layout.label(text="0 uses the texture set size", icon='INFO')
+        if len(sets) == 1:
+            row = layout.row()
+            row.enabled = False
+            row.prop(sets[0].mat.paint_stack, "resolution", text="Set Resolution")
+        else:
+            layout.label(text="Resolution follows each texture set", icon='INFO')
+        layout.prop(options, "tiles")
+        layout.label(text="Leave UV Tiles empty to bake all bound tiles", icon='INFO')
+        layout.prop(options, "supersample")
+        layout.prop(options, "padding")
         for t in sets:
             layout.label(text=f"{t.obj.name} · {t.mat.name} · {t.uv} · {t.size}px", translate=False)
         layout.prop(options, "overlap")
@@ -416,8 +443,16 @@ def draw_settings(layout, context):
             layout.prop(options, "radius_space")
             layout.prop(options, "radius")
     count = len(roles(options))
-    size = estimate(sets, roles(options)) / 1024**2
+    try:
+        size = estimate(sets, roles(options), options) / 1024**2
+    except ValueError as ex:
+        layout.label(text=str(ex), icon='ERROR', translate=False)
+        return
     layout.label(text=f"Texture sets: {len(sets)} · Maps: {count} · {size:.1f} MiB output", translate=False)
+    if options.supersample != '1':
+        largest = max((t.size for t in sets), default=0)
+        samples_mib = (largest * int(options.supersample))**2 * count * 16 / 1024**2
+        layout.label(text=f"Largest supersampled tile: {samples_mib:.1f} MiB", translate=False)
     layout.operator("material.check_bake", icon='CHECKMARK')
 
 

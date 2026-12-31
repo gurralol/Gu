@@ -300,7 +300,7 @@ def geometry_bend(hits, low, tri, options, size):
     bends, heights = source.creases
     radius = options.radius
     if options.radius_space == 'TEXEL':
-        radius *= texel_size(low, tri, size)
+        radius *= texel_size(low, tri, size)*int(options.supersample)
     fade = 1 - np.clip(hits.weights * heights[hits.faces] / radius, 0, 1)
     values = bends[hits.faces] * fade
     return np.take_along_axis(values, np.abs(values).argmax(axis=1)[:, None], axis=1)
@@ -321,7 +321,7 @@ def normal_bend(normals, position, step, options):
         bend = np.sum(change * unit(delta), axis=2) * valid
         for region in (a, b):
             np.copyto(field[region], bend, where=np.abs(bend) > np.abs(field[region]))
-    radius = (options.radius if options.radius_space == 'TEXEL' else
+    radius = (options.radius*int(options.supersample) if options.radius_space == 'TEXEL' else
               options.radius / np.maximum(step, 1e-8))
     # Spread the strongest local response inside valid UV coverage only.
     for i in range(1, min(64, int(np.max(np.where(step > 0, radius, 0))))):
@@ -340,7 +340,8 @@ def normal_bend(normals, position, step, options):
 
 def render(context, target, options, selected, tile=1001):
     from .material_bake import Source, evaluated, instances, sources
-    size = target.size
+    factor = int(options.supersample)
+    size = target.size*factor
     with ExitStack() as cleanup:
         def surface(source, uv=None):
             mesh = cleanup.enter_context(evaluated(context, source.obj, uv))
@@ -401,6 +402,8 @@ def render(context, target, options, selected, tile=1001):
             normals = outputs.get('NORMAL')
             if normals is None:
                 normals = paint_maps.map_values(target.mat.paint_stack, 'NORMAL', tile)
+                if factor != 1:
+                    normals = np.repeat(np.repeat(normals, factor, axis=0), factor, axis=1)
             bend = normal_bend(normals, position, step, options)
             for role in bends:
                 outputs[role][..., :3] = (.5 + .5*bend if role == 'CURVATURE' else np.maximum(-bend, 0))[..., None]

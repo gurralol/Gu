@@ -215,7 +215,7 @@ adding more generator types.
 - [x] **6.5** Add per-texel AO, bent normals and thickness with deterministic samples, distance limits and self-occlusion controls. Define open-surface miss behavior. Compare an isolated plane, enclosed corner and slab of known thickness.
 - [x] **6.6** Generate signed height, displacement, curvature and cavity from selected geometry or baked normals. Expose radius in object units or texels. Test smooth faces, hard creases and UV seams independently.
 - [x] **6.7** Bind sculpt layer masks, relief and color attributes. Preserve the existing sculpt refresh workflow. Check stale signatures after sculpt, modifier, transform, source selection and topology edits.
-- [ ] **6.8** Bake explicit sparse UDIM lists and multiple sets. Add supersampling, edge padding, island-aware dilation and matching adjacent tile sampling. Verify 1001, 1002 and 1011 with an absent neighbor and a crossing island.
+- [x] **6.8** Bake explicit sparse UDIM lists and multiple sets. Add supersampling, edge padding, island-aware dilation and matching adjacent tile sampling. Verify 1001, 1002 and 1011 with an absent neighbor and a crossing island.
 - [ ] **6.9** Cache per-map signatures. Rebake only invalid outputs. Stage a complete replacement and commit atomically. Cancel halfway through a multi-set job and confirm existing maps, anchors and painted masks survive.
 - [ ] **6.10** Add queue progress, per-map inspection, failed-ray counts, saved bake presets and background operators. Reproduce the same bake from a clean file without a window.
 
@@ -477,3 +477,5 @@ measurements where relevant, limitations and the path to any external review fil
 **4.6** — Release 38a79b89215c, foreground `gpu_live.py` verified missing compute, forced half-height dispatch and simulated Vulkan device loss after two blocks. Failed requests discarded partial cache entries and replayed all channels, matching CPU exactly. Headless `runtime_test.py` passed 11/11 plus `evaluation_test.py` and `steel_delivery.py`. Real hardware reset was not induced.
 
 **4.7** — Release 38a79b89215c, `runtime_test.py` passed 14/14 after fixing non-contiguous broadcast fills during spill. Verified quota eviction, version rejection, corruption and missing-directory recovery, simulated read-only/full disk, failed rename cleanup and equivalent output after deleting the cache and reopening the saved project. Disk spill is opt-in and session-local.
+
+**6.8** — 38a79b89215c `bake_test.py` passed 12 tests including two selected objects, a cross-tile island on 1001, 1002 and 1011, absent 1012, explicit tile subsets, no 1010-to-1011 wrapping, partial coverage and exact integer IDs. Nearest-island dilation copies RGB without filling coverage alpha. `bake_live.py` verified 2×2 samples and padding with undo at both scales. Supersampled buffers are resolved one tile at a time. Resolved outputs still share memory until a whole set has been padded.

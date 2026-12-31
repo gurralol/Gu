@@ -337,6 +337,52 @@ class BakeTest(unittest.TestCase):
             bake.bake(self.context)
             self.assertFalse(entry.stale)
 
+    def test_sparse_tiles(self):
+        from bl_operators.material_bake_tiles import dilate, halo
+        obj = plane("Crossing")
+        for loop in obj.data.uv_layers.active.uv:
+            loop.vector = (.33 + loop.vector.x, .33 + loop.vector.y)
+        obj.data.update()
+        mat = bpy.data.materials.new("Crossing")
+        obj.data.materials.append(mat)
+        select(obj)
+        stack = mat.paint_stack
+        stack.resolution = 32
+        stack.tile_list = '1001,1002,1011'
+        self.assertEqual({'FINISHED'}, bpy.ops.material.paint_stack_setup(editable=True))
+        mat.pass_index = 443
+        self.low.select_set(True)
+        self.options.scope = 'SELECTED'
+        self.options.supersample = '2'
+        self.options.padding = 2
+        self.choose('MATERIAL_ID', 'NORMAL', 'POSITION', 'COVERAGE')
+        self.assertEqual(bake.bake(self.context)['maps'], 16)
+        self.assertEqual(len(self.stack.maps), 4)
+        self.stack = stack
+        self.assertNotIn('COVERAGE.1012', stack.maps)
+        self.assertTrue(self.image("COVERAGE.1011")[0, 20, 3])
+        self.assertTrue(self.image("COVERAGE.1002")[20, 0, 3])
+        self.assertEqual(self.image("COVERAGE")[20, 10, 3], .5)
+        self.assertEqual(self.image("MATERIAL_ID")[20, 10, 0], 443)
+        self.assertEqual(self.image("MATERIAL_ID")[20, 9, 0], 443)
+        self.assertEqual(self.image("MATERIAL_ID")[20, 9, 3], 0)
+        positions = self.image("POSITION.1002")[20, 0, 0] - self.image("POSITION")[20, -1, 0]
+        self.assertAlmostEqual(positions, 1/32, places=5)
+        self.options.scope = 'ACTIVE'
+        self.options.tiles = '1012'
+        with self.assertRaisesRegex(ValueError, "distinct tiles"):
+            bake.bake(self.context)
+        self.options.tiles = '1011'
+        self.assertEqual(bake.bake(self.context)['maps'], 4)
+        left = np.zeros((8, 8, 4), np.float32)
+        right = left.copy()
+        left[:, -1] = (1, 0, 0, 1)
+        right[:, 3] = (0, 1, 0, 1)
+        result = dilate({1001: left, 1002: right}, 1002, 2)
+        np.testing.assert_array_equal(result[3, 0], (1, 0, 0, 0))
+        np.testing.assert_array_equal(result[3, 2], (0, 1, 0, 0))
+        self.assertFalse(halo({1010: left, 1011: right}, 1011, 1)[:, 0].any())
+
 
 if __name__ == "__main__":
     if not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(BakeTest)).wasSuccessful():
