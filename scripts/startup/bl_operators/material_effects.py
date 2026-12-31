@@ -8,6 +8,7 @@ from . import material_stack_v2 as v2, material_generators
 
 
 KINDS = [
+    ('COLOR', "Color Correction", "Adjust the accumulated mask or a layer channel"),
     ('SHARPEN', "Sharpen", "Adjust the accumulated mask or a layer channel"),
     ('BLUR', "Blur", "Adjust the accumulated mask or a layer channel"),
     ('CURVE', "Curves", "Adjust the accumulated mask or a layer channel"),
@@ -18,6 +19,7 @@ KINDS = [
 
 
 FILTERS = {
+    'COLOR': ("exposure", "contrast", "saturation"),
     'SHARPEN': ("radius", "amount", "wrap"),
     'BLUR': ("radius", "wrap"),
     'CURVE': (),
@@ -64,6 +66,12 @@ def filter_image(effect, pixels):
         if effect.target == 'LAYER' and effect.channel == 'height':
             return sharpened
         return np.clip(sharpened, 0, 1)
+    if effect.kind == 'COLOR':
+        value = (pixels * 2 ** effect.exposure - .5) * effect.contrast + .5
+        if value.ndim == 3 and value.shape[-1] == 3:
+            gray = value @ np.array((.2126, .7152, .0722), np.float32)
+            return np.maximum(gray[..., None] + effect.saturation * (value - gray[..., None]), 0)
+        return value if effect.target == 'LAYER' and effect.channel == 'height' else np.clip(value, 0, 1)
     raise ValueError("Unsupported filter")
 
 
@@ -222,6 +230,8 @@ class MATERIAL_OT_add_effect(bpy.types.Operator):
             v2.validate(stack, context.object)
             label = next(name for kind, name, _ in KINDS if self.kind == kind)
             effect = v2.add_effect(layer, label, kind=self.kind)
+            if self.kind == 'COLOR':
+                effect.target = 'LAYER'
             if self.kind == 'CURVE':
                 new_curve(effect)
             if self.kind == 'PAINT':
@@ -326,7 +336,8 @@ def draw(layout, stack):
             if e.kind == 'CURVE' and e.curve_tree and e.curve_tree.nodes.get("Response"):
                 box.template_curve_mapping(curve_node(e), "mapping", type='NONE')
             for prop in FILTERS[e.kind]:
-                box.prop(e, prop)
+                if prop != "saturation" or (e.target == 'LAYER' and e.channel == 'color'):
+                    box.prop(e, prop)
             continue
         if e.kind == 'FILL':
             box.prop(e, "target", expand=True)

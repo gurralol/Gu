@@ -199,7 +199,7 @@ adding more generator types.
 - [x] **5.1** Add an optional workspace through existing workspace mechanisms. Provide 3D, UV and split layouts, a shelf, texture sets, layer list and properties. Keep current startup workspaces and Sculpt/Texture Paint shortcuts intact.
 - [x] **5.2** Synchronize selection between material slots, visible sets, UV tiles and canvas. Indicate the active paint target, mask or channel in both editors. Test switching while no object or no UV is selected.
 - [x] **5.3** Add nested folders, thumbnails, visibility isolation, locks, multiselect, drag reorder, duplicate and search. Treat a grouped move as one undo. Validate anchors and clipping after reparenting.
-- [ ] **5.4** Implement ordered mask and layer effects. Add paint, fill, generator, levels, curves, blur, sharpen and color correction one family per commit. Support bypass, reorder, reset, copy and independent opacity. Define bottom-to-top evaluation.
+- [x] **5.4** Implement ordered mask and layer effects. Add paint, fill, generator, levels, curves, blur, sharpen and color correction one family per commit. Support bypass, reorder, reset, copy and independent opacity. Define bottom-to-top evaluation.
   - [x] **5.4a** Paint masks and common stack controls.
   - [x] **5.4b** Fill and channel routing.
   - [x] **5.4c** Generator picker and controls.
@@ -508,3 +508,5 @@ measurements where relevant, limitations and the path to any external review fil
 **5.6** — Reviewed [Painter channel choices](https://experienceleague.adobe.com/en/docs/substance-3d-painter/using/interface/texture-set/texture-set-settings). cdb024ffe34e passed `channels_test.py`, `output_test.py` and foreground `channels_live.py`, including 1.25× UI, cancel, undo, missing input, duplicate, save, reopen, PNG and EXR. Opacity leaves layer alpha intact. Height detail is reoriented onto normalized authored vectors in OpenGL tangent space before optional DirectX green inversion. Additional channels are opt-in per layer and appear in Preview Export and delivered images. The original live shader remains unchanged. HDR emission requires EXR. Screenshots in `~/Documents/ChatGPT/BlendPhys/Materials/Stage3/Bake`.
 
 **5.4g** — Foreground and background tests show the blurred step regains contrast without overshooting mask bounds. Height filtering preserves signed values.
+
+**5.4** — Color correction completes the eight families. Bottom-to-top in each scope, topmost shown first. Opacity, bypass, copy, reset and movement apply to both scopes. Linear RGB luminance and exposure checked numerically in both test modes. Effects on layer content target the four standard authoring channels. Extra outputs use their own controls.

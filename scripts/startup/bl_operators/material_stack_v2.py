@@ -43,6 +43,9 @@ class MaterialPaintEffect(PropertyGroup):
     radius: IntProperty(name="Radius", min=1, max=512, default=2, subtype='PIXEL', update=update_effect)
     wrap: BoolProperty(name="Wrap", update=update_effect)
     amount: FloatProperty(name="Amount", default=1, min=0, max=8, update=update_effect)
+    exposure: FloatProperty(name="Exposure", subtype='NONE', min=-16, max=16, default=0, update=update_effect)
+    contrast: FloatProperty(name="Contrast", min=0, max=4, default=1, update=update_effect)
+    saturation: FloatProperty(name="Saturation", min=0, max=4, default=1, update=update_effect)
     expanded: BoolProperty(default=True)
     target: EnumProperty(name="Affect", items=[('MASK', "Mask", ""), ('LAYER', "Layer", "")], update=update_effect)
     operation: EnumProperty(name="Combine", items=[

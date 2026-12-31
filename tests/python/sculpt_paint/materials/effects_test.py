@@ -131,6 +131,14 @@ def more(stack):
     ops.paint_effect_remove(uid=layer.effects[-1].uid)
     print("PASS Sharpen")
 
+    ops.paint_effect(kind='COLOR')
+    e = layer.effects[-1]
+    e.saturation, e.exposure = 0, 1
+    rgb = ev.evaluate(stack, 'color')[0][0, 0]
+    np.testing.assert_allclose(rgb, 2 * np.dot(layer.color[:], (.2126, .7152, .0722)), atol=1e-6)
+    ops.paint_effect_remove(uid=e.uid)
+    print("PASS Color Correction")
+
 
 def live():
     try:
