@@ -250,7 +250,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.2a10** Nature · generator 002–006 (5).
 - [x] **L7.2a11** Nature · brush 002–008 (7).
 - [x] **L7.2a12** Nature · brush 009–015 (7).
-- [ ] **L7.2a13** Nature · grunge 002–010 (9).
+- [x] **L7.2a13** Nature · grunge 002–010 (9).
 - [ ] **L7.2a14** Nature · grunge 011–019 (9).
 - [ ] **L7.2a15** Nature · grunge 020–028 (9).
 - [ ] **L7.2a16** Nature · filter 002–006 (5).
@@ -538,3 +538,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.2a11** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 2.71 s · 3,618,894 bytes. Increased snow powder coverage after faint dabs. Checked leaf orientation and rake widths. See `Stage5/Review/L7.2a11/report.json` and `sheet.png`.
 
 **L7.2a12** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 2.874 s · 2,805,978 bytes. Inspected grass fans, ivy, forked roots, foamy buildup, fracture marks, soft glow and pebbles. See `Stage5/Review/L7.2a12/report.json` and `sheet.png`.
+
+**L7.2a13** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 4.158 s · 5,665,169 bytes. Replaced sparse negative gaps with actual mud droplets and inspected leaf and resin detail. See `Stage5/Review/L7.2a13/report.json` and `sheet.png`.

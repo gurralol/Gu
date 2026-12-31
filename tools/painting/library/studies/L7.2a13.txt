@@ -1,0 +1,9 @@
+Flaked Bark | island 19 | grain 6 8 vertical | subtract .57 .87 .09 .61
+Leaf Mold | !clouds 17 2.4 | !edge 33 | max .59 .73 .52 .83
+Rot Pockets | !cells 17 | !noise 5 | multiply .93 .71 .32 .71
+Pine Resin | drop 9 6 .11 .54 .04 .13 horizontal 2 | !grain 8 6 vertical | union .52 1.15 .24 .75
+Fallen Needles | needle 21 24 .15 .32 .05 .02 vertical 2 | grain 9 12 falling | max .91 .73 .31 .78
+Spore Clusters | !cells 112 | cells 6 | multiply .88 .65 .45 .73
+Leaf Vein Lace | fern 6 4 .038 .5 .014 .025 horizontal .9 | !edge 42 | max .84 .75 .58 .93
+Silty Water | grain 4 5 | clouds 7 1.9 | difference .61 1.33 .15 .53
+Mud Spatter | !cells 21 | !noise 6 | multiply .69 .72 .31 .74
