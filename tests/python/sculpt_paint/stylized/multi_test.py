@@ -107,3 +107,17 @@ bpy.ops.ed.undo()
 np.testing.assert_array_equal(before, read())
 bpy.ops.ed.redo()
 np.testing.assert_array_equal(after, read())
+
+if native:
+    import tempfile
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / "stroke.blend")
+        assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+        assert bpy.ops.ed.undo() == {'FINISHED'}
+        np.testing.assert_array_equal(before, read())
+        assert bpy.ops.ed.redo() == {'FINISHED'}
+        np.testing.assert_array_equal(after, read())
+        assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+        np.testing.assert_array_equal(after, read())
+        assert not bpy.ops.ed.undo.poll()
+    print("PASS one projected gesture across native targets, undo after save and cold reopen")

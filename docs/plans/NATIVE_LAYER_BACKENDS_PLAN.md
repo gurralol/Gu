@@ -59,7 +59,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.1 Resolve a native paint target from object, material, stack, layer, channel and UDIM. Route Image Editor and 3D strokes without active shader nodes. Keep ordinary Blender image painting working. Test shared materials, independent copies, seams and multi-material strokes.
 - [x] 16.2a Port selection, paint and fill creation, masks, locks, clipping, groups, reorder and independent scalar canvas creation to native operators.
 - [ ] 16.2b Finish independent/multi-tile canvas duplication, merge, flatten and calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
-- [ ] 16.3 Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on cancel or partial failure. Test replay, undo after a save, redo, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
+- [x] 16.3a Verify one native projected gesture across material and tile boundaries, undo after saving, redo and a fresh history after reload.
+- [ ] 16.3b Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on cancel or partial failure. Test replay, undo after a save, redo, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
 - [ ] 16.4 Move history, brush replay and surface painting tools onto the same transaction API. Exercise clone, projection, stamps, paths, restrictions and editable stroke records. Verify that changing a brush later cannot alter an old stroke.
 
 ### 17. Deliver one native evaluator
@@ -109,6 +110,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 17.2a — native_groups.py and native_eval.py passed nested pass-through opacity, isolated group boundaries, inverted and disabled masks, all six blends, clipping and frozen map parity. The compiler rejects references and effects pending their implementation. Group recursion is limited to 32 levels.
 
 15.3c — Reproduced skipped autosave after an immediate post-save edit, then detected a second alpha multiplication on 12,288 float components during recovery. Check dirty images even with the file-saved flag and tag generated float EXRs as premultiplied. native_autosave.py -- DIR --immediate fired after 60.15 s using isolated TMPDIR and config. A fresh process with -- DIR --verify confirmed exact hidden color, float height and mask pixels and an unchanged manual file. native_sources.py also passed default float round trips.
+
+16.3a — Extended multi_test.py --native and --udim. Both exact projected image comparisons passed through save, undo, redo, reload and empty reopened undo history. This verifies the existing image undo path. Combined metadata, multichannel failure and cancellation remain open.
 
 ## Part II — Harden and optimize native sculpt layers
 
