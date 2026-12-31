@@ -157,6 +157,64 @@ class Garment(unittest.TestCase):
             live.add(obj, live.options(opt))
 
 
+class RecordedWear(unittest.TestCase):
+    def test_records(self):
+        from tempfile import TemporaryDirectory
+        from bl_operators import material_wear_inputs as wear, paint_export
+        obj = setup()
+        scene = bpy.context.scene
+        opt = scene.material_input
+        opt.kind, opt.first, opt.last = 'CONTACT', 1, 3
+        self.assertEqual(bpy.ops.material.record_wear(), {'CANCELLED'})
+        attr = obj.data.attributes.new('contact', 'FLOAT', 'POINT')
+        count = len(obj.data.vertices)
+        attr.data.foreach_set('value', np.full(count, .3, np.float32))
+        obj.data.update()
+        bpy.context.view_layer.update()
+        self.assertEqual(bpy.ops.material.record_wear(), {'FINISHED'})
+        wear.record(obj, 'CONTACT', 3, [.9]*count)
+        with self.assertRaisesRegex(ValueError, 'frame 2'):
+            live.add(obj, live.options(opt))
+        wear.record(obj, 'CONTACT', 2, [.6]*count)
+        live.add(obj, live.options(opt))
+        np.testing.assert_allclose(alpha(obj), .6, atol=1e-5)
+        for k, expected in (('STRAIN', .6), ('SLIDING', .9)):
+            opt.kind = k
+            for f, sample in enumerate((.1, .2, .6), 1):
+                wear.record(obj, k, f, [sample*(-1 if k == 'STRAIN' else 1)]*count)
+            live.add(obj, live.options(opt))
+            np.testing.assert_allclose(alpha(obj), expected, atol=.5001/255)
+        with self.assertRaisesRegex(ValueError, "finite"):
+            wear.record(obj, 'STRAIN', 2, [float('nan')]*count)
+        with self.assertRaisesRegex(ValueError, "nonnegative"):
+            wear.record(obj, 'CONTACT', 2, [-1]*count)
+        opt.follow = True
+        opt.first = 4
+        with self.assertRaisesRegex(ValueError, "Start"):
+            live.add(obj, live.options(opt))
+        opt.first = 1
+        layer = live.add(obj, live.options(opt))
+        frames = []
+
+        def observe(scene, _graph=None):
+            frames.append(scene.frame_current)
+
+        bpy.app.handlers.frame_change_pre.append(observe)
+        try:
+            for frame, expected in ((2, .3), (0, 0.), (4, .9), (1, .1), (3, .9), (2, .3)):
+                scene.frame_set(frame)
+                np.testing.assert_allclose(alpha(obj), expected, atol=.5001/255)
+            with TemporaryDirectory() as folder:
+                self.assertTrue(any(paint_export.export_maps(obj.active_material, folder).iterdir()))
+            self.assertEqual(frames, [2, 0, 4, 1, 3, 2])
+            self.assertEqual(live.refresh(layer), 0)
+        finally:
+            bpy.app.handlers.frame_change_pre.remove(observe)
+        obj['_gu_wear']['topology'] = 'mismatched'
+        with self.assertRaisesRegex(ValueError, 'topology'):
+            live.refresh(layer)
+
+
 if __name__ == '__main__':
     if not unittest.main(argv=[__file__], exit=False).result.wasSuccessful():
         raise AssertionError("Material input checks failed")

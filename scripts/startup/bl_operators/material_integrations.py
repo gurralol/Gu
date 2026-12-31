@@ -12,10 +12,12 @@ from bpy.types import Operator, Panel, PropertyGroup
 
 from . import material_recipe, paint_maps, paint_stack, material_pattern_link
 from . import material_garment_inputs as garment
+from . import material_wear_inputs as wear
 
 
 KINDS = [
     *garment.KINDS,
+    *wear.KINDS,
     ('PATTERN', "Shared Pattern", "A common object-space pattern for sculpt and paint"),
     ('SCULPT_MASK', "Sculpt Mask", "Live sculpt mask or a saved sculpt layer mask"),
     ('RELIEF', "Sculpt Relief", "Signed height relative to the mesh sculpt layer basis"),
@@ -26,6 +28,10 @@ KINDS = [
 class MaterialInputOptions(PropertyGroup):
     kind: EnumProperty(name="Input", items=KINDS, default='SCULPT_MASK')
     sculpt_layer: StringProperty(name="Sculpt Layer", description="Leave empty to follow the current sculpt mask")
+    first: IntProperty(name="Start", default=1)
+    last: IntProperty(name="End", default=1)
+    follow: BoolProperty(name="Through Current Frame", description="Accumulate samples up to the displayed frame")
+    wear_attribute: StringProperty(name="Field", description="Evaluated Float point attribute to record")
     panel: IntProperty(name="Panel ID", default=1, min=1)
     pitch: FloatProperty(name="Pitch", description="Pattern UV intervals for grain or rest length for stitches",
                          default=.08, min=.0001, precision=4)
@@ -37,6 +43,7 @@ class MaterialInputOptions(PropertyGroup):
 
 def options(opt):
     return {'kind': opt.kind, 'gain': opt.gain, 'invert': opt.invert, 'sculpt_layer': opt.sculpt_layer,
+            'first': opt.first, 'last': opt.last, 'follow': opt.follow,
             'panel': opt.panel, 'pitch': opt.pitch, 'trim_width': opt.trim_width, 'angle': opt.angle}
 
 
@@ -62,9 +69,11 @@ def sculpt_mask(mesh, name):
     return read(attr.data, 'value')
 
 
-def field(obj, stack, data, layer):
+def field(obj, stack, data, layer, *, scene=None):
     mesh = obj.data
     kind = data['kind']
+    if kind in wear.ATTRIBUTES:
+        return wear.values(obj, data, (scene or bpy.context.scene).frame_current)
     if kind in garment.NAMES:
         return garment.values(obj, data)
     if kind == 'SCULPT_MASK':
@@ -108,7 +117,7 @@ _errors = {}
 _busy = False
 
 
-def refresh(layer, *, force=False, data=None):
+def refresh(layer, *, force=False, data=None, scene=None):
     """Update changed triangles only. Each changed image tile is published in one RNA write."""
     stack = layer.id_data.paint_stack
     obj = stack.source_object
@@ -116,7 +125,7 @@ def refresh(layer, *, force=False, data=None):
         raise ValueError("Restore the bound mesh and UV map")
     mesh = obj.data
     data = data or json.loads(layer['gu_input'])
-    values = np.asarray(field(obj, stack, data, layer), np.float32)
+    values = np.asarray(field(obj, stack, data, layer, scene=scene), np.float32)
     if len(values) != len(mesh.vertices) or not np.isfinite(values).all():
         raise ValueError("Restore matching finite mesh data")
     def adjust(signal):
@@ -217,6 +226,28 @@ def updated(_scene, graph):
 
 
 @persistent
+def frame_changed(scene, graph=None):
+    """Render and scrubbing both read existing samples, in either frame order."""
+    global _busy
+    if _busy:
+        return
+    _busy = True
+    try:
+        for mat, layer in links():
+            obj = mat.paint_stack.source_object
+            if not obj or obj.name not in scene.objects:
+                continue
+            try:
+                data = json.loads(layer['gu_input'])
+                if data['kind'] in wear.ATTRIBUTES and data['follow']:
+                    refresh(layer, data=data, scene=scene)
+            except (ValueError, KeyError, RuntimeError) as error:
+                _errors[mat.session_uid, layer.uid] = str(error)
+    finally:
+        _busy = False
+
+
+@persistent
 def reset(_unused):
     _cache.clear()
     _errors.clear()
@@ -250,6 +281,7 @@ def listen(enable):
         _cache.clear()
         _pending.clear()
     for registry, fn in ((handlers.depsgraph_update_post, updated), (handlers.load_post, reset),
+                         (handlers.frame_change_post, frame_changed),
                          (handlers.undo_post, reset), (handlers.redo_post, reset), (handlers.save_pre, before_save)):
         if enable:
             registry.append(fn)
@@ -337,6 +369,8 @@ class VIEW3D_PT_material_inputs(Panel):
             return
         if opt.kind == 'SCULPT_MASK':
             layout.prop(opt, 'sculpt_layer')
+        if opt.kind in wear.ATTRIBUTES:
+            wear.draw(layout, context, opt)
         if opt.kind == 'PANEL':
             layout.prop(opt, 'panel')
         if opt.kind in {'SEAM', 'STITCH'}:
@@ -359,4 +393,5 @@ class VIEW3D_PT_material_inputs(Panel):
             row.operator("material.input_layer", text="Freeze").action = 'FREEZE'
 
 
-classes = (MaterialInputOptions, MATERIAL_OT_input_layer, VIEW3D_PT_material_inputs) + material_pattern_link.classes
+classes = (MaterialInputOptions, MATERIAL_OT_input_layer, wear.MATERIAL_OT_record_wear,
+           VIEW3D_PT_material_inputs) + material_pattern_link.classes

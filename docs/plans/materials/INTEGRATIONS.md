@@ -19,3 +19,11 @@ Choose the master texture and **Apply to Linked Layers** to push the displayed s
 ## Garments
 
 Fit the garment and keep the original fitted mesh and its **Pattern** UV map. Pair sewing edges and enable stitching before linking a seam. Choose **Garment Panel ID** with an index starting at 1, **Grain Direction** in pattern UVs with rotation and pitch, **Seam Distance** or **Stitch Path** with width and pitch measured in the flat rest mesh. Grain repeats in UV space. Seam falloff follows edges to the closest seam vertex. Stitch phase follows the sewn run and crosses sewing springs at zero cost, so neighboring panels share stitch starts. This is a mesh-edge approximation, with detail limited by panel tessellation. Freeze before remeshing. Refit the panels to restore missing garment attributes.
+
+## Recorded wear
+
+Choose **Contact Wear**, **Sliding Wear** or **Strain Wear**. Supply an evaluated Float point attribute from the simulation or a field-processing modifier that preserves mesh topology. The defaults are `contact`, `sliding_distance` and `strain`. Enter a different attribute name in Field if needed. The underlying physics solver does not automatically publish these three fields.
+
+At each desired frame, click **Record Frame**. The button changes to **Replace Frame** when a sample already exists. The recording is stored on the object in original vertex order. A solver or cache reader can also call `bl_operators.material_wear_inputs.record(obj, 'SLIDING', frame, values)` directly with a one-dimensional array. Supported keys are CONTACT, SLIDING and STRAIN. Allow about four bytes per vertex per field per recorded frame, plus datablock overhead.
+
+Set Start and End to an inclusive recorded range. Contact uses the mean recorded weight, Sliding adds the per-frame distances and Strain keeps the peak absolute strain. Raise Gain to see small distances or strains. **Through Current Frame** starts at zero before the range and reads up to the displayed frame. Otherwise the mask summarizes the entire range. Missing samples block creation. Add Live Layer, refresh, scrubbing and export read only the recordings. They never ask the simulation to step or visit other frames. Blender itself can evaluate active physics modifiers when you change time. Bake or disable those modifiers separately for a fully static scene.
