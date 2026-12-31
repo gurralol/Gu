@@ -3,12 +3,44 @@
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import re
 import tempfile
+import unicodedata
 from zlib import crc32
 
 
 VIEWS = ('All', 'Installed', 'Local', 'Favorites', 'Recent', 'Updates')
 FILTERS = ('Type', 'Family', 'Style', 'Mapping', 'Resolution', 'Source', 'License', 'Availability')
+
+_WORDS = re.compile(r'[^\W_]+')
+
+
+def _words(text):
+    text = text.casefold().replace("'", "").replace("’", "")
+    if not text.isascii():
+        # Fold accents but retain non-Latin marks such as voiced Japanese syllables.
+        text = unicodedata.normalize("NFD", text)
+        text = unicodedata.normalize("NFC", ''.join(c for c in text if not '\u0300' <= c <= '\u036f'))
+    return _WORDS.findall(text)
+
+
+def search_text(kind, metadata):
+    """Keep local synonyms separate from native tags and the original pack contents."""
+    words = set(_words(metadata))
+    if 'freckle' in words:
+        words.add('freckles')
+    if 'tartan' in words:
+        words.add('plaid')
+    if kind == 'mask' and {'convex', 'wear'} <= words:
+        words.add('edge')
+    return ' ' + ' '.join(sorted(words))
+
+
+def query_terms(query):
+    # Prefix a separator so dust matches dusty but cannot match industrial.
+    # East Asian titles often have no spaces between words. Preserve partial search there.
+    return [word if unicodedata.east_asian_width(word[0]) in {'W', 'F'} else ' ' + word
+            for word in _words(query)]
 
 
 @dataclass(frozen=True)
@@ -38,8 +70,8 @@ class Entry:
         facets = (item['kind'].title(), item['catalog'].split('/')[-1], item['style'], item['mapping'],
                   f"{size} px" if size else "No fixed resolution", source['origin'].replace('_', ' ').title(),
                   source['license'] or "Unspecified", status)
-        text = ' '.join((item['title'], item['id'], item['catalog'], *item['tags'], *item['synonyms'],
-                         *facets)).casefold()
+        text = search_text(item['kind'], ' '.join((item['title'], item['id'], item['catalog'],
+                                                  *item['tags'], *item['synonyms'], *facets)))
         total = item['bytes'] + sum(item['preview'].get(view, {}).get('bytes', 0)
                                     for view in ('detail', 'example'))
         try:
@@ -55,7 +87,7 @@ class Search:
     def __init__(self, rows, view, query, filters, favorites, recent, versions):
         self.rows = rows
         self.view = view
-        self.words = query.casefold().split()
+        self.words = query_terms(query)
         self.active = [(i, filters[label]) for i, label in enumerate(FILTERS) if filters.get(label)]
         self.favorites = favorites
         self.recent = {key: i for i, key in enumerate(recent)}

@@ -48,13 +48,27 @@ existing projects and repeat review for any changed source or dependency.
 
 ## Search and voluntary feedback
 
-`search_review.py` ran 24 scripted searches against the 970 local IDs. Eight
-returned nothing. In Brush, **freckle** found Freckle Spray while **freckles**
-missed it. In Mask, **convex wear** worked and **edge wear** missed. Pattern
-found **tartan** and missed **plaid**. Generator found slope, edge and streak,
-with no matches for wear or moss. The broad term **dust** returned 245 items
-because it also matches Industrial. **Rain** includes drain covers. See
-`Stage5/SearchReview.json` for the tested terms, filters and top results.
+Type the beginning of each word in any order. For example, **dark rain**
+finds Rain-Darkened Slate. **Dust** matches Dusty Stone and excludes items
+that matched only because they were in the Industrial pack.
+
+`search_review.py` ran 24 scripted searches against the same 970 IDs before
+and after the change. Eight previously returned nothing. Five still do.
+The other 19 searches outside these five changed rows gave the same results.
+
+| Search | Before | After |
+| --- | ---: | --- |
+| Brush · freckles | 0 | Freckle Spray |
+| Mask · edge wear | 0 | Convex Wear |
+| Pattern · plaid | 0 | Tartan |
+| dust | 245 | 10 dust-related entries |
+| rain | 12 | 5 rain-related entries |
+
+The remaining empty searches cover rusty steel and dried mud in Smart,
+wear and moss in Generator, and anodized aluminium in All. See
+`Stage5/SearchReview.json` and `Stage5/SearchReviewPrefix.json` for the
+original and revised terms, filters and top results. Both use identical
+pack checksums.
 
 For L9.1, volunteers can share a task they tried, their search words and
 filter, what they expected and whether a result worked. If they got stuck,

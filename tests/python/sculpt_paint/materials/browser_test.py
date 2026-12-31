@@ -13,6 +13,46 @@ from shelf import make_pack, reference
 from shelf_apply import build
 
 
+def test_search_terms(folder):
+    root = folder / 'terms'
+    index = catalog.Catalog(folder / 'settings')
+    names = {
+        'industrial-decal-002': ('decal', 'Drain Cover'),
+        'nature-smart-003': ('smart', 'Rain-Darkened Slate'),
+        'nature-smart-002': ('smart', 'Dusty Stone'),
+        'character-brush-002': ('brush', 'Freckle Spray'),
+        'character-pattern-017': ('pattern', 'Tartan'),
+        'offline-mask-001': ('mask', 'Convex Wear'),
+        'industrial-smart-002': ('smart', 'Edge Highlights'),
+        'stylized-base-002': ('base', 'Papier-Mâché'),
+        'nature-pattern-003': ('pattern', '青い海'),
+    }
+    common = dict(version=1, catalog='Material Paint/Library', tags=['Surface'],
+                  synonyms=['Paint'], style='Studio', mapping='UV', source=dict(origin='original', license=None),
+                  images=[], preview={}, bytes=1)
+    items = [dict(common, id=uid, title=title, kind=kind, path=uid+'/asset.blend')
+             for uid, (kind, title) in names.items()]
+    index.add(root, dict(id='terms', items=items))
+
+    def find(query, **filters):
+        return [r.item['title'] for r in index.search('Local', query, filters)]
+
+    assert find('  DuSt ') == ['Dusty Stone']
+    assert find('rain') == ['Rain-Darkened Slate']
+    assert find('rain dark sl') == ['Rain-Darkened Slate']
+    assert find('cov dra') == ['Drain Cover']
+    assert find('industrial-decal-002') == ['Drain Cover']
+    assert find('freckles', Type='Brush') == ['Freckle Spray']
+    assert find('plaid') == find('tartan') == ['Tartan']
+    assert find('edge wear') == find('convex wear') == ['Convex Wear']
+    assert not find('edge wear', Type='Smart')
+    assert find('MACHE_pap') == ['Papier-Mâché']
+    assert find('海') == ['青い海']
+    assert find('paint SURF', Type='Brush') == ['Freckle Spray']
+    assert all(item['tags'] == ['Surface'] and item['synonyms'] == ['Paint'] for item in items)
+    print("PASS local prefixes, search aliases, accents, CJK, ID and isolated filters")
+
+
 def test_views(folder):
     root = folder / 'source'
     root.mkdir()
@@ -244,6 +284,7 @@ def test_sources(folder):
 
 def main():
     with tempfile.TemporaryDirectory() as output:
+        test_search_terms(Path(output))
         test_views(Path(output))
         test_preview(Path(output))
         test_sources(Path(output))

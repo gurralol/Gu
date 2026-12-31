@@ -39,6 +39,6 @@ def audit(root):
 if __name__ == '__main__':
     root = Path(sys.argv[1]).resolve()
     result = audit(root)
-    (root / 'SearchReview.json').write_text(json.dumps(result, indent=2))
+    (root / 'SearchReviewPrefix.json').write_text(json.dumps(result, indent=2))
     empty = [p for p in result['probes'] if not p['count']]
     print(result['items'], "items,", len(result['probes']), "scripted searches,", len(empty), "empty")
