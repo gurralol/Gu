@@ -1,6 +1,6 @@
 # Material Paint and Material Designer
 
-Proposed work on `gu`. No implementation steps have been completed under this plan.
+Work on `gu` in five stages. See [review points](#five-review-stages) and [results](#results).
 The companion [asset library plan](MATERIAL_LIBRARY_PLAN.md) covers authoring, acquisition,
 distribution and review. Both tracks start together. Keep [Painting](PAINTING_PLAN.md)
 and [Surface Patterns](SURFACE_PATTERNS_PLAN.md) as the history of the existing tools.
@@ -53,21 +53,26 @@ for control layout and use `tests/python/sculpt_paint/surface_patterns_live.py` 
 foreground interaction example. Later hands-on feedback should refine an already
 tested workflow.
 
-## Delivery order
+## Five review stages
 
-| Milestone | Required work | Demonstration before expanding scope |
-| --- | --- | --- |
-| M0 · Baseline | 0 and library L0 | Reproducible old files, timings, inventory and image comparisons |
-| M1 · First complete material | 1–3, L1–L2 | One editable steel recipe on two props, offline, CPU, one tile, one click to export |
-| M2 · Everyday painting | 4–7, L3–L4 | Paint a character and prop with the available core assets, rebake without losing strokes |
-| M3 · Authoring | 8–10, L5 | Author, publish and consume a tileable brick graph and a mesh-aware smart material |
-| M4 · Production | 11–14, L6–L8 | Replay and reproject, deliver a multi-tile character and the 970-item catalog |
-| M5 · Expansion | 15–16, L9 | Validate cross-tool workflows and release additional reviewed packs toward 7,600 |
+One go-ahead covers the entire stage across both plans. Work through its internal
+sections, checkboxes, tests and commits without asking for more routine approvals.
+At the boundary, summarize what works, provide something to inspect, list limitations
+and ask once before moving on. The initial go-ahead covers Stage 1. Keep the existing
+numbers as permanent references for tests, commits and dependencies.
 
-Sections are grouped by subsystem. Begin 8 after 3, 11 after 4 and 13 after 5.
-Content creation runs continuously. Ship useful milestones independently. Run the
-production gate in 14 at every release for the features present. Defer advanced
-integrations before compromising file safety, responsive painting or export fidelity.
+| Stage | Engineering | Library | Review together |
+| --- | --- | --- | --- |
+| 1 · Baseline and library inventory | 0 | L0 | Reopen the reference files, inspect the test models and review timings, image checks and catalog gaps |
+| 2 · First editable material | 1–3 | L1–L2 | Apply steel to two props, paint a scratch, export in one action and reopen offline |
+| 3 · Everyday painting and baking | 4–7 | L3–L4 | Paint a character and prop with the core assets and rebake without losing strokes |
+| 4 · Procedural authoring | 8–10 | L5 | Author, publish and consume a tileable brick graph and a mesh-aware smart material |
+| 5 · Production, release and expansion | 11–16 | L6–L9 | Replay and reproject strokes, deliver a multi-tile character, qualify the 970-item catalog and validate cross-tool integrations |
+
+Keep the 7,600-item target as ongoing expansion within Stage 5. The launch check
+in 14 and L8 comes before that expansion. Content work follows the corresponding
+engineering stage. Run the production checks in 14 at every release for the features
+present. External publication still needs separate authorization.
 
 **Working agreement.** One buildable, tested commit per checkbox. Tick it in the same
 commit and append evidence under Results with fixture, command, outcome and remaining
@@ -131,6 +136,8 @@ then pass immutable snapshots to native code. Avoid Python per pixel, per dab or
 in hot loops. Only the main thread may change Blender IDs, RNA or undo state. Respect GPU
 context ownership. Discard results from jobs whose input generation changed.
 
+## Stage 1 · Baseline and library inventory
+
 ### 0. Establish the baseline
 
 - [ ] **0.1** Save version 1 fixtures for hand paint, grouped fills, masks, linked and inverted patterns, style layers, sculpt maps, two materials, two tiles and a packed library asset. Capture expected errors as well as successful outputs.
@@ -138,6 +145,8 @@ context ownership. Discard results from jobs whose input generation changed.
 - [ ] **0.3** Extend the existing benchmark to time input through visible redraw, cold and warm composite, parameter change, undo, save, reopen, bake and export. Log build, device, driver, resolution, tile count, layers, RSS, GPU memory where available and cache hits.
 - [ ] **0.4** Build an image comparison utility for linear values, alpha, normal angular error and seam strips. Save difference images on failure. Prove that a flipped green channel and a one-pixel tile shift fail.
 - [ ] **0.5** Profile a representative material through current NumPy, compositor operations and a native tile prototype. Document which compositor algorithms can be reused headlessly, copying costs and module boundaries before adding a new library.
+
+## Stage 2 · First editable material
 
 ### 1. Data and compatibility
 
@@ -166,9 +175,11 @@ context ownership. Discard results from jobs whose input generation changed.
 - [ ] **3.4** Save via L2, append to the helmet and box with independent overrides and different curvature maps. Verify the source object, old UV layout and scratch pixels do not leak into a reusable recipe.
 - [ ] **3.5** Export color, ORM, height and normal at 1K and 2K, then reopen offline on a clean profile. Compare with the preview. Document the complete artist workflow, clicks, unexpected waits and missing controls.
 
-**M1 exit.** Keep the first demonstration small. If the second object requires editing
+**Stage 2 exit.** Keep the first demonstration small. If the second object requires editing
 nodes, a manual intermediate bake or a path to the creator's machine, fix that before
 adding more generator types.
+
+## Stage 3 · Everyday painting and baking
 
 ### 4. Responsive evaluation and memory
 
@@ -216,6 +227,8 @@ adding more generator types.
 - [ ] **7.6** Create Smart Material from a folder and Smart Mask from effects. Classify dependencies as portable, bind-on-apply or object-specific. Offer to exclude or freeze local paint. Show exactly what a recipe will include.
 - [ ] **7.7** Add drag-to-insert, editable instances, local copies, reset, replace and deliberate version updates with a change preview. Preserve local paint and expose conflicts. Verify two instances do not share accidental state.
 
+## Stage 4 · Procedural authoring
+
 ### 8. Material Designer editor and graph runtime
 
 - [ ] **8.1** Compare a dedicated registered node tree with a restricted compositor group prototype using one noise-to-height example. Prefer a dedicated material tree with shared operations. Record ownership, group support, undo, asset compatibility and headless behavior before committing the file format.
@@ -257,6 +270,8 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [ ] **10.3** Support publishing a frozen image set alongside editable source. Record scale, normal orientation, color encoding, alpha semantics and required map roles. Verify reimport into a clean Principled material.
 - [ ] **10.4** Provide documented Python operators for evaluate, bake, validate, publish and batch export. Accept explicit data arguments for headless use. Emit machine-readable per-output errors and a failing process result on incomplete jobs.
 - [ ] **10.5** Run an independent authoring exercise. Build a clay tile material from an empty graph, expose glaze and crack density, publish, paint a mask and export without modifying code. Record confusing steps and fix the top blockers.
+
+## Stage 5 · Production, release and expansion
 
 ### 11. Stroke history and resolution changes
 

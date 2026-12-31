@@ -1,7 +1,9 @@
 # Material library production and distribution
 
 Companion to [Material Paint and Material Designer](MATERIALS_PLAN.md). Work on `gu`
-with the same one-step, one-tested-commit rule. L0 can start immediately. Build a
+with the same one-step, one-tested-commit rule. Each library section belongs to the
+[same five review stages](MATERIALS_PLAN.md#five-review-stages) as its engineering work.
+There are no separate library approval rounds. L0 can start immediately. Build a
 small offline library alongside the first material. Scale content production only
 after dependency collection, visual review and version upgrades work end to end.
 
@@ -78,7 +80,7 @@ Replace a failed candidate with a distinct reviewed asset in the same category.
 | 16 patterns | Audit existing pores, fur, wrinkles, fish scales, reptile scales, hex scales, veins, cracks, cells, bark, rock, wood grain, weave, dots, stripes and checker |
 | 2 environments | Neutral soft studio and overcast exterior, with aligned lighting direction and documented exposure |
 
-**Minimal M1 pack.** Start with steel, one grunge, edge band, convex wear, a Draw brush
+**Minimal Stage 2 pack.** Start with steel, one grunge, edge band, convex wear, a Draw brush
 and the steel recipe. These six count toward the offline collection. Use simple image
 fixtures while awaiting full artwork. Test fixtures never count toward release totals.
 
@@ -120,6 +122,8 @@ control according to the checkout's existing content policy.
 | preview camera, lighting rig, render settings, sample seed, preview digests | Rebuild thumbnails consistently. Label hand-authored example renders separately |
 | review status, reviewer, evidence, validation tool version, release pack | Publish only approved revisions. Invalidate review on content or dependency changes |
 
+## Stage 1 · Baseline and library inventory
+
 ### L0. Inventory and production controls
 
 - [ ] **L0.1** Enumerate existing installed brushes, pattern kinds, UV motifs, material and style presets, examples and portable assets using a clean Blender profile. Record paths, hashes, capabilities, provenance and missing dependencies. Compare to the existing twenty-brush regression test.
@@ -127,6 +131,8 @@ control according to the checkout's existing content policy.
 - [ ] **L0.3** Establish naming and tags. Use artist-facing nouns, controlled material families and synonyms such as metal/steel and cloth/fabric. Test search with alternate spellings and non-ASCII names.
 - [ ] **L0.4** Define status transitions from proposed through sourced, authored, validated, visually reviewed and released. Add rejected, needs revision and retired states. Require reasons and keep prior version records.
 - [ ] **L0.5** Build a source register for original work, existing assets, third-party maps and community submissions. Record rights separately for local use, modification, redistribution and previews. Quarantine uncertain items from release builds.
+
+## Stage 2 · First editable material
 
 ### L1. Local format and validation
 
@@ -141,8 +147,10 @@ control according to the checkout's existing content policy.
 
 - [ ] **L2.1** Register the local catalog with Blender's Asset Browser and show a contextual shelf in Paint. Reuse existing brush activation. Filter unsupported item types without hiding them from the full browser.
 - [ ] **L2.2** Implement drop targets. A material offers replace or insert, a smart group inserts above the selection, a mask attaches to the target, an alpha equips the brush and an environment affects preview only. One undo restores the old state.
-- [ ] **L2.3** Assemble the six-item M1 pack alongside Materials 3. Capture a neutral sphere, beveled box and helmet. Verify a recipe from one object adapts to the second and survives deletion of the source library.
+- [ ] **L2.3** Assemble the six-item Stage 2 pack alongside Materials 3. Capture a neutral sphere, beveled box and helmet. Verify a recipe from one object adapts to the second and survives deletion of the source library.
 - [ ] **L2.4** Measure time and bytes per pilot item including cleanup, dependency repair, previews and review. Use actuals to forecast the next pack. Record missing tools before commissioning more source material.
+
+## Stage 3 · Everyday painting and baking
 
 ### L3. Content preparation and quality control
 
@@ -153,7 +161,7 @@ control according to the checkout's existing content policy.
 - [ ] **L3.5** Compare repeated edge strips with interior gradients and inspect a 3 × 3 tiling render under grazing light. Test small, real-world and exaggerated scale. Classify deliberately nonrepeating decals correctly.
 - [ ] **L3.6** Detect exact duplicate payloads and generate perceptual similarity groups for human review. Compare graph structure and multiple rendered seeds. Reject recolors or trivial parameter changes counted as separate assets.
 - [ ] **L3.7** Run the per-type tests below. Record review images, failures, fixes and final version. Revalidate dependents when a shared graph or image changes.
-- [ ] **L3.8** Assemble the 120-item collection using working native asset types. Where full graph support depends on M3, use a clearly labeled interim preview or defer that asset. Do not count placeholders. Certify the full offline target at L5.5.
+- [ ] **L3.8** Assemble the 120-item collection using working native asset types. Where full graph support depends on Stage 4, use a clearly labeled interim preview or defer that asset. Do not count placeholders. Certify the full offline target at L5.5.
 
 ### L4. Browser and installation experience
 
@@ -163,6 +171,8 @@ control according to the checkout's existing content policy.
 - [ ] **L4.4** Support local folders, removable media and offline pack archives. Show missing libraries without deleting catalog records. Offer relink and repair. Exercise case-sensitive paths, Unicode, spaces and unavailable drives.
 - [ ] **L4.5** Add a storage panel for library location, download queue, shared dependencies, used space and removable cached files. Never delete installed originals or project data to satisfy a cache budget.
 
+## Stage 4 · Procedural authoring
+
 ### L5. Graph and community authoring
 
 - [ ] **L5.1** Add publish actions for graph, material group, mask, brush, stamp, filter, environment and export template. Require type-specific fields and provide a validation report before writing.
@@ -170,6 +180,8 @@ control according to the checkout's existing content policy.
 - [ ] **L5.3** Offer independent local copies by default and explicit version tracking. Update on a copy, show changed inputs and unresolved overrides, preview and allow rollback. Old projects retain pinned dependencies.
 - [ ] **L5.4** Provide an author kit with example pack, submission checklist, metadata editor, preview rig, offline validator and migration guide. Test a pack built from the guide by a second author.
 - [ ] **L5.5** Certify the offline 120. Verify exact category counts, startup without network, catalog paths, first use, clean uninstall and offline reopen. Publish compressed and installed sizes. If too large, reduce source resolution or change the proposed split explicitly.
+
+## Stage 5 · Production, release and expansion
 
 ### L6. Optional online libraries
 
