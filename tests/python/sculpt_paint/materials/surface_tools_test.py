@@ -144,6 +144,47 @@ class Paths(unittest.TestCase):
             source.create(obj, surface, pts[:1], options, 'STITCHES')
 
 
+    def test_ribbon(self):
+        import tempfile
+        from pathlib import Path
+        from bl_operators import material_surface_source as source
+        obj = setup()
+        uv = obj.data.uv_layers.active
+        for loop in list(obj.data.loops)[8:]:
+            coord = uv.uv[loop.index].vector
+            coord.x = 1.5-coord.x
+        surface = surf.Surface(obj, obj.data)
+        pts = [handle(surface, x, y) for x, y in ((.5, .5), (2.5, .5), (2.5, .84), (2.05, .88))]
+        opt = bpy.context.scene.material_surface
+        opt.tool, opt.width, opt.cap = 'RIBBON', .28, 'FLAT'
+        layer = source.create(obj, surface, pts, source.settings(opt), 'RIBBON')
+        a = alpha(obj)
+        self.assertGreater(a[32, 31], .9)
+        self.assertGreater(a[32, -1], .9)
+        self.assertGreater(a[32, 55], .9)
+        self.assertEqual(a[32, 7], 0.)
+        for cap in ('SQUARE', 'ROUND'):
+            opt.cap = cap
+            self.assertEqual(bpy.ops.material.surface_settings(), {'FINISHED'})
+            self.assertGreater(alpha(obj)[32, 7], .9)
+        opt.stripe, opt.profile = True, 'PULSE'
+        bpy.ops.material.surface_settings()
+        striped = alpha(obj)
+        opt.phase = .5
+        bpy.ops.material.surface_settings()
+        expected = alpha(obj)
+        self.assertGreater(np.abs(expected-striped).max(), .5)
+        with tempfile.TemporaryDirectory() as folder:
+            filename = str(Path(folder)/"Ribbon.blend")
+            bpy.ops.wm.save_as_mainfile(filepath=filename)
+            bpy.ops.wm.open_mainfile(filepath=filename)
+            obj = bpy.context.object
+            stack = obj.active_material.paint_stack
+            self.assertEqual(len(stack.layers), 2)
+            source.rebuild(obj, stack.active)
+            np.testing.assert_array_equal(expected, alpha(obj))
+
+
 if __name__ == '__main__':
     if not unittest.main(argv=[__file__], exit=False).result.wasSuccessful():
         raise AssertionError("Surface tool checks failed")

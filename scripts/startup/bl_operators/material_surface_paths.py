@@ -129,3 +129,71 @@ def paint_stitches(surface, stack, tile, handles, options):
             row, col = y[active], x[active]
             out[row, col] = np.maximum(out[row, col], amount)
     return {'coverage': out}
+
+
+def ribbons(surface, path, length, stack, tile, opts):
+    """Sample a swept circular brush, joining each pair of segments with a round arc."""
+    radius = opts['width']*.5
+    output = np.zeros((stack.resolution, stack.resolution), np.float32)
+    total = length[-1]
+    loop = opts['closed']
+    marks = max(1, round(total / opts['spacing'])) if loop else total / opts['spacing']
+    bounds = path.min(0) - 2*radius, path.max(0) + 2*radius
+    low = np.minimum(path[:-1], path[1:]) - 2*radius
+    high = np.maximum(path[:-1], path[1:]) + 2*radius
+    mid = [surface.bvh.find_nearest(Vector((a+b)*.5))[1] for a, b in zip(path, path[1:])]
+    for y, x, pos, face, tri in fragments(surface, stack, tile, bounds):
+        best = np.full(len(x), np.inf)
+        values = np.zeros(len(x), np.float32)
+        candidates = np.all((low <= pos.max(0)) & (high >= pos.min(0)), axis=1)
+        for i in np.flatnonzero(candidates):
+            normal = np.asarray(mid[i])
+            if face @ normal <= .05:
+                continue
+            inside = np.nonzero(((pos >= low[i]) & (pos <= high[i])).all(axis=1))[0]
+            if not len(inside):
+                continue
+            a, b = path[i:i+2]
+            span = length[i+1]-length[i]
+            if span < 1e-8:
+                continue
+            direction = (b-a) / span
+            delta = pos[inside]-a
+            t = delta @ direction
+            offset = np.clip(t, 0., span)
+            residual = delta-offset[:, None]*direction
+            d = np.linalg.norm(residual, axis=1)
+            if not loop and opts['cap'] != 'ROUND':
+                extension = radius if opts['cap'] == 'SQUARE' else 0.
+                # Clip the swept tube, including neighboring subdivisions reaching past an endpoint.
+                if length[i] <= radius:
+                    past = (pos[inside]-path[0]) @ unit(path[1]-path[0])
+                    d[past < -extension] = np.inf
+                if total-length[i+1] <= radius:
+                    past = (pos[inside]-path[-1]) @ unit(path[-1]-path[-2])
+                    d[past > extension] = np.inf
+                if extension:
+                    edge = ((t < 0) & (i == 0) | (t > span) & (i == len(path)-2)) & np.isfinite(d)
+                    d[edge] = np.linalg.norm(delta[edge] - t[edge, None]*direction, axis=1)
+            u = (length[i] + offset)/total
+            factor = 1.
+            if opts['profile'] == 'BELL':
+                factor = .35 + .65*np.sin(u*np.pi)
+            elif opts['profile'] == 'PULSE':
+                factor = .68 + .32*np.cos(u*np.pi*6.)
+            if not loop:
+                factor *= 1-opts['taper']*np.abs(2*u-1)
+            ratio = d / np.maximum(1e-8, radius*factor)
+            use = (ratio < best[inside]) & (np.abs(delta @ normal) <= radius*.55)
+            amount = np.clip((1-ratio)*18., 0., 1.)
+            if opts['stripe']:
+                amount *= .65+.35*np.cos((u*marks+opts['phase'])*2*np.pi)
+            values[inside[use]] = amount[use]
+            best[inside[use]] = ratio[use]
+        output[y, x] = np.maximum(output[y, x], values)
+    return output
+
+
+def paint_ribbon(surface, stack, tile, handles, options):
+    path, length = curve(surface, handles, options)
+    return {'coverage': ribbons(surface, path, length, stack, tile, options)}

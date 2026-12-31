@@ -8,9 +8,10 @@ import numpy as np
 from . import material_recipe, paint_stack, material_surface_mesh as surf, material_surface_paths as paths
 
 
-LABELS = {'STITCHES': "Stitches"}
+LABELS = {'STITCHES': "Stitches", 'RIBBON': "Ribbon"}
 FIELDS = {'STITCHES': ('width', 'spacing', 'twist', 'taper', 'closed', 'smooth')}
-RENDER = {'STITCHES': paths.paint_stitches}
+FIELDS['RIBBON'] = ('width', 'profile', 'taper', 'cap', 'closed', 'smooth', 'stripe', 'spacing', 'phase')
+RENDER = {'STITCHES': paths.paint_stitches, 'RIBBON': paths.paint_ribbon}
 
 
 def description(layer):

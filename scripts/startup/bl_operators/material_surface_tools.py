@@ -12,6 +12,7 @@ from .material_surface_source import rebuild
 TOOLS = [
     ('FILL', "Polygon Fill", "Paint the chosen region on the active coverage or mask"),
     ('STITCHES', "Stitches", "Place editable stitches along a path on the surface"),
+    ('RIBBON', "Ribbon", "Sweep a continuous strip along surface handles"),
 ]
 MODES = [
     ('FACE', "Face", "The clicked polygon"),
@@ -30,6 +31,13 @@ class MaterialSurfaceSettings(PropertyGroup):
     taper: FloatProperty(name="Taper", min=0, max=1, subtype='FACTOR')
     closed: BoolProperty(name="Closed Loop")
     smooth: BoolProperty(name="Smooth")
+    profile: EnumProperty(name="Width Profile", items=[
+        ('CONSTANT', "Constant", ""), ('BELL', "Bell", "Narrow ends and a full middle"),
+        ('PULSE', "Pulse", "Three pulses along the path")])
+    cap: EnumProperty(name="End Caps", items=[
+        ('ROUND', "Round", ""), ('FLAT', "Flat", ""), ('SQUARE', "Square", "")])
+    stripe: BoolProperty(name="Stripe Texture")
+    phase: FloatProperty(name="Texture Phase", min=0, max=1)
     mode: EnumProperty(name="Region", items=MODES)
     action: EnumProperty(name="Coverage", items=[
         ('ADD', "Add", "Reveal the chosen area"), ('SUBTRACT', "Subtract", "Erase the chosen area"),
@@ -211,6 +219,10 @@ def draw_tools(layout, context):
         row.operator("material.surface_settings", text="Load Settings").load = True
     if opt.tool != 'FILL':
         for key in source.FIELDS[opt.tool]:
+            if key in {'cap', 'taper'} and opt.closed:
+                continue
+            if opt.tool == 'RIBBON' and key in {'spacing', 'phase'} and not opt.stripe:
+                continue
             layout.prop(opt, key)
         layout.operator("material.surface_draw", text="New " + source.LABELS[opt.tool], icon='ADD')
         if existing == opt.tool:
