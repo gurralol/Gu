@@ -1,0 +1,9 @@
+Rice Paper | grain 18 2 rising | grain 12 7 vertical | union .67 1.15 .28 .8 | b3a078 d7ccb6 f8f4e3 | .18 .00008 .86 .79 0
+Vellum | clouds 6 .8 | noise 99 | multiply .33 1.05 .17 .66 | c8ae7a e0c899 f2e1bb | .28 .00003 .66 .43 0
+Illustration Board | !island 152 | grain 67 2 | difference .66 1.14 | c8c0b6 e5e2dc eeece8 | .31 .00006 .84 .71 0
+Gesso Panel | grain 9 23 | grain 5 17 vertical | max .76 .87 .37 .83 | b1b1aa e5dccc f8f4e6 | .42 .00051 .82 .74 0
+Pastel Ground | !cells 119 | fractal 63 .76 | union .6 1.14 | 4c4a59 656270 898393 | .23 .00023 .87 .7 0
+Painted Tin | grain 8 8 falling | grunge 19 1.81 | subtract .51 .77 .09 .52 | 471830 9d2456 e95476 | .23 .00034 .59 .32 1
+Polished Clay | !noise 5 | grunge 22 1.45 | multiply .36 1.33 .2 .64 | 5c251d ad4239 ed8265 | .25 .00067 .36 .15 0
+Papier-Mâché | chip 19 19 .17 .46 .073 .05 rising 2.4 | clouds 26 1.8 | union .8 .9 | 896c53 c0a783 f4e0bd | .31 .002 .91 .71 0
+Modeling Wax | clouds 8 1.8 | grain 5 4 rising | union .58 .79 .31 .74 | 813727 bc6144 e9bb86 | .2 .00027 .49 .26 0
