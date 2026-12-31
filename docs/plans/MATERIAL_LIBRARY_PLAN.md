@@ -313,7 +313,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.4d03** Stylized · Rose Bloom to Cat Paw (8).
 - [x] **L7.4d04** Stylized · Feather Flourish to Book Corner (9).
 - [x] **L7.4d05** Stylized · Wax Seal to Greek Key Corner (8).
-- [ ] **L7.4d06** Stylized · Spiral Tile to Speech Bubble (9).
+- [x] **L7.4d06** Stylized · Spiral Tile to Speech Bubble (9).
 - [ ] **L7.4d07** Stylized · Laurel Wreath to Dragon Sigil (8).
 - [ ] **L7.4d08** Stylized · Gem Inlay to Glowing Rune Circle (9).
 - [ ] **L7.4 Stylized · 191.** Cover hand-painted wood and metal, graphic edge accents, broken color, ink, watercolor, gouache, fantasy surfaces, handmade ornaments and stylized foliage. Demonstrate control of baked lighting in unlit and lit views.
@@ -622,3 +622,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.4d04** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.4d04/report.json.
 
 **L7.4d05** — Reviewed 8 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.4d05/report.json.
+
+**L7.4d06** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.4d06/report.json.
