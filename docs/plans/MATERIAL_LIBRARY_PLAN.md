@@ -248,7 +248,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.2a08** Nature · smart 002–010 (9).
 - [x] **L7.2a09** Nature · mask 002–008 (7).
 - [x] **L7.2a10** Nature · generator 002–006 (5).
-- [ ] **L7.2a11** Nature · brush 002–008 (7).
+- [x] **L7.2a11** Nature · brush 002–008 (7).
 - [ ] **L7.2a12** Nature · brush 009–015 (7).
 - [ ] **L7.2a13** Nature · grunge 002–010 (9).
 - [ ] **L7.2a14** Nature · grunge 011–019 (9).
@@ -534,3 +534,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.2a09** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 6.472 s · 6,569,158 bytes. Inspected the seven spatial masks. Confirmed inversion preserves a complementary response. See `Stage5/Review/L7.2a09/report.json` and `sheet.png`.
 
 **L7.2a10** — f50030167c5e · ledger 1 · 5 local candidates, 0 release approvals · 4.572 s · 4,110,756 bytes. Compared banding, snow drift, colony breakup, growth rings and erosion paths. See `Stage5/Review/L7.2a10/report.json` and `sheet.png`.
+
+**L7.2a11** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 2.71 s · 3,618,894 bytes. Increased snow powder coverage after faint dabs. Checked leaf orientation and rake widths. See `Stage5/Review/L7.2a11/report.json` and `sheet.png`.

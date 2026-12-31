@@ -1,0 +1,7 @@
+Lichen Dab | flower 2 3 .17 9 | .97 .83 .49 .66 .28 | 146 58 .74 random .18
+Leaf Litter | leaf 1 1 .11 31 | .88 .96 .54 .18 .026 | 81 64 .93 random .32
+Gravel Scatter | pebble 3 2 .17 7 | .91 .93 .53 .45 .13 | 154 72 .85 random .21
+Silt Wash | cloud 1 1 .16 0 | .95 .9 1.33 .48 .08 | 162 12 .39 rake .09
+Dune Rake | waves 1 6 .17 0 | .77 .97 .42 .27 .024 | 104 11 .5 rake .018
+Bark Furrows | thread 3 7 .06 22 | .94 .89 .2 .43 .065 | 117 14 .71 rake .033
+Snow Powder | stud 8 7 .146 45 | .96 .98 .56 .37 .67 | 177 29 .85 random .21
