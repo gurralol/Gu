@@ -1,0 +1,8 @@
+Seaweed | tendril 10 5 .15 .34 .04 .13 horizontal 1.8 | grain 5 6 vertical | union .66 1.4 | 243720 50713c 82a930 | .46 .003 .47 .29 0
+Pine Litter | needle 9 9 .105 .4 .03 .015 horizontal 2.6 | needle 13 14 .054 .22 -.08 0 vertical 2.2 | max .72 1.68 | 312116 845329 c99056 | .6 .004 .88 .66 0
+Lava Rock | edge 18 | clouds 29 1.25 | multiply .92 .71 .01 .23 | 130d0a 3e3430 79756c | .91 .013 .93 .8 0
+Wet Shale | !grain 6 11 rising | cells 22 | multiply .86 .71 .1 .4 | 07131d 2e424f 597073 | .68 .002 .39 .16 0
+Rocky Shore at Noon | 7397c4 343a40 fffcdf 89bdf7 | 1 .64 .835 .039 .05 22 .116 .31
+Snowfield at Dawn | 6d7da2 cccedb ffc3ab dce8ff | 1 .705 .535 .031 .04 13 .134 .16
+Desert Sunset | 705284 c47653 ff713c f2b383 | 1 .219 .558 .06 .082 16 .931 .53
+Canyon Shade | 494364 6c3a2d f1d7af 959dec | 2 .43 .824 .039 .135 9 .692 1.02
