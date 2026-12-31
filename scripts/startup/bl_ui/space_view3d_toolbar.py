@@ -1291,7 +1291,9 @@ class VIEW3D_PT_paint_layers(Panel, View3DPaintPanel):
         from . import properties_material as material_ui
 
         layout = self.layout
+        from bl_operators.material_shelf import draw_material_shelf
         from bl_operators.surface_patterns import draw_picker
+        draw_material_shelf(layout, context)
         draw_picker(layout, context, layer=True)
         obj = context.image_paint_object
         material = obj.active_material

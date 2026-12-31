@@ -145,7 +145,7 @@ control according to the checkout's existing content policy.
 
 ### L2. Pilot shelf and proof of reuse
 
-- [ ] **L2.1** Register the local catalog with Blender's Asset Browser and show a contextual shelf in Paint. Reuse existing brush activation. Filter unsupported item types without hiding them from the full browser.
+- [x] **L2.1** Register the local catalog with Blender's Asset Browser and show a contextual shelf in Paint. Reuse existing brush activation. Filter unsupported item types without hiding them from the full browser.
 - [ ] **L2.2** Implement drop targets. A material offers replace or insert, a smart group inserts above the selection, a mask attaches to the target, an alpha equips the brush and an environment affects preview only. One undo restores the old state.
 - [ ] **L2.3** Assemble the six-item Stage 2 pack alongside Materials 3. Capture a neutral sphere, beveled box and helmet. Verify a recipe from one object adapts to the second and survives deletion of the source library.
 - [ ] **L2.4** Measure time and bytes per pilot item including cleanup, dependency repair, previews and review. Use actuals to forecast the next pack. Record missing tools before commissioning more source material.
@@ -271,3 +271,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L1.4** — `test_pack.py` passed four tests. Reverse insertion order produced identical indexes, catalogs and byte counts with identical payloads. Two new `pack_export.py` builds in separate folders on Blender 629a77eb5e2b agreed on normalized metadata, roughness and Draw brush mode. Changed payloads and manifests were rejected. Native blend hashes remain per build.
 
 **L1.5** — Six `test_pack.py` tests and background `pack_install.py` passed. Checked fresh staging, path and byte limits, unexpected payloads, links, case collisions and rejection of a driver even after repacking with updated checksums. Native inspection appends data in a separate offline, factory process with automatic scripts disabled. The local directory format excludes loose files and install hooks. This is not an OS sandbox for hostile binary files.
+
+**L2.1** — Factory Release 629a77eb5e2b with checkout scripts. `shelf.py` checked idempotent registration, custom reference handling, filtering, native brush activation and a rejected outside path. `shelf_window.py` clicked the first brush in the actual popover at 1280 × 940 with `--enable-event-simulate`. An unsupported filter remained available in the full library. Use Layers → Material Assets in Texture Paint. Use the adjacent folder to add an installed pack.

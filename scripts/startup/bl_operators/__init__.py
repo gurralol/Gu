@@ -37,6 +37,7 @@ _modules = [
     "object_quick_effects",
     "object_randomize_transform",
     "paint_stack",
+    "material_shelf",
     "presets",
     "references",
     "render",
