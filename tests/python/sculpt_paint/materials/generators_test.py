@@ -66,3 +66,42 @@ def test_primitives():
 
 if __name__ == '__main__':
     test_primitives()
+
+
+def test_wear():
+    from bl_operators.material_eval import _Inputs
+    stack = gen.make(bpy.context, 'smart', 'offline-smart-002', insert=False, resolution=128).paint_stack
+    assert len(stack.layers) == 4 and len(stack.groups) == 1
+    assert len(set(gen.roles('smart', 'offline-smart-002'))) == 2
+    inputs = _Inputs(stack, bpy.context.object, 1001)
+    g = gen.Samples(inputs, stack.active.effects[0])
+    g.fields['CURVATURE'] = np.full((128,128,4), .1, np.float32)
+    inside = gen.chips(g)
+    g.fields['CURVATURE'][:, :, 0] = .9
+    outside = gen.chips(g)
+    assert np.all(outside > inside)
+    dirt = ev.effective_mask(stack, stack.layers[2])
+    series = []
+    for amount in (0., .45, 1.):
+        stack.active.effects[0].strength = amount
+        recipe.sync_effects(stack.active)
+        series.append(signal(stack))
+        import sys
+        if '--' in sys.argv:
+            from pathlib import Path
+            rgba = np.ones((128,128,4), np.float32)
+            rgba[..., :3] = ev.evaluate(stack, 'color')[0]
+            image = bpy.data.images.new("Brass", 128, 128, float_buffer=True)
+            image.pixels.foreach_set(rgba.ravel())
+            image.update()
+            image.save_render(str(Path(sys.argv[-1]) / f"brass-{amount}.png"))
+            bpy.data.images.remove(image)
+    assert series[2].max() > .5 and series[0].max() == 0
+    np.testing.assert_allclose(series[1], series[2]*.45, atol=1e-6)
+    np.testing.assert_array_equal(dirt, ev.effective_mask(stack, stack.layers[2]))
+    assert np.max(gen.scratches(g)) > .6
+    print('PASS independent oxide, edge wear, cavity and scratch controls')
+
+
+if __name__ == '__main__':
+    test_wear()

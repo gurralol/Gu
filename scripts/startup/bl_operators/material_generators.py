@@ -42,7 +42,7 @@ def bind(context, stack, required):
     if not required:
         return
     if all(key in (*recipe.MAPS, 'NORMAL', 'POSITION', 'COVERAGE') for key in required):
-        if recipe.bind_maps(context, stack, required):
+        if recipe.bind_maps(context, stack, required) and stack.layers:
             recipe.refresh(stack)
     else:
         from .material_bake import bake_roles
@@ -116,7 +116,7 @@ def make(context, kind, preset, *, insert=True, resolution=1024):
     if kind == 'smart':
         if preset == 'offline-smart-001':
             return recipe.apply_steel(context, insert=insert, resolution=resolution)
-        raise ValueError("Unsupported smart material")
+        return make_smart(context, preset, insert, resolution)
     key = PRESETS.get(preset, preset)
     if key not in GENERATORS or kind not in {'mask', 'generator'}:
         raise ValueError("Choose a supported mask or generator")
@@ -126,6 +126,8 @@ def make(context, kind, preset, *, insert=True, resolution=1024):
     with recipe.destination(context, current.name, True, current.paint_stack.resolution) as mat:
         stack = mat.paint_stack
         bind(context, stack, GENERATORS[key].maps)
+        if not stack.active.visible or all(getattr(stack.active, 'lock_'+role) for role in v2.ROLES):
+            raise ValueError("Show the layer and unlock a channel before applying a mask")
         attach(stack.active, key)
         recipe.sync_effects(stack.active)
     return mat
@@ -204,3 +206,63 @@ GENERATORS.update({
 })
 PRESETS.update({f"offline-generator-{i:03d}": key for i, key in enumerate(
     ('EDGE', 'RECESS', 'SLOPE', 'ELEVATION', 'EDGE_BREAK', 'STREAKS'), 1)})
+
+
+def scratches(g):
+    x, y = g.coordinates()
+    offset = g.effect.seed * .312
+    line = np.abs(np.sin((y + .24*x)*np.pi + offset))
+    stops = np.sin(x*.76 + offset) * np.sin(y*4.32)
+    return np.clip(1 - line * 7, 0, 1) * np.clip(stops * 2.4, 0, 1)
+
+
+def chips(g):
+    return .34 + (_edge(g) - .5) * 1.25 + (g.noise()-.5)*.8 + (g.noise(4, 13)-.5)*.34
+
+
+def oxidation(g):
+    return g.noise(.43) * .75 + recess(g)*.42 + g.noise(2.5, 37)*.25
+
+
+def exposure(g):
+    return np.maximum(chips(g), scratches(g))
+
+
+GENERATORS.update({
+    'WEAR': Generator("Convex Wear", ('CURVATURE',), _edge, threshold=.56, width=.05, noise=.16),
+    'DIRT': Generator("Cavity Dirt", ('CAVITY',), recess, threshold=.14, width=.28, noise=.18),
+    'CHIPS': Generator("Paint Chips", ('CURVATURE',), chips, threshold=.59, width=.035),
+    'SCRATCH': Generator("Scratches", (), scratches, threshold=.28, width=.3),
+    'EXPOSE': Generator("Metal Exposure", ('CURVATURE',), exposure, threshold=.61, width=.12),
+    'OXIDE': Generator("Patchy Oxidation", ('CAVITY',), oxidation, threshold=.56, width=.17),
+})
+PRESETS.update({'offline-mask-001': 'WEAR', 'offline-mask-002': 'DIRT', 'offline-mask-004': 'OXIDE'})
+
+# Each finish lists editable layers in build order. The channel constants are linear.
+SMART['offline-smart-002'] = ("Tarnished Brass", (
+    ("Burnished brass", (.76, .46, .125), .29, 1., (), 0.),
+    ("Verdigris", (.047, .21, .155), .88, .04, ('OXIDE',), .043),
+    ("Dark deposits", (.042, .018, .008), .73, .1, ('DIRT',), .025),
+    ("Polished edges", (.93, .69, .25), .2, 1., ('EXPOSE',), -.03),
+))
+
+
+def make_smart(context, preset, insert, resolution):
+    if preset not in SMART:
+        raise ValueError("Unavailable material recipe")
+    name, rows = SMART[preset]
+    with recipe.destination(context, name, insert, resolution) as mat:
+        stack = mat.paint_stack
+        bind(context, stack, roles('smart', preset))
+        group = recipe.new_group(stack, name)
+        group.recipe = preset
+        for index, (label, color, roughness, metallic, keys, height) in enumerate(rows):
+            layer = recipe.insert_layer(mat, label, group=group.name)
+            layer.color = color
+            layer.roughness, layer.metallic, layer.height = roughness, metallic, height
+            for key in keys:
+                attach(layer, key, seed=7+index*17, size=max(.00001, max(context.object.dimensions)/25))
+            if keys:
+                recipe.sync_effects(layer)
+        mat.diffuse_color = (*rows[0][1], 1)
+    return mat

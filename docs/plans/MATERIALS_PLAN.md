@@ -223,7 +223,7 @@ adding more generator types.
 
 - [x] **7.1** Define a common generator interface for map roles, optional fallback inputs, physical scale, seed, exposed controls and channel outputs. Separate map-dependent variation from the artist's painted override.
 - [x] **7.2** Build reusable mask primitives for edge width, cavity contrast, position gradients, slope, ID selection, thickness and directional falloff. Validate analytic test meshes before artistic tuning.
-- [ ] **7.3** Compose edge damage, paint chips, scratches, metal exposure and oxidation. Check that wear follows convex edges and recess dirt remains independent. Author controlled clean, typical and extreme previews.
+- [x] **7.3** Compose edge damage, paint chips, scratches, metal exposure and oxidation. Check that wear follows convex edges and recess dirt remains independent. Author controlled clean, typical and extreme previews.
 - [ ] **7.4** Add dust, runoff, mud, moss and snow with editable gravity and occlusion. Verify world-up behavior after rotating an object and provide an object-space alternative.
 - [ ] **7.5** Add skin variation, pores, veins, scale ridges, fabric weave, seam wear and painterly highlights. Share existing surface settings without coupling edits to sculpt layers.
 - [ ] **7.6** Create Smart Material from a folder and Smart Mask from effects. Classify dependencies as portable, bind-on-apply or object-specific. Offer to exclude or freeze local paint. Show exactly what a recipe will include.
@@ -447,3 +447,5 @@ measurements where relevant, limitations and the path to any external review fil
 **4.2** — Release 994d26fe574c, `runtime_test.py` passed six tests plus `evaluation_test.py` and `steel_delivery.py`. Empty planes retain no sample buffers, four 256² color fill blocks retained 64 payload bytes. Median 1K plane round-trip over three warmed trials took 1.34 ms float32 and 5.49 ms half. Half peak error was 0.000244 per pass but exceeded 0.002 after repeated height adds. Kept float32. Blender image reads still require full transient RGBA.
 
 **6.2** — `bake_test.py` passed 3 tests on Release 994d26fe574c including an ambiguous duplicate, unmatched suffix, nested transform with collection offset and separate AO geometry. `bake_live.py` showed the low → high preview at both scales and recovered from an unmatched suffix. See [Painter matching by name](https://experienceleague.adobe.com/en/docs/substance-3d/bakers/features/matching-by-name). Geometry Nodes procedural instances must be realized before baking.
+
+**7.3** — `generators_test.py -- Stage3` captured 128 px UV color previews of Tarnished Brass at strengths 0, .45 and 1. Analytic concave and convex fields ordered correctly. Increasing metal exposure left the recess mask unchanged. Fixed refreshing a material before its first layer existed.
