@@ -61,6 +61,11 @@ class TestSources(unittest.TestCase):
                 apply(ctx, key)
             np.testing.assert_array_equal(apply(rich, key)['Color'], image)
         np.testing.assert_array_equal(apply(rich, 'MESH_MAP')['Value'], 2.)
+        ids = np.array([[[1., 0., 0., 1.], [0., 1., 0., 1.]]], np.float32)
+        resized = apply(Context(8, 2, maps={'OBJECT_ID': ids}), 'MESH_MAP', Role='OBJECT_ID')
+        np.testing.assert_array_equal(resized['Value'][0, :, 0], [1]*4+[0]*4)
+        np.testing.assert_array_equal(apply(Context(1, 1, image=ids), 'IMAGE')['Color'][0, 0],
+                                      [.5, .5, 0., 1.])
         for value in (np.nan, np.inf, -np.inf):
             with self.assertRaisesRegex(ValueError, "finite"):
                 apply(ctx, 'CONSTANT', Value=value)
@@ -140,8 +145,67 @@ class TestRegistered(unittest.TestCase):
                 self.assertEqual(len(graph.nodes), len(spec))
                 self.assertEqual(len(graph.links), 1+sum(len(row[2]) for row in spec[1:]))
                 self.assertTrue(all(link.is_valid for link in graph.links))
+                from bl_operators import material_designer as md
+                actual = md.evaluate(graph, 129, 83, seed=17)[spec[0][1]]
+                np.testing.assert_allclose(actual, demo(family, Context(129, 83, seed=17)), atol=1e-5,
+                                           err_msg=family)
             finally:
                 bpy.data.node_groups.remove(graph)
+
+
+class TestTransforms(unittest.TestCase):
+    def setUp(self):
+        self.ctx = Context(63, 23)
+        self.image = np.random.default_rng(42).random((23, 63, 4), dtype=np.float32)
+
+    def test_roundtrip(self):
+        image = self.image
+        for key in ('TRANSFORM', 'CROP'):
+            result = apply(self.ctx, key, Color=image)['Color']
+            np.testing.assert_allclose(result, image, atol=1e-5)
+        for axis in ('X', 'Y', 'BOTH'):
+            result = apply(self.ctx, 'MIRROR', Axis=axis, Color=image)
+            restored = apply(self.ctx, 'MIRROR', Axis=axis, **result)
+            np.testing.assert_array_equal(restored['Color'], image)
+        split = apply(self.ctx, 'SPLIT', Color=image)
+        np.testing.assert_array_equal(apply(self.ctx, 'COMBINE', **split)['Color'], image)
+        rotated = apply(self.ctx, 'TRANSFORM', Color=image, Rotation=180.)
+        np.testing.assert_allclose(rotated['Color'], image[::-1, ::-1], atol=1e-5)
+        with self.assertRaises(ValueError):
+            apply(self.ctx, 'TRANSFORM', ScaleX=0.)
+        with self.assertRaises(ValueError):
+            apply(self.ctx, 'CROP', Left=.75, Right=.6)
+
+    def test_wrap(self):
+        shifted = apply(self.ctx, 'TRANSFORM', Color=self.image, OffsetX=1/63)
+        np.testing.assert_allclose(shifted['Color'], np.roll(self.image, 1, axis=1), atol=1e-5)
+        shifted = apply(Context(63, 23, wrap=False), 'TRANSFORM', Color=self.image, OffsetX=1/63)
+        np.testing.assert_allclose(shifted['Color'][:, 0], self.image[:, 0], atol=1e-5)
+        result = demo('Transform', Context(125, 75))
+        np.testing.assert_allclose(result, np.roll(result, 25, axis=1), atol=2e-5)
+
+    def test_polar(self):
+        ctx = Context(256, 256, wrap=False)
+        ramp = np.zeros((256, 256, 4), np.float32)
+        ramp[..., :2] = ctx.uv()
+        polar = apply(ctx, 'POLAR', Mode='UNWRAP', Color=ramp)
+        actual = apply(ctx, 'POLAR', Mode='WRAP', **polar)['Color']
+        radius = np.linalg.norm(ctx.uv()-.5, axis=2)
+        mask = (radius > .01) & (radius < .48)
+        np.testing.assert_allclose(actual[mask], ramp[mask], atol=.007)
+
+    def test_alpha(self):
+        a, b = (1., 0., 0., .5), (0., 1., 0., .5)
+        value = apply(self.ctx, 'ALPHA', A=a, B=b)['Color']
+        np.testing.assert_allclose(value[0, 0], [1/3, 2/3, 0., .75])
+        zero = (0., 0., 0., 0.)
+        for mode in OPERATIONS['BLEND'].params['Mode'].choices:
+            value = apply(self.ctx, 'BLEND', A=zero, B=b, Mode=mode)['Color']
+            np.testing.assert_array_equal(value[0, 0], b)
+            value = apply(self.ctx, 'BLEND', A=zero, B=zero, Mode=mode)['Color']
+            np.testing.assert_array_equal(value, 0.)
+        hdr = apply(self.ctx, 'BLEND', A=(2., 2., 2., 1.), B=(1., 1., 1., 1.), Mode='ADD')
+        np.testing.assert_array_equal(hdr['Color'][0, 0], (3., 3., 3., 1.))
 
 
 if __name__ == '__main__':

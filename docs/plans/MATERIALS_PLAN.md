@@ -265,7 +265,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 
 - [x] **9.1** Sources and arithmetic. Constants, image, UV, coordinates, mesh maps, remap, clamp, math, vector operations, comparison and switch. Test invalid division and nonfinite inputs.
 - [x] **9.2** Shapes. Rectangle, ellipse, polygon, star, capsule, rounded corners and signed distance combinations. Verify antialiasing and edge width at 256 and 4096 pixels.
-- [ ] **9.3** Transform and compositing. Affine transform, mirror, crop, repeat, polar mapping, channel split/combine, blend and alpha composition. Check pixel-center alignment and round trips.
+- [x] **9.3** Transform and compositing. Affine transform, mirror, crop, repeat, polar mapping, channel split/combine, blend and alpha composition. Check pixel-center alignment and round trips.
 - [ ] **9.4** Noise and pattern adapters. Existing generators, seamless gradient noise, cells, fractal, directional noise, clouds and grunge. Sample a 3 × 3 repeat and check seams and seed repeatability.
 - [ ] **9.5** Distribution. Brick, tile generator, tile sampler, weave and splatter with density maps, rotation, scale jitter, masks and stable per-cell IDs. Test wraparound and deterministic overlap order.
 - [ ] **9.6** Tone and color. Histogram, levels, scan, range select, curves, gradient map, palette quantization and color adjustment. Handle flat inputs and preserve HDR values where defined.
@@ -555,3 +555,5 @@ measurements where relevant, limitations and the path to any external review fil
 **9.9** — Release d36aa08f6e1a `designer_filters.py` checked empty, full, holed and one-pixel masks, both edge modes including one-dimensional images, physical dimensions and reduced memory against a brute-force Euclidean reference. `designer_filters_live.py -- DIR 9.9` displayed Bevel at two UI scales and undid an added node. Stage4/Filters/9.9.json recorded a 4.0 MB traced CPU peak at 256². Memory fallback uses smaller strips and a resolution recommendation if even one cannot fit.
 
 **8.4** — designer_test.py passed the manual diamond, one shared computation, unused invalid image, clipped mip snapshot, group output and both loop cases. designer_filters_graph.py passed through the same compiler. Requests crop after whole-field generation, preserving filter neighborhoods.
+
+**9.3** — Eleven Blender tests passed. Compared all three compiled tiny graphs to the direct references at 129 × 83, verified odd-sized identity, mirror and channel round trips, crop errors, polar round trip on the sampled disk, repeat borders, nearest ID resizing, straight alpha and HDR blending. Stage4/example-transform.png and JSON recorded a 56.22 ms median at 512².

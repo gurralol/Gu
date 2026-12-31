@@ -51,13 +51,21 @@ def color(ctx, inputs, params):
     return {'Color': constant(ctx, [params[key] for key in 'RGBA'])}
 
 
-def _image(ctx, image, message):
+def _image(ctx, image, message, *, nearest=False):
     if image is None:
         raise ValueError(message)
     data = finite(image)
-    if data.shape != (ctx.height, ctx.width, 4):
-        raise ValueError(f"Expected RGBA data at {ctx.width} × {ctx.height}")
-    return data
+    if data.ndim != 3 or data.shape[2] != 4 or not min(data.shape[:2]):
+        raise ValueError("Expected RGBA data")
+    if data.shape[:2] == (ctx.height, ctx.width):
+        return data
+    reserve(ctx, 16, 300)
+    result = np.empty((ctx.height, ctx.width, 4), dtype=np.float32)
+    u = (np.arange(ctx.width, dtype=np.float32)+.5)/ctx.width
+    for rows in stripes(ctx, 16, 300):
+        v = (np.arange(rows.start, rows.stop, dtype=np.float32)[:, None]+.5)/ctx.height
+        result[rows] = sample(data, np.stack(np.broadcast_arrays(u, v), axis=-1), ctx.wrap, nearest)
+    return result
 
 
 @operation('IMAGE', "Image", "Sources", outputs={'Color': 'COLOR'},
@@ -105,7 +113,8 @@ _MAPS = ('AO', 'CURVATURE', 'CAVITY', 'COVERAGE', 'POSITION', 'NORMAL', 'WORLD_N
            params={'Role': _MAPS}, description="Read a mesh bake. Value returns the first channel")
 def mesh_map(ctx, inputs, params):
     role = params['Role']
-    data = _image(ctx, ctx.maps.get(role), f"Bake or bind the {role} map for this graph")
+    data = _image(ctx, ctx.maps.get(role), f"Bake or bind the {role} map for this graph",
+                  nearest=role in {'OBJECT_ID', 'MATERIAL_ID'})
     return {'Color': data, 'Value': data[..., :1]}
 
 
@@ -191,3 +200,4 @@ def switch(ctx, inputs, params):
 
 # Register related operation families after the shared helpers above are defined.
 from . import material_shapes  # noqa: E402, F401
+from .material_transforms import sample  # noqa: E402, F401

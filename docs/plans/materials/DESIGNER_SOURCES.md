@@ -20,6 +20,14 @@ The Distance output is negative inside. One distance unit equals the shorter ima
 
 The Shapes example cuts a circle out of a five-point star. Shift the star across the canvas edge with repeat enabled to inspect the wrap.
 
+## Transform and Compositing
+
+**Affine Transform** scales and shears about the center, then rotates in degrees and moves by a UV offset. Use Nearest on discrete images and Linear on continuous images. **Mirror** flips one or both axes. **Crop** fits a normalized subregion to the frame. **Repeat** wraps a whole number of tiles even on a clamped graph. **Polar Coordinates** wraps a horizontal strip with U as angle and V as radius. Unwrap reads a disk back into a strip. The center and outer boundary can lose detail during resampling.
+
+**Separate RGBA** and **Combine RGBA** preserve straight channels. **Alpha Over** puts B above A. **Blend** adds layer modes to that operation. Mask and opacity scale the foreground alpha. Transparent pixels carry zero color when both alphas vanish. RGB can exceed 1.
+
+Try the Transform example to rotate a colored capsule before repeating it. Image, mesh-map and filter inputs resample to the requested dimensions. Object and Material ID bakes always use nearest sampling.
+
 ## Checking the examples
 
 Call `material_examples.tiny('Math')` from the startup operator package for an editable graph. Run `tests/python/sculpt_paint/materials/designer_sources.py` in factory Blender. For each family, run `designer_sources_benchmark.py Math OUTPUT_DIR` with the build's bundled Python, replacing Math with its example name. The script runs the CPU kernels directly at 512², saves the result as a PNG and records first-pass time, three repeat timings and Linux process peak RSS. The reproducible results are in the Stage4 work folder. Measurements include input expansion and result checks and exclude UI, shader compilation and thumbnail encoding.
@@ -28,3 +36,4 @@ Call `material_examples.tiny('Math')` from the startup operator package for an e
 | --- | ---: | ---: | ---: |
 | Math | 15.65 | 9.80 | 37,164 |
 | Shapes | 108.50 | 87.20 | 37,172 |
+| Transform | 101.71 | 56.22 | 55,236 |

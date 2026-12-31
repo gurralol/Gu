@@ -9,6 +9,13 @@ TINY = {
         ('SHAPE', dict(Shape='ELLIPSE', Width=.29, Height=.29), {}),
         ('SDF', dict(Operation='DIFFERENCE'), {'A': (0, 'Distance'), 'B': (1, 'Distance')}),
     ),
+    'Transform': (
+        ('Color', 'color'),
+        ('SHAPE', dict(Shape='CAPSULE', Width=.6, Height=.24), {}),
+        ('COMBINE', dict(R=.16, G=.49), {'B': (0, 'Mask')}),
+        ('TRANSFORM', dict(Rotation=45.), {'Color': (1, 'Color')}),
+        ('REPEAT', dict(Columns=5, Rows=5), {'Color': (2, 'Color')}),
+    ),
     'Math': (
         ('Value', 'height'),
         ('COORDINATES', dict(Space='CENTERED'), {}),
