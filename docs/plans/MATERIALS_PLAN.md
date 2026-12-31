@@ -233,7 +233,7 @@ adding more generator types.
 - [x] **7.3** Compose edge damage, paint chips, scratches, metal exposure and oxidation. Check that wear follows convex edges and recess dirt remains independent. Author controlled clean, typical and extreme previews.
 - [x] **7.4** Add dust, runoff, mud, moss and snow with editable gravity and occlusion. Verify world-up behavior after rotating an object and provide an object-space alternative.
 - [x] **7.5** Add skin variation, pores, veins, scale ridges, fabric weave, seam wear and painterly highlights. Share existing surface settings without coupling edits to sculpt layers.
-- [ ] **7.6** Create Smart Material from a folder and Smart Mask from effects. Classify dependencies as portable, bind-on-apply or object-specific. Offer to exclude or freeze local paint. Show exactly what a recipe will include.
+- [x] **7.6** Create Smart Material from a folder and Smart Mask from effects. Classify dependencies as portable, bind-on-apply or object-specific. Offer to exclude or freeze local paint. Show exactly what a recipe will include.
 - [ ] **7.7** Add drag-to-insert, editable instances, local copies, reset, replace and deliberate version updates with a change preview. Preserve local paint and expose conflicts. Verify two instances do not share accidental state.
 
 ## Stage 4 · Procedural authoring
@@ -514,3 +514,5 @@ measurements where relevant, limitations and the path to any external review fil
 **5.5** — Painted a dashed height field and drove three independent results. Checked outer shadow and dirt bands, the thread highlight, union with another coverage reference and all three responses after erasure. Follow expands the containing folders, Inspect isolates the source channel and Back restores the consumer and prior solo. Background and foreground checks include duplicate names and missing destinations.
 
 **5.7** — Fill → Projection supports image selection, alternate UVs, pivoted rotation, offsets, signed tiling, physical size, triplanar blending and a 3D translation/rotation gizmo. Mirrored transforms preserve local orientation. Stacked UVs resolve in mesh triangle order, last triangle wins. Foreground testing caught invalid gizmo array binding and shutdown cleanup. Fixed both and retested at 125%, including numeric placement. Manual drag feel unverified. Addressing and missing UV checks pass in both modes.
+
+**7.6** — In a foreground and a background file, saved a six-layer folder with and without a dirty mark. Reopened the standalone assets, checked internal links and verified there were no mesh bindings. External references require freezing or exclusion. A live surface-pattern, raster or baked-coverage layer requires conversion before publication. Source UV swatches include the source look. Recipes are local packs, separate from the verified Core collection.

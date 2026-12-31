@@ -509,7 +509,10 @@ def draw_material_shelf(layout, context):
             row.operator("material.paint_save_recipe", text="", icon='ASSET_MANAGER')
 
 
+from . import material_smart
+
 classes = (
+    *material_smart.classes,
     MATERIAL_OT_paint_library_add,
     MATERIAL_OT_paint_asset,
     MATERIAL_OT_paint_asset_drag,
