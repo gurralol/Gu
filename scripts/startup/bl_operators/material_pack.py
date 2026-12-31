@@ -359,3 +359,77 @@ def dependencies(datablock):
                                normal='NONE', alpha=image.alpha_mode,
                                sha256=hashlib.sha256(file.packed_file.data).hexdigest()))
     return {'images': images, 'bindings': sorted(bindings)}
+
+
+def _catalog(items):
+    paths = {}
+    for item in items:
+        cid, path = item['catalog_id'], item['catalog']
+        _check(paths.setdefault(cid, path) == path, f"Conflicting catalog UUID {cid}")
+    _check(len(set(paths.values())) == len(paths), "Conflicting catalog paths")
+    entries = [f"{key}:{path}:{path.split('/')[-1]}\n" for key, path in sorted(paths.items())]
+    return ("VERSION 1\n" + ''.join(entries)).encode('utf-8')
+
+
+def _record(root, item):
+    payload = root / item['path']
+    manifest = payload.with_name('manifest.json')
+    _check(not payload.is_symlink() and payload.is_file(), f"Missing or invalid asset {payload.name}")
+    _check(payload.stat().st_size == item['bytes'] and file_digest(payload) == item['sha256'],
+           f"Payload changed for {item['id']}")
+    return dict(id=item['id'], version=item['version'], bytes=item['bytes'], sha256=item['sha256'],
+                manifest_sha256=file_digest(manifest))
+
+
+def _read_items(root, ids, app_version):
+    items = []
+    for uid in ids:
+        path = root / 'assets' / _identifier(uid)
+        _check(not path.is_symlink() and path.is_dir(), f"Invalid asset folder {uid}")
+        manifest = path / 'manifest.json'
+        _check(not manifest.is_symlink() and manifest.is_file(), f"Missing manifest for {uid}")
+        item = validate_item(_load(manifest), app_version)
+        _check(item['id'] == uid, f"Unexpected ID in {uid}")
+        items.append(item)
+    validate_items(items, app_version)
+    return items
+
+
+def _report(index, items):
+    from collections import Counter
+    return dict(index, items=items, counts=dict(Counter(a['kind'] for a in items)),
+                payload_bytes=sum(a['bytes'] for a in items))
+
+
+def build_pack(root, uid='pilot', version=1):
+    """Finalize a new staging folder of write_asset results. Never replace a live library."""
+    root = Path(root)
+    _check(not (root / 'assets').is_symlink(), "Invalid assets directory")
+    _check(not (root / 'pack.json').exists() and not (root / CATALOG).exists(), "Use a fresh build directory")
+    ids = sorted(p.name for p in (root / 'assets').iterdir())
+    items = _read_items(root, ids, None)
+    catalog = _catalog(items)
+    index = dict(schema=SCHEMA, id=uid, version=version, catalog_sha256=hashlib.sha256(catalog).hexdigest(),
+                 items=[_record(root, item) for item in items])
+    validate_index(index)
+    with (root / CATALOG).open('xb') as file:
+        file.write(catalog)
+    _write_json(root / 'pack.json', index)
+    return _report(index, items)
+
+
+def validate_pack(root, *, app_version=None):
+    """Verify version, dependency closure, inventory and hashes without opening Blender data."""
+    root = Path(root)
+    for path in (root, root / 'assets', root / 'pack.json', root / CATALOG):
+        _check(not path.is_symlink(), f"Unexpected link {path.name}")
+    index = _load(root / 'pack.json')
+    validate_index(index)
+    ids = [entry['id'] for entry in index['items']]
+    _check(ids == sorted(ids), "Unsorted pack")
+    items = _read_items(root, ids, app_version)
+    _check(index['items'] == [_record(root, item) for item in items], "Pack item or manifest changed")
+    catalog = _catalog(items)
+    _check(len(catalog) == (root / CATALOG).stat().st_size and (root / CATALOG).read_bytes() == catalog and
+           index['catalog_sha256'] == hashlib.sha256(catalog).hexdigest(), "Catalog changed")
+    return _report(index, items)

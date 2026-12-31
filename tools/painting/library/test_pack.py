@@ -48,3 +48,36 @@ class ManifestTest(unittest.TestCase):
                 pack.validate_items([dict(example(), **change)])
         with self.assertRaisesRegex(ValueError, "newer application"):
             pack.validate_items([example()], (5, 2, 0))
+
+
+class BuilderTest(unittest.TestCase):
+    def stage(self, parent, names):
+        from tempfile import TemporaryDirectory
+        folder = TemporaryDirectory(dir=parent)
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        for name in names:
+            item = example(name)
+            path = root / item['path']
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b'blend')
+            item['sha256'] = pack.file_digest(path)
+            pack._write_json(path.with_name('manifest.json'), item)
+        return root
+
+    def test_order_and_integrity(self):
+        first = self.stage(None, ('wood', 'steel'))
+        second = self.stage(None, ('steel', 'wood'))
+        report = pack.build_pack(first)
+        self.assertEqual(report, pack.build_pack(second))
+        for filename in ('pack.json', pack.CATALOG):
+            self.assertEqual((first / filename).read_bytes(), (second / filename).read_bytes())
+        self.assertEqual(report['payload_bytes'], 10)
+        self.assertEqual(report['counts'], {'base': 2})
+        self.assertEqual(report, pack.validate_pack(second))
+        (first / 'assets/wood/asset.blend').write_bytes(b'wrong')
+        with self.assertRaisesRegex(ValueError, "Payload changed"):
+            pack.validate_pack(first)
+        (second / 'assets/steel/manifest.json').write_text('{}', encoding='utf-8')
+        with self.assertRaises(ValueError):
+            pack.validate_pack(second)

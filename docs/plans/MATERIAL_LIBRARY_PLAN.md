@@ -139,7 +139,7 @@ control according to the checkout's existing content policy.
 - [x] **L1.1** Define pack and item schemas using the table above. Add fixtures for one valid item, missing dependencies, duplicate IDs, incompatible versions, malformed metadata and a cycle. Validate without opening Blender where possible.
 - [x] **L1.2** Export existing marked materials and brushes to an isolated local library. Preserve tags and catalogs. Reopen using a second profile with the original directory unavailable.
 - [x] **L1.3** Extend dependency collection to masks, pattern images, channel bakes, linked graphs, stroke tips, fonts where applicable and nested groups. Separate reusable dependencies from mesh-specific bindings. Detect absolute author paths.
-- [ ] **L1.4** Implement a deterministic pack builder. Sort the index, normalize paths, hash final payloads and produce an inventory and size report. Compare semantic content across two builds even if Blender file metadata changes.
+- [x] **L1.4** Implement a deterministic pack builder. Sort the index, normalize paths, hash final payloads and produce an inventory and size report. Compare semantic content across two builds even if Blender file metadata changes.
 - [ ] **L1.5** Add safe local import. Stage under a fresh directory, enforce byte and file limits, disallow escaping paths, links and duplicate case-folded names. Never run pack scripts, drivers or arbitrary install hooks. Reject unsupported executable dependencies.
 - [ ] **L1.6** Add an atomic install, remove and repair transaction with dependency checks. Simulate an interrupted write and a read-only destination. Preserve the previous working revision and user-created files.
 
@@ -267,3 +267,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L1.2** — Release 629a77eb5e2b `pack_export.py` passed. A second offline factory process appended marked Material and Brush IDs from a moved folder under a separate preferences directory. Original names, tags and catalog UUID survived. The source IDs retained their original metadata.
 
 **L1.3** — `pack_dependencies.py` and `pack_export.py` passed on factory Blender 629a77eb5e2b. Verified packed masks, channel bakes, nested graph and tip image roles. Linked graphs, object references, scripts, drivers, external paths and unpacked images were rejected. Exported recipes must drop target-specific map bindings. Packed fonts are checked by the ID walk but lack a dedicated font fixture.
+
+**L1.4** — `test_pack.py` passed four tests. Reverse insertion order produced identical indexes, catalogs and byte counts with identical payloads. Two new `pack_export.py` builds in separate folders on Blender 629a77eb5e2b agreed on normalized metadata, roughness and Draw brush mode. Changed payloads and manifests were rejected. Native blend hashes remain per build.
