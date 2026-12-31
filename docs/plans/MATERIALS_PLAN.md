@@ -143,7 +143,7 @@ context ownership. Discard results from jobs whose input generation changed.
 - [x] **0.1** Save version 1 fixtures for hand paint, grouped fills, masks, linked and inverted patterns, style layers, sculpt maps, two materials, two tiles and a packed library asset. Capture expected errors as well as successful outputs.
 - [x] **0.2** Create a beveled metal box with bolts, a curved helmet, a tiled wall, a cloth satchel and a sculpted creature with seams. Include mirrored and overlapping UVs, hard edges, nonuniform transforms and a missing UV case. Record generation scripts and fixed seeds.
 - [x] **0.3** Extend the existing benchmark to time input through visible redraw, cold and warm composite, parameter change, undo, save, reopen, bake and export. Log build, device, driver, resolution, tile count, layers, RSS, GPU memory where available and cache hits.
-- [ ] **0.4** Build an image comparison utility for linear values, alpha, normal angular error and seam strips. Save difference images on failure. Prove that a flipped green channel and a one-pixel tile shift fail.
+- [x] **0.4** Build an image comparison utility for linear values, alpha, normal angular error and seam strips. Save difference images on failure. Prove that a flipped green channel and a one-pixel tile shift fail.
 - [x] **0.5** Profile a representative material through current NumPy, compositor operations and a native tile prototype. Document which compositor algorithms can be reused headlessly, copying costs and module boundaries before adding a new library.
 
 ## Stage 2 · First editable material
@@ -391,3 +391,5 @@ measurements where relevant, limitations and the path to any external review fil
 **0.5** — [Reproduction and measurements](materials/EVALUATION.md). Headless `profile_evaluation.py` on 513² and 2048² matched the v1 reference, including alpha. A specialized two-color mix with 256 px tiles and coverage extraction took 15.94 ms at 2K. This excludes the general layer logic and redraw.
 
 **0.3** — Release 629a77eb5e2b, `workflow_benchmark.py -- 2048 <new.json>` foreground and background. Two layers, one tile, 256/256 warm hits. RTX 4070 Vulkan, median 65-event Gouache stroke through window swap 88.44 ms, undo 7.34 ms. Cold, unchanged and opacity edit composites took 278.06, 45.46 and 271.49 ms. Background curvature bake, save, reopen and five EXRs took 267.91, 11.47, 61.31 and 1498.37 ms. Raw trials in `~/Documents/ChatGPT/BlendPhys/Materials/{redraw,background}.json`. Synthetic operator and swap times do not measure display latency per input event.
+
+**0.4** — Factory Release 629a77eb5e2b `image_compare_test.py` passed four tests including a flipped normal green channel (73.7°), single-pixel offsets in both axes, alpha mismatch and invalid input. Failure maps use red for color or normal error and green for alpha.
