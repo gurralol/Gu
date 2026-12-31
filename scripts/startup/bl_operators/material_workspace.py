@@ -2,7 +2,7 @@
 """Optional workspace, using Blender workspace copies and native area maximization."""
 import bpy
 from bpy.props import EnumProperty
-from . import material_view, material_history
+from . import material_view, material_history, material_integrations
 
 
 def active(context):
@@ -279,6 +279,7 @@ def subscribe(_unused):
 def listen(enable):
     material_view.listen(enable)
     material_history.listen(enable)
+    material_integrations.listen(enable)
     if enable:
         subscribe(None)
         bpy.app.handlers.load_post.append(subscribe)
@@ -324,4 +325,4 @@ class MATERIAL_OT_paint_udim(bpy.types.Operator):
         return {'FINISHED'}
 
 
-classes += (MATERIAL_OT_paint_udim,) + material_view.classes + material_history.classes
+classes += (MATERIAL_OT_paint_udim,) + material_view.classes + material_history.classes + material_integrations.classes

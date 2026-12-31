@@ -89,6 +89,8 @@ def region_image(stack):
         raise ValueError("Choose layer coverage or its paint mask")
     if layer.edit_mask and layer.mask:
         return 'mask', 'mask'
+    if layer.get('gu_input'):
+        raise ValueError("Paint a mask or freeze the linked input")
     if layer.fill or not layer.coverage:
         raise ValueError("Add a paint mask or select a coverage layer")
     return 'coverage', 'canvas'

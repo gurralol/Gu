@@ -339,7 +339,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 
 ### 15. BlendPhys integrations after the core is stable
 
-- [ ] **15.1** Drive live paint effects from sculpt masks and relief changes. Invalidate affected regions, coalesce rapid sculpt updates and avoid dependency cycles. Demonstrate wrinkles driving shadows without changing geometry.
+- [x] **15.1** Drive live paint effects from sculpt masks and relief changes. Invalidate affected regions, coalesce rapid sculpt updates and avoid dependency cycles. Demonstrate wrinkles driving shadows without changing geometry.
 - [ ] **15.2** Share an explicit pattern asset between sculpt geometry and painted channels with independent overrides. Check scale alignment after transforms and detaching one instance.
 - [ ] **15.3** Expose garment seam distance, panel ID, grain direction and stitch paths as material inputs. Verify continuity across sewn panels and disclose missing attributes after remeshing.
 - [ ] **15.4** Consume recorded contact, sliding distance and strain fields as optional wear inputs. Use cached simulation data and explicit frame ranges. Scrubbing or exporting must not advance the simulation.
@@ -648,3 +648,5 @@ measurements where relevant, limitations and the path to any external review fil
 **12.9a** — Factory foreground surface_tools_review.py -- DIR passed simulated 3D face fill, Ctrl erase of that face in 2D, UV stitches, 3D stamp cancellation and return to the native brush after N and F. Corrected stale controls in the other editor. Captures in Stage5/Tools/review-*.png. A virtual tablet entry alone cannot establish physical input. Pen calibration, hover and physical mouse and stylus handling in 12.9 remain open.
 
 **13.6** — Factory offline f50030167c5e, checkout scripts. delivery_publish.py passed ten outputs on two sets, sanitized case collisions, missing override, stale map, cancellation across sets, injected ENOSPC after partial write, concurrent destination and damaged pixels. Regressions delivery_templates, delivery_presets, delivery_sources passed. delivery_live.py -- publish Stage5/Delivery exercised both scales from Layout, Esc during staging, second attempt publishing all ten files, refusal to overwrite. Corrected an unsupported Event.timer access found in the foreground test. Estimates use raw bytes. Cancellation is between files.
+
+**15.1** — Factory integrations_test.py verified changed UV regions against a full raster, ten queued edits coalesced into one refresh, missing basis diagnostics and unmodified vertex coordinates. Foreground 15.1 verified missing input, automatic updates, freeze and undo at both scales. Inspect Stage5/Integrations/Sculpt Wrinkles.blend and the [input guide](materials/INTEGRATIONS.md). RNA still publishes complete changed tiles.
