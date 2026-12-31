@@ -74,7 +74,30 @@ def chunks():
         raise AssertionError("Incomplete transaction accepted")
 
 
+def project():
+    import sys
+    from bl_operators import material_strokes as s
+    sys.path.insert(0, str(Path(__file__).parent))
+    from steel_test import view
+    ctx = view()
+    with bpy.context.temp_override(**ctx):
+        bpy.ops.view3d.view_axis(type='FRONT')
+        bpy.ops.view3d.view_selected()
+        r = bpy.context.region
+        tx = s.describe(bpy.context, stack(), stack().active, seed=7)
+        tx["samples"] = [s.sample((-50, 0)), s.sample((r.width*.5, r.height*.5))]
+        s.locate(bpy.context, tx)
+    assert tx['hits'][0] is None
+    assert abs(sum(tx["hits"][1]["weights"])-1) < 1e-5
+    expected = s.decode(s.encode(tx))
+    fragments = list(s.project(expected, 64, 1001))
+    assert fragments and all(np.isfinite(p).all() for y, x, p in fragments)
+    tx['target']['set'] = "other"
+    assert not list(s.project(tx, 64, 1001))
+
+
 if __name__ == "__main__":
     original()
     chunks()
+    project()
     print("PASS immutable source and independent histories")
