@@ -1,0 +1,7 @@
+Salt Crust | !edge 16 | fractal 63 | multiply .57 1.12 .47 .83 | 948678 cdc6b5 fefae9 | .69 .002 .71 .86 0
+Speckled Granite | island 121 | grunge 29 2.8 | multiply .44 1.36 | 1c1c19 685554 cbc9c1 | .61 .00039 .62 .35 0
+Chalk Cliff | grain 8 6 vertical | clouds 6 1.13 | multiply .75 1.15 .18 .54 | 94897a d7ccb4 f3efe0 | 1.7 .009 .88 .76 0
+River Gravel | !cells 17 | island 17 | multiply .64 1.3 .08 .78 | 2b241f 786353 bcb4a1 | .6 .019 .77 .49 0
+Basalt | cells 21 | !edge 6 | max .61 1.34 .15 .71 | 202127 333439 5d5a5c | .96 .007 .73 .58 0
+Blue Slate | grain 4 22 | !grain 3 6 rising | multiply .8 .83 .14 .62 | 242937 465269 77879b | .9 .0028 .52 .39 0
+Travertine | clouds 13 1.84 | !cells 58 | subtract .55 1.64 .04 .41 | 775737 dcb88e f8e1bd | .52 .0017 .69 .48 0
