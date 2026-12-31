@@ -1,0 +1,9 @@
+Shore Foam | !edge 49 | clouds 9 .5 | multiply .55 .79 .53 .81
+Rain Erosion | grain 16 15 vertical | !edge 13 | multiply .75 1.07 .24 .72
+Algae Smears | grain 5 5 rising | !clouds 17 | multiply .89 .69 .14 .49
+Tide Line | sine 2 3 .064 0 .11 | !cells 11 | difference .72 .93 .26 .69
+Ash Drift | clouds 4 1.9 | noise 82 | union .36 1.14 .32 .79
+Charred Wood | edge 8 | grain 6 17 vertical | union .56 .81 .19 .52
+Lava Blisters | cells 24 | island 24 | difference .8 1.2 .22 .84
+Snow Crust | edge 29 | fractal 37 .55 | multiply 1 1.28 .027 .18
+Frost Flowers | petals 16 18 .07 .5 0 0 vertical .81 | fractal 36 | multiply .61 .96 .13 .51

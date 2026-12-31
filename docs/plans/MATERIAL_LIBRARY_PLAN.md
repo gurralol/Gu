@@ -252,7 +252,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.2a12** Nature · brush 009–015 (7).
 - [x] **L7.2a13** Nature · grunge 002–010 (9).
 - [x] **L7.2a14** Nature · grunge 011–019 (9).
-- [ ] **L7.2a15** Nature · grunge 020–028 (9).
+- [x] **L7.2a15** Nature · grunge 020–028 (9).
 - [ ] **L7.2a16** Nature · filter 002–006 (5).
 - [ ] **L7.2a17** Nature · pattern 002–010 (9).
 - [ ] **L7.2a18** Nature · pattern 011–020 (10).
@@ -542,3 +542,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.2a13** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 4.158 s · 5,665,169 bytes. Replaced sparse negative gaps with actual mud droplets and inspected leaf and resin detail. See `Stage5/Review/L7.2a13/report.json` and `sheet.png`.
 
 **L7.2a14** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 4.364 s · 6,440,400 bytes. Inspected contrasting coarse and fine sediment, dust, sand and rock marks. See `Stage5/Review/L7.2a14/report.json` and `sheet.png`.
+
+**L7.2a15** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 4.596 s · 6,418,057 bytes. Checked foam, rain grooves, algal streaks, tide line, scorched grain, blisters, snow and frost. See `Stage5/Review/L7.2a15/report.json` and `sheet.png`.
