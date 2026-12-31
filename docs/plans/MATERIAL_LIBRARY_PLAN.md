@@ -300,7 +300,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.4a05** Stylized · smart 002–010 (9).
 - [x] **L7.4a06** Stylized · mask 002–008 (7).
 - [x] **L7.4a07** Stylized · generator 002–006 (5).
-- [ ] **L7.4a08** Stylized · brush 002–009 (8).
+- [x] **L7.4a08** Stylized · brush 002–009 (8).
 - [ ] **L7.4a09** Stylized · brush 010–017 (8).
 - [ ] **L7.4a10** Stylized · brush 018–025 (8).
 - [ ] **L7.4a11** Stylized · grunge 002–010 (9).
@@ -640,3 +640,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.4a06** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 6.422 s · 7,108,977 bytes. Compared positive and negative outlines, crosshatch density and high-frequency wear in the map probe. See `Stage5/Review/L7.4a06/report.json` and `sheet.png`.
 
 **L7.4a07** — f50030167c5e · ledger 1 · 5 local candidates, 0 release approvals · 4.014 s · 2,627,282 bytes. Checked clustered dabs, shadow contours, dotted falloff and irregular star scatter. See `Stage5/Review/L7.4a07/report.json` and `sheet.png`.
+
+**L7.4a08** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 3.089 s · 3,029,609 bytes. Checked hard and porous tips, tapered lines, parallel sweeps, dotted tone and woodcut chatter. See `Stage5/Review/L7.4a08/report.json` and `sheet.png`.
