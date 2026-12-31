@@ -76,6 +76,44 @@ class BakeTest(unittest.TestCase):
             bake.check_mesh(b.data, b.name, slots={0})
         bake.check_mesh(b.data, b.name, slots={0}, allow_overlap=True)
 
+    def test_pairs(self):
+        options = self.options
+        options.match = 'NAME'
+        high = plane("Panel_high", .02)
+        ignored = plane("Other_high", .01)
+        group = bpy.data.collections.new("Source meshes")
+        group.objects.link(high)
+        group.objects.link(ignored)
+        options.sources = group
+        options.occluders = bpy.data.collections.new("AO only")
+        options.occluders.objects.link(ignored)
+        t, = bake.prepare(self.context, options)
+        pair, = bake.sources(t, options)
+        self.assertEqual(pair.obj, high)
+        self.assertEqual(list(bake.instances(options.occluders))[0].obj, ignored)
+        other = plane("Panel_high")
+        group.objects.link(other)
+        with self.assertRaisesRegex(ValueError, "multiple matches"):
+            bake.prepare(self.context, options)
+        group.objects.unlink(other)
+        options.low_suffix = "_low"
+        options.high_suffix = "_unavailable"
+        with self.assertRaisesRegex(ValueError, "no match"):
+            bake.prepare(self.context, options)
+        options.high_suffix = "_high"
+        empty = bpy.data.objects.new("Translated", None)
+        empty.instance_type = 'COLLECTION'
+        empty.instance_collection = group
+        empty.location.x = 4
+        group.instance_offset.x = 1
+        parent = bpy.data.collections.new("Instances")
+        self.context.scene.collection.children.link(parent)
+        parent.objects.link(empty)
+        self.context.view_layer.update()
+        options.sources = parent
+        source, = bake.sources(t, options)
+        self.assertEqual(source.matrix.translation.x, 3)
+
 
 if __name__ == "__main__":
     if not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(BakeTest)).wasSuccessful():

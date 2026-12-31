@@ -26,6 +26,12 @@ def escape():
 def start():
     escape()
     material_recipe.apply_base(bpy.context, resolution=64)
+    settings = bpy.context.scene.material_bake
+    bpy.context.object.name = "Cube_low"
+    settings.high = bpy.context.object.copy()
+    settings.high.name = "Cube_high"
+    bpy.context.collection.objects.link(settings.high)
+    settings.match = 'NAME'
     step(dialog)
 
 
@@ -55,6 +61,9 @@ def check():
     settings.uv = "Absent"
     assert bpy.ops.material.check_bake() == {'CANCELLED'}
     settings.uv = ""
+    settings.high_suffix = "_missing"
+    assert bpy.ops.material.check_bake() == {'CANCELLED'}
+    settings.high_suffix = "_high"
     assert bpy.ops.material.check_bake() == {'FINISHED'}
     print("PASS mesh map dialog, cancel, UV recovery")
     bpy.ops.wm.quit_blender()

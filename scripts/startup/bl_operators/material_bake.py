@@ -27,6 +27,14 @@ class MaterialBakeSettings(PropertyGroup):
         ('OBJECT', "All on Object", "Use each paint material on the active object"),
         ('SELECTED', "Selected Objects", "Use each paint material on selected meshes")])
     high: PointerProperty(name="High Mesh", type=bpy.types.Object, poll=mesh_only)
+    sources: PointerProperty(name="High Collection", type=bpy.types.Collection)
+    occluders: PointerProperty(name="AO Occluders", type=bpy.types.Collection,
+                               description="Extra geometry used only for ambient and bent-normal rays")
+    match: EnumProperty(name="Match", items=[
+        ('ALL', "All Sources", "Project only against the specified mesh or collection"),
+        ('NAME', "By Mesh Name", "Match each low mesh to one high mesh using suffixes")])
+    low_suffix: StringProperty(name="Low Suffix", default="_low")
+    high_suffix: StringProperty(name="High Suffix", default="_high")
     cage: PointerProperty(name="Cage", type=bpy.types.Object, poll=mesh_only)
     uv: StringProperty(name="UV Map", description="Leave empty to use each texture set's UV map")
     resolution: IntProperty(name="Resolution", min=0, max=8192, subtype='PIXEL',
@@ -48,6 +56,60 @@ class Target(NamedTuple):
     slots: frozenset
     uv: str
     size: int
+
+
+class Source(NamedTuple):
+    obj: object
+    matrix: object
+    label: str
+
+
+def instances(collection, parent=None, prefix=""):
+    """Include nested collection instances, respecting object and instance-offset transforms."""
+    from mathutils import Matrix
+    if collection is None:
+        return
+    parent = Matrix.Identity(4) if parent is None else parent
+    for obj in sorted(collection.all_objects, key=lambda ob: ob.name):
+        matrix = parent @ obj.matrix_world
+        if obj.type == 'MESH':
+            yield Source(obj, matrix, prefix + obj.name)
+        if obj.instance_type == 'COLLECTION' and obj.instance_collection:
+            sub = obj.instance_collection
+            yield from instances(sub, matrix @ Matrix.Translation(-sub.instance_offset),
+                                 prefix + obj.name + "/")
+
+
+def match_key(name, suffix):
+    import re
+    # Blender adds .001 on duplication. Treat these names as ambiguous, never pick arbitrarily.
+    name = re.sub(r'\.\d{3,}$', '', name)
+    return name.removesuffix(suffix) if suffix and name.endswith(suffix) else None
+
+
+def sources(target, options):
+    if options.high and options.sources:
+        raise ValueError("Choose either a high mesh or a high collection")
+    if options.high:
+        high = options.high
+        items = [Source(high, high.matrix_world.copy(), high.name)]
+    elif options.sources:
+        items = list(instances(options.sources))
+    else:
+        items = []
+    if options.match == 'NAME':
+        key = match_key(target.obj.name, options.low_suffix)
+        if not key:
+            raise ValueError(f"{target.obj.name}: expected low suffix {options.low_suffix}")
+        items = [s for s in items if match_key(s.obj.name, options.high_suffix) == key]
+        if len(items) != 1:
+            reason = "multiple matches" if items else "no match"
+            raise ValueError(f"{target.obj.name}: {reason} for {key}{options.high_suffix}")
+    if options.sources and not items:
+        raise ValueError("Choose a high collection containing meshes")
+    if any(s.obj in (target.obj, options.cage) for s in items):
+        raise ValueError("Exclude the target and cage from the high sources")
+    return items
 
 
 def targets(context, options):
@@ -152,9 +214,9 @@ def check_mesh(mesh, name, *, slots=None, allow_overlap=False):
 
 
 def check_target(context, target, options):
-    if options.high:
-        with evaluated(context, options.high) as high:
-            check_mesh(high, options.high.name)
+    for source in sources(target, options):
+        with evaluated(context, source.obj) as high:
+            check_mesh(high, source.label)
     with evaluated(context, target.obj, target.uv) as mesh:
         check_mesh(mesh, target.obj.name, slots=target.slots, allow_overlap=options.overlap)
         if options.cage:
@@ -217,8 +279,24 @@ def draw_settings(layout, context):
         sets = []
     for t in sets:
         layout.label(text=f"{t.obj.name} · {t.mat.name} · {t.uv} · {t.size}px", translate=False)
-    layout.prop(options, "high")
+    if not options.sources:
+        layout.prop(options, "high")
+    if not options.high:
+        layout.prop(options, "sources")
+    if options.sources or options.high or options.match == 'NAME':
+        layout.prop(options, "match")
+        if options.match == 'NAME':
+            layout.prop(options, "low_suffix")
+            layout.prop(options, "high_suffix")
+        for t in sets:
+            try:
+                names = [s.label for s in sources(t, options)]
+                layout.label(text=f"{t.obj.name} → {', '.join(names)}", icon='LINKED', translate=False)
+            except ValueError as ex:
+                layout.label(text=str(ex), icon='ERROR', translate=False)
     layout.prop(options, "cage")
+    if options.use_ao:
+        layout.prop(options, "occluders")
     layout.label(text="Mesh Maps")
     grid = layout.grid_flow(row_major=True, columns=0, even_columns=True)
     grid.use_property_split = False

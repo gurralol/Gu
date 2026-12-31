@@ -209,7 +209,7 @@ adding more generator types.
 ### 6. Mesh baking
 
 - [x] **6.1** Add a bake panel with target sets, high sources, cage, UVs, resolution, map list and estimated memory. Validate degenerate triangles, missing UVs, overlaps, inconsistent normals and invalid cage topology before starting.
-- [ ] **6.2** Support explicit source collections and suffix matching. Preview matched and unmatched pairs. Isolate pairs for exploded baking while allowing separately selected AO occluders. Test duplicate names and transformed instances.
+- [x] **6.2** Support explicit source collections and suffix matching. Preview matched and unmatched pairs. Isolate pairs for exploded baking while allowing separately selected AO occluders. Test duplicate names and transformed instances.
 - [ ] **6.3** Integrate selected-to-active ray projection and tangent normals. Add cage extrusion, custom cages, front and rear distances, ray miss and wrong-hit overlays. Test a beveled source over a low mesh with mirrored UVs.
 - [ ] **6.4** Add object and world normals, normalized position, UV coverage, material ID, object ID and named attributes. Preserve discrete values through filtering. Test exact ID selection and transformed objects.
 - [ ] **6.5** Add per-texel AO, bent normals and thickness with deterministic samples, distance limits and self-occlusion controls. Define open-surface miss behavior. Compare an isolated plane, enclosed corner and slab of known thickness.
@@ -445,3 +445,5 @@ measurements where relevant, limitations and the path to any external review fil
 **7.2** — `generators_test.py` passed deterministic output for six generator primitives and analytic slope, bounding-box elevation, mirrored transform, discrete ID and thickness checks. ID and thickness tests use synthetic map fields pending ray baking.
 
 **4.2** — Release 994d26fe574c, `runtime_test.py` passed six tests plus `evaluation_test.py` and `steel_delivery.py`. Empty planes retain no sample buffers, four 256² color fill blocks retained 64 payload bytes. Median 1K plane round-trip over three warmed trials took 1.34 ms float32 and 5.49 ms half. Half peak error was 0.000244 per pass but exceeded 0.002 after repeated height adds. Kept float32. Blender image reads still require full transient RGBA.
+
+**6.2** — `bake_test.py` passed 3 tests on Release 994d26fe574c including an ambiguous duplicate, unmatched suffix, nested transform with collection offset and separate AO geometry. `bake_live.py` showed the low → high preview at both scales and recovered from an unmatched suffix. See [Painter matching by name](https://experienceleague.adobe.com/en/docs/substance-3d/bakers/features/matching-by-name). Geometry Nodes procedural instances must be realized before baking.
