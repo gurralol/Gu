@@ -1,0 +1,8 @@
+Freckle Spray | disc 6 6 .154 0 | .95 .93 .33 .27 .88 | 136 45 .94 random .35
+Vessel Liner | sine 1 1 .21 23 | .42 .33 1.2 .04 .009 | 22 5 .73 fixed .008
+Scar Ridge | rib 1 1 .17 0 | .95 .87 .66 .17 .045 | 56 11 .8 rake .021
+Crease Blend | slot 1 1 .17 5 | .78 .92 1.89 .43 .037 | 96 9 .22 rake .014
+Pore Stipple | ring 4 4 .11 19 | .83 .95 .74 .38 .24 | 83 48 .61 random .17
+Stubble Scatter | needle 4 4 .076 1 | .98 .95 .29 .14 .09 | 98 65 .66 random .1
+Brow Flick | fur 1 1 .21 59 | .91 .91 .56 .08 .016 | 49 9 .9 rake 0
+Lash Taper | scallop 1 1 .105 51 | .98 .89 .28 .04 .004 | 55 78 .94 rake .07
