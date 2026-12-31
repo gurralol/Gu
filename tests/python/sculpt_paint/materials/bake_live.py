@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Exercise setup, cancellation and recovery in Blender with --enable-event-simulate -- OUTPUT."""
+from pathlib import Path
+import sys
+import traceback
+
+import bpy
+from bl_operators import material_bake, material_recipe
+
+
+def step(callback):
+    def run():
+        try:
+            callback()
+        except Exception:
+            traceback.print_exc()
+            bpy.ops.wm.quit_blender()
+    bpy.app.timers.register(run, first_interval=.55)
+
+
+def escape():
+    for value in ('PRESS', 'RELEASE'):
+        bpy.context.window.event_simulate(type='ESC', value=value)
+
+
+def start():
+    escape()
+    material_recipe.apply_base(bpy.context, resolution=64)
+    step(dialog)
+
+
+def dialog():
+    area = next(a for a in bpy.context.screen.areas if a.type == 'VIEW_3D')
+    region = next(r for r in area.regions if r.type == 'WINDOW')
+    with bpy.context.temp_override(area=area, region=region):
+        assert bpy.ops.material.bake_setup('INVOKE_DEFAULT') == {'RUNNING_MODAL'}
+    step(cancel)
+
+
+def cancel():
+    scale = bpy.context.preferences.view.ui_scale
+    path = Path(sys.argv[-1]) / f"mesh-maps-{scale:.1f}.png"
+    bpy.ops.screen.screenshot(filepath=str(path))
+    escape()
+    if scale < 1.2:
+        bpy.context.preferences.view.ui_scale = 1.25
+        step(dialog)
+    else:
+        step(check)
+
+
+def check():
+    settings = bpy.context.scene.material_bake
+    assert not bpy.context.object.active_material.paint_stack.maps
+    settings.uv = "Absent"
+    assert bpy.ops.material.check_bake() == {'CANCELLED'}
+    settings.uv = ""
+    assert bpy.ops.material.check_bake() == {'FINISHED'}
+    print("PASS mesh map dialog, cancel, UV recovery")
+    bpy.ops.wm.quit_blender()
+
+
+step(start)

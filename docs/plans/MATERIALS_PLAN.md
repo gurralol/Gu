@@ -208,7 +208,7 @@ adding more generator types.
 
 ### 6. Mesh baking
 
-- [ ] **6.1** Add a bake panel with target sets, high sources, cage, UVs, resolution, map list and estimated memory. Validate degenerate triangles, missing UVs, overlaps, inconsistent normals and invalid cage topology before starting.
+- [x] **6.1** Add a bake panel with target sets, high sources, cage, UVs, resolution, map list and estimated memory. Validate degenerate triangles, missing UVs, overlaps, inconsistent normals and invalid cage topology before starting.
 - [ ] **6.2** Support explicit source collections and suffix matching. Preview matched and unmatched pairs. Isolate pairs for exploded baking while allowing separately selected AO occluders. Test duplicate names and transformed instances.
 - [ ] **6.3** Integrate selected-to-active ray projection and tangent normals. Add cage extrusion, custom cages, front and rear distances, ray miss and wrong-hit overlays. Test a beveled source over a low mesh with mirrored UVs.
 - [ ] **6.4** Add object and world normals, normalized position, UV coverage, material ID, object ID and named attributes. Preserve discrete values through filtering. Test exact ID selection and transformed objects.
@@ -439,3 +439,5 @@ measurements where relevant, limitations and the path to any external review fil
 **4.1** — Release 994d26fe574c with checkout scripts, `runtime_test.py` passed three tests and `evaluation_test.py` passed ten. A one-tile CPU budget forced LRU eviction and matched disabled caching exactly. Tested changed quality, display settings, operation version, input revisions and mips. Budgets count retained payload bytes. GPU storage and disk spill connect in 4.5 and 4.7.
 
 **7.1** — `generators_test.py` on 994d26fe574c with checkout scripts passed required curvature, inversion, stale input, rebinding and independent paint tests at 64 px. The input sampler also supports optional fallbacks, seed and object dimensions. Registered evaluator budget settings and CI tests.
+
+**6.1** — Reviewed [Painter bake settings](https://experienceleague.adobe.com/en/docs/substance-3d-painter/using/baking/how-to-bake-mesh-maps) and grouped common settings, texture sets and map choices in a Blender dialog. Factory Release 994d26fe574c with checkout scripts passed `bake_test.py` (2 tests) and foreground `bake_live.py` including cancellation, missing UV recovery and 1.25× UI. Screenshots in `~/Documents/ChatGPT/BlendPhys/Materials/Stage3/Bake`. Preflight checks overlapping, collapsed and reversed faces and cage topology. Output memory estimate excludes working storage. Map resolution must match the paint set.

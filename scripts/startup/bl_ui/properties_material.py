@@ -825,6 +825,9 @@ def draw_material_layers(layout, context, material, *, viewport=False):
         draw_paint_style(style, stack)
     panel = layer_section(layout, "mesh_maps", "Mesh Maps")
     if panel:
+        if stack.version == 2:
+            from bl_operators.material_bake import draw_bake
+            draw_bake(panel, context)
         if stack.version == 2 and stack.tile_count == 1:
             panel.operator("material.recipe_rebake")
         draw_mesh_maps(panel, context, stack)
