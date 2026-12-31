@@ -207,7 +207,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.0a** Allocate the fixed surfaces, graphs, paint recipes, lighting and brush orders.
 - [x] **L7.0b** Add reusable profile operations and typed pattern, generator and fixed surface shelf routes.
 - [x] **L7.0c** Add authoring, repeatable validation and review tools for the launch work orders.
-- [ ] **L7.1a01** Industrial · review one prototype for each of the ten source types (10).
+- [x] **L7.1a01** Industrial · review one prototype for each of the ten source types (10).
 - [ ] **L7.1a02** Industrial · base 002–010 (9).
 - [ ] **L7.1a03** Industrial · base 011–019 (9).
 - [ ] **L7.1a04** Industrial · base 020–024, environment 002–005 (9).
@@ -406,3 +406,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.0b** — `library_motifs.py` passed on f50030167c5e with checkout scripts. All 58 analytic profiles produced distinct finite signals at 127 × 93 with repeatable warping, low memory budget rejection and staggered odd row counts. A stand-alone fixed material, pattern and generator published and applied from a fresh local library. Their editable mask and pattern sources survived. No catalog items counted.
 
 **L7.0c** — `launch_build.py` rebuilt four ten-item prototypes after visual corrections. `studies/README.md` documents the local recipe format. Each order passed native reimport, isolated content inspection and thumbnail comparison. Graphs passed 64, 127, 256 and 1024 px checks. Smart layer recipes were exercised on two unrelated meshes. Work-order results give wall times and file sizes. Technical candidates alone confer no art or distribution approval.
+
+**L7.1a01** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 11.777 s · 13,380,208 bytes. Corrected elongated rivets to round heads before scaling. Verified the distinct perforation and hex profiles. See `Stage5/Review/L7.1a01/report.json` and `sheet.png`.

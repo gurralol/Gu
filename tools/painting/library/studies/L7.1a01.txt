@@ -1,0 +1,10 @@
+Cast Iron | !cells 96 | grunge 23 3 | multiply .72 1.5 .17 .75 | 222628 444446 737270 | .32 .0005 .83 .49 1
+Perforated Sheet | !disc 15 14 .19 .5 | grain 8 15 | multiply .25 1 | 161615 888981 ccc6ba | .3 .0011 .56 .26 1
+Chipped Enamel Cabinet | Turquoise 237478 .35 0 - 0 | Blistered_primer c2b280 .5 0 CHIPS -.02 | Oxidized_corners 984225 .8 0 OXIDE .01 | Steel_rim aeb5b5 .32 1 WEAR -.04
+Bolt Rust | @curvature | clouds 26 1 | union .48 .5 .35 .96
+Rivet Spacing | stud 12 12 .12 | ring 12 12 .035 | max .53 1.5
+Wire Brush | rib 1 11 .19 0 | .76 .93 .32 .58 .08 | 114 12 .54 rake .06
+Mill Scale | !edge 23 | grunge 11 2.8 | subtract .67 1.2 .18 .85
+Metal Polish Pass | grain 22 17 | source R | union .37 1.1 .25 .96 | .38 1.2 .65 -2 .88
+Hex Perforations | !hexagon 10 12 .16 .5 | !hexagon 10 12 .23 .5 | multiply .5 1 | 151d26 8796ac b8becc
+North-Lit Workshop | 9db6d2 514f48 dce9ff ffd78a | 1 .69 .65 .104 .093 8 .1 .2
