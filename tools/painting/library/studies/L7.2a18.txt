@@ -1,0 +1,10 @@
+Cobblestones | pebble 8 9 .21 .5 .02 0 horizontal .22 | island 9 | multiply .68 .92 | 343239 73635a c2b1a2
+Sedimentary Bands | sine 1 16 .19 0 0 .11 | grain 6 5 | difference .41 .89 | 553023 a76843 daad77
+Lava Fissures | edge 9 | clouds 5 1.9 | multiply .64 .67 .016 .14 | ff953c 821d12 180f12
+Crystal Facets | cells 12 | island 12 | difference .52 .89 | 096273 379fab bceee0
+Coral Branches | fern 7 6 .13 .43 .05 .06 vertical 1.6 | tendril 4 4 .063 .1 .11 .02 vertical 2.2 | union .73 1 | 771b29 ed6a5a f4c585
+Barnacle Beds | ring 12 13 .108 .49 .031 .03 horizontal 1.42 | stud 12 13 .08 .49 | difference .76 .71 | 4b3835 b48c6a efdfb9
+Foam Bubbles | !edge 27 | !edge 7 | max .81 .19 .42 .94 | 145469 6ac1c8 f2fbf9
+Ice Crystals | burst 9 8 .043 .5 | star 9 8 .13 .5 | difference .63 1.5 | 5a738a 88b5d7 f5f8ff
+Mud Plates | edge 7 | fractal 16 | union .23 .72 .135 .284 | 4e3021 a66a44 c39160
+Water Caustics | !edge 13 | !clouds 7 1.3 | multiply .75 1.27 .14 .71 | 122650 2976ac 93e0da
