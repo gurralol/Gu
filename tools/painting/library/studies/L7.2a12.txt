@@ -1,0 +1,7 @@
+Grass Clumps | blades 3 1 .093 4 | .92 .98 .17 .29 .041 | 133 52 .84 fixed .09
+Trailing Ivy | fern 1 1 .06 90 | .97 .86 .23 .07 .01 | 118 65 .92 rake .054
+Root Fork | tendril 1 1 .061 13 | .87 .98 .84 .21 .017 | 99 58 .92 random .18
+Foam Spray | ring 5 4 .098 0 | .97 .98 .61 .25 .38 | 182 25 .74 random .22
+Ice Fractures | lattice 3 2 .031 13 | .99 .96 .21 .13 .016 | 148 44 .86 random .063
+Lava Glow | flame 1 1 .119 0 | .97 .9 1.76 .24 .094 | 186 12 .61 rake .18
+River Pebbles | stud 2 1 .24 7 | .88 .83 .17 .17 .039 | 119 84 .98 random .17
