@@ -160,7 +160,7 @@ context ownership. Discard results from jobs whose input generation changed.
 ### 2. CPU evaluation and first live mask
 
 - [x] **2.1** Implement a reference evaluator for constants, images, masks, channel locks, opacity, clipping and groups. Use premultiplied scene-linear color internally, raw linear data, separate coverage and signed height. Test transparent edges and zero alpha.
-- [ ] **2.2** Port existing blend equations and channel remapping. Compare randomized small stacks against version 1. Pin group isolation, pass-through and mask order with hand-calculated pixels.
+- [x] **2.2** Port existing blend equations and channel remapping. Compare randomized small stacks against version 1. Pin group isolation, pass-through and mask order with hand-calculated pixels.
 - [ ] **2.3** Implement rectangular evaluation with provisional 256 × 256 processing tiles independent of UDIMs. Test nonmultiples, single-pixel extents, negative mapping coordinates and image boundaries against full-frame evaluation.
 - [ ] **2.4** Build dependency tracking for revisions of sources, links, settings, transforms, UVs and map bindings. Invalidate downstream rectangles only. Compare every incremental result to a clean evaluation after editing and undo.
 - [ ] **2.5** Wrap existing curvature, cavity and AO images as named graph inputs. Implement live levels, invert, multiply and noise breakup. Changing the threshold updates the mask without rewriting painted pixels.
@@ -395,6 +395,8 @@ measurements where relevant, limitations and the path to any external review fil
 **0.4** — Factory Release 629a77eb5e2b `image_compare_test.py` passed four tests including a flipped normal green channel (73.7°), single-pixel offsets in both axes, alpha mismatch and invalid input. Failure maps use red for color or normal error and green for alpha.
 
 ### Evaluation evidence
+
+**2.2** — Factory 629a77eb5e2b, `evaluation_test.py` passed 5/5. Compared all channels against v1 over six deterministic randomized stack depths with and without a base at 1e-6 absolute tolerance. Hand-checked contiguous isolated group opacity, hidden groups and pass-through clipping.
 
 **2.1** — Factory 629a77eb5e2b with checkout startup, `-b -P tests/python/sculpt_paint/materials/evaluation_test.py` passed three tests. Checked zero coverage, signed height, opacity, mask inversion, clipping, channel locks, hidden groups and pigment images. Reference CPU path only.
 

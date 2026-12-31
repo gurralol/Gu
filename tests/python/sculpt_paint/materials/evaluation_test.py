@@ -21,7 +21,7 @@ class Evaluation(unittest.TestCase):
         self.obj = bpy.context.object
         self.stack = self.obj.active_material.paint_stack
         self.stack.resolution = 32
-        self.assertEqual(bpy.ops.material.paint_stack_setup(), {'FINISHED'})
+        self.assertEqual(bpy.ops.material.paint_stack_setup(editable=True), {'FINISHED'})
 
     def test_linear(self):
         layer = self.stack.active
@@ -61,6 +61,58 @@ class Evaluation(unittest.TestCase):
         self.stack.groups["Paint"].visible = False
         for array in cpu.evaluate(self.stack, 'metallic'):
             np.testing.assert_array_equal(array, 0)
+
+    def test_group_opacity(self):
+        first = self.stack.active
+        first.group, first.fill, first.height = "Shared", True, .5
+        self.assertEqual(bpy.ops.material.paint_layer_add(), {'FINISHED'})
+        second = self.stack.active
+        second.group, second.fill, second.height = "Shared", True, -.25
+        group = self.stack.groups["Shared"]
+        group.opacity = .5
+        height, alpha = cpu.evaluate(self.stack, 'height')
+        np.testing.assert_array_equal(height, 0.)
+        np.testing.assert_array_equal(alpha, .75)
+        group.isolate = True
+        height, alpha = cpu.evaluate(self.stack, 'height')
+        np.testing.assert_array_equal(height, -.125)
+        np.testing.assert_array_equal(alpha, .5)
+        group.visible = False
+        for array in cpu.evaluate(self.stack, 'height'):
+            np.testing.assert_array_equal(array, 0.)
+
+    def test_random_stacks(self):
+        rng = np.random.default_rng(921)
+        modes = ('MIX', 'MULTIPLY', 'SCREEN', 'OVERLAY', 'ADD', 'SUBTRACT')
+        for index, blend in enumerate(modes):
+            if index:
+                self.assertEqual(bpy.ops.material.paint_layer_add(), {'FINISHED'})
+            layer = self.stack.active
+            layer.color = rng.random(3)
+            layer.height = rng.uniform(-1, 1)
+            layer.metallic, layer.roughness, layer.opacity = rng.random(3)
+            layer.clip = bool(index % 2)
+            layer.group = "Paint"
+            self.stack.groups["Paint"].opacity = .83
+            layer.exposure = float(rng.random())
+            layer.roughness_offset = .07
+            layer.lock_metallic = index == 1
+            write_alpha(layer.coverage, rng.random((32, 32)))
+            self.assertEqual(bpy.ops.material.paint_layer_mask(), {'FINISHED'})
+            write_alpha(layer.mask, rng.random((32, 32)))
+            layer.invert_mask = bool(index % 3)
+            layer.color_settings.pattern = ('NONE', 'STRIPES', 'WEAVE', 'CHECKER', 'DOTS', 'NONE')[index]
+            layer.height_settings.pattern_source = 'color'
+            layer.height_settings.invert_pattern = True
+            for role in v1.CHANNELS:
+                settings = getattr(layer, role + "_settings")
+                settings.strength = float(rng.random())
+                settings.use_pattern_as_mask = index % 3 == 0
+                settings.blend = blend
+                for base in (None, .4):
+                    expected = v1.composite(self.stack, role, base=base)
+                    for a, b in zip(cpu.evaluate(self.stack, role, base=base), expected):
+                        np.testing.assert_allclose(a, b, atol=1e-6, rtol=0, err_msg=blend + role)
 
     def test_pigment(self):
         layer = self.stack.active
