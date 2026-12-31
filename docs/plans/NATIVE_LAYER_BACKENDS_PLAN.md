@@ -89,7 +89,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 18.2b Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [ ] 18.3b Switch the UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
-- [ ] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
+- [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
 
@@ -151,6 +151,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 18.3a — Foreground native_ui.py passed start on an empty shader tree, actual panel controls for paint, masks, fills and groups, and targeting by layer. New setup is gated by Developer Extras on an editable UV mesh with one tile. Existing native materials display their controls. Publication is explicitly labeled as a snapshot. Production defaults stay unchanged.
 
 18.2a — native_export.py passed exact full-precision EXR readback for color, height, roughness, metallic and tangent normals from unconnected stacks. Sparse tiles 1001 and 1011, refusal to overwrite, and cleanup after missing tile 1012 passed. The internal native_export operator requires a new absolute directory. Output channels carry premultiplied contributions and coverage. Other presets and asset delivery remain open.
+
+18.4 — native_independent.py deleted all six adapter nodes, painted a projected stroke, checked exact undo and redo, saved and reopened, re-evaluated and read every exported EXR before reconnection. Cycles output changed on disconnect and matched after reconnection. native_publish.py confirmed constant node count. Valid for the currently supported channel subset.
 
 ## Part II — Harden and optimize native sculpt layers
 
