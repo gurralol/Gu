@@ -140,7 +140,7 @@ context ownership. Discard results from jobs whose input generation changed.
 
 ### 0. Establish the baseline
 
-- [ ] **0.1** Save version 1 fixtures for hand paint, grouped fills, masks, linked and inverted patterns, style layers, sculpt maps, two materials, two tiles and a packed library asset. Capture expected errors as well as successful outputs.
+- [x] **0.1** Save version 1 fixtures for hand paint, grouped fills, masks, linked and inverted patterns, style layers, sculpt maps, two materials, two tiles and a packed library asset. Capture expected errors as well as successful outputs.
 - [ ] **0.2** Create a beveled metal box with bolts, a curved helmet, a tiled wall, a cloth satchel and a sculpted creature with seams. Include mirrored and overlapping UVs, hard edges, nonuniform transforms and a missing UV case. Record generation scripts and fixed seeds.
 - [ ] **0.3** Extend the existing benchmark to time input through visible redraw, cold and warm composite, parameter change, undo, save, reopen, bake and export. Log build, device, driver, resolution, tile count, layers, RSS, GPU memory where available and cache hits.
 - [ ] **0.4** Build an image comparison utility for linear values, alpha, normal angular error and seam strips. Save difference images on failure. Prove that a flipped green channel and a one-pixel tile shift fail.
@@ -383,3 +383,5 @@ content should have independent provenance.
 
 Append one entry per completed step. Include step ID, build, tests, result,
 measurements where relevant, limitations and the path to any external review files.
+
+**0.1** — Release 629a77eb5e2b, factory startup. Ran `version_one.py -- --save <new-dir>` and independent `--verify` against `~/Documents/ChatGPT/BlendPhys/Materials/V1`. Pixel, link, packed asset, two-tile export and expected v1 limitations passed. Four sculpt maps reported stale on reopen. Refresh in Sculpt restored matching pixels and enabled export. Keep this case for 6.9.
