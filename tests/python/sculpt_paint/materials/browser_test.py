@@ -196,6 +196,41 @@ def test_sources(folder):
         except ValueError:
             pass
     print("PASS ZIP, removable media, Unicode path, damaged payload repair and unsafe archives")
+    roots, shared = browser.io.footprint(index)
+    expected = sum(f.stat().st_size for f in second.rglob('*') if f.is_file())
+    assert roots[second] == expected and not shared
+    queued = folder / 'Queue'
+    ctx.window_manager.material_browser.location = str(queued)
+    storage = bpy.ops.material.browser_storage
+    for _ in range(2):
+        assert bpy.ops.material.browser_enqueue(directory=str(folder), files=[dict(name=archive.name)]) == {'FINISHED'}
+    assert browser.io._queue == [(archive, queued)]
+    assert storage(action='CANCEL') == {'FINISHED'}
+    assert not browser.io._queue and not queued.is_dir()
+    browser.io.queue(archive, queued)
+    assert storage(action='INSTALL') == {'FINISHED'}
+    assert not browser.io._queue and material_pack.current('shelf-test', queued)
+    simulated = folder / 'offline thumb'
+    simulated.mkdir()
+    content = b'Test image payload'
+    source = simulated / 'detail.png'
+    source.write_bytes(content)
+    entry = catalog.Entry.create(simulated, installed.pack, dict(item, path='asset.blend'), False, 'Available')
+    info = dict(sha256=material_pack.file_digest(source), bytes=len(content))
+    cache = browser.io.preview_path(index, entry, info)
+    assert cache != source and cache.read_bytes() == content
+    other = cache.parent / "personal.blend"
+    other.write_bytes(b'Not a cache')
+    wrong = cache.parent / ('preview-' + '0'*64 + '.png')
+    wrong.write_bytes(b'Wrong digest')
+    link = cache.parent / ('preview-' + '1'*64 + '.png')
+    if sys.platform != 'win32':
+        link.symlink_to(source)
+    assert storage(action='CLEAR') == {'FINISHED'}
+    assert not cache.exists() and other.exists() and wrong.exists()
+    assert source.read_bytes() == content and (sys.platform == 'win32' or link.is_symlink())
+    assert material_pack.current('shelf-test', parent) == second
+    print("PASS used space, queue, cancellation and ownership-safe cache cleanup")
 
 
 def main():

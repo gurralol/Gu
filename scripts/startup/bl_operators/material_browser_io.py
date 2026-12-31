@@ -170,3 +170,178 @@ class MATERIAL_OT_browser_install(bpy.types.Operator):
             return {'CANCELLED'}
         self.report({'INFO'}, "Material library updated")
         return {'FINISHED'}
+
+
+def preview_files(index):
+    """Only private, regular, uniquely linked files with a content-derived name count as cache."""
+    folder = index.directory / 'previews'
+    if (folder.is_symlink() or getattr(folder, "is_junction", lambda: False)() or not folder.is_dir()):
+        return
+    for path in folder.glob("preview-*.png"):
+        digest = path.stem.removeprefix('preview-')
+        try:
+            info = path.lstat()
+        except OSError:
+            continue
+        if (packs._digest(digest) and stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and
+                0 < info.st_size <= packs.MAX_METADATA):
+            yield path, info.st_size
+
+
+def preview_path(index, entry, data):
+    """Lazy disk copies preserve previews for disconnected volumes. Stop caching at 128 MiB."""
+    digest = data['sha256']
+    cached = index.directory / 'previews' / ('preview-' + digest + '.png')
+    source = (entry.root / entry.item['path']).with_name('detail.png')
+    if not cached.parent.is_symlink() and cached.is_file() and not cached.is_symlink():
+        if cached.stat().st_size == data['bytes'] and packs.file_digest(cached) == digest:
+            return cached
+    if entry.status != 'Available' or source.stat().st_size != data['bytes'] or source.is_symlink():
+        return None
+    content = source.read_bytes()
+    if hashlib.sha256(content).hexdigest() != digest:
+        return None
+    try:
+        folder = cached.parent
+        folder.mkdir(parents=True, exist_ok=True)
+        if folder.is_symlink() or getattr(folder, "is_junction", lambda: False)():
+            return source
+        if sum(size for _, size in preview_files(index))+len(content) <= 128*1024**2:
+            with cached.open('xb') as file:
+                file.write(content)
+            return cached
+    except OSError:
+        pass
+    return source
+
+
+def clear_previews(index):
+    for path, _ in preview_files(index):
+        if packs.file_digest(path) == path.stem.removeprefix('preview-'):
+            path.unlink()
+
+
+def footprint(index):
+    """Account for each available payload once, irrespective of how many assets reference it."""
+    roots = {}
+    lookup = {}
+    refs = {}
+    for entry in index.entries.values():
+        if entry.status not in {'Available', 'Disabled'}:
+            continue
+        roots[entry.root] = roots.get(entry.root, 0) + entry.size
+        lookup[(entry.root, entry.item['id'])] = entry.size
+        for dependency in entry.item['dependencies']:
+            key = entry.root, dependency['id']
+            refs[key] = refs.get(key, 0) + 1
+    for root in roots:
+        for name in ('pack.json', packs.CATALOG):
+            try:
+                roots[root] += (root / name).stat().st_size
+            except OSError:
+                continue
+    shared = [(root, uid, count, lookup[root, uid]) for (root, uid), count in refs.items()
+              if count > 1 and (root, uid) in lookup]
+    return roots, shared
+
+
+_queue = []
+
+
+def queue(source, parent):
+    if (source, parent) not in _queue:
+        _queue.append((source, parent))
+
+
+class MATERIAL_OT_browser_enqueue(bpy.types.Operator):
+    """Queue downloaded ZIPs or a local pack.json for installation in the selected folder"""
+    bl_idname = "material.browser_enqueue"
+    bl_label = "Queue Offline Packs"
+
+    directory: StringProperty(subtype='DIR_PATH')
+    filter_glob: StringProperty(default="*.zip;pack.json", options={'HIDDEN'})
+    files: bpy.props.CollectionProperty(type=bpy.types.OperatorFileListElement, options={'HIDDEN', 'SKIP_SAVE'})
+
+    def invoke(self, context, _event):
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        parent = location(context.window_manager.material_browser)
+        for file in self.files:
+            queue((Path(self.directory) / file.name).resolve(), parent)
+        return {'FINISHED'}
+
+
+class MATERIAL_OT_browser_storage(bpy.types.Operator):
+    """Manage pending installs and removable copies of material previews"""
+    bl_idname = "material.browser_storage"
+    bl_label = "Material Storage"
+    bl_options = {'INTERNAL'}
+
+    action: EnumProperty(items=[(v, v.title(), "") for v in ('INSTALL', 'CANCEL', 'CLEAR')])
+    index: bpy.props.IntProperty(default=0, min=0, options={'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, _context, properties):
+        return {
+            'INSTALL': "Validate and install this pack",
+            'CANCEL': "Remove this file from the queue",
+            'CLEAR': "Clear local preview copies. Keep libraries, favorites and project files",
+        }[properties.action]
+
+    def execute(self, context):
+        from . import material_browser
+        try:
+            if self.action == 'CLEAR':
+                clear_previews(material_browser.catalog())
+                material_browser.clear_icons()
+            else:
+                if self.index >= len(_queue):
+                    return {'CANCELLED'}
+                if self.action == 'INSTALL':
+                    install(context, *_queue[self.index])
+                del _queue[self.index]
+        except (ValueError, RuntimeError, OSError, EOFError, zipfile.BadZipFile) as exc:
+            self.report({'WARNING'}, str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+def draw_storage(layout, state, index):
+    from .material_browser_preview import human_size
+    col = layout.column(align=True)
+    col.label(text="Install Folder", icon='FILE_FOLDER')
+    col.prop(state, 'location', text="", placeholder=str(location(state)))
+    col.operator("material.browser_install", icon='IMPORT').mode = 'INSTALL'
+    layout.label(text="Downloads & Installs")
+    box = layout.box().column(align=True)
+    if not _queue:
+        box.label(text="No packs queued")
+    for number, (source, parent) in enumerate(_queue):
+        row = box.row(align=True)
+        row.label(text=source.name, translate=False)
+        op = row.operator("material.browser_storage", text="Install")
+        op.index, op.action = number, 'INSTALL'
+        op = row.operator("material.browser_storage", icon='X', text="")
+        op.index, op.action = number, 'CANCEL'
+        if parent != location(state):
+            box.label(text=str(parent), icon='FILE_FOLDER', translate=False)
+    box.operator("material.browser_enqueue", icon='ADD')
+    roots, shared = footprint(index)
+    layout.label(text=f"Active Libraries · {human_size(sum(roots.values()))}")
+    box = layout.box().column(align=True)
+    for root, size in roots.items():
+        name = root.parent.name.removeprefix('.material-pack-') if root.parent.name.startswith(
+            '.material-pack-') else root.name
+        box.label(text=f"{name} · {human_size(size)}", icon='ASSET_MANAGER', translate=False)
+        op = box.operator("wm.path_open", text=str(root), icon='FILE_FOLDER', translate=False)
+        op.filepath = str(root)
+    box.label(text=f"Shared dependencies · {len(shared)}")
+    for _root, uid, count, size in shared:
+        box.label(text=f"{uid} × {count} · {human_size(size)}", translate=False)
+    cached = sum(size for _, size in preview_files(index))
+    layout.label(text=f"Preview Cache · {human_size(cached)}")
+    row = layout.row()
+    row.enabled = bool(cached)
+    row.operator("material.browser_storage", text="Clear Preview Cache", icon='TRASH').action = 'CLEAR'

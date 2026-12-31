@@ -45,6 +45,7 @@ class MaterialBrowserState(bpy.types.PropertyGroup):
     view: EnumProperty(items=[(v.upper(), v, "") for v in material_catalog.VIEWS], update=changed)
     query: StringProperty(name="Search materials", update=changed, options={'TEXTEDIT_UPDATE'})
     filters: BoolProperty(name="Show Filters")
+    storage: BoolProperty(name="Library Storage")
     selected: StringProperty(options={'HIDDEN'})
     details: StringProperty(options={'HIDDEN'})
     location: StringProperty(name="Install Folder", subtype='DIR_PATH')
@@ -209,18 +210,25 @@ def action(layout, kind, icon, *, text="", token="", selected=False, icon_value=
     op.token = token
 
 
+def clear_icons():
+    global _icons
+    if _icons is not None:
+        bpy.utils.previews.remove(_icons)
+        _icons = None
+
+
 def thumbnail(entry):
     global _icons
     data = entry.item['preview'].get('detail')
-    if not data or entry.status != 'Available' or bpy.app.background:
+    if not data or bpy.app.background:
         return 0
     if _icons is None:
         _icons = bpy.utils.previews.new()
     key = data['sha256']
     if key not in _icons:
-        path = (entry.root / entry.item['path']).with_name("detail.png")
         try:
-            if path.stat().st_size != data['bytes'] or material_pack.file_digest(path) != key:
+            path = io.preview_path(catalog(), entry, data)
+            if path is None:
                 return 0
             if len(_icons) >= 96:
                 del _icons[next(iter(_icons))]
@@ -271,10 +279,14 @@ def draw(layout, context):
     state = context.window_manager.material_browser
     index = catalog()
     row = layout.row(align=True)
+    if state.storage:
+        row.prop(state, "storage", text="Back to Library", icon='BACK')
+        io.draw_storage(layout, state, index)
+        return
     row.prop(state, "view", text="")
     action(row, 'REFRESH', 'FILE_REFRESH')
     row.operator("material.paint_library_add", icon='FILE_FOLDER', text="")
-    row.operator("material.browser_install", icon='IMPORT', text="").mode = 'INSTALL'
+    row.prop(state, "storage", text="", icon='PREFERENCES')
     row = layout.row(align=True)
     row.prop(state, "query", icon='VIEWZOOM', text="")
     row.prop(state, "filters", text="", icon='FILTER')
@@ -346,6 +358,8 @@ class VIEW3D_PT_material_browser(bpy.types.Panel):
 classes = (
     MaterialBrowserState,
     io.MATERIAL_OT_browser_install,
+    io.MATERIAL_OT_browser_enqueue,
+    io.MATERIAL_OT_browser_storage,
     preview.MATERIAL_OT_browser_details,
     preview.VIEW3D_PT_material_browser_details,
     preview.MATERIAL_OT_browser_preview,
@@ -363,8 +377,7 @@ def register(enable):
         if bpy.app.timers.is_registered(tick):
             bpy.app.timers.unregister(tick)
         _job = _request = _indexing = None
-        if _icons is not None:
-            bpy.utils.previews.remove(_icons)
-            _icons = None
+        clear_icons()
+        io._queue.clear()
         del bpy.types.WindowManager.material_browser
         _catalog = None

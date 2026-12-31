@@ -58,8 +58,13 @@ def move():
 
 def details():
     state = bpy.context.window_manager.material_browser
-    selected = material_browser.matches(state)[0]
+    state.filter_type = '=Base'
+    state.query = "Aluminum"
+    selected, = material_browser.matches(state)
+    state.selected = selected.token
     bpy.context.object.active_material.paint_stack.resolution = 128
+    bpy.ops.material.paint_stack_setup(editable=True)
+    bpy.ops.ed.undo_push(message="Paint layers")
     area = next(a for a in bpy.context.screen.areas if a.type == 'VIEW_3D')
     region = next(r for r in area.regions if r.type == 'WINDOW')
     with bpy.context.temp_override(area=area, region=region):
@@ -81,6 +86,27 @@ def preview():
 
     def check():
         assert obj.active_material == old
+        state = bpy.context.window_manager.material_browser
+        assert state.filter_type == '=Base' and state.query == "Aluminum" and state.selected == selected.token
+        assert bpy.ops.material.browser_preview('INVOKE_DEFAULT', True, token=selected.token) == {'RUNNING_MODAL'}
+        step(confirm)
+
+    def confirm():
+        for value in ('PRESS', 'RELEASE'):
+            bpy.context.window.event_simulate(type='RET', value=value)
+        step(verify)
+
+    def verify():
+        assert obj.active_material.paint_stack.active.name == "Aluminum"
+        assert len(obj.active_material.paint_stack.layers) == len(old.paint_stack.layers) + 1
+        assert bpy.ops.ed.undo() == {'FINISHED'}
+        step(restored)
+
+    def restored():
+        assert len(bpy.context.object.active_material.paint_stack.layers) == 1
+        state = bpy.context.window_manager.material_browser
+        assert state.filter_type == '=Base' and state.query == "Aluminum" and state.selected == selected.token
+        print("PASS search, preview, cancel, insert and undo preserved browser state")
         filters()
 
     def capture():
@@ -95,12 +121,18 @@ def filters():
     state.query = "impossible"
     state.filters = True
     bpy.context.preferences.view.ui_scale = 1.25
-    step(lambda: show("browser-filters", missing))
+    step(lambda: show("browser-filters", storage))
+
+
+def storage():
+    bpy.context.window_manager.material_browser.storage = True
+    step(lambda: show("browser-storage", missing))
 
 
 def missing():
     # Simulate the disconnected UI without modifying the source. Real moves are covered by browser_test.
     state = bpy.context.window_manager.material_browser
+    state.storage = False
     state.query = "Aluminum"
     state.filters = False
     index = material_browser.catalog()
