@@ -1,5 +1,7 @@
 # Native stylized texture painting
 
+Next work follows the [native layer backends plan](NATIVE_LAYER_BACKENDS_PLAN.md), Part I, steps 14–19.
+
 Work on gu. One buildable tested commit per step, prefix Painting: and step number.
 Tick its checkbox in that commit. Never push automatically. Preserve legacy assets and files.
 Test with `ctest --test-dir ../build_gu -R '^bl_(texture_paint|stylized_paint|paint_stack)' --output-on-failure`.

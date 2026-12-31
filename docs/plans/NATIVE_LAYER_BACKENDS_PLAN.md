@@ -1,0 +1,127 @@
+# Native texture painting, then sculpt layer hardening
+
+Work on `gu`. Build and test in `~/Projects/build_gu`. This is the continuation of
+[Painting](PAINTING_PLAN.md) and [Sculpting](SCULPTING_PLAN.md). Finish painting
+through 19.4 before starting sculpting at 24.1. Each checkbox is one buildable,
+tested commit. Prefix it with `Painting: <step>` or `Sculpting: <step>`, tick it in
+that commit and record test results and outstanding limitations here. Split a large
+step into lettered commits before starting it. Never push or promote automatically.
+
+## The artist's acceptance test
+
+Paint a character across materials and UV tiles. Put scratches on a separate layer,
+drive roughness from them, erase part of a mask, hide the layer, save and quit.
+Reopen on a machine without the asset library. Restore the scratches, paint again,
+undo, redo, render and export. The editable sources, hidden work and rendered
+result must agree with the saved revision. Repeat with sculpted facial details in
+the same file. Recover the previous revision from its backup in another process.
+
+## Part I — Replace the texture painting backend
+
+The final implementation has one native C++ engine for stack storage, editing,
+brush targeting, evaluation, scheduling, undo and persistence. A stack must work
+on a material with no shader tree, including headless edits and exports. Keep
+Blender's native projection, input, image and file services. Python can present
+controls and run tests. It must leave the production evaluation and editing paths.
+
+The renderer consumes finished channel outputs. A small optional shader adapter
+can connect them to Principled or an artist's shader. Its size depends on exposed
+outputs, independent of layer count. Removing it must never remove paint.
+Material Designer graphs remain editable authoring inputs. Compile supported
+operations into native evaluation instructions. Never read a generated shader
+graph to reconstruct a live stack after migration.
+
+### 14. Establish compatibility and performance baselines
+
+- [x] 14.1 Trace 2D and projected strokes in `source/blender/editors/sculpt_paint/mesh/paint_image*.cc`. Inventory every dependency on active nodes, paint slots and generated links in `scripts/startup/bl_operators/`, starting with `paint_stack.py`, `material_channel_paint.py`, `material_strokes.py` and `material_eval.py`. Map each to a native replacement and a regression test.
+- [ ] 14.2 Freeze representative V1 and V2 projects, portable assets and mixed sculpt projects. Record independent source hashes, layer identities, masks, channel settings, evaluated maps, reference renders and artist-owned links. Include edited managed nodes, broken links, missing tiles and external files. Work only on copies.
+- [ ] 14.3 Replay the [material runtime matrix](materials/RUNTIME.md) and painting 13.4. Separate packing, compression, I/O, decoding, evaluation, upload and visible redraw. Record cold and warm medians, p95, peak RAM/VRAM, build and device. Fix acceptance tolerances per format before comparing implementations.
+
+14.1 — [Boundary map](materials/NATIVE_BOUNDARY.md). The Python inventory resolved
+467 distinct module, line and key combinations to replacement areas and existing
+tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
+
+### 15. Own the editable data and file format
+
+- [ ] 15.1 Define a versioned Material-owned DNA stack and typed RNA API. Give layers, groups, channels, masks, effects, references and targets stable identities. Validate ordering, ownership, cycles and dimensions. Cover creation, duplication, deletion, ID remapping, overrides, linking and append.
+- [ ] 15.2 Keep authored pixels in referenced Blender Image data with explicit tile, encoding, precision and alpha semantics. Pack new internal canvases by default. Track external dependencies and unsaved changes explicitly. Keep derived previews, worker state and GPU resources disposable. Verify a cache-free reopen.
+- [ ] 15.3 Implement native read/write and validation. Save one consistent committed revision across all channels. Flush pending edits before save, autosave and Save As. On failure retain dirty data and the last good file, report affected sources and offer a portable copy. Never replace a missing image with an empty saved canvas.
+- [ ] 15.4 Build a non-destructive V1/V2 importer with a dry-run report. Preserve stable references, hidden data, original packed bytes and user shader wiring. Isolate ambiguous or unsupported stacks for recovery, retain their legacy data and block destructive conversion. Test repeated migration, future versions and rollback using an untouched original.
+
+### 16. Replace stroke routing and layer editing
+
+- [ ] 16.1 Resolve a native paint target from object, material, stack, layer, channel and UDIM. Route Image Editor and 3D strokes without active shader nodes. Keep ordinary Blender image painting working. Test shared materials, independent copies, seams and multi-material strokes.
+- [ ] 16.2 Port layer commands and selection to native operators. Cover paint, fills, masks, locks, clipping, groups, reorder, duplicate, merge and flatten. Preserve shared coverage and independent canvases, scalar targets, signed height, custom outputs and pressure-sensitive erase.
+- [ ] 16.3 Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on cancel or partial failure. Test replay, undo after a save, redo, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
+- [ ] 16.4 Move history, brush replay and surface painting tools onto the same transaction API. Exercise clone, projection, stamps, paths, restrictions and editable stroke records. Verify that changing a brush later cannot alter an old stroke.
+
+### 17. Deliver one native evaluator
+
+- [ ] 17.1 Implement deterministic tiled CPU evaluation with a full-frame reference path. Preserve straight sRGB source bytes, premultiplied scene-linear color during blending, linear data channels, HDR, signed values and normal conventions. Compare isolated operations and whole stacks with frozen fixtures.
+- [ ] 17.2 Port dependency ordering, masks, blends, adjustments, linked patterns, anchors and channel effects. Test reorder, disabled inputs, group boundaries and cycles. Track sampling footprints across tile borders and expand invalidation for global operations.
+- [ ] 17.3 Port procedural sources, mesh maps, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [ ] 17.4 Replace whole-image polling with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
+- [ ] 17.5 Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
+- [ ] 17.6 Accelerate measured hotspots through Blender GPU APIs. Batch uploads and reuse resident tiles. Verify CPU/GPU parity, device loss, CPU-only rendering and fallback without losing a stroke. Keep committed source data recoverable without the GPU.
+
+### 18. Connect the renderer and existing workflows
+
+- [ ] 18.1 Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
+- [ ] 18.2 Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [ ] 18.3 Switch the UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [ ] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
+
+### 19. Qualify and complete the replacement
+
+- [ ] 19.1 Run the recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [ ] 19.2 Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
+- [ ] 19.3 Verify a continuous 30-minute edit and reload session with bounded memory. Compare save and reopen against 14.3 for both small strokes and dense rewrites. Profile unchanged tile reuse. Keep ordinary painting within 5% of baseline. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
+- [ ] 19.4 Make native painting the sole production path for supported stacks. Remove generated per-layer shader construction, Python compositing and duplicate runtime state. Retain isolated import and recovery tooling. Repeat the full suite with legacy evaluation unavailable. Document compatibility, backups, recovery and release measurements.
+
+## Part II — Harden and optimize native sculpt layers
+
+Keep the existing C++ implementation in `mesh/sculpt_layers.cc`, `sculpt_undo.cc`
+and `sculpt_layer_undo.hh`. Separate storage changes from evaluation changes so
+geometry regressions can be isolated. Preserve sparse rest-space offsets and
+Multires grid frames throughout.
+
+### 24. Protect existing projects
+
+- [ ] 24.1 Freeze mesh and Multires fixtures from the existing `_bp_sculpt_layers` IDProperty format. Record basis, sparse data, masks, order, groups, active layer, signed influences and evaluated geometry. Include replace layers and mixed paint projects. Reproduce the 19.2 timing baseline.
+- [ ] 24.2 Reproduce the background reload crash with no undo stack. Guard missing undo state before brush lookup and capture. Verify a safe first stroke or an explicit refusal without mutation, and test foreground undo and redo separately.
+- [ ] 24.3 Validate topology identity, index bounds, offset lengths, finite values, grid levels and references before applying data. On mismatch preserve the stored stack and current mesh, disable unsafe edits and offer recovery on a copy. Test equal vertex counts with changed connectivity.
+- [ ] 24.4 Introduce typed, versioned Mesh DNA storage behind a native access API. Convert legacy stacks in memory, compare all layers and recomposed geometry, then save to a new file. Verify duplication, remapping, undo, old files, unknown versions and lossless rollback before retiring legacy writes.
+- [ ] 24.5 Protect layered originals during Dyntopo, voxel remesh, subdivision and shape-key conversion. Test projected copies, Multires level switching, seams, masks, symmetry and detail preservation. Require explicit destructive bake and a verified undo.
+
+### 25. Reduce work per sculpt edit
+
+- [ ] 25.1 Profile capture, full composition, topology checks, PBVH updates, normals, undo allocation and redraw separately. Compare local strokes with full-layer sliders on sparse and dense stacks.
+- [ ] 25.2 Track touched PBVH regions and affected sparse blocks. Recompute the necessary layer range for additive, replace, masked and grouped edits. Invalidate on topology or grid changes. Compare against full composition across randomized edits and undo.
+- [ ] 25.3 Share unchanged blocks across undo revisions, measure copy-on-write costs and test lossless compression where memory savings justify it. Account for basis, masks, scratch buffers and history. Verify cancellation and memory pressure never discard authored detail.
+- [ ] 25.4 Optimize influence dragging and visibility updates with bounded temporary storage. Commit one undo entry per gesture. Verify exact cancel, final precision, protected points, disconnected surfaces and Multires boundaries.
+
+### 26. Qualify the combined system
+
+- [ ] 26.1 Run 1M and 5M points with 1, 10 and 32 layers. Stress 10M and 20M where memory permits, reporting skips and peak usage. Target 60/30 FPS at 1M/5M for normal brushes, preview under 8 ms and visibility and redo under 100 ms. Measure picking through redraw and keep legacy regression under 5%.
+- [ ] 26.2 Repeat the recovery matrix with both stacks active. Sculpt under painted masks, refresh dependent maps, undo across mode changes, save with hidden layers and reopen in a clean process. Verify paint pixels, original basis, individual layer contributions, combined geometry and final renders independently.
+- [ ] 26.3 Publish measured limits, unresolved cases and recovery instructions. Complete the artist acceptance test on editable stylized and realistic projects with actual tablet input. Record untested devices explicitly.
+
+## Recovery matrix for both parts
+
+Use disposable copies and a separate process for each failure injection. Retain the
+seed, operation log, last good checkpoint and first differing pixel, tile or vertex.
+Never target an artist's working file.
+
+| Scenario | Required evidence |
+| --- | --- |
+| Save, overwrite, Save As, compressed and uncompressed, quit and cold reopen | Exact committed source data and identities, editable hidden layers, matching current and previous backup revisions |
+| Autosave and recovery, interruption during packing, writing or replacement | Last complete checkpoint opens independently. Report the recovery point and any later unsaved edits at risk |
+| Disk full, denied write, missing external source, corrupt tile or malformed stack | Visible failure, preserved good copy and recoverable source data, no silent blank replacement |
+| Undo, redo, cancel, duplicate, append, link, make local and alternate files | No cross-file state, unintended sharing, stale jobs or changes to unrelated sources |
+| CPU-only, GPU reset, empty caches and missing asset library | Authored data survives. Identify unresolved external dependencies explicitly |
+
+Start with `tests/python/sculpt_paint/stylized/stack_stress.py` and
+`tests/python/sculpt_paint/sculpt_layer_stress.py`. Extend them with fresh-process
+comparisons and register short deterministic cases in CTest. Keep large benchmarks
+and interruption runs separate. Report skipped tests and unsupported configurations
+alongside passes. Timings alone cannot qualify persistence.
