@@ -70,3 +70,23 @@ to `growth.rows`. Assign replacements explicitly and keep the retired ID
 in the compatibility record. Resolve any prior shortfall before expanding.
 Repeat L7 in work orders of five to ten and repeat all L8 gates, including
 fresh installations and application of the previous release, on each wave.
+
+## Graph compatibility register
+
+| Graph schema | Last verified build | Supported sources | Deprecated IDs | Replacements |
+| --- | --- | --- | --- | --- |
+| `material-designer-v1` | Gu 5.3.1, binary `f50030167c5e`, checkout scripts | 216 local Designer graph items, including six earlier Core sources | None | None |
+
+Use `launch_regress.py` with the Stage5 directory, Stage4 Core directory
+and one or more pack names. `offline` selects Core. Keep each version of the
+regression directory with its pack indexes. Compare its 1,024 px PNGs and
+control probes before adding a schema or changing a graph operation. The tool
+refuses unsupported schemas, changed renders outside a single 8-bit step and
+overwriting changed baselines. When retiring a schema, record each retired ID,
+last supported build and optional replacement here. Retain the source archive
+and its hash for existing projects.
+
+Designer copies pin ID, revision and payload hash locally. Enable tracking
+only on copies that should receive explicit update previews. Handle changed
+control units, ranges and missing fields before accepting an upgrade. Existing
+projects retain the prior source even when the new graph is accepted.

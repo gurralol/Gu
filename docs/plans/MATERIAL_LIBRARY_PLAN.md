@@ -335,7 +335,7 @@ template. External assets must be cleared for the actual distribution method.
 
 - [ ] **L9.1** Review search gaps and failed artist tasks from voluntary feedback. Compare the usefulness of new materials, brushes and reusable generators. Rebalance future category targets only with a recorded decision.
 - [x] **L9.2** Plan cumulative review gates at 1500, 3000, 5000 and 7600 items. Create a versioned pack allocation before each wave, subtract released IDs and repeat L7 and L8. The proposed increments are 530, 1500, 2000 and 2600.
-- [ ] **L9.3** Rebuild older assets against each supported graph schema. Keep regression renders and support pinned versions. Document deprecated items, replacements and last compatible builds.
+- [x] **L9.3** Rebuild older assets against each supported graph schema. Keep regression renders and support pinned versions. Document deprecated items, replacements and last compatible builds.
 - [ ] **L9.4** Review storage and indexing at each gate. Split heavy packs by theme and resolution. Measure unique payload bytes, dependency reuse and install time. Keep existing projects usable without any catalog service.
 
 ## Minimum acceptance by asset type
@@ -681,3 +681,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L6.4** — Factory f50030167c5e, checkout scripts. remote_download.py exercised truncated response, If-Range ETag resume with HTTP 206, insufficient download and unpack space, mismatched type, manifest, archive, revision change and cancellation. Offline adapter and browser regressions passed. delivery_live.py -- hosted Stage5/Delivery used isolated online mode and a loopback-only generated fixture. Refresh, one selected preview, cancel, download and local installation passed at 1×/1.25×. Reviewed hosted-1.25.png. Hashes provide integrity, not origin authentication. Use only a trusted library. No production host tested.
 
 **L9.2** — `growth.py` and `test_growth.py` passed three tests for the five cumulative totals, fixed offline footprint, monotone pack/category counts, exact mature allocation, subtraction once per released ID and refusal to overwrite the previous snapshot. `allocation-v1.csv` records zero released IDs. Future production remains gated on closing release gaps and rerunning L7 and L8.
+
+**L9.3** — `launch_regress.py` reopened the 216 pinned sources using the only supported Designer graph schema. The rebuilt 1,024 px PNGs matched all 216 stored detail digests exactly, including the six earlier Core graphs. Rechecked output sets, required maps, presets and parameter probes. Regression renders and per-source pins are in `Stage5/Regression`. Added a compatibility register and explicit retirement rules. No currently deprecated sources.
