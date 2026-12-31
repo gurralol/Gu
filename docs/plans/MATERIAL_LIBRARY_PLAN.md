@@ -140,7 +140,7 @@ control according to the checkout's existing content policy.
 - [x] **L1.2** Export existing marked materials and brushes to an isolated local library. Preserve tags and catalogs. Reopen using a second profile with the original directory unavailable.
 - [x] **L1.3** Extend dependency collection to masks, pattern images, channel bakes, linked graphs, stroke tips, fonts where applicable and nested groups. Separate reusable dependencies from mesh-specific bindings. Detect absolute author paths.
 - [x] **L1.4** Implement a deterministic pack builder. Sort the index, normalize paths, hash final payloads and produce an inventory and size report. Compare semantic content across two builds even if Blender file metadata changes.
-- [ ] **L1.5** Add safe local import. Stage under a fresh directory, enforce byte and file limits, disallow escaping paths, links and duplicate case-folded names. Never run pack scripts, drivers or arbitrary install hooks. Reject unsupported executable dependencies.
+- [x] **L1.5** Add safe local import. Stage under a fresh directory, enforce byte and file limits, disallow escaping paths, links and duplicate case-folded names. Never run pack scripts, drivers or arbitrary install hooks. Reject unsupported executable dependencies.
 - [ ] **L1.6** Add an atomic install, remove and repair transaction with dependency checks. Simulate an interrupted write and a read-only destination. Preserve the previous working revision and user-created files.
 
 ### L2. Pilot shelf and proof of reuse
@@ -269,3 +269,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L1.3** — `pack_dependencies.py` and `pack_export.py` passed on factory Blender 629a77eb5e2b. Verified packed masks, channel bakes, nested graph and tip image roles. Linked graphs, object references, scripts, drivers, external paths and unpacked images were rejected. Exported recipes must drop target-specific map bindings. Packed fonts are checked by the ID walk but lack a dedicated font fixture.
 
 **L1.4** — `test_pack.py` passed four tests. Reverse insertion order produced identical indexes, catalogs and byte counts with identical payloads. Two new `pack_export.py` builds in separate folders on Blender 629a77eb5e2b agreed on normalized metadata, roughness and Draw brush mode. Changed payloads and manifests were rejected. Native blend hashes remain per build.
+
+**L1.5** — Six `test_pack.py` tests and background `pack_install.py` passed. Checked fresh staging, path and byte limits, unexpected payloads, links, case collisions and rejection of a driver even after repacking with updated checksums. Native inspection appends data in a separate offline, factory process with automatic scripts disabled. The local directory format excludes loose files and install hooks. This is not an OS sandbox for hostile binary files.

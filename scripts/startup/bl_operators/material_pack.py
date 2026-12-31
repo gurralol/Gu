@@ -4,6 +4,7 @@
 The pilot format places all images, tips and graphs inside one standalone blend
 per item. No loose resources, relative library links, plugins or install scripts.
 """
+from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -17,6 +18,8 @@ KINDS = {'base', 'procedural', 'smart', 'mask', 'generator', 'brush',
 ID_TYPES = {'MATERIAL', 'BRUSH', 'NODETREE', 'IMAGE', 'WORLD'}
 CATALOG = "blender_assets.cats.txt"
 MAX_ITEMS = 10000
+MAX_FILES = MAX_ITEMS * 2 + 2
+MAX_BYTES = 4 * 1024**3
 MAX_METADATA = 8 * 1024 * 1024
 
 
@@ -418,18 +421,143 @@ def build_pack(root, uid='pilot', version=1):
     return _report(index, items)
 
 
-def validate_pack(root, *, app_version=None):
+def validate_pack(root, *, app_version=None, inspect=False):
     """Verify version, dependency closure, inventory and hashes without opening Blender data."""
     root = Path(root)
-    for path in (root, root / 'assets', root / 'pack.json', root / CATALOG):
-        _check(not path.is_symlink(), f"Unexpected link {path.name}")
+    files = _inventory(root)
     index = _load(root / 'pack.json')
     validate_index(index)
     ids = [entry['id'] for entry in index['items']]
+    _check(len(files) == 2 * len(ids) + 2, "Unexpected files or missing pack contents")
     _check(ids == sorted(ids), "Unsorted pack")
     items = _read_items(root, ids, app_version)
     _check(index['items'] == [_record(root, item) for item in items], "Pack item or manifest changed")
     catalog = _catalog(items)
     _check(len(catalog) == (root / CATALOG).stat().st_size and (root / CATALOG).read_bytes() == catalog and
            index['catalog_sha256'] == hashlib.sha256(catalog).hexdigest(), "Catalog changed")
+    if inspect:
+        _isolated_inspection(root)
     return _report(index, items)
+
+
+def _inventory(root):
+    """Allow only the two-level embedded layout. No traversal of linked directories."""
+    import os
+    import stat
+    import unicodedata
+    root = Path(root)
+    total = 0
+    files = []
+    directories = [root]
+    nodes = set()
+    while directories:
+        directory = directories.pop()
+        _check(stat.S_ISDIR(directory.lstat().st_mode) and not getattr(os.path, "isjunction", lambda path: False)(directory),
+               f"Expected unlinked folder {directory.name}")
+        count = 0
+        for path in directory.iterdir():
+            count += 1
+            rel = path.relative_to(root)
+            key = unicodedata.normalize("NFC", rel.as_posix()).casefold()
+            _check(key not in nodes, f"Ambiguous duplicate path {rel}")
+            nodes.add(key)
+            _check(len(nodes) <= MAX_FILES + MAX_ITEMS + 1, "Too many entries")
+            info = path.lstat()
+            if stat.S_ISDIR(info.st_mode):
+                _check(rel.parts == ('assets',) or
+                       (len(rel.parts) == 2 and rel.parts[0] == 'assets' and _identifier(path.name)),
+                       f"Unexpected directory {rel}")
+                directories.append(path)
+                continue
+            _check(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, f"Invalid file or link {rel}")
+            _check(rel.parts in {('pack.json',), (CATALOG,)} or
+                   (len(rel.parts) == 3 and rel.parts[0] == 'assets' and
+                    rel.name in {'asset.blend', 'manifest.json'}), f"Unexpected file {rel}")
+            total += info.st_size
+            _check(len(files) < MAX_FILES and total <= MAX_BYTES, "Pack exceeds file or byte limit")
+            if rel.name != 'asset.blend':
+                _check(info.st_size <= MAX_METADATA, "Manifest exceeds metadata limit")
+            files.append(rel)
+        _check(count, f"Empty directory {directory.name}")
+    return files
+
+
+def _inspect_blends(root):
+    """Used only in a clean background Blender. No scene opening, linking or evaluation."""
+    import bpy
+    groups = dict(MATERIAL='materials', BRUSH='brushes', NODETREE='node_groups',
+                  IMAGE='images', WORLD='worlds')
+    allowed = {*groups.values(), 'textures', 'fonts', 'paint_curves', 'palettes'}
+    report = validate_pack(root, app_version=bpy.app.version)
+    for item in report['items']:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        path = root / item['path']
+        with bpy.data.libraries.load(str(path)) as (src, dst):
+            for name in dir(src):
+                ids = getattr(src, name)
+                if isinstance(ids, list) and ids:
+                    _check(name in allowed, f"Unsupported {name} in {item['id']}")
+                    setattr(dst, name, ids)
+        blocks = [id_block for name in allowed for id_block in getattr(dst, name)]
+        _check(all(blocks), f"Unreadable ID in {item['id']}")
+        marked = [block for block in blocks if block.asset_data]
+        _check(len(marked) == 1, f"Expected one marked asset in {item['id']}")
+        block = marked[0]
+        meta = block.asset_data
+        _check(block.name == item['title'] and block.id_type == item['type'] and
+               meta.catalog_id == item['catalog_id'] and sorted(t.name for t in meta.tags) == item['tags'] and
+               meta.get('material_paint_uid') == item['id'] and meta.get('material_paint_kind') == item['kind'],
+               f"Unexpected contents for {item['id']}")
+        for resource in blocks:
+            content = dependencies(resource)
+            if resource == block:
+                _check(content['images'] == item['images'], f"Image inventory changed for {item['id']}")
+                _check(item['kind'] != 'smart' or not content['bindings'], "Unexpected mesh bindings")
+
+
+def _isolated_inspection(root):
+    import bpy
+    import os
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as config:
+        command = [bpy.app.binary_path, '-b', '--factory-startup', '--offline-mode', '--disable-autoexec',
+                   '-noaudio', '-t', '2', '--python-exit-code', '1',
+                   '-P', str(Path(__file__).resolve()), '--', str(root.resolve())]
+        try:
+            result = subprocess.run(command, env=dict(os.environ, BLENDER_USER_CONFIG=config),
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
+        except subprocess.TimeoutExpired as ex:
+            raise ValueError("Material pack inspection timed out") from ex
+        if result.returncode:
+            lines = result.stdout.decode('utf-8', 'replace').splitlines()
+            detail = next((line for line in reversed(lines) if line.startswith("ValueError:")), "")
+            raise ValueError(f"Material pack failed inspection. {detail[:256]}")
+
+
+@contextmanager
+def stage_pack(source, parent):
+    """Yield a checked, private snapshot for same-filesystem installation."""
+    import os
+    import tempfile
+    source = Path(source)
+    files = _inventory(source)
+    with tempfile.TemporaryDirectory(dir=parent) as work:
+        root = Path(work) / 'payload'
+        budget = MAX_BYTES
+        for rel in files:
+            dest = root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with open(source / rel, 'rb', opener=lambda p, f: os.open(p, f | getattr(os, 'O_NOFOLLOW', 0))) as src:
+                with dest.open('xb') as out:
+                    while data := src.read(1024 * 1024):
+                        budget -= len(data)
+                        _check(budget >= 0, "Pack exceeds byte limit")
+                        out.write(data)
+        report = validate_pack(root, inspect=True)
+        yield root, report
+
+
+if __name__ == '__main__':
+    import sys
+    _inspect_blends(Path(sys.argv[sys.argv.index('--') + 1]))

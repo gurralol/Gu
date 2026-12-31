@@ -81,3 +81,33 @@ class BuilderTest(unittest.TestCase):
         (second / 'assets/steel/manifest.json').write_text('{}', encoding='utf-8')
         with self.assertRaises(ValueError):
             pack.validate_pack(second)
+
+    def test_links_and_unexpected_files(self):
+        for name, mode in (('setup.py', 'file'), ('assets/steel/other.bin', 'file'),
+                           ('assets/Steel', 'duplicate'), ('external', 'link'), ('c:/escape', 'file')):
+            if name == 'c:/escape' and sys.platform == 'win32':
+                continue
+            root = self.stage(None, ('steel',))
+            pack.build_pack(root)
+            if mode == 'link':
+                try:
+                    (root / name).symlink_to(root.parent, target_is_directory=True)
+                except OSError:
+                    continue
+            elif mode == 'duplicate':
+                if (root / name).exists():
+                    continue
+                (root / name).mkdir()
+            else:
+                (root / name).parent.mkdir(exist_ok=True)
+                (root / name).write_bytes(b'unknown')
+            with self.assertRaises(ValueError):
+                pack.validate_pack(root)
+
+    def test_limits(self):
+        from unittest.mock import patch
+        root = self.stage(None, ('steel',))
+        pack.build_pack(root)
+        for key in ('MAX_FILES', 'MAX_BYTES', 'MAX_METADATA'):
+            with patch.object(pack, key, 1), self.assertRaises(ValueError):
+                pack.validate_pack(root)
