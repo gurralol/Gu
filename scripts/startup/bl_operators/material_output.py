@@ -5,6 +5,22 @@ import bpy
 from . import material_stack_v2 as v2
 
 
+def validate_output(stack, context):
+    """Recheck geometry at publication time, including effects outside the ORM preset."""
+    if stack.version == 2 and stack.maps:
+        from .paint_maps import validate_maps
+        # A different user of this material must never invalidate its owner's bakes.
+        problem = v2.binding_error(stack, context.object)
+        if problem:
+            raise ValueError(problem)
+        validate_maps(context)
+    v2.validate(stack, context.object)
+    if stack.export_preset == 'ORM':
+        ao = stack.maps.get('AO')
+        if ao and (ao.stale or not ao.image):
+            raise ValueError("Rebake Ambient Occlusion before exporting ORM")
+
+
 def evaluate_tile(stack, number, *, packed=False):
     bases = {'roughness': .5, 'metallic': 0.} if packed else None
     result = v2.snapshot(v2.request(stack, tile=number), bases=bases)
@@ -55,6 +71,8 @@ def build_preview(stack):
 
 def close_preview(mat):
     tree = mat.node_tree
+    if not tree:
+        return
     groups = []
     for node in list(tree.nodes):
         if node.get("material_preview_original"):
@@ -76,12 +94,21 @@ def close_preview(mat):
 def show_preview(stack, role):
     from .paint_stack import select_canvas
     mat = stack.id_data
+    validate_output(stack, bpy.context)
     tree = mat.node_tree
+    # Resolve the output that will survive removal of either temporary inspector.
+    # Validate before allocating images or discarding the last complete preview.
+    original = tree.get_output_node('ALL')
+    if original and original.get("material_preview"):
+        original = next((node for node in tree.nodes if node.get("material_preview_original")), None)
+    elif original and original.get("paint_inspection"):
+        original = next((node for node in tree.nodes if node.get("paint_original_output")), None)
+    if not original or original.type != 'OUTPUT_MATERIAL' or original.target != 'ALL':
+        raise ValueError("Restore the original Material Output and set its Target to All")
     group = build_preview(stack)
     close_preview(mat)
     if stack.inspection != 'MATERIAL':
         stack.inspection = 'MATERIAL'
-    original = tree.get_output_node('ALL')
     original["material_preview_original"] = True
 
     def add(kind, dx, dy=0):

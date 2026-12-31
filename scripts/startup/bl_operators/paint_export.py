@@ -82,11 +82,10 @@ def save_png(path, channel, values, alpha):
 
 
 def export_maps(material, parent):
-    from .paint_stack import CHANNELS, composite
     stack = material.paint_stack
     if stack.version >= 2:
-        from .material_stack_v2 import validate
-        validate(stack, bpy.context.object)
+        from .material_output import validate_output
+        validate_output(stack, bpy.context)
     if stack.sculpt_maps:
         from .paint_maps import sculpt_refresh
         obj = bpy.context.object
@@ -182,7 +181,8 @@ class MATERIAL_OT_paint_export(bpy.types.Operator):
             return {'CANCELLED'}
         try:
             mat = context.object.active_material
-            if mat.paint_stack.export_preset == 'ORM' and mat.paint_stack.maps.get('AO'):
+            stack = mat.paint_stack
+            if stack.version == 1 and stack.export_preset == 'ORM' and stack.maps.get('AO'):
                 from .paint_maps import validate_maps
                 validate_maps(context)
             path = export_maps(mat, bpy.path.abspath(self.directory))
