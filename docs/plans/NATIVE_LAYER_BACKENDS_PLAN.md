@@ -49,7 +49,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.2 Keep authored pixels in referenced Blender Image data with explicit tile, encoding, precision and alpha semantics. Pack new internal canvases by default. Track external dependencies and unsaved changes explicitly. Keep derived previews, worker state and GPU resources disposable. Verify a cache-free reopen.
 - [x] 15.3a Stage all packed views and tiles before replacing a prior image revision. Test rollback and retry after a late missing tile.
 - [x] 15.3b Implement native read/write and validation. Save one consistent committed revision across all channels. Flush pending edits before save and Save As. On failure retain dirty data and the last good file, report affected sources and offer a portable copy. Never replace a missing image with an empty saved canvas.
-- [ ] 15.3c Verify timed autosave and cold recovery for hidden native color, height and mask edits, including edits in the same event as a manual save.
+- [x] 15.3c Verify timed autosave and cold recovery for hidden native color, height and mask edits, including edits in the same event as a manual save.
 - [ ] 15.3d Verify pending worker cancellation and timed recovery on a combined project once native scheduling is available.
 - [x] 15.4a Build a non-destructive V1/V2 importer with a dry-run report. Preserve stable references, hidden data, original packed bytes and user shader wiring. Isolate ambiguous or unsupported stacks for recovery, retain their legacy data and block destructive conversion. Test repeated migration, future versions and rollback using an untouched original.
 - [ ] 15.4b Expand conversion to grouped, procedural and animated stacks with the corresponding evaluation and adapter steps. Audit all managed links and require fixture parity before cutover.
@@ -107,6 +107,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 16.2a — native_layer.py passed creation, selection, clipping, masking, signed height and custom canvas creation, reorder and rejected duplicate or locked edits without allocations left behind. Commands are internal, with stack initialization still explicit. Duplicate, merge, flatten, tablet calibration and full multichannel editing remain open.
 
 17.2a — native_groups.py and native_eval.py passed nested pass-through opacity, isolated group boundaries, inverted and disabled masks, all six blends, clipping and frozen map parity. The compiler rejects references and effects pending their implementation. Group recursion is limited to 32 levels.
+
+15.3c — Reproduced skipped autosave after an immediate post-save edit, then detected a second alpha multiplication on 12,288 float components during recovery. Check dirty images even with the file-saved flag and tag generated float EXRs as premultiplied. native_autosave.py -- DIR --immediate fired after 60.15 s using isolated TMPDIR and config. A fresh process with -- DIR --verify confirmed exact hidden color, float height and mask pixels and an unchanged manual file. native_sources.py also passed default float round trips.
 
 ## Part II — Harden and optimize native sculpt layers
 

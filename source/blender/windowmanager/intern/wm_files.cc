@@ -2389,8 +2389,10 @@ static void wm_autosave_location(char filepath[FILE_MAX])
 
 static bool wm_autosave_write_try(Main *bmain, wmWindowManager *wm)
 {
-  if (wm->file_saved) {
-    /* When file is already saved, skip creating an auto-save file, see: #146003 */
+  /* Pixel edits can be newer than the file even when the file-save notifier arrives
+   * after the edit, or when an image update did not push a global undo step. */
+  if (wm->file_saved && !ED_image_should_save_modified(bmain)) {
+    /* Skip creating an auto-save file when all changes are saved, see #146003. */
     return true;
   }
 

@@ -180,6 +180,7 @@ const char *append(MaterialPaintData &stack,
   {
     return "Paint identifier, role or name too long";
   }
+  bool float_canvas = false;
   if (image) {
     if (image->tiles.is_empty() || !ELEM(image->source, IMA_SRC_FILE, IMA_SRC_GENERATED, IMA_SRC_TILED))
     {
@@ -191,6 +192,7 @@ const char *append(MaterialPaintData &stack,
       user.tile = tile.tile_number;
       void *lock;
       ImBuf *buffer = BKE_image_acquire_ibuf(image, &user, &lock);
+      float_canvas |= buffer && buffer->float_data();
       const bool valid = buffer && buffer->x == stack.resolution && buffer->y == stack.resolution;
       BKE_image_release_ibuf(image, buffer, lock);
       if (!valid) {
@@ -227,6 +229,11 @@ const char *append(MaterialPaintData &stack,
       BLI_remlink(&stack.items, item);
       MEM_delete(item);
       return "Could not pack new paint canvas";
+    }
+    /* Generated float buffers already contain associated color. Their packed EXR
+     * must not be multiplied by alpha again on the first cold read. */
+    if (generated && float_canvas && image->alpha_mode == IMA_ALPHA_STRAIGHT) {
+      image->alpha_mode = IMA_ALPHA_PREMUL;
     }
     id_us_plus(&image->id);
   }

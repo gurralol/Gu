@@ -20,10 +20,10 @@ def test(folder):
     stack.initialize(resolution=32)
     layer = stack.add('LAYER', name="Images")
     expected = {}
-    for role, floating in (('color', False), ('height', True), ('external', False)):
+    for role, floating in (('color', False), ('height', True), ('float_default', True), ('external', False)):
         channel = stack.add('CHANNEL', role=role, parent_uid=layer.uid)
         image = bpy.data.images.new(role, 32, 32, alpha=True, float_buffer=floating)
-        if floating:
+        if role == 'height':
             image.colorspace_settings.name = 'Non-Color'
             image.alpha_mode = 'PREMUL'
         values = np.random.default_rng(42).random(len(image.pixels), dtype=np.float32)
@@ -37,6 +37,8 @@ def test(folder):
         target = stack.add('TARGET', image=image, parent_uid=channel.uid)
         assert bool(image.packed_file) == (role != 'external')
         assert target.image == image
+        if floating:
+            assert image.alpha_mode == 'PREMUL'
         expected[target.uid] = (image.colorspace_settings.name, image.alpha_mode, image.is_float, data(image))
     path = str(folder / 'sources.blend')
     assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
