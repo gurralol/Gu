@@ -709,7 +709,7 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     if stack.version == 1 and obj.is_editable:
         layout.operator("material.paint_convert_copy", icon='DUPLICATE')
     if stack.version == 2:
-        from bl_operators.material_stack_v2 import binding_error
+        from bl_operators.material_stack_v2 import binding_error, issues
         problem = binding_error(stack, obj)
         if problem or not material.is_editable:
             layout.label(text=problem or "Linked material", icon='ERROR')
@@ -718,6 +718,9 @@ def draw_material_layers(layout, context, material, *, viewport=False):
             else:
                 layout.operator("material.paint_local_copy", icon='DUPLICATE')
             return
+        issue = next(issues(stack), None)
+        if issue:
+            layout.label(text=issue, icon='ERROR', translate=False)
         layout.label(text=f"{stack.uv_map}  ·  {stack.resolution} px  ·  {len(stack.tiles)} tile(s)", icon='GROUP_UVS')
     layout.enabled = material.is_editable
     if not stack.version:

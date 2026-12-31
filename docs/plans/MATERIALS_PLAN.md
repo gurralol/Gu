@@ -154,7 +154,7 @@ context ownership. Discard results from jobs whose input generation changed.
 - [x] **1.2** Create an explicit texture set binding for active material, object, UV and tiles. Warn when shared materials have incompatible object maps. Offer a local copy. Test linked, overridden and read-only data.
 - [x] **1.3** Define channel descriptors for type, default, precision, color interpretation, legal blending and export role. Start with the four current channels. Missing contributions preserve the incoming base.
 - [x] **1.4** Add conversion on a copy. Preserve baked and live sources, images, channel links, clips, groups and original node wiring. Report unsupported features before committing. Undo, save, reopen and compare the old stack.
-- [ ] **1.5** Validate missing images, unknown node versions, dangling IDs and cycles on load. Preserve unresolved data and the last usable preview. Block affected final outputs with actionable errors. Do not silently substitute black.
+- [x] **1.5** Validate missing images, unknown node versions, dangling IDs and cycles on load. Preserve unresolved data and the last usable preview. Block affected final outputs with actionable errors. Do not silently substitute black.
 - [ ] **1.6** Define the evaluated snapshot and result API. Request set, channel, tile, mip, rectangle, quality and generation. Return typed pixels plus warnings and dependency IDs. Test cancellation on file load and material deletion.
 
 ### 2. CPU evaluation and first live mask
@@ -411,3 +411,5 @@ measurements where relevant, limitations and the path to any external review fil
 **1.3** — `stack_v2_test.py` compared all blend identifiers to registered RNA and checked exact float32 preservation of incoming non-default images, including negative height, under transparent paint.
 
 **1.4** — `conversion_test.py` and `stack_v2_test.py` passed v1 fixtures, packed and dirty source isolation, object controls, live patterns, rejected missing images, identical node links, undo, redo and reopening. Existing materials are retained by a pointer on converted copies.
+
+**1.5** — `validation_test.py` reopened a damaged file with missing coverage, a circular channel link, an unsupported effect and a cyclic anchor. No export directory was created. Original effect version and references survived loading.

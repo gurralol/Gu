@@ -321,3 +321,81 @@ def copy_surface_controls(material, mesh, ids):
             for inner in tree.nodes:
                 if inner.type == 'ATTRIBUTE' and inner.attribute_name in names:
                     inner.attribute_name = names[inner.attribute_name]
+
+
+def issues(stack):
+    """Report unresolved data without removing links or touching the last published output."""
+    from .paint_stack import PATTERN_SOURCES, pattern_chain
+    if stack.version != 2:
+        yield "Unsupported paint stack version"
+        return
+    if not stack.active or not stack.uid:
+        yield "Restore the active paint layer and texture set"
+    ids = set()
+    below = set()
+    tree = stack.id_data.node_tree
+    if not tree:
+        yield "Restore the material node tree"
+        return
+    nodes = {(n.get("paint_uid"), n.get("paint_role")): n for n in tree.nodes if n.get("paint_uid")}
+    for node in tree.nodes:
+        if node.get("material_output_version", 1) != 1:
+            yield f"{node.name}: newer material output, open with a compatible build"
+    for layer in stack.layers:
+        if layer.group and (layer.group not in stack.groups or stack.groups[layer.group].uid != layer.group_uid):
+            yield f"{layer.name}: reassign the missing layer group"
+        for item in (layer, *layer.effects, *(getattr(layer, r + "_settings") for r in ROLES)):
+            if not item.uid or item.uid in ids:
+                yield f"{layer.name}: missing or duplicate identity"
+            ids.add(item.uid)
+        for key, role in (('coverage', 'canvas'), ('mask', 'mask'), ('pigment', 'pigment')):
+            image = getattr(layer, key)
+            node = nodes.get((layer.uid, role))
+            required = key == 'coverage' and layer.pattern.kind == 'NONE'
+            if (image or node or required) and (not image or not node or not node.image or image.is_missing or
+                                               (node.image != image and node.image != layer.preview)):
+                yield f"{layer.name}: restore the {key} image and connection"
+        if layer.pattern.kind == 'IMAGE' and not layer.pattern.image:
+            yield f"{layer.name}: relink the surface image"
+        for role in ROLES:
+            socket = getattr(layer, role + "_settings")
+            source = socket.get("pattern_source", 0)
+            if not 0 <= source < len(PATTERN_SOURCES):
+                yield f"{layer.name}: invalid {role} pattern link"
+            elif source and role in pattern_chain(layer, PATTERN_SOURCES[source][0]):
+                yield f"{layer.name}: unlink the cyclic {role} pattern"
+            if socket.pattern == 'IMAGE' and not (socket.image or socket.baked):
+                yield f"{layer.name}: relink the {role} image"
+        for effect in layer.effects:
+            if effect.version != 1:
+                yield f"{layer.name}: unsupported version of {effect.name}"
+            if effect.anchor_uid and (effect.anchor_uid not in below or
+                                      effect.anchor_channel not in ('coverage', *ROLES)):
+                yield f"{layer.name}: relink {effect.name} to a layer below"
+            if effect.map_role and effect.enabled:
+                entry = stack.maps.get(effect.map_role)
+                if not entry or not entry.image or entry.stale:
+                    yield f"{layer.name}: rebake {effect.map_role}"
+            if not (effect.map_role or effect.anchor_uid or effect.frozen):
+                yield f"{layer.name}: restore the source of {effect.name}"
+        below.add(layer.uid)
+
+
+def validate(stack, obj):
+    error = binding_error(stack, obj) or next(issues(stack), '')
+    if error:
+        raise ValueError(error)
+
+
+load_issues = {}
+
+
+@bpy.app.handlers.persistent
+def check_loaded(_file):
+    load_issues.clear()
+    for mat in bpy.data.materials:
+        if mat.paint_stack.version >= 2:
+            errors = tuple(issues(mat.paint_stack))
+            if errors:
+                load_issues[mat.session_uid] = errors
+                print(f"Material Paint: {mat.name}: {errors[0]}")

@@ -84,6 +84,9 @@ def save_png(path, channel, values, alpha):
 def export_maps(material, parent):
     from .paint_stack import CHANNELS, composite
     stack = material.paint_stack
+    if stack.version >= 2:
+        from .material_stack_v2 import validate
+        validate(stack, bpy.context.object)
     if stack.sculpt_maps:
         from .paint_maps import sculpt_refresh
         obj = bpy.context.object

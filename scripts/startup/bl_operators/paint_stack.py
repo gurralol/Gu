@@ -1917,9 +1917,11 @@ def register():
     surface_patterns.register()
     bpy.types.Scene.paint_stencil = PointerProperty(type=PaintStencilState)
     bpy.types.Material.paint_stack = PointerProperty(type=MaterialPaintStack)
+    bpy.app.handlers.load_post.append(v2.check_loaded)
 
 
 def unregister():
+    bpy.app.handlers.load_post.remove(v2.check_loaded)
     surface_patterns.unregister()
     del bpy.types.Scene.paint_stencil
     del bpy.types.Material.paint_stack
