@@ -340,7 +340,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [x] **14.1** Run old-file migration and new-file round trips, linked data, append, duplication, undo, autosave recovery, cache deletion and interrupted jobs. Keep version 1 fixtures read-only.
 - [x] **14.2a** Compare Linux CPU, Vulkan and OpenGL and exercise bounded cache fallback locally.
 - [ ] **14.2** Run CPU and available GPU backend comparisons on Linux and Windows, then other supported platforms where available. Record skipped devices explicitly. Test headless CPU-only operation and low-memory fallback.
-- [ ] **14.3a** Collect repeatable stress, input timing and endurance traces on Linux and inspect retained resources.
+- [x] **14.3a** Collect repeatable stress, input timing and endurance traces on Linux and inspect retained resources.
 - [ ] **14.3** Run performance and endurance scenarios below. Collect slow operations and memory growth with reproducible traces. Resolve data loss, visible tile seams, wrong exports and unbounded growth before release.
 - [x] **14.4a** Measure scripted operator paths with factory settings and document mistakes and recovery separately from human timing.
 - [x] **14.4b** Surface the preset action on fresh stacks and distinguish missing maps from disabled outputs without changing existing templates.
@@ -705,3 +705,5 @@ measurements where relevant, limitations and the path to any external review fil
 **16.3a** — [Release checklist](materials/RELEASE_CHECKLIST.md) links the five-pack rebuild and includes discovery, regression, native examples, pinned migration, telemetry-free search probes and later review gates. 16.3 is ongoing for future waves.
 
 **14.4b** — New stacks expose Apply Preset in Output. Preflight identifies the affected material and distinguishes creating a map from enabling an existing one. delivery_publish.py checked both cases and an unaffected active stack. All ten installed delivery and panel checks passed. delivery_live.py -- templates checked empty state, custom routing, 1× and 1.25×, export and undo. See Stage5/Final/templates-empty.png.
+
+**14.3a** — [Production measurements](materials/PRODUCTION_RESULTS.md) include all trials and limitations. After two interrupted starts, runtime_endurance.py completed 1,800.23 s continuously, 3,680 paint/undo cycles, 368 alternating project loads, 37 interrupted exports. All samples held 15 images, zero pending jobs and zero retained CPU preview bytes. Peak RSS 397.92 MiB, final five minutes within 32 KiB. Earlier RSS growth requires profiling. 2K slider p95 below 31 ms, 4K full refinement median 1.14 s. Physical presentation timing still open.
