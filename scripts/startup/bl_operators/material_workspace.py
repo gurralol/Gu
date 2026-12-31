@@ -2,6 +2,7 @@
 """Optional workspace, using Blender workspace copies and native area maximization."""
 import bpy
 from bpy.props import EnumProperty
+from . import material_view
 
 
 def active(context):
@@ -24,7 +25,8 @@ def setup_window(window, workspace_id, configure):
             return
         if configure:
             props = area_of(screen, 'PROPERTIES')
-            if props and props.x > window.width*.5:
+            # The area-edge operator is unavailable while an editor owns the cursor.
+            if props and props.x > window.width*.5 and bpy.ops.screen.area_move.poll():
                 width = int(min(window.width*.32, 326*bpy.context.preferences.system.ui_scale))
                 if props.width < width:
                     with bpy.context.temp_override(area=props):
@@ -33,7 +35,7 @@ def setup_window(window, workspace_id, configure):
             view.spaces.active.shading.type = 'MATERIAL'
             view.spaces.active.overlay.show_overlays = False
             left = area_of(screen, 'IMAGE_EDITOR')
-            if left and left.x < view.x and left.width > window.width*.34:
+            if left and left.x < view.x and left.width > window.width*.34 and bpy.ops.screen.area_move.poll():
                 with bpy.context.temp_override(area=left):
                     bpy.ops.screen.area_move(x=view.x-1, y=left.y+left.height//2,
                                              delta=int(window.width*.34)-left.width, snap=False)
@@ -133,6 +135,8 @@ def draw_header(self, context):
     else:
         row.operator("material.paint_layout", text="3D", icon='VIEW3D').view = 'VIEW_3D'
         row.operator("material.paint_layout", text="UV", icon='UV').view = 'IMAGE_EDITOR'
+    if context.area.type == 'VIEW_3D':
+        material_view.header(row, context.space_data)
     mat, image, target = current_target(context)
     obj = context.object
     signature = (obj.session_uid if obj else None, mat.session_uid if mat else None, image.session_uid if image else None)
@@ -248,6 +252,7 @@ def subscribe(_unused):
 
 
 def listen(enable):
+    material_view.listen(enable)
     if enable:
         subscribe(None)
         bpy.app.handlers.load_post.append(subscribe)
@@ -290,4 +295,4 @@ class MATERIAL_OT_paint_udim(bpy.types.Operator):
         return {'FINISHED'}
 
 
-classes += (MATERIAL_OT_paint_udim,)
+classes += (MATERIAL_OT_paint_udim,) + material_view.classes
