@@ -233,7 +233,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.1d05** Industrial · Cable Tie to Weld Pool (8).
 - [x] **L7.1d06** Industrial · Spot Weld to Acid Pit (9).
 - [x] **L7.1d07** Industrial · Hammer Dent to Skid Mark (9).
-- [ ] **L7.1d08** Industrial · Oily Palm to Load Hook (9).
+- [x] **L7.1d08** Industrial · Oily Palm to Load Hook (9).
 - [ ] **L7.1d09** Industrial · No Entry Mark to Serial Plate (9).
 - [ ] **L7.1d10** Industrial · Painted Scale to Weld Seam (10).
 - [ ] **L7.1d11** Industrial · Access Slot to Shipping Ribbon (10).
@@ -508,3 +508,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.1d06** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.1d06/report.json.
 
 **L7.1d07** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.1d07/report.json.
+
+**L7.1d08** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.1d08/report.json.
