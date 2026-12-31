@@ -10,6 +10,8 @@ import bpy
 import numpy as np
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 
+from .material_delivery_presets import MATERIAL_OT_export_preset
+
 FORMATS = [('PNG8', "PNG · 8-bit", ""), ('PNG16', "PNG · 16-bit", ""),
            ('TGA', "TGA · 8-bit", "Uncompressed RGBA"), ('EXR', "EXR · 32-bit", "Float RGBA")]
 SOURCES = [('constant', "Constant", ""), ('coverage', "Paint Coverage", ""),
@@ -274,6 +276,7 @@ class MATERIAL_UL_export_maps(bpy.types.UIList):
 
 def draw(layout, stack):
     template = stack.template
+    layout.operator_menu_enum('material.export_preset', 'preset', text='Apply Preset', icon='PRESET')
     layout.prop(template, 'pattern')
     layout.label(text="{object}   {set}   {map}   {udim}", translate=False)
     row = layout.row()
@@ -324,4 +327,5 @@ class MATERIAL_PT_export_template(bpy.types.Panel):
 
 
 classes = (MaterialExportRoute, MaterialExportMap, MaterialExportTemplate, MATERIAL_OT_template_map,
+           MATERIAL_OT_export_preset,
            MATERIAL_UL_export_maps, MATERIAL_PT_export_template, MATERIAL_OT_export_template)

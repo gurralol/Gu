@@ -9,3 +9,16 @@ The filename accepts `{object}`, `{set}`, `{map}` and `{udim}`. Keep `{udim}` wh
 Choose linear data for scalar and packed outputs. sRGB applies the Rec. 709 transfer curve to RGB, leaving alpha linear. Premultiplied mode multiplies RGB before encoding. PNG8, PNG16 and uncompressed RGBA TGA clamp to the unit interval. The operator reports clipped files. Use linear 32-bit EXR for HDR emission and signed displacement. A biased height route represents relief −1 through +1 as 0 through 1.
 
 **Export Paint Maps** retains the original quick export. Its Preview Export is a channel proof. A custom file's routes, inversion and packing are applied when exporting textures.
+
+## Target setups
+
+Use **Apply Preset** to replace the output list and normal format. File naming and padding are kept. All presets remain editable. Import BaseColor as sRGB with straight alpha. Import other maps as linear data. Unless marked −Y, interpret normals as tangent-space +Y. These are texture layouts tested by decoding the files in Gu. External engine import and scene configuration need separate verification.
+
+| Preset | Target configuration |
+| --- | --- |
+| Separate PBR | Principled BSDF. Connect BaseColor RGB and alpha, Roughness and Metallic. Feed Normal through a tangent Normal Map node. Keep Occlusion separate. All PNG16. |
+| [glTF · ORM](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#materials) | Bind the same PNG8 image as occlusion (R) and metallic-roughness (G roughness, B metal). Set factors to one. Bind the base color and normal textures. Choose BLEND for transparent color. |
+| [Unreal · ORM](https://dev.epicgames.com/documentation/en-us/unreal-engine/using-texture-masks-in-unreal-engine) | Configure a material with a Masks sampler and sRGB disabled for ORM. Route RGB to AO, Roughness and Metallic. Use Normal with −Y and no green-channel flip. Use BaseColor alpha for opacity when needed. PNG8. |
+| [Unity · Metallic / Smoothness](https://docs.unity3d.com/2022.3/Documentation/Manual/StandardShaderMaterialParameterMetallic.html) | Standard shader. Use BaseColor as albedo, Normal as Normal Map and Occlusion G. MetallicSmoothness stores metal in red, zeros in green and blue, and 1 − roughness in alpha. Choose metallic alpha as smoothness source with multiplier one. PNG8. |
+| Unlit | BaseColor PNG8 to Emission color at strength one. Use the alpha to mix with transparency. |
+| Displacement | Linear EXR. Feed the signed red component to Displacement height, set midlevel to zero and choose the scale in scene units. |
