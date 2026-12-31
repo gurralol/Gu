@@ -211,7 +211,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.1a02** Industrial · base 002–010 (9).
 - [x] **L7.1a03** Industrial · base 011–019 (9).
 - [x] **L7.1a04** Industrial · base 020–024, environment 002–005 (9).
-- [ ] **L7.1a05** Industrial · procedural 002–006 (5).
+- [x] **L7.1a05** Industrial · procedural 002–006 (5).
 - [ ] **L7.1a06** Industrial · procedural 007–012 (6).
 - [ ] **L7.1a07** Industrial · smart 002–007 (6).
 - [ ] **L7.1a08** Industrial · smart 008–014 (7).
@@ -460,3 +460,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.1a03** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 7.451 s · 43,465,932 bytes. Verified acrylic, grain, foam pores, cement joints and glazing at tile scale. Frosted glass represents an opaque finish. See `Stage5/Review/L7.1a03/report.json` and `sheet.png`.
 
 **L7.1a04** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 6.329 s · 32,715,153 bytes. Checked five surface maps and the distinct horizontal key layouts and reflected color temperatures of four light rigs. See `Stage5/Review/L7.1a04/report.json` and `sheet.png`.
+
+**L7.1a05** — f50030167c5e · ledger 1 · 5 local candidates, 0 release approvals · 6.297 s · 7,229,929 bytes. Reviewed ridges, roof fluting, crosshatch, radial scoring and powder grain on the editable heights. See `Stage5/Review/L7.1a05/report.json` and `sheet.png`.
