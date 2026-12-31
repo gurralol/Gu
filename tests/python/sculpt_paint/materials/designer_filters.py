@@ -213,6 +213,34 @@ def test_surface():
     print("PASS 9.11 flat, planar and spherical calibration, orientation, blending and tile seams")
 
 
+def test_material():
+    ctx = Context(137, 131)
+    uv = ctx.uv()
+    mask, roughness = uv[..., :1], uv[..., 1:]
+    zero = np.zeros_like(mask)
+    rgba = np.concatenate((uv, mask, .5+zero), axis=-1)
+    base = run('BUNDLE', ctx, dict(Color=rgba, Roughness=roughness, Height=zero))['Material']
+    top = run('BUNDLE', ctx, dict(Color=rgba*0, Metallic=mask, Height=zero+1))['Material']
+    result = run('HEIGHT_BLEND', ctx, dict(Base=base, Top=top, Mask=mask))['Material']
+    assert result['roughness'] is roughness and result['metallic'] is mask
+    assert (result['height'] > mask).all()
+    np.testing.assert_array_equal(run('HEIGHT_BLEND', ctx, dict(Base=base, Top=top, Mask=zero))['Material']['color'], rgba)
+    replaced = run('OVERRIDE', ctx, dict(Material=base, Metallic=mask, Color=None))['Material']
+    assert replaced['color'] is rgba and 'metallic' not in base
+    np.testing.assert_array_equal(run('UNPACK', ctx, {'Material': base})['AO'], 1.)
+    mixed = run('WEATHER', ctx, dict(Material=base, Mask=mask, Tint=rgba*0))['Material']
+    np.testing.assert_array_equal(mixed['color'], rgba)
+    assert 'metallic' not in mixed
+    mixed = run('WEATHER', ctx, dict(Material=base, Mask=mask, Tint=rgba*1.5))['Material']
+    np.testing.assert_array_equal(mixed['color'][..., 3], rgba[..., 3])
+    compare_tiles('MASK_COMBINE', ctx, dict(A=mask, B=roughness), Mode='UNION')
+    orm = compare_tiles('PACK_ORM', ctx, dict(Material=result))['Color']
+    np.testing.assert_array_equal(orm[..., 0], 1)
+    np.testing.assert_array_equal(orm[..., 1:2], roughness)
+    np.testing.assert_array_equal(orm[..., 2:3], mask)
+    print("PASS 9.12 partial materials, single-channel edits, mask, tint alpha and ORM")
+
+
 def examples():
     # Build small direct operation chains independently of node editor state.
     ctx = Context(256, 256)
@@ -230,6 +258,8 @@ def examples():
 
     smooth = run('GAUSSIAN_BLUR', ctx, {'Value': mask}, Radius=14)['Value']
     yield '9.11', lambda: run('HEIGHT_NORMAL', ctx, {'Height': smooth}, Strength=16.)['Normal']
+
+    yield '9.12', lambda: run('PACK_ORM', ctx, dict(AO=smooth, Roughness=mask, Metallic=1-mask))['Color']
 
 
 def review(folder):
@@ -256,5 +286,6 @@ if __name__ == '__main__':
     test_morphology()
     test_regions()
     test_surface()
+    test_material()
     if '--' in sys.argv and len(sys.argv) > sys.argv.index('--')+1:
         review(Path(sys.argv[sys.argv.index('--')+1]))

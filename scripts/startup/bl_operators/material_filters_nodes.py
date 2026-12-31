@@ -685,3 +685,125 @@ def cavity(ctx, data, settings):
         mean = _gaussian(data['Height'], region, radius, ctx.wrap)
         out[region] = np.clip((mean-data['Height'][region])*_scale(ctx, settings), 0., 1.)
     return {'Cavity': out}
+
+
+_CHANNELS = {
+    'Color': ('COLOR', (.8, .8, .8, 1.)), 'Metallic': ('MASK', (0.,)), 'Roughness': ('MASK', (.5,)),
+    'Height': ('HEIGHT', (0.,)), 'Normal': _FLAT, 'AO': ('MASK', (1.,)), 'Opacity': ('MASK', (1.,)),
+    'Emission': ('COLOR', (0., 0., 0., 1.)),
+}
+_OPTIONAL = {key: (kind, None) for key, (kind, _) in _CHANNELS.items()}
+_MATERIAL = ('MATERIAL', None)
+_BUNDLE = {'Material': 'MATERIAL'}
+
+
+def _material(data, name='Material'):
+    if not data.get(name):
+        raise ValueError(f"Connect a material bundle to {name}")
+    return data[name]
+
+
+def _channels(data):
+    return {key.lower(): data[key] for key in _OPTIONAL if data.get(key) is not None}
+
+
+@operation('BUNDLE', 'Bundle Material', 'Material', inputs=_OPTIONAL, outputs=_BUNDLE,
+           description="Collect only the connected material channels into a single output")
+def bundle(ctx, data, settings):
+    result = _channels(data)
+    if not result:
+        raise ValueError("Connect at least one channel")
+    return {'Material': result}
+
+
+def _constant(ctx, value):
+    return np.broadcast_to(np.array(value, dtype=np.float32), (ctx.height, ctx.width, len(value)))
+
+
+@operation('UNPACK', 'Unpack Material', 'Material', inputs={'Material': _MATERIAL},
+           outputs={key: entry[0] for key, entry in _CHANNELS.items()},
+           description="Read individual channels, using neutral values for absent fields")
+def unpack(ctx, data, settings):
+    material = _material(data)
+    return {key: material.get(key.lower(), _constant(ctx, default)) for key, (_, default) in _CHANNELS.items()}
+
+
+@operation('OVERRIDE', 'Override Channels', 'Material', inputs={'Material': _MATERIAL, **_OPTIONAL},
+           outputs=_BUNDLE, description="Replace only the connected inputs and keep all other channels")
+def override(ctx, data, settings):
+    return {'Material': _material(data) | _channels(data)}
+
+
+@operation('HEIGHT_BLEND', 'Height Blend', 'Material', outputs=_BUNDLE,
+           inputs={'Base': _MATERIAL, 'Top': _MATERIAL, 'Mask': ('MASK', .5)},
+           params={'Influence': param(1., 0., 64.), 'Bias': param(0., -1., 1.)},
+           description="Bias a material crossfade toward higher features without dropping single-sided channels")
+def height_blend(ctx, data, settings):
+    base, top = _material(data, 'Base'), _material(data, 'Top')
+    shared = base.keys() & top.keys()
+    result = base | top
+    blocks = _blocks(ctx, sum(base[k].nbytes for k in shared))
+    result.update({k: np.empty_like(base[k]) for k in shared})
+    for region in blocks:
+        mask = np.clip(data['Mask'][region], 0, 1)
+        if 'height' in shared:
+            difference = top['height'][region] - base['height'][region] + settings['Bias']
+            # Keep full masks at exactly 0 and 1 while admitting raised details near the transition.
+            mask = np.clip(mask + mask*(1-mask)*difference*settings['Influence'], 0, 1)
+        for name in shared:
+            value = base[name][region]*(1-mask)+top[name][region]*mask
+            if name == 'normal':
+                value = _encode(_normal(value))
+            result[name][region] = value
+    return {'Material': result}
+
+
+@operation('WEATHER', 'Weather Material', 'Material', outputs=_BUNDLE,
+           inputs={'Material': _MATERIAL, 'Mask': ('MASK', 1.), 'Tint': ('COLOR', (.14, .065, .018, 1.))},
+           params={'Strength': param(.5, 0., 1.), 'Roughness': param(.78, 0., 1.), 'Metallic': param(0., 0., 1.)},
+           description="Tint exposed areas and adjust existing roughness and metallic channels")
+def weather(ctx, data, settings):
+    material = _material(data)
+    affected = {'color', 'roughness', 'metallic'} & material.keys()
+    blocks = _blocks(ctx, sum(material[k].nbytes for k in affected))
+    result = material | {k: np.empty_like(material[k]) for k in affected}
+    for region in blocks:
+        weight = np.clip(data['Mask'][region]*settings['Strength']*data['Tint'][region][..., 3:], 0, 1)
+        for name in affected:
+            src = material[name][region]
+            value = data['Tint'][region] if name == 'color' else settings[name.title()]
+            result[name][region] = src + weight*(value-src)
+            if name == 'color':
+                result[name][region][..., 3] = src[..., 3]
+    return {'Material': result}
+
+
+@operation('MASK_COMBINE', 'Combine Masks', 'Material', outputs={'Mask': 'MASK'},
+           inputs={'A': ('MASK', 0.), 'B': ('MASK', 1.)},
+           params={'Mode': ('MULTIPLY', 'MAX', 'MIN', 'UNION', 'SUBTRACT', 'DIFFERENCE'),
+                   'Opacity': param(1., 0., 1.)}, description="Apply a mask operation with adjustable opacity")
+def mask_combine(ctx, data, settings):
+    blocks = _blocks(ctx, data['A'].nbytes)
+    out = np.empty_like(data['A'])
+    fn = {'MULTIPLY': np.multiply, 'MAX': np.maximum, 'MIN': np.minimum, 'UNION': lambda a, b: a+b-a*b,
+          'SUBTRACT': np.subtract, 'DIFFERENCE': lambda a, b: np.abs(a-b)}[settings['Mode']]
+    for region in blocks:
+        a, b = data['A'][region], data['B'][region]
+        out[region] = np.clip(a+settings['Opacity']*(fn(a, b)-a), 0, 1)
+    return {'Mask': out}
+
+
+@operation('PACK_ORM', 'Pack ORM', 'Material', outputs={'Color': 'COLOR'},
+           inputs={'Material': _MATERIAL, 'AO': ('MASK', None), 'Roughness': ('MASK', None),
+                   'Metallic': ('MASK', None)},
+           description="Pack occlusion, roughness and metallic into linear RGB data with full alpha")
+def pack_orm(ctx, data, settings):
+    material = data.get('Material') or {}
+    _check(ctx, 16*ctx.width*ctx.height)
+    out = np.ones((ctx.height, ctx.width, 4), np.float32)
+    for i, name in enumerate(('AO', 'Roughness', 'Metallic')):
+        value = data.get(name)
+        if value is None:
+            value = material.get(name.lower())
+        out[..., i:i+1] = _CHANNELS[name][1][0] if value is None else np.clip(value, 0, 1)
+    return {'Color': out}

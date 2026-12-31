@@ -274,7 +274,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [x] **9.9** Morphology. Dilate, erode, distance transform, bevel and outline. Test empty masks, all-white masks, holes and thin details. Document pixel and physical units.
 - [x] **9.10** Regions. Connected components, flood fill, stable random per island, bounding box, centroid, gradient and per-island color. Merge labels across processing tiles and optional repeating edges. Test diagonal connectivity.
 - [x] **9.11** Surface conversion. Height to tangent normal, normal blend, normal to curvature, height AO and cavity. Calibrate with ramps, flat surfaces and a sphere. Label approximate height-based effects separately from ray bakes.
-- [ ] **9.12** Material operations. Bundle and unpack, height-aware blending, channel override, weathering, mask composition and packed output. Preserve untouched channels when one input lacks them.
+- [x] **9.12** Material operations. Bundle and unpack, height-aware blending, channel override, weathering, mask composition and packed output. Preserve untouched channels when one input lacks them.
 - [ ] **9.13** Assemble three reference graphs. Build chipped bricks with randomized islands, woven fabric with directional threads and reptile scales with shared relief. Verify at preview and export sizes, including instance overrides.
 
 ### 10. Authoring and exchange
@@ -567,3 +567,5 @@ measurements where relevant, limitations and the path to any external review fil
 **9.4** — After restoring an interrupted edit and expanding a broadcast stripe in the comparison, 14 Designer and 10 established evaluator tests passed. Checked exact gradient, cell and ID repetition on a 3 × 3 tile, boundary deltas for five continuous generators, same-seed equivalence under reduced workspace and all four existing Paint Pattern signals. Stage4/example-noise.png and JSON recorded a 155.47 ms median at 512².
 
 **8.7** — designer_test.py and designer_reopen.py passed rename, reordering, conditional visibility, removal, orphan detection, independent local overrides, rollback data and saved child references. designer_live.py exposed Wetness on Remap and opened the Designer sidebar at two scales (graph.png). Stored IDs survive a graph copy. Values outside an exposed range block evaluation.
+
+**9.12** — Release d36aa08f6e1a `designer_filters.py` verified one-sided channels and immutable input values, masked weathering, opacity, packed data and tiled output. `designer_filters_graph.py` generated and evaluated all six editable examples at 167 × 131. `designer_filters_live.py -- DIR 9.12` checked a linked Bundle and Pack ORM with add/undo at normal and larger scale. Inspect Stage4/Filters/9.12.png and .json. The packed output is linear RGB data with alpha one.

@@ -32,10 +32,15 @@ def graph(family):
         node = md.add(tree, 'HEIGHT_NORMAL', x=40, y=0, Strength=8.)
         md.link(tree, bevel, 'Height', node, 'Height')
         md.output(tree, node, 'Normal', 'normal')
+    elif family == '9.12':
+        material = filter_node('BUNDLE', 'Roughness')
+        node = md.add(tree, 'PACK_ORM', x=40, y=0)
+        md.link(tree, material, 'Material', node, 'Material')
+        md.output(tree, node, 'Color', 'orm')
     return tree
 
 
-FAMILIES = ['9.7', '9.8', '9.9', '9.10', '9.11']
+FAMILIES = ['9.7', '9.8', '9.9', '9.10', '9.11', '9.12']
 if __name__ == '__main__':
     for family in FAMILIES:
         tree = graph(family)

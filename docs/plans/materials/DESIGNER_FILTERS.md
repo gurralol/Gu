@@ -101,3 +101,21 @@ distances out to the selected radius on each axis. White means visible. Height
 Cavity compares the center to the surrounding Gaussian average. White indicates
 a depression. Both approximate a height field and cannot see separate objects,
 overhangs or other geometry. Use Mesh Maps for scene-aware occlusion.
+
+## Materials
+
+Connect Shape's Mask to **Bundle Material**'s Roughness, then **Pack ORM** to
+a named `orm` output. Pack ORM accepts a material, individual inputs or both.
+Direct inputs win. The red, green and blue components are occlusion, roughness
+and metallic. Treat this image as linear data.
+
+Bundle Material keeps only connected channels. Override Channels replaces only
+connected ones. Unpack Material supplies neutral defaults for missing inputs.
+Height Blend keeps channels found on only one side and crossfades shared ones.
+Where both inputs supply height, positive Bias favors Top and Influence adjusts
+the effect near the mask transition. At mask 0 or 1 only the selected surface
+contributes to shared channels. The normal blend here is a normalized crossfade.
+
+Use Combine Masks to control the affected area. Weather Material uses Mask,
+Strength and tint alpha to change the existing color, roughness and metallic
+fields. Source alpha, normals and other channels remain unchanged.
