@@ -1,0 +1,6 @@
+Heat-Stained Exhaust | Inox b3b4b1 .28 1 - 0 | Temper b07938 .51 1 ELEVATION .002 | Blue_oxide 57316e .39 1 STREAKS .008 | Flame 214e75 .4 1 HIGHLIGHT .003
+Greased Gear Teeth | Cut_steel 9da0a0 .37 1 - 0 | Carbon 332626 .52 0 OXIDE .014 | Lubricant 211f18 .1 0 DIRT .045 | Polished_ridge d8d5ca .12 1 EXPOSE -.014
+Corroded Copper Roof | Copper b45834 .39 1 - 0 | Verdigris 266c56 .77 .05 OXIDE .028 | Rain 4e947e .72 0 RUNOFF .012 | Patina 96b8aa .95 0 DUST .017
+Scuffed Tool Handle | Rubber 24262c .69 0 - 0 | Crosshatch 414246 .65 0 WEAVE .01 | Abrasion bfb3a1 .89 0 SCRATCH -.025 | Wear 848383 .45 0 WEAR -.016
+Dented Fuel Drum | Oil_red 99251f .4 0 - 0 | Knocks 641713 .65 0 RECESS -.059 | Fuel 33141b .21 0 STREAKS .012 | Tin b9b19d .26 1 CHIPS -.02
+Salt-Eaten Hull | Marine_blue 10526d .38 0 - 0 | Corrosion 8c3928 .9 0 MUD .009 | Salt cec5ab .92 0 RUNOFF .007 | Pitting 423d3d .6 1 OXIDE -.038
