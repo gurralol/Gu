@@ -1177,6 +1177,19 @@ static void rna_def_native_paint(BlenderRNA *brna)
   RNA_def_property_enum_sdna(prop, nullptr, "blend");
   RNA_def_property_enum_items(prop, blends);
   RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
+  /* Mask operations use the blend slot on effect and anchor records. */
+  static const EnumPropertyItem operations[] = {
+      {0, "MULTIPLY", 0, "Multiply", ""},
+      {1, "REPLACE", 0, "Replace", ""},
+      {2, "ADD", 0, "Add", ""},
+      {3, "SUBTRACT", 0, "Subtract", ""},
+      {4, "MAX", 0, "Lighten", ""},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  prop = RNA_def_property(srna, "mask_operation", PROP_ENUM, PROP_NONE);
+  RNA_def_property_enum_sdna(prop, nullptr, "blend");
+  RNA_def_property_enum_items(prop, operations);
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
   for (const auto &[identifier, flag] : {
            std::pair{"hidden", bke::material_paint::Hidden},
            std::pair{"locked", bke::material_paint::Locked},

@@ -76,7 +76,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.1 Implement deterministic tiled CPU evaluation with a full-frame reference path. Preserve straight sRGB source bytes, premultiplied scene-linear color during blending, linear data channels, HDR, signed values and normal conventions. Compare isolated operations and whole stacks with frozen fixtures.
 - [x] 17.2a Evaluate nested and isolated groups, masks, clipping and blends in stack order. Test group boundaries and disabled masks.
 - [x] 17.2b Port linked periodic UV patterns, layer adjustments and direct coverage anchors with edge sampling across blocks.
-- [ ] 17.2c Compile ordered, chained coverage and channel anchors, including clipped sources, edge bands and mixed operations.
+- [x] 17.2c Compile ordered, chained coverage and channel anchors, including clipped sources, edge bands and mixed operations.
 - [ ] 17.2d Finish channel effects, transformed sampling footprints and invalidation for global operations.
 - [ ] 17.3a Port uniform fills, levels, color, blur and sharpen on ordered masks and channel values. Compare edge clamping and wrapping against the original evaluator.
 - [ ] 17.3b Port procedural sources, mesh maps, generators, remaining filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
@@ -212,6 +212,15 @@ failed writes preserved byte-identical .blend and .blend1 files. Fresh
 processes verified both revisions, IDs, hidden layer and pixels. Also passed
 native_save and legacy_save_failure. The cap produces EFBIG. Physical disk exhaustion remains untested.
 A crash before committing still loses changes since the last checkpoint.
+
+17.2c — native_anchor matched the CPU reference to 1e-5 for chained clipped
+coverage, color luminance, roughness, metallic and signed height, all five
+mask operations, edge bands, inverted and disabled inputs. Irregular blocks
+matched full frames exactly. Reordering above the consumer was refused.
+native_storage, native_patterns, native_eval, native_incremental and native_gpu
+passed. Reference fields are bounded full-tile intermediates. Recompiling them
+for each dirty update is still costly. The reader rejects breakup noise and
+groups with unsupported layouts.
 
 ## Part II — Harden and optimize native sculpt layers
 

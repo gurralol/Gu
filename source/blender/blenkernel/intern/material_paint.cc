@@ -135,7 +135,9 @@ static const char *validate_item(const PaintStackItem &item,
   if ((item.kind == PAINT_STACK_REFERENCE) != bool(item.source_uid[0])) {
     return "Only references require a source identifier";
   }
-  if (item.kind == PAINT_STACK_REFERENCE && STREQ(item.role, "coverage")) {
+  if (item.kind == PAINT_STACK_REFERENCE &&
+      (STREQ(item.role, "coverage") || StringRef(item.role).startswith("anchor.")))
+  {
     if (!parent || parent->kind != PAINT_STACK_LAYER || !item.source_uid[0]) {
       return "Coverage anchors require a source and a layer owner";
     }
@@ -148,13 +150,6 @@ static const char *validate_item(const PaintStackItem &item,
     }
     if (!earlier) {
       return "Coverage anchor must reference a lower layer";
-    }
-    for (const PaintStackItem *prior = item.prev; prior; prior = prior->prev) {
-      if (prior->kind == PAINT_STACK_REFERENCE && STREQ(prior->parent_uid, item.parent_uid) &&
-          STREQ(prior->role, "coverage"))
-      {
-        return "Multiple coverage anchors are unsupported";
-      }
     }
   }
   if (item.kind == PAINT_STACK_REFERENCE) {

@@ -150,10 +150,9 @@ def issues(material):
         ids.add(layer.uid)
         for effect in layer.effects:
             source = next((e for e in stack.layers if e.uid == effect.anchor_uid), None)
-            if (not source or source.group or source.clip or source.effects or effect.kind != 'SOURCE' or
-                    effect.frozen or effect.anchor_channel != 'coverage' or effect.target != 'MASK' or
-                    effect.noise or effect.mix != 1 or effect.operation != 'MULTIPLY' or
-                    len(layer.effects) != 1 or effect.version != 1):
+            if (not source or effect.kind != 'SOURCE' or effect.mask_group or effect.frozen or
+                    effect.anchor_channel not in ('coverage', *paint_stack.CHANNELS) or
+                    effect.target != 'MASK' or effect.noise or effect.version != 1):
                 yield f"{layer.name} needs advanced effect support"
         if (layer.pattern.kind != 'NONE' or layer.baked_mask or
                 layer.pigment or layer.raster or layer.is_filter or layer.material_outputs):
@@ -232,9 +231,11 @@ def convert_copy(material, *, detach=True):
                         native.select(target.uid)
             for effect in layer.effects:
                 anchor = native.add('REFERENCE', name=effect.name, parent_uid=item.uid,
-                                    role="coverage", uid=effect.uid, source_uid=effect.anchor_uid)
+                                    role="anchor." + effect.anchor_channel, uid=effect.uid,
+                                    source_uid=effect.anchor_uid)
                 anchor.opacity = effect.strength
-                anchor.value = (effect.threshold, effect.width, effect.edge_width, 0)
+                anchor.mask_operation = effect.operation
+                anchor.value = (effect.threshold, effect.width, effect.edge_width, effect.mix)
                 anchor.invert = effect.invert
                 anchor.hidden = not effect.enabled
             if layer.exposure or layer.saturation != 1 or layer.roughness_offset:
