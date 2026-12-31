@@ -8,6 +8,7 @@ from . import material_stack_v2 as v2, material_generators
 
 
 KINDS = [
+    ('BLUR', "Blur", "Adjust the accumulated mask or a layer channel"),
     ('CURVE', "Curves", "Adjust the accumulated mask or a layer channel"),
     ('LEVELS', "Levels", "Adjust the accumulated mask or a layer channel"),
     ('FILL', "Fill", "Supply a uniform value or color"),
@@ -16,6 +17,7 @@ KINDS = [
 
 
 FILTERS = {
+    'BLUR': ("radius", "wrap"),
     'CURVE': (),
     'LEVELS': ("black", "white", "gamma"),
 }
@@ -48,6 +50,10 @@ def filter_image(effect, pixels):
         axis = np.linspace(0, 1, 1025)
         lut = [curve.evaluate(curve.curves[0], float(x)) for x in axis]
         return np.interp(pixels, axis, lut).clip(0, 1).astype(np.float32)
+    if effect.kind == 'BLUR':
+        radius = effect.radius
+        op = material_filters.Op(lambda block: material_filters.box_blur(block, radius), radius)
+        return material_filters.apply(pixels, [op], wrap=effect.wrap)
     raise ValueError("Unsupported filter")
 
 

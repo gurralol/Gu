@@ -110,6 +110,16 @@ def more(stack):
     ops.paint_effect_remove(uid=uid)
     print("PASS Curves")
 
+    ops.paint_effect(kind='BLUR')
+    e = layer.effects[-1]
+    e.radius = 1
+    alpha = ev.effective_mask(stack, layer)
+    np.testing.assert_allclose(alpha[[0,31,32,63], 0], [1, 2/3, 1/3, 0])
+    e.wrap = True
+    np.testing.assert_allclose(ev.effective_mask(stack, layer)[[0,63], 0], [2/3, 1/3])
+    ops.paint_effect_remove(uid=e.uid)
+    print("PASS Blur")
+
 
 def live():
     try:
