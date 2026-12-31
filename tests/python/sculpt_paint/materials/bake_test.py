@@ -189,6 +189,39 @@ class BakeTest(unittest.TestCase):
             bake.bake(self.context)
         self.assertEqual(self.image("MATERIAL_ID")[0, 0, 1], 631)
 
+    def test_rays(self):
+        self.choose('AO', 'BENT_NORMAL', 'THICKNESS')
+        self.options.samples = 32
+        bake.bake(self.context)
+        np.testing.assert_array_equal(self.image('AO'), 1)
+        np.testing.assert_array_equal(self.image('THICKNESS'), 0)
+        np.testing.assert_allclose(self.image('BENT_NORMAL')[16, 16], [.5, .5, 1, 1])
+        wall = mesh("Corner", [(0, -2, 0), (0, 2, 0), (0, 2, 1), (0, -2, 1)], [(0, 1, 2, 3)])
+        self.options.occluders = bpy.data.collections.new("Occlusion")
+        self.options.occluders.objects.link(wall)
+        self.options.self_occlusion = False
+        bake.bake(self.context)
+        first = self.image('AO')
+        self.assertLess(first[16, 16, 0], .8)
+        self.assertGreater(self.image('BENT_NORMAL')[16, 16, 0], .55)
+        bake.bake(self.context)
+        np.testing.assert_array_equal(self.image('AO'), first)
+        self.options.distance = .01
+        bake.bake(self.context)
+        np.testing.assert_array_equal(self.image('AO'), 1)
+        slab = plane("Bottom", -.375)
+        slab.data.flip_normals()
+        slab.select_set(True)
+        bpy.ops.object.join()
+        self.options.overlap = True
+        self.options.distance = .4
+        self.choose('THICKNESS')
+        bake.bake(self.context)
+        np.testing.assert_allclose(self.image('THICKNESS')[..., 0], .375, atol=1e-5)
+        self.options.distance = .25
+        bake.bake(self.context)
+        np.testing.assert_array_equal(self.image('THICKNESS'), 0)
+
 
 if __name__ == "__main__":
     if not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(BakeTest)).wasSuccessful():

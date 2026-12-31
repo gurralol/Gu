@@ -177,8 +177,51 @@ def shade(hits, low, tri, role, options, stack):
     raise ValueError("Unsupported mesh map: " + role)
 
 
+def directions(samples):
+    """Fixed low-discrepancy cosine-weighted hemisphere, independent of thread and tile order."""
+    i = np.arange(samples)
+    radius = np.sqrt((i+.5) / samples)
+    angle = i * np.pi * (3 - np.sqrt(5))
+    return np.column_stack((radius*np.cos(angle), radius*np.sin(angle), np.sqrt(1-radius**2)))
+
+
+def visibility(hits, tree, options, low):
+    """Fraction of visible rays and mean unblocked direction in the low object's space."""
+    normals = hits.normal
+    axis = np.zeros_like(normals)
+    axis[:, 2] = 1
+    axis[np.abs(normals[:, 2]) > .95] = (1, 0, 0)
+    tangent = unit(np.cross(axis, normals))
+    bitangent = np.cross(normals, tangent)
+    offset = min(1e-5, options.distance*.0001)
+    origins = hits.position + normals*offset
+    ao = np.zeros(len(normals))
+    bent = np.zeros_like(normals)
+    for x, y, z in directions(options.samples):
+        direction = x*tangent + y*bitangent + z*normals
+        visible = np.fromiter((tree is None or tree.bvh.ray_cast(p, d, options.distance)[0] is None
+                               for p, d in zip(origins, direction)), bool, count=len(normals))
+        ao += visible
+        bent[visible] += direction[visible]
+    use_normal = (ao == 0) | (ao == options.samples)
+    bent[use_normal] = normals[use_normal]
+    return (ao/options.samples)[:, None], unit(bent @ low.linear)*.5 + .5
+
+
+def thickness(hits, tree, limit):
+    """First opposite crossing along the inward normal, measured in scene units. Miss = 0."""
+    bias = min(1e-5, limit*.0001)
+    origins = hits.position - hits.normal*bias
+    values = np.zeros(len(hits.position))
+    for i, (start, direction) in enumerate(zip(origins, -hits.normal)):
+        distance = tree.bvh.ray_cast(start, direction, limit-bias)[3]
+        if distance is not None:
+            values[i] = distance + bias
+    return values[:, None]
+
+
 def render(context, target, options, selected, tile=1001):
-    from .material_bake import Source, evaluated, sources
+    from .material_bake import Source, evaluated, instances, sources
     size = target.size
     with ExitStack() as cleanup:
         def surface(source, uv=None):
@@ -195,7 +238,14 @@ def render(context, target, options, selected, tile=1001):
         if 'TANGENT_NORMAL' in selected:
             low.tangent_frame(target.uv)
         outputs = {}
-        legacy = {'CURVATURE', 'CAVITY', 'AO'}
+        legacy = {'CURVATURE', 'CAVITY'}
+        casts = bool({'AO', 'BENT_NORMAL'}.intersection(selected))
+        scene = high or (Tree([low]) if casts or 'THICKNESS' in selected else None)
+        ao_tree = scene if options.self_occlusion else None
+        if casts and options.occluders:
+            extra = [surface(source) for source in instances(options.occluders)]
+            if extra:
+                ao_tree = Tree((ao_tree.surfaces if ao_tree else []) + extra)
         for role in selected:
             if role not in legacy:
                 outputs[role] = np.zeros((size, size, 4), np.float32)
@@ -206,11 +256,21 @@ def render(context, target, options, selected, tile=1001):
             if 'COVERAGE' in outputs:
                 outputs['COVERAGE'][y, x] = 1
             for hits in project(low, high, cage, options, overlay, tri, weights, y, x):
+                if casts:
+                    ao, bent = visibility(hits, ao_tree, options, low)
                 for role in selected:
                     if role not in legacy and role != 'COVERAGE':
-                        outputs[role][hits.pixels[0], hits.pixels[1], :3] = shade(
-                            hits, low, tri, role, options, target.mat.paint_stack)
-                        outputs[role][hits.pixels[0], hits.pixels[1], 3] = 1
+                        valid = 1
+                        if role == 'THICKNESS':
+                            data = thickness(hits, scene, options.distance)
+                            valid = data[:, 0] > 0
+                        elif role in {'AO', 'BENT_NORMAL'}:
+                            data = ao if role == 'AO' else bent
+                        else:
+                            data = shade(hits, low, tri, role, options, target.mat.paint_stack)
+                        py, px = hits.pixels
+                        outputs[role][py, px, :3] = data
+                        outputs[role][py, px, 3] = valid
         if high:
             outputs['RAY_ERRORS'] = overlay
         return outputs, paint_maps.fingerprint(low.mesh, target.slots, size)

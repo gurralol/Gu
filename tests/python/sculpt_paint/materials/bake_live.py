@@ -34,6 +34,8 @@ def start():
     settings.match = 'NAME'
     settings.page = 'MAPS'
     settings.use_material_id = True
+    settings.use_thickness = True
+    settings.use_bent_normal = True
     settings.use_tangent_normal = True
     step(dialog)
 

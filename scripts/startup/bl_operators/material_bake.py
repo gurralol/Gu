@@ -15,6 +15,7 @@ MAPS = {
     'NORMAL': "Object Normal", 'POSITION': "Position", 'COVERAGE': "UV Coverage",
     'WORLD_NORMAL': "World Normal", 'OBJECT_ID': "Object ID", 'MATERIAL_ID': "Material ID",
     'ATTRIBUTE': "Named Attribute",
+    'BENT_NORMAL': "Bent Normal", 'THICKNESS': "Thickness",
     'CURVATURE': "Curvature", 'CAVITY': "Cavity", 'AO': "Ambient Occlusion",
 }
 DEFAULTS = {'NORMAL', 'CURVATURE', 'AO'}
@@ -25,6 +26,10 @@ def mesh_only(_self, obj):
 
 
 class MaterialBakeSettings(PropertyGroup):
+    samples: IntProperty(name="AO Samples", min=1, max=512, default=8)
+    distance: FloatProperty(name="Ray Limit", subtype='DISTANCE', min=.00001, default=1)
+    self_occlusion: BoolProperty(name="Self Occlusion", default=True,
+                                 description="Include matched surfaces in AO and bent-normal rays")
     attribute: StringProperty(name="Attribute", description="Name on the high mesh, or on the target if unpaired")
     page: EnumProperty(items=[('COMMON', "Texture Sets", ""), ('RAYS', "Projection", ""),
                               ('MAPS', "Maps", "")])
@@ -382,6 +387,13 @@ def draw_settings(layout, context):
             layout.prop(options, "attribute")
         if options.use_object_id or options.use_material_id:
             layout.label(text="IDs use the object's or material's Pass Index", icon='INFO')
+        if options.use_ao or options.use_bent_normal:
+            layout.prop(options, "samples")
+            layout.prop(options, "self_occlusion")
+        if options.use_ao or options.use_thickness or options.use_bent_normal:
+            layout.prop(options, "distance")
+        if options.use_thickness:
+            layout.label(text="Open surfaces have zero thickness and alpha")
     count = len(roles(options))
     size = estimate(sets, roles(options)) / 1024**2
     layout.label(text=f"Texture sets: {len(sets)} · Maps: {count} · {size:.1f} MiB output", translate=False)
@@ -412,7 +424,7 @@ def draw_projection(layout, options, sets):
             layout.prop(options, "front")
         layout.prop(options, "rear")
         layout.label(text="Ray errors: red misses, green backfaces")
-    if options.use_ao:
+    if options.use_ao or options.use_bent_normal:
         layout.prop(options, "occluders")
 
 
