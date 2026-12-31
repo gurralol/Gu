@@ -41,10 +41,6 @@ def identities():
     print("PASS stable identities")
 
 
-if __name__ == "__main__":
-    identities()
-
-
 def bindings():
     bpy.ops.wm.read_factory_settings()
     obj = bpy.context.object
@@ -84,5 +80,21 @@ def bindings():
     print("PASS object, UV, tile, shared, linked and override bindings")
 
 
+def channels():
+    import numpy as np
+    from bl_operators.paint_stack import composite
+    stack = bpy.context.object.active_material.paint_stack
+    for role, desc in v2.CHANNELS.items():
+        modes = getattr(stack.active, role + "_settings").bl_rna.properties["blend"].enum_items
+        assert tuple(modes.keys()) == desc.blends
+        base = np.full((64, 64, desc.components), -.3 if role == 'height' else .23, np.float32)
+        value, alpha = composite(stack, role, base=base)
+        assert value.dtype == desc.precision and np.all(alpha == 1)
+        np.testing.assert_array_equal(value, base)
+    print("PASS channel descriptors and empty contributions")
+
+
 if __name__ == "__main__":
+    identities()
     bindings()
+    channels()

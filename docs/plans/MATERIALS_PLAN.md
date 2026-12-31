@@ -152,7 +152,7 @@ context ownership. Discard results from jobs whose input generation changed.
 
 - [x] **1.1** Add an opt-in version 2 stack and stable IDs for layers, groups, sockets and effects. Duplicate with an internal reference remap. Renaming and reordering must leave identities intact.
 - [x] **1.2** Create an explicit texture set binding for active material, object, UV and tiles. Warn when shared materials have incompatible object maps. Offer a local copy. Test linked, overridden and read-only data.
-- [ ] **1.3** Define channel descriptors for type, default, precision, color interpretation, legal blending and export role. Start with the four current channels. Missing contributions preserve the incoming base.
+- [x] **1.3** Define channel descriptors for type, default, precision, color interpretation, legal blending and export role. Start with the four current channels. Missing contributions preserve the incoming base.
 - [ ] **1.4** Add conversion on a copy. Preserve baked and live sources, images, channel links, clips, groups and original node wiring. Report unsupported features before committing. Undo, save, reopen and compare the old stack.
 - [ ] **1.5** Validate missing images, unknown node versions, dangling IDs and cycles on load. Preserve unresolved data and the last usable preview. Block affected final outputs with actionable errors. Do not silently substitute black.
 - [ ] **1.6** Define the evaluated snapshot and result API. Request set, channel, tile, mip, rectangle, quality and generation. Return typed pixels plus warnings and dependency IDs. Test cancellation on file load and material deletion.
@@ -403,3 +403,5 @@ measurements where relevant, limitations and the path to any external review fil
 **1.1** — Factory Release 629a77eb5e2b with checkout scripts, `stack_v2_test.py` passed setup, renaming, reorder, duplicate ID and internal reference remapping, save and reopen. Version 1 remains the default. Shared foreground review below.
 
 **1.2** — `stack_v2_test.py` passed a two-tile setup and detected changed UV and other-object targets. Verified local assignment on a shared mesh, rejection of a read-only linked object, and an editable override with linked mesh. Paint-image isolation is exercised in 1.4.
+
+**1.3** — `stack_v2_test.py` compared all blend identifiers to registered RNA and checked exact float32 preservation of incoming non-default images, including negative height, under transparent paint.

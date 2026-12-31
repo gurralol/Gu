@@ -16,7 +16,7 @@ from .paint_export import MATERIAL_OT_paint_export
 from .paint_library import MATERIAL_OT_paint_write_asset, MATERIAL_OT_paint_audit, MATERIAL_OT_paint_refresh
 
 
-CHANNELS = {"color": "Base Color", "roughness": "Roughness", "metallic": "Metallic", "height": "Height"}
+CHANNELS = {role: descriptor.label for role, descriptor in v2.CHANNELS.items()}
 
 
 def tile_buffer(image, number):

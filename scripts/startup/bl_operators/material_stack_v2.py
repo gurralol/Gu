@@ -1,12 +1,29 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Material Paint v2 identity and compatibility. Each stack owns its own ID namespace."""
+from typing import NamedTuple
 from uuid import uuid4
 
 import bpy
 from bpy.props import BoolProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
 from bpy.types import PropertyGroup
 
-ROLES = ("color", "roughness", "metallic", "height")
+class Channel(NamedTuple):
+    label: str
+    components: int
+    default: tuple
+    encoding: str
+    export_role: str
+    precision: str = 'float32'
+    blends: tuple = ('MIX', 'MULTIPLY', 'SCREEN', 'OVERLAY', 'ADD', 'SUBTRACT')
+
+
+CHANNELS = {
+    "color": Channel("Base Color", 3, (.8, .8, .8), 'SCENE_LINEAR', 'base_color'),
+    "roughness": Channel("Roughness", 1, (.5,), 'DATA', 'roughness'),
+    "metallic": Channel("Metallic", 1, (0.,), 'DATA', 'metallic'),
+    "height": Channel("Height", 1, (0.,), 'SIGNED_DATA', 'height'),
+}
+ROLES = tuple(CHANNELS)
 
 
 class MaterialPaintEffect(PropertyGroup):
