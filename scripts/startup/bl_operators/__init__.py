@@ -38,6 +38,7 @@ _modules = [
     "object_randomize_transform",
     "paint_stack",
     "material_channels",
+    "material_surface_tools",
     "material_flatten",
     "material_shelf",
     "material_browser",
@@ -86,6 +87,7 @@ def register():
         material_workspace,
         material_designer,
         material_channels,
+        material_surface_tools,
         paint_stack,
     )
 
@@ -97,6 +99,7 @@ def register():
     copy_global_transform.register()
     paint_stack.register()
     material_channels.register(True)
+    material_surface_tools.register(True)
     material_shelf.register(True)
     material_browser.register(True)
     material_bake.register()
@@ -115,6 +118,7 @@ def unregister():
         material_workspace,
         material_designer,
         material_channels,
+        material_surface_tools,
         paint_stack,
     )
 
@@ -125,6 +129,7 @@ def unregister():
     material_bake.unregister()
     material_browser.register(False)
     material_shelf.register(False)
+    material_surface_tools.register(False)
     material_channels.register(False)
     paint_stack.unregister()
 

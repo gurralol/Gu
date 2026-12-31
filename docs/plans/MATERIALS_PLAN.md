@@ -306,7 +306,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 
 ### 12. Specialized painting tools
 
-- [ ] **12.1** Add face, connected element, UV island, material and ID fills with additive, subtractive and replace modes. Test mirrored UVs, hidden faces and operations spanning sets.
+- [x] **12.1** Add face, connected element, UV island, material and ID fills with additive, subtractive and replace modes. Test mirrored UVs, hidden faces and operations spanning sets.
 - [ ] **12.2** Add editable surface paths with handles, spacing, twist, taper, closed loops and repeatable stitch stamps. Recompute normals at bends and preserve path position on a deforming mesh with stable topology.
 - [ ] **12.3** Add continuous ribbon strokes with width profiles and texture phase. Test tight corners, seams, joins and end caps. Save editable paths as independent layer sources.
 - [ ] **12.4** Add decal placement, surface wrapping, projection depth, backface limits, handles, opacity and channel selection. Test a curved helmet, a thin wall and multiple UV tiles.
@@ -606,3 +606,5 @@ measurements where relevant, limitations and the path to any external review fil
 **10.5b** — [Stage 4 review](materials/STAGE_4.md). Hid incompatible actions and irrelevant settings, added a route back from graph layers and covered template choices in stylized/ui_test.py. The first combined run found one newer publish test against earlier installed scripts. Reinstalled the finished checkout. CTest in build_gu passed 91/91 in 96.65 s. The library unittest suite passed 24/24. Six installed Designer foreground scripts, four legacy paint window checks, V1 project verification and the clay export comparison passed. Reopened Showcase/Brick.blend and Smart.blend offline in the installed build. Eleven packed 1024² channels matched graph samples within 1e-5. Neutralizing AO and curvature independently changed 219,422 and 192,620 helmet color pixels. Both exposed-control edits restored the original values. Review files are outside Git. Only scripted brush and UI input was tested.
 
 **11.1** — Factory history_test.py passed dirty nonadjacent tiles, local copy, mask isolation, save and reload. history_live.py confirmed locked targets rejected and undo restored Raster only in Material Paint at 1× and 1.25× (Stage5/record-large.png). Recording data and stroke interaction follow in 11.2–4.
+
+**12.1** — Factory Blender passed four surface_tools_test.py cases covering connected and hidden faces, reversed UVs, an editable mask, ID selection and a locked second set. Foreground surface_tools_live.py -- DIR FILL checked cancel, face picking, 1,024 painted texels and undo from Layout at two UI scales. Captures are in Stage5/Tools. [Guide](materials/SURFACE_TOOLS.md) explains shared UV pixels and recorded layer limits.

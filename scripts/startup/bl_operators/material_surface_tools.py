@@ -1,0 +1,172 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Interactive surface tools for editable Material Paint stacks."""
+
+import bpy
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, PointerProperty
+from bpy.types import Operator, Panel, PropertyGroup
+
+from . import material_surface_mesh as surf, paint_stack
+
+
+TOOLS = [('FILL', "Polygon Fill", "Paint the chosen region on the active coverage or mask")]
+MODES = [
+    ('FACE', "Face", "The clicked polygon"),
+    ('ELEMENT', "Connected Element", "Faces sharing edges, stopping at hidden faces"),
+    ('ISLAND', "UV Island", "Stop where the UVs split along a mesh edge"),
+    ('MATERIAL', "Material", "Visible faces assigned to this material slot"),
+    ('ID', "Baked ID", "Sample the clicked ID and match its texels across the visible mesh"),
+]
+
+
+class MaterialSurfaceSettings(PropertyGroup):
+    tool: EnumProperty(name="Tool", items=TOOLS)
+    mode: EnumProperty(name="Region", items=MODES)
+    action: EnumProperty(name="Coverage", items=[
+        ('ADD', "Add", "Reveal the chosen area"), ('SUBTRACT', "Subtract", "Erase the chosen area"),
+        ('REPLACE', "Replace", "Clear the visible surface of each affected set before filling")])
+    role: EnumProperty(name="ID Map", items=[
+        ('MATERIAL_ID', "Material ID", "Baked material pass index"),
+        ('OBJECT_ID', "Object ID", "Baked object pass index")])
+    sets: BoolProperty(name="Across Texture Sets", description="Use the selected coverage or mask in each texture set")
+    strength: FloatProperty(name="Strength", min=0, max=1, default=1., subtype='FACTOR')
+
+
+def settings(context):
+    return context.scene.material_surface
+
+
+def stack_for(context):
+    obj = getattr(context, 'object', None)
+    if obj and obj.type == 'MESH' and obj.active_material:
+        stack = obj.active_material.paint_stack
+        if stack.version == 2 and stack.active:
+            return stack
+
+
+def paint_region(context, mesh, point, erase=False):
+    opt = settings(context)
+    obj = context.object
+    count = surf.fill(obj, mesh, point['face'], point['uv'], mode=opt.mode,
+                      action='SUBTRACT' if erase else opt.action, sets=opt.sets,
+                      role=opt.role, strength=opt.strength)
+    context.view_layer.update()
+    paint_stack.select_canvas(obj.active_material)
+    if context.area and context.area.type == 'IMAGE_EDITOR':
+        context.space_data.image = paint_stack.layer_canvas(stack_for(context).active)
+    return count
+
+
+class MATERIAL_OT_surface_draw(Operator):
+    """Click a visible polygon in the viewport or a UV island in the Image Editor"""
+    bl_idname = "material.surface_draw"
+    bl_label = "Paint Surface"
+    bl_options = {'UNDO', 'BLOCKING'}
+
+    @classmethod
+    def poll(cls, context):
+        return bool(context.area and context.area.type in {'IMAGE_EDITOR', 'VIEW_3D'} and
+                    context.mode in {'OBJECT', 'PAINT_TEXTURE'} and stack_for(context))
+
+    def _finish(self, context):
+        self._geometry.__exit__(None, None, None)
+        context.window.cursor_modal_restore()
+        context.workspace.status_text_set(None)
+        context.area.tag_redraw()
+
+    def cancel(self, context):
+        self._finish(context)
+
+    def invoke(self, context, event):
+        try:
+            obj = context.object
+            stack = surf.target(obj, obj.active_material)
+            surf.region_image(stack)
+            self._region = next(r for r in context.area.regions if r.type == 'WINDOW')
+            self._geometry = surf.geometry(obj, context.evaluated_depsgraph_get())
+            self._mesh = self._geometry.__enter__()
+            try:
+                self._surface = surf.Surface(obj, self._mesh, settings(context).sets)
+            except Exception:
+                self._geometry.__exit__(None, None, None)
+                raise
+        except ValueError as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        context.window.cursor_modal_set('CROSSHAIR')
+        context.workspace.status_text_set("Left click to fill   •   Ctrl click to erase   •   Esc to cancel")
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event):
+        if event.type in {'RIGHTMOUSE', 'ESC'}:
+            self._finish(context)
+            return {'CANCELLED'}
+        if event.type in {'MIDDLEMOUSE', 'WHEELUPMOUSE', 'WHEELDOWNMOUSE'}:
+            return {'PASS_THROUGH'}
+        if event.type == 'LEFTMOUSE' and event.value == 'PRESS':
+            try:
+                region = self._region
+                point = self._surface.pick(context, region, (event.mouse_x-region.x, event.mouse_y-region.y))
+                count = paint_region(context, self._mesh, point, event.ctrl)
+                self.report({'INFO'}, f"Filled {count:,} texels")
+            except (RuntimeError, ValueError) as error:
+                self.report({'WARNING'}, str(error))
+                return {'CANCELLED'}
+            finally:
+                self._finish(context)
+            return {'FINISHED'}
+        return {'RUNNING_MODAL'}
+
+
+def draw_tools(layout, context):
+    opt = settings(context)
+    layer = stack_for(context).active
+    layout.use_property_decorate = False
+    if len(TOOLS) > 1:
+        layout.prop(opt, 'tool', text="")
+    layout.prop(opt, 'mode')
+    if opt.mode == 'ID':
+        layout.prop(opt, 'role')
+    layout.prop(opt, 'action', expand=True)
+    layout.prop(opt, 'strength')
+    if len(context.object.material_slots) > 1:
+        layout.prop(opt, 'sets')
+    try:
+        surf.target(context.object, context.object.active_material)
+        key, _ = surf.region_image(stack_for(context))
+        layout.label(text=f"{layer.name} · {key.title()}", icon='IMAGE_DATA')
+    except ValueError as error:
+        layout.label(text=str(error), icon='INFO')
+        return
+    layout.operator("material.surface_draw", text="Pick Region to Fill", icon='BRUSH_DATA')
+
+
+class _SurfacePanel:
+    bl_label = "Surface Tools"
+    bl_region_type = 'UI'
+    bl_category = "Tool"
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode in {'OBJECT', 'PAINT_TEXTURE'} and stack_for(context) is not None
+
+    def draw(self, context):
+        draw_tools(self.layout, context)
+
+
+class VIEW3D_PT_material_surface(_SurfacePanel, Panel):
+    bl_space_type = 'VIEW_3D'
+
+
+class IMAGE_PT_material_surface(_SurfacePanel, Panel):
+    bl_space_type = 'IMAGE_EDITOR'
+
+
+classes = (MaterialSurfaceSettings, MATERIAL_OT_surface_draw, VIEW3D_PT_material_surface, IMAGE_PT_material_surface)
+
+
+def register(enable):
+    if enable:
+        bpy.types.Scene.material_surface = PointerProperty(type=MaterialSurfaceSettings)
+    else:
+        del bpy.types.Scene.material_surface
