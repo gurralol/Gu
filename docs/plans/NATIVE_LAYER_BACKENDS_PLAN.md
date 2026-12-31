@@ -37,7 +37,7 @@ graph to reconstruct a live stack after migration.
 - [x] 14.2 Freeze representative V1 and V2 projects, portable assets and mixed sculpt projects. Record independent source hashes, layer identities, masks, channel settings, evaluated maps, reference renders and artist-owned links. Include edited managed nodes, broken links, missing tiles and external files. Work only on copies.
 - [x] 14.3a Replay the [material runtime matrix](materials/RUNTIME.md) and painting 13.4. Separate packing, compression, I/O, decoding, evaluation, upload and visible redraw. Record cold and warm medians, p95, peak RAM/VRAM, build and device. Fix acceptance tolerances per format before comparing implementations.
 
-- [ ] 14.3b Complete and inspect the uninterrupted 30-minute legacy baseline. Compare it with the replacement in 19.3.
+- [x] 14.3b Complete and inspect the uninterrupted 30-minute legacy baseline. Compare it with the replacement in 19.3.
 
 14.1 — [Boundary map](materials/NATIVE_BOUNDARY.md). The Python inventory resolved
 467 distinct module, line and key combinations to replacement areas and existing
@@ -60,7 +60,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.1 Resolve a native paint target from object, material, stack, layer, channel and UDIM. Route Image Editor and 3D strokes without active shader nodes. Keep ordinary Blender image painting working. Test shared materials, independent copies, seams and multi-material strokes.
 - [x] 16.2a Port selection, paint and fill creation, masks, locks, clipping, groups, reorder and independent scalar canvas creation to native operators.
 - [x] 16.2b Duplicate independent canvases and multi-tile sources without committing pending edits to the originals.
-- [ ] 16.2c Finish merge, flatten and calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
+- [ ] 16.2c Merge or flatten standard single-tile channels onto independent copies with round-trip comparison.
+- [ ] 16.2d Extend merge to sparse tiles and custom outputs. Finish calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
 - [x] 16.3a Verify one native projected gesture across material and tile boundaries, undo after saving, redo and a fresh history after reload.
 - [ ] 16.3b Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on cancel or partial failure. Test replay, undo after a save, redo, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
 - [ ] 16.4 Move history, brush replay and surface painting tools onto the same transaction API. Exercise clone, projection, stamps, paths, restrictions and editable stroke records. Verify that changing a brush later cannot alter an old stroke.
@@ -119,6 +120,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 16.2b — native_duplicate.py passed duplicate of a dirty 1001/1003 packed canvas plus mask, exact copy after independent edits and cold reload, preserved source dirty state and previous packed bytes, and rollback with a late missing tile. External and multiview sources require preparation before duplication.
 
 15.4b — Imported ordered folder chains with stable group IDs. native_import_test.py compared all four grouped outputs against legacy maps at 35% folder opacity with isolation off and on. Cyclic membership refused. Empty, discontiguous, nested isolated and recipe folders remain in recovery until supported. Cleared legacy lock flags only on copied images so the native lock can be released.
+
+14.3b — Legacy runtime_endurance.py passed 1,801.89 seconds with 3,610 projected paint/undo cycles, 361 project reloads and repeated injected export failures. All checkpoints had 15 images, zero pending jobs and zero cache bytes. RSS began at 358,148 KiB and peaked at 403,448 KiB. The last 60 checkpoints ranged from 402,712 to 403,448 KiB. This is the pre-change binary 90310ea9631b only.
 
 ## Part II — Harden and optimize native sculpt layers
 
