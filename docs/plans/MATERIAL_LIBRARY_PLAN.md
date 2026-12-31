@@ -126,7 +126,7 @@ control according to the checkout's existing content policy.
 
 ### L0. Inventory and production controls
 
-- [ ] **L0.1** Enumerate existing installed brushes, pattern kinds, UV motifs, material and style presets, examples and portable assets using a clean Blender profile. Record paths, hashes, capabilities, provenance and missing dependencies. Compare to the existing twenty-brush regression test.
+- [x] **L0.1** Enumerate existing installed brushes, pattern kinds, UV motifs, material and style presets, examples and portable assets using a clean Blender profile. Record paths, hashes, capabilities, provenance and missing dependencies. Compare to the existing twenty-brush regression test.
 - [ ] **L0.2** Create a production ledger with one row per intended asset. Track brief, type, pack, owner, status, blockers, source, estimates, actual authoring and review time, file sizes and revision. Generate remaining counts from approved IDs.
 - [ ] **L0.3** Establish naming and tags. Use artist-facing nouns, controlled material families and synonyms such as metal/steel and cloth/fabric. Test search with alternate spellings and non-ASCII names.
 - [ ] **L0.4** Define status transitions from proposed through sourced, authored, validated, visually reviewed and released. Add rejected, needs revision and retired states. Require reasons and keep prior version records.
@@ -251,3 +251,5 @@ items. Do not convert an asset count into a delivery date before measuring throu
 
 Append step ID, build, ledger revision, tests, accepted and rejected counts, review
 evidence, measured time and bytes, and remaining limitations.
+
+**L0.1** — Factory Release 629a77eb5e2b, `inventory.py` plus `stylized/assets_test.py`. Found 166 brushes, 35 texture including all 20 stylized, 21 generators, four UV motifs, three stamps, six material and six style presets, zero installed marked materials. Recorded 17 reference images and two test-only examples in `~/Documents/ChatGPT/BlendPhys/Materials/Inventory/inventory.json`. V1 portable asset passed. Hatchling reported a missing canvas on a live Reptile Scales layer. Distinguish procedural layers during L1.3. No user library or distribution approval included.
