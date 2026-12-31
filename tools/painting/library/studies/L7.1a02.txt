@@ -1,0 +1,9 @@
+Zinc Sheet | island 41 | grain 12 4 | union .38 1.4 | 636a6f 8d969b c4c9d2 | .45 .0002 .53 .45 1
+Copper Pipe | grain 4 25 vertical | clouds 6 .5 | multiply .63 1.32 .09 .62 | 773522 cb7148 ebae7f | .3 .0001 .39 .25 1
+Brushed Nickel | grain 12 24 | fractal 27 | difference .24 .83 .27 .74 | 959597 babdc1 d8dad4 | .15 .00004 .35 .19 1
+Chrome Plating | grain 7 28 rising | noise 3 | multiply .16 1 .19 .72 | b3bbbf c7ced1 e0e1e2 | .1 .00002 .18 .13 1
+Raw Titanium | !grunge 18 2 | grain 7 6 | max .43 1.2 | 58595c 828187 b9bbc1 | .14 .00018 .48 .29 1
+Galvanized Steel | island 15 | edge 15 | union .8 .71 | 535c60 89979d ced2d0 | .5 .00035 .53 .34 1
+Solder | clouds 8 1.5 | !cells 14 | multiply .55 1.84 .18 .53 | 4f535b 929697 bcb8c0 | .04 .00007 .43 .24 1
+Lead Flashing | fractal 6 .72 | grain 7 11 | union .28 1.21 .28 .89 | 303234 6a7175 8d959b | .34 .00019 .62 .48 1
+Carbon Fiber | twill 27 27 .12 | grain 20 9 rising | multiply .48 .72 | 080910 211f26 51535c | .1 .00022 .31 .17 0
