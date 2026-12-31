@@ -1,0 +1,7 @@
+Skin Marbling | clouds 9 2.8 | !edge 14 | multiply .53 1.53 .19 .61
+Dry Lips | grain 7 11 vertical | !sine 4 17 .04 .13 .17 .09 horizontal .79 | max .65 .84 .37 .78
+Scattered Freckles | !cells 41 | noise 12 | multiply .85 .92 .44 .86
+Short Stubble | needle 34 31 .101 .5 0 0 rising 1.2 | grain 16 15 falling | multiply .74 1.4
+Fur Clumping | fur 24 11 .19 .42 .06 .1 horizontal 2.2 | grain 21 9 vertical | union .66 .89 .28 .7
+Scale Shedding | !scale 13 14 .19 .5 .03 .02 rising .67 | island 16 | difference .78 .82 .34 .91
+Horn Scrapes | grain 7 29 rising | grain 12 7 falling | difference .91 .56 .17 .65
