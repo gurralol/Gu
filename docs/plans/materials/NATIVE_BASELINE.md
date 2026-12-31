@@ -1,0 +1,59 @@
+# Gu painting baseline before native storage
+
+Release binary 90310ea9631b with the scripts from 92a0f5665eb on Linux, RTX 4070,
+Vulkan, driver 580.196.11. The native source files changed during the tests but
+the installed binary stayed fixed. Some runs overlapped compilation and the
+endurance test. Repeat in isolation for small performance differences.
+
+Use [the runtime commands](RUNTIME.md) and 13.4 in [Painting](../PAINTING_PLAN.md).
+Add `materials/backend_io.py -- new.json 2048` in background and
+`materials/backend_upload.py -- new.json` in a foreground factory session.
+Full samples live in the local `work/native14/results` directory. Timings are ms.
+Cold is the first call in the process. File timings use temporary storage and
+include Blender overhead. Reopening can decode data before the first pixel read.
+
+| Operation | Cold | Warm median | Warm p95 |
+| --- | ---: | ---: | ---: |
+| 2K noisy RGBA image pack | 598.6 | 598.9 | 604.6 |
+| Save packed, plain | 11.7 | 14.0 | 14.6 |
+| Save packed, compressed | 19.0 | 19.4 | 23.7 |
+| Open plain | 55.7 | 52.6 | 53.4 |
+| Open compressed | 53.0 | 54.7 | 58.1 |
+| First pixel read after plain open | 6.0 | 5.8 | 8.3 |
+| Repeated pixel read | 6.0 | 5.7 | 8.0 |
+| RGBA32F upload including hash and synchronized readback | 169.8 | 198.9 | 225.3 |
+| Resident texture lookup including hash | 87.2 | 87.0 | 87.7 |
+| 4K evaluation, 20 layers | 6634.9 | 6677.0 | 6685.1 |
+| Sparse 8K evaluation, four tiles, 513 px region each | 1364.6 | 1361.2 | 1362.9 |
+
+The 2K dense 256 px block tests measured CPU/GPU medians of 595/655 for
+four layers and 1133/1234 for eight. GPU results include transfers. Measure
+dirty tiles and resident data before choosing a backend. The legacy two-layer
+color benchmark measured 270 cold, 46 unchanged and 90 through swap.
+
+| Projected input | Stroke through swap median | Stroke p95 | Injected event to draw p95 | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 2K single | 86.3 | 88.2 | 1.73 | 1382 |
+| 2K four | 84.6 | 87.0 | 1.45 | 1386 |
+| 4K single | 301.7 | 302.6 | 1.74 | 3174 |
+
+A stroke has 65 scripted samples. A draw callback precedes presentation.
+These results do not measure display latency or physical tablet response.
+Device-wide GPU memory sampled at run boundaries reached about 2 GiB.
+A process-specific peak was unavailable. The 4K and 8K stress cases peaked at
+2373 and 2613 MiB RSS.
+
+Both 13.4 workloads passed. Sixty 256 px cycles and nine 2K cycles grew to 24
+images. Median save/open was 63.5/47.5 and 4707/2214 respectively. Ten brush
+strokes per size passed isolation, undo, redo and reload, with median saves of
+4.6 and 218 ms.
+
+## Comparison rules fixed before native comparison
+
+Require exact source bytes, including hidden RGB, alpha, masks and UDIM IDs.
+Compare decoded full-float sources exactly. Compare half-float exports after
+rounding expected values to half. Check finite values first. Allow absolute
+error 1e-5 for linear CPU maps and 1e-4 for GPU maps against the CPU reference.
+For deterministic 8-bit renders allow one code value per channel. Match color
+configuration, sample count, seed and output transform. Investigate any excess
+before enabling a new path. Retain the fixtures and differences.

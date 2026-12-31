@@ -35,7 +35,9 @@ graph to reconstruct a live stack after migration.
 
 - [x] 14.1 Trace 2D and projected strokes in `source/blender/editors/sculpt_paint/mesh/paint_image*.cc`. Inventory every dependency on active nodes, paint slots and generated links in `scripts/startup/bl_operators/`, starting with `paint_stack.py`, `material_channel_paint.py`, `material_strokes.py` and `material_eval.py`. Map each to a native replacement and a regression test.
 - [x] 14.2 Freeze representative V1 and V2 projects, portable assets and mixed sculpt projects. Record independent source hashes, layer identities, masks, channel settings, evaluated maps, reference renders and artist-owned links. Include edited managed nodes, broken links, missing tiles and external files. Work only on copies.
-- [ ] 14.3 Replay the [material runtime matrix](materials/RUNTIME.md) and painting 13.4. Separate packing, compression, I/O, decoding, evaluation, upload and visible redraw. Record cold and warm medians, p95, peak RAM/VRAM, build and device. Fix acceptance tolerances per format before comparing implementations.
+- [x] 14.3a Replay the [material runtime matrix](materials/RUNTIME.md) and painting 13.4. Separate packing, compression, I/O, decoding, evaluation, upload and visible redraw. Record cold and warm medians, p95, peak RAM/VRAM, build and device. Fix acceptance tolerances per format before comparing implementations.
+
+- [ ] 14.3b Complete and inspect the uninterrupted 30-minute legacy baseline. Compare it with the replacement in 19.3.
 
 14.1 — [Boundary map](materials/NATIVE_BOUNDARY.md). The Python inventory resolved
 467 distinct module, line and key combinations to replacement areas and existing
@@ -45,7 +47,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 
 - [ ] 15.1 Define a versioned Material-owned DNA stack and typed RNA API. Give layers, groups, channels, masks, effects, references and targets stable identities. Validate ordering, ownership, cycles and dimensions. Cover creation, duplication, deletion, ID remapping, overrides, linking and append.
 - [ ] 15.2 Keep authored pixels in referenced Blender Image data with explicit tile, encoding, precision and alpha semantics. Pack new internal canvases by default. Track external dependencies and unsaved changes explicitly. Keep derived previews, worker state and GPU resources disposable. Verify a cache-free reopen.
-- [ ] 15.3 Implement native read/write and validation. Save one consistent committed revision across all channels. Flush pending edits before save, autosave and Save As. On failure retain dirty data and the last good file, report affected sources and offer a portable copy. Never replace a missing image with an empty saved canvas.
+- [ ] 15.3a Stage all packed views and tiles before replacing a prior image revision. Test rollback and retry after a late missing tile.
+- [ ] 15.3b Implement native read/write and validation. Save one consistent committed revision across all channels. Flush pending edits before save, autosave and Save As. On failure retain dirty data and the last good file, report affected sources and offer a portable copy. Never replace a missing image with an empty saved canvas.
 - [ ] 15.4 Build a non-destructive V1/V2 importer with a dry-run report. Preserve stable references, hidden data, original packed bytes and user shader wiring. Isolate ambiguous or unsupported stacks for recovery, retain their legacy data and block destructive conversion. Test repeated migration, future versions and rollback using an untouched original.
 
 ### 16. Replace stroke routing and layer editing
@@ -79,6 +82,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 19.4 Make native painting the sole production path for supported stacks. Remove generated per-layer shader construction, Python compositing and duplicate runtime state. Retain isolated import and recovery tooling. Repeat the full suite with legacy evaluation unavailable. Document compatibility, backups, recovery and release measurements.
 
 14.2 — Created and cold-verified `work/native14/corpus2` on Gu Release with `materials/backend_corpus.py -- --save DIR` and `-- --verify DIR`. Keep this local corpus immutable. The generator is committed. Source hashes, layer state, V1 portable asset, masks, artist link, CPU maps and Cycles comparison passed. The broken link and missing UDIM produced the expected diagnostics. The mixed fixture checks sculpt stack presence. Full sculpt contributions are covered separately in Part II.
+
+14.3a — [Runtime and I/O results](materials/NATIVE_BASELINE.md). All interactive, dense block, 4K, sparse 8K, transfer, I/O and 13.4 runs passed. GPU memory is sampled device-wide, and draw timing uses synthetic input. Physical presentation and isolated GPU peaks remain unverified.
 
 ## Part II — Harden and optimize native sculpt layers
 
