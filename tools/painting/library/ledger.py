@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Report the planned material catalog by unique asset ID. Uses only Python's standard library."""
+import argparse
 from collections import Counter
 import csv
 from math import isfinite
 from pathlib import Path
+
+from vocabulary import matches
 
 HERE = Path(__file__).resolve().parent
 PACKS = ('offline', 'industrial', 'nature', 'character', 'stylized')
@@ -52,7 +55,15 @@ def progress(assets, approved):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--search', help='Match title, type or family tags')
+    args = parser.parse_args()
     assets = load_assets()
+    if args.search is not None:
+        for uid, row in assets.items():
+            if matches(row['kind'], row['brief'], args.search):
+                print(uid, row['brief'], row['status'], sep='\t')
+        return
     print(f"{'Group':16}{'Plan':>10}{'Approved':>10}{'Remaining':>12}")
     reviewed = {uid for uid, a in assets.items() if a['status'] in {'reviewed', 'released'}}
     for name, count, approved, remaining in progress(assets, reviewed):
