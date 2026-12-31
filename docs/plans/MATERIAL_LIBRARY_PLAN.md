@@ -245,7 +245,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.2a05** Nature · base 025–028, environment 002–005 (8).
 - [x] **L7.2a06** Nature · procedural 002–006 (5).
 - [x] **L7.2a07** Nature · procedural 007–012 (6).
-- [ ] **L7.2a08** Nature · smart 002–010 (9).
+- [x] **L7.2a08** Nature · smart 002–010 (9).
 - [ ] **L7.2a09** Nature · mask 002–008 (7).
 - [ ] **L7.2a10** Nature · generator 002–006 (5).
 - [ ] **L7.2a11** Nature · brush 002–008 (7).
@@ -528,3 +528,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.2a06** — f50030167c5e · ledger 1 · 5 local candidates, 0 release approvals · 6.855 s · 6,641,803 bytes. Reviewed basalt columns, dunes, pebbles, ice channels and glass facets across three repeat scales. See `Stage5/Review/L7.2a06/report.json` and `sheet.png`.
 
 **L7.2a07** — f50030167c5e · ledger 1 · 6 local candidates, 0 release approvals · 8.379 s · 9,589,845 bytes. Deformed the overly regular root and mulch grids, then rechecked bark, vein, lichen and coral detail. See `Stage5/Review/L7.2a07/report.json` and `sheet.png`.
+
+**L7.2a08** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 47.765 s · 5,539,164 bytes. Checked moss, downward rain trails, sun fading, silt, freezing, lava and lichen response on both fixtures. See `Stage5/Review/L7.2a08/report.json` and `sheet.png`.

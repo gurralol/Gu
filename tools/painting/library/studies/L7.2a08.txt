@@ -1,0 +1,9 @@
+Mossy Garden Wall | Mortar 897961 .82 0 - 0 | Soil 3e3618 .78 0 DIRT .006 | Growth 5e6925 .91 0 MOSS .032 | Tips 9eaa43 .85 0 DUST .02
+Rain-Darkened Slate | Slate 596377 .65 0 - 0 | Water 203745 .18 0 RUNOFF .003 | Wick 132631 .24 0 DIRT .004 | Reflection 848b95 .22 0 EDGE .002
+Sun-Bleached Driftwood | Pine 835633 .68 0 - 0 | Fibres b48a61 .82 0 WOOD .015 | UV_fade e2d9be .88 0 SLOPE .007 | Splinters cbb599 .73 0 CHIPS .03
+Tidal Rock Pools | Basalt 3a3835 .79 0 - 0 | Barnacles aa9572 .84 0 RIDGES .018 | Seaweed 426142 .43 0 MOSS .016 | Tidepool 15545b .14 0 RECESS .067
+Muddy Riverbank | Riverbed 766347 .75 0 - 0 | Saturated_soil 412a1f .4 0 MUD .04 | Rain_beads 64462d .21 0 PORES .027 | Silt 927351 .69 0 RUNOFF .018
+Frozen Pond | Ice 497488 .2 0 - 0 | Bubbles aacdd8 .51 0 PORES .015 | Fracture eaf3f7 .49 0 VEINS -.02 | Snow e2e9f1 .85 0 SNOW .04
+Lava Crust | Char 211713 .9 0 - 0 | Basalt 362f31 .86 0 SKIN .025 | Magma f46415 .38 0 RECESS -.03 | Cracks d23b12 .53 0 VEINS -.05
+Lichen-Covered Granite | Gray_rock 737173 .79 0 - 0 | Specks b7a582 .63 0 PORES .008 | Colonies 748143 .77 0 MOSS .013 | Rim d2b63f .91 0 WEAR .011
+Damp Forest Floor | Dung 453123 .67 0 - 0 | Remains 82603c .79 0 SCRATCH .019 | Foliage 464c23 .85 0 MOSS .02 | Runoff 31281e .25 0 RUNOFF .01
