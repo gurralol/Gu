@@ -126,3 +126,24 @@ def loopback(files):
         finally:
             server.shutdown()
             worker.join()
+
+
+def isolated(script, folder, *, online):
+    """Run only controlled Blender checks, with no inherited material libraries."""
+    import os
+    import subprocess
+    env = dict(os.environ, BLENDER_USER_CONFIG=str(folder/'profile'),
+               BLENDER_USER_DATAFILES=str(folder/'data'))
+    mode = '--online-mode' if online else '--offline-mode'
+    subprocess.run([bpy.app.binary_path, '-b', '--factory-startup', mode, '--disable-autoexec',
+                    '-noaudio', '-t', '2', '--python-exit-code', '1', '-P', str(script),
+                    '--', 'fixture', str(folder)], env=env, check=True, timeout=100)
+
+
+def allow_only_loopback():
+    import sys
+
+    def audit(event, args):
+        if event == 'socket.connect' and args[1][0] != '127.0.0.1':
+            raise PermissionError("Only fixture-host connections are allowed")
+    sys.addaudithook(audit)

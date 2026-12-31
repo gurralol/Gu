@@ -194,7 +194,7 @@ control according to the checkout's existing content policy.
 - [x] **L6.3** Implement one provider at a time behind an adapter for search, metadata, thumbnails and user-requested resolution downloads. Use saved permitted fixtures for tests. Respect rate limits, timeouts and retry delays. No background bulk mirroring.
 - [x] **L6.4** Display download size and origin. Stage requested payloads, validate hashes and manifests, resume interrupted downloads when supported and handle low disk space. Reject unexpected file types or version changes during transfer.
 - [x] **L6.5** Keep remote discovery, installed content and distributable packs distinct. If a provider is unavailable, preserve installed work, show cached metadata age and offer local file import. Never imply remote listings are bundled.
-- [ ] **L6.6** Test upgrades and revocations using a local fixture server. A retired item disappears from new discovery while saved local work is preserved. Document replacement and repair procedures. Publish only through a separately authorized release process.
+- [x] **L6.6** Test upgrades and revocations using a local fixture server. A retired item disappears from new discovery while saved local work is preserved. Document replacement and repair procedures. Publish only through a separately authorized release process.
 
 ### L7. Launch packs
 
@@ -691,3 +691,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L6.5** — Factory f50030167c5e with checkout scripts in isolated profiles. delivery_live.py -- hosted Stage5/Delivery installed through a loopback fixture, shut down the provider and verified a failed refresh kept the installed revision, query and cached listing. delivery_live.py -- cached Stage5/Delivery denied offline access while rendering metadata age, thumbnail and local import controls without adding a single local item. Tested at 1×/1.25×. See hosted-unavailable.png, cached-1.25.png and [Material Library](materials/LIBRARY.md).
 
 **L7.1** — Industrial work orders and cutouts account for all 237 candidates. Reopened the eight-source compressor and inspection lamp scene. `launch_probe.py` verified both original engine renders, a clean enamel variant, live wear and the panel normal path. Hiding wear changed mean color by 0.103 and removing bump changed the close render by 0.0148. Inspected the nickel relief and undamaged tool. See `Stage5/Examples` and `Stage5/Probes`.
+
+**L6.6** — remote_lifecycle.py passed twice in f50030167c5e with checkout scripts. A disposable online factory process connected only to an ephemeral 127.0.0.1 fixture. Installed v1, edited roughness, saved, refused stale selection, upgraded to v2 and withdrew the listing. Only two ZIPs transferred. Discovery became empty, installed v2 remained usable at roughness .5, saved v1 reopened with the local .125 edit after server shutdown. [Replacement and repair](materials/ONLINE.md) documented. No external publication.
