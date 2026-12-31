@@ -17,6 +17,7 @@
 #include "BLT_translation.hh"
 
 #include "BKE_customdata.hh"
+#include "BKE_material_paint.hh"
 
 #include "RNA_define.hh"
 #include "RNA_enum_types.hh"
@@ -81,7 +82,6 @@ const EnumPropertyItem rna_enum_ramp_blend_items[] = {
 #  include "BKE_library.hh"
 #  include "BKE_main.hh"
 #  include "BKE_material.hh"
-#  include "BKE_material_paint.hh"
 #  include "BKE_mesh.hh"
 #  include "BKE_mesh_types.hh"
 #  include "BKE_node.hh"
@@ -1132,6 +1132,37 @@ static void rna_def_native_paint(BlenderRNA *brna)
   prop = RNA_def_property(srna, "opacity", PROP_FLOAT, PROP_FACTOR);
   RNA_def_property_range(prop, 0, 1);
   RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_Material_draw_update");
+
+  prop = RNA_def_property(srna, "value", PROP_FLOAT, PROP_NONE);
+  RNA_def_property_array(prop, 4);
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_Material_draw_update");
+
+  static const EnumPropertyItem blends[] = {
+      {0, "MIX", 0, "Mix", ""},
+      {1, "MULTIPLY", 0, "Multiply", ""},
+      {2, "SCREEN", 0, "Screen", ""},
+      {3, "OVERLAY", 0, "Overlay", ""},
+      {4, "ADD", 0, "Add", ""},
+      {5, "SUBTRACT", 0, "Subtract", ""},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  prop = RNA_def_property(srna, "blend", PROP_ENUM, PROP_NONE);
+  RNA_def_property_enum_sdna(prop, nullptr, "blend");
+  RNA_def_property_enum_items(prop, blends);
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_Material_draw_update");
+  for (const auto &[identifier, flag] : {
+           std::pair{"hidden", bke::material_paint::Hidden},
+           std::pair{"locked", bke::material_paint::Locked},
+           std::pair{"fill", bke::material_paint::Fill},
+           std::pair{"clip", bke::material_paint::Clip},
+           std::pair{"invert", bke::material_paint::Invert},
+           std::pair{"paint_rgb", bke::material_paint::PaintRGB},
+       })
+  {
+    prop = RNA_def_property(srna, identifier, PROP_BOOLEAN, PROP_NONE);
+    RNA_def_property_boolean_sdna(prop, nullptr, "flags", flag);
+    RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_Material_draw_update");
+  }
 
   srna = RNA_def_struct(brna, "MaterialPaintData", nullptr);
   RNA_def_struct_ui_text(srna, "Native Paint", "Material-owned paint sources");

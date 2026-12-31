@@ -50,7 +50,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.3a Stage all packed views and tiles before replacing a prior image revision. Test rollback and retry after a late missing tile.
 - [x] 15.3b Implement native read/write and validation. Save one consistent committed revision across all channels. Flush pending edits before save and Save As. On failure retain dirty data and the last good file, report affected sources and offer a portable copy. Never replace a missing image with an empty saved canvas.
 - [ ] 15.3c Verify timed autosave, recovery and pending worker cancellation on a combined native project.
-- [ ] 15.4 Build a non-destructive V1/V2 importer with a dry-run report. Preserve stable references, hidden data, original packed bytes and user shader wiring. Isolate ambiguous or unsupported stacks for recovery, retain their legacy data and block destructive conversion. Test repeated migration, future versions and rollback using an untouched original.
+- [x] 15.4a Build a non-destructive V1/V2 importer with a dry-run report. Preserve stable references, hidden data, original packed bytes and user shader wiring. Isolate ambiguous or unsupported stacks for recovery, retain their legacy data and block destructive conversion. Test repeated migration, future versions and rollback using an untouched original.
+- [ ] 15.4b Expand conversion to grouped, procedural and animated stacks with the corresponding evaluation and adapter steps. Audit all managed links and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -93,6 +94,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 15.2 — `materials/native_sources.py` passed with a cleared shader tree. Native targets use Image tile, color, precision, alpha, path and dirty metadata. Generated sources pack on attachment. A 32-bit signed data canvas and straight byte canvas survived exact pixel comparison alongside an external PNG.
 
 15.3b — Native file writes now stage dirty sources until replacement succeeds. `native_save.py` blocked temp-file creation and checked retry, Save Copy, .blend1 and recovery of a dirty external image from the copy with its PNG removed. `legacy_save_failure.py` verified two dirty canvases and a missing tile in V1 and V2. Cold corpus checks passed. Clean external dependencies still require explicit packing for portability.
+
+15.4a — The isolated tools/painting/native_import.py reader passed native_import_test.py against the frozen corpus and a fresh V1 stack. Verified isolated repeated copies, unchanged original, stable IDs, packed imagery, artist IOR link and reopen. Edited mapping, broken coverage, missing tiles and unknown versions refused. Limited to basic packed raster stacks. Managed nodes remain on the copy pending output integration.
 
 ## Part II — Harden and optimize native sculpt layers
 

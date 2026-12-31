@@ -14,6 +14,15 @@ namespace blender::bke::material_paint {
 
 constexpr int format_version = 1;
 
+enum ItemFlag : int {
+  Hidden = 1 << 0,
+  Locked = 1 << 1,
+  Fill = 1 << 2,
+  Clip = 1 << 3,
+  Invert = 1 << 4,
+  PaintRGB = 1 << 5,
+};
+
 /** All links point backwards. Parents and referenced sources must precede their consumers. */
 const char *validate(const MaterialPaintData &stack);
 PaintStackItem *find(const MaterialPaintData &stack, const char *uid);
