@@ -289,7 +289,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.3d04** Character · Feather Tip to Hoof Ridge (10).
 - [x] **L7.3d05** Character · Shell Scute to Buttonhole (9).
 - [x] **L7.3d06** Character · Four-Hole Button to Herringbone Stitch (9).
-- [ ] **L7.3d07** Character · Darning Grid to Cord Tassel (10).
+- [x] **L7.3d07** Character · Darning Grid to Cord Tassel (10).
 - [ ] **L7.3d08** Character · Eyeliner Wing to Woven Badge (8).
 - [ ] **L7.3d09** Character · Elbow Patch to Embossed Leather Crest (9).
 - [ ] **L7.3 Character · 209.** Cover skin variation, pores, wrinkles, scales, fur, horn, eyes, leather, canvas, denim, knit, embroidered seams and repairs. Demonstrate a creature and satchel across seams, UDIMs and deformed poses.
@@ -608,3 +608,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.3d05** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.3d05/report.json.
 
 **L7.3d06** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.3d06/report.json.
+
+**L7.3d07** — Reviewed 10 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.3d07/report.json.
