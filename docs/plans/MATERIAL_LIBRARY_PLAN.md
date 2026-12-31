@@ -256,7 +256,7 @@ template. External assets must be cleared for the actual distribution method.
 - [ ] **L7.2a16** Nature · filter 002–006 (5).
 - [ ] **L7.2a17** Nature · pattern 002–010 (9).
 - [ ] **L7.2a18** Nature · pattern 011–020 (10).
-- [ ] **L7.2d01** Nature · Maple Leaf to Fallen Twig (7).
+- [x] **L7.2d01** Nature · Maple Leaf to Fallen Twig (7).
 - [ ] **L7.2d02** Nature · Clover Sprig to Dandelion Head (8).
 - [ ] **L7.2d03** Nature · Mushroom Cap to Crust Lichen (9).
 - [ ] **L7.2d04** Nature · Cup Fungus to Sea Star (8).
@@ -472,3 +472,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.1a09** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 7.827 s · 10,015,129 bytes. Inspected raw directional, cavity, curvature and height responses with their complements. See `Stage5/Review/L7.1a09/report.json` and `sheet.png`.
 
 **L7.1d01** — Reviewed 7 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.1d01/report.json.
+
+**L7.2d01** — Reviewed 7 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.2d01/report.json.
