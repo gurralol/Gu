@@ -318,7 +318,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.4d08** Stylized · Gem Inlay to Glowing Rune Circle (9).
 - [ ] **L7.4 Stylized · 191.** Cover hand-painted wood and metal, graphic edge accents, broken color, ink, watercolor, gouache, fantasy surfaces, handmade ornaments and stylized foliage. Demonstrate control of baked lighting in unlit and lit views.
 - [x] **L7.5a** Replay pressure strokes with each additional brush in both paint editors and verify undo and pack integrity.
-- [ ] **L7.5b** Assemble verified themed packs and offline archives from ledger-matched work orders.
+- [x] **L7.5b** Assemble verified themed packs and offline archives from ledger-matched work orders.
 - [ ] **L7.5** Run cross-pack review. Merge duplicate sources, update dependency pins and replace rejected items. Verify each pack installs alone with declared dependencies and in arbitrary order. Count shared items once.
 
 ### L8. Catalog release
@@ -667,3 +667,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L6.1** — Factory offline f50030167c5e with checkout scripts. remote_metadata.py validated the same top-level JSON with the native v1 parser and an optional Gu companion link, refused unsupported hosts and dangerous URL forms, checked cache scoping and effective offline denial. [Compatibility review](materials/ONLINE.md) records missing atomic pack behavior, cache boundaries and reuse before implementing transfers. No contact or registration on startup.
 
 **L6.2** — Reviewed current first-party Poly Haven API terms and license and ambientCG v3, assets, overview and license. [Dated evidence](materials/ONLINE.md) includes seven direct references, credit conditions and unresolved cache and preview permissions. Checked both records and link counts. Neither adapter is enabled. No third-party fixtures copied.
+
+**L7.5b** — `launch_packs.py` matched all 850 additional IDs, briefs, kinds, versions and native digests to the local work orders. Clean offline inspections and ZIP verification passed for all four independent archives at `Stage5/Packs`. Industrial has 237 candidates and 222,399,507 archive bytes, Nature 213 and 250,427,559, Character 209 and 208,187,592, Stylized 191 and 173,532,676. None approved for distribution.
