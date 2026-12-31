@@ -323,7 +323,7 @@ template. External assets must be cleared for the actual distribution method.
 
 ### L8. Catalog release
 
-- [ ] **L8.1** Generate a report by category, style, origin, license, pack, bytes, minimum build, missing previews and review state. Verify 970 distinct approved IDs and zero unresolved dependencies. Publish actual shortfalls if a target is missed.
+- [x] **L8.1** Generate a report by category, style, origin, license, pack, bytes, minimum build, missing previews and review state. Verify 970 distinct approved IDs and zero unresolved dependencies. Publish actual shortfalls if a target is missed.
 - [ ] **L8.2a** Test offline archive install, repair, rollback, migration from the pilot, user-created content preservation and packed project reopen.
 - [ ] **L8.2b** Test clean online installation with controlled fixtures and confirm offline default startup.
 - [ ] **L8.2** Test a clean online install, offline archive install, repair, rollback, migration from the pilot, user-created content preservation and complete project packing. Verify the default startup requires no external service.
@@ -675,3 +675,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L8.3a** — `launch_sheets.py` reopened the 970 native previews in clean offline Blender, verified every 256 px digest and visible pixel range and produced full contact sheets, compact indexes and title/cell maps in `Stage5/Sheets`. Inspected all five indexes. Fine pale marks are easier to distinguish at detail size. Filter gradients and isolated steel swatches warranted a separate similarity review. No missing or blank previews.
 
 **L7.5** — `launch_install.py` installed each of the five ZIPs alone, applied a procedural material, removed the temporary installation and reevaluated the copy. `launch_compare.py` checked all 120 catalog registration orders and dependency closure. Median full registration was 30.5 ms after validation. All 970 IDs, native payloads and native thumbnail digests were distinct. No dependency pins needed changes. Reviewed 22 neighboring pairs in seven groups in [comparison notes](../../tools/painting/library/studies/CROSS_PACK.md). Candidate status only.
+
+**L8.1** — `launch_report.py` generated `Stage5/ReleaseCandidate/Inventory.md` and `inventory.json`. 970 distinct local candidates match the 12 category allocations, with 934 originals, 36 pre-existing items and no external or community sources. All 507,201,833 native bytes verified, every minimum version is 5.3.1, no missing previews and zero unresolved dependencies. All 970 lack approved rights and review evidence. Six local revisions differ from the review ledger. The native schema only admits local packs. Approved count 0, release shortfall 970.
