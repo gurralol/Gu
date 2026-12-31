@@ -1,0 +1,7 @@
+Sanding Block | panel 1 1 .024 0 | .95 .9 .19 .84 .028 | 123 14 .7 fixed .03
+Spot Welder | burst 1 1 .072 0 | .91 .93 .3 .19 .018 | 49 89 .96 random .11
+Grease Pencil Marker | slot 1 1 .24 45 | .85 .78 .75 .14 .03 | 54 9 .91 fixed 0
+Precision Scribe | needle 1 1 .061 8 | .79 .93 .23 .07 .008 | 27 5 .93 rake 0
+Chipped Paint Roller | chip 4 5 .1 0 | .8 .99 .15 .59 .24 | 177 31 .82 rake .08
+Machinist Soot | pebble 1 1 .15 0 | .96 .88 1.7 .89 .28 | 146 18 .54 random .24
+Airbrush Overspray | disc 7 11 .154 3 | .98 .98 .62 .35 .88 | 156 18 .68 random .18
