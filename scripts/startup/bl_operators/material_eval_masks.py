@@ -51,7 +51,7 @@ def _breakup(size, tile, scale, seed):
     return output
 
 
-def mask(effect, source, tile, validity=None):
+def mask(effect, source, tile, validity=None, *, gpu=None):
     """Apply levels and inversion to a copy. Zero strength hides this layer's contribution."""
     if effect.edge_width:
         from .material_filters import Op, apply
@@ -59,6 +59,8 @@ def mask(effect, source, tile, validity=None):
         source = apply(source, [Op(lambda data: _outer_band(data, width), radius=width)])
     if effect.noise:
         source = source + effect.noise * _breakup(len(source), tile, effect.scale, effect.seed)
+    if gpu is not None:
+        return gpu.levels(source, effect, validity)
     if effect.width:
         value = _smooth(np.clip((source - effect.threshold) / effect.width + .5, 0, 1))
     else:

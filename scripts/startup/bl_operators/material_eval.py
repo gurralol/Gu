@@ -118,7 +118,7 @@ class Cache:
         for store, override, mib in zip((self.cpu, self.gpu, self.disk), self._limits, limits):
             store.resize(mib * material_cache.MIB if override is None else override)
 
-    def _update(self, address, rect, stamp, layers, samples, shape, base):
+    def _update(self, address, rect, stamp, layers, samples, shape, base, compose):
         hasher = blake2b(digest_size=24)
         hasher.update(repr((material_cache.VERSION, stamp, layers, tuple(samples), shape, base is not None)).encode())
         for data in samples.values():
@@ -130,7 +130,7 @@ class Cache:
         previous = self.cpu.get(address, stamp=key)
         if previous is not None:
             return previous[1:]
-        values, alpha = _compose(layers, samples, shape, base)
+        values, alpha = compose()
         self.dirty.add(rect)
         payload = sum(a.itemsize*a.shape[2] if a.strides[:2] == (0, 0) else a.nbytes for a in (values, alpha))
         self.cpu.put(address, (key, values, alpha), payload)
@@ -153,13 +153,21 @@ def _read(image, size, tile):
 
 class _Inputs:
     """One synchronous evaluation. Share map, anchor and image reads across channels."""
-    def __init__(self, stack, obj, tile, *, quality="FINAL", cache=None):
+    def __init__(self, stack, obj, tile, *, quality="FINAL", cache=None, backend='CPU'):
         self.quality = quality
         if quality not in {"PREVIEW", "FINAL"}:
             raise ValueError("Choose preview or final quality")
         self.cache = preview_cache if quality == "PREVIEW" and cache is None else cache
         if self.cache is not None:
             self.cache._begin(stack)
+        if backend not in {'CPU', 'GPU', 'AUTO'}:
+            raise ValueError("Unknown material evaluation backend")
+        self.gpu = None
+        if backend == 'GPU':
+            from . import material_gpu
+            self.gpu = material_gpu.engine(stack, self.cache)
+            if self.gpu and self.cache:
+                self.cache.stats = self.gpu.stats
         self.stack = stack
         self.obj = obj or stack.source_object
         self.tile = tile
@@ -241,7 +249,7 @@ class _Inputs:
             signal, validity = data[..., 0], data[..., 3]
         else:
             raise ValueError(f"{effect.name}: choose a map or reference")
-        return material_eval_masks.mask(effect, signal, self.tile, validity)
+        return material_eval_masks.mask(effect, signal, self.tile, validity, gpu=self.gpu)
 
     def effects(self, layer):
         if layer.uid in self.masks:
@@ -435,15 +443,17 @@ def _regions(rect, size):
                    np.s_[bottom-y0:top-y0, left-x0:right-x0])
 
 
-def _sample_motifs(layers, samples, region, full, stride, tile):
+def _sample_motifs(layers, samples, region, full, stride, tile, *, procedural=False):
     for layer in layers:
         if layer.motif and not layer.locked:
+            if procedural and layer.motif.pattern in {'STRIPES', 'WEAVE'}:
+                continue
             samples[layer.uid, "pattern"] = paint.pattern_pixels(layer.motif, region, full, stride, tile)
 
 
-def effective_mask(stack, layer, *, obj=None, tile=1001, mip=0):
+def effective_mask(stack, layer, *, obj=None, tile=1001, mip=0, backend='CPU'):
     """Return only the product of live effects, excluding layer coverage and the painted mask."""
-    inputs = _Inputs(stack, obj, tile)
+    inputs = _Inputs(stack, obj, tile, backend=backend)
     if mip:
         from .material_runtime import preview_mip
         if not 0 <= mip <= preview_mip(stack, layer):
@@ -459,20 +469,22 @@ def reference_values(stack, source_layer, channel, *, obj=None, tile=1001):
     return _Inputs(stack, obj, tile).reference(source_layer, channel)
 
 
-def evaluate_all(stack, *, obj=None, tile=1001, mip=0, rect=None, bases=None, cache=None, quality="FINAL"):
+def evaluate_all(stack, *, obj=None, tile=1001, mip=0, rect=None, bases=None, cache=None,
+                 quality="FINAL", backend='CPU'):
     """Compute all material channels in one pass over source data."""
-    inputs = _Inputs(stack, obj, tile, quality=quality, cache=cache)
+    inputs = _Inputs(stack, obj, tile, quality=quality, cache=cache, backend=backend)
     bases = bases or {}
     return {role: _evaluate(inputs, role, bases.get(role), mip, rect) for role in CHANNELS}
 
 
-def evaluate(stack, channel, *, obj=None, tile=1001, base=None, mip=0, rect=None, cache=None, quality="FINAL"):
+def evaluate(stack, channel, *, obj=None, tile=1001, base=None, mip=0, rect=None, cache=None,
+             quality="FINAL", backend='CPU'):
     """Composite a half-open (x0,y0,x1,y1) rectangle of one UDIM in mip pixels.
 
     Base may be a constant or full mip-sized image. Mips follow the v1 preview's
     decimation rule, sampling full-resolution texel centers including odd edges.
     """
-    inputs = _Inputs(stack, obj, tile, quality=quality, cache=cache)
+    inputs = _Inputs(stack, obj, tile, quality=quality, cache=cache, backend=backend)
     return _evaluate(inputs, channel, base, mip, rect)
 
 
@@ -506,18 +518,26 @@ def _evaluate(inputs, channel, base, mip, rect):
         bindings = tuple((entry.name, entry.signature, entry.stale, entry.image.session_uid if entry.image else 0)
                          for entry in stack.maps)
         stamp = (stack.uid, stack.resolution, stack.uv_map, geometry, bindings,
-                 material_cache.color_config(), inputs.quality)
+                 material_cache.color_config(), inputs.quality, bool(inputs.gpu))
     for region, src, dest in _regions(rect, size):
         samples = {key: pixels[region] for key, pixels in images.items()}
-        _sample_motifs(layers, samples, region, stack.resolution, stride, tile)
         shape = (*(axis.stop - axis.start for axis in region), n)
         backdrop = None if base is None else base[region]
+        y, x = region
+        gpu = inputs.gpu if inputs.gpu and inputs.gpu.eligible(layers, samples, shape) else None
+        uv = (x.start, y.start, stride, stack.resolution) if gpu and tile == 1001 else None
+        _sample_motifs(layers, samples, region, stack.resolution, stride, tile, procedural=uv is not None)
+
+        def compose():
+            if gpu:
+                return gpu.compose(layers, samples, shape, backdrop, uv)
+            return _compose(layers, samples, shape, backdrop)
+
         if cache is None:
-            color, coverage = _compose(layers, samples, shape, backdrop)
+            color, coverage = compose()
         else:
-            y, x = region
             block = (x.start, y.start, x.stop, y.stop)
             address = (stack.id_data.session_uid, channel, tile, mip, block)
-            color, coverage = cache._update(address, block, stamp, layers, samples, shape, backdrop)
+            color, coverage = cache._update(address, block, stamp, layers, samples, shape, backdrop, compose)
         values[dest], alpha[dest] = color[src], coverage[src]
     return values, alpha
