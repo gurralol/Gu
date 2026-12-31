@@ -49,14 +49,15 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.2 Keep authored pixels in referenced Blender Image data with explicit tile, encoding, precision and alpha semantics. Pack new internal canvases by default. Track external dependencies and unsaved changes explicitly. Keep derived previews, worker state and GPU resources disposable. Verify a cache-free reopen.
 - [x] 15.3a Stage all packed views and tiles before replacing a prior image revision. Test rollback and retry after a late missing tile.
 - [x] 15.3b Implement native read/write and validation. Save one consistent committed revision across all channels. Flush pending edits before save and Save As. On failure retain dirty data and the last good file, report affected sources and offer a portable copy. Never replace a missing image with an empty saved canvas.
-- [ ] 15.3c Verify timed autosave, recovery and pending worker cancellation on a combined native project.
+- [ ] 15.3c Verify timed autosave and cold recovery for hidden native color, height and mask edits, including edits in the same event as a manual save.
+- [ ] 15.3d Verify pending worker cancellation and timed recovery on a combined project once native scheduling is available.
 - [x] 15.4a Build a non-destructive V1/V2 importer with a dry-run report. Preserve stable references, hidden data, original packed bytes and user shader wiring. Isolate ambiguous or unsupported stacks for recovery, retain their legacy data and block destructive conversion. Test repeated migration, future versions and rollback using an untouched original.
 - [ ] 15.4b Expand conversion to grouped, procedural and animated stacks with the corresponding evaluation and adapter steps. Audit all managed links and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
 - [x] 16.1 Resolve a native paint target from object, material, stack, layer, channel and UDIM. Route Image Editor and 3D strokes without active shader nodes. Keep ordinary Blender image painting working. Test shared materials, independent copies, seams and multi-material strokes.
-- [ ] 16.2a Port layer commands and selection to native operators. Cover paint, fills, masks, locks, clipping, groups, reorder, duplicate, merge and flatten. Preserve shared coverage and independent canvases, scalar targets, signed height, custom outputs and pressure-sensitive erase.
+- [x] 16.2a Port selection, paint and fill creation, masks, locks, clipping, groups, reorder and independent scalar canvas creation to native operators.
 - [ ] 16.2b Finish independent/multi-tile canvas duplication, merge, flatten and calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
 - [ ] 16.3 Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on cancel or partial failure. Test replay, undo after a save, redo, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
 - [ ] 16.4 Move history, brush replay and surface painting tools onto the same transaction API. Exercise clone, projection, stamps, paths, restrictions and editable stroke records. Verify that changing a brush later cannot alter an old stroke.
@@ -64,7 +65,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 ### 17. Deliver one native evaluator
 
 - [x] 17.1 Implement deterministic tiled CPU evaluation with a full-frame reference path. Preserve straight sRGB source bytes, premultiplied scene-linear color during blending, linear data channels, HDR, signed values and normal conventions. Compare isolated operations and whole stacks with frozen fixtures.
-- [ ] 17.2 Port dependency ordering, masks, blends, adjustments, linked patterns, anchors and channel effects. Test reorder, disabled inputs, group boundaries and cycles. Track sampling footprints across tile borders and expand invalidation for global operations.
+- [ ] 17.2a Evaluate nested and isolated groups, masks, clipping and blends in stack order. Test group boundaries and disabled masks.
+- [ ] 17.2b Complete linked patterns, anchors, adjustments, channel effects, sampling footprints and invalidation for global operations.
 - [ ] 17.3 Port procedural sources, mesh maps, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [ ] 17.4 Replace whole-image polling with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [ ] 17.5 Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
@@ -101,6 +103,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 16.1 — Native stacks resolve through a transient projection slot on the active UV map. multi_test.py passed independent materials, one shared material across two UDIM tiles, and ordinary legacy painting with erase, exact undo and redo. native_target.py passed Image Editor pin, lock and stroke checks. Explicit copies through conversion have separate canvases. Standard Material.copy shares Image IDs. Custom mapping and tablet input remain outside this check.
 
 17.1 — native_eval.py passed HDR and signed float pixels, missing input refusal, OpenGL and DirectX normals including block borders, and frozen color, roughness, metallic and height maps after clearing all nodes. Full frames matched blocks of 1, 7 and 16 exactly. The synchronous diagnostic output is disposable and limited to 8192 square. Both modes use the same pixel math, cross-checked against the independent frozen evaluator.
+
+16.2a — native_layer.py passed creation, selection, clipping, masking, signed height and custom canvas creation, reorder and rejected duplicate or locked edits without allocations left behind. Commands are internal, with stack initialization still explicit. Duplicate, merge, flatten, tablet calibration and full multichannel editing remain open.
 
 ## Part II — Harden and optimize native sculpt layers
 
