@@ -115,6 +115,31 @@ def nature(scene, out):
     return dict(distances=[7, 11, 17], repeats=[1, 3, 8], changes=changes)
 
 
+def character(scene, out):
+    from bl_operators import paint_stack
+    head = scene.objects['Messenger']
+    pouch = next(obj for obj in scene.objects if obj.name.startswith('Side pouch'))
+    stack = pouch.active_material.paint_stack
+    numbers = list(paint_stack.tile_numbers(stack))
+    assert numbers == [1001, 1003]
+    thread = next(layer for layer in stack.layers if layer.name == 'Thread')
+    assert thread.coverage.packed_file
+    samples = [paint_stack.coverage_alpha(thread.coverage, 128, n) for n in numbers]
+    np.testing.assert_array_equal(*samples)
+    assert samples[0][88, 0] > .5 and samples[0][88, -1] < .1 and np.max(samples[0][:80]) == 0
+    assert head.data.uv_layers.active and scene.objects['Courier bag'].data.uv_layers.active
+    assert np.ptp(signal(head)) > .1 and np.ptp(signal(scene.objects['Courier bag'])) > .1
+    measures = []
+    for n in (1, 24, 48):
+        scene.frame_set(n)
+        current = head.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        measures.append(max(v.co.z for v in current.data.vertices))
+        if n == 24:
+            frame(scene, out, 'character-curious')
+    assert measures[1] > measures[0] and abs(measures[0]-measures[-1]) < 1e-5
+    return dict(tiles=numbers, pose_heights=measures, painted_pixels=int(np.count_nonzero(samples[0])))
+
+
 if __name__ == '__main__':
     args = sys.argv[sys.argv.index('--') + 1:]
     scene_check(Path(args[0]), args[1])

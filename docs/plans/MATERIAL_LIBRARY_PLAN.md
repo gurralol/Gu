@@ -292,7 +292,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.3d07** Character · Darning Grid to Cord Tassel (10).
 - [x] **L7.3d08** Character · Eyeliner Wing to Woven Badge (8).
 - [x] **L7.3d09** Character · Elbow Patch to Embossed Leather Crest (9).
-- [ ] **L7.3 Character · 209.** Cover skin variation, pores, wrinkles, scales, fur, horn, eyes, leather, canvas, denim, knit, embroidered seams and repairs. Demonstrate a creature and satchel across seams, UDIMs and deformed poses.
+- [x] **L7.3 Character · 209.** Cover skin variation, pores, wrinkles, scales, fur, horn, eyes, leather, canvas, denim, knit, embroidered seams and repairs. Demonstrate a creature and satchel across seams, UDIMs and deformed poses.
 - [x] **L7.4a01** Stylized · review one prototype for each of the ten source types (10).
 - [x] **L7.4a02** Stylized · base 002–010 (9).
 - [x] **L7.4a03** Stylized · base 011–016, environment 002–004 (9).
@@ -697,3 +697,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L8.3** — launch_examples.py -- Stage5 used 26 catalog IDs on a chipped compressor with handheld lamp, moss wall, courier dragon with a two-tile satchel and a gilded flask. Both renderers wrote 912 × 752 views, all four packed stacks reopened. Full-size inspection revealed discontinuous flask panels. Preserving the continuous spherical UVs removed the artifact in the fresh render. Native thumbnail review, near neighbors and graph rebuilds are under L8.3a, L7.5 and L9.3.
 
 **L7.2** — All 213 Nature candidates and both demonstration renders verified. Reopened the wall and slate stacks. Disabling growth or water changed peak color by 0.138 and 0.125 respectively. Inspected sandstone at one, three and eight repeats in perspective from 7, 11 and 17 units, including fine distant bands. See `Stage5/Probes/nature.json` and the three distance renders.
+
+**L7.3** — Reopened the 209-candidate Character example in an offline profile, verified six source IDs and both renderer outputs. The two stitched pouch tiles 1001 and 1003 retained the same 288 painted pixels with correct gap at the UV wrap. Checked surface variation on the satchel and creature, inspected the raised pose, measured the head at frames 1, 24 and 48 and confirmed a return to rest. See `Stage5/Probes/character.json`.
