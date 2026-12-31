@@ -120,6 +120,7 @@ def draw(layout, layer):
     history = layer_canvas(layer).get(KEY)
     if history:
         body.label(text="Original · %d × %d" % tuple(history["base"].size))
+    draw_records(body, layer_canvas(layer), history)
     if state == 'Recorded':
         body.label(text=("Draw · Ctrl erases" if supported(bpy.context) else "Raster brush · capture after use"),
                    icon='BRUSH_DATA' if supported(bpy.context) else 'INFO')
@@ -162,6 +163,9 @@ def publish(stack, layer, image, history, render):
         copy.pack()
         history["result"] = signature(copy)
         copy[KEY] = history
+        if history["count"]:
+            copy["gu_stroke_end"] = history["count"]
+            copy.id_properties_ui("gu_stroke_end").update(min=1, max=history["count"])
         if copy.source == 'TILED':
             copy.tiles.active_index = image.tiles.active_index
     except Exception:
@@ -324,3 +328,93 @@ def listen(enable):
 
 
 classes += (MATERIAL_OT_record_draw,)
+
+from bpy.props import EnumProperty, FloatProperty, IntProperty
+
+
+def rebuild(stack, layer, image, history):
+    return publish(stack, layer, image, history, lambda n: (replay(history, n, image.is_float), True))
+
+
+class MATERIAL_OT_stroke_edit(bpy.types.Operator):
+    """Update this canvas from its original and recorded inputs"""
+    bl_idname = "material.stroke_edit"
+    bl_label = "Edit Recorded Stroke"
+    bl_options = {'UNDO'}
+
+    action: EnumProperty(items=[('TOGGLE', "Toggle", ""), ('DELETE', "Delete", ""), ('EDIT', "Edit", "")])
+    index: IntProperty(min=0)
+    diameter: IntProperty(name="Diameter (px)", min=1, max=8192)
+    strength: FloatProperty(name="Strength", min=0, max=1, subtype='FACTOR')
+    angle: FloatProperty(name="Angle", subtype='ANGLE')
+    _canvas = None
+
+    def invoke(self, context, event):
+        try:
+            image = active(context)[-1]
+            self._canvas = image.session_uid
+            if self.action == 'EDIT':
+                tx = strokes.decode(image[KEY][entry(self.index)])
+                self.diameter, self.strength, self.angle = tx['diameter'], tx['strength'], tx['angle']
+                return context.window_manager.invoke_props_dialog(self)
+            if self.action == 'DELETE':
+                return context.window_manager.invoke_confirm(self, event, title="Delete recorded stroke?")
+        except (ValueError, KeyError) as ex:
+            self.report({'WARNING'}, str(ex))
+            return {'CANCELLED'}
+        return self.execute(context)
+
+    def draw(self, context):
+        for key in ("diameter", "strength", "angle"):
+            self.layout.prop(self, key)
+
+    def execute(self, context):
+        try:
+            stack, layer, image = active(context)
+            history = verify(image)
+            if (self._canvas and image.session_uid != self._canvas) or self.index >= history["count"]:
+                raise ValueError("Select the stroke again")
+            key = entry(self.index)
+            record = history[key]
+            if self.action == 'DELETE':
+                history["count"] -= 1
+                for i in range(self.index, history["count"]):
+                    history[entry(i)] = history[entry(i+1)]
+                del history[entry(history['count'])]
+            elif self.action == 'TOGGLE':
+                record['enabled'] = not record['enabled']
+            else:
+                tx = strokes.decode(record)
+                tx.update(diameter=self.diameter, strength=self.strength, angle=self.angle)
+                history[key] = strokes.encode(tx)
+                history[key]["enabled"] = record['enabled']
+            rebuild(stack, layer, image, history)
+            return {'FINISHED'}
+        except (KeyError, RuntimeError, ValueError) as ex:
+            self.report({'WARNING'}, str(ex))
+            return {'CANCELLED'}
+
+
+def draw_records(body, image, history):
+    if not history or not history.get("count"):
+        return
+    step = 6
+    first = max(0, history["count"]-step)
+    if first:
+        body.prop(image, '["gu_stroke_end"]', text="Through Stroke")
+    end = max(1, min(history["count"], image.get("gu_stroke_end", history["count"])))
+    for index in reversed(range(max(0, end-step), end)):
+        record = history.get(entry(index))
+        if not record:
+            body.label(text="Incomplete stroke", icon='ERROR')
+            return
+        row = body.row(align=True)
+        for action, icon, text in (
+                ('TOGGLE', 'HIDE_OFF' if record['enabled'] else 'HIDE_ON', ""),
+                ('EDIT', 'NONE', f"{index+1} · " + ("Erase" if record["erase"] else record["label"])),
+                ('DELETE', 'X', "")):
+            op = row.operator("material.stroke_edit", text=text, icon=icon, translate=False)
+            op.index, op.action = index, action
+
+
+classes += (MATERIAL_OT_stroke_edit,)

@@ -91,7 +91,31 @@ def check_draw():
 def check_erase():
     assert stack().active.coverage[h.KEY]['count'] == 2
     assert stack().active.coverage[h.KEY][h.entry(1)]['erase']
-    print("PASS canvas history workspace, lock and undo, 2D and 3D strokes")
+    bpy.ops.ed.undo()
+    later(redo)
+
+
+def redo():
+    assert stack().active.coverage[h.KEY]['count'] == 1
+    bpy.ops.ed.redo()
+    later(edit)
+
+
+def edit():
+    assert stack().active.coverage[h.KEY]['count'] == 2
+    assert bpy.ops.material.stroke_edit('EXEC_DEFAULT', True, action='TOGGLE', index=1) == {'FINISHED'}
+    assert not stack().active.coverage[h.KEY][h.entry(1)]['enabled']
+    later(revert)
+
+
+def revert():
+    bpy.ops.ed.undo()
+    later(edited)
+
+
+def edited():
+    assert stack().active.coverage[h.KEY][h.entry(1)]['enabled']
+    print("PASS canvas history workspace, lock and undo, 2D and 3D strokes, edit and redo")
     bpy.ops.wm.quit_blender()
 
 

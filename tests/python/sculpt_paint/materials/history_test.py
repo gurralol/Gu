@@ -125,9 +125,29 @@ def uv_draw():
     np.testing.assert_array_equal(h.pixels(erased), h.replay(erased[h.KEY], 1001))
 
 
+def revisions():
+    layer = stack().active
+    op = bpy.ops.material.stroke_edit
+    assert op(action='TOGGLE', index=1) == {'FINISHED'}
+    token = h.signature(layer.coverage)
+    assert op(action='DELETE', index=1) == {'FINISHED'}
+    assert h.signature(layer.coverage) == token
+    assert op(action='EDIT', index=0, strength=.1, diameter=5) == {'FINISHED'}
+    assert h.signature(layer.coverage) != token
+    assert op(action='DELETE', index=5) == {'CANCELLED'}
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder)/"revised.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+    layer = stack().active
+    j = h.verify(layer.coverage)
+    np.testing.assert_array_equal(h.pixels(layer.coverage), h.replay(j, 1001))
+
+
 if __name__ == "__main__":
     original()
     chunks()
     project()
     uv_draw()
+    revisions()
     print("PASS immutable source and independent histories")
