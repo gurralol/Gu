@@ -1,0 +1,225 @@
+# Material library production and distribution
+
+Companion to [Material Paint and Material Designer](MATERIALS_PLAN.md). Work on `gu`
+with the same one-step, one-tested-commit rule. L0 can start immediately. Build a
+small offline library alongside the first material. Scale content production only
+after dependency collection, visual review and version upgrades work end to end.
+
+## Catalog targets
+
+The columns are cumulative except for the four themed packs, which are additions.
+The first 120 items are proposed for offline installation. The four packs together
+add 850 items for a launch catalog of 970. The long-term target includes launch.
+These are planning allocations, not current inventory or promises about Adobe's counts.
+
+| Primary type | Offline | Industrial | Nature | Character | Stylized | Launch | Mature |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Base PBR materials | 12 | 24 | 28 | 20 | 16 | 100 | 1000 |
+| Procedural materials | 6 | 12 | 12 | 10 | 10 | 50 | 500 |
+| Smart materials | 6 | 14 | 10 | 10 | 10 | 50 | 500 |
+| Smart masks | 6 | 10 | 8 | 8 | 8 | 40 | 200 |
+| Generators | 6 | 6 | 6 | 6 | 6 | 30 | 150 |
+| Brushes | 20 | 15 | 15 | 25 | 25 | 100 | 500 |
+| Alphas and stamps | 24 | 65 | 55 | 60 | 46 | 250 | 2000 |
+| Grunge textures | 8 | 28 | 28 | 16 | 20 | 100 | 1000 |
+| Decals | 8 | 32 | 20 | 20 | 20 | 100 | 1000 |
+| Filters and effects | 6 | 6 | 6 | 6 | 6 | 30 | 150 |
+| Procedural patterns | 16 | 20 | 20 | 24 | 20 | 100 | 500 |
+| HDRI environments | 2 | 5 | 5 | 4 | 4 | 20 | 100 |
+| **Total** | **120** | **237** | **213** | **209** | **191** | **970** | **7600** |
+
+**Counting policy.** One reviewed asset ID, one primary type, one count across all
+packs. A base material is a fixed map set. A procedural material generates several
+channels. A smart material combines layers that adapt to a target. A smart mask is
+a reusable mask recipe. A generator produces a configurable signal. A pattern
+is a reusable spatial motif. A filter transforms an existing input. Classify by
+the artist's main use when an item could belong in several categories.
+
+Do not count alternate resolutions, LODs, changed seeds, color swatches, thumbnails,
+translations, versions, identical mirrors, graph internals, hidden dependencies or
+external search results as extra assets. A stamp that is also a brush dependency
+counts separately only when independently useful, intentionally published and
+reviewed. Existing BlendPhys assets may count after passing the same checks.
+Report original, existing, licensed external and community items separately.
+
+## Proposed offline collection
+
+This is an authoring brief. Confirm actual existing asset names and rights in L0.
+Replace a failed candidate with a distinct reviewed asset in the same category.
+
+| Type | Brief |
+| --- | --- |
+| 12 base materials | Steel, brass, aluminum, oak, pine, limestone, concrete, terracotta, porcelain, leather, cotton canvas, rubber |
+| 6 procedural | Chipped brick, woven twill, growth-ring wood, hammered metal, reptile scales, cracked clay |
+| 6 smart | Weathered Painted Steel, Tarnished Brass, Worn Satchel Leather, Dusty Stone, Glazed Pottery, Hand-Painted Wood |
+| 6 masks | Convex wear, cavity dirt, upward dust, patchy oxidation, thread abrasion, painted highlight |
+| 6 generators | Edge band, recess depth, slope, elevation, curvature breakup, directional streaks |
+| 20 brushes | Audit the current stylized library including Draw and mixer families. Provide neutral swatches, pressure traces and tool-specific demonstrations |
+| 24 stamps | Four each of fasteners, surface damage, stitching, pores, foliage and geometric ornaments |
+| 8 grunges | Fine dust, coarse dirt, dried drops, scratches, fibers, chipped edges, mottling, streaks |
+| 8 decals | Plate, rivet strip, vent, seam patch, stitched repair, scar, leaf imprint, hand-painted ornament |
+| 6 filters | Levels, gradient remap, edge accent, palette reduction, grain finish, directional brush finish |
+| 16 patterns | Audit existing pores, fur, wrinkles, fish scales, reptile scales, hex scales, veins, cracks, cells, bark, rock, wood grain, weave, dots, stripes and checker |
+| 2 environments | Neutral soft studio and overcast exterior, with aligned lighting direction and documented exposure |
+
+**Minimal M1 pack.** Start with steel, one grunge, edge band, convex wear, a Draw brush
+and the steel recipe. These six count toward the offline collection. Use simple image
+fixtures while awaiting full artwork. Test fixtures never count toward release totals.
+
+## Asset data contract
+
+Use existing Blender assets, catalogs, tags and previews wherever possible. Begin with
+`scripts/startup/bl_operators/paint_library.py`, `scripts/startup/bl_operators/assets.py`,
+`source/blender/asset_system/AS_{asset_library,asset_catalog,remote_library}.hh` and
+`source/blender/editors/asset/`. Reuse the shelf, index, remote cache and import APIs
+where they meet the requirements. Keep additional metadata in a versioned manifest.
+Do not add a competing global asset database.
+
+Proposed layout within an installed pack. Keep indexes and previews cheap to read.
+
+```text
+pack.json
+blender_assets.cats.txt
+assets/<id>/asset.blend
+assets/<id>/manifest.json
+assets/<id>/previews/{thumb,detail,example}.webp
+assets/<id>/maps/<role>.<udim>.<extension>
+licenses/<source-id>.txt
+```
+
+Allow consolidated library files for small assets if startup profiling favors them.
+Keep the logical ID independent of the disk path. Binary files belong in approved
+distribution storage. Keep recipes, manifests, tests and generation tools in source
+control according to the checkout's existing content policy.
+
+| Fields | Validation and use |
+| --- | --- |
+| schema version, immutable ID, asset version, primary type, title | Reject duplicate IDs in a release and unsupported schema majors. Localized text never identifies a dependency |
+| author, origin, source URL or internal source record, acquisition date, license, credit, permitted uses, evidence path | Trace every published file, including previews and embedded inputs, to a reviewed source |
+| catalog path, tags, synonyms, style, physical dimensions, unit, tiling axes | Normalize units and controlled vocabulary. Allow multiple search facets and one primary catalog |
+| minimum application version, required features, datablock type and name | Report incompatibility before download or append. Use a static fallback only when the user chooses it |
+| inputs, output roles, ranges, defaults, required mesh maps, optional inputs, mapping | Validate socket identifiers, units, missing maps and fallback behavior |
+| files, relative paths, byte counts, checksums, resolution, tile IDs, color spaces, normal convention, alpha mode | Reject missing files, collisions, inconsistent map dimensions and invalid encodings |
+| dependencies with ID, exact version and digest | Resolve a complete acyclic closure. Pin exact versions in saved instances. Never silently replace a dependency |
+| preview camera, lighting rig, render settings, sample seed, preview digests | Rebuild thumbnails consistently. Label hand-authored example renders separately |
+| review status, reviewer, evidence, validation tool version, release pack | Publish only approved revisions. Invalidate review on content or dependency changes |
+
+### L0. Inventory and production controls
+
+- [ ] **L0.1** Enumerate existing installed brushes, pattern kinds, UV motifs, material and style presets, examples and portable assets using a clean Blender profile. Record paths, hashes, capabilities, provenance and missing dependencies. Compare to the existing twenty-brush regression test.
+- [ ] **L0.2** Create a production ledger with one row per intended asset. Track brief, type, pack, owner, status, blockers, source, estimates, actual authoring and review time, file sizes and revision. Generate remaining counts from approved IDs.
+- [ ] **L0.3** Establish naming and tags. Use artist-facing nouns, controlled material families and synonyms such as metal/steel and cloth/fabric. Test search with alternate spellings and non-ASCII names.
+- [ ] **L0.4** Define status transitions from proposed through sourced, authored, validated, visually reviewed and released. Add rejected, needs revision and retired states. Require reasons and keep prior version records.
+- [ ] **L0.5** Build a source register for original work, existing assets, third-party maps and community submissions. Record rights separately for local use, modification, redistribution and previews. Quarantine uncertain items from release builds.
+
+### L1. Local format and validation
+
+- [ ] **L1.1** Define pack and item schemas using the table above. Add fixtures for one valid item, missing dependencies, duplicate IDs, incompatible versions, malformed metadata and a cycle. Validate without opening Blender where possible.
+- [ ] **L1.2** Export existing marked materials and brushes to an isolated local library. Preserve tags and catalogs. Reopen using a second profile with the original directory unavailable.
+- [ ] **L1.3** Extend dependency collection to masks, pattern images, channel bakes, linked graphs, stroke tips, fonts where applicable and nested groups. Separate reusable dependencies from mesh-specific bindings. Detect absolute author paths.
+- [ ] **L1.4** Implement a deterministic pack builder. Sort the index, normalize paths, hash final payloads and produce an inventory and size report. Compare semantic content across two builds even if Blender file metadata changes.
+- [ ] **L1.5** Add safe local import. Stage under a fresh directory, enforce byte and file limits, disallow escaping paths, links and duplicate case-folded names. Never run pack scripts, drivers or arbitrary install hooks. Reject unsupported executable dependencies.
+- [ ] **L1.6** Add an atomic install, remove and repair transaction with dependency checks. Simulate an interrupted write and a read-only destination. Preserve the previous working revision and user-created files.
+
+### L2. Pilot shelf and proof of reuse
+
+- [ ] **L2.1** Register the local catalog with Blender's Asset Browser and show a contextual shelf in Paint. Reuse existing brush activation. Filter unsupported item types without hiding them from the full browser.
+- [ ] **L2.2** Implement drop targets. A material offers replace or insert, a smart group inserts above the selection, a mask attaches to the target, an alpha equips the brush and an environment affects preview only. One undo restores the old state.
+- [ ] **L2.3** Assemble the six-item M1 pack alongside Materials 3. Capture a neutral sphere, beveled box and helmet. Verify a recipe from one object adapts to the second and survives deletion of the source library.
+- [ ] **L2.4** Measure time and bytes per pilot item including cleanup, dependency repair, previews and review. Use actuals to forecast the next pack. Record missing tools before commissioning more source material.
+
+### L3. Content preparation and quality control
+
+- [ ] **L3.1** Create reproducible preview scenes. Use sphere and plane for surfaces, a hard-edge prop for wear, curved cloth for textile, linear and pressure-varying strokes for brushes, grayscale views for masks and chrome plus gray spheres for lighting.
+- [ ] **L3.2** Generate 256 px shelf thumbnails, 1024 px detail images and an optional usage example. Standardize exposure, framing, transform, background and scale references. Render transparent and dark items against suitable contrast. Test at actual shelf size.
+- [ ] **L3.3** Build a map importer that recognizes common role suffixes and packed channels. Request confirmation for ambiguous roles. Preserve originals. Convert color through the selected color configuration once, interpret data linearly and normalize normal orientation.
+- [ ] **L3.4** Check dimensions, empty channels, nonfinite values, invalid alpha, flat normals, missing UDIM tiles and accidental clipping. Flag unusual roughness or metallic distributions for visual review. Allow documented artistic exceptions.
+- [ ] **L3.5** Compare repeated edge strips with interior gradients and inspect a 3 × 3 tiling render under grazing light. Test small, real-world and exaggerated scale. Classify deliberately nonrepeating decals correctly.
+- [ ] **L3.6** Detect exact duplicate payloads and generate perceptual similarity groups for human review. Compare graph structure and multiple rendered seeds. Reject recolors or trivial parameter changes counted as separate assets.
+- [ ] **L3.7** Run the per-type tests below. Record review images, failures, fixes and final version. Revalidate dependents when a shared graph or image changes.
+- [ ] **L3.8** Assemble the 120-item collection using working native asset types. Where full graph support depends on M3, use a clearly labeled interim preview or defer that asset. Do not count placeholders. Certify the full offline target at L5.5.
+
+### L4. Browser and installation experience
+
+- [ ] **L4.1** Add All, Installed, Local, Favorites, Recent and Updates views. Filter by type, family, style, mapping, resolution, source, license and availability. Keep favorites stable on rename or upgrade.
+- [ ] **L4.2** Show detail preview, physical size, maps, supported uses, editable inputs, required bakes, package size, installed size and provenance. Add one-click preview on the current object with explicit apply or cancel.
+- [ ] **L4.3** Add lazy thumbnail loading, incremental indexing and cancellable search. Benchmark 120, 970, 7600 and 25000 synthetic entries. Target warm search under 100 ms on the reference machine. Report cold time and memory separately.
+- [ ] **L4.4** Support local folders, removable media and offline pack archives. Show missing libraries without deleting catalog records. Offer relink and repair. Exercise case-sensitive paths, Unicode, spaces and unavailable drives.
+- [ ] **L4.5** Add a storage panel for library location, download queue, shared dependencies, used space and removable cached files. Never delete installed originals or project data to satisfy a cache budget.
+
+### L5. Graph and community authoring
+
+- [ ] **L5.1** Add publish actions for graph, material group, mask, brush, stamp, filter, environment and export template. Require type-specific fields and provide a validation report before writing.
+- [ ] **L5.2** Implement portable input roles and graph defaults. Bundle a preview asset for missing external geometry. Validate graph instances with default, minimum, maximum and randomized valid controls on a clean profile.
+- [ ] **L5.3** Offer independent local copies by default and explicit version tracking. Update on a copy, show changed inputs and unresolved overrides, preview and allow rollback. Old projects retain pinned dependencies.
+- [ ] **L5.4** Provide an author kit with example pack, submission checklist, metadata editor, preview rig, offline validator and migration guide. Test a pack built from the guide by a second author.
+- [ ] **L5.5** Certify the offline 120. Verify exact category counts, startup without network, catalog paths, first use, clean uninstall and offline reopen. Publish compressed and installed sizes. If too large, reduce source resolution or change the proposed split explicitly.
+
+### L6. Optional online libraries
+
+- [ ] **L6.1** Evaluate existing remote library metadata and caching against the manifest. Choose compatible hosted indexes first. Document any missing behavior before adding an adapter. Respect Blender's online access setting and fully offline operation.
+- [ ] **L6.2** Review [Poly Haven](https://polyhaven.com/about-contact) and [ambientCG](https://ambientcg.com/) separately as candidate sources. Verify current provider rules for API use, caching, previews, attribution and distribution before enabling access. Store dated evidence per source. A source may be eligible for local import only.
+- [ ] **L6.3** Implement one provider at a time behind an adapter for search, metadata, thumbnails and user-requested resolution downloads. Use saved permitted fixtures for tests. Respect rate limits, timeouts and retry delays. No background bulk mirroring.
+- [ ] **L6.4** Display download size and origin. Stage requested payloads, validate hashes and manifests, resume interrupted downloads when supported and handle low disk space. Reject unexpected file types or version changes during transfer.
+- [ ] **L6.5** Keep remote discovery, installed content and distributable packs distinct. If a provider is unavailable, preserve installed work, show cached metadata age and offer local file import. Never imply remote listings are bundled.
+- [ ] **L6.6** Test upgrades and revocations using a local fixture server. A retired item disappears from new discovery while saved local work is preserved. Document replacement and repair procedures. Publish only through a separately authorized release process.
+
+### L7. Launch packs
+
+For each pack, allocate the exact column above into five to ten item work orders.
+Group similar source types together. Each work order gets its own numbered checkbox,
+tested commit and evidence before closing the pack. Produce one representative item of
+each relevant type before scaling. Avoid generating an entire family from an unreviewed
+template. External assets must be cleared for the actual distribution method.
+
+- [ ] **L7.1 Industrial · 237.** Cover machine finishes, brushed and cast metals, painted steel, welding, primer, oxidation, oil, bolts, vents, fasteners, concrete and ceramic. Demonstrate a clean tool, a worn factory prop and a hard-surface panel with crisp normal details.
+- [ ] **L7.2 Nature · 213.** Cover wood, bark, sandstone, granite, gravel, mud, moss, snow, wet surfaces, roots, leaves and runoff. Demonstrate slope-dependent accumulation, water staining and tiling at three distances.
+- [ ] **L7.3 Character · 209.** Cover skin variation, pores, wrinkles, scales, fur, horn, eyes, leather, canvas, denim, knit, embroidered seams and repairs. Demonstrate a creature and satchel across seams, UDIMs and deformed poses.
+- [ ] **L7.4 Stylized · 191.** Cover hand-painted wood and metal, graphic edge accents, broken color, ink, watercolor, gouache, fantasy surfaces, handmade ornaments and stylized foliage. Demonstrate control of baked lighting in unlit and lit views.
+- [ ] **L7.5** Run cross-pack review. Merge duplicate sources, update dependency pins and replace rejected items. Verify each pack installs alone with declared dependencies and in arbitrary order. Count shared items once.
+
+### L8. Catalog release
+
+- [ ] **L8.1** Generate a report by category, style, origin, license, pack, bytes, minimum build, missing previews and review state. Verify 970 distinct approved IDs and zero unresolved dependencies. Publish actual shortfalls if a target is missed.
+- [ ] **L8.2** Test a clean online install, offline archive install, repair, rollback, migration from the pilot, user-created content preservation and complete project packing. Verify the default startup requires no external service.
+- [ ] **L8.3** Render a contact sheet per pack and usage examples in Eevee and Cycles. Inspect all thumbnails and representative full-size results. Recheck every flagged edge case and changed dependency.
+- [ ] **L8.4** Freeze the manifest, dependency list, acknowledgments, evidence register, release notes, size tables and reproducible build recipe. Verify the release artifact against the frozen manifest before distribution.
+
+### L9. Growth toward 7,600
+
+- [ ] **L9.1** Review search gaps and failed artist tasks from voluntary feedback. Compare the usefulness of new materials, brushes and reusable generators. Rebalance future category targets only with a recorded decision.
+- [ ] **L9.2** Plan cumulative review gates at 1500, 3000, 5000 and 7600 items. Create a versioned pack allocation before each wave, subtract released IDs and repeat L7 and L8. The proposed increments are 530, 1500, 2000 and 2600.
+- [ ] **L9.3** Rebuild older assets against each supported graph schema. Keep regression renders and support pinned versions. Document deprecated items, replacements and last compatible builds.
+- [ ] **L9.4** Review storage and indexing at each gate. Split heavy packs by theme and resolution. Measure unique payload bytes, dependency reuse and install time. Keep existing projects usable without any catalog service.
+
+## Minimum acceptance by asset type
+
+| Item | Required evidence |
+| --- | --- |
+| Base material | Map role audit, physical scale, seam check, neutral and grazing-light renders, clean reimport |
+| Procedural material | Deterministic seed, multiple resolutions, exposed control extremes, independent instances, complete outputs |
+| Smart material | Two unrelated target meshes, missing-map guidance, clean and worn states, rebake preserving hand edits |
+| Mask or generator | Inspect raw signal, invert and contrast, known geometry response, deterministic replay, missing input behavior |
+| Brush | Activate from shelf, pressure trace, seam crossing, undo, packed tips and representative stroke. Test both painting editors where supported |
+| Stamp or decal | Transparent edge check, projection on curved surface, orientation and tangent rotation, no backface leakage |
+| Grunge or pattern | Repetition review, frequency response at different scales, deterministic variation where applicable |
+| Filter | Identity settings, extremes, alpha behavior, tile boundary test and reference comparison |
+| Environment | Dynamic range, orientation, horizon, visible seams, exposure, preview isolation and source evidence |
+
+## Capacity planning
+
+Sample at least three production items per type after the pilot. Record active artist
+hours, automated render time, median and high-end review time, rejection rate, download
+bytes and deduplicated disk usage. Forecast separately by role and type. For example,
+if 50 smart materials take eight active hours each and two hours of review each,
+that category alone needs 500 person-hours before revisions. This is an illustration,
+not a measured estimate. Recalculate after each batch.
+
+Track engineering, technical art, source preparation, visual review and release work
+separately even when one person performs all five. Budget replacement work for rejected
+items. Do not convert an asset count into a delivery date before measuring throughput.
+
+## Results
+
+Append step ID, build, ledger revision, tests, accepted and rejected counts, review
+evidence, measured time and bytes, and remaining limitations.

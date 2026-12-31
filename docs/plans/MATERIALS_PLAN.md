@@ -1,0 +1,336 @@
+# Material Paint and Material Designer
+
+Proposed work on `gu`. No implementation steps have been completed under this plan.
+The companion [asset library plan](MATERIAL_LIBRARY_PLAN.md) covers authoring, acquisition,
+distribution and review. Both tracks start together. Keep [Painting](PAINTING_PLAN.md)
+and [Surface Patterns](SURFACE_PATTERNS_PLAN.md) as the history of the existing tools.
+
+## What success looks like
+
+An artist drops Weathered Painted Steel on a new prop, bakes its shape once, adjusts wear
+and paints a scratch. Exposed metal, roughness and grime follow the scratch. The artist
+changes the paint color, saves a reusable material, applies it to a different shape and
+exports maps without flattening either project. A technical artist can open the same
+material's procedural graph, replace the scratch generator and expose one new control.
+Both artists can reopen their files on a machine without the original library.
+
+Use native Blender data, operators, node and asset editors. Keep the existing Shader
+Editor for shading. Target original tools and assets, interoperable images and Blender
+files. Reading Adobe project formats, executing SBSAR, reproducing Adobe content,
+a marketplace and a new renderer are outside the first release.
+
+## Delivery order
+
+| Milestone | Required work | Demonstration before expanding scope |
+| --- | --- | --- |
+| M0 · Baseline | 0 and library L0 | Reproducible old files, timings, inventory and image comparisons |
+| M1 · First complete material | 1–3, L1–L2 | One editable steel recipe on two props, offline, CPU, one tile, one click to export |
+| M2 · Everyday painting | 4–7, L3–L4 | Paint a character and prop with the available core assets, rebake without losing strokes |
+| M3 · Authoring | 8–10, L5 | Author, publish and consume a tileable brick graph and a mesh-aware smart material |
+| M4 · Production | 11–14, L6–L8 | Replay and reproject, deliver a multi-tile character and the 970-item catalog |
+| M5 · Expansion | 15–16, L9 | Validate cross-tool workflows and release additional reviewed packs toward 7,600 |
+
+Sections are grouped by subsystem. Begin 8 after 3, 11 after 4 and 13 after 5.
+Content creation runs continuously. Ship useful milestones independently. Run the
+production gate in 14 at every release for the features present. Defer advanced
+integrations before compromising file safety, responsive painting or export fidelity.
+
+**Working agreement.** One buildable, tested commit per checkbox. Tick it in the same
+commit and append evidence under Results with fixture, command, outcome and remaining
+limitations. Prefix commits `Materials: 2.3 …` or `Material Library: L2.3 …`. If a step
+needs multiple independently testable changes, split and number it before implementation.
+Use the same rule for each node family and content batch. Never push automatically.
+Keep generated benchmarks, caches, downloaded packs and large review renders outside Git.
+All budgets and counts below are proposed targets. Revisit them with recorded evidence.
+
+### Dependencies that cross milestones
+
+| Work | Start when | Finish when |
+| --- | --- | --- |
+| First steel recipe | L1 can store the existing asset types and 2.5 supplies live map inputs | 3.3 and L2.3 use the same recipe fixture. Check 3.4 and 3.5 after local import works |
+| Early smart materials | Use fixed native operations and named inputs from 2 and 3 | Adapt those operations to the graph interface in 8.8. Keep the original material fixture as a regression test |
+| Offline collection | Inventory, rights review and original artwork can start in L0 | 9.13 and 10.3 enable the final graph assets for L5.5. Release only the verified subset earlier |
+| Sparse UDIMs | Introduce the explicit tile list in 1.2 and use it in 6.8 | 13.1 removes remaining legacy assumptions across the workflow |
+| Path and particle tools | Establish replay records and snapshots in 11 | Verify resolution changes and reprojection for each new source before enabling replay |
+| Online content | Local archives, dependency resolution and repair pass L4 | Enable each provider only after L6 review. The launch catalog must remain installable from local packs |
+
+## Source map and constraints
+
+| Start here, relative to the checkout | Preserve or extend |
+| --- | --- |
+| `scripts/startup/bl_operators/paint_stack.py` | Material-owned RNA property groups, channel pattern links, layer operations, masks, compositing, Principled connections |
+| `paint_maps.py`, `paint_style.py`, `paint_gpu.py`, `surface_patterns.py` in that directory | Mesh fingerprints, sculpt map refresh, stylization, GPU fallback, shared generators and mapping |
+| `paint_export.py`, `paint_library.py` | PNG, EXR, separate maps, ORM, unlit, packed standalone material assets |
+| `source/blender/editors/sculpt_paint/` | `paint_stroke.cc`, `mesh/paint_image_{2d,proj,ops_paint}.cc`, deposition, pickup, seams, undo |
+| `scripts/startup/bl_ui/{properties_material,space_view3d_toolbar,space_tools}.py` | Existing layer, channel, sculpt and transfer workflows |
+| `source/blender/editors/object/object_bake_api.cc`, `source/blender/render/intern/bake.cc` | Existing projection, cage and selected-to-active machinery |
+| `source/blender/{nodes,compositor,gpu,editors/space_node}/` | Node registration, sockets, groups, image operations, compute dispatch, previews and editor context |
+| `tests/python/sculpt_paint/stylized/`, `tests/python/sculpt_paint/surface_patterns_*.py` | Existing fixtures, replay, foreground tests, GPU checks and portable assets |
+
+Current limits to reproduce in 0.1. The stack has color, roughness, metallic and signed
+height. Export derives a tangent normal from height. The standard mesh-map bake polls for
+one tile. Stack tiles are consecutive from 1001. Map-generated fill masks are written to
+pixels. Some live surface patterns require a manual bake for image compositing. Existing
+strokes edit images. Deterministic test input alone cannot reconstruct an old painting.
+The current exporter writes the paint contribution. Preserve that option permanently.
+
+## Shared architecture
+
+One evaluation path supplies layer thumbnails, channel inspection, graph previews, final
+maps and data for a Principled shader. Keep existing live shader paths available for old
+materials. The new path initially feeds cached images into a small owned node group. Do
+not replace custom shader links without an explicit user action and a reversible backup.
+
+| Record | Persistent data | Runtime data |
+| --- | --- | --- |
+| Texture set | Material ID, stable set ID, UV name, explicit tile numbers and sizes, channel definitions, target object bindings | Visible tiles, mip levels, active edit target |
+| Layer | Stable ID, parent/order, source, blend per channel, mask, effects, mapping, opacity, locks | Compiled operations, dirty bounds, thumbnail |
+| Source | Image reference, constant, graph instance, baked map role, anchor or stroke stream | Resolved bindings and sampled buffers |
+| Graph instance | Node tree ID, version, named input overrides keyed by stable socket ID, seed, scale | Compiled graph and dependency list |
+| Bake set | Source and target references, cage, settings, per-map signatures and output images | Acceleration structures, progress, diagnostics |
+| Stroke | Version, brush snapshot, samples, coordinate frame, seed, target, replay dependencies | Replay queue and optional checkpoints |
+| Asset instance | Asset ID and version, local editable data, dependency hashes, overrides | Catalog location and available updates |
+
+Keep user images, imported maps and irreplaceable paint in saved data. Caches are disposable.
+Keep Python as the operator and UI layer. Prototype using the current property groups,
+then pass immutable snapshots to native code. Avoid Python per pixel, per dab or per tile
+in hot loops. Only the main thread may change Blender IDs, RNA or undo state. Respect GPU
+context ownership. Discard results from jobs whose input generation changed.
+
+### 0. Establish the baseline
+
+- [ ] **0.1** Save version 1 fixtures for hand paint, grouped fills, masks, linked and inverted patterns, style layers, sculpt maps, two materials, two tiles and a packed library asset. Capture expected errors as well as successful outputs.
+- [ ] **0.2** Create a beveled metal box with bolts, a curved helmet, a tiled wall, a cloth satchel and a sculpted creature with seams. Include mirrored and overlapping UVs, hard edges, nonuniform transforms and a missing UV case. Record generation scripts and fixed seeds.
+- [ ] **0.3** Extend the existing benchmark to time input through visible redraw, cold and warm composite, parameter change, undo, save, reopen, bake and export. Log build, device, driver, resolution, tile count, layers, RSS, GPU memory where available and cache hits.
+- [ ] **0.4** Build an image comparison utility for linear values, alpha, normal angular error and seam strips. Save difference images on failure. Prove that a flipped green channel and a one-pixel tile shift fail.
+- [ ] **0.5** Profile a representative material through current NumPy, compositor operations and a native tile prototype. Document which compositor algorithms can be reused headlessly, copying costs and module boundaries before adding a new library.
+
+### 1. Data and compatibility
+
+- [ ] **1.1** Add an opt-in version 2 stack and stable IDs for layers, groups, sockets and effects. Duplicate with an internal reference remap. Renaming and reordering must leave identities intact.
+- [ ] **1.2** Create an explicit texture set binding for active material, object, UV and tiles. Warn when shared materials have incompatible object maps. Offer a local copy. Test linked, overridden and read-only data.
+- [ ] **1.3** Define channel descriptors for type, default, precision, color interpretation, legal blending and export role. Start with the four current channels. Missing contributions preserve the incoming base.
+- [ ] **1.4** Add conversion on a copy. Preserve baked and live sources, images, channel links, clips, groups and original node wiring. Report unsupported features before committing. Undo, save, reopen and compare the old stack.
+- [ ] **1.5** Validate missing images, unknown node versions, dangling IDs and cycles on load. Preserve unresolved data and the last usable preview. Block affected final outputs with actionable errors. Do not silently substitute black.
+- [ ] **1.6** Define the evaluated snapshot and result API. Request set, channel, tile, mip, rectangle, quality and generation. Return typed pixels plus warnings and dependency IDs. Test cancellation on file load and material deletion.
+
+### 2. CPU evaluation and first live mask
+
+- [ ] **2.1** Implement a reference evaluator for constants, images, masks, channel locks, opacity, clipping and groups. Use premultiplied scene-linear color internally, raw linear data, separate coverage and signed height. Test transparent edges and zero alpha.
+- [ ] **2.2** Port existing blend equations and channel remapping. Compare randomized small stacks against version 1. Pin group isolation, pass-through and mask order with hand-calculated pixels.
+- [ ] **2.3** Implement rectangular evaluation with provisional 256 × 256 processing tiles independent of UDIMs. Test nonmultiples, single-pixel extents, negative mapping coordinates and image boundaries against full-frame evaluation.
+- [ ] **2.4** Build dependency tracking for revisions of sources, links, settings, transforms, UVs and map bindings. Invalidate downstream rectangles only. Compare every incremental result to a clean evaluation after editing and undo.
+- [ ] **2.5** Wrap existing curvature, cavity and AO images as named graph inputs. Implement live levels, invert, multiply and noise breakup. Changing the threshold updates the mask without rewriting painted pixels.
+- [ ] **2.6** Resolve the shared Surface Patterns generators through an evaluation adapter. Compare UV, object and triplanar projections including seed, scale, inversion and linked ranges. Allow temporary evaluation for export with no source mutation.
+- [ ] **2.7** Connect evaluated channels to an owned Principled group, channel inspector and export. Keep the last complete generation visible while refining. Compare an unlit inspector sample to the exported linear pixels.
+
+### 3. Prove the complete workflow early
+
+- [ ] **3.1** Introduce a reusable group recipe with inputs for base color, wear, dirt, scale and seed. Bind map roles at insertion. Prompt for missing maps and preserve manual overrides after rebake.
+- [ ] **3.2** Add a named reference to coverage or a channel below the consuming layer. Prevent self-reference and indirect cycles on insertion and move. Show affected consumers before delete, with relink, freeze or cancel.
+- [ ] **3.3** Build Weathered Painted Steel with base steel, colored coat, broken curvature wear, cavity dirt and a painted scratch mask. Let the scratch expose metal and change adjacent roughness. Test erasing and undo.
+- [ ] **3.4** Save via L2, append to the helmet and box with independent overrides and different curvature maps. Verify the source object, old UV layout and scratch pixels do not leak into a reusable recipe.
+- [ ] **3.5** Export color, ORM, height and normal at 1K and 2K, then reopen offline on a clean profile. Compare with the preview. Document the complete artist workflow, clicks, unexpected waits and missing controls.
+
+**M1 exit.** Keep the first demonstration small. If the second object requires editing
+nodes, a manual intermediate bake or a path to the creator's machine, fix that before
+adding more generator types.
+
+### 4. Responsive evaluation and memory
+
+- [ ] **4.1** Add a byte-accounted cache with separate CPU, GPU and disk budgets. Key by operation version, input revisions, effective parameters, tile, resolution, color config and quality. Test forced eviction and cache-disabled equivalence.
+- [ ] **4.2** Allocate sparse coverage and single-channel buffers. Use constant representations for unpainted fills. Benchmark half precision against float reference. Keep full precision where height, coordinates or repeated blends exceed tolerance.
+- [ ] **4.3** Define local, neighborhood and whole-image operations. Propagate halo widths backwards through filters. Test a blur crossing four tile corners and wraparound across opposite edges. Schedule global passes explicitly.
+- [ ] **4.4** Introduce cancellable jobs, priority for the brush and visible regions, reduced-resolution interaction and idle refinement. Simulate rapid slider scrubbing, switching objects and undo mid-job. Reject stale generations.
+- [ ] **4.5** Add GPU kernels for the measured dominant blends, levels, masks and pattern sampling through Blender GPU APIs. Batch dispatches and dirty uploads. Compare each kernel with CPU before enabling it by default.
+- [ ] **4.6** Recover from unavailable compute, allocation failure and device loss. Retry smaller batches or CPU. Avoid partial publication. Exercise the failure path in foreground tests with a simulated device fault.
+- [ ] **4.7** Add bounded disk spill for recomputable tiles with atomic writes and versioned invalidation. Handle corrupt cache, full disk, read-only directories and cleanup. Deleting the cache must leave saved work intact.
+- [ ] **4.8** Run the performance matrix below. Log transfers, eviction and main-thread stalls. Choose tile size and defaults from measurements. Test repeated file opens for resource leaks.
+
+### 5. Material Paint workspace and layer operations
+
+- [ ] **5.1** Add an optional workspace through existing workspace mechanisms. Provide 3D, UV and split layouts, a shelf, texture sets, layer list and properties. Keep current startup workspaces and Sculpt/Texture Paint shortcuts intact.
+- [ ] **5.2** Synchronize selection between material slots, visible sets, UV tiles and canvas. Indicate the active paint target, mask or channel in both editors. Test switching while no object or no UV is selected.
+- [ ] **5.3** Add nested folders, thumbnails, visibility isolation, locks, multiselect, drag reorder, duplicate and search. Treat a grouped move as one undo. Validate anchors and clipping after reparenting.
+- [ ] **5.4** Implement ordered mask and layer effects. Add paint, fill, generator, levels, curves, blur, sharpen and color correction one family per commit. Support bypass, reorder, reset, copy and independent opacity. Define bottom-to-top evaluation.
+- [ ] **5.5** Expose anchor creation, named output selection, source inspection and consumer navigation. Combine channels from multiple sources. Test a stitched seam producing shadow, highlight and dirt from one painted height source.
+- [ ] **5.6** Add opacity, emission, explicit tangent normals, AO and optional user channels. Define height-derived plus authored normal combination, renormalization and handedness. Distinguish material opacity from layer coverage.
+- [ ] **5.7** Add fill transforms, physical scale, UV selection, repeat, mirror, clamp, object and triplanar gizmos. Test unapplied scale, mirrored transforms, seams and stacked UVs.
+- [ ] **5.8** Add apply, rasterize, merge visible and flatten-to-copy with a preview of references that will be lost. Preserve original editable content by default. Compare all output channels before and after.
+- [ ] **5.9** Add channel solo, mask overlay, checker scale, neutral lighting and environment rotation. Verify compact screens, high DPI, keyboard navigation, tablet use and restoring the previous viewport state.
+
+### 6. Mesh baking
+
+- [ ] **6.1** Add a bake panel with target sets, high sources, cage, UVs, resolution, map list and estimated memory. Validate degenerate triangles, missing UVs, overlaps, inconsistent normals and invalid cage topology before starting.
+- [ ] **6.2** Support explicit source collections and suffix matching. Preview matched and unmatched pairs. Isolate pairs for exploded baking while allowing separately selected AO occluders. Test duplicate names and transformed instances.
+- [ ] **6.3** Integrate selected-to-active ray projection and tangent normals. Add cage extrusion, custom cages, front and rear distances, ray miss and wrong-hit overlays. Test a beveled source over a low mesh with mirrored UVs.
+- [ ] **6.4** Add object and world normals, normalized position, UV coverage, material ID, object ID and named attributes. Preserve discrete values through filtering. Test exact ID selection and transformed objects.
+- [ ] **6.5** Add per-texel AO, bent normals and thickness with deterministic samples, distance limits and self-occlusion controls. Define open-surface miss behavior. Compare an isolated plane, enclosed corner and slab of known thickness.
+- [ ] **6.6** Generate signed height, displacement, curvature and cavity from selected geometry or baked normals. Expose radius in object units or texels. Test smooth faces, hard creases and UV seams independently.
+- [ ] **6.7** Bind sculpt layer masks, relief and color attributes. Preserve the existing sculpt refresh workflow. Check stale signatures after sculpt, modifier, transform, source selection and topology edits.
+- [ ] **6.8** Bake explicit sparse UDIM lists and multiple sets. Add supersampling, edge padding, island-aware dilation and matching adjacent tile sampling. Verify 1001, 1002 and 1011 with an absent neighbor and a crossing island.
+- [ ] **6.9** Cache per-map signatures. Rebake only invalid outputs. Stage a complete replacement and commit atomically. Cancel halfway through a multi-set job and confirm existing maps, anchors and painted masks survive.
+- [ ] **6.10** Add queue progress, per-map inspection, failed-ray counts, saved bake presets and background operators. Reproduce the same bake from a clean file without a window.
+
+### 7. Generator and smart material workflows
+
+- [ ] **7.1** Define a common generator interface for map roles, optional fallback inputs, physical scale, seed, exposed controls and channel outputs. Separate map-dependent variation from the artist's painted override.
+- [ ] **7.2** Build reusable mask primitives for edge width, cavity contrast, position gradients, slope, ID selection, thickness and directional falloff. Validate analytic test meshes before artistic tuning.
+- [ ] **7.3** Compose edge damage, paint chips, scratches, metal exposure and oxidation. Check that wear follows convex edges and recess dirt remains independent. Author controlled clean, typical and extreme previews.
+- [ ] **7.4** Add dust, runoff, mud, moss and snow with editable gravity and occlusion. Verify world-up behavior after rotating an object and provide an object-space alternative.
+- [ ] **7.5** Add skin variation, pores, veins, scale ridges, fabric weave, seam wear and painterly highlights. Share existing surface settings without coupling edits to sculpt layers.
+- [ ] **7.6** Create Smart Material from a folder and Smart Mask from effects. Classify dependencies as portable, bind-on-apply or object-specific. Offer to exclude or freeze local paint. Show exactly what a recipe will include.
+- [ ] **7.7** Add drag-to-insert, editable instances, local copies, reset, replace and deliberate version updates with a change preview. Preserve local paint and expose conflicts. Verify two instances do not share accidental state.
+
+### 8. Material Designer editor and graph runtime
+
+- [ ] **8.1** Compare a dedicated registered node tree with a restricted compositor group prototype using one noise-to-height example. Prefer a dedicated material tree with shared operations. Record ownership, group support, undo, asset compatibility and headless behavior before committing the file format.
+- [ ] **8.2** Register the chosen tree, editor context, menus, search and output node. Use existing node editor navigation, frames, reroutes, copy, paste and undo. Open a graph independently of the object using it.
+- [ ] **8.3** Add typed sockets for scalar, color, signed height, vector, normal, ID, mask and material bundle. Specify explicit conversion rules for data and color. Report invalid connections on the offending socket.
+- [ ] **8.4** Compile reachable outputs to the evaluation API in 1.6. Reject graph and nested-group cycles, skip unused branches and compute shared subgraphs once per request. Compare a diamond graph to a manual composition.
+- [ ] **8.5** Define parent-relative and absolute resolution, non-square images, pixel centers, edge addressing, physical size, seed inheritance and per-instance overrides. Ensure random results are independent of thread and tile order.
+- [ ] **8.6** Add an optional Designer workspace with node library, graph, pinned 2D result, lit 3D preview, properties and output strip. Offer plane, sphere, cylinder, cube and selected mesh, tiled preview, histogram and pixel readout.
+- [ ] **8.7** Expose parameters with stable IDs, units, range, default, grouping, descriptions and optional visibility conditions. Support nested graphs and local overrides. Test rename, reorder, removed inputs and migration of saved instances.
+- [ ] **8.8** Allow a graph to act as a fill, mask, filter, brush alpha or multi-channel material. Bind required mesh maps from the active set. Evaluate the same graph in Designer, Paint and background export and compare all channels.
+- [ ] **8.9** Add node timing, cache status, preview quality indicator, missing input diagnostics and cancel. Editing an unrelated branch must not regenerate a pinned preview.
+- [ ] **8.10** Publish an editable graph through L5 with presets, thumbnails, version and dependency list. Reopen on another profile, edit an exposed parameter and regenerate without a source scene.
+
+### 9. Procedural node library
+
+For each family, register searchable nodes, documentation, a tiny example graph, CPU
+reference tests, tile-edge checks, a thumbnail and performance measurements. Split large
+families by operation. Enable GPU implementations only after comparison. For whole-image
+operations, publish peak memory and an explicit fallback when the budget is insufficient.
+
+- [ ] **9.1** Sources and arithmetic. Constants, image, UV, coordinates, mesh maps, remap, clamp, math, vector operations, comparison and switch. Test invalid division and nonfinite inputs.
+- [ ] **9.2** Shapes. Rectangle, ellipse, polygon, star, capsule, rounded corners and signed distance combinations. Verify antialiasing and edge width at 256 and 4096 pixels.
+- [ ] **9.3** Transform and compositing. Affine transform, mirror, crop, repeat, polar mapping, channel split/combine, blend and alpha composition. Check pixel-center alignment and round trips.
+- [ ] **9.4** Noise and pattern adapters. Existing generators, seamless gradient noise, cells, fractal, directional noise, clouds and grunge. Sample a 3 × 3 repeat and check seams and seed repeatability.
+- [ ] **9.5** Distribution. Brick, tile generator, tile sampler, weave and splatter with density maps, rotation, scale jitter, masks and stable per-cell IDs. Test wraparound and deterministic overlap order.
+- [ ] **9.6** Tone and color. Histogram, levels, scan, range select, curves, gradient map, palette quantization and color adjustment. Handle flat inputs and preserve HDR values where defined.
+- [ ] **9.7** Neighborhood filters. Gaussian, directional and slope blur, sharpen, high pass, edge detection and relief. Compare tiled results at maximum radius with full-frame reference.
+- [ ] **9.8** Distortion. Scalar, directional and vector warp, swirl and displacement. Bound source reads, fall back to a full input for unbounded offsets and test extreme strengths.
+- [ ] **9.9** Morphology. Dilate, erode, distance transform, bevel and outline. Test empty masks, all-white masks, holes and thin details. Document pixel and physical units.
+- [ ] **9.10** Regions. Connected components, flood fill, stable random per island, bounding box, centroid, gradient and per-island color. Merge labels across processing tiles and optional repeating edges. Test diagonal connectivity.
+- [ ] **9.11** Surface conversion. Height to tangent normal, normal blend, normal to curvature, height AO and cavity. Calibrate with ramps, flat surfaces and a sphere. Label approximate height-based effects separately from ray bakes.
+- [ ] **9.12** Material operations. Bundle and unpack, height-aware blending, channel override, weathering, mask composition and packed output. Preserve untouched channels when one input lacks them.
+- [ ] **9.13** Assemble three reference graphs. Build chipped bricks with randomized islands, woven fabric with directional threads and reptile scales with shared relief. Verify at preview and export sizes, including instance overrides.
+
+### 10. Authoring and exchange
+
+- [ ] **10.1** Add graph templates for a tileable material, mesh-aware generator, image filter, decal and brush. Show incompatible inputs before publishing. Provide a one-action preview on the current object.
+- [ ] **10.2** Add reusable subgraphs, extract-selection-to-group, exposed controls and a preset browser. Preserve output equivalence after extraction and reopening.
+- [ ] **10.3** Support publishing a frozen image set alongside editable source. Record scale, normal orientation, color encoding, alpha semantics and required map roles. Verify reimport into a clean Principled material.
+- [ ] **10.4** Provide documented Python operators for evaluate, bake, validate, publish and batch export. Accept explicit data arguments for headless use. Emit machine-readable per-output errors and a failing process result on incomplete jobs.
+- [ ] **10.5** Run an independent authoring exercise. Build a clay tile material from an empty graph, expose glaze and crack density, publish, paint a mask and export without modifying code. Record confusing steps and fix the top blockers.
+
+### 11. Stroke history and resolution changes
+
+- [ ] **11.1** Introduce optional recorded layers. Preserve imported pixels and old paintings as immutable starting images at their true resolution. Show whether each source is procedural, replayable or raster-only.
+- [ ] **11.2** Capture brush version, tip assets, pressure, tilt, rotation, spacing, time, seed, symmetry, tool mode, mapping, color, channel settings and target IDs. Store sampled inputs in versioned chunks with transaction boundaries.
+- [ ] **11.3** Record UV coordinates for 2D and surface hits, primitive identity, barycentric coordinates, object transforms and view projection for 3D. Retain occlusion and seam rules. Replay across UV seams and material slots.
+- [ ] **11.4** Start with Draw and Ctrl erase. Compare direct and replayed results including slow strokes, clipped starts, seeded scatter and tablet dynamics. Ensure cancellation leaves no partial history.
+- [ ] **11.5** Add stroke selection, disable, delete and parameter edits with checkpoint invalidation. Test undo and redo across strokes, layer edits, file saves and brush changes.
+- [ ] **11.6** Snapshot dependencies for clone, smudge, pickup, texture sampling and stencil tools. When exact replay is unavailable, store an explicit raster checkpoint and disclose its resolution. Never claim restored detail from upsampling.
+- [ ] **11.7** Add change-resolution preview with estimated memory and time. Replay from original inputs, regenerate procedural sources and rebake only affected maps. Test 1K → 4K → 1K against independent runs. Cancel without replacing old buffers.
+- [ ] **11.8** Implement UV transfer on unchanged topology, then closest-surface or cage reprojection for changed topology. Preview missed, ambiguous and back-facing hits. Keep an untouched source and allow local repairs before acceptance.
+- [ ] **11.9** Bound checkpoint growth and compact only with explicit consent. Interrupt save and reload from the last consistent state. Verify recovery with missing external tips and deleted temporary caches.
+
+### 12. Specialized painting tools
+
+- [ ] **12.1** Add face, connected element, UV island, material and ID fills with additive, subtractive and replace modes. Test mirrored UVs, hidden faces and operations spanning sets.
+- [ ] **12.2** Add editable surface paths with handles, spacing, twist, taper, closed loops and repeatable stitch stamps. Recompute normals at bends and preserve path position on a deforming mesh with stable topology.
+- [ ] **12.3** Add continuous ribbon strokes with width profiles and texture phase. Test tight corners, seams, joins and end caps. Save editable paths as independent layer sources.
+- [ ] **12.4** Add decal placement, surface wrapping, projection depth, backface limits, handles, opacity and channel selection. Test a curved helmet, a thin wall and multiple UV tiles.
+- [ ] **12.5** Add projected reference images and stencils with lockable camera, flip, scale and rotation. Restore viewport state on cancel. Verify color handling against imported swatches.
+- [ ] **12.6** Add aligned multi-channel clone with source-layer selection, fixed offset and a snapshot to prevent feedback. Test copying normal details across tangent changes.
+- [ ] **12.7** Add correlated material stamps for bolts, scars, seams and panels. Rotate tangent normals with the stamp. Support pressure-controlled height separately from opacity.
+- [ ] **12.8** Introduce deterministic particle trails for rain, drips, cracks and impact scatter. Limit step count, respect boundaries and save seed and field settings. Compare interactive and replay paths.
+- [ ] **12.9** Run a practical painting review with mouse and physical tablet, quick tool switching and 2D/3D interchange. Check pressure calibration, hover cursor, Ctrl erase, keyboard navigation and legacy shortcuts.
+
+### 13. Production delivery
+
+- [ ] **13.1** Replace consecutive-only assumptions throughout setup, compositing, previews, patterns, packing, merge, painting and export. Preserve the old tile count API for version 1. Test gaps, non-square images and missing tiles.
+- [ ] **13.2** Add batch set management with per-set resolution, map overrides, shared settings and per-set status. Test one stroke spanning materials with different resolutions and one locked target.
+- [ ] **13.3** Define export templates with filename tokens, per-channel routing, constants, inversion, alpha, color encoding, normal convention, padding, precision and format. Keep current PNG and EXR options. Add 8-bit PNG and TGA with explicit clipping warnings.
+- [ ] **13.4** Ship separate PBR, glTF ORM, Unreal-style packed, Unity metallic/smoothness, unlit and displacement presets. Validate each against a documented target configuration. Test constant channels, smoothness inversion and both normal conventions.
+- [ ] **13.5** Distinguish paint-only, evaluated material channels and renderer-baked custom shader output. Identify unsupported links in preflight. Compare direct evaluation, exported maps and a reimported Principled material under neutral light.
+- [ ] **13.6** Preview filenames, collisions, estimated disk use, missing sources and stale maps. Stage outputs in a temporary directory, verify reads and publish a complete versioned folder. Test cancellation, full disk and duplicate sanitized names.
+- [ ] **13.7** Add portable project collection, dependency audit, path remap and relink by content hash. Open with empty preferences, offline and on another platform. Confirm local edits remain independent of updates.
+- [ ] **13.8** Export a multi-set character including painted skin, woven cloth, painted metal and transparent decals. Inspect seams, normal orientation, roughness, alpha, file names and map counts. Record any target applications not actually tested.
+
+### 14. Release qualification
+
+- [ ] **14.1** Run old-file migration and new-file round trips, linked data, append, duplication, undo, autosave recovery, cache deletion and interrupted jobs. Keep version 1 fixtures read-only.
+- [ ] **14.2** Run CPU and available GPU backend comparisons on Linux and Windows, then other supported platforms where available. Record skipped devices explicitly. Test headless CPU-only operation and low-memory fallback.
+- [ ] **14.3** Run performance and endurance scenarios below. Collect slow operations and memory growth with reproducible traces. Resolve data loss, visible tile seams, wrong exports and unbounded growth before release.
+- [ ] **14.4** Complete three timed artist exercises with fresh preferences. Texture a prop from a recipe, build a procedural material, then reproject and export a character. Record time to first material, failed actions and recovery.
+- [ ] **14.5** Ship quick starts, node and map references, supported replay modes, library setup, migration and troubleshooting. Test examples from a clean install. Publish known limitations alongside measurements and the catalog report.
+
+### 15. BlendPhys integrations after the core is stable
+
+- [ ] **15.1** Drive live paint effects from sculpt masks and relief changes. Invalidate affected regions, coalesce rapid sculpt updates and avoid dependency cycles. Demonstrate wrinkles driving shadows without changing geometry.
+- [ ] **15.2** Share an explicit pattern asset between sculpt geometry and painted channels with independent overrides. Check scale alignment after transforms and detaching one instance.
+- [ ] **15.3** Expose garment seam distance, panel ID, grain direction and stitch paths as material inputs. Verify continuity across sewn panels and disclose missing attributes after remeshing.
+- [ ] **15.4** Consume recorded contact, sliding distance and strain fields as optional wear inputs. Use cached simulation data and explicit frame ranges. Scrubbing or exporting must not advance the simulation.
+- [ ] **15.5** Add pose-dependent wrinkle and stretch masks with a rest reference. Test random frame access and rendering. Offer frozen output for export and document animated texture costs.
+- [ ] **15.6** Convert existing painterly treatments into composable graph presets. Demo a stylized character with baked highlights, directional grain and hand-painted corrections in Eevee and Cycles.
+
+### 16. Expansion decisions
+
+- [ ] **16.1** Review artist task failures, slowest graph operations, export requests and catalog gaps. Rank the next work by observed impact. Keep optional projects independent of file compatibility.
+- [ ] **16.2** Evaluate additional graph math, OpenPBR channels, vector inputs, third-party interchange and advanced brush import in separate feasibility notes. Record format coverage, dependencies, redistribution constraints and test fixtures before selecting any implementation.
+- [ ] **16.3** Repeat L9 release reviews for each content wave. Archive reproducible build instructions and migration tests for earlier catalog versions.
+
+## Verification and performance contract
+
+Register new suites in `tests/python/CMakeLists.txt` under `bl_material_paint_`,
+`bl_material_designer_` and `bl_material_library_`. Put workflow tests beside the
+existing painting tests. Use small synthetic images for rapid CI and opt-in benchmark
+scenes for heavy cases. Put native math tests next to their module. Check whether
+GTests are enabled before claiming native coverage.
+
+```sh
+cmake --build ~/Projects/build_gu --target blender
+# Refresh installed scripts and resources in the configured sibling build.
+cmake --build ~/Projects/build_gu --target install
+ctest --test-dir ~/Projects/build_gu --no-tests=error --output-on-failure \
+  -R '^bl_(texture_paint|stylized_paint|paint_stack|surface_patterns|material_paint_|material_designer_|material_library_)'
+python3 tests/python/sculpt_paint/stylized/foreground_tests.py ~/Projects/build_gu/bin/blender
+```
+
+Check test discovery with `ctest -N` for the newly added prefix separately. A pass of
+legacy tests cannot stand in for a missing new suite. Also exercise sculpt, weight,
+vertex and Grease Pencil when touching shared paint input. Run foreground checks with
+a display. Record the first relevant failure and a short result summary.
+
+| Case | Proposed gate on a recorded reference machine |
+| --- | --- |
+| Interactive brush, 128 px, warm | Median at least 60 FPS single channel 2K, 30 FPS single channel 4K and four channels 2K. Report p95 event-to-display latency separately |
+| Interactive parameter edit | p95 first updated preview within 100 ms at 2K using reduced quality. Measure final refinement separately |
+| Legacy painting | Repeat matched baseline and investigate regressions over 5% before merging |
+| Numerical checks | Exact IDs and seeds. Initial absolute tolerance 1e-5 for normalized float32, 2e-3 for half, one code value for quantized output and 1° for normals. Document exceptions per operation |
+| Large stack | 20 layers at 4K with masks and anchors, then sparse 8K and four UDIMs. Stay within configured cache budgets and report total process and transient peaks separately |
+| Endurance | 30 minutes painting, 100 edits/undos, repeated file switches, device fallback and interrupted exports. No accumulating job handles or unexplained growth after warmup |
+
+Run at least three measured trials after warmup with fixed seeds. Keep cold-cache
+timings separate. Do not equate operator execution time with displayed frame rate.
+At 4K a single float32 RGBA buffer is 256 MiB. Four such channels across twenty
+layers would reach 20 GiB before masks or history. Use this as a stress model,
+not a measurement of current memory use.
+
+## Workflow references
+
+Use these for artist behavior and terminology. All code, test scenes and authored
+content should have independent provenance.
+
+- [Smart materials and masks](https://experienceleague.adobe.com/en/docs/substance-3d-painter/using/features/smart-materials-and-masks)
+- [Anchor points](https://experienceleague.adobe.com/en/docs/substance-3d-painter/using/effects/anchor-point)
+- [Mesh-map roles](https://experienceleague.adobe.com/en/docs/substance-3d-painter/using/content/creating-custom-effects/mesh-map)
+- [Export templates](https://experienceleague.adobe.com/en/docs/substance-3d-painter/using/export/export)
+- [Designer graph parameters](https://experienceleague.adobe.com/en/docs/substance-3d-designer/using/substance-graphs/graph-parameters)
+
+## Results
+
+Append one entry per completed step. Include step ID, build, tests, result,
+measurements where relevant, limitations and the path to any external review files.
