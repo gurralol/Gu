@@ -10,10 +10,11 @@ from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, PointerProperty, StringProperty
 from bpy.types import Operator, Panel, PropertyGroup
 
-from . import material_recipe, paint_maps, paint_stack
+from . import material_recipe, paint_maps, paint_stack, material_pattern_link
 
 
 KINDS = [
+    ('PATTERN', "Shared Pattern", "A common object-space pattern for sculpt and paint"),
     ('SCULPT_MASK', "Sculpt Mask", "Live sculpt mask or a saved sculpt layer mask"),
     ('RELIEF', "Sculpt Relief", "Signed height relative to the mesh sculpt layer basis"),
     ('WRINKLE', "Wrinkle Shadows", "Darken compressed sculpt relief without modifying geometry"),
@@ -21,7 +22,7 @@ KINDS = [
 
 
 class MaterialInputOptions(PropertyGroup):
-    kind: EnumProperty(name="Input", items=KINDS)
+    kind: EnumProperty(name="Input", items=KINDS, default='SCULPT_MASK')
     sculpt_layer: StringProperty(name="Sculpt Layer", description="Leave empty to follow the current sculpt mask")
     gain: FloatProperty(name="Gain", default=1., min=.0001, max=1000.)
     invert: BoolProperty(name="Invert")
@@ -220,10 +221,16 @@ def listen(enable):
     handlers = bpy.app.handlers
     if enable:
         bpy.types.Scene.material_input = PointerProperty(type=MaterialInputOptions)
+        bpy.types.Scene.material_pattern_link = PointerProperty(type=material_pattern_link.MaterialPatternLink)
+        paint_stack.MaterialPaintLayer.pattern_asset = PointerProperty(type=bpy.types.Texture)
+        paint_stack.MaterialPaintLayer.pattern_linked = BoolProperty(default=False)
     else:
         if bpy.app.timers.is_registered(flush):
             bpy.app.timers.unregister(flush)
         del bpy.types.Scene.material_input
+        del bpy.types.Scene.material_pattern_link
+        del paint_stack.MaterialPaintLayer.pattern_asset
+        del paint_stack.MaterialPaintLayer.pattern_linked
         _cache.clear()
         _pending.clear()
     for registry, fn in ((handlers.depsgraph_update_post, updated), (handlers.load_post, reset),
@@ -309,6 +316,9 @@ class VIEW3D_PT_material_inputs(Panel):
         layout = self.layout
         opt = context.scene.material_input
         layout.prop(opt, 'kind', text="")
+        if opt.kind == 'PATTERN':
+            material_pattern_link.draw(layout, context, active(context))
+            return
         if opt.kind == 'SCULPT_MASK':
             layout.prop(opt, 'sculpt_layer')
         layout.prop(opt, 'gain')
@@ -325,4 +335,4 @@ class VIEW3D_PT_material_inputs(Panel):
             row.operator("material.input_layer", text="Freeze").action = 'FREEZE'
 
 
-classes = MaterialInputOptions, MATERIAL_OT_input_layer, VIEW3D_PT_material_inputs
+classes = (MaterialInputOptions, MATERIAL_OT_input_layer, VIEW3D_PT_material_inputs) + material_pattern_link.classes

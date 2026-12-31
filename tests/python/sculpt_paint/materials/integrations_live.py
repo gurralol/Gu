@@ -32,7 +32,7 @@ def run():
     hit('ESC')
     yield .45
     obj = ctx.object
-    if step == '15.1':
+    if step in {'15.1', '15.2'}:
         mat = obj.active_material
         bpy.ops.object.delete()
         bpy.ops.mesh.primitive_grid_add(x_subdivisions=64, y_subdivisions=48, size=3.)
@@ -43,7 +43,7 @@ def run():
     assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
     area = next(a for a in ctx.screen.areas if a.type == 'VIEW_3D')
     area.spaces.active.region_3d.view_distance = 6.
-    if step == '15.1':
+    if step in {'15.1', '15.2'}:
         from mathutils import Euler
         area.spaces.active.region_3d.view_rotation = Euler((.58, .08, .28)).to_quaternion()
         area.spaces.active.overlay.show_overlays = False
@@ -52,6 +52,9 @@ def run():
     area.spaces.active.shading.type = 'MATERIAL'
     ctx.window.event_simulate(type='MOUSEMOVE', value='NOTHING', x=350, y=620)
     opt = ctx.scene.material_input
+    if step == '15.2':
+        opt.kind = 'PATTERN'
+        assert bpy.ops.material.shared_pattern(action='DETACH') == {'CANCELLED'}
     if step == '15.1':
         opt.kind = 'WRINKLE'
         assert bpy.ops.material.input_layer() == {'CANCELLED'}
@@ -63,6 +66,35 @@ def run():
     hit('ESC')
     yield .35
     bpy.ops.ed.undo_push(message="Input")
+    if step == '15.2':
+        assert bpy.ops.material.shared_pattern('EXEC_DEFAULT', True) == {'FINISHED'}
+        master = ctx.scene.material_pattern_link
+        master.paint_scale = .65
+        master.seed = 32
+        assert bpy.ops.material.shared_pattern('EXEC_DEFAULT', True, action='UPDATE') == {'FINISHED'}
+        ctx.preferences.view.ui_scale = 1.25
+        yield .65
+        show(area)
+        yield .5
+        shot('after')
+        hit('ESC')
+        yield .35
+        assert ctx.mode == 'OBJECT'
+        assert stack.active.pattern_asset, list(stack.active.keys())
+        ctx.view_layer.update()
+        bpy.ops.ed.undo_push(message="Pattern Pair")
+        yield .35
+        with ctx.temp_override(area=area, region=next(r for r in area.regions if r.type == 'WINDOW')):
+            assert bpy.ops.material.shared_pattern('EXEC_DEFAULT', True, action='DETACH') == {'FINISHED'}
+        assert not stack.active.pattern_linked
+        yield .45
+        assert bpy.ops.ed.undo() == {'FINISHED'}
+        yield .45
+        now = ctx.object.active_material.paint_stack
+        assert now.active.pattern_linked, (now.active.name, len(now.layers), list(now.active.keys()))
+        bpy.ops.wm.save_as_mainfile(filepath=str(Path(folder)/"Shared Pattern.blend"))
+        print("PASS pattern pair, local scale, detach and undo")
+        return
     assert bpy.ops.material.input_layer('EXEC_DEFAULT', True) == {'FINISHED'}
     if step == '15.1':
         for vertex in obj.data.vertices:

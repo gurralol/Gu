@@ -64,6 +64,41 @@ class Sculpt(unittest.TestCase):
         self.assertIn("matching", live._errors[layer.id_data.session_uid, layer.uid])
 
 
+class Shared(unittest.TestCase):
+    def test_share(self):
+        obj = setup()
+        obj.scale = (1.7, .8, 2.)
+        obj.rotation_euler.z = .4
+        bpy.context.view_layer.update()
+        baseline = live.read(obj.data.vertices, 'co', 3)
+        opt = bpy.context.scene.material_pattern_link
+        opt.size, opt.seed, opt.relief = .26, 13, .04
+        bpy.ops.ed.undo_push(message="Before")
+        bpy.ops.object.mode_set(mode='SCULPT')
+        self.assertEqual(bpy.ops.material.shared_pattern(), {'FINISHED'})
+        layer = obj.active_material.paint_stack.active
+        asset = layer.pattern_asset
+        sculpt = obj.data['_bp_sculpt_layers']
+        native = sculpt['layer_%d' % sculpt['active']]
+        self.assertEqual(native['gu_pattern_asset'], asset)
+        self.assertAlmostEqual(layer.pattern.size, native['size'])
+        expected = np.array([asset.evaluate(co)[3] for co in baseline])
+        current = live.read(obj.data.vertices, 'co', 3)
+        np.testing.assert_allclose(current[:, 2], expected*opt.relief, atol=1e-5)
+        opt.sculpt_scale = .75
+        opt.paint_scale = 1.4
+        opt.seed = 9
+        self.assertEqual(bpy.ops.material.shared_pattern(action='UPDATE'), {'FINISHED'})
+        self.assertAlmostEqual(layer.pattern.size, opt.size*1.4)
+        self.assertFalse(np.array_equal(current, live.read(obj.data.vertices, 'co', 3)))
+        self.assertEqual(bpy.ops.material.shared_pattern(action='DETACH'), {'FINISHED'})
+        opt.seed = 29
+        self.assertEqual(bpy.ops.material.shared_pattern(action='UPDATE'), {'FINISHED'})
+        self.assertEqual(layer.pattern.seed, 9)
+        self.assertEqual(obj.data['_bp_sculpt_layers']['layer_1']['seed'], 29)
+        bpy.ops.object.mode_set(mode='OBJECT')
+
+
 if __name__ == '__main__':
     if not unittest.main(argv=[__file__], exit=False).result.wasSuccessful():
         raise AssertionError("Material input checks failed")
