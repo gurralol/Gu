@@ -224,7 +224,7 @@ adding more generator types.
 - [x] **6.7** Bind sculpt layer masks, relief and color attributes. Preserve the existing sculpt refresh workflow. Check stale signatures after sculpt, modifier, transform, source selection and topology edits.
 - [x] **6.8** Bake explicit sparse UDIM lists and multiple sets. Add supersampling, edge padding, island-aware dilation and matching adjacent tile sampling. Verify 1001, 1002 and 1011 with an absent neighbor and a crossing island.
 - [x] **6.9** Cache per-map signatures. Rebake only invalid outputs. Stage a complete replacement and commit atomically. Cancel halfway through a multi-set job and confirm existing maps, anchors and painted masks survive.
-- [ ] **6.10** Add queue progress, per-map inspection, failed-ray counts, saved bake presets and background operators. Reproduce the same bake from a clean file without a window.
+- [x] **6.10** Add queue progress, per-map inspection, failed-ray counts, saved bake presets and background operators. Reproduce the same bake from a clean file without a window.
 
 ### 7. Generator and smart material workflows
 
@@ -492,3 +492,5 @@ measurements where relevant, limitations and the path to any external review fil
 **6.9** — Release cdb024ffe34e passed `bake_test.py` 14/14 three times and `bake_live.py`. Changing only the sample count rebaked AO alone. Cancelling halfway through a two-set job and failing an assignment on the second set retained every original image, anchor and dirty mask. Fixed unstable cache keys caused by unused generated UVs on a beveled high mesh. Signatures include the low UVs and relevant input data. Staged outputs still consume memory until publication.
 
 **5.4a** — Factory foreground at 1280 × 940 and 125% scale selected the new paint image, restored the layer canvas and verified Blender’s active brush slot. Background tests check half opacity, bypass, reset, invalid moves and an independent duplicate. Each effect uses a packed image. The ordinary painted layer mask remains a separate final override. Live effects currently use one tile.
+
+**6.10** — Release cdb024ffe34e passed `bake_test.py` 15/15, including saving a named preset, reopening an unbaked project in a clean background session, applying it and regenerating bit-identical maps via `bpy.ops.material.bake_setup()`. Foreground `bake_live.py` inspected RAY_ERRORS in an unpinned Image Editor, restored the previous image and mode, undid a bake, cancelled a 128-sample run mid-job with Escape, and completed a retry. See `~/Documents/ChatGPT/BlendPhys/Materials/Stage3/Bake/bake-progress.png`. Progress is estimated. Geometry validation, filtering and image packing run on the main thread and can delay cancellation.

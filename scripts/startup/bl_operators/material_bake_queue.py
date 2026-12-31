@@ -121,8 +121,10 @@ def tasks(context, requested=None):
                     staged.append((stack, name, image, keys[tile][role]))
                     image['material_bake'] = True
                     if role == 'RAY_ERRORS':
-                        result['misses'] += int(pixels[..., 0].sum())
-                        result['wrong'] += int(pixels[..., 1].sum())
+                        image["misses"] = int(pixels[..., 0].sum())
+                        image["wrong"] = int(pixels[..., 1].sum())
+                        result['misses'] += image["misses"]
+                        result['wrong'] += image["wrong"]
                     else:
                         result['maps'] += 1
             yield finished / total, target.mat.name

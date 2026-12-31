@@ -42,12 +42,12 @@ def start():
     step(dialog)
 
 
-def dialog():
+def dialog(callback=None):
     area = next(a for a in bpy.context.screen.areas if a.type == 'VIEW_3D')
     region = next(r for r in area.regions if r.type == 'WINDOW')
     with bpy.context.temp_override(area=area, region=region):
         assert bpy.ops.material.bake_setup('INVOKE_DEFAULT') == {'RUNNING_MODAL'}
-    step(cancel)
+    step(callback or cancel)
 
 
 def cancel():
@@ -75,9 +75,43 @@ def check():
     bpy.ops.ed.undo_push(message="Before Bake")
     assert bpy.ops.material.bake_setup('EXEC_DEFAULT', True) == {'FINISHED'}
     assert bpy.context.object.active_material.paint_stack.maps['TANGENT_NORMAL'].image.packed_file
+    area = next(a for a in bpy.context.screen.areas if a.type == 'PROPERTIES')
+    area.type = 'IMAGE_EDITOR'
+    space = area.spaces.active
+    original = space.image, space.mode
+    settings.inspect_map = 'RAY_ERRORS'
+    assert bpy.ops.material.inspect_bake() == {'FINISHED'}
+    assert space.image == bpy.context.object.active_material.paint_stack.maps['RAY_ERRORS'].image
+    assert bpy.ops.material.inspect_bake(restore=True) == {'FINISHED'}
+    assert (space.image, space.mode) == original
+    area.type = 'PROPERTIES'
     assert bpy.ops.ed.undo() == {'FINISHED'}
     assert not bpy.context.object.active_material.paint_stack.maps
-    print("PASS mesh map dialog, cancel, UV recovery")
+    bpy.context.scene.material_bake.samples = 128
+    step(lambda: dialog(lambda: confirm(stop_job)))
+
+
+def confirm(callback):
+    for value in ('PRESS', 'RELEASE'):
+        bpy.context.window.event_simulate(type='RET', value=value)
+    step(callback)
+
+
+def stop_job():
+    bpy.ops.screen.screenshot(filepath=str(Path(sys.argv[-1]) / "bake-progress.png"))
+    escape()
+    step(retry)
+
+
+def retry():
+    assert not bpy.context.object.active_material.paint_stack.maps
+    bpy.context.scene.material_bake.samples = 8
+    dialog(lambda: confirm(done))
+
+
+def done():
+    assert bpy.context.object.active_material.paint_stack.maps['TANGENT_NORMAL'].image.packed_file
+    print("PASS mesh map dialog, cancel, UV recovery, inspect, undo and queue completion")
     bpy.ops.wm.quit_blender()
 
 

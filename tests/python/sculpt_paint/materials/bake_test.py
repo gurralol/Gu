@@ -445,6 +445,36 @@ class BakeTest(unittest.TestCase):
         self.assertEqual(self.stack.active.mask, mask)
         self.assertEqual(self.stack.layers[-1].effects[0].anchor_uid, anchor)
 
+    def test_preset_background(self):
+        import tempfile
+        from pathlib import Path
+        self.choose('MATERIAL_ID', 'NORMAL', 'AO')
+        self.mat.pass_index = 53
+        settings = self.options
+        settings.samples = 11
+        settings.supersample = '2'
+        settings.padding = 2
+        preset = bpy.ops.material.bake_preset
+        self.assertEqual(preset(action='SAVE', name="Study"), {'FINISHED'})
+        self.assertEqual(preset(action='SAVE', name="Study"), {'CANCELLED'})
+        settings.samples = 3
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "source.blend")
+            bpy.ops.wm.save_as_mainfile(filepath=path)
+            settings.samples = 11
+            self.assertEqual(bpy.ops.material.bake_setup(), {'FINISHED'})
+            before = {m.name: self.image(m.name) for m in self.stack.maps}
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+            self.stack = bpy.context.object.active_material.paint_stack
+            self.assertFalse(self.stack.maps)
+            self.assertEqual(preset(action='APPLY'), {'FINISHED'})
+            self.assertEqual(bpy.context.scene.material_bake.samples, 11)
+            self.assertEqual(bpy.ops.material.bake_setup(), {'FINISHED'})
+            for name, pixels in before.items():
+                np.testing.assert_array_equal(self.image(name), pixels)
+            self.assertEqual(preset(action='REMOVE'), {'FINISHED'})
+
 
 if __name__ == "__main__":
     if not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(BakeTest)).wasSuccessful():

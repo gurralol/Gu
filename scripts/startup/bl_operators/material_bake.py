@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from typing import NamedTuple
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
+from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
 from bpy.types import Operator, PropertyGroup
 
 from . import paint_maps
@@ -29,6 +29,8 @@ def mesh_only(_self, obj):
 
 
 class MaterialBakeSettings(PropertyGroup):
+    preset: StringProperty(name="Preset")
+    inspect_map: StringProperty(name="Inspect")
     incremental: BoolProperty(name="Only Changed Maps", default=True,
                               description="Reuse valid outputs when geometry and relevant settings still match")
     tiles: StringProperty(name="UV Tiles", description="Comma-separated UDIMs, empty for all bound tiles")
@@ -366,6 +368,11 @@ def draw_settings(layout, context):
         layout.label(text=str(ex), icon='ERROR', translate=False)
         sets = []
     if options.page == 'COMMON':
+        row = layout.row(align=True)
+        row.prop_search(options, "preset", context.scene, "material_bake_presets")
+        row.operator("material.bake_preset", text="", icon='IMPORT').action = 'APPLY'
+        row.operator("material.bake_preset", text="", icon='ADD').action = 'SAVE'
+        row.operator("material.bake_preset", text="", icon='REMOVE').action = 'REMOVE'
         layout.prop(options, "scope")
         if obj and obj.type == 'MESH':
             layout.prop_search(options, "uv", obj.data, "uv_layers", text="UV Map")
@@ -451,42 +458,214 @@ def draw_projection(layout, options, sets):
         layout.prop(options, "occluders")
 
 
+class MaterialBakePreset(PropertyGroup):
+    settings: StringProperty(options={'HIDDEN'})
+
+
+def portable_settings(options):
+    """Keep local scene objects, explicit selection and the last page out of presets."""
+    excluded = {'scope', 'uv', 'tiles', 'high', 'cage', 'sources', 'occluders', 'use_selected',
+                'page', 'preset', 'inspect_map'}
+    return {name: getattr(options, name) for name in MaterialBakeSettings.__annotations__ if name not in excluded}
+
+
+class MATERIAL_OT_bake_preset(Operator):
+    """Save or recall common settings and map choices in this project, keeping targets and sources"""
+    bl_idname = "material.bake_preset"
+    bl_label = "Mesh Map Preset"
+    bl_options = {'UNDO'}
+    action: EnumProperty(items=[('SAVE', "Save Preset", ""), ('APPLY', "Apply Preset", ""),
+                                ('REMOVE', "Remove Preset", "")], options={'SKIP_SAVE'})
+    name: StringProperty(name="Name", options={'SKIP_SAVE'})
+
+    def invoke(self, context, event):
+        if self.action == 'SAVE':
+            return context.window_manager.invoke_props_dialog(self, title="Save Mesh Map Preset")
+        if self.action == 'REMOVE':
+            return context.window_manager.invoke_confirm(self, event, title="Remove Mesh Map Preset?")
+        return self.execute(context)
+
+    def draw(self, context):
+        self.layout.prop(self, "name")
+        self.layout.label(text="Saves settings in this project, excluding object references")
+
+    def execute(self, context):
+        import json
+        opts = context.scene.material_bake
+        presets = context.scene.material_bake_presets
+        item = presets.get(opts.preset)
+        if self.action == 'SAVE':
+            name = self.name.strip()
+            if not name or name in presets:
+                self.report({'WARNING'}, "Enter a new preset name")
+                return {'CANCELLED'}
+            item = presets.add()
+            item.name = opts.preset = name
+            item.settings = json.dumps(portable_settings(opts), sort_keys=True)
+        elif not item:
+            self.report({'WARNING'}, "Choose a saved preset")
+            return {'CANCELLED'}
+        elif self.action == 'REMOVE':
+            presets.remove(presets.find(opts.preset))
+            opts.preset = ''
+        else:
+            previous = portable_settings(opts)
+            try:
+                values = json.loads(item.settings)
+                if not isinstance(values, dict) or values.keys() != previous.keys():
+                    raise ValueError("Unsupported preset")
+                for key, value in values.items():
+                    if type(value) is not type(previous[key]):
+                        raise ValueError("Invalid preset value")
+                    setattr(opts, key, value)
+            except (TypeError, ValueError, OverflowError, RecursionError):
+                for key, value in previous.items():
+                    setattr(opts, key, value)
+                self.report({'WARNING'}, "Choose a compatible mesh map preset")
+                return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+def _editor(context):
+    return next((area for area in context.screen.areas if area.type == 'IMAGE_EDITOR'
+                 and not area.spaces.active.use_image_pin), None) if context.screen else None
+
+
+_previous = {}
+
+
+class MATERIAL_OT_inspect_bake(Operator):
+    """Display a map in an unpinned Image Editor without changing the layer's paint target"""
+    bl_idname = "material.inspect_bake"
+    bl_label = "Inspect Mesh Map"
+    restore: BoolProperty(options={'SKIP_SAVE'})
+
+    def execute(self, context):
+        area = _editor(context)
+        if not area:
+            self.report({'WARNING'}, "Open an unpinned Image Editor")
+            return {'CANCELLED'}
+        key = area.as_pointer()
+        space = area.spaces.active
+        if self.restore and key in _previous:
+            uid, mode = _previous.pop(key)
+            space.image = next((im for im in bpy.data.images if im.session_uid == uid), None)
+            space.mode = mode
+        else:
+            mat = getattr(context.object, "active_material", None)
+            entry = mat and mat.paint_stack.maps.get(context.scene.material_bake.inspect_map)
+            if not entry or not entry.image:
+                self.report({'WARNING'}, "Choose a baked mesh map")
+                return {'CANCELLED'}
+            _previous.setdefault(key, (space.image.session_uid if space.image else None, space.mode))
+            space.mode = 'VIEW'
+            space.image = entry.image
+        area.tag_redraw()
+        return {'FINISHED'}
+
+
 class MATERIAL_OT_bake_setup(Operator):
     """Configure and validate mesh maps without leaving the paint workspace"""
     bl_idname = "material.bake_setup"
     bl_label = "Bake Mesh Maps"
     bl_options = {'UNDO'}
+    _interactive = False
+    _worker = None
+    _timer = None
 
     def invoke(self, context, _event):
+        self._interactive = True
         return context.window_manager.invoke_props_dialog(self, width=440, confirm_text="Bake Mesh Maps")
 
     def draw(self, context):
         draw_settings(self.layout, context)
 
     def execute(self, context):
+        if self._interactive and not bpy.app.background:
+            from .material_bake_queue import tasks
+            wm = context.window_manager
+            self._worker = tasks(context)
+            self._timer = wm.event_timer_add(.03, window=context.window)
+            wm.progress_begin(0, 100)
+            wm.modal_handler_add(self)
+            return {'RUNNING_MODAL'}
         try:
             result = bake(context)
         except (ValueError, RuntimeError, MemoryError) as ex:
             self.report({'WARNING'}, str(ex))
             return {'CANCELLED'}
-        self.report({'INFO'}, f"Baked {result['maps']} maps, {result['misses']} misses, {result['wrong']} backfaces")
+        return self.finished(result)
+
+    def finished(self, result):
+        self.report({'INFO'}, f"Baked {result['maps']} maps · Reused {result['skipped']} · "
+                    f"{result['misses']} misses · {result['wrong']} backfaces")
         return {'FINISHED'}
+
+    def cancel(self, context):
+        if self._timer:
+            context.window_manager.event_timer_remove(self._timer)
+            self._timer = None
+            context.window_manager.progress_end()
+            context.workspace.status_text_set(None)
+        if self._worker:
+            self._worker.close()
+            self._worker = None
+
+    def modal(self, context, event):
+        if event.type == 'ESC':
+            self.cancel(context)
+            self.report({'INFO'}, "Bake cancelled. Original maps retained")
+            return {'CANCELLED'}
+        if event.type != 'TIMER':
+            return {'RUNNING_MODAL'}
+        try:
+            amount, label = next(self._worker)
+        except StopIteration as done:
+            self.cancel(context)
+            return self.finished(done.value)
+        except Exception as ex:
+            self.cancel(context)
+            self.report({'WARNING'}, str(ex))
+            return {'CANCELLED'}
+        context.window_manager.progress_update(amount*100)
+        context.workspace.status_text_set(f"Baking {label} · {amount:.0%} · Esc to cancel")
+        return {'RUNNING_MODAL'}
 
 
 def draw_bake(layout, context):
     layout.operator("material.bake_setup", icon='RENDER_STILL')
+    stack = context.object.active_material.paint_stack
+    editor = _editor(context)
+    if editor and editor.as_pointer() in _previous:
+        layout.operator("material.inspect_bake", text="Restore Previous Image", icon='LOOP_BACK').restore = True
+    if not stack.maps:
+        return
+    options = context.scene.material_bake
+    if editor:
+        row = layout.row(align=True)
+        row.prop_search(options, "inspect_map", stack, "maps", text="Inspect")
+        row.operator("material.inspect_bake", text="", icon='HIDE_OFF')
+    else:
+        layout.label(text="Inspect maps in an unpinned Image Editor", icon='INFO')
+    errors = stack.maps.get("RAY_ERRORS")
+    if errors and errors.image:
+        layout.label(text=f"Misses: {errors.image.get('misses', 0)} · Backfaces: {errors.image.get('wrong', 0)}")
 
 
-_registered = (MaterialBakeSettings, MATERIAL_OT_check_bake, MATERIAL_OT_bake_setup)
+_registered = (MaterialBakeSettings, MaterialBakePreset, MATERIAL_OT_check_bake, MATERIAL_OT_bake_setup,
+               MATERIAL_OT_bake_preset, MATERIAL_OT_inspect_bake)
 
 
 def register():
     for cls in _registered:
         bpy.utils.register_class(cls)
     bpy.types.Scene.material_bake = PointerProperty(type=MaterialBakeSettings)
+    bpy.types.Scene.material_bake_presets = CollectionProperty(type=MaterialBakePreset)
 
 
 def unregister():
+    _previous.clear()
+    del bpy.types.Scene.material_bake_presets
     del bpy.types.Scene.material_bake
     for cls in reversed(_registered):
         bpy.utils.unregister_class(cls)
