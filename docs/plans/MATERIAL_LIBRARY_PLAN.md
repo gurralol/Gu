@@ -331,6 +331,8 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L8.3** Render a contact sheet per pack and usage examples in Eevee and Cycles. Inspect all thumbnails and representative full-size results. Recheck every flagged edge case and changed dependency.
 - [x] **L8.4** Freeze the manifest, dependency list, acknowledgments, evidence register, release notes, size tables and reproducible build recipe. Verify the release artifact against the frozen manifest before distribution.
 
+- [x] **L8.4a** Reconcile pilot revisions against the retained Core files without changing approvals or frozen archives.
+
 ### L9. Growth toward 7,600
 
 - [ ] **L9.1** Review search gaps and failed artist tasks from voluntary feedback. Compare the usefulness of new materials, brushes and reusable generators. Rebalance future category targets only with a recorded decision.
@@ -707,3 +709,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L8.2** — Combined gate for L8.2a and L8.2b. Checked Stage5/Install/Migration.json and Hosted.json against SHA-256 of Migration.blend and Packs/stylized.zip, both offline reopen flags and exactly one ZIP request. The five per-pack reports in migration order contain 970 IDs, all unique, including every pilot ID. The 191-item Stylized offline report matches the independent loopback installation. [Repeat procedure](materials/ONLINE.md). No public deployment.
 
 **L8.4** — `launch_freeze.py freeze` and a separate `verify` passed against all five exact archives and the supporting evidence. `Stage5/ReleaseCandidate/Freeze/Checksums.json` SHA-256 `379ffd4fe85ebde41c02912c24f6f02b0629ff8ca568dfe07605149c4b197c15`. All 29 library unit tests passed, including changed or missing evidence and overwrite refusal. The [collection guide](materials/LAUNCH.md) links the [build recipe](../../tools/painting/library/studies/REBUILD.md). Frozen for internal review only. No public release, no inferred permissions and no uploads.
+
+**L8.4a** — The six pilot records were authored in Stage 2 as revision 1 and rebuilt in Stage 3 as revision 2. Stage 4 retained the exact revision 2 payloads. Recorded their local source and authoring transitions through revision 2, with no permission or release approval inferred. `pilot_revisions.py`, `launch_freeze.py verify` and all 30 unit tests passed, including rejection of payload, status and approval changes. `Stage5/ReleaseCandidate/RevisionAudit.json` supplements the unmodified historical freeze. All 970 ledger revisions now match and the original checksum remains valid.

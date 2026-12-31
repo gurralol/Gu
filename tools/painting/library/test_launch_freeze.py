@@ -29,3 +29,25 @@ class Snapshot(unittest.TestCase):
             (root / 'ReleaseCandidate/Freeze').mkdir(parents=True)
             with self.assertRaisesRegex(ValueError, "earlier snapshot"):
                 freeze(root)
+
+
+class PilotCorrections(unittest.TestCase):
+    def test_scoped_audit(self):
+        from copy import deepcopy
+        from pilot_revisions import REVISED, reconcile
+        holds = ['awaiting review', 'local-only native schema']
+        before = dict(groups=dict(ledger=dict(proposed=6)), blockers={}, approved=0,
+                      items={uid: dict(version=2, ledger='proposed', sha256='unchanged',
+                                       blockers=holds + ['review ledger revision differs from local revision'])
+                             for uid in REVISED})
+        after = deepcopy(before)
+        for row in after['items'].values():
+            row.update(ledger='authored', blockers=holds)
+        reconcile(before, after)
+        for change in (dict(version=3), dict(blockers=[]), dict(sha256='changed'), dict(ledger='reviewed')):
+            changed = deepcopy(after)
+            changed['items']['offline-base-001'].update(change)
+            with self.assertRaises(ValueError):
+                reconcile(before, changed)
+        with self.assertRaises(ValueError):
+            reconcile(before, dict(after, approved=1))

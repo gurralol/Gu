@@ -66,10 +66,15 @@ def verify_files(folder):
 def verify(root):
     folder = root / 'ReleaseCandidate/Freeze'
     verify_files(folder)
-    data = report(root)
+    data = read(folder / 'Manifest.json')
     check(root, data)
-    if read(folder / 'Manifest.json') != data or read(folder / 'Evidence.json') != evidence(root):
-        raise ValueError("Payload, approvals or supporting evidence changed")
+    if read(folder / 'Evidence.json') != evidence(root):
+        raise ValueError("Supporting evidence changed")
+    current = report(root)
+    if current != data:
+        from pilot_revisions import audit, reconcile
+        reconcile(data, current)
+        audit(root, current)
     print("VERIFIED LOCAL ONLY", data['candidates'], data['approved'], pack.file_digest(folder / 'Checksums.json'))
 
 
@@ -108,8 +113,8 @@ def freeze(root):
             "Install the ZIPs individually. Earlier projects retain their local sources. "
             "Migrate the pilot by installing Core, checking previous copies and retiring the pilot. "
             "The themed packs add 850 items including 80 brushes and 210 Designer graphs. "
-            "This snapshot has no distribution approval. Review rights, art quality and the six "
-            "pilot revision records before release. See Inventory.md for all blockers.\n")
+            "This snapshot has no distribution approval. Review rights, art quality and the "
+            "source records before release. See Inventory.md for all blockers.\n")
         write(folder / 'Checksums.json', {name: pack.file_digest(folder / name) for name in FILES})
         verify_files(folder)
         folder.rename(destination)

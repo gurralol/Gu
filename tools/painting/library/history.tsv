@@ -1,1 +1,31 @@
 id	revision	status	by	reason	evidence
+offline-base-001	1	sourced	Codex	Retrospective record. Identified the pilot input	tools/painting/library/pilot.py
+offline-smart-001	1	sourced	Codex	Retrospective record. Identified the pilot input	tools/painting/library/pilot.py
+offline-mask-001	1	sourced	Codex	Retrospective record. Identified the pilot input	tools/painting/library/pilot.py
+offline-generator-001	1	sourced	Codex	Retrospective record. Identified the pilot input	tools/painting/library/pilot.py
+offline-brush-001	1	sourced	Codex	Retrospective record. Identified the pilot input	tools/painting/library/pilot.py
+offline-grunge-001	1	sourced	Codex	Retrospective record. Identified the pilot input	tools/painting/library/pilot.py
+offline-base-001	1	authored	Codex	Retrospective record. Built the pilot asset	Stage2/Pilot/pack.json
+offline-smart-001	1	authored	Codex	Retrospective record. Built the pilot asset	Stage2/Pilot/pack.json
+offline-mask-001	1	authored	Codex	Retrospective record. Built the pilot asset	Stage2/Pilot/pack.json
+offline-generator-001	1	authored	Codex	Retrospective record. Built the pilot asset	Stage2/Pilot/pack.json
+offline-brush-001	1	authored	Codex	Retrospective record. Built the pilot asset	Stage2/Pilot/pack.json
+offline-grunge-001	1	authored	Codex	Retrospective record. Built the pilot asset	Stage2/Pilot/pack.json
+offline-base-001	1	needs_revision	Codex	Retrospective record. Rebuild for the Core catalog and review views	tools/painting/library/core.py
+offline-smart-001	1	needs_revision	Codex	Retrospective record. Rebuild for the Core catalog and review views	tools/painting/library/core.py
+offline-mask-001	1	needs_revision	Codex	Retrospective record. Rebuild for the Core catalog and review views	tools/painting/library/core.py
+offline-generator-001	1	needs_revision	Codex	Retrospective record. Rebuild for the Core catalog and review views	tools/painting/library/core.py
+offline-brush-001	1	needs_revision	Codex	Retrospective record. Rebuild for the Core catalog and review views	tools/painting/library/core.py
+offline-grunge-001	1	needs_revision	Codex	Retrospective record. Rebuild for the Core catalog and review views	tools/painting/library/core.py
+offline-base-001	2	sourced	Codex	Retrospective record. Recorded the Core production source	tools/painting/library/sources.tsv
+offline-smart-001	2	sourced	Codex	Retrospective record. Recorded the Core production source	tools/painting/library/sources.tsv
+offline-mask-001	2	sourced	Codex	Retrospective record. Recorded the Core production source	tools/painting/library/sources.tsv
+offline-generator-001	2	sourced	Codex	Retrospective record. Recorded the Core production source	tools/painting/library/sources.tsv
+offline-brush-001	2	sourced	Codex	Retrospective record. Recorded the Core production source	tools/painting/library/sources.tsv
+offline-grunge-001	2	sourced	Codex	Retrospective record. Recorded the Core production source	tools/painting/library/sources.tsv
+offline-base-001	2	authored	Codex	Retrospective record. Rebuilt locally and retained unchanged in the next Core pack	Stage3/Core/pack.json and Stage4/Core/pack.json
+offline-smart-001	2	authored	Codex	Retrospective record. Rebuilt locally and retained unchanged in the next Core pack	Stage3/Core/pack.json and Stage4/Core/pack.json
+offline-mask-001	2	authored	Codex	Retrospective record. Rebuilt locally and retained unchanged in the next Core pack	Stage3/Core/pack.json and Stage4/Core/pack.json
+offline-generator-001	2	authored	Codex	Retrospective record. Rebuilt locally and retained unchanged in the next Core pack	Stage3/Core/pack.json and Stage4/Core/pack.json
+offline-brush-001	2	authored	Codex	Retrospective record. Rebuilt locally and retained unchanged in the next Core pack	Stage3/Core/pack.json and Stage4/Core/pack.json
+offline-grunge-001	2	authored	Codex	Retrospective record. Rebuilt locally and retained unchanged in the next Core pack	Stage3/Core/pack.json and Stage4/Core/pack.json

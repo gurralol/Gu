@@ -83,3 +83,17 @@ pilot rejects loose files, links, unsupported data types, script nodes and
 drivers. It only supports local directories. The current caps are 10,000
 items, 4 GiB per pack and 8 MiB per metadata file. Use trusted sources.
 Checksums detect file changes and do not establish authorship.
+
+## Pilot revisions
+
+The six Stage 2 pilot items were rebuilt as revision 2 in Stage 3. Stage 4
+kept these exact payloads. The ledger now records that history through local
+authoring. The five original items reference the Core builder and the existing
+brush retains its Gu brush source record. No source was granted permission.
+
+The initial Stage 5 freeze predates these history entries. Run
+`python3 tools/painting/library/pilot_revisions.py "$stage5"` from the checkout
+root to compare the pilot and both Core manifests and generate
+`ReleaseCandidate/RevisionAudit.json`. The audit supplements the historical
+inventory without replacing any frozen file. Verification checks the historical
+manifest first and rejects any changes to the candidate payloads or approvals.

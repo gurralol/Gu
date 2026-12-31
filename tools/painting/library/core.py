@@ -22,6 +22,10 @@ import pilot
 import quality
 import review_scene as rig
 from vocabulary import tags_for
+from ledger import read_rows
+from sources import register
+
+SOURCES = register(read_rows(HERE / "sources.tsv", delimiter="\t"))
 
 CATALOGS = dict(base='Materials', smart='Smart Materials', mask='Masks', generator='Generators',
                 filter='Filters', pattern='Patterns', stamp='Stamps', decal='Decals',
@@ -246,7 +250,7 @@ def publish(root, row):
     block, info = generate(row)
     if block.name != title:
         raise ValueError(f"{uid} requested {title} but got {block.name}")
-    info['source'] = dict(origin='existing' if row['source'] else 'original', author=None,
+    info['source'] = dict(origin=SOURCES[row['source']]['origin'] if row['source'] else 'original', author=None,
                           record=row['source'] or 'tools/painting/library/core.py',
                           permissions=[], acquired=None, license=None, credit=None, evidence=None)
     info['style'] = 'Stylized' if kind in {'brush', 'filter'} else 'Studio'

@@ -1,3 +1,4 @@
 id	origin	location	author	acquired	license	credit	evidence	local_use	modification	redistribution	previews
 gu-brushes	existing	assets/brushes/blendphys_stylized.blend						pending	pending	pending	pending
 gu-patterns	existing	scripts/startup/bl_operators/surface_patterns.py						pending	pending	pending	pending
+tools/painting/library/core.py	original	tools/painting/library/core.py						pending	pending	pending	pending
