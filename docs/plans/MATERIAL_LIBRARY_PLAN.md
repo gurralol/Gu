@@ -225,6 +225,18 @@ template. External assets must be cleared for the actual distribution method.
 - [ ] **L7.1a16** Industrial · filter 002–006 (5).
 - [ ] **L7.1a17** Industrial · pattern 002–010 (9).
 - [ ] **L7.1a18** Industrial · pattern 011–020 (10).
+- [x] **L7.0d** Allocate and test the original vector stamp and cutout production line.
+- [ ] **L7.1d01** Industrial · Phillips Screw to Arrow Pair (7).
+- [ ] **L7.1d02** Industrial · Castle Nut to Eye Bolt (8).
+- [ ] **L7.1d03** Industrial · Blind Plug to Raised Boss (9).
+- [ ] **L7.1d04** Industrial · Grommet to Wire Clip (9).
+- [ ] **L7.1d05** Industrial · Cable Tie to Weld Pool (8).
+- [ ] **L7.1d06** Industrial · Spot Weld to Acid Pit (9).
+- [ ] **L7.1d07** Industrial · Hammer Dent to Skid Mark (9).
+- [ ] **L7.1d08** Industrial · Oily Palm to Load Hook (9).
+- [ ] **L7.1d09** Industrial · No Entry Mark to Serial Plate (9).
+- [ ] **L7.1d10** Industrial · Painted Scale to Weld Seam (10).
+- [ ] **L7.1d11** Industrial · Access Slot to Shipping Ribbon (10).
 - [ ] **L7.1 Industrial · 237.** Cover machine finishes, brushed and cast metals, painted steel, welding, primer, oxidation, oil, bolts, vents, fasteners, concrete and ceramic. Demonstrate a clean tool, a worn factory prop and a hard-surface panel with crisp normal details.
 - [x] **L7.2a01** Nature · review one prototype for each of the ten source types (10).
 - [ ] **L7.2a02** Nature · base 002–008 (7).
@@ -244,6 +256,15 @@ template. External assets must be cleared for the actual distribution method.
 - [ ] **L7.2a16** Nature · filter 002–006 (5).
 - [ ] **L7.2a17** Nature · pattern 002–010 (9).
 - [ ] **L7.2a18** Nature · pattern 011–020 (10).
+- [ ] **L7.2d01** Nature · Maple Leaf to Fallen Twig (7).
+- [ ] **L7.2d02** Nature · Clover Sprig to Dandelion Head (8).
+- [ ] **L7.2d03** Nature · Mushroom Cap to Crust Lichen (9).
+- [ ] **L7.2d04** Nature · Cup Fungus to Sea Star (8).
+- [ ] **L7.2d05** Nature · Sea Fan to Mud Curl (9).
+- [ ] **L7.2d06** Nature · Mud Splash to Frost Fern (8).
+- [ ] **L7.2d07** Nature · Ice Lens to Beetle Trail (9).
+- [ ] **L7.2d08** Nature · Maple Seed Pair to Pebble Cluster (8).
+- [ ] **L7.2d09** Nature · Salt Rim to Pine Needle Fan (9).
 - [ ] **L7.2 Nature · 213.** Cover wood, bark, sandstone, granite, gravel, mud, moss, snow, wet surfaces, roots, leaves and runoff. Demonstrate slope-dependent accumulation, water staining and tiling at three distances.
 - [x] **L7.3a01** Character · review one prototype for each of the ten source types (10).
 - [ ] **L7.3a02** Character · base 002–008 (7).
@@ -262,6 +283,15 @@ template. External assets must be cleared for the actual distribution method.
 - [ ] **L7.3a15** Character · pattern 002–008 (7).
 - [ ] **L7.3a16** Character · pattern 009–016 (8).
 - [ ] **L7.3a17** Character · pattern 017–024 (8).
+- [ ] **L7.3d01** Character · Nose Pores to Nose Bandage (7).
+- [ ] **L7.3d02** Character · Crow's Feet to Knuckle Wrinkle (9).
+- [ ] **L7.3d03** Character · Nail Bed to Fur Collar (9).
+- [ ] **L7.3d04** Character · Feather Tip to Hoof Ridge (10).
+- [ ] **L7.3d05** Character · Shell Scute to Buttonhole (9).
+- [ ] **L7.3d06** Character · Four-Hole Button to Herringbone Stitch (9).
+- [ ] **L7.3d07** Character · Darning Grid to Cord Tassel (10).
+- [ ] **L7.3d08** Character · Eyeliner Wing to Woven Badge (8).
+- [ ] **L7.3d09** Character · Elbow Patch to Embossed Leather Crest (9).
 - [ ] **L7.3 Character · 209.** Cover skin variation, pores, wrinkles, scales, fur, horn, eyes, leather, canvas, denim, knit, embroidered seams and repairs. Demonstrate a creature and satchel across seams, UDIMs and deformed poses.
 - [x] **L7.4a01** Stylized · review one prototype for each of the ten source types (10).
 - [ ] **L7.4a02** Stylized · base 002–010 (9).
@@ -278,6 +308,14 @@ template. External assets must be cleared for the actual distribution method.
 - [ ] **L7.4a13** Stylized · filter 002–006 (5).
 - [ ] **L7.4a14** Stylized · pattern 002–010 (9).
 - [ ] **L7.4a15** Stylized · pattern 011–020 (10).
+- [ ] **L7.4d01** Stylized · Crescent Moon to Winged Shield (7).
+- [ ] **L7.4d02** Stylized · Sun Disk to Snowflake Crest (8).
+- [ ] **L7.4d03** Stylized · Rose Bloom to Cat Paw (8).
+- [ ] **L7.4d04** Stylized · Feather Flourish to Book Corner (9).
+- [ ] **L7.4d05** Stylized · Wax Seal to Greek Key Corner (8).
+- [ ] **L7.4d06** Stylized · Spiral Tile to Speech Bubble (9).
+- [ ] **L7.4d07** Stylized · Laurel Wreath to Dragon Sigil (8).
+- [ ] **L7.4d08** Stylized · Gem Inlay to Glowing Rune Circle (9).
 - [ ] **L7.4 Stylized · 191.** Cover hand-painted wood and metal, graphic edge accents, broken color, ink, watercolor, gouache, fantasy surfaces, handmade ornaments and stylized foliage. Demonstrate control of baked lighting in unlit and lit views.
 - [ ] **L7.5** Run cross-pack review. Merge duplicate sources, update dependency pins and replace rejected items. Verify each pack installs alone with declared dependencies and in arbitrary order. Count shared items once.
 
@@ -414,3 +452,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.3a01** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 12.372 s · 12,808,588 bytes. Reduced freckle size and contrast. The three portrait studies preserve distinct pores, pigmentation and broad skin tone. See `Stage5/Review/L7.3a01/report.json` and `sheet.png`.
 
 **L7.4a01** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 12.108 s · 12,265,431 bytes. Replaced overlapping dots with clear offset tile edges. Checked ink falloff and gold edge accents. See `Stage5/Review/L7.4a01/report.json` and `sheet.png`.
+
+**L7.0d** — cutouts.py allocated 318 ledger IDs across 37 orders of 5–10. Inspected one seven-item mixed pilot per theme under Stage5/Cutouts. cutout_build.py checked actual byte range, border, thumbnail, packed image import and alpha before scaling. Vector drawing requires system Python, pycairo and Pillow only at build time.
