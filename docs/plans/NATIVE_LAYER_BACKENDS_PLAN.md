@@ -62,7 +62,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.2a Port selection, paint and fill creation, masks, locks, clipping, groups, reorder and independent scalar canvas creation to native operators.
 - [x] 16.2b Duplicate independent canvases and multi-tile sources without committing pending edits to the originals.
 - [x] 16.2c Merge or flatten standard single-tile channels onto independent copies with round-trip comparison.
-- [ ] 16.2d Extend merge to sparse tiles and custom outputs. Finish calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
+- [x] 16.2d Extend merge and flatten to sparse tiles with rollback on missing inputs.
+- [ ] 16.2e Extend merge to custom outputs. Finish calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
 - [x] 16.3a Verify one native projected gesture across material and tile boundaries, undo after saving, redo and a fresh history after reload.
 - [x] 16.3b Verify Escape cancels a pending fill in the Image Editor and 3D viewport. Check a subsequent completed fill and undo.
 - [ ] 16.3c Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on cancel or partial failure. Test replay, undo after a save, redo, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
@@ -93,7 +94,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 
 ### 19. Qualify and complete the replacement
 
-- [ ] 19.1 Run the recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [ ] 19.1a Reject ambiguous channel, canvas, mask and adjustment ownership and invalid dimensions before editing or evaluating.
+- [ ] 19.1b Run the recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [ ] 19.2b Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [ ] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
@@ -153,6 +155,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 18.2a — native_export.py passed exact full-precision EXR readback for color, height, roughness, metallic and tangent normals from unconnected stacks. Sparse tiles 1001 and 1011, refusal to overwrite, and cleanup after missing tile 1012 passed. The internal native_export operator requires a new absolute directory. Output channels carry premultiplied contributions and coverage. Other presets and asset delivery remain open.
 
 18.4 — native_independent.py deleted all six adapter nodes, painted a projected stroke, checked exact undo and redo, saved and reopened, re-evaluated and read every exported EXR before reconnection. Cycles output changed on disconnect and matched after reconnection. native_publish.py confirmed constant node count. Valid for the currently supported channel subset.
+
+16.2d — native_flatten.py passed merge and flatten with separate 1001 and 1011 float planes across all four channels before and after reload. A missing 1012 input left no material or image behind. Multi-view images and custom channels still refuse conversion.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -54,3 +54,56 @@ with tempfile.TemporaryDirectory() as folder:
         for role in roles:
             compare(role, expected[role])
 print("PASS independent merge and flatten with fractional coverage and signed height")
+
+
+def sparse():
+    obj = bpy.context.object
+    mat = obj.active_material = bpy.data.materials.new("Sparse")
+    stack = mat.native_paint
+    stack.initialize(resolution=32)
+    layer = stack.add('LAYER')
+    layer.paint_rgb = True
+    image = bpy.data.images.new("Source", 32, 32, tiled=True, alpha=True)
+    image.filepath_raw = "//Source.<UDIM>.png"
+    with bpy.context.temp_override(edit_image=image):
+        bpy.ops.image.tile_add(number=1011, width=32, height=32, fill=True, alpha=True)
+    for i, tile in enumerate(image.tiles):
+        tile.pixels.foreach_set(np.random.default_rng(i).random(32 * 32 * 4, dtype=np.float32))
+    image.update()
+    image.pack()
+    for role in roles:
+        channel = stack.add('CHANNEL', role=role, parent_uid=layer.uid)
+        channel.value = (.25, .25, .25, 1)
+        if role == 'color':
+            stack.add('TARGET', image=image, parent_uid=channel.uid)
+    expected = {(tile, role): evaluate(role, tile=tile) for tile in (1001, 1011) for role in roles}
+    for mode in ('MERGE', 'FLATTEN'):
+        assert op(action=mode, name='Sparse ' + mode) == {'FINISHED'}
+    image.tiles.new(1012)
+    before = set(bpy.data.images)
+    try:
+        op(action='FLATTEN', name='Missing')
+    except RuntimeError:
+        assert 'Missing' not in bpy.data.materials and set(bpy.data.images) == before
+    else:
+        raise AssertionError('Incomplete tile accepted')
+    image.tiles.remove(image.tiles[-1])
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / "sparse.blend")
+        assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+        for reload_file in (False, True):
+            if reload_file:
+                assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+            for mode in ('MERGE', 'FLATTEN'):
+                result = bpy.data.materials['Sparse ' + mode]
+                bpy.context.object.active_material = result
+                for item in result.native_paint.entries:
+                    if item.image:
+                        assert [t.number for t in item.image.tiles] == [1001, 1011]
+                        assert len(item.image.packed_files) == 2
+                for (tile, role), data in expected.items():
+                    np.testing.assert_allclose(evaluate(role, tile=tile), data, atol=1e-6)
+    print("PASS sparse merge and flatten, rollback and reload")
+
+
+sparse()

@@ -11,6 +11,8 @@
 #include "BKE_report.hh"
 #include "BLI_listbase.hh"
 #include "BLI_map.hh"
+#include "BLI_set.hh"
+#include "BLI_string.hh"
 #include "BLI_string_utf8.hh"
 #include "BLI_vector.hh"
 #include "DEG_depsgraph.hh"
@@ -184,9 +186,17 @@ static const char *flatten_copy(
   if (!name[0] || BKE_libblock_find_name(&main, ID_MA, name)) {
     return "Choose an unused material name";
   }
+  Set<int> numbers;
+  bool tiled = false;
   for (const PaintStackItem &item : input.items) {
-    if (item.image && (item.image->source == IMA_SRC_TILED || BKE_image_is_multiview(item.image))) {
-      return "Tiled and multi-view stacks require per-tile output";
+    if (item.image && BKE_image_is_multiview(item.image)) {
+      return "Cannot flatten multi-view stacks";
+    }
+    if (item.image && item.image->source == IMA_SRC_TILED) {
+      tiled = true;
+      for (const ImageTile &tile : item.image->tiles) {
+        numbers.add(tile.tile_number);
+      }
     }
     if (item.kind == PAINT_STACK_CHANNEL &&
         !ELEM(StringRef(item.role), "color", "height", "roughness", "metallic"))
@@ -194,6 +204,13 @@ static const char *flatten_copy(
       return "Cannot flatten a custom output";
     }
   }
+  if (!tiled) {
+    numbers.add(1001);
+  }
+  if (numbers.is_empty()) {
+    return "No paint tiles available";
+  }
+  const int base_tile = *std::min_element(numbers.begin(), numbers.end());
   Material *result = id_cast<Material *>(BKE_id_copy(&main, &source.id));
   BKE_id_rename(main, result->id, name);
   MaterialPaintData &stack = result->native_paint;
@@ -247,31 +264,58 @@ static const char *flatten_copy(
       const int size = stack.resolution;
       const bool color = STREQ(role, "color");
       Image *image = BKE_image_add_generated(&main, size, size, role, 32, true, IMA_GENTYPE_BLANK,
-                                             clear, false, !color, false);
+                                             clear, false, !color, tiled);
       if (!image) {
         return "Cannot allocate flattened canvas";
       }
       created.append(image);
-      ImBuf *buf = BKE_image_acquire_ibuf(image, nullptr, nullptr);
-      if (!buf || !buf->float_data()) {
-        BKE_image_release_ibuf(image, buf, nullptr);
-        return "Cannot write flattened canvas";
+      if (tiled) {
+        BLI_snprintf(image->filepath,
+                     sizeof(image->filepath),
+                     "//paint/%s-%s.<UDIM>.exr",
+                     layer->uid,
+                     role);
+        if (base_tile != 1001) {
+          BKE_image_reassign_tile(image, image->tiles.first(), base_tile);
+        }
       }
-      MutableSpan<float4> pixels(reinterpret_cast<float4 *>(buf->float_data_for_write()),
-                                 int64_t(size) * size);
-      const char *error = evaluate(input, role, 1001, std::min(size, 128), pixels);
-      if (!error && !color) {
-        /* Data planes store their straight scalar separately from coverage. */
-        for (float4 &pixel : pixels) {
-          if (pixel.w > 0) {
-            pixel.x = pixel.y = pixel.z = pixel.x / pixel.w;
+      ImageUser user{};
+      BKE_imageuser_default(&user);
+      for (const int number : numbers) {
+        if (number != base_tile) {
+          ImageTile *tile = BKE_image_add_tile(image, number, nullptr);
+          if (!tile) {
+            return "Cannot create flattened tile";
+          }
+          tile->gen_x = tile->gen_y = size;
+          tile->gen_depth = 32;
+          tile->gen_flag = IMA_GEN_FLOAT | IMA_GEN_TILE;
+          if (!BKE_image_fill_tile(image, tile)) {
+            return "Cannot fill flattened tile";
           }
         }
-        image->alpha_mode = IMA_ALPHA_CHANNEL_PACKED;
-      }
-      BKE_image_release_ibuf(image, buf, nullptr);
-      if (error) {
-        return error;
+        user.tile = number;
+        ImBuf *buf = BKE_image_acquire_ibuf(image, &user, nullptr);
+        if (!buf || !buf->float_data() || buf->x != size || buf->y != size) {
+          BKE_image_release_ibuf(image, buf, nullptr);
+          return "Cannot write flattened canvas";
+        }
+        MutableSpan<float4> pixels(reinterpret_cast<float4 *>(buf->float_data_for_write()),
+                                   int64_t(size) * size);
+        const char *error = evaluate(input, role, number, std::min(size, 128), pixels);
+        if (!error && !color) {
+          /* Data planes store their straight scalar separately from coverage. */
+          for (float4 &pixel : pixels) {
+            if (pixel.w > 0) {
+              pixel.x = pixel.y = pixel.z = pixel.x / pixel.w;
+            }
+          }
+          image->alpha_mode = IMA_ALPHA_CHANNEL_PACKED;
+        }
+        BKE_image_release_ibuf(image, buf, nullptr);
+        if (error) {
+          return error;
+        }
       }
       PaintStackItem *target;
       if (const char *message = append(stack, PAINT_STACK_TARGET, role, channel->uid, nullptr,
