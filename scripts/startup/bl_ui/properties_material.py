@@ -490,7 +490,7 @@ def draw_paint_canvas(layout, context, stack):
     elif not target:
         painting = "Missing Image"
     elif layer.edit_effect:
-        painting = "Paint Effect"
+        painting = next((e.name for e in layer.effects if e.uid == layer.edit_effect), "Paint Mask")
         canvas = target.name
     elif target == layer.mask:
         painting = "Layer Mask"

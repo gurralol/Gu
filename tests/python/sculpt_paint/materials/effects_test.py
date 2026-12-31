@@ -191,6 +191,94 @@ def more(stack):
     ops.paint_effect(kind='PAINT')
 
 
+def mask_stack():
+    import tempfile
+    from bl_operators import material_bake, material_view, paint_maps
+    bpy.ops.wm.read_factory_settings()
+    ctx, ops = bpy.context, bpy.ops.material
+    stack = ctx.object.active_material.paint_stack
+    stack.resolution = 64
+    assert ops.paint_stack_setup(editable=True) == {'FINISHED'}
+    layer = stack.active
+    layer.fill = True
+    assert ops.paint_mask_source(role='CAVITY') == {'CANCELLED'}
+    options = ctx.scene.material_bake
+    for role in material_bake.MAPS:
+        setattr(options, material_bake.switch(role), role == 'CAVITY')
+    material_bake.bake(ctx)
+    image = stack.maps['CAVITY'].image
+    data = np.ones((64, 64, 4), np.float32)
+    data[..., :3] = np.linspace(0, 1, 64, dtype=np.float32)[None, :, None]
+    image.pixels.foreach_set(data.ravel())
+    image.update()
+    raw = paint_maps.map_values(stack, 'CAVITY')
+    ramp = raw[..., 0]
+    assert ops.paint_mask_source(role='CAVITY') == {'FINISHED'}
+    assert len(stack.layers) == 1 and len(layer.effects) == 1 and not layer.mask
+    source = layer.selected_effect
+    mask = lambda: ev.effective_mask(stack, layer)
+    np.testing.assert_array_equal(mask(), ramp)
+    for channel in ('color', 'height', 'roughness', 'metallic'):
+        np.testing.assert_allclose(ev.evaluate(stack, channel)[1].squeeze(), ramp, atol=1e-6)
+    assert ops.paint_effect(kind='PAINT') == {'FINISHED'}
+    first = layer.edit_effect
+    a = paint_stack.layer_canvas(layer)
+    data[:32, :, 3] = 0
+    a.pixels.foreach_set(data.ravel())
+    a.update()
+    a.pack()
+    assert ops.paint_effect(kind='PAINT') == {'FINISHED'}
+    second = layer.edit_effect
+    b = paint_stack.layer_canvas(layer)
+    assert a != b and second != first
+    data[..., 3] = 1
+    data[:, :32, 3] = 0
+    b.pixels.foreach_set(data.ravel())
+    b.update()
+    b.pack()
+    expected = ramp.copy()
+    expected[:32, :] = expected[:, :32] = 0
+    np.testing.assert_array_equal(mask(), expected)
+    edit = ops.paint_effect_edit
+    assert edit(action='SELECT', uid=first) == {'FINISHED'}
+    assert paint_stack.layer_canvas(layer) == a
+    assert ops.paint_mask_source(role='FOLDER') == {'FINISHED'}
+    folder = layer.selected_effect
+    assert edit(action='IN', uid=second) == {'FINISHED'}
+    assert ops.paint_generator(generator='NOISE') == {'FINISHED'}
+    group = next(e for e in layer.effects if e.uid == folder)
+    assert len(material_effects.members(layer, group)) == 3
+    group.expanded = False
+    combined = mask()
+    assert np.any(combined < expected) and np.all(combined <= expected)
+    group.enabled = False
+    np.testing.assert_array_equal(mask(), ramp)
+    group.enabled = True
+    group.mix = .5
+    np.testing.assert_allclose(mask(), (ramp + combined)/2, atol=1e-6)
+    group.mix = 1
+    assert edit(action='DOWN', uid=folder) == {'FINISHED'}
+    assert layer.effects[-1].uid == source
+    assert edit(action='UP', uid=folder) == {'FINISHED'}
+    np.testing.assert_array_equal(material_view.preview(stack, 'effect:' + source, 1001)[..., 0], ramp)
+    np.testing.assert_array_equal(material_view.preview(stack, 'MASK', 1001)[..., 0], combined)
+    np.testing.assert_array_equal(paint_maps.map_values(stack, 'CAVITY'), raw)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = str(Path(tmp) / "masks.blend")
+        image.pack()
+        material_anchors.flush()
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        stack = bpy.context.object.active_material.paint_stack
+        layer = stack.active
+        np.testing.assert_allclose(mask(), combined, atol=1e-6)
+        assert edit(action='OUT', uid=second) == {'FINISHED'}
+        assert ops.paint_effect_remove(uid=folder) == {'FINISHED'}
+        assert len(layer.effects) == 4 and not any(e.mask_group for e in layer.effects)
+        np.testing.assert_allclose(mask(), combined, atol=1e-6)
+    print("PASS direct grayscale, independent painted masks, folders, movement, preview and reopen")
+
+
 def live():
     try:
         stack = check()
@@ -228,5 +316,6 @@ def open_workspace():
 if __name__ == "__main__":
     if bpy.app.background:
         more(check())
+        mask_stack()
     else:
         bpy.app.timers.register(open_workspace, first_interval=.55)

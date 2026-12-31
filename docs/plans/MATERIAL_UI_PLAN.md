@@ -207,7 +207,7 @@ response separately. Curvature still reports the signed bend.
 
 ## 06 · Layer masks that work like paint layers
 
-- [ ] **UI.6** Give each paint layer a mask stack with the same list,
+- [x] **UI.6** Give each paint layer a mask stack with the same list,
   add controls and folder behavior as the main layer stack.
 
 1. Keep **Add Layer Mask** available after the first mask. Add a new
@@ -229,6 +229,36 @@ response separately. Curvature still reports the signed bend.
    painted masks can be edited independently, then grouped with a generator.
    Check undo/redo, save/reopen, deletion, narrow panels and larger UI scale.
    Check disclosure arrow contrast in the artist's theme.
+
+### Using the mask stack
+
+- Select an editable single-tile layer. Under **Mask & Effects**, choose
+  **Add Layer Mask → Cavity**. The map appears when a current Cavity
+  image is available. The mask reads the current map by role, so rebaking
+  Cavity updates its source. Existing Recess Depth effects remain in the
+  stack. Disable them first to see the baked mask on its own.
+- Choose **Add Layer Mask → Pattern → Noise** to multiply noise over
+  the selected mask. The row eye shows a single mask. The eye next to
+  **Add Layer Mask** shows the combined result. Click the same eye to
+  resume painting. Pinned images stay put.
+- Select a mask and choose **Add Layer Mask → Mask Folder** to wrap it.
+  Add more masks with the folder selected. The folder icon on a mask
+  moves it into the nearest folder. The parent icon moves it back out.
+  Folders have one level. Removing a folder keeps its children.
+- A painted mask starts white. Use Erase Alpha to hide areas and Draw
+  to reveal them. Select its row to paint it, or toggle **Paint This Mask**
+  off to return to the layer canvas. Previously saved painted layer masks
+  keep their original controls and combine with this stack.
+
+### Verification for UI.5 and UI.6
+
+- All 77 tests in the painting and material selection passed. A grayscale
+  ramp retained its values across color, height, roughness and metallic.
+- In a separate factory workspace on the installed build, the 1024 px
+  tray passed paired preview, pinned editor, mask undo/redo, two painted
+  targets, solo and combined preview, and saving during inspection.
+  Reopening restored the painted mask. Checked the default theme at
+  standard scale and 125%. Custom theme contrast remains unverified.
 
 ## Next walkthrough notes
 

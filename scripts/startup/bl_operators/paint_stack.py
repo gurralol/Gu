@@ -1025,6 +1025,7 @@ class MaterialPaintLayer(PropertyGroup):
     group_uid: StringProperty(options={'HIDDEN'})
     anchor_name: StringProperty(name="Anchor Name")
     edit_effect: StringProperty(options={'HIDDEN'})
+    selected_effect: StringProperty(options={"HIDDEN"})
     effects: CollectionProperty(type=v2.MaterialPaintEffect)
     # Existing paint values remain the high endpoints and the unpatterned values.
     low_color: FloatVectorProperty(name="Low Color", subtype='COLOR', size=3, min=0, max=1, update=sync_layer)

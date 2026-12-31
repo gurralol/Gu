@@ -1159,6 +1159,16 @@ def draw_brush_stencil(layout, context):
 
 def draw_layer_mask(layout, context, stack):
     layer = stack.active
+    if stack.version == 2 and stack.tile_count == 1:
+        from bl_operators.material_view import crease_view
+        row = layout.row(align=True)
+        row.menu("MATERIAL_MT_add_mask", text="Add Layer Mask", icon='ADD')
+        area, current = crease_view(context)
+        if area and (layer.mask or any(e.target == 'MASK' for e in layer.effects)):
+            row.operator("material.inspect_mask", text="", icon='HIDE_OFF', depress=current == 'MASK')
+        if not layer.mask:
+            draw_brush_stencil(layout, context)
+            return
     if not layer.mask:
         if stack.version == 2:
             layout.operator("material.paint_layer_mask", text="Add Layer Mask", icon='ADD')

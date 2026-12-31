@@ -75,10 +75,12 @@ def filter_image(effect, pixels):
     raise ValueError("Unsupported filter")
 
 
-def masks(inputs, layer):
+def masks(inputs, layer, items=None):
     from . import material_generators
     result = None
-    for effect in layer.effects:
+    if items is None:
+        items = (e for e in layer.effects if not e.mask_group or e.kind == 'FOLDER')
+    for effect in items:
         if not effect.enabled or effect.target != 'MASK' or not effect.mix:
             continue
         if effect.version != 1:
@@ -89,7 +91,16 @@ def masks(inputs, layer):
             value = filter_image(effect, result)
             result += effect.mix * (value - result)
             continue
-        if effect.kind == 'GENERATOR':
+        if effect.kind == 'FOLDER':
+            value = masks(inputs, layer, members(layer, effect))
+            if value is None:
+                continue
+        elif effect.kind == 'MAP':
+            from .paint_maps import map_values
+            data = map_values(inputs.stack, effect.map_role, inputs.tile)
+            gray = data[..., 0].clip(0, 1)
+            value = data[..., 3] * (1 - gray if effect.invert else gray)
+        elif effect.kind == 'GENERATOR':
             value = material_generators.evaluate(inputs, effect)
         elif effect.kind == 'FILL':
             value = (material_mapping.project(inputs, effect)[..., 0] if effect.mapping != 'NONE'
@@ -181,6 +192,172 @@ def editable(context):
     return stack.version == 2 and stack.tile_count == 1 and not stack.active.locked
 
 
+def selected(layer):
+    return next((e for e in layer.effects if e.uid == layer.selected_effect), None)
+
+
+def members(layer, folder):
+    return [e for e in layer.effects if e.kind != 'FOLDER' and e.mask_group == folder.mask_group]
+
+
+def siblings(layer, effect):
+    if effect.kind != 'FOLDER' and effect.mask_group:
+        return members(layer, effect)
+    return [e for e in layer.effects if not e.mask_group or e.kind == 'FOLDER']
+
+
+def move_block(layer, effect, delta):
+    """Keep children directly below their folder in the displayed top-first stack."""
+    peers = siblings(layer, effect)
+    index = peers.index(effect)
+    if not 0 <= index + delta < len(peers):
+        return False
+    peers.insert(index + delta, peers.pop(index))
+    order = []
+    for peer in peers:
+        if peer.kind == 'FOLDER':
+            order.extend(child.uid for child in members(layer, peer))
+        order.append(peer.uid)
+    effects = layer.effects
+    start = min(i for i, e in enumerate(effects) if e.uid in order)
+    for dest, uid in enumerate(order, start):
+        src = next(i for i, e in enumerate(effects) if e.uid == uid)
+        if src != dest:
+            effects.move(src, dest)
+    return True
+
+
+def insert(layer, effect):
+    """Place a newly appended item above the selection or inside the selected folder."""
+    effects = layer.effects
+    current = selected(layer)
+    uid = effect.uid
+    if current and current.uid != uid:
+        index = list(effects).index(current)
+        if effect.kind == 'FOLDER':
+            if current.target == 'MASK' and not current.mask_group:
+                current.mask_group = effect.mask_group
+            elif current.mask_group:
+                index = next(i for i, e in enumerate(effects)
+                             if e.kind == 'FOLDER' and e.mask_group == current.mask_group)
+        elif current.mask_group:
+            folder = next(e for e in effects if e.kind == 'FOLDER' and e.mask_group == current.mask_group)
+            if effect.target == 'MASK':
+                effect.mask_group = folder.mask_group
+                folder.expanded = True
+                if current.kind == 'FOLDER':
+                    index -= 1
+            else:
+                index = list(effects).index(folder)
+        effects.move(len(effects)-1, index+1)
+    layer.selected_effect = uid
+
+
+MAP_ROLES = {'CAVITY', 'CURVATURE', 'AO', 'THICKNESS', 'SCULPT_MASK', 'COVERAGE', 'HEIGHT', 'DISPLACEMENT'}
+
+
+class MATERIAL_OT_add_mask_source(bpy.types.Operator):
+    """Use the original baked grayscale values on this layer, or group the selected mask"""
+    bl_idname = "material.paint_mask_source"
+    bl_label = "Add Layer Mask"
+    bl_options = {'UNDO'}
+
+    role: StringProperty(options={'SKIP_SAVE'})
+
+    @classmethod
+    def poll(cls, context):
+        return editable(context)
+
+    def execute(self, context):
+        from .material_bake import MAPS
+        from uuid import uuid4
+        stack = context.object.active_material.paint_stack
+        layer = stack.active
+        count = len(layer.effects)
+        prior = layer.selected_effect
+        try:
+            v2.validate(stack, context.object)
+            if self.role == 'FOLDER':
+                item = v2.add_effect(layer, "Folder", kind='FOLDER', mask_group=uuid4().hex)
+            else:
+                entry = stack.maps.get(self.role)
+                if self.role not in MAP_ROLES or not entry or not entry.image or entry.stale:
+                    raise ValueError("Choose a current grayscale mesh map")
+                item = v2.add_effect(layer, MAPS[self.role], kind='MAP', map_role=self.role)
+            uid = item.uid
+            insert(layer, item)
+            finish(context, layer)
+        except (ValueError, RuntimeError, MemoryError) as ex:
+            if len(layer.effects) > count:
+                remove(layer, uid)
+                layer.selected_effect = prior
+            self.report({'WARNING'}, str(ex))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+def remove(layer, uid):
+    effects = layer.effects
+    index = next(i for i, e in enumerate(effects) if e.uid == uid)
+    if effects[index].kind == 'FOLDER':
+        for child in members(layer, effects[index]):
+            child.mask_group = ""
+    if layer.edit_effect == uid:
+        layer.edit_effect = ""
+    effects.remove(index)
+    if layer.selected_effect == uid:
+        layer.selected_effect = effects[min(index, len(effects)-1)].uid if effects else ""
+
+
+class MATERIAL_OT_inspect_mask(bpy.types.Operator):
+    """Inspect this mask or the combined layer mask in both editors"""
+    bl_idname = "material.inspect_mask"
+    bl_label = "Preview Mask"
+    bl_options = {'INTERNAL'}
+    uid: StringProperty(options={'SKIP_SAVE'})
+
+    def execute(self, context):
+        from .material_view import toggle_map
+        return toggle_map(context, 'effect:' + self.uid if self.uid else 'MASK')
+
+
+class MATERIAL_MT_mask_pattern(bpy.types.Menu):
+    bl_label = "Pattern"
+
+    def draw(self, context):
+        for key, spec in material_generators.GENERATORS.items():
+            if not spec.maps:
+                self.layout.operator("material.paint_generator", text=spec.label).generator = key
+
+
+def thumbnail(image):
+    if image and not bpy.app.background:
+        preview = image.preview_ensure()
+        if preview and preview.icon_id:
+            return dict(icon_value=preview.icon_id)
+    return dict(icon='IMAGE_DATA')
+
+
+class MATERIAL_MT_add_mask(bpy.types.Menu):
+    bl_label = "Add Layer Mask"
+
+    def draw(self, context):
+        from .material_bake import MAPS
+        layout = self.layout
+        stack = context.object.active_material.paint_stack
+        layout.operator("material.paint_effect", text="Painted Mask", icon='BRUSH_DATA').kind = 'PAINT'
+        layout.operator_menu_enum("material.paint_generator", "generator", text="Generator")
+        layout.menu("MATERIAL_MT_mask_pattern", icon='TEXTURE')
+        layout.operator("material.paint_mask_source", text="Mask Folder", icon='NEWFOLDER').role = 'FOLDER'
+        entries = [e for e in stack.maps if e.name in MAP_ROLES and e.image and not e.stale]
+        if entries:
+            layout.separator()
+            layout.label(text="Mesh Maps")
+            for entry in entries:
+                layout.operator("material.paint_mask_source", text=MAPS[entry.name],
+                                **thumbnail(entry.image)).role = entry.name
+
+
 class MATERIAL_OT_add_generator(bpy.types.Operator):
     """Add a live mask and bind its required mesh maps to this surface"""
     bl_idname = "material.paint_generator"
@@ -202,11 +379,13 @@ class MATERIAL_OT_add_generator(bpy.types.Operator):
         try:
             material_generators.bind(context, stack, material_generators.GENERATORS[self.generator].maps)
             v2.validate(stack, context.object)
-            material_generators.attach(layer, self.generator)
+            effect = material_generators.attach(layer, self.generator)
+            uid = effect.uid
+            insert(layer, effect)
             finish(context, layer)
         except (RuntimeError, ValueError, MemoryError) as ex:
             if len(layer.effects) > count:
-                layer.effects.remove(count)
+                remove(layer, uid)
             self.report({'WARNING'}, str(ex))
             return {'CANCELLED'}
         return {'FINISHED'}
@@ -234,18 +413,25 @@ class MATERIAL_OT_add_effect(bpy.types.Operator):
             v2.validate(stack, context.object)
             label = next(name for kind, name, _ in KINDS if self.kind == kind)
             effect = v2.add_effect(layer, label, kind=self.kind)
+            uid = effect.uid
             if self.kind == 'COLOR':
                 effect.target = 'LAYER'
             if self.kind == 'CURVE':
                 new_curve(effect)
             if self.kind == 'PAINT':
-                effect.frozen = new_canvas(stack, layer.name + " · Paint Mask", white=True)
+                names = {e.name for e in layer.effects}
+                n = 1
+                while f"Mask {n}" in names:
+                    n += 1
+                effect.name = f"Mask {n}"
+                effect.frozen = new_canvas(stack, layer.name + " · " + effect.name, white=True)
                 effect.frozen.pack()
                 layer.edit_effect = effect.uid
+            insert(layer, effect)
             finish(context, layer)
         except (RuntimeError, ValueError, MemoryError) as ex:
             if len(layer.effects) > count:
-                layer.effects.remove(count)
+                remove(layer, uid)
                 layer.edit_effect = previous
             self.report({'WARNING'}, str(ex))
             return {'CANCELLED'}
@@ -260,6 +446,9 @@ class MATERIAL_OT_edit_effect(bpy.types.Operator):
 
     uid: StringProperty()
     action: EnumProperty(items=[
+        ('SELECT', "Select", "Show settings for this mask"),
+        ('OUT', "Move Out", "Move above this folder"),
+        ('IN', "Move Into Folder", "Move into the nearest mask folder"),
         ('UP', "Move Up", "Evaluate later"), ('DOWN', "Move Down", "Evaluate earlier"),
         ('COPY', "Duplicate", "Make an independent copy above this effect"),
         ('RESET', "Reset", "Restore controls and keep paint and source links"),
@@ -280,22 +469,44 @@ class MATERIAL_OT_edit_effect(bpy.types.Operator):
         for index, effect in enumerate(effects):
             if effect.uid != self.uid:
                 continue
+            if self.action == 'SELECT':
+                layer.selected_effect = effect.uid
+                if effect.kind == 'PAINT':
+                    layer.edit_effect = effect.uid
+                else:
+                    layer.edit_effect = ""
+                from .paint_stack import select_canvas
+                select_canvas(layer.id_data)
+                return {'FINISHED'}
             if self.action in {'UP', 'DOWN'}:
-                to = index + (1 if self.action == 'UP' else -1)
-                if not 0 <= to < len(effects):
+                if not move_block(layer, effect, 1 if self.action == 'UP' else -1):
                     return {'CANCELLED'}
-                effects.move(index, to)
+            elif self.action in {'IN', 'OUT'}:
+                if effect.target != 'MASK' or effect.kind == 'FOLDER':
+                    return {'CANCELLED'}
+                folders = [i for i, e in enumerate(effects) if e.kind == 'FOLDER' and
+                           (not effect.mask_group or e.mask_group == effect.mask_group)]
+                if not folders or bool(effect.mask_group) != (self.action == 'OUT'):
+                    return {'CANCELLED'}
+                dest = min(folders, key=lambda i: abs(index-i))
+                folder = effects[dest]
+                folder.expanded = True
+                effect.mask_group = folder.mask_group if self.action == 'IN' else ""
+                effects.move(index, dest - int(index < dest) + int(self.action == 'OUT'))
             elif self.action == 'COPY':
+                if effect.kind == 'FOLDER':
+                    return {'CANCELLED'}
                 result = v2.add_effect(layer, effect.name + " Copy")
                 copy_settings(effects[index], result)
                 result.control = ""
+                layer.selected_effect = result.uid
                 effects.move(len(effects)-1, index+1)
             elif self.action == 'RESET':
                 for key in tuple(effect.keys()):
                     if key not in effect.bl_rna.properties:
                         continue
                     if key not in {'uid', 'name', 'kind', 'version', 'generator', 'target', 'channel', 'control',
-                                   'map_role', 'anchor_uid', 'anchor_channel', 'frozen'}:
+                                   'mask_group', 'map_role', 'anchor_uid', 'anchor_channel', 'frozen'}:
                         effect.property_unset(key)
                 if effect.kind == 'CURVE':
                     new_curve(effect)
@@ -322,13 +533,43 @@ def draw(layout, stack):
     draw_links(layout, stack)
     if any(e.target == 'MASK' for e in layer.effects):
         layout.operator("material.paint_create_smart", text="Create Smart Mask", icon='ASSET_MANAGER').kind = 'mask'
+    from .material_view import crease_view
+    area, current = crease_view(bpy.context)
+    active = selected(layer) or (layer.effects[-1] if layer.effects else None)
+    folders = {e.mask_group: e for e in layer.effects if e.kind == 'FOLDER'}
+    if active and active.mask_group in folders and not folders[active.mask_group].expanded:
+        active = folders[active.mask_group]
     for index in reversed(range(len(layer.effects))):
         e = layer.effects[index]
-        box = layout.box()
+        child = e.kind != 'FOLDER' and e.mask_group in folders
+        if child and not folders[e.mask_group].expanded:
+            continue
+        if child:
+            indent = layout.row(align=True)
+            spacer = indent.row()
+            spacer.ui_units_x = .55
+            spacer.label(text="", icon='BLANK1')
+            box = indent.box()
+        else:
+            box = layout.box()
         header = box.row(align=True)
-        header.prop(e, "expanded", text="", emboss=False, icon='TRIA_DOWN' if e.expanded else 'TRIA_RIGHT')
+        if e.kind == 'FOLDER':
+            header.prop(e, "expanded", text="", icon='TRIA_DOWN' if e.expanded else 'TRIA_RIGHT')
         header.prop(e, "enabled", text="")
-        header.prop(e, "name", text="")
+        entry = stack.maps.get(e.map_role) if e.map_role else None
+        image = entry.image if entry else e.frozen
+        icon = thumbnail(image) if image else dict(icon='FILE_FOLDER' if e.kind == 'FOLDER' else 'MOD_MASK')
+        op = header.operator("material.paint_effect_edit", text=e.name, depress=e == active, **icon)
+        op.uid, op.action = e.uid, 'SELECT'
+        if area and e.target == 'MASK' and e.kind not in FILTERS:
+            header.operator("material.inspect_mask", text="", icon='HIDE_OFF',
+                            depress=current == 'effect:' + e.uid).uid = e.uid
+        opacity = header.row(align=True)
+        opacity.ui_units_x = 2.4
+        opacity.prop(e, "mix", text="", slider=True)
+        header.operator("material.paint_effect_remove", icon='X', text="").uid = e.uid
+        if e != active:
+            continue
 
         def button(row, action, icon, text="", enabled=True, depress=False):
             cell = row.row(align=True)
@@ -336,18 +577,38 @@ def draw(layout, stack):
             op = cell.operator("material.paint_effect_edit", text=text, icon=icon, depress=depress)
             op.uid, op.action = e.uid, action
 
-        if len(layer.effects) > 1:
-            button(header, 'UP', 'TRIA_UP', enabled=index < len(layer.effects)-1)
-            button(header, 'DOWN', 'TRIA_DOWN', enabled=index > 0)
-        header.operator("material.paint_effect_remove", icon='X', text="").uid = e.uid
+        row = box.row(align=True)
+        if e.kind != 'FOLDER':
+            row.prop(e, "expanded", text="", icon='TRIA_DOWN' if e.expanded else 'TRIA_RIGHT')
+        row.prop(e, "name", text="")
+        peers = siblings(layer, e)
+        pos = peers.index(e)
+        if len(peers) > 1:
+            button(row, 'UP', 'TRIA_UP', enabled=pos < len(peers)-1)
+            button(row, 'DOWN', 'TRIA_DOWN', enabled=pos > 0)
+        if e.kind != 'FOLDER':
+            if folders and e.target == 'MASK':
+                button(row, 'OUT' if child else 'IN', 'FILE_PARENT' if child else 'FILE_FOLDER')
+            button(row, 'COPY', 'DUPLICATE')
+        button(row, 'RESET', 'LOOP_BACK')
         if not e.expanded:
             continue
-        row = box.row(align=True)
-        row.prop(e, "mix", slider=True)
-        button(row, 'COPY', 'DUPLICATE')
-        button(row, 'RESET', 'LOOP_BACK')
+        def combine():
+            row = box.row(align=True)
+            row.label(text="Combine")
+            row.prop(e, "operation", text="")
+
+        if e.kind == 'FOLDER':
+            combine()
+            continue
+        if e.kind == 'MAP':
+            if pos:
+                combine()
+            box.prop(e, "invert")
+            continue
         if e.kind in FILTERS:
-            box.row(align=True).prop(e, "target", expand=True)
+            if not child:
+                box.row(align=True).prop(e, "target", expand=True)
             if e.target == 'LAYER':
                 box.prop(e, "channel")
             if e.kind == 'CURVE' and e.curve_tree and e.curve_tree.nodes.get("Response"):
@@ -357,15 +618,16 @@ def draw(layout, stack):
                     box.prop(e, prop)
             continue
         if e.kind == 'FILL':
-            box.row(align=True).prop(e, "target", expand=True)
+            if not child:
+                box.row(align=True).prop(e, "target", expand=True)
             if e.target == 'LAYER':
                 box.prop(e, "channel")
                 material_mapping.draw(box, bpy.context, e)
                 if e.mapping == 'NONE':
                     box.prop(e, "tint" if e.channel == 'color' else "value")
                 continue
-        if any(layer.effects[i].target == 'MASK' for i in range(index)):
-            box.prop(e, "operation")
+        if any(peer.target == 'MASK' for peer in peers[:pos]):
+            combine()
         if e.kind == 'FILL':
             material_mapping.draw(box, bpy.context, e)
             if e.mapping == 'NONE':
@@ -376,7 +638,7 @@ def draw(layout, stack):
             draw_instance(box, e, e.uid)
             continue
         if e.kind == 'PAINT':
-            button(box, 'PAINT', 'BRUSH_DATA', "Paint This Effect", depress=layer.edit_effect == e.uid)
+            button(box, 'PAINT', 'BRUSH_DATA', "Paint This Mask", depress=layer.edit_effect == e.uid)
             if layer.edit_effect == e.uid:
                 box.label(text="Erase Alpha hides · Draw reveals")
             continue
@@ -437,7 +699,9 @@ def draw(layout, stack):
                 box.prop(e, "seed")
 
 
-classes = (material_mapping.MATERIAL_GGT_projection, MATERIAL_OT_add_generator, MATERIAL_OT_add_effect, MATERIAL_OT_edit_effect)
+classes = (material_mapping.MATERIAL_GGT_projection, MATERIAL_OT_add_generator, MATERIAL_OT_add_effect,
+           MATERIAL_OT_edit_effect, MATERIAL_OT_add_mask_source, MATERIAL_OT_inspect_mask,
+           MATERIAL_MT_mask_pattern, MATERIAL_MT_add_mask)
 
 
 def channels(inputs, layer, channel, images, stride):

@@ -87,6 +87,16 @@ def preview(stack, channel, tile, *, full=False):
         if not full and not generators.baked_source(entry, effect):
             extend_islands(rgba, rgba[..., 3] > 0, 1)
         return rgba
+    if channel.startswith('effect:'):
+        from .material_effects import masks
+        effect = next((e for e in stack.active.effects if e.uid == channel[7:]), None)
+        if not effect or effect.target != 'MASK':
+            raise ValueError("Select an existing mask")
+        data = masks(material_eval._Inputs(stack, obj, tile), stack.active, [effect])
+        rgba = np.ones((stack.resolution, stack.resolution, 4), np.float32)
+        if data is not None:
+            rgba[..., :3] = data[..., None]
+        return rgba
     if channel in {'OVERLAY', 'MASK'}:
         layer = stack.active
         painted = layer.use_mask and layer.mask
@@ -676,7 +686,7 @@ def header(row, space):
     view = _views.get(space.as_pointer())
     text = "Inspect"
     if view and view.channel != 'MATERIAL':
-        if view.channel.startswith('crease:') and getattr(bpy.context.object, "active_material", None):
+        if view.channel.startswith(('crease:', 'effect:')) and getattr(bpy.context.object, "active_material", None):
             text = preview_name(bpy.context.object.active_material.paint_stack, view.channel)
         elif view.channel.startswith('bake:'):
             text = view.channel[5:].replace('_', ' ').title()

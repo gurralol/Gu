@@ -64,6 +64,7 @@ class MaterialPaintEffect(PropertyGroup):
     sharpness: FloatProperty(name="Blend Sharpness", min=.1, max=16, default=3, update=update_effect)
     gizmo: BoolProperty(name="Projection Gizmo", options={'SKIP_SAVE'})
     expanded: BoolProperty(default=True)
+    mask_group: StringProperty(options={"HIDDEN"})
     target: EnumProperty(name="Affect", items=[('MASK', "Mask", ""), ('LAYER', "Layer", "")], update=update_effect)
     operation: EnumProperty(name="Combine", items=[
         ('MULTIPLY', "Multiply", ""), ('REPLACE', "Replace", ""), ('ADD', "Add", ""),

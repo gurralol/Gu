@@ -156,10 +156,8 @@ class MATERIAL_OT_paint_effect_remove(bpy.types.Operator):
         layer = context.object.active_material.paint_stack.active
         for index, effect in enumerate(layer.effects):
             if effect.uid == self.uid:
-                from .material_effects import finish
-                if layer.edit_effect == effect.uid:
-                    layer.edit_effect = ""
-                layer.effects.remove(index)
+                from .material_effects import finish, remove
+                remove(layer, self.uid)
                 finish(context, layer)
                 return {'FINISHED'}
         return {'CANCELLED'}

@@ -111,7 +111,7 @@ def fields(src, dst, keys):
 
 def effect_data(source, target, refs, freeze, *, size=None):
     from . import material_effects
-    if source.version != 1 or source.kind not in {'SOURCE', 'GENERATOR', *(k for k, _, _ in material_effects.KINDS)}:
+    if source.version != 1 or source.kind not in {'SOURCE', 'GENERATOR', 'MAP', 'FOLDER', *(k for k, _, _ in material_effects.KINDS)}:
         raise ValueError(f"{source.name}: incompatible effect")
     external = source.anchor_uid and source.anchor_uid not in refs
     if external and size is not None:
@@ -417,10 +417,13 @@ def initialize(layer, src, ids, key, *, mask=False):
             paint_style.store_color(layer, color[..., :3])
             bpy.data.images.remove(restored)
         layer["recipe_instance"] = key
+    groups = {}
     for e in src.effects:
         if e.anchor_uid and e.anchor_uid not in ids:
             raise ValueError("Missing or forward reference in recipe")
         attached = effect_data(e, layer, ids, True, size=size)
+        if e.mask_group:
+            attached.mask_group = groups.setdefault(e.mask_group, uuid4().hex)
         attached["recipe_instance"] = key
     if layer.effects:
         recipe.sync_effects(layer)
@@ -552,7 +555,7 @@ def update_instance(context, key, action, base=None):
                 layer.material_outputs.clear()
                 layer_data(src, layer, True, size=stack.resolution)
             for dst, e in zip(effects, src.effects):
-                fields(e, dst, EFFECT)
+                fields(e, dst, (k for k in EFFECT if k != 'mask_group'))
                 if dst.kind == 'CURVE':
                     material_effects.new_curve(dst)
                     copy_curve(material_effects.curve_node(e).mapping, material_effects.curve_node(dst).mapping)

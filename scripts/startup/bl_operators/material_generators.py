@@ -398,6 +398,7 @@ for key, label in (('SKIN', "Skin Variation"), ('PORES', "Pores"), ('VEINS', "Ve
     GENERATORS[key] = Generator(label, ('CURVATURE',) if key == 'SEAM' else (),
                                 lambda g, k=key: detail(g, k), width=.55 if key != 'SKIN' else .42)
 
+GENERATORS['NOISE'] = Generator("Noise", (), lambda g: g.noise(1), width=1.)
 GENERATORS['HIGHLIGHT'] = Generator("Painted Highlight", ('NORMAL',),
                                      lambda g: np.round(slope(g)*5)/5 + .15*(g.noise()-.5),
                                      threshold=.78, width=.14)

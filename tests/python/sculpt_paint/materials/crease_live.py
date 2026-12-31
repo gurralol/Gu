@@ -127,12 +127,53 @@ def run():
     assert material_view.crease_view(ctx)[1] == 'MATERIAL'
     assert not stack.active.effects
     assert image.image == layer.coverage
-    print("PASS 1024 tray, automatic masks, live map inspection, controls, removal and canvas", props.width)
+    bpy.ops.ed.undo_push(message="Before direct mask")
+    assert bpy.ops.material.paint_mask_source('EXEC_DEFAULT', True, role='CAVITY') == {'FINISHED'}
+    yield .45
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    yield .45
+    assert not ctx.object.active_material.paint_stack.active.effects
+    assert bpy.ops.ed.redo() == {'FINISHED'}
+    yield .6
+    stack = ctx.object.active_material.paint_stack
+    layer = stack.active
+    uid = layer.selected_effect
+    image = area_of(ctx.screen, 'IMAGE_EDITOR').spaces.active
+    assert bpy.ops.material.paint_mask_source(role='FOLDER') == {'FINISHED'}
+    assert bpy.ops.material.paint_effect(kind='PAINT') == {'FINISHED'}
+    assert bpy.ops.material.paint_effect(kind='PAINT') == {'FINISHED'}
+    yield .65
+    canvas = image.image
+    assert canvas == layer.effects[-2].frozen
+    shot('mask_stack')
+    assert bpy.ops.material.inspect_mask(uid=uid) == {'FINISHED'}
+    yield .5
+    assert image.mode == 'VIEW' and image.image != canvas
+    assert bpy.ops.material.inspect_mask(uid="") == {'FINISHED'}
+    yield .5
+    shot('combined')
+    assert image.mode == 'VIEW'
+    path = str(out / 'preview.blend')
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    yield .6
+    assert image.mode == 'VIEW' and image.image != canvas
+    assert bpy.ops.material.inspect_mask(uid="") == {'FINISHED'}
+    yield .45
+    assert image.image == canvas and image.mode == 'PAINT'
+    assert bpy.ops.wm.open_mainfile(filepath=path) == {'FINISHED'}
+    yield .75
+    layer = ctx.object.active_material.paint_stack.active
+    image = area_of(ctx.screen, 'IMAGE_EDITOR').spaces.active
+    assert image.mode == 'PAINT' and image.image == layer.effects[-2].frozen
+    assert material_view.crease_view(ctx)[1] == 'MATERIAL'
+    print("PASS mask stack undo and redo, paired solo and combined preview, paint target restored")
+    print("PASS 1024 tray, automatic masks, live map inspection, controls, removal and canvas", area_of(ctx.screen, 'PROPERTIES').width)
 
 
 steps = run()
 
 
+@bpy.app.handlers.persistent
 def tick():
     try:
         return next(steps)
@@ -143,4 +184,4 @@ def tick():
     bpy.ops.wm.quit_blender()
 
 
-bpy.app.timers.register(tick, first_interval=.75)
+bpy.app.timers.register(tick, first_interval=.75, persistent=True)
