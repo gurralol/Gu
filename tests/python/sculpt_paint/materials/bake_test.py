@@ -373,7 +373,7 @@ class BakeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "distinct tiles"):
             bake.bake(self.context)
         self.options.tiles = '1011'
-        self.assertEqual(bake.bake(self.context)['maps'], 4)
+        self.assertEqual(bake.bake(self.context)['skipped'], 4)
         left = np.zeros((8, 8, 4), np.float32)
         right = left.copy()
         left[:, -1] = (1, 0, 0, 1)
@@ -382,6 +382,68 @@ class BakeTest(unittest.TestCase):
         np.testing.assert_array_equal(result[3, 0], (1, 0, 0, 0))
         np.testing.assert_array_equal(result[3, 2], (0, 1, 0, 0))
         self.assertFalse(halo({1010: left, 1011: right}, 1011, 1)[:, 0].any())
+
+    def test_incremental(self):
+        self.choose('NORMAL', 'AO', 'OBJECT_ID')
+        self.assertEqual(bake.bake(self.context)['maps'], 3)
+        before = {m.name: m.image.session_uid for m in self.stack.maps}
+        self.assertEqual(bake.bake(self.context)['skipped'], 3)
+        self.options.samples += 1
+        self.assertEqual(bake.bake(self.context)['maps'], 1)
+        changed = [m.name for m in self.stack.maps if m.image.session_uid != before[m.name]]
+        self.assertEqual(changed, ['AO'])
+        self.low.pass_index = 32
+        self.assertEqual(bake.bake(self.context)['maps'], 1)
+        self.options.incremental = False
+        self.assertEqual(bake.bake(self.context)['maps'], 3)
+
+    def test_atomic(self):
+        from unittest.mock import patch
+        from bl_operators import material_bake_queue as queue, paint_stack
+        self.stack = material_recipe.apply_steel(self.context, resolution=32).paint_stack
+        paint_stack.add_mask(self.stack.active)
+        mask = self.stack.active.mask
+        mask.pixels[3] = 0
+        mask.update()
+        anchor = self.stack.layers[-1].effects[0].anchor_uid
+        other = plane("Second")
+        select(other)
+        second = material_recipe.apply_base(self.context, resolution=32).paint_stack
+        self.low.select_set(True)
+        self.options.scope = 'SELECTED'
+        self.choose('CURVATURE', 'AO')
+        bake.bake(self.context)
+        before = [(m.name, m.image, m.signature) for s in (self.stack, second) for m in s.maps]
+        images = set(bpy.data.images)
+
+        def verify():
+            self.assertEqual(images, set(bpy.data.images))
+            self.assertEqual(before, [(m.name, m.image, m.signature) for s in (self.stack, second) for m in s.maps])
+            self.assertEqual(self.stack.layers[-1].effects[0].anchor_uid, anchor)
+            self.assertEqual(self.stack.active.mask, mask)
+            self.assertEqual(mask.pixels[3], 0)
+
+        self.options.samples += 3
+        self.options.radius += 1
+        timeline = []
+        with self.assertRaises(queue.Cancelled):
+            bake.bake(self.context, progress=lambda amount, label: timeline.append(amount),
+                      cancel=lambda: bool(timeline and timeline[-1] >= .5))
+        self.assertEqual(timeline[-1], .5)
+        verify()
+        assign = queue._assign
+
+        def fail_second(item, image, key):
+            if item.id_data == second.id_data:
+                raise RuntimeError("Simulated interruption")
+            assign(item, image, key)
+
+        with patch.object(queue, '_assign', fail_second), self.assertRaisesRegex(RuntimeError, "interruption"):
+            bake.bake(self.context)
+        verify()
+        self.assertEqual(bake.bake(self.context)['maps'], 4)
+        self.assertEqual(self.stack.active.mask, mask)
+        self.assertEqual(self.stack.layers[-1].effects[0].anchor_uid, anchor)
 
 
 if __name__ == "__main__":

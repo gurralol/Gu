@@ -17,7 +17,7 @@ def _geometry(context, source, digest, roles, options, *, target=None, contribut
     _tag(digest, source.label, source.obj.name_full)
     digest.update(np.asarray(source.matrix, np.float32).tobytes())
     with evaluated(context, source.obj, target.uv if target else None) as mesh:
-        digest.update(paint_maps.fingerprint(mesh, target.slots if target else (), 0).encode())
+        digest.update(paint_maps.fingerprint(mesh, target.slots if target else (), 0, include_uv=bool(target)).encode())
         if not contribute:
             return
         surface = None

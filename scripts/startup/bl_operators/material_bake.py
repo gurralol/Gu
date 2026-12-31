@@ -8,7 +8,7 @@ from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, Po
 from bpy.types import Operator, PropertyGroup
 
 from . import paint_maps
-from .material_bake_tiles import filter_tiles, numbers, resolve
+from .material_bake_tiles import numbers
 
 classes = ()  # Registered explicitly, after paint_stack.
 MAPS = {
@@ -29,6 +29,8 @@ def mesh_only(_self, obj):
 
 
 class MaterialBakeSettings(PropertyGroup):
+    incremental: BoolProperty(name="Only Changed Maps", default=True,
+                              description="Reuse valid outputs when geometry and relevant settings still match")
     tiles: StringProperty(name="UV Tiles", description="Comma-separated UDIMs, empty for all bound tiles")
     supersample: EnumProperty(name="Supersampling", items=[
         ('1', "Off", "One sample per pixel"), ('2', "2 × 2", "Four samples per pixel"),
@@ -316,56 +318,20 @@ def map_key(role, tile=1001):
 
 def bake(context, *, cancel=None, progress=None, requested=None):
     """Run on Blender's main thread. Stage every image before updating paint bindings."""
-    from .material_bake_surface import render
-    from .material_bake_signatures import signatures
-    context.view_layer.update()
-    options = configuration(context, requested)
-    selected = roles(options)
-    sets = prepare(context, options)
-    result = {'maps': 0, 'misses': 0, 'wrong': 0}
-    staged = []
+    from .material_bake_queue import Cancelled, tasks
+    worker = tasks(context, requested)
     try:
-        for target in sets:
-            stack = target.mat.paint_stack
-            if requested is not None:
-                paint_maps.validate_maps(context)
-            batches = {}
-            keys = {}
-            for tile in numbers(target, options):
-                todo = selected
-                if requested is not None:
-                    todo = [r for r in selected if not stack.maps.get(map_key(r, tile)) or
-                            stack.maps[map_key(r, tile)].stale]
-                if not todo:
-                    continue
-                keys[tile] = signatures(context, target, options, todo, automatic=requested is not None, tile=tile)
-                images = render(context, target, options, todo, tile)
-                for role in images:
-                    images[role] = resolve(images[role], role, target.size)
-                batches[tile] = images
-            filter_tiles(batches, options)
-            for tile, outputs in batches.items():
-                for role, pixels in outputs.items():
-                    name = map_key(role, tile)
-                    image = paint_maps.packed_map(target.mat.name + " " + name.title(), pixels, channel_packed=True)
-                    staged.append((stack, name, image, keys[tile][role]))
-                    if role == 'RAY_ERRORS':
-                        result['misses'] += int(pixels[..., 0].sum())
-                        result['wrong'] += int(pixels[..., 1].sum())
-                    else:
-                        result['maps'] += 1
-    except Exception:
-        for _, _, image, _ in staged:
-            bpy.data.images.remove(image)
-        raise
-    for stack, role, image, signature in staged:
-        item = stack.maps.get(role) or stack.maps.add()
-        previous = item.image
-        item.name, item.image, item.signature, item.stale = role, image, signature, False
-        image['material_bake'] = True
-        if previous and previous.get('material_bake') and not previous.users:
-            bpy.data.images.remove(previous)
-    return result
+        while True:
+            if cancel and cancel():
+                raise Cancelled("Bake cancelled. Original maps retained")
+            try:
+                amount, label = next(worker)
+            except StopIteration as result:
+                return result.value
+            if progress:
+                progress(amount, label)
+    finally:
+        worker.close()
 
 
 def bake_roles(context, roles):
@@ -453,6 +419,7 @@ def draw_settings(layout, context):
         largest = max((t.size for t in sets), default=0)
         samples_mib = (largest * int(options.supersample))**2 * count * 16 / 1024**2
         layout.label(text=f"Largest supersampled tile: {samples_mib:.1f} MiB", translate=False)
+    layout.prop(options, "incremental")
     layout.operator("material.check_bake", icon='CHECKMARK')
 
 

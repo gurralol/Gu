@@ -4,7 +4,7 @@
 import bpy
 
 
-def fragments(mesh, slots, size, tile=1001):
+def fragments(mesh, slots, size, tile=1001, *, rows=64):
     """Yield texel centers, triangle indices and barycentric coordinates in bounded blocks."""
     import numpy as np
     uv = mesh.uv_layers.active
@@ -25,8 +25,8 @@ def fragments(mesh, slots, size, tile=1001):
         x1, y1 = np.minimum(size, np.floor(coords.max(axis=0)).astype(int)+1)
         if x1 <= x0 or y1 <= y0:
             continue
-        for row in range(y0, y1, 64):
-            y, x = np.mgrid[row:min(row+64, y1), x0:x1]
+        for row in range(y0, y1, rows):
+            y, x = np.mgrid[row:min(row+rows, y1), x0:x1]
             dx, dy = x-a[0], y-a[1]
             w1 = (dx*v[1] - dy*v[0])/det
             w2 = (dy*u[0] - dx*u[1])/det
@@ -113,16 +113,20 @@ def rasterize(mesh, slots, size, mode):
 def packed_map(name, rgba, *, channel_packed=False):
     height, width = rgba.shape[:2]
     image = bpy.data.images.new(name, width, height, alpha=True, float_buffer=True)
-    image.colorspace_settings.name = 'Non-Color'
-    if channel_packed:
-        image.alpha_mode = 'CHANNEL_PACKED'
-    image.pixels.foreach_set(rgba.ravel())
-    image.update()
-    image.pack()
-    return image
+    try:
+        image.colorspace_settings.name = 'Non-Color'
+        if channel_packed:
+            image.alpha_mode = 'CHANNEL_PACKED'
+        image.pixels.foreach_set(rgba.ravel())
+        image.update()
+        image.pack()
+        return image
+    except Exception:
+        bpy.data.images.remove(image)
+        raise
 
 
-def fingerprint(mesh, slots, size):
+def fingerprint(mesh, slots, size, *, include_uv=True):
     """Include actual geometry, UVs and shading normals, independent of object transforms."""
     from hashlib import blake2b
     import numpy as np
@@ -140,7 +144,7 @@ def fingerprint(mesh, slots, size):
     add(mesh.polygons, "loop_start", 1, np.int32)
     add(mesh.polygons, "material_index", 1, np.int32)
     add(mesh.corner_normals, "vector", 3)
-    if mesh.uv_layers.active:
+    if include_uv and mesh.uv_layers.active:
         add(mesh.uv_layers.active.uv, "vector", 2)
     return digest.hexdigest()
 

@@ -339,6 +339,7 @@ def normal_bend(normals, position, step, options):
 
 
 def render(context, target, options, selected, tile=1001):
+    from time import perf_counter
     from .material_bake import Source, evaluated, instances, sources
     factor = int(options.supersample)
     size = target.size*factor
@@ -372,7 +373,14 @@ def render(context, target, options, selected, tile=1001):
         for role in selected:
             outputs[role] = np.zeros((size, size, 4), np.float32)
         overlay = np.zeros((size, size, 4), np.float32) if high else None
-        for y, x, tri, weights in paint_maps.fragments(low.mesh, target.slots, size, tile):
+        begin = perf_counter()
+        covered = 0
+        rows = max(1, min(64, 32768 // (size * (options.samples if casts else 1))))
+        for y, x, tri, weights in paint_maps.fragments(low.mesh, target.slots, size, tile, rows=rows):
+            covered += len(y)
+            if perf_counter()-begin > .06:
+                yield min(1., covered / size**2)
+                begin = perf_counter()
             if 'COVERAGE' in outputs:
                 outputs['COVERAGE'][y, x] = 1
             for hits in project(low, high, cage, options, overlay, tri, weights, y, x):
