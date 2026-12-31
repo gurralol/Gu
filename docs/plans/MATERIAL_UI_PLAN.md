@@ -292,7 +292,7 @@ response separately. Curvature still reports the signed bend.
   Cavity** enabled and reports that they disappear with it disabled.
   Compare manual and automatic sources at matching radii in the same
   preview, especially coverage alpha and padding around UV islands.
-- [ ] **UI.7c** Make Polygon Fill recognize the selected painted mask
+- [x] **UI.7c** Make Polygon Fill recognize the selected painted mask
   in the new stack. The header shows **Paint 1 · Mask 1**, but Surface
   Tools asks for a paint mask because region_image rejects edit_effect.
   Test Add, Subtract, Replace and undo with two painted masks, keeping

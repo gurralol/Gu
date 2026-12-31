@@ -44,6 +44,25 @@ def alpha(obj, slot=0, tile=1001):
 
 
 class Fill(unittest.TestCase):
+    def test_painted_mask_fill(self):
+        from bl_operators import material_eval
+        obj = setup()
+        stack = obj.active_material.paint_stack
+        layer = stack.active
+        layer.fill = True
+        coverage = layer.coverage
+        for _ in range(2):
+            self.assertEqual(bpy.ops.material.paint_effect(kind='PAINT'), {'FINISHED'})
+        first = layer.effects[0].frozen
+        for action, face, expected in [('SUBTRACT', 0, [0, 1, 1, 1]), ('ADD', 0, [1, 1, 1, 1]),
+                                       ('REPLACE', 2, [0, 0, 1, 0])]:
+            self.assertEqual(surf.fill(obj, obj.data, face, None, action=action), 1024)
+            np.testing.assert_array_equal(alpha(obj)[32], np.repeat(expected, 16))
+            np.testing.assert_array_equal(material_eval.effective_mask(stack, layer), alpha(obj))
+            self.assertEqual(layer.coverage, coverage)
+            self.assertEqual(layer.effects[0].frozen, first)
+            self.assertEqual(surf.pixels(first, 1001)[..., 3].min(), 1.)
+
     def test_fill(self):
         obj = setup()
         mesh = obj.data

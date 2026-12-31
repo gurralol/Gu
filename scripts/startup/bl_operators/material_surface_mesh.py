@@ -85,15 +85,21 @@ def components(mesh, visible, seed, mode):
 
 def region_image(stack):
     layer = stack.active
-    if layer.edit_effect or layer.edit_color and not layer.edit_mask:
+    if layer.edit_effect:
+        masks = (e for e in layer.effects if e.kind == 'PAINT')
+        for index, effect in enumerate(masks):
+            if effect.uid == layer.edit_effect and effect.frozen:
+                return effect, 'frozen', f'stroke_image_{index}'
+        raise ValueError("Select an available painted mask")
+    if layer.edit_color and not layer.edit_mask:
         raise ValueError("Choose layer coverage or its paint mask")
     if layer.edit_mask and layer.mask:
-        return 'mask', 'mask'
+        return layer, 'mask', 'mask'
     if layer.get('gu_input'):
         raise ValueError("Paint a mask or freeze the linked input")
     if layer.fill or not layer.coverage:
         raise ValueError("Add a paint mask or select a coverage layer")
-    return 'coverage', 'canvas'
+    return layer, 'coverage', 'canvas'
 
 
 def pixels(image, number):
@@ -136,8 +142,8 @@ def fill(obj, mesh, seed, uv, *, mode='FACE', action='ADD', sets=False, role='MA
         for mat, faces in groups.items():
             stack = target(obj, mat)
             layer = stack.active
-            key, node_key = region_image(stack)
-            image = getattr(layer, key)
+            owner, key, node_key = region_image(stack)
+            image = getattr(owner, key)
             if image.get('_gu_history'):
                 raise ValueError("Use a separate mask or an unrecorded paint layer")
             node = next((node for node in mat.node_tree.nodes if node.get("paint_uid") == layer.uid
@@ -146,7 +152,7 @@ def fill(obj, mesh, seed, uv, *, mode='FACE', action='ADD', sets=False, role='MA
                 raise ValueError(f"{mat.name} has a missing canvas link")
             slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == mat}
             result = paint_stack.new_canvas(stack, image.name + " Fill", floating=image.is_float)
-            pending.append((layer, key, node, result))
+            pending.append((owner, key, node, result))
             for tile in paint_stack.tile_numbers(stack):
                 rgba = pixels(image, tile)
                 width = stack.resolution
@@ -178,10 +184,13 @@ def fill(obj, mesh, seed, uv, *, mode='FACE', action='ADD', sets=False, role='MA
         for *_, result in pending:
             bpy.data.images.remove(result)
         raise
-    for layer, key, node, result in pending:
-        setattr(layer, key, result)
+    for owner, key, node, result in pending:
+        setattr(owner, key, result)
         node.image = result
-        layer.id_data.update_tag()
+        owner.id_data.update_tag()
+        if key == 'frozen':
+            from . import material_anchors
+            material_anchors.queue(owner.id_data, effect_uid=owner.uid)
     return count
 
 

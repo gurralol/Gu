@@ -328,8 +328,9 @@ def draw_tools(layout, context):
         layout.prop(opt, 'sets')
     try:
         surf.target(context.object, context.object.active_material)
-        key, _ = surf.region_image(stack_for(context))
-        layout.label(text=f"{layer.name} · {key.title()}", icon='IMAGE_DATA')
+        owner, key, _ = surf.region_image(stack_for(context))
+        label = owner.name if key == 'frozen' else key.title()
+        layout.label(text=f"{layer.name} · {label}", icon='IMAGE_DATA')
     except ValueError as error:
         layout.label(text=str(error), icon='INFO')
         return
