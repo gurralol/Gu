@@ -236,7 +236,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.1d08** Industrial · Oily Palm to Load Hook (9).
 - [x] **L7.1d09** Industrial · No Entry Mark to Serial Plate (9).
 - [x] **L7.1d10** Industrial · Painted Scale to Weld Seam (10).
-- [ ] **L7.1d11** Industrial · Access Slot to Shipping Ribbon (10).
+- [x] **L7.1d11** Industrial · Access Slot to Shipping Ribbon (10).
 - [ ] **L7.1 Industrial · 237.** Cover machine finishes, brushed and cast metals, painted steel, welding, primer, oxidation, oil, bolts, vents, fasteners, concrete and ceramic. Demonstrate a clean tool, a worn factory prop and a hard-surface panel with crisp normal details.
 - [x] **L7.2a01** Nature · review one prototype for each of the ten source types (10).
 - [ ] **L7.2a02** Nature · base 002–008 (7).
@@ -514,3 +514,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.1d09** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.1d09/report.json.
 
 **L7.1d10** — Reviewed 10 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.1d10/report.json.
+
+**L7.1d11** — Reviewed 10 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.1d11/report.json.
