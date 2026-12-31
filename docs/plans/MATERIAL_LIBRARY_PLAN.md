@@ -206,7 +206,7 @@ template. External assets must be cleared for the actual distribution method.
 
 - [x] **L7.0a** Allocate the fixed surfaces, graphs, paint recipes, lighting and brush orders.
 - [x] **L7.0b** Add reusable profile operations and typed pattern, generator and fixed surface shelf routes.
-- [ ] **L7.0c** Add authoring, repeatable validation and review tools for the launch work orders.
+- [x] **L7.0c** Add authoring, repeatable validation and review tools for the launch work orders.
 - [ ] **L7.1a01** Industrial · review one prototype for each of the ten source types (10).
 - [ ] **L7.1a02** Industrial · base 002–010 (9).
 - [ ] **L7.1a03** Industrial · base 011–019 (9).
@@ -404,3 +404,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.0a** — `launch_orders.py` validated ledger revision 1. The 68 work orders allocate each of 532 IDs exactly once in groups of 5–10. Each pack starts with a ten-item pilot. Stamp and decal orders account for the remaining 318 IDs. Development counts are separate from release approval.
 
 **L7.0b** — `library_motifs.py` passed on f50030167c5e with checkout scripts. All 58 analytic profiles produced distinct finite signals at 127 × 93 with repeatable warping, low memory budget rejection and staggered odd row counts. A stand-alone fixed material, pattern and generator published and applied from a fresh local library. Their editable mask and pattern sources survived. No catalog items counted.
+
+**L7.0c** — `launch_build.py` rebuilt four ten-item prototypes after visual corrections. `studies/README.md` documents the local recipe format. Each order passed native reimport, isolated content inspection and thumbnail comparison. Graphs passed 64, 127, 256 and 1024 px checks. Smart layer recipes were exercised on two unrelated meshes. Work-order results give wall times and file sizes. Technical candidates alone confer no art or distribution approval.
