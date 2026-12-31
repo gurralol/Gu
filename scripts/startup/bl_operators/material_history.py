@@ -107,6 +107,7 @@ class MATERIAL_OT_paint_record(bpy.types.Operator):
 
 
 def draw(layout, layer):
+    material_transfer.draw(layout, layer.id_data)
     state = source(layer)
     head, body = layout.panel("gu_canvas_history", default_closed=True)
     head.label(text="Strokes")
@@ -476,6 +477,6 @@ class MATERIAL_OT_stroke_checkpoint(bpy.types.Operator):
             return {'CANCELLED'}
 
 
-from . import material_resolution
+from . import material_resolution, material_transfer
 
-classes += (MATERIAL_OT_stroke_checkpoint,) + material_resolution.classes
+classes += (MATERIAL_OT_stroke_checkpoint,) + material_resolution.classes + material_transfer.classes
