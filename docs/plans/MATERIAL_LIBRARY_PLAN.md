@@ -317,12 +317,17 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.4d07** Stylized · Laurel Wreath to Dragon Sigil (8).
 - [x] **L7.4d08** Stylized · Gem Inlay to Glowing Rune Circle (9).
 - [ ] **L7.4 Stylized · 191.** Cover hand-painted wood and metal, graphic edge accents, broken color, ink, watercolor, gouache, fantasy surfaces, handmade ornaments and stylized foliage. Demonstrate control of baked lighting in unlit and lit views.
+- [x] **L7.5a** Replay pressure strokes with each additional brush in both paint editors and verify undo and pack integrity.
+- [ ] **L7.5b** Assemble verified themed packs and offline archives from ledger-matched work orders.
 - [ ] **L7.5** Run cross-pack review. Merge duplicate sources, update dependency pins and replace rejected items. Verify each pack installs alone with declared dependencies and in arbitrary order. Count shared items once.
 
 ### L8. Catalog release
 
 - [ ] **L8.1** Generate a report by category, style, origin, license, pack, bytes, minimum build, missing previews and review state. Verify 970 distinct approved IDs and zero unresolved dependencies. Publish actual shortfalls if a target is missed.
+- [ ] **L8.2a** Test offline archive install, repair, rollback, migration from the pilot, user-created content preservation and packed project reopen.
+- [ ] **L8.2b** Test clean online installation with controlled fixtures and confirm offline default startup.
 - [ ] **L8.2** Test a clean online install, offline archive install, repair, rollback, migration from the pilot, user-created content preservation and complete project packing. Verify the default startup requires no external service.
+- [ ] **L8.3a** Extract and inspect the native catalog thumbnails in each pack including Core.
 - [ ] **L8.3** Render a contact sheet per pack and usage examples in Eevee and Cycles. Inspect all thumbnails and representative full-size results. Recheck every flagged edge case and changed dependency.
 - [ ] **L8.4** Freeze the manifest, dependency list, acknowledgments, evidence register, release notes, size tables and reproducible build recipe. Verify the release artifact against the frozen manifest before distribution.
 
@@ -656,3 +661,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.4a14** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 6.974 s · 5,486,317 bytes. Reworked the dark glass panel and verified blue facets against the ornament, lattice and paisley designs. See `Stage5/Review/L7.4a14/report.json` and `sheet.png`.
 
 **L7.4a15** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 7.703 s · 7,297,941 bytes. Inspected stacked waves, radial ink, graphic dots and repeated border spacing. See `Stage5/Review/L7.4a15/report.json` and `sheet.png`.
+
+**L7.5a** — Ran `launch_replay.py` in four clean offline profiles. All 80 additional brushes activated by asset reference and changed at least 334 channel values on a pressure ramp. All 160 canvas undos were pixel exact and the indexes were unchanged. Blender logged an object mode warning during editor setup, so the test specifically checks the resulting brush name and packed tip before each stroke. Reports and stroke cards in `Stage5/BrushReview`.

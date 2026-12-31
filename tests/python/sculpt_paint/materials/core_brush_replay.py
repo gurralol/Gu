@@ -15,11 +15,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'stylized'))
 from strokes import setup, paint, pixels, samples
 
 
-def replay(root, report=None):
+def replay(root, report=None, *, expected=20):
     digest = pack.file_digest(root/'pack.json')
     records = shelf.checked_pack(root, refresh=True)['items']
     brushes = [item for item in records if item['kind'] == 'brush']
-    assert len(brushes) == 20
+    assert len(brushes) == expected > 0
     results = {}
     for projected in (False, True):
         size = 512
@@ -59,7 +59,10 @@ def replay(root, report=None):
             canvas = bpy.data.images["Canvas"]
             np.testing.assert_array_equal(before, pixels(canvas))
         if report:
-            sheet = np.vstack([np.hstack(cards[i:i+4]) for i in range(16, -1, -4)])
+            columns = 4 if expected == 20 else 5
+            cards.extend(np.zeros_like(cards[0]) for _ in range(-len(cards) % columns))
+            sheet = np.vstack([np.hstack(cards[i:i+columns])
+                               for i in range(len(cards)-columns, -1, -columns)])
             suffix = '-3D.png' if projected else '-2D.png'
             with report.with_name(report.stem + suffix).open('xb') as out:
                 out.write(encode_png(sheet))
