@@ -1,0 +1,7 @@
+Linen | weave 52 50 .094 | noise 28 | multiply .46 1.48 | 776b51 b7ae92 e9ddbc | .12 .00017 .89 .72 0
+Burlap | weave 24 24 .197 .01 .017 .01 horizontal .43 | grunge 29 1.5 | multiply .67 1.12 | 47341d 92703e c2996e | .23 .00073 .93 .83 0
+Corduroy | rib 1 26 .25 0 0 0 vertical | fractal 73 | union .56 1.74 | 362115 744a29 a06c3f | .21 .0012 .82 .63 0
+Velvet | !grain 16 9 | clouds 4 .5 | multiply .84 1.35 .14 .47 | 24132e 4b164e 762069 | .12 .00011 .72 .4 0
+Nylon Webbing | twill 42 21 .17 .03 | rib 1 4 .034 | union .75 .83 | 0b0c0d 272d2c 4b504a | .07 .00031 .74 .51 0
+Seersucker | sine 4 14 .091 0 0 .11 vertical | weave 31 32 .09 | multiply .62 1.25 | 7393af b2d4d7 f3f2e9 | .11 .00074 .87 .73 0
+Knit Jersey | loop 24 23 .13 .43 | grain 15 11 | union .21 1.36 | 753739 993431 df594e | .15 .0005 .78 .63 0
