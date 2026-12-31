@@ -1,0 +1,188 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Local Material Paint packs. Manifest validation is also usable outside Blender.
+
+The pilot format places all images, tips and graphs inside one standalone blend
+per item. No loose resources, relative library links, plugins or install scripts.
+"""
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import uuid
+
+SCHEMA = 1
+KINDS = {'base', 'procedural', 'smart', 'mask', 'generator', 'brush',
+         'stamp', 'grunge', 'decal', 'filter', 'pattern', 'environment'}
+ID_TYPES = {'MATERIAL', 'BRUSH', 'NODETREE', 'IMAGE', 'WORLD'}
+CATALOG = "blender_assets.cats.txt"
+MAX_ITEMS = 10000
+MAX_METADATA = 8 * 1024 * 1024
+
+
+def _check(test, reason):
+    if not test:
+        raise ValueError(reason)
+
+
+def _identifier(value):
+    _check(isinstance(value, str) and re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,95}', value) and
+           not re.fullmatch(r'con|prn|aux|nul|com\d|lpt\d', value), f"Invalid ID {value!r}")
+    return value
+
+
+def _text(value):
+    return isinstance(value, str) and value.isprintable() and value.strip() == value and 0 < len(value) <= 1024
+
+
+def _keys(data, fields):
+    _check(isinstance(data, dict) and set(data) == set(fields.split()), f"Expected fields {fields}")
+
+
+def _strings(items):
+    return isinstance(items, list) and all(_text(v) for v in items) and len(items) == len(set(items))
+
+
+def _positive(value):
+    return type(value) is int and value > 0
+
+
+def _digest(value):
+    return isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value)
+
+
+def _header(data):
+    _check(type(data['schema']) is int and data['schema'] == SCHEMA, "Unsupported schema")
+    _identifier(data['id'])
+    _check(_positive(data['version']), "Invalid version")
+
+
+def _refs(refs):
+    _check(isinstance(refs, list), "Expected dependency list")
+    seen = set()
+    for ref in refs:
+        _keys(ref, "id version sha256")
+        uid = _identifier(ref['id'])
+        _check(uid not in seen and _positive(ref['version']) and _digest(ref['sha256']),
+               f"Invalid dependency {uid}")
+        seen.add(uid)
+
+
+def _range(value):
+    _keys(value, "min default max unit")
+    bounds = [value[key] for key in ('min', 'default', 'max')]
+    return (_text(value['unit']) and
+            all(type(n) in (float, int) and math.isfinite(n) for n in bounds) and bounds == sorted(bounds))
+
+
+def validate_item(item, app_version=None):
+    """Validate metadata independently of the payload and its dependency closure."""
+    _keys(item, "schema id version kind title catalog catalog_id tags synonyms style dimensions_m tiling "
+          "minimum features type inputs outputs required_maps optional_maps mapping path bytes sha256 "
+          "dependencies source review preview images")
+    _header(item)
+    uid = item['id']
+    _check(_text(item['kind']) and item['kind'] in KINDS and _text(item['type']) and
+           item['type'] in ID_TYPES and _text(item['title']), f"{uid}: invalid type or title")
+    _check(item['path'] == f"assets/{uid}/asset.blend" and _positive(item['bytes']) and _digest(item['sha256']),
+           f"{uid}: invalid payload")
+    _check(_text(item['catalog']) and ':' not in item['catalog'] and '\\' not in item['catalog'] and
+           all(_text(p) and p not in {'.', '..'} for p in item['catalog'].split('/')), f"{uid}: invalid catalog")
+    _check(_text(item['catalog_id']) and str(uuid.UUID(item['catalog_id'])) == item['catalog_id'] and
+           uuid.UUID(item['catalog_id']).int, f"{uid}: invalid catalog ID")
+    for field in ('tags', 'synonyms', 'features', 'outputs', 'required_maps', 'optional_maps'):
+        _check(_strings(item[field]), f"{uid}: invalid {field}")
+    _check(set(item['required_maps']).isdisjoint(item['optional_maps']), f"{uid}: ambiguous map roles")
+    _check(_text(item['style']) and _text(item['mapping']) and item['tiling'] in ('NONE', 'X', 'Y', 'XY'),
+           f"{uid}: invalid surface metadata")
+    size = item['dimensions_m']
+    _check(size is None or (isinstance(size, list) and len(size) == 2 and
+           all(type(v) in (float, int) and math.isfinite(v) and v > 0 for v in size)), f"{uid}: invalid dimensions")
+    version = item['minimum']
+    _check(isinstance(version, list) and len(version) == 3 and all(type(n) is int and n >= 0 for n in version),
+           f"{uid}: invalid application version")
+    _check(app_version is None or tuple(version) <= tuple(app_version), f"{uid}: requires a newer application")
+    _check(isinstance(item['inputs'], dict), f"{uid}: expected input dictionary")
+    for key, value in item['inputs'].items():
+        _check(_identifier(key) and _range(value), f"{uid}: invalid parameter {key}")
+    _refs(item['dependencies'])
+    source = item['source']
+    _keys(source, "origin author record acquired license credit permissions evidence")
+    _check(source['origin'] in ('original', 'existing', 'third_party', 'community') and
+           _strings(source['permissions']), f"{uid}: invalid provenance")
+    for key in ('author', 'record', 'acquired', 'license', 'credit', 'evidence'):
+        _check(source[key] is None or _text(source[key]), f"{uid}: invalid {key}")
+    review = item['review']
+    _keys(review, "status reviewer evidence validator")
+    _check(review['status'] == 'local' and review['validator'] == SCHEMA and
+           all(review[k] is None or _text(review[k]) for k in ('reviewer', 'evidence')),
+           f"{uid}: pilot packs are local only")
+    preview = item['preview']
+    _keys(preview, "camera rig settings seed sha256")
+    _check(all(preview[k] is None or _text(preview[k]) for k in ('camera', 'rig', 'settings')) and
+           type(preview['seed']) is int and (preview['sha256'] is None or _digest(preview['sha256'])),
+           f"{uid}: invalid preview")
+    _check(isinstance(item['images'], list), f"{uid}: invalid images")
+    sizes = {}
+    for image in item['images']:
+        _keys(image, "name role size tile color_space normal alpha sha256")
+        _check(all(_text(image[k]) for k in ('name', 'role', 'color_space')) and
+               image['normal'] in ('NONE', 'OPENGL', 'DIRECTX') and
+               image['alpha'] in ('STRAIGHT', 'PREMUL', 'CHANNEL_PACKED', 'NONE') and
+               _digest(image['sha256']), f"{uid}: invalid image encoding")
+        size = image['size']
+        _check(isinstance(size, list) and len(size) == 2 and all(_positive(n) for n in size)
+               and type(image['tile']) is int and 1001 <= image['tile'] <= 2000 and
+               sizes.setdefault(image['name'], size) == size, f"{uid}: invalid map dimensions")
+    return item
+
+
+def validate_items(items, app_version=None):
+    _check(isinstance(items, list) and 0 < len(items) <= MAX_ITEMS, "Invalid item count")
+    lookup = {}
+    for item in items:
+        uid = validate_item(item, app_version)['id']
+        _check(uid not in lookup, f"Duplicate ID {uid}")
+        lookup[uid] = item
+    # TopologicalSorter is iterative, including for large cycles.
+    from graphlib import TopologicalSorter, CycleError
+    graph = TopologicalSorter()
+    for uid, item in lookup.items():
+        for ref in item['dependencies']:
+            dep = ref['id']
+            _check(dep in lookup, f"{uid}: missing dependency {dep}")
+            _check(all(lookup[dep][k] == v for k, v in ref.items()), f"{uid}: incompatible dependency {dep}")
+            graph.add(uid, dep)
+    try:
+        graph.prepare()
+    except CycleError as exc:
+        raise ValueError("Dependency cycle") from exc
+
+
+def _object(pairs):
+    data = dict(pairs)
+    _check(len(data) == len(pairs), "Duplicate JSON key")
+    return data
+
+
+def _load(path):
+    with path.open('rb') as file:
+        data = file.read(MAX_METADATA + 1)
+    _check(len(data) <= MAX_METADATA, "Manifest exceeds metadata limit")
+    return json.loads(data.decode('utf-8'), object_pairs_hook=_object)
+
+
+def file_digest(path):
+    with Path(path).open('rb') as file:
+        return hashlib.file_digest(file, 'sha256').hexdigest()
+
+
+def validate_index(index):
+    _keys(index, "schema id version items catalog_sha256")
+    _header(index)
+    _check(_digest(index['catalog_sha256']), "Invalid catalog checksum")
+    _check(isinstance(index['items'], list) and 0 < len(index['items']) <= MAX_ITEMS, "Invalid index size")
+    for entry in index['items']:
+        _keys(entry, "id version sha256 manifest_sha256 bytes")
+        _check(_digest(entry['manifest_sha256']) and _positive(entry['bytes']), "Invalid manifest record")
+    _refs([{k: e[k] for k in ('id', 'version', 'sha256')} for e in index['items']])
