@@ -24,8 +24,9 @@ or apply a sample. Opening Paint alone left the cube without a first layer.
 3. Click **Start Painting**. An editable layer appears above the existing
    material. Both editors name the same target, initially **Paint 1 · Coverage**.
    Returning to a painted material resumes the existing stack.
-4. Use **More Options** only when needed. Texture Paint's **Layers**
-   popover also gives access to setup outside the new workspace.
+4. For nonconsecutive tile numbers, turn on **Custom** beside **UDIM Tiles**
+   before pressing Start Painting. Texture Paint's **Layers** popover also
+   provides canvas setup outside the new workspace.
 5. On a fresh material, choose Designer to start graph work directly.
    The graph has its own working resolution and preview size. **Repeats**
    on the preview mesh changes how often the pattern appears. Applying a
@@ -34,12 +35,12 @@ or apply a sample. Opening Paint alone left the cube without a first layer.
 | Control | Where to find it |
 | --- | --- |
 | Resolution and UDIM Tiles | In Paint before creating the first layer. For an existing editable set, click the pixel size to resize. |
-| UDIM List | More Options. Enter e.g. `1001, 1002, 1011`. The list replaces the count until cleared. |
+| UDIM List | Turn on Custom and enter `1001, 1002, 1011` for a gap. Turn it off to clear the list and restore the previous count. |
 | Set Up Editable Stack | Start Painting creates this type of layer by default. |
-| Set Up Classic Stack | More Options with consecutive tiles. Existing classic files keep their original workflow. |
-| Texture Sets | More Options before setup and beside the layer controls afterwards. |
-| Material Assets | More Options in Texture Paint before setup, then above the layer list. |
-| Weathered Painted Steel | More Options for a single tile, or Layer Operations on an existing compatible stack. |
+| Set Up Classic Stack | F3 search on an unpainted material with consecutive tiles. Existing classic files keep their original workflow. |
+| Texture Sets | Below the slots in Paint when the mesh uses multiple materials. Also available in Output on editable sets. |
+| Material Assets | Browse Material Library before setup or use the shelf above the layer list after setup. |
+| Weathered Painted Steel | Material Library → All. Use Apply before setup or Insert on an existing layer. A registered preset takes precedence. |
 | Surface Patterns | Available with the layer controls once a layer exists. |
 
 ### Results
@@ -67,6 +68,41 @@ or apply a sample. Opening Paint alone left the cube without a first layer.
   unconfirmed. Keep this case in future reviews. No renderer changes were made.
 - **Review images.** See `~/Documents/ChatGPT/Gu/Materials/UI/01/` for the
   workspace choices, setup, advanced options, first layer, stroke and Designer.
+
+## 02 · Keeping canvas setup focused
+
+**Observed during the second cube walkthrough.** More Options still suggested
+that the artist needed to understand asset selection, texture sets, legacy stacks
+and a sample preset to start painting. Only resolution and tile numbering
+determine the canvas for this task.
+
+- [x] **UI.2** End the first canvas panel at Start Painting. Put custom numbers
+  beside the tile count and group other commands with their targets.
+
+### Results
+
+- Clicked through the factory General cube with **1024** and **one tile**.
+  The panel shows three rows. The last row creates one editable layer.
+  The count has enough room for the full UDIM Tiles label in the narrow panel.
+- Checked **Custom** with duplicate input and then `1001, 1002, 1011`.
+  Invalid numbers block creation. The valid list created exactly those three
+  tiles. Switching back to a count clears the list. Existing lists and
+  scripts use the same stored values.
+- Added a second material and opened Texture Sets from below the slots.
+  Duplicate slots for one material share a single set. Chose **Set Up Classic
+  Stack** from F3 on a fresh material and checked the classic layer.
+- The Material Library and Material Assets controls share the built-in steel
+  preset when the matching library item is unavailable. An installed copy
+  replaces the shortcut in the library. Filtering and tile checks still apply.
+  Clicked Insert through Material Assets in a clean profile. It added six
+  layers on a copy and preserved the original paint layer.
+- All 58 selected tests passed on the installed build with
+  `ctest --test-dir ../build_gu -R '^bl_(stylized_paint_ui|paint_stack|material_paint_|material_library_shelf|material_library_browser|material_library_views|surface_patterns|texture_paint)'`.
+  Repeated the foreground `paint_start_live.py` check at standard and 125%
+  scale. The 757 painted pixels survived redo, reopening and a Designer round
+  trip. Undo restored the blank canvas. Review images are in
+  `~/Documents/ChatGPT/Gu/Materials/UI/02/`. These checks used Linux and the
+  factory layout. Custom layouts and other platforms remain untested.
 
 ## Next walkthrough notes
 

@@ -11,8 +11,10 @@ Painting → Material Paint Workspace**. Choose **Resolution** and **UDIM Tiles*
 then **Start Painting**. Draw in the viewport or the UV editor. Check the
 canvas name in both headers. See [layers, masks and inspection](STAGE_3.md).
 
-To start with the example finish instead, leave **UDIM Tiles** at one and
-choose **More Options → Weathered Painted Steel** before starting a layer.
+For the example finish, use one tile and open **Material Library → All**.
+Choose **Apply Weathered Painted Steel** before starting a layer or
+**Insert Weathered Painted Steel** on a painted material. With a pack installed,
+select its [steel asset](WORKFLOW.md) and choose **Use Paint Asset**.
 Select Scratches and paint a mark. Adjust **Steel Settings → Wear** and
 try **Rebake Material Maps**. Your scratches should stay in place.
 
@@ -29,7 +31,7 @@ and choose **Regenerate** for subsequent changes. See the [graph walkthrough](ST
 and [publishing and scripting](DESIGNER_EXCHANGE.md).
 
 **Inspect a finished character.** Open `Stage5/Delivery/Character/Pip.blend`.
-Check **Texture Sets** on each painted object. Each material can keep its own
+Check **Output → Texture Sets** on each painted object. Each material can keep its own
 size and template. In **Output → Output Template**, review the selected map
 routes. On a new stack choose **Output → Apply Preset → Separate PBR**
 before the first delivery. If you have disabled every map, enable the ones

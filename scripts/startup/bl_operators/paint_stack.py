@@ -1439,6 +1439,16 @@ class MATERIAL_OT_paint_map_mask(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def use_custom_tiles(stack):
+    return bool(stack.tile_list.strip())
+
+
+def set_custom_tiles(stack, enabled):
+    # The list stays the source of truth for older files and scripts.
+    if not stack.version and enabled != use_custom_tiles(stack):
+        stack.tile_list = ", ".join(map(str, v2.tile_ids(stack))) if enabled else ""
+
+
 class MaterialPaintStack(PropertyGroup):
     delivery: PointerProperty(type=material_sets.MaterialSetOptions)
     template: PointerProperty(type=material_delivery.MaterialExportTemplate)
@@ -1454,7 +1464,9 @@ class MaterialPaintStack(PropertyGroup):
     cache_disk_mib: IntProperty(name="Disk Cache (MiB)", default=0, min=0, max=65536)
     cache_mib: IntProperty(name="Preview Cache (MiB)", default=128, min=0, max=2048,
                            description="Maximum retained source composite. Zero disables reuse")
-    tile_list: StringProperty(name="Explicit UDIMs", description="Editable stack only. Leave empty for consecutive tiles")
+    custom_tiles: BoolProperty(name="Custom", get=use_custom_tiles, set=set_custom_tiles, options=set(),
+                               description="Enter individual UDIM numbers. Turn off to clear the list and use the count")
+    tile_list: StringProperty(name="UDIM List", description="Separate tile numbers with commas, e.g. 1001, 1002, 1011")
     tile_count: IntProperty(name="UDIM Tiles", min=1, max=100, default=1,
                             description="Consecutive tiles beginning with 1001. One uses a single image")
     export_format: EnumProperty(name="File Format", items=[

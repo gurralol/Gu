@@ -19,11 +19,13 @@ library. Add the library to browse and reuse the individual assets.
 Start with a UV-unwrapped mesh and a material connected to a Principled BSDF.
 Open **Material Properties → Material Painting → Material Paint Workspace**.
 Choose **Resolution** per tile and **UDIM Tiles**. Leave the count at one for a
-single image. For nonconsecutive tiles, use **More Options → UDIM List** and
-enter a list such as `1001, 1002, 1011`. Clear the list to use the count again.
+single image. To use nonconsecutive tiles, turn on **Custom** beside
+**UDIM Tiles** and enter a list such as `1001, 1002, 1011`. Turning Custom
+off clears that list and restores the previous count.
 Choose **Start Painting** to create and select the first editable layer.
-**More Options → Set Up Classic Stack** keeps the previous workflow available.
-Convert an old stack on a copy.
+For older workflows with consecutive tiles, use **F3 → Set Up Classic Stack**
+before starting a layer. Existing classic materials open as usual. Convert an
+old stack on a copy.
 The current live effects and reusable smart assets need a single tile. Sparse tiles
 are available for canvas selection, mesh maps and evaluation.
 

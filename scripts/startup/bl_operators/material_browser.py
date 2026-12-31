@@ -31,6 +31,13 @@ def available(context, entry):
                  if lib.enabled and not lib.use_remote_url and lib.path and Path(lib.path) == entry.root), None)
 
 
+def has_shelf_assets(context):
+    """Keep the texture paint shortcut usable before the first local library is registered."""
+    roots = {Path(lib.path) for lib in context.preferences.filepaths.asset_libraries
+             if lib.enabled and not lib.use_remote_url and lib.path}
+    return bool(roots) and any(entry.status == 'Available' and entry.root in roots for entry in catalog().ordered)
+
+
 def changed(state, _context):
     state.page = 0
     state.selected = ""
@@ -285,6 +292,33 @@ def draw_selection(layout, context, entry):
         button.relative_asset_identifier = f"{item['path']}/{group}/{item['title']}"
 
 
+def show_builtin_steel(context, state, index):
+    """Use the native asset when available. Keep the built-in out of installed and personal lists."""
+    from .material_recipe import STEEL
+    view, query, filters = criteria(state)
+    if view != 'All':
+        return False
+    facets = {'Type': 'Smart', 'Family': 'Smart Materials', 'Mapping': 'UV', 'Availability': 'Available'}
+    if any(facets.get(key) != value for key, value in filters.items()):
+        return False
+    text = material_catalog.search_text('smart', STEEL + ' Smart Material Metal Weathering UV Built-in')
+    if not all(word in text for word in material_catalog.query_terms(query)):
+        return False
+    return not any(entry.item['kind'] == 'smart' and entry.item['title'] == STEEL and
+                   entry.status == 'Available' and available(context, entry) for entry in index.ordered)
+
+
+def draw_builtin_steel(layout, context):
+    obj = getattr(context, 'object', None)
+    mat = obj.active_material if obj and obj.type == 'MESH' else None
+    title = ("Insert Weathered Painted Steel" if mat and mat.paint_stack.active else
+             "Apply Weathered Painted Steel")
+    # The operator's poll explains unsupported targets, UVs and tile settings.
+    row = layout.row()
+    row.enabled = bool(obj and obj.mode in {'OBJECT', 'TEXTURE_PAINT'})
+    row.operator("material.apply_steel", text=title, icon='MATERIAL')
+
+
 def draw(layout, context):
     state = context.window_manager.material_browser
     index = catalog()
@@ -320,7 +354,12 @@ def draw(layout, context):
     results = visible(state, layout)
     if results is None:
         return
+    builtin = show_builtin_steel(context, state, index)
+    if builtin and (not state.page or len(results) <= PER_PAGE):
+        draw_builtin_steel(layout, context)
     if not results:
+        if builtin:
+            return
         if index.entries:
             layout.label(text="No matching assets", icon='INFO')
         else:

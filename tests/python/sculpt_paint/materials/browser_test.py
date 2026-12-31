@@ -3,6 +3,7 @@
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import zipfile
 
 import bpy
@@ -11,6 +12,89 @@ from bl_operators import material_browser as browser, material_catalog as catalo
 sys.path.insert(0, str(Path(__file__).parent))
 from shelf import make_pack, reference
 from shelf_apply import build
+
+
+class Controls:
+    """Record the two shortcuts and the library's empty state without opening a window."""
+    enabled = True
+
+    def __init__(self):
+        self.buttons = []
+
+    def row(self, **kwargs):
+        return self
+
+    def prop(self, *args, **kwargs):
+        pass
+
+    def label(self, *args, **kwargs):
+        pass
+
+    def operator(self, button, **kwargs):
+        result = SimpleNamespace(button=button, enabled=self.enabled, **kwargs)
+        self.buttons.append(result)
+        return result
+
+
+def test_builtin(folder):
+    ctx = bpy.context
+    index = browser.catalog()
+    state = ctx.window_manager.material_browser
+    obj = ctx.object
+    original = obj.active_material
+    original.paint_stack.resolution = 64
+
+    def buttons(draw, operator):
+        layout = Controls()
+        draw(layout, ctx)
+        return [op for op in layout.buttons if op.button == operator]
+
+    assert not index.entries
+    shortcut, = buttons(material_shelf.draw_material_shelf, 'wm.call_panel')
+    assert shortcut.text == "Material Assets" and shortcut.name == "VIEW3D_PT_material_browser"
+    assert not buttons(material_shelf.draw_material_shelf, 'wm.call_asset_shelf_popover')
+    before = len(bpy.data.materials), len(bpy.data.images)
+    steel, = buttons(browser.draw, 'material.apply_steel')
+    assert steel.enabled and steel.text == "Apply Weathered Painted Steel"
+    assert bpy.ops.material.apply_steel.poll()
+    state.query = "met ste"
+    assert buttons(browser.draw, 'material.apply_steel')
+    state.query = "cloth"
+    assert not buttons(browser.draw, 'material.apply_steel')
+    state.query = ""
+    for view in ('LOCAL', 'INSTALLED', 'RECENT', 'FAVORITES', 'UPDATES'):
+        state.view = view
+        assert not buttons(browser.draw, 'material.apply_steel')
+    state.view = 'ALL'
+    for value in ("1001,1003", "1002", "1001,1001", "invalid"):
+        original.paint_stack.tile_list = value
+        assert buttons(browser.draw, 'material.apply_steel')
+        assert not bpy.ops.material.apply_steel.poll()
+    original.paint_stack.tile_list = ""
+    assert before == (len(bpy.data.materials), len(bpy.data.images))
+    assert not original.paint_stack.version
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    bpy.ops.paint.texture_paint_toggle()
+    insert, = buttons(browser.draw, 'material.apply_steel')
+    assert insert.enabled and insert.text == "Insert Weathered Painted Steel"
+    assert bpy.ops.material.apply_steel() == {'FINISHED'}
+    stack = obj.active_material.paint_stack
+    assert len(stack.layers) == 7 and len(original.paint_stack.layers) == 1
+    assert stack.resolution == 64 and stack.active.recipe_role == 'scratch'
+    # A linked copy of the Core recipe should replace the shortcut, even after refresh.
+    root = folder / 'steel'
+    source = bpy.data.materials.new("Weathered Painted Steel")
+    material_shelf.io.write_steel(root, 'offline-smart-001', source,
+                                  dict(color=(.035, .23, .24), wear=.39, dirt=.35, scale=48., seed=7))
+    material_pack.build_pack(root, uid='paint-core')
+    library = material_shelf.register_library(ctx, root)
+    assert not browser.show_builtin_steel(ctx, state, index)
+    picker, = buttons(material_shelf.draw_material_shelf, 'wm.call_asset_shelf_popover')
+    assert picker.name == "VIEW3D_AST_material_paint"
+    library.enabled = False
+    assert browser.show_builtin_steel(ctx, state, index)
+    assert not buttons(material_shelf.draw_material_shelf, 'wm.call_asset_shelf_popover')
+    print("PASS built-in steel without a library, filtered views, tile guards, insertion and native shelf handoff")
 
 
 def test_search_terms(folder):
@@ -284,6 +368,9 @@ def test_sources(folder):
 
 def main():
     with tempfile.TemporaryDirectory() as output:
+        test_builtin(Path(output))
+        bpy.ops.wm.read_factory_settings()
+        browser._catalog = None
         test_search_terms(Path(output))
         test_views(Path(output))
         test_preview(Path(output))

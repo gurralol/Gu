@@ -454,35 +454,21 @@ def draw_paint_setup(layout, context, stack):
     shared_mesh = obj.data.users > 1 and obj.material_slots[obj.active_material_index].link == 'DATA'
     if mat.users - int(mat.use_fake_user) > 1 or shared_mesh:
         layout.label_multiline(text="Painting affects all users of this material", icon='INFO')
-    explicit = bool(stack.tile_list.strip())
     layout.prop(stack, "resolution")
-    if explicit:
-        layout.label(text="UDIM List")
-        layout.prop(stack, "tile_list", text="")
+    row = layout.split(factor=0.66, align=True)
+    if stack.custom_tiles:
+        row.label(text="UDIM Tiles")
     else:
-        layout.prop(stack, "tile_count")
+        row.prop(stack, "tile_count")
+    row.prop(stack, "custom_tiles", toggle=True)
+    if stack.custom_tiles:
+        layout.prop(stack, "tile_list", text="", placeholder="1001, 1002, 1011")
     try:
         tile_ids(stack)
     except ValueError as error:
         layout.label_multiline(text=str(error), icon='ERROR', translate=False)
     else:
         layout.operator("material.paint_stack_setup", text="Start Painting", icon='TPAINT_HLT').editable = True
-
-    header, panel = layout.panel("paint_setup_options", default_closed=True)
-    header.label(text="More Options")
-    if panel:
-        if not explicit:
-            panel.label(text="UDIM List")
-            panel.prop(stack, "tile_list", text="", placeholder="1001, 1002, 1011")
-        else:
-            panel.label_multiline(text="Clear the list for consecutive tiles", icon='INFO')
-        panel.operator("wm.call_panel", text="Texture Sets", icon='MATERIAL').name = "MATERIAL_PT_texture_sets"
-        if context.image_paint_object:
-            from bl_operators.material_shelf import draw_material_shelf
-            draw_material_shelf(panel, context)
-        if not explicit:
-            panel.operator("material.paint_stack_setup", text="Set Up Classic Stack").editable = False
-            draw_steel_action(panel, obj, stack)
 
 
 def draw_paint_canvas(layout, context, stack):
@@ -731,6 +717,7 @@ def draw_paint_output(layout, stack, *, style_open):
     if stack.version == 2:
         if not stack.template.maps:
             layout.operator_menu_enum("material.export_preset", "preset", text="Apply Preset", icon='PRESET')
+        draw_texture_sets(layout)
         layout.operator("wm.call_panel", text="Output Template", icon='PRESET').name = "MATERIAL_PT_export_template"
         layout.operator("material.export_template", text="Export Textures", icon='EXPORT')
     header, panel = layout.panel("paint_stack_export", default_closed=True)
@@ -766,14 +753,6 @@ def draw_paint_output(layout, stack, *, style_open):
     layout.operator("material.paint_stack_pack", icon='PACKAGE')
 
 
-def draw_steel_action(layout, obj, stack):
-    if not obj.data.uv_layers.active:
-        layout.label(text="Unwrap the mesh to apply steel", icon='INFO')
-    elif stack.tile_count != 1:
-        layout.label(text="Steel requires one UV tile", icon='INFO')
-    layout.operator("material.apply_steel", icon='MATERIAL')
-
-
 def draw_steel_controls(layout, group):
     header, panel = layout.panel("paint_steel", default_closed=False)
     header.label(text="Steel Settings")
@@ -802,10 +781,8 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     if not viewport and context.mode != 'SCULPT':
         from bl_operators.surface_patterns import draw_picker
         draw_picker(layout, context, layer=True)
-    if stack.version != 1:
-        layout.operator("wm.call_panel", text="Texture Sets", icon='MATERIAL').name = "MATERIAL_PT_texture_sets"
-        if stack.delivery.locked:
-            layout.prop(stack.delivery, 'locked', text="Set Paint Locked", icon='LOCKED')
+    if stack.version == 2 and stack.delivery.locked:
+        layout.prop(stack.delivery, 'locked', text="Set Paint Locked", icon='LOCKED')
     if stack.version == 1 and obj.is_editable:
         layout.operator("material.paint_convert_copy", icon='COPY_ID')
     if stack.version == 2:
@@ -894,7 +871,6 @@ def draw_material_layers(layout, context, material, *, viewport=False):
         if stack.version == 2 and group:
             panel.operator("material.paint_create_smart", text="Create Smart Material",
                            icon='ASSET_MANAGER').kind = 'smart'
-        draw_steel_action(panel, obj, stack)
         if len(obj.material_slots) > 1:
             panel.operator("material.paint_all_slots")
         for prop in (("roughness_offset",) if layer.pigment else ("exposure", "saturation", "roughness_offset")):
@@ -929,6 +905,33 @@ def draw_material_layers(layout, context, material, *, viewport=False):
         panel.operator("material.paint_refresh")
 
 
+def draw_texture_sets(layout):
+    button = layout.operator("wm.call_panel", text="Texture Sets", icon='MATERIAL')
+    button.name = "MATERIAL_PT_texture_sets"
+    button.keep_open = True
+
+
+class MATERIAL_PT_slot_sets(MaterialButtonsPanel, Panel):
+    """Offer batch setup beside the slots when there is a second material."""
+    bl_label = "Texture Sets"
+    bl_options = {'HIDE_HEADER'}
+    bl_order = 1
+
+    @classmethod
+    def poll(cls, context):
+        from bl_operators.material_workspace import active
+        obj = context.object
+        if not obj or obj.type != 'MESH' or len(obj.material_slots) < 2:
+            return False
+        mat = obj.active_material
+        return (mat and mat == context.material and
+                (active(context) or context.image_paint_object or mat.paint_stack.version) and
+                any(slot.material and slot.material != mat for slot in obj.material_slots))
+
+    def draw(self, context):
+        draw_texture_sets(self.layout)
+
+
 class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
     bl_label = "Material Painting"
     bl_options = {'DEFAULT_CLOSED'}
@@ -947,6 +950,7 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
 
 
 classes = (
+    MATERIAL_PT_slot_sets,
     MATERIAL_PT_paint_stack,
     MATERIAL_MT_context_menu,
     MATERIAL_UL_matslots,

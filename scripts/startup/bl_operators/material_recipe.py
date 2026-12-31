@@ -390,8 +390,13 @@ class MATERIAL_OT_apply_steel(bpy.types.Operator):
         mat = obj.active_material
         if mat:
             stack = mat.paint_stack
-            if stack.tile_count != 1:
-                cls.poll_message_set("Steel requires one UV tile")
+            try:
+                numbers = v2.tile_ids(stack)
+            except ValueError as error:
+                cls.poll_message_set(str(error))
+                return False
+            if numbers != (1001,):
+                cls.poll_message_set("Steel requires a single UV tile (1001)")
                 return False
             if stack.version and (stack.version not in {1, 2} or stack.inspection != 'MATERIAL' or
                                   not mat.node_tree or any(n.get("material_preview") for n in mat.node_tree.nodes)):

@@ -10,11 +10,12 @@ their own finishes. Use Material Preview or Rendered shading to see the result.
    in tile 1001. Overlapping faces share paint. The recipe currently uses one tile.
 2. Open **Material Properties → Material Painting → Material Paint Workspace**.
    On a plain material, set **Resolution** to 1024 or 2048. Leave **UDIM Tiles**
-   at one and choose **More Options → Weathered Painted Steel**.
-   This assigns a new local material in the active slot and bakes curvature,
-   cavities and ambient occlusion. On an existing paint stack, use **Layer
-   Operations → Weathered Painted Steel** to insert on a copy at its current
-   resolution.
+   at one. Expand **Material Library** above the Paint panel and select **All**.
+   Choose **Apply Weathered Painted Steel** to assign a new local material and
+   bake curvature, cavities and ambient occlusion. On a painted material,
+   **Insert Weathered Painted Steel** adds the group on a copy at its current
+   resolution. If a library supplies the preset, search for **Weathered Painted
+   Steel**, select the asset and choose **Use Paint Asset**.
 3. Select a row in the steel group. Under **Steel Settings**, adjust
    **Paint Color**, **Edge Wear**, **Dirt**, **Scale** and **Seed**. Wear
    reveals the underlying steel. Dirt darkens recesses. Higher Scale produces
@@ -45,9 +46,9 @@ Paint, open **Layers** and use the folder beside **Material Assets** to
 On the second object, open Material Paint and set **Resolution**. To keep
 the current shader, choose **Start Painting**, open **Material Assets** and
 select the steel thumbnail. The recipe inserts its group above the selected
-layer. To replace a plain material instead, choose the thumbnail from
-**More Options → Material Assets** before creating a layer. Check the object
-and material names before confirming **Replace**.
+layer. To replace a plain material instead, expand **Material Library**,
+select the registered recipe and choose **Use Paint Asset** before creating a
+layer. Check the object and material names before confirming **Replace**.
 
 The saved recipe carries the five group settings. Each new destination gets
 its own geometry maps and an empty Scratches layer. Keep a working `.blend`
@@ -93,11 +94,11 @@ menu and dialog choices, excluding scrolls, strokes and text entry.
 
 | Task | Clicks |
 | --- | ---: |
-| Apply steel to a plain material at the displayed resolution | 2 |
+| Apply the built-in steel finish from Material Library at the displayed resolution | 2 |
 | Save the recipe to a visible folder | 2 |
 | Register a visible local pack directory with the folder icon | 2 |
 | Insert a registered steel recipe above an existing layer | 2 |
-| Replace a plain material with a registered recipe, including confirmation | 4 |
+| Replace a plain material with a listed recipe, including selection and confirmation | 4 |
 | Expand Output and Export from the live stack | 2 |
 | Preview a channel with Export open | 2 |
 | Export all four maps with the destination visible | 2 |

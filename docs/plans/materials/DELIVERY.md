@@ -1,6 +1,10 @@
 # Texture sets and delivery
 
-In Material Painting open **Texture Sets** to choose material slots. The checkbox controls batch membership. Use the padlock to keep a projected stroke off an entire material. The layer padlock still applies after unlocking a set. Choose a resolution per empty material before **Set Up Checked Sets**. Projection uses each material's active layer. Each active set has its own output map overrides for Preview Export and delivery. A regular rectangular override is scaled to each tile, and a tiled override needs all the UDIMs in the set. Use Non-Color for data.
+In Material Paint, **Texture Sets** appears below the material slots when the
+mesh uses more than one distinct material. After starting an editable layer,
+**Output → Texture Sets** also opens the controls for a single material.
+
+Choose the active material by name. The checkbox controls batch membership. Use the padlock to keep a projected stroke off an entire material. The layer padlock still applies after unlocking a set. Choose a resolution per empty material before **Set Up Checked Sets**. Projection uses each material's active layer. Each active set has its own output map overrides for Preview Export and delivery. A regular rectangular override is scaled to each tile, and a tiled override needs all the UDIMs in the set. Use Non-Color for data.
 
 **Output → Output Template** stores the map list on this material. For a new stack, **Output → Apply Preset → Separate PBR** sets up the first five maps. If a custom list already exists, enable the maps you need in Output Template. Use + to add a map. Double-click its name to edit. Checked maps are delivered. Pick a source for each RGBA component, including a constant, and use the double arrow to invert it. For user channels enter the identifier such as `user_wear`. **Copy Output Settings** in Texture Sets transfers a separate template to the checked sets on the same object. It keeps their resolutions and overrides.
 

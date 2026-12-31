@@ -186,7 +186,8 @@ def check_layers():
 def check_first_material():
     from tempfile import TemporaryDirectory
     from bl_operators.material_workspace import MATERIAL_PT_workspace, current_target
-    from bl_ui.properties_material import MATERIAL_PT_paint_stack
+    from bl_ui.properties_material import MATERIAL_PT_paint_stack, MATERIAL_PT_slot_sets
+    from bl_ui.space_topbar import TOPBAR_MT_editor_menus
 
     class FirstView(LayerLayout):
         def panel(self, identifier, **kwargs):
@@ -208,23 +209,47 @@ def check_first_material():
     assert not start.controls and not start.sections and not stack.layers
     assert current_target(bpy.context)[2] == mat.name
     paint = draw()
-    assert paint.order == ['resolution', 'tile_count']
+    assert paint.order == ['resolution', 'tile_count', 'custom_tiles']
     assert [(name, kw['text'], op.editable) for name, kw, op in paint.buttons] == [
         ('material.paint_stack_setup', 'Start Painting', True)]
-    assert 'paint_setup_options' in paint.sections
-    advanced = draw(layout_type=LayerLayout)
-    assert 'tile_list' in advanced.controls
-    assert [op.editable for name, _, op in advanced.buttons if name == 'material.paint_stack_setup'] == [True, False]
+    assert not paint.sections and 'More Options' not in paint.labels
     assert not stack.version and not stack.active
+
+    def classic_search(search):
+        layout = LayerLayout()
+        context = SimpleNamespace(object=obj, area=None, is_menu_search=search)
+        TOPBAR_MT_editor_menus.draw(SimpleNamespace(layout=layout), context)
+        return [op.editable for name, kw, op in layout.buttons if name == 'material.paint_stack_setup'
+                and kw.get('text') == 'Set Up Classic Stack']
+
+    assert not classic_search(False) and classic_search(True) == [False]
+    slots = SimpleNamespace(object=obj, material=mat, workspace=None, image_paint_object=obj)
+    assert not MATERIAL_PT_slot_sets.poll(slots)
     obj.data.materials.append(mat)
+    assert not MATERIAL_PT_slot_sets.poll(slots)
     assert 'Painting affects all users of this material' in draw().labels
     obj.data.materials.pop(index=1)
     assert 'Painting affects all users of this material' not in draw().labels
+    obj.data.materials.append(bpy.data.materials.new('Trim'))
+    assert MATERIAL_PT_slot_sets.poll(slots)
+    slot_button, = draw(MATERIAL_PT_slot_sets).buttons
+    assert slot_button[2].name == 'MATERIAL_PT_texture_sets'
+    assert len(draw().buttons) == 1
+    obj.data.materials.pop(index=1)
+    stack.tile_count = 2
+    stack.custom_tiles = True
+    assert stack.tile_list == '1001, 1002' and not classic_search(True)
     stack.tile_list = '1003,1003'
     invalid = draw()
-    assert 'tile_list' in invalid.controls and not invalid.buttons and not stack.layers
+    assert invalid.order == ['resolution', 'custom_tiles', 'tile_list']
+    assert not invalid.buttons and not stack.layers
+    assert not bpy.ops.material.apply_steel.poll()
+    stack.tile_list = '1001'
+    assert bpy.ops.material.apply_steel.poll()
+    stack.custom_tiles = False
+    assert not stack.tile_list and stack.tile_count == 2 and draw().order == paint.order
     stack.tile_list = '1003,1015'
-    assert draw().order == ['resolution', 'tile_list']
+    assert stack.custom_tiles and draw().order == invalid.order
     stack.resolution = 64
     assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
     assert [t.number for t in stack.tiles] == [1003, 1015]
@@ -252,7 +277,7 @@ def check_first_material():
     assert 'Connect a Principled BSDF to Surface' in draw().labels
     obj.data.materials.clear()
     assert [name for name, _, _ in draw().buttons] == ['material.new']
-    print('PASS workspace launchers, first paint setup, optional controls, sparse tiles and prerequisites')
+    print('PASS workspace launchers, canvas setup, classic search, material slots, sparse tiles and prerequisites')
 
 
 def check_steel():
@@ -263,9 +288,10 @@ def check_steel():
     bpy.ops.object.mode_set(mode='TEXTURE_PAINT')
     setup = LayerLayout()
     VIEW3D_PT_paint_layers.draw(SimpleNamespace(layout=setup), bpy.context)
-    assert {'material.apply_steel', 'wm.call_asset_shelf_popover'} <= {name for name, _, _ in setup.buttons}
-    assert any(op.name == 'MATERIAL_PT_texture_sets' for name, _, op in setup.buttons if name == 'wm.call_panel')
-    assert [op.editable for name, _, op in setup.buttons if name == 'material.paint_stack_setup'] == [True, False]
+    assert 'paint_setup_options' not in setup.sections
+    assert not any(name in {'material.apply_steel', 'wm.call_asset_shelf_popover'} or
+                   kw.get('text') in {'Texture Sets', 'Material Assets'} for name, kw, op in setup.buttons)
+    assert [op.editable for name, _, op in setup.buttons if name == 'material.paint_stack_setup'] == [True]
     assert bpy.ops.material.apply_steel() == {'FINISHED'}
     mat = bpy.context.object.active_material
     with bpy.context.temp_override(material=mat):
@@ -279,6 +305,10 @@ def check_steel():
             assert {'material.recipe_rebake', 'material.paint_reference', 'material.paint_export'} <= buttons
             assert not {'material.paint_style', 'material.paint_stack_merge'} & buttons
             assert 'Mask & Effects' in layout.labels
+            assert 'material.apply_steel' not in buttons
+            assert any(op.name == 'MATERIAL_PT_texture_sets' for name, _, op in layout.buttons if name == 'wm.call_panel')
+            if panel == VIEW3D_PT_paint_layers:
+                assert any(kw.get('text') == 'Material Assets' for _, kw, _ in layout.buttons)
             assert {'material.paint_effect', 'material.paint_generator'} <= layout.controls
             assert {'material.paint_output_add', 'material.paint_flatten_copy', 'material.paint_anchor',
                     'material.paint_create_smart', 'material.bake_setup'} <= buttons

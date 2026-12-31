@@ -518,11 +518,16 @@ class MATERIAL_OT_paint_save_recipe(bpy.types.Operator):
 
 
 def draw_material_shelf(layout, context):
+    from . import material_browser
+    browser = hasattr(context.window_manager, 'material_browser')
+    shelf = not browser or material_browser.has_shelf_assets(context)
     row = layout.row(align=True)
-    picker = row.operator("wm.call_asset_shelf_popover", text="Material Assets", icon='ASSET_MANAGER')
-    picker.name = "VIEW3D_AST_material_paint"
-    if hasattr(context.window_manager, 'material_browser'):
-        browse = row.operator("wm.call_panel", text="", icon='VIEWZOOM')
+    if shelf:
+        picker = row.operator("wm.call_asset_shelf_popover", text="Material Assets", icon='ASSET_MANAGER')
+        picker.name = "VIEW3D_AST_material_paint"
+    if browser:
+        browse = row.operator("wm.call_panel", text="" if shelf else "Material Assets",
+                              icon='VIEWZOOM' if shelf else 'ASSET_MANAGER')
         browse.name = "VIEW3D_PT_material_browser"
         browse.keep_open = True
     row.operator("material.paint_library_add", text="", icon='FILE_FOLDER')
