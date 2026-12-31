@@ -716,6 +716,11 @@ def sync_channel(layer, role, settings, context):
     if not mix:
         return
     set_channel_blend(tree, mix, role, settings.blend)
+    if layer.raster and "raster_" + role in nodes:
+        texture = nodes["raster_" + role]
+        tree.links.new(texture.outputs['Color'], mix.inputs[7 if mix.data_type == 'RGBA' else 3])
+        sync_layer(layer, context)
+        return
     owner = pattern_owner(layer, role)
     linked = owner != role
     pattern = getattr(layer, owner + "_settings")
@@ -894,6 +899,9 @@ def copy_channels(source, layer):
         v2.copy_effects(source, layer)
         from . import material_channels
         material_channels.copy_outputs(source, layer)
+        if source.raster:
+            from . import material_flatten
+            material_flatten.connect(layer, material_flatten.stored(source))
     for role in CHANNELS:
         src = getattr(source, role + "_settings")
         dst = getattr(layer, role + "_settings")
@@ -971,6 +979,7 @@ class MATERIAL_OT_channel_pattern_bake(bpy.types.Operator):
 
 
 class MaterialPaintLayer(PropertyGroup):
+    raster: BoolProperty(default=False, options={'HIDDEN'})
     marked: BoolProperty(name="Select for Batch Editing")
     locked: BoolProperty(name="Lock Paint", description="Protect the layer's paint images from brush strokes",
                          update=material_layers.lock)

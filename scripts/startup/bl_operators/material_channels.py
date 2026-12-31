@@ -129,7 +129,7 @@ def _source(item, stack, tile):
     return item.scalar
 
 
-def evaluate(stack, tile, channels):
+def evaluate(stack, tile, channels, *, combine_height=True, role_filter=None):
     """Add opted-in roles to the evaluated tile, preserving ordinary channel alpha."""
     from .material_eval import _Inputs
     from .paint_maps import map_values
@@ -140,6 +140,8 @@ def evaluate(stack, tile, channels):
     shape = stack.resolution, stack.resolution
     full = np.ones((*shape, 1), np.float32)
     for role, descriptor in extra.items():
+        if role_filter is not None and role_filter != role:
+            continue
         field = np.empty((*shape, descriptor.components), np.float32)
         field[:] = descriptor.default
         if role == 'normal':
@@ -158,7 +160,10 @@ def evaluate(stack, tile, channels):
             if role == 'normal':
                 field = normalize(field)
         if role == 'normal':
-            field = combine_normal(field, channels['height'][0], stack.normal_convention, stack.normal_strength)
+            if combine_height:
+                field = combine_normal(field, channels['height'][0], stack.normal_convention, stack.normal_strength)
+            else:
+                field = field*.5 + .5
         channels[role] = field, full
     return channels
 

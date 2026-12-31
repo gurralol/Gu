@@ -364,7 +364,10 @@ def _extract(inputs, channel, stride, selection=None, *, coverage_only=False):
             for key, data in images.items():
                 if key[0] == uid and isinstance(data, Plane):
                     images[key] = data.dense()
-            if channels(inputs, layer, channel, images, stride):
+            if layer.raster and coverage_only:
+                from . import material_flatten
+                material_flatten.channels(inputs, layer, 'signal', images, stride)
+            elif channels(inputs, layer, channel, images, stride):
                 layers[-1] = replace(layers[-1], motif=None)
     return tuple(layers), images
 
@@ -416,6 +419,9 @@ def _blend(layers, images, values, alpha, previous):
             weight *= previous
         np.clip(weight, 0, 1, out=weight)
         previous = weight
+        if (layer.uid, 'raster_alpha') in images:
+            previous = weight * images[layer.uid, 'raster_signal']
+            weight *= images[layer.uid, 'raster_alpha']
         if local is not None:
             signal = source if source is not None else 1
             previous = weight * signal
@@ -533,6 +539,8 @@ def _evaluate(inputs, channel, base, mip, rect):
     x0, y0, x1, y1 = rect
     if not (0 <= x0 < x1 <= size and 0 <= y0 < y1 <= size):
         raise ValueError(f"Rectangle {rect} outside {size} × {size} image")
+    inputs.orm = (channel in {'roughness', 'metallic'} and np.isscalar(base) and
+                  base == (.5 if channel == 'roughness' else 0.))
     layers, images = _extract(inputs, channel, stride)
     n = CHANNELS[channel].components
     values = np.empty((y1-y0, x1-x0, n), dtype=np.float32)

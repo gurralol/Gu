@@ -518,8 +518,17 @@ def draw_paint_settings(layout, stack, context):
     from bl_operators import surface_patterns
     from bl_operators.paint_stack import CHANNELS, SURFACE_KINDS, pattern_owner
 
-    layout.operator_menu_enum("material.paint_stack_preset", "preset", text="Material Presets")
     layer = stack.active
+    if layer.raster:
+        layout.label(text="Packed Images · Paint Coverage", icon='IMAGE_DATA')
+        for prop, label in CHANNELS.items():
+            row = layout.row(align=True)
+            row.label(text=label)
+            row.prop(getattr(layer, prop + "_settings"), "blend", text="")
+            locked = getattr(layer, "lock_" + prop)
+            row.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
+        return
+    layout.operator_menu_enum("material.paint_stack_preset", "preset", text="Material Presets")
     if layer.pattern.kind == 'NONE' and not layer.baked_mask:
         layout.prop(layer, "fill")
     for prop, label in CHANNELS.items():
@@ -696,6 +705,11 @@ def draw_paint_output(layout, stack, *, style_open):
         if stack.version == 1:
             panel.operator("material.paint_write_asset")
     if stack.version == 2:
+        from bl_operators.material_flatten import draw_flatten
+        header, panel = layout.panel("paint_stack_results", default_closed=True)
+        header.label(text="Merge & Flatten")
+        if panel:
+            draw_flatten(panel, stack)
         layout.operator("material.paint_stack_pack", icon='PACKAGE')
         return
     header, panel = layout.panel("paint_stack_results", default_closed=True)

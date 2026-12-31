@@ -38,6 +38,7 @@ _modules = [
     "object_randomize_transform",
     "paint_stack",
     "material_channels",
+    "material_flatten",
     "material_shelf",
     "material_browser",
     "material_bake",
