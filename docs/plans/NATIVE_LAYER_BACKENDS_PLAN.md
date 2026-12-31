@@ -60,7 +60,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.1 Resolve a native paint target from object, material, stack, layer, channel and UDIM. Route Image Editor and 3D strokes without active shader nodes. Keep ordinary Blender image painting working. Test shared materials, independent copies, seams and multi-material strokes.
 - [x] 16.2a Port selection, paint and fill creation, masks, locks, clipping, groups, reorder and independent scalar canvas creation to native operators.
 - [x] 16.2b Duplicate independent canvases and multi-tile sources without committing pending edits to the originals.
-- [ ] 16.2c Merge or flatten standard single-tile channels onto independent copies with round-trip comparison.
+- [x] 16.2c Merge or flatten standard single-tile channels onto independent copies with round-trip comparison.
 - [ ] 16.2d Extend merge to sparse tiles and custom outputs. Finish calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
 - [x] 16.3a Verify one native projected gesture across material and tile boundaries, undo after saving, redo and a fresh history after reload.
 - [ ] 16.3b Capture changed source tiles and metadata in one undo transaction per gesture across materials and channels. Restore exactly on cancel or partial failure. Test replay, undo after a save, redo, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
@@ -124,6 +124,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 14.3b — Legacy runtime_endurance.py passed 1,801.89 seconds with 3,610 projected paint/undo cycles, 361 project reloads and repeated injected export failures. All checkpoints had 15 images, zero pending jobs and zero cache bytes. RSS began at 358,148 KiB and peaked at 403,448 KiB. The last 60 checkpoints ranged from 402,712 to 403,448 KiB. This is the pre-change binary 90310ea9631b only.
 
 19.2a — The sRGB lookup table reduced the eight-layer 2K full-frame median from 346.1 to 99.3 ms. All byte codes and frozen channels passed. See [CPU timings and limits](materials/NATIVE_BASELINE.md). No brush FPS claim.
+
+16.2c — native_flatten.py compared every standard channel on merged and flattened material copies before and after reload, including partial coverage and signed height. Source edits stayed dirty, merged originals had independent images and flattened copies retained only one layer. The copies are unassigned and have fake users. Renderer publication is separate.
 
 ## Part II — Harden and optimize native sculpt layers
 

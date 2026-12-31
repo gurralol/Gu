@@ -6,6 +6,8 @@
 #include "BKE_library.hh"
 #include "BKE_material.hh"
 #include "BKE_material_paint.hh"
+#include "BKE_material_paint_eval.hh"
+#include "IMB_imbuf_types.hh"
 #include "BKE_report.hh"
 #include "BLI_listbase.hh"
 #include "BLI_map.hh"
@@ -41,6 +43,8 @@ enum LayerAction {
   Raise,
   Lower,
   Duplicate,
+  MergeVisible,
+  Flatten,
 };
 
 static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, bool up)
@@ -169,6 +173,131 @@ static const char *duplicate_layer(Main &main, MaterialPaintData &stack, PaintSt
     selected = copied.lookup(layer.uid);
   }
   STRNCPY_UTF8(stack.active_uid, selected->uid);
+  return nullptr;
+}
+
+static const char *flatten_copy(
+    Main &main, Scene *scene, Material &source, const bool merge, const char *name)
+{
+  const MaterialPaintData &input = source.native_paint;
+  if (!name[0] || BKE_libblock_find_name(&main, ID_MA, name)) {
+    return "Choose an unused material name";
+  }
+  for (const PaintStackItem &item : input.items) {
+    if (item.image && (item.image->source == IMA_SRC_TILED || BKE_image_is_multiview(item.image))) {
+      return "Tiled and multi-view stacks require per-tile output";
+    }
+    if (item.kind == PAINT_STACK_CHANNEL &&
+        !ELEM(StringRef(item.role), "color", "height", "roughness", "metallic"))
+    {
+      return "Cannot flatten a custom output";
+    }
+  }
+  Material *result = id_cast<Material *>(BKE_id_copy(&main, &source.id));
+  BKE_id_rename(main, result->id, name);
+  MaterialPaintData &stack = result->native_paint;
+  Vector<Image *> created;
+  const auto bake = [&]() -> const char * {
+    if (merge) {
+      Map<Image *, Image *> copies;
+      for (PaintStackItem &item : stack.items) {
+        if (item.kind == PAINT_STACK_LAYER) {
+          item.flags |= Hidden;
+        }
+        if (item.image) {
+          Image *copy = copies.lookup_or_add_cb(item.image, [&]() {
+            Image *duplicate = copy_canvas(main, *item.image);
+            if (duplicate) {
+              created.append(duplicate);
+            }
+            return duplicate;
+          });
+          if (!copy) {
+            return "Cannot preserve the original paint canvases";
+          }
+          id_us_min(&item.image->id);
+          item.image = copy;
+          id_us_plus(&copy->id);
+        }
+      }
+    }
+    else {
+      while (PaintStackItem *item = stack.items.last()) {
+        if (const char *error = remove(stack, *item)) {
+          return error;
+        }
+      }
+    }
+    PaintStackItem *layer;
+    if (const char *error = append(stack, PAINT_STACK_LAYER, name, nullptr, nullptr, nullptr,
+                                   nullptr, nullptr, layer))
+    {
+      return error;
+    }
+    layer->flags = PaintRGB;
+    for (const char *role : {"color", "height", "roughness", "metallic"}) {
+      PaintStackItem *channel;
+      if (const char *error = append(stack, PAINT_STACK_CHANNEL, "", layer->uid, nullptr, role,
+                                     nullptr, nullptr, channel))
+      {
+        return error;
+      }
+      const float clear[4] = {};
+      const int size = stack.resolution;
+      const bool color = STREQ(role, "color");
+      Image *image = BKE_image_add_generated(&main, size, size, role, 32, true, IMA_GENTYPE_BLANK,
+                                             clear, false, !color, false);
+      if (!image) {
+        return "Cannot allocate flattened canvas";
+      }
+      created.append(image);
+      ImBuf *buf = BKE_image_acquire_ibuf(image, nullptr, nullptr);
+      if (!buf || !buf->float_data()) {
+        BKE_image_release_ibuf(image, buf, nullptr);
+        return "Cannot write flattened canvas";
+      }
+      MutableSpan<float4> pixels(reinterpret_cast<float4 *>(buf->float_data_for_write()),
+                                 int64_t(size) * size);
+      const char *error = evaluate(input, role, 1001, std::min(size, 128), pixels);
+      if (!error && !color) {
+        /* Data planes store their straight scalar separately from coverage. */
+        for (float4 &pixel : pixels) {
+          if (pixel.w > 0) {
+            pixel.x = pixel.y = pixel.z = pixel.x / pixel.w;
+          }
+        }
+        image->alpha_mode = IMA_ALPHA_CHANNEL_PACKED;
+      }
+      BKE_image_release_ibuf(image, buf, nullptr);
+      if (error) {
+        return error;
+      }
+      PaintStackItem *target;
+      if (const char *message = append(stack, PAINT_STACK_TARGET, role, channel->uid, nullptr,
+                                       nullptr, image, nullptr, target))
+      {
+        return message;
+      }
+      if (color) {
+        STRNCPY_UTF8(stack.active_uid, target->uid);
+      }
+    }
+    return validate(stack);
+  };
+  if (const char *error = bake()) {
+    BKE_id_free(&main, result);
+    for (Image *image : created) {
+      BKE_id_free(&main, image);
+    }
+    return error;
+  }
+  for (Image *image : created) {
+    id_us_min(&image->id);
+  }
+  id_us_min(&result->id);
+  id_fake_user_set(&result->id);
+  BKE_texpaint_slot_refresh_cache(scene, result, nullptr);
+  DEG_id_tag_update(&result->id, ID_RECALC_SHADING);
   return nullptr;
 }
 
@@ -310,6 +439,18 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, "Initialize a valid native stack up to 8192 square");
     return OPERATOR_CANCELLED;
   }
+  const auto action = LayerAction(RNA_enum_get(op->ptr, "action"));
+  if (ELEM(action, MergeVisible, Flatten)) {
+    const std::string name = RNA_string_get(op->ptr, "name");
+    if (const char *error = flatten_copy(
+            *CTX_data_main(C), CTX_data_scene(C), *mat, action == MergeVisible, name.c_str()))
+    {
+      BKE_report(op->reports, RPT_ERROR, error);
+      return OPERATOR_CANCELLED;
+    }
+    WM_event_add_notifier(C, NC_MATERIAL | ND_SHADING, nullptr);
+    return OPERATOR_FINISHED;
+  }
   if (const char *error = edit_layer(*CTX_data_main(C), stack, *op)) {
     BKE_report(op->reports, RPT_ERROR, error);
     return OPERATOR_CANCELLED;
@@ -338,6 +479,8 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {ToggleClip, "CLIP", 0, "Toggle Clipping", ""},
       {ToggleHidden, "HIDE", 0, "Toggle Visibility", ""},
       {Raise, "UP", 0, "Move Up", ""},
+      {MergeVisible, "MERGE", 0, "Merge Visible to Copy", ""},
+      {Flatten, "FLATTEN", 0, "Flatten to Copy", ""},
       {Duplicate, "DUPLICATE", 0, "Duplicate Layer", ""},
       {Lower, "DOWN", 0, "Move Down", ""},
       {0, nullptr, 0, nullptr, nullptr},
