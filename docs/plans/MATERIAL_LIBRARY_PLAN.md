@@ -307,7 +307,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.4a12** Stylized · grunge 011–020 (10).
 - [x] **L7.4a13** Stylized · filter 002–006 (5).
 - [x] **L7.4a14** Stylized · pattern 002–010 (9).
-- [ ] **L7.4a15** Stylized · pattern 011–020 (10).
+- [x] **L7.4a15** Stylized · pattern 011–020 (10).
 - [x] **L7.4d01** Stylized · Crescent Moon to Winged Shield (7).
 - [x] **L7.4d02** Stylized · Sun Disk to Snowflake Crest (8).
 - [x] **L7.4d03** Stylized · Rose Bloom to Cat Paw (8).
@@ -654,3 +654,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.4a13** — f50030167c5e · ledger 1 · 5 local candidates, 0 release approvals · 5.554 s · 3,741,503 bytes. Checked grading against the reference ramp. Contours act at input edges while the other effects change the interior. See `Stage5/Review/L7.4a13/report.json` and `sheet.png`.
 
 **L7.4a14** — f50030167c5e · ledger 1 · 9 local candidates, 0 release approvals · 6.974 s · 5,486,317 bytes. Reworked the dark glass panel and verified blue facets against the ornament, lattice and paisley designs. See `Stage5/Review/L7.4a14/report.json` and `sheet.png`.
+
+**L7.4a15** — f50030167c5e · ledger 1 · 10 local candidates, 0 release approvals · 7.703 s · 7,297,941 bytes. Inspected stacked waves, radial ink, graphic dots and repeated border spacing. See `Stage5/Review/L7.4a15/report.json` and `sheet.png`.

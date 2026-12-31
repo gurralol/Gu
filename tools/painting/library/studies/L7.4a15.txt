@@ -1,0 +1,10 @@
+Patchwork Squares | panel 7 8 .24 | cells 7 | multiply .47 .9 | 512d44 a9595e f0bc78
+Inked Waves | waves 3 8 .15 | sine 3 8 .09 .5 | difference .77 1.35 | 0a2445 2473ad e4e0c3
+Cloud Bands | cloud 4 6 .135 .5 | waves 4 6 .056 .5 | union .61 1.05 | 475e9b 8b86b1 f9edbe
+Sun Rays | sunburst 1 1 .18 | disc 1 1 .22 | union .94 .86 | e54321 f88822 fde667
+Comic Dots | disc 19 19 .145 .5 | !stud 5 5 .11 | multiply .64 1.16 | ea3042 f7b430 faebe1
+Crosshatched Tone | rib 1 23 .13 0 0 0 rising | rib 1 23 .12 0 0 0 falling | difference .85 1.28 | dec492 983326 321529
+Zigzag Stitching | stitch 7 7 .21 .5 | chevron 7 7 .15 .5 | union .87 1.6 | 0f303c 23928d fca548
+Confetti | chip 12 13 .23 .4 .016 .019 horizontal 1.87 | ring 7 8 .084 .38 .037 .031 horizontal 2.1 | difference .69 .79 | 17343b 7ecacf f65221
+Brush Tiles | blades 5 5 .22 | panel 5 5 .09 | multiply .77 .9 | 75565f b8b874 e9d2a7
+Arcade Arches | arch 6 6 .132 .5 | concentric 6 6 .062 .5 | difference .57 .98 | 441f38 b14929 eed790
