@@ -328,7 +328,7 @@ template. External assets must be cleared for the actual distribution method.
 - [ ] **L8.2b** Test clean online installation with controlled fixtures and confirm offline default startup.
 - [ ] **L8.2** Test a clean online install, offline archive install, repair, rollback, migration from the pilot, user-created content preservation and complete project packing. Verify the default startup requires no external service.
 - [x] **L8.3a** Extract and inspect the native catalog thumbnails in each pack including Core.
-- [ ] **L8.3** Render a contact sheet per pack and usage examples in Eevee and Cycles. Inspect all thumbnails and representative full-size results. Recheck every flagged edge case and changed dependency.
+- [x] **L8.3** Render a contact sheet per pack and usage examples in Eevee and Cycles. Inspect all thumbnails and representative full-size results. Recheck every flagged edge case and changed dependency.
 - [ ] **L8.4** Freeze the manifest, dependency list, acknowledgments, evidence register, release notes, size tables and reproducible build recipe. Verify the release artifact against the frozen manifest before distribution.
 
 ### L9. Growth toward 7,600
@@ -693,3 +693,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.1** — Industrial work orders and cutouts account for all 237 candidates. Reopened the eight-source compressor and inspection lamp scene. `launch_probe.py` verified both original engine renders, a clean enamel variant, live wear and the panel normal path. Hiding wear changed mean color by 0.103 and removing bump changed the close render by 0.0148. Inspected the nickel relief and undamaged tool. See `Stage5/Examples` and `Stage5/Probes`.
 
 **L6.6** — remote_lifecycle.py passed twice in f50030167c5e with checkout scripts. A disposable online factory process connected only to an ephemeral 127.0.0.1 fixture. Installed v1, edited roughness, saved, refused stale selection, upgraded to v2 and withdrew the listing. Only two ZIPs transferred. Discovery became empty, installed v2 remained usable at roughness .5, saved v1 reopened with the local .125 edit after server shutdown. [Replacement and repair](materials/ONLINE.md) documented. No external publication.
+
+**L8.3** — launch_examples.py -- Stage5 used 26 catalog IDs on a chipped compressor with handheld lamp, moss wall, courier dragon with a two-tile satchel and a gilded flask. Both renderers wrote 912 × 752 views, all four packed stacks reopened. Full-size inspection revealed discontinuous flask panels. Preserving the continuous spherical UVs removed the artifact in the fresh render. Native thumbnail review, near neighbors and graph rebuilds are under L8.3a, L7.5 and L9.3.
