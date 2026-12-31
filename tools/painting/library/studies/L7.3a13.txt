@@ -1,0 +1,8 @@
+Pilled Wool | !cells 77 | !clouds 14 | multiply .89 .67 .47 .72
+Frayed Threads | grain 12 25 vertical | stitch 17 24 .107 .42 .01 .02 rising 1.1 | max .92 .51 .26 .7
+Sweat Rings | ring 2 2 .062 .37 0 0 horizontal .74 | noise 58 | union .35 .59
+Dye Bleed | clouds 5 2.4 | clouds 16 .3 | difference .68 .87 .12 .53
+Worn Denim | twill 46 45 .18 | clouds 8 | multiply .83 1.11 .15 .55
+Crushed Velvet | grain 4 9 vertical | grain 4 17 horizontal | max .79 .68 .34 .65
+Suede Rub | clouds 11 1.3 | noise 113 | union .51 .82 .32 .73
+Leather Crazing | !edge 33 | !clouds 5 3.11 | difference .68 .79 .28 .57
