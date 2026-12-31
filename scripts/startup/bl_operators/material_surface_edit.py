@@ -127,6 +127,10 @@ class Handles:
                 points[index][key] = hit
             else:
                 points[index].update(hit)
+                if event.is_tablet and context.scene.material_surface.tool == 'STAMP':
+                    # Contact can begin below a pen's useful pressure range. Track the peak
+                    # until release instead of committing a near-zero height immediately.
+                    points[index]['pressure'] = max(points[index].get('pressure', 0.), float(event.pressure))
 
 
 def restore(surface, points):

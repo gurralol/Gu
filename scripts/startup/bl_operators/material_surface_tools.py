@@ -28,8 +28,15 @@ MODES = [
 ]
 
 
+def _refresh_tools(_settings, context):
+    if context.screen:
+        for area in context.screen.areas:
+            if area.type in {'VIEW_3D', 'IMAGE_EDITOR'}:
+                area.tag_redraw()
+
+
 class MaterialSurfaceSettings(PropertyGroup):
-    tool: EnumProperty(name="Tool", items=TOOLS)
+    tool: EnumProperty(name="Tool", items=TOOLS, update=_refresh_tools)
     width: FloatProperty(name="Width", min=.00001, default=.14, subtype='DISTANCE', precision=4)
     spacing: FloatProperty(name="Spacing", min=.00001, default=.19, subtype='DISTANCE', precision=4)
     twist: FloatProperty(name="Twist", subtype='ANGLE')
@@ -195,6 +202,9 @@ class MATERIAL_OT_surface_draw(Operator):
             try:
                 if not apply:
                     self._handles.motion(context, event)
+                    if self._tool == 'STAMP' and event.is_tablet:
+                        context.workspace.status_text_set(
+                            f"Pen pressure {event.pressure:.0%}   •   Release to place   •   Enter apply   •   Esc cancel")
                     context.area.tag_redraw()
                     return {'RUNNING_MODAL'}
                 stack = stack_for(context)

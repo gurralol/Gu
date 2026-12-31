@@ -316,6 +316,8 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [x] **12.8** Introduce deterministic particle trails for rain, drips, cracks and impact scatter. Limit step count, respect boundaries and save seed and field settings. Compare interactive and replay paths.
 - [ ] **12.9** Run a practical painting review with mouse and physical tablet, quick tool switching and 2D/3D interchange. Check pressure calibration, hover cursor, Ctrl erase, keyboard navigation and legacy shortcuts.
 
+- [x] **12.9a** Verify automated viewport and UV editor input, switching, undo, Ctrl erase, keyboard navigation and legacy shortcuts independently of the physical device review.
+
 ### 13. Production delivery
 
 - [x] **13.1** Replace consecutive-only assumptions throughout setup, compositing, previews, patterns, packing, merge, painting and export. Preserve the old tile count API for version 1. Test gaps, non-square images and missing tiles.
@@ -642,3 +644,5 @@ measurements where relevant, limitations and the path to any external review fil
 **12.8** — Thirteen surface checks passed. Verified four patterns against repeated seeds, an alternate seed, a hidden boundary, excessive step count and saved field settings. TRAILS foreground checked two emitters, Esc, preview, Enter, exact regenerated pixels and undo. Split the clipped field vector into labeled axes for larger UI. The integrator follows the visible active mesh and limits traversal at sharp folds.
 
 **13.5** — Factory offline f50030167c5e with checkout scripts. delivery_sources.py compared paint, analytic Principled composites and EXRs, then rendered the source and a fresh Principled reimport in Cycles under white light (72² fixture, pixel mean difference 0). Verified named noise-link refusal, EMIT, Combined, tile 1013 and scene cleanup. Denoising was disabled after observing altered colors on a small bake. delivery_live.py -- sources Stage5/Delivery passed invalid routing, correction, undo and 1×/1.25× screenshots. Isolated custom bake uses base mesh and neutral environment, RGBA only. Other scene geometry, modifiers and custom channel networks require separate handling.
+
+**12.9a** — Factory foreground surface_tools_review.py -- DIR passed simulated 3D face fill, Ctrl erase of that face in 2D, UV stitches, 3D stamp cancellation and return to the native brush after N and F. Corrected stale controls in the other editor. Captures in Stage5/Tools/review-*.png. A virtual tablet entry alone cannot establish physical input. Pen calibration, hover and physical mouse and stylus handling in 12.9 remain open.

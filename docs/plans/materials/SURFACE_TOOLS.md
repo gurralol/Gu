@@ -45,3 +45,7 @@ Choose Bolt, Scar, Seam or Panel. Set Tint, Width, Rotation and signed Relief. P
 ## Particle Trails
 
 Select Rain or Drips for runoff, Cracks for radial fractures or Impact Scatter for short traces and impact marks. Click to add emitters. The blue viewport lines show the paths for the current seed. Set the World Field direction for gravity or the radial reference axis. Travel is measured in world units. Turbulence increases random turning. Traces stop at hidden areas and sharp folds. A placement may contain at most 8,192 particle steps.
+
+## Input review
+
+For hardware qualification, select Material Stamp, turn on Pressure for Height, and place a light mark beside a heavy mark. Check the reported pressure in the status bar and compare their heights at the same opacity. Hover without contact, change brush size with F and cancel with Esc. Try Ctrl erase from the opposite editor, then undo. Compare normal and large interface scale and record the stylus, tablet, driver and pressure curve. Synthetic window events cannot confirm calibration, hover or physical button mapping.
