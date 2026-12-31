@@ -240,7 +240,7 @@ template. External assets must be cleared for the actual distribution method.
 - [ ] **L7.1 Industrial · 237.** Cover machine finishes, brushed and cast metals, painted steel, welding, primer, oxidation, oil, bolts, vents, fasteners, concrete and ceramic. Demonstrate a clean tool, a worn factory prop and a hard-surface panel with crisp normal details.
 - [x] **L7.2a01** Nature · review one prototype for each of the ten source types (10).
 - [x] **L7.2a02** Nature · base 002–008 (7).
-- [ ] **L7.2a03** Nature · base 009–016 (8).
+- [x] **L7.2a03** Nature · base 009–016 (8).
 - [ ] **L7.2a04** Nature · base 017–024 (8).
 - [ ] **L7.2a05** Nature · base 025–028, environment 002–005 (8).
 - [ ] **L7.2a06** Nature · procedural 002–006 (5).
@@ -518,3 +518,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.1d11** — Reviewed 10 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.1d11/report.json.
 
 **L7.2a02** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 6.319 s · 31,638,333 bytes. Reviewed the grain and cavities of salt, granite, chalk, gravel, basalt, slate and travertine. See `Stage5/Review/L7.2a02/report.json` and `sheet.png`.
+
+**L7.2a03** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 7.071 s · 42,076,212 bytes. Verified contrast in dark glass and soil. Inspected silt fissures against ash and packed snow. See `Stage5/Review/L7.2a03/report.json` and `sheet.png`.

@@ -1,0 +1,8 @@
+Obsidian | edge 9 | fractal 15 .39 | union .24 .85 | 09080d 1b1225 47354e | .37 .0011 .34 .16 0
+Quartz Vein | !edge 4 | clouds 11 1.82 | multiply .27 1.21 .57 .87 | 565764 c0b2aa f6eee7 | .56 .00061 .5 .21 0
+Beach Sand | noise 164 | grain 6 6 falling | union .32 .89 .28 .93 | 9a723a d5bb80 f2dfa8 | .31 .00041 .91 .83 0
+Forest Soil | clouds 18 2.6 | island 114 | difference .68 .92 .02 .77 | 1e1915 563822 a58052 | .34 .003 .84 .67 0
+Dried Silt | edge 13 | !grunge 36 | multiply .35 2.4 .011 .27 | 53452c 978767 b8a889 | .71 .009 .93 .8 0
+Peat | grain 12 3 rising | !clouds 13 1.57 | difference .5 1 .04 .63 | 15100b 362719 65553c | .36 .0031 .87 .77 0
+Volcanic Ash | !noise 144 | grunge 19 1.6 | multiply .51 1.08 .15 .72 | 2b2c2d 525054 797577 | .38 .001 .91 .81 0
+Packed Snow | fractal 71 .73 | cells 43 | union .64 1.14 .32 .96 | 90a6c1 dbe1e6 fbfdfc | .51 .0012 .6 .45 0
