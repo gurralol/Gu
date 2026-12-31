@@ -327,7 +327,7 @@ template. External assets must be cleared for the actual distribution method.
 - [ ] **L8.2a** Test offline archive install, repair, rollback, migration from the pilot, user-created content preservation and packed project reopen.
 - [ ] **L8.2b** Test clean online installation with controlled fixtures and confirm offline default startup.
 - [ ] **L8.2** Test a clean online install, offline archive install, repair, rollback, migration from the pilot, user-created content preservation and complete project packing. Verify the default startup requires no external service.
-- [ ] **L8.3a** Extract and inspect the native catalog thumbnails in each pack including Core.
+- [x] **L8.3a** Extract and inspect the native catalog thumbnails in each pack including Core.
 - [ ] **L8.3** Render a contact sheet per pack and usage examples in Eevee and Cycles. Inspect all thumbnails and representative full-size results. Recheck every flagged edge case and changed dependency.
 - [ ] **L8.4** Freeze the manifest, dependency list, acknowledgments, evidence register, release notes, size tables and reproducible build recipe. Verify the release artifact against the frozen manifest before distribution.
 
@@ -671,3 +671,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.5b** — `launch_packs.py` matched all 850 additional IDs, briefs, kinds, versions and native digests to the local work orders. Clean offline inspections and ZIP verification passed for all four independent archives at `Stage5/Packs`. Industrial has 237 candidates and 222,399,507 archive bytes, Nature 213 and 250,427,559, Character 209 and 208,187,592, Stylized 191 and 173,532,676. None approved for distribution.
 
 **L6.3** — Factory offline f50030167c5e, checkout scripts. remote_adapter.py used two generated original copper packs and in-memory HTTP fixtures. Case-independent search, one resolution only, PNG and verified ZIP, throttling, timeouts, HTTP 429 Retry-After, changed digest and same-version refusal passed. remote_metadata.py also passed. Network remains disabled except for explicit user actions. No third-party service accessed.
+
+**L8.3a** — `launch_sheets.py` reopened the 970 native previews in clean offline Blender, verified every 256 px digest and visible pixel range and produced full contact sheets, compact indexes and title/cell maps in `Stage5/Sheets`. Inspected all five indexes. Fine pale marks are easier to distinguish at detail size. Filter gradients and isolated steel swatches warranted a separate similarity review. No missing or blank previews.
