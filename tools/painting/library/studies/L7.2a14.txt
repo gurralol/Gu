@@ -1,0 +1,9 @@
+Dust Film | fractal 4 .77 | cells 113 | union .24 .92 .26 .78
+Sand Drift | sine 2 11 .057 .18 .095 | grain 8 12 | multiply .92 1.2 .18 .63
+Rock Pitting | !cells 47 | island 19 | multiply .88 .83 .39 .76
+Weathered Strata | grain 4 6 | !grain 7 8 rising | difference .64 .91 .14 .48
+Chalk Dust | !noise 153 | grunge 19 2.17 | min .82 .71 .29 .65
+Mineral Stains | clouds 6 1.8 | edge 12 | subtract .85 1.16 .19 .72
+Salt Efflorescence | edge 39 | grunge 13 3 | union .48 .65 .17 .54
+River Sediment | grain 4 18 | clouds 9 1.4 | multiply .85 .92 .18 .45
+Damp Margins | edge 4 | fractal 26 | difference .9 .96 .22 .61
