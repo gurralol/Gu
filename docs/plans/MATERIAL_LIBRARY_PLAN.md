@@ -281,7 +281,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.3a13** Character · grunge 009–016 (8).
 - [x] **L7.3a14** Character · filter 002–006 (5).
 - [x] **L7.3a15** Character · pattern 002–008 (7).
-- [ ] **L7.3a16** Character · pattern 009–016 (8).
+- [x] **L7.3a16** Character · pattern 009–016 (8).
 - [ ] **L7.3a17** Character · pattern 017–024 (8).
 - [x] **L7.3d01** Character · Nose Pores to Nose Bandage (7).
 - [ ] **L7.3d02** Character · Crow's Feet to Knuckle Wrinkle (9).
@@ -594,3 +594,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.3a14** — f50030167c5e · ledger 1 · 5 local candidates, 0 release approvals · 5.14 s · 4,347,934 bytes. Compared low-pass smoothing, focused iris contrast, spot glaze, directional nap and wear with alpha preserved. See `Stage5/Review/L7.3a14/report.json` and `sheet.png`.
 
 **L7.3a15** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 6.101 s · 10,451,165 bytes. Checked seven motifs including whiskers, feathers, horn bands, iris rays and offset paw prints. See `Stage5/Review/L7.3a15/report.json` and `sheet.png`.
+
+**L7.3a16** — f50030167c5e · ledger 1 · 8 local candidates, 0 release approvals · 6.328 s · 7,731,293 bytes. Reviewed shell relief, belly bands, spine rows, cable loops and fabric crossings. See `Stage5/Review/L7.3a16/report.json` and `sheet.png`.

@@ -1,0 +1,8 @@
+Shell Plates | hexagon 7 8 .203 .5 | concentric 7 8 .138 .5 | multiply .56 1.14 | 362217 79562b c6a64f
+Serpent Belly | panel 2 16 .211 .02 .01 0 horizontal .13 | scallop 2 16 .19 | subtract .42 .72 | 563f30 b49867 e1cb90
+Dragon Spines | tooth 9 6 .13 .45 | flame 9 6 .18 .45 | multiply .85 1.22 | 311e4a 893a5d fab25e
+Knit Loops | loop 12 11 .087 .5 | grain 18 12 | multiply .54 1.45 | 782835 b74c5c eeb4af
+Cable Knit | cable 6 5 .11 | cable 6 6 .087 .5 | max .81 1.36 | 5f523f bba275 e2d2b2
+Rib Knit | rib 1 19 .244 0 0 0 vertical | loop 17 14 .057 .5 | union .55 1.6 | 1c3042 37628b 97adc1
+Herringbone Cloth | herringbone 12 11 .19 | grain 21 9 rising | union .48 .96 | 382f2a 86684e b3a18a
+Basket Weave | weave 14 14 .128 | grain 17 5 | multiply .27 1.14 | 624223 a47c49 e2c792
