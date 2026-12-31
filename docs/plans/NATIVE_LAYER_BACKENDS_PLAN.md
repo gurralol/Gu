@@ -66,7 +66,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.2d Extend merge and flatten to sparse tiles with rollback on missing inputs.
 - [x] 16.2e Evaluate, export, merge and flatten custom scalar and vector channels with preserved source comparisons.
 - [x] 16.2f Finish calibrated scalar and pressure-sensitive erase. Compare with the preserved source revision.
-- [ ] 16.2g Inherit sparse UDIM layouts when adding paint layers, masks and scalar canvases. Test editing and recovery across every tile.
+- [x] 16.2g Inherit sparse UDIM layouts when adding paint layers, masks and scalar canvases. Test editing and recovery across every tile.
 - [x] 16.3a Verify one native projected gesture across material and tile boundaries, undo after saving, redo and a fresh history after reload.
 - [x] 16.3b Verify Escape cancels a pending fill in the Image Editor and 3D viewport. Check a subsequent completed fill and undo.
 - [x] 16.3c Cancel real brush drags after pixels change in both editors. Verify exact source restoration, the next gesture, undo and redo with the same target.
@@ -272,6 +272,14 @@ for packed tiles in the file, the reader honors packed pixels in older files
 and clean-tile reuse skips newly generated buffers. A successful commit also
 clears the in-memory flag. All three multi_test modes passed after the fix.
 This cannot restore sources already overwritten or never packed.
+
+16.2g — New paint layers, masks and independent channels share the output
+canvas allocator. They inherit the union of sparse tile numbers, with transparent
+paint, white masks and float signed height. native_sparse caught a default grid
+on newly allocated secondary tiles. Explicit blank initialization fixed it.
+All nine edited buffers and derived color and height matched exactly after
+reopen on 1001, 1004 and 1012. native_layer, native_duplicate, native_flatten,
+native_export, native_live and native_save passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

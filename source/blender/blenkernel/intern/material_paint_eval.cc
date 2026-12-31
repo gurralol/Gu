@@ -1488,11 +1488,13 @@ Span<float4> snapshot_pixels(const Snapshot &snapshot)
   return snapshot.output;
 }
 
-const char *bake_output(Main &main,
-                        const MaterialPaintData &input,
-                        const char *role,
-                        const char *name,
-                        Image *&image)
+const char *create_canvas(Main &main,
+                          const MaterialPaintData &input,
+                          const char *name,
+                          const bool floating,
+                          const bool data,
+                          const float initial[4],
+                          Image *&image)
 {
   image = nullptr;
   if (input.resolution < 1 || input.resolution > 8192) {
@@ -1502,7 +1504,7 @@ const char *bake_output(Main &main,
   bool tiled = false;
   for (const PaintStackItem &item : input.items) {
     if (item.image && BKE_image_is_multiview(item.image)) {
-      return "Cannot flatten multi-view stacks";
+      return "Cannot create canvases for multi-view stacks";
     }
     if (item.image && item.image->source == IMA_SRC_TILED) {
       tiled = true;
@@ -1518,47 +1520,66 @@ const char *bake_output(Main &main,
     return "No paint tiles available";
   }
   const int base_tile = *std::min_element(numbers.begin(), numbers.end());
-  const float clear[4] = {};
   const int size = input.resolution;
-  const bool color = color_channel(role);
-  image = BKE_image_add_generated(&main, size, size, name, 32, true, IMA_GENTYPE_BLANK,
-                                         clear, false, !color, tiled);
+  image = BKE_image_add_generated(&main, size, size, name, 32, floating, IMA_GENTYPE_BLANK,
+                                  initial, false, data, tiled);
   if (!image) {
-    return "Cannot allocate flattened canvas";
+    return "Cannot allocate paint canvas";
   }
-  image->alpha_mode = color ? IMA_ALPHA_PREMUL : IMA_ALPHA_CHANNEL_PACKED;
   if (tiled) {
     char uid[37];
     BLI_uuid_format(uid, BLI_uuid_generate_random());
     BLI_snprintf(image->filepath,
                  sizeof(image->filepath),
-                 "//paint/%s-%s.<UDIM>.exr",
+                 "//paint/%s.<UDIM>.%s",
                  uid,
-                 role);
+                 floating ? "exr" : "png");
     if (base_tile != 1001) {
       BKE_image_reassign_tile(image, image->tiles.first(), base_tile);
     }
   }
+  for (const int number : numbers) {
+    if (number == base_tile) {
+      continue;
+    }
+    ImageTile *tile = BKE_image_add_tile(image, number, nullptr);
+    if (!tile) {
+      return "Cannot create paint tile";
+    }
+    tile->gen_x = tile->gen_y = size;
+    tile->gen_type = IMA_GENTYPE_BLANK;
+    tile->gen_depth = 32;
+    tile->gen_flag = floating ? IMA_GEN_FLOAT | IMA_GEN_TILE : IMA_GEN_TILE;
+    std::copy_n(initial, 4, tile->gen_color);
+    if (!BKE_image_fill_tile(image, tile)) {
+      return "Cannot fill paint tile";
+    }
+  }
+  return nullptr;
+}
+
+const char *bake_output(Main &main,
+                        const MaterialPaintData &input,
+                        const char *role,
+                        const char *name,
+                        Image *&image)
+{
+  const bool color = color_channel(role);
+  const float clear[4] = {};
+  if (const char *error = create_canvas(main, input, name, true, !color, clear, image)) {
+    return error;
+  }
+  image->alpha_mode = color ? IMA_ALPHA_PREMUL : IMA_ALPHA_CHANNEL_PACKED;
+  const int size = input.resolution;
   ImageUser user{};
   BKE_imageuser_default(&user);
-  for (const int number : numbers) {
-    if (number != base_tile) {
-      ImageTile *tile = BKE_image_add_tile(image, number, nullptr);
-      if (!tile) {
-        return "Cannot create flattened tile";
-      }
-      tile->gen_x = tile->gen_y = size;
-      tile->gen_depth = 32;
-      tile->gen_flag = IMA_GEN_FLOAT | IMA_GEN_TILE;
-      if (!BKE_image_fill_tile(image, tile)) {
-        return "Cannot fill flattened tile";
-      }
-    }
+  for (const ImageTile &tile : image->tiles) {
+    const int number = tile.tile_number;
     user.tile = number;
     ImBuf *buf = BKE_image_acquire_ibuf(image, &user, nullptr);
     if (!buf || !buf->float_data() || buf->x != size || buf->y != size) {
       BKE_image_release_ibuf(image, buf, nullptr);
-      return "Cannot write flattened canvas";
+      return "Cannot write paint canvas";
     }
     MutableSpan<float4> pixels(reinterpret_cast<float4 *>(buf->float_data_for_write()),
                                int64_t(size) * size);

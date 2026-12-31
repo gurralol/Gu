@@ -23,6 +23,15 @@ bool color_channel(StringRef role);
 bool vector_channel(StringRef role);
 const char *output_roles(const MaterialPaintData &stack, Vector<const char *> &roles);
 
+/** Allocate a source or output with the same tile layout as the material. */
+const char *create_canvas(Main &main,
+                          const MaterialPaintData &stack,
+                          const char *name,
+                          bool floating,
+                          bool data,
+                          const float initial[4],
+                          Image *&image);
+
 /** Bake all tiles of one channel. Caller owns any allocated image, even on failure. */
 const char *bake_output(Main &main,
                         const MaterialPaintData &input,

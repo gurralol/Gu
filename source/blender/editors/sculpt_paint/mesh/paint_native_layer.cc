@@ -470,11 +470,11 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
     const bool vector = !mask && vector_channel(owner->role);
     const float white[4] = {1, 1, 1, 1};
     const float clear[4] = {};
-    created = BKE_image_add_generated(&main, stack.resolution, stack.resolution, name.c_str(),
-                                      32, height || vector, IMA_GENTYPE_BLANK, mask ? white : clear,
-                                      false, mask || !color_channel(owner->role), false);
-    if (!created) {
-      return "Could not allocate canvas";
+    if (const char *error = create_canvas(main, stack, name.c_str(), height || vector,
+                                           mask || !color_channel(owner->role),
+                                           mask ? white : clear, created))
+    {
+      return error;
     }
     if (vector) {
       created->alpha_mode = IMA_ALPHA_CHANNEL_PACKED;
