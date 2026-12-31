@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Native local assets. Only versioned predefined effects and numeric image values are consumed."""
+import bpy
+import numpy as np
+
+from . import material_recipe as recipe, material_shelf_io as io, paint_style
+
+FEATURE = 'material-paint-core-v1'
+PATTERNS = ('PORES', 'FUR', 'WRINKLE', 'FISH', 'REPTILE', 'HEX', 'VEINS', 'CRACKS',
+            'CELLS', 'BARK', 'ROCK', 'WOOD', 'WEAVE', 'DOTS', 'STRIPES', 'CHECKER')
+
+
+def filter_color(index, rgb, alpha, amount=1., seed=7):
+    """Filter straight color on a complete tile. Leave transparent pixels and alpha intact."""
+    if not 0 <= amount <= 1:
+        raise ValueError("Choose filter strength between 0 and 1")
+    if amount == 0:
+        return rgb.copy()
+    if index == 1:
+        out = np.clip((rgb-.045)/.76, 0, 1)
+    elif index == 2:
+        out = paint_style.palette_map(rgb, (.025, .017, .045), (.43, .14, .065), (1., .86, .47))
+    elif index == 3:
+        # Toroidal finite differences, including edges between repeating copies.
+        level = np.mean(rgb, axis=2, keepdims=True)
+        edge = sum(np.abs(level-np.roll(level, 1, axis=a)) for a in range(2))
+        out = rgb + (1.-rgb)*np.clip(edge*2.7, 0, 1)
+    elif index == 4:
+        out = np.square(np.rint(6*np.sqrt(np.maximum(rgb, 0)))/6)
+    elif index == 5:
+        out = paint_style.surface(rgb, seed, 1., 0.)
+    elif index == 6:
+        # Raked brush marks. Wrap the footprint and normalize only over painted neighbors.
+        weight = np.zeros_like(alpha)
+        painted = np.zeros_like(rgb)
+        for t in range(-6, 7):
+            offset = (t//3, t)
+            tap = np.roll(alpha, offset, axis=(0, 1))*(7-abs(t))
+            painted += tap*np.roll(rgb, offset, axis=(0, 1))
+            weight += tap
+        y, x = np.ogrid[:rgb.shape[0], :rgb.shape[1]]
+        grain = np.sin(2*np.pi*(x*25/rgb.shape[1] - y*75/rgb.shape[0]) + seed)
+        out = np.divide(painted, np.maximum(weight, 1e-8))*(1+.087*grain[..., None])
+    else:
+        raise ValueError("Unknown paint filter")
+    return np.where(alpha > 0, rgb + amount*(out-rgb), rgb).astype(np.float32)
+
+
+def read_maps(path, item, size):
+    with io.temporary_asset(path, item) as block:
+        nodes = block.node_tree.nodes
+        channels = {n.label: n.image for n in nodes if n.type == 'TEX_IMAGE'}
+        if set(channels) != {'color', 'roughness', 'height'}:
+            raise ValueError("Repair the material map set")
+        result = {'metallic': block.metallic}
+        for role, image in channels.items():
+            if not image or not image.packed_file:
+                raise ValueError(f"Missing embedded {role} map")
+            if image.size[:] != (size, size):
+                image.scale(size, size)
+            pixels = np.empty(size*size*4, np.float32)
+            image.pixels.foreach_get(pixels)
+            rgba = pixels.reshape(size, size, 4)
+            result[role] = rgba[..., :3].copy() if role == 'color' else rgba[..., 0].copy()
+    return result
+
+
+def scalar_map(layer, key, values):
+    size = len(values)
+    image = bpy.data.images.new(layer.name + ' ' + key.title(), size, size, alpha=True, float_buffer=True)
+    image.colorspace_settings.name = 'Non-Color'
+    image.alpha_mode = 'CHANNEL_PACKED'
+    image.pixels.foreach_set(np.repeat(values[:, :, None], 4, axis=2).ravel())
+    image.update()
+    image.pack()
+    settings = getattr(layer, key + '_settings')
+    settings.image = image
+    settings.mapping = 'UV'
+    settings.uv_map = layer.id_data.paint_stack.uv_map
+    settings.pattern = 'IMAGE'
+    settings.use_pattern_as_mask = False
+    settings.baked = image
+    low, high = (0., 1.) if key == 'roughness' else (-.065, .065)
+    setattr(layer, 'low_' + key, low)
+    setattr(layer, key, high)
+
+
+def apply(context, path, item, *, insert, resolution):
+    from . import material_generators, material_eval
+    kind, uid = item['kind'], item['id']
+    prefix = 'offline-' + kind + '-'
+    if (item['features'] != [FEATURE] or not uid.startswith(prefix) or
+            not uid[len(prefix):].isdigit() or len(uid) != len(prefix)+3):
+        raise ValueError("Unsupported core asset revision")
+    i = int(uid[-3:])
+    if kind in {'mask', 'generator', 'smart'} and 1 <= i <= 6:
+        return material_generators.make(context, kind, uid, insert=insert, resolution=resolution)
+    if kind not in {'base', 'pattern', 'filter'} or not 1 <= i <= {'base': 12, 'pattern': 16, 'filter': 6}[kind]:
+        raise ValueError("Choose an available core material, pattern or filter")
+    old = context.object.active_material
+    if kind == 'filter' and not (insert and old and old.paint_stack.active):
+        raise ValueError("Select a painted layer to filter")
+    with recipe.destination(context, item['title'], insert, resolution) as mat:
+        stack = mat.paint_stack
+        if kind == 'filter':
+            if stack.active_index != len(stack.layers)-1:
+                raise ValueError("Select the top layer before filtering the visible color")
+            pixels, alpha = material_eval.evaluate(stack, 'color', obj=context.object)
+            if not np.any(alpha):
+                raise ValueError("Paint some color before applying the filter")
+            rgb = pixels / np.maximum(alpha, 1e-8)
+            layer = recipe.insert_layer(mat, item['title'], fill=False)
+            layer.lock_metallic = layer.lock_roughness = layer.lock_height = True
+            layer.coverage.pixels.foreach_set(np.repeat(alpha, 4, axis=2).ravel())
+            layer.coverage.update()
+            layer.coverage.pack()
+            paint_style.store_color(layer, filter_color(i, rgb, alpha))
+        elif kind == 'pattern':
+            layer = recipe.insert_layer(mat, item['title'])
+            layer.low_color, layer.color = (.023,)*3, (.75,)*3
+            layer.lock_metallic = layer.lock_roughness = layer.lock_height = True
+            layer.color_settings.pattern = PATTERNS[i-1]
+            layer.color_settings.use_pattern_as_mask = False
+        else:
+            channels = read_maps(path, item, stack.resolution)
+            layer = recipe.insert_layer(mat, item['title'])
+            layer.metallic = channels['metallic']
+            paint_style.store_color(layer, channels['color'])
+            for role in ('roughness', 'height'):
+                scalar_map(layer, role, channels[role])
+            mat.diffuse_color = (*channels['color'].mean(axis=(0, 1)), 1.)
+    return mat

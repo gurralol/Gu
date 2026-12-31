@@ -88,6 +88,9 @@ def apply_recipe(context, path, *, insert=False, resolution=1024):
     root = path.parent.parent.parent
     for item in material_pack.validate_pack(root, app_version=bpy.app.version)['items']:
         if item['kind'] == 'smart' and path == root / item['path']:
+            if item['features'] == ['material-paint-core-v1']:
+                from .material_shelf_core import apply
+                return apply(context, path, item, insert=insert, resolution=resolution)
             return steel_from_item(context, item, insert=insert, resolution=resolution)
     raise ValueError("Select the smart material asset in its original pack")
 
@@ -142,20 +145,29 @@ def equip_alpha(context, path, item):
             image.pack()
     texture = bpy.data.textures.new(item['title'], type='IMAGE')
     texture.image = image
-    texture.use_alpha = False
+    decal = item['kind'] == 'decal'
+    texture.use_alpha = decal
+    texture.extension = 'CLIP' if item['kind'] != 'grunge' else 'REPEAT'
     local = None
     try:
         # A linked asset cannot own a local texture. Keep the source brush intact.
-        if brush.library:
+        if brush.library or decal:
             local = brush.copy()
             local.name = brush.name + ' · ' + item['title']
             if not local.asset_data:
                 local.asset_mark()
-            local.mask_texture = texture
+            if decal:
+                local.texture = texture
+                local.texture_slot.map_mode = 'VIEW_PLANE'
+                local.mask_texture = None
+                local.stroke_method = 'ANCHORED'
+            else:
+                local.mask_texture = texture
             bpy.ops.brush.asset_activate(asset_library_type='LOCAL', relative_asset_identifier='Brush/' + local.name)
         else:
             brush.mask_texture = texture
-        if context.tool_settings.image_paint.brush.mask_texture != texture:
+        chosen = context.tool_settings.image_paint.brush
+        if (chosen.texture if decal else chosen.mask_texture) != texture:
             raise ValueError("Select an editable Draw brush before adding an alpha")
     except Exception:
         if local:

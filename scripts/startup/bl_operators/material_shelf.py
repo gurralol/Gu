@@ -14,6 +14,7 @@ from .material_shelf_io import save_recipe, apply_recipe  # noqa: F401
 _LIBRARIES = [(item.identifier, item.name, "", item.value) for item in
               bpy.types.AssetWeakReference.bl_rna.properties['asset_library_type'].enum_items]
 _TYPES = {'base': 'MATERIAL', 'smart': 'MATERIAL', 'brush': 'BRUSH', 'grunge': 'IMAGE',
+          'decal': 'IMAGE', 'pattern': 'MATERIAL', 'filter': 'MATERIAL',
           'stamp': 'IMAGE', 'generator': 'MATERIAL', 'mask': 'MATERIAL', 'environment': 'WORLD'}
 _GROUPS = {'MATERIAL': 'Material', 'IMAGE': 'Image', 'BRUSH': 'Brush', 'WORLD': 'World'}
 
@@ -31,11 +32,11 @@ def brush_ref(context):
     paint = context.tool_settings.image_paint
     ref = paint.brush_asset_reference
     if ref and paint.brush:
-        texture = paint.brush.mask_texture
+        textures = (paint.brush.mask_texture, paint.brush.texture)
         return (dict(asset_library_type=ref.asset_library_type,
                      asset_library_identifier=ref.asset_library_identifier or "",
                      relative_asset_identifier=ref.relative_asset_identifier),
-                texture.name if texture and not texture.library else None)
+                tuple(tex.name if tex and not tex.library else None for tex in textures))
 
 
 def remember_brush(context, previous):
@@ -73,12 +74,15 @@ def history_post(_unused):
         target = _brush_changes[new][1]
     if target and brush_ref(ctx) != target:
         try:
-            reference, texture = target
+            reference, textures = target
             bpy.ops.brush.asset_activate(**reference)
             brush = ctx.tool_settings.image_paint.brush
             if brush and not brush.library and brush_ref(ctx) and brush_ref(ctx)[0] == reference:
                 # Brush IDs survive scene undo while their textures are restored separately.
-                brush.mask_texture = bpy.data.textures.get((texture, None)) if texture else None
+                for key, texture in zip(('mask_texture', 'texture'), textures):
+                    current = getattr(brush, key)
+                    if not current or not current.library:
+                        setattr(brush, key, bpy.data.textures.get((texture, None)) if texture else None)
         except RuntimeError as exc:
             print("Material Paint: unavailable previous brush", exc)
 
@@ -180,6 +184,8 @@ def resolve_asset(context, ref):
     for item in checked_pack(root)['items']:
         if _TYPES.get(item['kind']) != item['type']:
             continue
+        if item['kind'] in {'pattern', 'filter'} and item['features'] != ['material-paint-core-v1']:
+            continue
         if identifier == "/".join((item['path'], _GROUPS[item['type']], item['title'])):
             return root / item['path'], item
     raise ValueError("Asset changed or unavailable. Refresh the Asset Browser")
@@ -196,15 +202,19 @@ def target_label(context, kind, replace):
     layer = stack_target(context)
     if kind == 'brush':
         return "Activate paint brush"
-    if kind in {'stamp', 'grunge'}:
+    if kind in {'stamp', 'grunge', 'decal'}:
         brush = context.tool_settings.image_paint.brush
         if not brush or brush.image_brush_type != 'DRAW':
             raise ValueError("Select a Draw brush to use a brush alpha")
-        return "Set mask texture on " + brush.name
+        return ("Equip a decal using " if kind == 'decal' else "Set mask texture on ") + brush.name
     if kind == 'environment':
         return "Preview lighting in the 3D Viewport"
     if not obj.data.uv_layers.active:
         raise ValueError("Create a UV map on " + obj.name + " before painting")
+    if kind == 'filter':
+        if not layer or obj.active_material.paint_stack.active_index != len(obj.active_material.paint_stack.layers)-1:
+            raise ValueError("Select the top paint layer before filtering the visible color")
+        return "Add filtered color above " + layer.name
     if kind in {'mask', 'generator'}:
         if not layer:
             raise ValueError("Select a paint layer before attaching this mask")
@@ -241,7 +251,7 @@ class MATERIAL_OT_paint_asset(AssetReference, bpy.types.Operator):
             path, item = resolve_asset(context, self)
             kind = item['kind']
             target_label(context, kind, False)
-            if kind in {'base', 'smart'} and context.object.active_material:
+            if kind in {'base', 'smart', 'pattern'} and context.object.active_material:
                 if not stack_target(context):
                     self.action = 'REPLACE'
                     return context.window_manager.invoke_props_dialog(self, title=item['title'], confirm_text="Replace")
@@ -286,7 +296,7 @@ class MATERIAL_OT_paint_asset(AssetReference, bpy.types.Operator):
             insert = bool(stack_target(context))
             mat = context.object.active_material
             resolution = mat.paint_stack.resolution if mat else 1024
-            if kind in {'brush', 'grunge', 'stamp'}:
+            if kind in {'brush', 'grunge', 'stamp', 'decal'}:
                 previous = brush_ref(context)
                 if kind == 'brush':
                     if 'FINISHED' not in bpy.ops.brush.asset_activate(**self.reference()):
@@ -294,6 +304,9 @@ class MATERIAL_OT_paint_asset(AssetReference, bpy.types.Operator):
                 else:
                     io.equip_alpha(context, path, item)
                 remember_brush(context, previous)
+            elif item['features'] == ['material-paint-core-v1']:
+                from .material_shelf_core import apply
+                apply(context, path, item, insert=insert and self.action != 'REPLACE', resolution=resolution)
             elif kind == 'smart':
                 io.steel_from_item(context, item, insert=insert, resolution=resolution)
             elif kind == 'base':
@@ -352,7 +365,7 @@ class MATERIAL_OT_paint_asset_drag(AssetReference, bpy.types.Operator):
         xy = event.mouse_x - region.x, event.mouse_y - region.y
         if not (0 <= xy[0] < region.width and 0 <= xy[1] < region.height):
             return False
-        if self._item['kind'] in {'brush', 'grunge', 'stamp', 'environment'}:
+        if self._item['kind'] in {'brush', 'grunge', 'stamp', 'decal', 'environment'}:
             return True
         view = area.spaces.active.region_3d
         origin = region_2d_to_origin_3d(region, view, xy)
@@ -418,8 +431,12 @@ class VIEW3D_AST_material_paint(bpy.types.AssetShelf):
 
     @classmethod
     def asset_poll(cls, asset):
+        kind = asset.metadata.get("material_paint_kind")
+        if kind in {'pattern', 'filter'}:
+            if not asset.metadata.get("material_paint_uid", "").startswith("offline-" + kind + "-"):
+                return False
         return (asset.owner_asset_library.type == 'CUSTOM' and
-                _TYPES.get(asset.metadata.get("material_paint_kind")) == asset.id_type)
+                _TYPES.get(kind) == asset.id_type)
 
     @classmethod
     def draw_context_menu(cls, context, asset, layout):
