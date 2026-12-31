@@ -22,3 +22,9 @@ Use **Apply Preset** to replace the output list and normal format. File naming a
 | [Unity · Metallic / Smoothness](https://docs.unity3d.com/2022.3/Documentation/Manual/StandardShaderMaterialParameterMetallic.html) | Standard shader. Use BaseColor as albedo, Normal as Normal Map and Occlusion G. MetallicSmoothness stores metal in red, zeros in green and blue, and 1 − roughness in alpha. Choose metallic alpha as smoothness source with multiplier one. PNG8. |
 | Unlit | BaseColor PNG8 to Emission color at strength one. Use the alpha to mix with transparency. |
 | Displacement | Linear EXR. Feed the signed red component to Displacement height, set midlevel to zero and choose the scale in scene units. |
+
+## Choose a source
+
+- **Paint Only** gives the authored channels over a transparent background. An unpainted region has zero coverage.
+- **Material Channels** evaluates the managed stack over original Principled values. It accepts constants and RGB or Value nodes feeding the base channels. Alpha and emission come from the Principled shader when no authored equivalents replace them. Use the Coverage route separately for the raw painted area. Custom shader links feeding these channels are reported by name.
+- **Bake Shader** renders RGB from a connected surface using Cycles CPU on the original mesh in an isolated scene. Choose **Combined** for neutral white lighting or **Emission** to capture an unlit custom network. Apply **Unlit** to export sRGB, or set a linear EXR manually for HDR. Alpha represents the baked UV footprint. The isolated bake includes faces assigned to this set, excluding object modifiers, other scene geometry, scene lights and overrides. Prefer Material Channels for independent data maps.

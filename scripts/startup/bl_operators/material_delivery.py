@@ -44,6 +44,13 @@ class MaterialExportMap(bpy.types.PropertyGroup):
 
 
 class MaterialExportTemplate(bpy.types.PropertyGroup):
+    source: EnumProperty(name="Source", items=[
+        ('PAINT', "Paint Only", "Paint stack on transparent black"),
+        ('MATERIAL', "Material Channels", "Composite over the original constant Principled colors and values"),
+        ('BAKE', "Bake Shader", "Render the connected surface to an RGB image in an isolated Cycles scene")])
+    pass_type: EnumProperty(name="Bake Pass", items=[
+        ('COMBINED', "Combined", "Surface color under a neutral white environment"),
+        ('EMIT', "Emission", "Unlit emission color")])
     pattern: StringProperty(name="File Name", default="{set}_{map}.{udim}",
                             description="Use {object}, {set}, {map} or {udim}. Extension is automatic")
     convention: EnumProperty(name="Normal Format", items=[
@@ -74,6 +81,7 @@ def copy(template, target):
     if target == template:
         return
     target.pattern, target.convention, target.padding = template.pattern, template.convention, template.padding
+    target.source, target.pass_type = template.source, template.pass_type
     target.maps.clear()
     target.index = template.index
     for item in template.maps:
@@ -105,14 +113,18 @@ def inputs(stack, tile):
     from .paint_export import tangent_normal
     from .paint_maps import map_values
     from .material_bake import map_key
-    fields = material_output.evaluate_tile(stack, tile)
+    from . import material_delivery_sources as sources
+    if stack.template.source == 'BAKE':
+        return sources.bake(bpy.context, stack, tile)
+    fields = (sources.evaluated(stack, tile) if stack.template.source == 'MATERIAL'
+              else material_output.evaluate_tile(stack, tile))
     channels = {}
     for key, (values, alpha) in fields.items():
         if key in {'color', 'roughness', 'metallic', 'height'}:
             values = np.divide(values, alpha, out=np.zeros_like(values), where=alpha > 0)
         channels[key] = values
     coverage = fields['color'][1]
-    channels['coverage'] = coverage
+    channels.setdefault('coverage', coverage)
     channels['alpha'] = coverage * channels.get('opacity', 1.)
     channels['bias'] = channels['height']*.5+.5
     if 'normal' not in channels:
@@ -191,7 +203,9 @@ def write(path, item, rgba):
 def export(stack, parent):
     from .material_output import validate_output
     from .paint_stack import tile_numbers
+    from .material_delivery_sources import preflight
     validate_output(stack, bpy.context)
+    preflight(stack)
     items = [m for m in stack.template.maps if m.enabled]
     if not items:
         raise ValueError("Add or enable at least one output")
@@ -276,6 +290,10 @@ class MATERIAL_UL_export_maps(bpy.types.UIList):
 
 def draw(layout, stack):
     template = stack.template
+    layout.prop(template, 'source')
+    if template.source == 'BAKE':
+        layout.prop(template, 'pass_type')
+        layout.label(text="RGB only · use the Unlit preset", icon='INFO')
     layout.operator_menu_enum('material.export_preset', 'preset', text='Apply Preset', icon='PRESET')
     layout.prop(template, 'pattern')
     layout.label(text="{object}   {set}   {map}   {udim}", translate=False)

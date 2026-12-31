@@ -25,9 +25,10 @@ def validate_output(stack, context):
                     raise ValueError(f"Rebake Ambient Occlusion on tile {number} before exporting ORM")
 
 
-def evaluate_tile(stack, number, *, packed=False):
+def evaluate_tile(stack, number, *, packed=False, bases=None):
     from .material_channels import evaluate
-    bases = {'roughness': .5, 'metallic': 0.} if packed else None
+    if packed:
+        bases = {'roughness': .5, 'metallic': 0.}
     result = v2.snapshot(v2.request(stack, tile=number), bases=bases)
     if not result:
         raise ValueError("Material changed during evaluation. Retry the export")
