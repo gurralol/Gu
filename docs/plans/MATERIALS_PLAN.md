@@ -277,6 +277,8 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [x] **9.12** Material operations. Bundle and unpack, height-aware blending, channel override, weathering, mask composition and packed output. Preserve untouched channels when one input lacks them.
 - [x] **9.13** Assemble three reference graphs. Build chipped bricks with randomized islands, woven fabric with directional threads and reptile scales with shared relief. Verify at preview and export sizes, including instance overrides.
 
+- [x] **9.13a** Inspect source nodes at normal and larger UI scale, correct clipped menus and irrelevant controls and trace each example link after undo.
+
 ### 10. Authoring and exchange
 
 - [x] **10.1** Add graph templates for a tileable material, mesh-aware generator, image filter, decal and brush. Show incompatible inputs before publishing. Provide a one-action preview on the current object.
@@ -598,3 +600,5 @@ measurements where relevant, limitations and the path to any external review fil
 **10.2** — designer_groups.py preserved a shared external input and two outputs exactly at 113 × 69 before extraction, after applying a preset and on reopening. Rejected a discontinuous selection that would create a cycle. designer_groups_live.py tested invalid selection, Make Material Group, named preset, entering and leaving the child and undo at 125% (graph_group.png). Extraction accepts operation nodes. Keep output nodes, layout frames and reroutes outside the selection. The parent supplies external inputs when previewing nested work.
 
 **10.5a** — Opening Brick and Smart with saved UI originally crashed because RNA copies had zero users and Blender omitted the active workspace. Retain both optional workspaces on save. Guard cache invalidation before screen initialization and retain the current UI if a file lacks an active layout. designer_load_ui.py passed headless and foreground with undo, restored pin, rendered preview and a deliberately omitted workspace. The original failing Ceramic file also reopened with its graph intact. Regenerated the three review files and checked each in a fresh window.
+
+**9.13a** — The foreground `designer_sources_live.py` sweep showed a clipped Operation label and two examples with a link hidden behind an unrelated node. Full-width selectors and stacked sources keep the links and modes visible. Added and undid an extra node for all six examples at normal scale, then framed them again at 125%. See Stage4/Sources. The 20 source, eight editor, three template and group round-trip checks passed. Shape-specific controls and comparison tolerance retain hidden values.

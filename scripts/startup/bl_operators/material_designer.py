@@ -226,6 +226,20 @@ def _property(key, spec):
     return FloatProperty(**args, min=spec.minimum, max=spec.maximum)
 
 
+def _show_parameter(node, key):
+    """Retain settings when switching modes and show controls for the active mode."""
+    if node.op == 'SHAPE':
+        if key == 'Radius':
+            return node.p_Shape == 'RECTANGLE'
+        if key == 'Sides':
+            return node.p_Shape in {'POLYGON', 'STAR'}
+        if key == 'Inner':
+            return node.p_Shape == 'STAR'
+    if node.op == 'COMPARE' and key == 'Tolerance':
+        return node.p_Operation in {'EQUAL', 'NOT_EQUAL'}
+    return True
+
+
 class _Operation(_Node):
     def init(self, context):
         spec = OPERATIONS[self.op]
@@ -240,8 +254,17 @@ class _Operation(_Node):
     def draw_buttons(self, context, layout):
         if self.op == 'IMAGE':
             layout.template_ID(self, 'image', open="image.open")
-        for key in OPERATIONS[self.op].params:
-            layout.prop(self, "p_" + key)
+        for key, spec in OPERATIONS[self.op].params.items():
+            if not _show_parameter(self, key):
+                continue
+            if spec.choices and key in {'Mode', 'Operation'}:
+                # Match Blender's Math nodes with a full-width operation selector.
+                layout.prop(self, "p_" + key, text="")
+            elif spec.choices and len(label(key)) > 6:
+                layout.label(text=label(key))
+                layout.prop(self, "p_" + key, text="")
+            else:
+                layout.prop(self, "p_" + key)
 
 
 def _node_class(spec):

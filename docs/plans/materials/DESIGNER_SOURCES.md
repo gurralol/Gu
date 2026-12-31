@@ -8,13 +8,13 @@ Search by the displayed node name in Add. Link scalar, height and mask fields di
 
 **UV** returns (u, v, 0). **Coordinates** offers pixel units, centered UV and physical coordinates in meters measured from the lower left. Physical width is the graph size. Height follows the pixel aspect ratio.
 
-**Math** computes a binary operation or a function of A only. Choose a nonzero B for division and modulo. **Vector Math** returns both the vector result and its length. Normalize retains the original length and leaves zero vectors at zero. Dot returns the scalar product. **Remap** accepts reversed endpoints. **Clamp** bounds the range. **Compare** makes a mask. **Switch** selects between two numeric inputs.
+**Math** computes a binary operation or a function of A only. Choose a nonzero B for division and modulo. **Vector Math** returns both the vector result and its length. Normalize retains the original length and leaves zero vectors at zero. Dot returns the scalar product. **Remap** accepts reversed endpoints. **Clamp** bounds the range. **Compare** makes a mask. Equal and Not Equal show a tolerance for small differences. **Switch** selects between two numeric inputs.
 
 Try the Math example. Centered coordinates feed Vector Math in Length mode. Remap sends the center to white and radius 0.5 outward to black.
 
 ## Shapes
 
-Choose a rectangle, ellipse, regular polygon, star or capsule on **Shape**. Width and Height are fractions of the canvas. Center X and Y range from 0 to 1. Radius rounds rectangle corners. Rotation is counterclockwise in degrees. Feather is the transition width in pixels, with a one-pixel minimum for antialiasing.
+Choose a rectangle, ellipse, regular polygon, star or capsule on **Shape**. Width and Height are fractions of the canvas. Center X and Y range from 0 to 1. Radius rounds rectangle corners. Sides sets polygon edges or star tips. Inner adjusts how far the gaps between tips reach into a star. Switching shapes retains values for hidden controls. Rotation is counterclockwise in degrees. Feather is the transition width in pixels, with a one-pixel minimum for antialiasing.
 
 The Distance output is negative inside. One distance unit equals the shorter image edge. A box or capsule uses an exact distance. Ellipses use a gradient estimate near the edge. Stretched polygons and stars measure distances in their local shape space. Connect two distances to **Combine Signed Distances** for union, intersection or subtraction.
 
@@ -54,7 +54,7 @@ The Color example remaps fractal noise to a teal and amber gradient. Raise In Bl
 
 ## Checking the examples
 
-Call `material_examples.tiny('Math')` from the startup operator package for an editable graph. Run `tests/python/sculpt_paint/materials/designer_sources.py` in factory Blender. For each family, run `designer_sources_benchmark.py Math OUTPUT_DIR` with the build's bundled Python, replacing Math with its example name. The script runs the CPU kernels directly at 512², saves the result as a PNG and records first-pass time, three repeat timings and Linux process peak RSS. The reproducible results are in the Stage4 work folder. Measurements include input expansion and result checks and exclude UI, shader compilation and thumbnail encoding.
+Call `material_examples.tiny('Math')` from the startup operator package for an editable graph. Run `tests/python/sculpt_paint/materials/designer_sources.py` in factory Blender. For each family, run `designer_sources_benchmark.py Math OUTPUT_DIR` with the build's bundled Python, replacing Math with its example name. The script runs the CPU kernels directly at 512², saves the result as a PNG and records first-pass time, three repeat timings and Linux process peak RSS. For a foreground check, run `designer_sources_live.py` in factory Blender with `--enable-event-simulate` and pass an existing output folder after `--`. The script adds and undoes a node for each example, then saves screenshots at 100% and 125% UI scale. The reproducible results are in the Stage4 work folder. Measurements include input expansion and result checks and exclude UI, shader compilation and thumbnail encoding.
 
 | Example | First ms | Median repeat ms | Peak process KiB |
 | --- | ---: | ---: | ---: |

@@ -50,8 +50,14 @@ def tiny(family):
     tree = md.new(family + " Example")
     output, *rows = TINY[family]
     nodes = []
+    # Parallel sources need a common column so links do not pass behind another node.
+    offsets = {'Shapes': 190, 'Noise': 125}
     for index, (key, values, links) in enumerate(rows):
-        node = md.add(tree, key, x=240*index, y=0, **values)
+        x, y = 245*index, 0
+        if family in offsets:
+            x = max(0, index - 1)*275
+            y = (1 - 2*index)*offsets[family] if index < 2 else 0
+        node = md.add(tree, key, x=x, y=y, **values)
         for socket, (i, source) in links.items():
             md.link(tree, nodes[i], source, node, socket)
         nodes.append(node)

@@ -137,6 +137,27 @@ class TestShapes(unittest.TestCase):
 
 @unittest.skipUnless('bpy' in sys.modules, "Blender graph registration")
 class TestRegistered(unittest.TestCase):
+    def test_control_visibility(self):
+        import bpy
+        from bl_operators import material_designer as md
+        graph = md.new()
+        try:
+            shape = md.add(graph, 'SHAPE', Radius=.125)
+            for form, expected in {
+                    'RECTANGLE': {'Radius'}, 'CAPSULE': set(), 'ELLIPSE': set(),
+                    'POLYGON': {'Sides'}, 'STAR': {'Sides', 'Inner'}}.items():
+                shape.p_Shape = form
+                visible = {key for key in ('Sides', 'Inner', 'Radius') if md._show_parameter(shape, key)}
+                self.assertEqual(visible, expected, form)
+            shape.p_Shape = 'RECTANGLE'
+            self.assertEqual(shape.p_Radius, .125)
+            compare = md.add(graph, 'COMPARE')
+            for operation in OPERATIONS['COMPARE'].params['Operation'].choices:
+                compare.p_Operation = operation
+                self.assertEqual(md._show_parameter(compare, 'Tolerance'), operation in {'EQUAL', 'NOT_EQUAL'})
+        finally:
+            bpy.data.node_groups.remove(graph)
+
     def test_examples(self):
         import bpy
         for family, spec in material_examples.TINY.items():
