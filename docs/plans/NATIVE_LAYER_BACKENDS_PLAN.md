@@ -34,7 +34,7 @@ graph to reconstruct a live stack after migration.
 ### 14. Establish compatibility and performance baselines
 
 - [x] 14.1 Trace 2D and projected strokes in `source/blender/editors/sculpt_paint/mesh/paint_image*.cc`. Inventory every dependency on active nodes, paint slots and generated links in `scripts/startup/bl_operators/`, starting with `paint_stack.py`, `material_channel_paint.py`, `material_strokes.py` and `material_eval.py`. Map each to a native replacement and a regression test.
-- [ ] 14.2 Freeze representative V1 and V2 projects, portable assets and mixed sculpt projects. Record independent source hashes, layer identities, masks, channel settings, evaluated maps, reference renders and artist-owned links. Include edited managed nodes, broken links, missing tiles and external files. Work only on copies.
+- [x] 14.2 Freeze representative V1 and V2 projects, portable assets and mixed sculpt projects. Record independent source hashes, layer identities, masks, channel settings, evaluated maps, reference renders and artist-owned links. Include edited managed nodes, broken links, missing tiles and external files. Work only on copies.
 - [ ] 14.3 Replay the [material runtime matrix](materials/RUNTIME.md) and painting 13.4. Separate packing, compression, I/O, decoding, evaluation, upload and visible redraw. Record cold and warm medians, p95, peak RAM/VRAM, build and device. Fix acceptance tolerances per format before comparing implementations.
 
 14.1 — [Boundary map](materials/NATIVE_BOUNDARY.md). The Python inventory resolved
@@ -77,6 +77,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 19.2 Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [ ] 19.3 Verify a continuous 30-minute edit and reload session with bounded memory. Compare save and reopen against 14.3 for both small strokes and dense rewrites. Profile unchanged tile reuse. Keep ordinary painting within 5% of baseline. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
 - [ ] 19.4 Make native painting the sole production path for supported stacks. Remove generated per-layer shader construction, Python compositing and duplicate runtime state. Retain isolated import and recovery tooling. Repeat the full suite with legacy evaluation unavailable. Document compatibility, backups, recovery and release measurements.
+
+14.2 — Created and cold-verified `work/native14/corpus2` on Gu Release with `materials/backend_corpus.py -- --save DIR` and `-- --verify DIR`. Keep this local corpus immutable. The generator is committed. Source hashes, layer state, V1 portable asset, masks, artist link, CPU maps and Cycles comparison passed. The broken link and missing UDIM produced the expected diagnostics. The mixed fixture checks sculpt stack presence. Full sculpt contributions are covered separately in Part II.
 
 ## Part II — Harden and optimize native sculpt layers
 
