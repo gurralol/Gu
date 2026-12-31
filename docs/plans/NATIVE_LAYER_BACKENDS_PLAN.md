@@ -94,7 +94,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 
 ### 19. Qualify and complete the replacement
 
-- [ ] 19.1a Reject ambiguous channel, canvas, mask and adjustment ownership and invalid dimensions before editing or evaluating.
+- [x] 19.1a Reject ambiguous channel, canvas, mask and adjustment ownership and invalid dimensions before editing or evaluating.
 - [ ] 19.1b Run the recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [ ] 19.2b Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
@@ -157,6 +157,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 18.4 — native_independent.py deleted all six adapter nodes, painted a projected stroke, checked exact undo and redo, saved and reopened, re-evaluated and read every exported EXR before reconnection. Cycles output changed on disconnect and matched after reconnection. native_publish.py confirmed constant node count. Valid for the currently supported channel subset.
 
 16.2d — native_flatten.py passed merge and flatten with separate 1001 and 1011 float planes across all four channels before and after reload. A missing 1012 input left no material or image behind. Multi-view images and custom channels still refuse conversion.
+
+19.1a — native_storage.py rejected duplicate inputs without changing selection or user counts. The reader now enforces the same maximum resolution as stack creation. Native layer, duplicate, anchor and pattern regressions also passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

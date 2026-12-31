@@ -45,6 +45,14 @@ def build():
     mask.pixels[3] = 1
     mask.pack()
     stack.add('MASK', image=mask, parent_uid=layer.uid)
+    users = image.users, mask.users
+    rejected(stack.add, 'MASK', image=image, parent_uid=layer.uid)
+    rejected(stack.add, 'CHANNEL', role='color', parent_uid=layer.uid)
+    rejected(stack.add, 'TARGET', image=mask, parent_uid=channel.uid)
+    adjust = stack.add('EFFECT', role='ADJUST', parent_uid=layer.uid)
+    rejected(stack.add, 'EFFECT', role='ADJUST', parent_uid=layer.uid)
+    stack.remove(adjust)
+    assert users == (image.users, mask.users) and stack.active_uid == target.uid
     other = stack.add('LAYER', name='Top')
     effect = stack.add('EFFECT', parent_uid=other.uid, role='wear')
     stack.add('REFERENCE', parent_uid=other.uid, source_uid=layer.uid)

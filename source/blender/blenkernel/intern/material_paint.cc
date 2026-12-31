@@ -181,13 +181,31 @@ const char *validate(const MaterialPaintData &stack)
   if (stack.version == 0 && stack.items.is_empty() && !stack.active_uid[0]) {
     return nullptr;
   }
-  if (stack.version != format_version || stack.resolution <= 0) {
+  if (stack.version != format_version || stack.resolution <= 0 || stack.resolution > 8192) {
     return "Unsupported paint stack version or resolution";
   }
+  /* Each of these inputs has exactly one slot in an evaluation pass. Never
+   * silently choose the first of two authored sources. */
+  Set<std::pair<StringRef, StringRef>> channels;
+  Set<StringRef> masks, targets, adjustments;
   Map<StringRef, const PaintStackItem *> seen;
   for (const PaintStackItem &item : stack.items) {
     if (const char *error = validate_item(item, seen)) {
       return error;
+    }
+    if (item.kind == PAINT_STACK_CHANNEL && !channels.add({item.parent_uid, item.role})) {
+      return "Duplicate channel on a paint layer";
+    }
+    if (item.kind == PAINT_STACK_MASK && !masks.add(item.parent_uid)) {
+      return "Duplicate mask on a paint layer";
+    }
+    if (item.kind == PAINT_STACK_TARGET && !targets.add(item.parent_uid)) {
+      return "Duplicate canvas on a paint channel";
+    }
+    if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "ADJUST") &&
+        !adjustments.add(item.parent_uid))
+    {
+      return "Duplicate paint adjustment";
     }
     seen.add_new(item.uid, &item);
   }
