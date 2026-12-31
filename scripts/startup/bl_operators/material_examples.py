@@ -22,6 +22,12 @@ TINY = {
         ('CELLS', dict(Scale=7, Jitter=.7), {}),
         ('MATH', dict(Operation='MULTIPLY'), {'A': (0, 'Height'), 'B': (1, 'Height')}),
     ),
+    'Distribution': (
+        ('Height', 'height'),
+        ('SHAPE', dict(Shape='STAR', Width=.95, Height=.95, Inner=.55), {}),
+        ('TILE_SAMPLER', dict(Columns=8, Rows=8, Offset=.5, ScaleJitter=.5, RotationJitter=90.),
+         {'Pattern': (0, 'Mask')}),
+    ),
     'Math': (
         ('Value', 'height'),
         ('COORDINATES', dict(Space='CENTERED'), {}),

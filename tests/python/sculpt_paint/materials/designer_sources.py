@@ -23,7 +23,7 @@ def apply(ctx, key, **values):
     inputs = {}
     for name, (kind, default) in op.inputs.items():
         value = values.pop(name, default)
-        if isinstance(value, np.ndarray):
+        if value is None or isinstance(value, np.ndarray):
             inputs[name] = value
         else:
             inputs[name] = sources.constant(ctx, value)
@@ -248,6 +248,47 @@ class TestNoise(unittest.TestCase):
             expected = pattern_pixels(settings, (slice(0, 64), slice(0, 64)), 64, 1, 1001)
             actual = apply(Context(64, 64), 'PATTERN', Pattern=kind, Scale=7)['Height']
             np.testing.assert_allclose(actual, np.broadcast_to(expected, actual.shape), atol=1e-6)
+
+
+class TestDistribution(unittest.TestCase):
+    def test_cells(self):
+        ctx = Context(96, 72)
+        for key in ('BRICK', 'TILE_GENERATOR', 'WEAVE', 'SPLATTER'):
+            result = apply(ctx, key, Columns=3, Rows=4)
+            self.assertEqual(len(np.unique(result['ID'][result['ID'] > 0])), 12, key)
+            empty = apply(ctx, key, Density=0.)
+            np.testing.assert_array_equal(empty['ID'], 0)
+            np.testing.assert_array_equal(empty['Height'], 0.)
+        with self.assertRaisesRegex(ValueError, "Connect"):
+            apply(ctx, 'TILE_SAMPLER')
+        self.assertGreater(demo('Distribution', ctx).max(), .9)
+        density = np.ones((72, 96, 1), np.float32)
+        density[:, :48] = 0
+        mask = np.ones_like(density)
+        mask[:36] = 0
+        data = apply(ctx, 'TILE_GENERATOR', Density=density, Mask=mask, Rows=2, Columns=2)
+        np.testing.assert_array_equal(np.unique(data['ID']), [0, 4])
+        brick = apply(ctx, 'BRICK', Columns=4, Rows=4)
+        np.testing.assert_array_equal(brick['ID'][27, (0, 95), 0], [8, 8])
+        clipped = apply(Context(96, 72, wrap=False), 'BRICK', Columns=4, Rows=4)
+        self.assertEqual(clipped['ID'][27, 0, 0], 0)
+
+    def test_overlap(self):
+        from bl_operators.material_distribution import _grid
+        ctx = Context(173, 113, seed=18)
+        params = {name: p.default for name, p in OPERATIONS['SPLATTER'].params.items()}
+        params.update(Scale=2., ScaleJitter=.15, Columns=5, Rows=7)
+        data = {name: sources.constant(ctx, 1.) for name in ('Mask', 'Density')}
+        for mode in ('RANDOM', 'ROW'):
+            params['Order'] = mode
+            a = _grid(ctx, data, params, 'SPLATTER')
+            b = _grid(ctx, data, params, 'SPLATTER', reverse=True)
+            small = _grid(Context(173, 113, seed=18, budget=350000), data, params, 'SPLATTER')
+            for key, field in a.items():
+                np.testing.assert_array_equal(field, b[key])
+                np.testing.assert_array_equal(field, small[key])
+        with self.assertRaisesRegex(ValueError, "budget"):
+            apply(Context(128, 128, budget=1024), 'BRICK')
 
 
 if __name__ == '__main__':

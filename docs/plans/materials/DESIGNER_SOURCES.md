@@ -36,6 +36,14 @@ Node Seed adds to the graph seed. For Paint Pattern, combined seed zero preserve
 
 The Noise example multiplies distorted clouds by cell distance. Try reducing cell jitter while keeping the cloud seed unchanged.
 
+## Distribution
+
+**Brick** sets staggered courses, rounded corners and bevels. **Tile Generator** arranges rectangles, ellipses, capsules, hexagons or scales. **Tile Sampler** takes a connected grayscale Pattern. **Splatter** starts with scattered positions and sizes. **Weave** interlaces ribbon profiles. Twill sets the number of threads to cross before passing under.
+
+Columns and Rows set the grid. Offset shifts alternating rows by a fraction of a cell. Rotation acts in cell space. Scatter jitters the center. Scale Jitter reduces the size of individual marks. Density sets the probability of spawning a mark at its center. Mask clips the finished pattern at each pixel. Zero ID means background. Other IDs follow grid order and stay stable when a different cell is masked or omitted. Order chooses whether later rows or seeded priorities cover earlier marks. Wrapped copies retain their source ID.
+
+The Distribution example stamps stars in alternating rows with randomized size and angle. Connect a pattern or noise field to Density to remove whole stars.
+
 ## Checking the examples
 
 Call `material_examples.tiny('Math')` from the startup operator package for an editable graph. Run `tests/python/sculpt_paint/materials/designer_sources.py` in factory Blender. For each family, run `designer_sources_benchmark.py Math OUTPUT_DIR` with the build's bundled Python, replacing Math with its example name. The script runs the CPU kernels directly at 512², saves the result as a PNG and records first-pass time, three repeat timings and Linux process peak RSS. The reproducible results are in the Stage4 work folder. Measurements include input expansion and result checks and exclude UI, shader compilation and thumbnail encoding.
@@ -46,3 +54,4 @@ Call `material_examples.tiny('Math')` from the startup operator package for an e
 | Shapes | 108.50 | 87.20 | 37,172 |
 | Transform | 101.71 | 56.22 | 55,236 |
 | Noise | 271.58 | 155.47 | 38,288 |
+| Distribution | 37.29 | 31.28 | 36,528 |
