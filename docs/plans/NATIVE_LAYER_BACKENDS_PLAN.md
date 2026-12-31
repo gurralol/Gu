@@ -52,7 +52,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.3c Verify timed autosave and cold recovery for hidden native color, height and mask edits, including edits in the same event as a manual save.
 - [ ] 15.3d Verify pending worker cancellation and timed recovery on a combined project once native scheduling is available.
 - [x] 15.4a Build a non-destructive V1/V2 importer with a dry-run report. Preserve stable references, hidden data, original packed bytes and user shader wiring. Isolate ambiguous or unsupported stacks for recovery, retain their legacy data and block destructive conversion. Test repeated migration, future versions and rollback using an untouched original.
-- [ ] 15.4b Expand conversion to grouped, procedural and animated stacks with the corresponding evaluation and adapter steps. Audit all managed links and require fixture parity before cutover.
+- [x] 15.4b Preserve ordered group membership, visibility, opacity and isolation. Reject ambiguous group hierarchies.
+- [ ] 15.4c Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit all managed links and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -84,7 +85,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 ### 19. Qualify and complete the replacement
 
 - [ ] 19.1 Run the recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
-- [ ] 19.2 Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
+- [ ] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
+- [ ] 19.2b Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [ ] 19.3 Verify a continuous 30-minute edit and reload session with bounded memory. Compare save and reopen against 14.3 for both small strokes and dense rewrites. Profile unchanged tile reuse. Keep ordinary painting within 5% of baseline. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
 - [ ] 19.4 Make native painting the sole production path for supported stacks. Remove generated per-layer shader construction, Python compositing and duplicate runtime state. Retain isolated import and recovery tooling. Repeat the full suite with legacy evaluation unavailable. Document compatibility, backups, recovery and release measurements.
 
@@ -115,6 +117,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 16.3a — Extended multi_test.py --native and --udim. Both exact projected image comparisons passed through save, undo, redo, reload and empty reopened undo history. This verifies the existing image undo path. Combined metadata, multichannel failure and cancellation remain open.
 
 16.2b — native_duplicate.py passed duplicate of a dirty 1001/1003 packed canvas plus mask, exact copy after independent edits and cold reload, preserved source dirty state and previous packed bytes, and rollback with a late missing tile. External and multiview sources require preparation before duplication.
+
+15.4b — Imported ordered folder chains with stable group IDs. native_import_test.py compared all four grouped outputs against legacy maps at 35% folder opacity with isolation off and on. Cyclic membership refused. Empty, discontiguous, nested isolated and recipe folders remain in recovery until supported. Cleared legacy lock flags only on copied images so the native lock can be released.
 
 ## Part II — Harden and optimize native sculpt layers
 

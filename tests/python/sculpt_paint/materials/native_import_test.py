@@ -62,6 +62,25 @@ def test(folder):
     mat = bpy.context.object.active_material
     result = check(mat)
     assert snapshot(result)['links'] == snapshot(mat)['links']
+    from bl_operators import material_layers
+    from backend_corpus import maps
+    from native_eval import compare
+    stack = mat.paint_stack
+    material_layers.folder(stack, [layer.uid for layer in stack.layers], "Surface", "")
+    group = stack.groups["Surface"]
+    group.opacity = .35
+    for isolated in (False, True):
+        group.isolate = isolated
+        expected_maps = dict(maps(mat))
+        grouped = check(mat)
+        assert grouped.native_paint.entries[group.uid].opacity == group.opacity
+        bpy.context.object.active_material = grouped
+        for role, expected_map in expected_maps.items():
+            compare(role, expected_map)
+        bpy.context.object.active_material = mat
+    group.parent_uid = group.uid
+    assert any("cyclic" in error for error in native_import.issues(mat))
+    group.parent_uid = ""
     name, expected = result.name, inspect(result)
     with tempfile.TemporaryDirectory() as tmp:
         path = str(Path(tmp) / 'converted.blend')

@@ -3,7 +3,42 @@
 from uuid import NAMESPACE_URL, uuid5
 
 import bpy
-from bl_operators import material_stack_v2, paint_library, paint_stack
+from bl_operators import material_layers, material_stack_v2, paint_library, paint_stack
+
+
+def group_id(group):
+    return group.uid or key(group.name, 'legacy-folder')
+
+
+def group_issues(stack):
+    if stack.solo:
+        yield "Clear solo mode before migration"
+    groups = {group_id(group): group for group in stack.groups}
+    if len(groups) != len(stack.groups) or len({g.name for g in stack.groups}) != len(stack.groups):
+        yield "Duplicate group identity or name"
+        return
+    used = set()
+    previous = set()
+    for layer in stack.layers:
+        if layer.group and layer.group not in stack.groups:
+            yield f"{layer.name} has no matching group"
+            continue
+        chain = list(material_layers.ancestors(layer))
+        if not chain:
+            previous = set()
+            continue
+        if chain[-1].parent_uid or len(chain) > 32:
+            yield f"{layer.name} has a missing, cyclic or excessively deep parent"
+        if len(chain) > 1 and any(g.isolate for g in chain):
+            yield f"{layer.name} uses nested isolation"
+        current = {group_id(g) for g in chain}
+        if (current - previous) & used:
+            yield f"{layer.name} would change group order"
+        used.update(current)
+        previous = current
+    if set(groups) != used or any(g.recipe for g in stack.groups):
+        yield "Empty or recipe-controlled groups require separate migration"
+
 
 
 def issues(material):
@@ -36,15 +71,16 @@ def issues(material):
                 yield f"{node.name} has edited image mapping"
             if not any(output.is_linked for output in node.outputs):
                 yield f"{node.name} is disconnected"
-    ids = set()
+    yield from group_issues(stack)
+    ids = {group_id(group) for group in stack.groups}
     for layer in stack.layers:
         if not layer.uid or layer.uid in ids:
             yield f"{layer.name} has a missing or duplicate identity"
         ids.add(layer.uid)
-        if (layer.group or layer.effects or layer.pattern.kind != 'NONE' or layer.baked_mask or
+        if (layer.effects or layer.pattern.kind != 'NONE' or layer.baked_mask or
                 layer.pigment or layer.raster or layer.is_filter or layer.material_outputs or
                 layer.exposure or layer.saturation != 1 or layer.roughness_offset):
-            yield f"{layer.name} needs procedural or grouped layer support"
+            yield f"{layer.name} needs procedural layer support"
         for role in paint_stack.CHANNELS:
             settings = getattr(layer, role + '_settings')
             if settings.pattern != 'NONE' or settings.image or settings.baked:
@@ -70,14 +106,28 @@ def convert_copy(material):
     def duplicate(image):
         if image not in duplicates:
             duplicates[image] = image.copy()
+            # Native locks are stored on items. A legacy image flag would survive unlocking.
+            if "_gu_paint_lock" in duplicates[image]:
+                del duplicates[image]["_gu_paint_lock"]
         return duplicates[image]
 
     try:
         legacy = material.paint_stack
         native = result.native_paint
         native.initialize(resolution=legacy.resolution)
+        folders = set()
         for layer in legacy.layers:
-            item = native.add('LAYER', name=layer.name, uid=layer.uid)
+            parent = ""
+            for group in reversed(list(material_layers.ancestors(layer))):
+                uid = group_id(group)
+                if uid not in folders:
+                    folder = native.add('GROUP', name=group.name, uid=uid, parent_uid=parent,
+                                        role='isolated' if group.isolate else '')
+                    folder.hidden = not group.visible
+                    folder.opacity = group.opacity
+                    folders.add(uid)
+                parent = uid
+            item = native.add('LAYER', name=layer.name, uid=layer.uid, parent_uid=parent)
             item.opacity = layer.opacity
             item.hidden = not layer.visible
             item.locked = layer.locked
