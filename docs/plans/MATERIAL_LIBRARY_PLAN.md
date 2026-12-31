@@ -319,7 +319,7 @@ template. External assets must be cleared for the actual distribution method.
 - [ ] **L7.4 Stylized · 191.** Cover hand-painted wood and metal, graphic edge accents, broken color, ink, watercolor, gouache, fantasy surfaces, handmade ornaments and stylized foliage. Demonstrate control of baked lighting in unlit and lit views.
 - [x] **L7.5a** Replay pressure strokes with each additional brush in both paint editors and verify undo and pack integrity.
 - [x] **L7.5b** Assemble verified themed packs and offline archives from ledger-matched work orders.
-- [ ] **L7.5** Run cross-pack review. Merge duplicate sources, update dependency pins and replace rejected items. Verify each pack installs alone with declared dependencies and in arbitrary order. Count shared items once.
+- [x] **L7.5** Run cross-pack review. Merge duplicate sources, update dependency pins and replace rejected items. Verify each pack installs alone with declared dependencies and in arbitrary order. Count shared items once.
 
 ### L8. Catalog release
 
@@ -673,3 +673,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L6.3** — Factory offline f50030167c5e, checkout scripts. remote_adapter.py used two generated original copper packs and in-memory HTTP fixtures. Case-independent search, one resolution only, PNG and verified ZIP, throttling, timeouts, HTTP 429 Retry-After, changed digest and same-version refusal passed. remote_metadata.py also passed. Network remains disabled except for explicit user actions. No third-party service accessed.
 
 **L8.3a** — `launch_sheets.py` reopened the 970 native previews in clean offline Blender, verified every 256 px digest and visible pixel range and produced full contact sheets, compact indexes and title/cell maps in `Stage5/Sheets`. Inspected all five indexes. Fine pale marks are easier to distinguish at detail size. Filter gradients and isolated steel swatches warranted a separate similarity review. No missing or blank previews.
+
+**L7.5** — `launch_install.py` installed each of the five ZIPs alone, applied a procedural material, removed the temporary installation and reevaluated the copy. `launch_compare.py` checked all 120 catalog registration orders and dependency closure. Median full registration was 30.5 ms after validation. All 970 IDs, native payloads and native thumbnail digests were distinct. No dependency pins needed changes. Reviewed 22 neighboring pairs in seven groups in [comparison notes](../../tools/painting/library/studies/CROSS_PACK.md). Candidate status only.
