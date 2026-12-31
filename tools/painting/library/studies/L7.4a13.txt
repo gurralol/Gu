@@ -1,0 +1,5 @@
+Ink Contours | source G 52 | source R 52 | max .8 1.22 .04 .36 | -.9 1.4 1.31 11 .96 | sharpen 3 1.8
+Watercolor Bleed | !source B | clouds 8 1.88 | multiply .58 1.2 | .37 .73 .78 13 .93 | gaussian_blur 5
+Halftone Shading | stud 19 19 .14 .5 | !source G | multiply .71 .88 | -.97 1.35 .62 0 .92
+Dry Brush Texture | grain 5 18 rising | source G | difference .75 .9 | .54 1.35 .62 -28 .82 | directional_blur 3 31
+Foil Accents | source G 21 | chip 14 15 .14 .41 .12 .026 horizontal .77 | union .69 .86 | 1.22 1.14 1.7 34 .91 | sharpen 1 2
