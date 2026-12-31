@@ -189,6 +189,47 @@ response separately. Curvature still reports the signed bend.
   a manually saved map to replace its old profile. The thin viewport
   outline, adjustable bleed and surface blur remain separate follow-ups.
 
+## 05 · One eye for both editors
+
+- [x] **UI.5** Make the Mesh Maps eye and the generator eye use the same
+  preview toggle in Material Paint.
+
+1. Click either eye to see its source in the 3D Viewport and Image Editor
+   together. Mesh Maps shows the selected bake. The generator shows the
+   map it actually uses, including its local radius. Keep both views in sync.
+2. Highlight the active eye and name the map in both editors. Switching
+   sources keeps the original return state. Clicking the active eye again
+   restores the material view, previous image, editor mode and paint target.
+   Remove the separate restore button where the toggle replaces it.
+3. Check split and maximized layouts, pinned images, missing maps, material
+   changes, effect removal and save/reopen. Verify that the next stroke
+   still goes to the original canvas and never changes the bake.
+
+## 06 · Layer masks that work like paint layers
+
+- [ ] **UI.6** Give each paint layer a mask stack with the same list,
+  add controls and folder behavior as the main layer stack.
+
+1. Keep **Add Layer Mask** available after the first mask. Add a new
+   independent mask above the selection and select it. Use familiar rows
+   with thumbnails, names, visibility, opacity, duplicate, reorder and remove.
+2. Offer painted masks, generators, patterns and mesh maps from the same
+   add menu. For a baked Cavity map, select the existing paint layer,
+   choose **Add Layer Mask → Cavity** and use its grayscale pixels directly
+   across all layer channels. List available bakes by name with thumbnails.
+   Preserve intermediate grays without applying a threshold, remapping the
+   values, creating a fill layer or requiring a generator or another bake.
+   Show settings for the selected item. Keep the parent paint
+   layer visible and identify the current stroke target in both editors.
+3. Allow collapsible folders, group visibility and reordering. Make the
+   combine mode explicit. For example, multiply noise over Recess Depth
+   to break up coverage only inside crevices. Preview individual masks
+   and the combined result using the synchronized eye behavior.
+4. Preserve existing masks, effect order and painted pixels. Verify two
+   painted masks can be edited independently, then grouped with a generator.
+   Check undo/redo, save/reopen, deletion, narrow panels and larger UI scale.
+   Check disclosure arrow contrast in the artist's theme.
+
 ## Next walkthrough notes
 
 - Discuss whether **Apply Material** in Designer should offer paint canvas

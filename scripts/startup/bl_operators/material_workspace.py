@@ -169,7 +169,9 @@ def draw_header(self, context):
         _observed[context.window.as_pointer()] = signature
         changed()
     if context.area.type == 'IMAGE_EDITOR' and context.space_data.image != image and context.space_data.image:
-        target = context.space_data.image.name + " · Other image"
+        target = context.space_data.image.name
+        if context.space_data.mode != 'VIEW':
+            target += " · Other image"
     row.label(text=target, translate=False)
 
 

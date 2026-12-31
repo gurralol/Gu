@@ -541,6 +541,17 @@ class MATERIAL_OT_inspect_bake(Operator):
     restore: BoolProperty(options={'SKIP_SAVE'})
 
     def execute(self, context):
+        from .material_view import crease_view, toggle_map
+        viewport, current = crease_view(context)
+        if viewport:
+            name = context.scene.material_bake.inspect_map
+            if self.restore:
+                return toggle_map(context, current)
+            entry = context.object.active_material.paint_stack.maps.get(name)
+            if not entry or not entry.image:
+                self.report({'WARNING'}, "Choose a baked mesh map")
+                return {'CANCELLED'}
+            return toggle_map(context, 'bake:' + name)
         area = _editor(context)
         if not area:
             self.report({'WARNING'}, "Open an unpinned Image Editor")
@@ -636,15 +647,17 @@ def draw_bake(layout, context):
     layout.operator("material.bake_setup", icon='RENDER_STILL')
     stack = context.object.active_material.paint_stack
     editor = _editor(context)
-    if editor and editor.as_pointer() in _previous:
+    from .material_view import crease_view
+    viewport, current = crease_view(context)
+    if not viewport and editor and editor.as_pointer() in _previous:
         layout.operator("material.inspect_bake", text="Restore Previous Image", icon='LOOP_BACK').restore = True
     if not stack.maps:
         return
     options = context.scene.material_bake
-    if editor:
+    if editor or viewport:
         row = layout.row(align=True)
         row.prop_search(options, "inspect_map", stack, "maps", text="Inspect")
-        row.operator("material.inspect_bake", text="", icon='HIDE_OFF')
+        row.operator("material.inspect_bake", text="", icon='HIDE_OFF', depress=current == 'bake:' + options.inspect_map)
     else:
         layout.label(text="Inspect maps in an unpinned Image Editor", icon='INFO')
     errors = stack.maps.get("RAY_ERRORS")

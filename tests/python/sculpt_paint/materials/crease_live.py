@@ -84,7 +84,22 @@ def run():
     yield .5
     assert material_view.crease_view(ctx)[1] == 'crease:' + effect.uid
     shot('cavity')
+    assert image.mode == 'VIEW' and image.image != layer.coverage
+    np.testing.assert_allclose(material_eval._read(image.image, 1024, 1001),
+                               material_view.preview(stack, 'crease:' + effect.uid, 1001, full=True))
+    ctx.scene.material_bake.inspect_map = 'CAVITY'
+    assert bpy.ops.material.inspect_bake() == {'FINISHED'}
+    assert image.image == stack.maps['CAVITY'].image
+    yield .4
+    shot('baked')
+    assert bpy.ops.material.inspect_bake() == {'FINISHED'}
+    assert image.image == layer.coverage and image.mode == 'PAINT'
+    image.use_image_pin = True
+    assert bpy.ops.material.inspect_bake() == {'FINISHED'}
     assert image.image == layer.coverage
+    assert bpy.ops.material.inspect_bake() == {'FINISHED'}
+    image.use_image_pin = False
+    assert bpy.ops.material.inspect_crease(uid=effect.uid) == {'FINISHED'}
     effect.crease_radius = 6
     yield .65
     shot('narrow')
@@ -104,7 +119,9 @@ def run():
     assert bpy.ops.material.inspect_crease(uid=effect.uid) == {'FINISHED'}
     yield .55
     shot('curvature')
-    assert image.image == layer.coverage
+    assert image.mode == 'VIEW' and image.image != layer.coverage
+    np.testing.assert_allclose(material_eval._read(image.image, 1024, 1001),
+                               material_view.preview(stack, 'crease:' + effect.uid, 1001, full=True))
     assert bpy.ops.material.paint_effect_remove(uid=effect.uid) == {'FINISHED'}
     yield .8
     assert material_view.crease_view(ctx)[1] == 'MATERIAL'

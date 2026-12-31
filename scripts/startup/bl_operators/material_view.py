@@ -36,6 +36,8 @@ class View:
     batch: object = None
     texture: object = None
     error: str = ""
+    editor: tuple | None = None
+    temporary: int = 0
 
 
 def target(obj):
@@ -52,7 +54,7 @@ def target(obj):
     return (obj.session_uid, obj.data.session_uid, obj.active_material_index, mat.session_uid, layer.uid, tile)
 
 
-def preview(stack, channel, tile):
+def preview(stack, channel, tile, *, full=False):
     """Evaluate the requested channel and its inputs, keeping one texture of at most 1024² per view."""
     import numpy as np
     from . import material_eval
@@ -62,6 +64,13 @@ def preview(stack, channel, tile):
     obj = stack.source_object
     v2.validate(stack, obj)
     mip = max(0, (stack.resolution-1).bit_length()-10)
+    if full:
+        mip = 0
+    if channel.startswith('bake:'):
+        entry = stack.maps.get(channel.partition(':')[2])
+        if not entry or not entry.image:
+            raise ValueError("Choose a baked mesh map")
+        return material_eval._read(entry.image, stack.resolution, 1001)
     if channel.startswith('crease:'):
         from . import material_generators as generators
         from .material_bake_tiles import extend_islands
@@ -75,7 +84,7 @@ def preview(stack, channel, tile):
         data = generators.crease_map(inputs, effect, role, entry)
         step = 1 << mip
         rgba = data[::step, ::step].copy()
-        if not generators.baked_source(entry, effect):
+        if not full and not generators.baked_source(entry, effect):
             extend_islands(rgba, rgba[..., 3] > 0, 1)
         return rgba
     if channel in {'OVERLAY', 'MASK'}:
@@ -213,6 +222,9 @@ def draw():
             view.pixels = None
         shader = view.shader
         number = view.target[-1] - 1001
+        if view.channel.startswith('bake:'):
+            suffix = view.channel.rpartition('.')[2]
+            number = int(suffix) - 1001 if suffix.isdigit() else 0
         shader.uniform_sampler("paint_channel", view.texture)
         shader.uniform_float("transform", context.region_data.perspective_matrix @ evaluated.matrix_world)
         shader.uniform_float("tile_offset", (number % 10, number // 10))
@@ -231,11 +243,97 @@ def draw():
         state.blend_set(blend)
 
 
+def _image(uid):
+    return next((im for im in bpy.data.images if im.session_uid == uid), None)
+
+
+def unpair(view):
+    """Release only the editor and temporary image owned by this inspection."""
+    if view.editor:
+        pointer, uid, mode, shown = view.editor
+        for screen in bpy.data.screens:
+            for area in screen.areas:
+                space = area.spaces.active
+                if space.as_pointer() != pointer:
+                    continue
+                if not space.image or space.image.session_uid == shown:
+                    space.image = _image(uid)
+                    space.mode = mode
+                    area.tag_redraw()
+        view.editor = None
+    if view.temporary:
+        image = _image(view.temporary)
+        if image and not image.users:
+            bpy.data.images.remove(image)
+        view.temporary = 0
+
+
+def preview_name(stack, channel):
+    kind, _, key = channel.partition(':')
+    if kind == 'bake':
+        return key.replace('_', ' ').title()
+    effect = next((e for e in stack.active.effects if e.uid == key), None)
+    if effect and kind == 'crease':
+        from .material_generators import GENERATORS
+        return GENERATORS[effect.generator].maps[0].title() + " Preview"
+    return (effect.name if effect else "Combined Mask") + " Preview"
+
+
+def pair(view, stack, channel, data):
+    from .material_bake import _editor
+    import numpy as np
+    area = _editor(bpy.context)
+    if not area:
+        return
+    space = area.spaces.active
+    pointer = space.as_pointer()
+    if view.editor and view.editor[0] != pointer:
+        unpair(view)
+    if channel.startswith('bake:'):
+        image = stack.maps[channel.partition(':')[2]].image
+    else:
+        image = _image(view.temporary)
+        if not image:
+            image = bpy.data.images.new("Mask Preview", len(data), len(data), alpha=True, float_buffer=True)
+            image.colorspace_settings.name = 'Non-Color'
+            image.alpha_mode = 'CHANNEL_PACKED'
+            view.temporary = image.session_uid
+        name = preview_name(stack, channel)
+        if not image.name.startswith(name[:55]):
+            image.name = name
+        if image.size[0] != len(data):
+            image.scale(len(data), len(data))
+        current = np.empty(data.size, np.float32)
+        image.pixels.foreach_get(current)
+        if not np.array_equal(current, data.ravel()):
+            image.pixels.foreach_set(data.ravel())
+            image.update()
+    if not view.editor:
+        view.editor = (pointer, space.image.session_uid if space.image else 0, space.mode, 0)
+    view.editor = (*view.editor[:3], image.session_uid)
+    if space.mode != 'VIEW':
+        space.mode = 'VIEW'
+    if space.image != image:
+        space.image = image
+    area.tag_redraw()
+
+
 def update(view, obj, channel):
     key = target(obj)
     if not key:
         raise ValueError("Select an editable paint stack and its bound UV map")
-    data = preview(obj.active_material.paint_stack, channel, key[-1])
+    stack = obj.active_material.paint_stack
+    paired = channel.startswith(('crease:', 'bake:', 'effect:')) or channel == 'MASK'
+    data = preview(stack, channel, key[-1], full=paired)
+    if paired:
+        pair(view, stack, channel, data)
+        step = 1 << max(0, (len(data)-1).bit_length()-10)
+        data = data[::step, ::step].copy()
+        if channel.startswith('crease:'):
+            from .material_bake_tiles import extend_islands
+            extend_islands(data, data[..., 3] > 0, 1)
+    else:
+        unpair(view)
     view.channel, view.target = channel, key
     view.pixels = data
     view.texture = view.batch = None
@@ -254,9 +352,14 @@ def refresh():
                 view = _views.get(area.spaces.active.as_pointer())
                 if view and view.channel != 'MATERIAL':
                     try:
+                        if view.editor and target(ctx.object) != view.target:
+                            raise ValueError("Paint target changed")
                         update(view, ctx.object, view.channel)
                     except (ValueError, RuntimeError, MemoryError) as ex:
-                        if view.channel.startswith('crease:'):
+                        if view.editor or view.channel.startswith(('crease:', 'bake:', 'effect:')):
+                            unpair(view)
+                            from . import material_workspace
+                            material_workspace.changed()
                             # The effect or its layer may have been removed during inspection.
                             display(view, area.spaces.active.overlay, False)
                             view.channel, view.pixels, view.texture, view.batch = 'MATERIAL', None, None, None
@@ -304,6 +407,7 @@ def suspend(_unused):
         key = space.as_pointer()
         if key in _suspended:
             continue
+        unpair(view)
         lighting = snapshot(space.shading) if view.light else None
         _suspended[key] = (lighting, view.guides is not None)
         display(view, space.overlay, False)
@@ -319,6 +423,8 @@ def resume(_unused):
             restore(space.shading, lighting)
             display(view, space.overlay, show)
     _suspended.clear()
+    if _views:
+        schedule()
 
 
 def listen(enable):
@@ -430,6 +536,8 @@ class MATERIAL_OT_paint_view(bpy.types.Operator):
         try:
             if self.mode == 'EXTRA' and not self.output:
                 return bpy.ops.wm.call_menu(name="MATERIAL_MT_extra_view")
+            if self.mode in {'RESTORE', 'MATERIAL'}:
+                unpair(view)
             if self.mode == 'RESTORE':
                 display(view, space.overlay, False)
                 restore(space.shading, view.light)
@@ -466,20 +574,23 @@ def crease_view(context):
     return None, None
 
 
+def toggle_map(context, channel):
+    area, current = crease_view(context)
+    if not area:
+        return {'CANCELLED'}
+    with context.temp_override(area=area, region=next(r for r in area.regions if r.type == 'WINDOW')):
+        return bpy.ops.material.paint_view(mode='MATERIAL' if current == channel else 'EXTRA', output=channel)
+
+
 class MATERIAL_OT_inspect_crease(bpy.types.Operator):
-    """Show the raw map at this radius in the 3D Viewport. Click again to return to the material"""
+    """Show the raw map in the viewport and unpinned Image Editor. Click again to return to the material"""
     bl_idname = "material.inspect_crease"
     bl_label = "Inspect Generator Map"
     bl_options = {'INTERNAL'}
     uid: StringProperty(options={'SKIP_SAVE'})
 
     def execute(self, context):
-        area, current = crease_view(context)
-        if not area:
-            return {'CANCELLED'}
-        channel = 'crease:' + self.uid
-        with context.temp_override(area=area, region=next(r for r in area.regions if r.type == 'WINDOW')):
-            return bpy.ops.material.paint_view(mode='MATERIAL' if current == channel else 'EXTRA', output=channel)
+        return toggle_map(context, 'crease:' + self.uid)
 
 
 class MATERIAL_OT_paint_checks(bpy.types.Operator):
@@ -565,8 +676,10 @@ def header(row, space):
     view = _views.get(space.as_pointer())
     text = "Inspect"
     if view and view.channel != 'MATERIAL':
-        if view.channel.startswith('crease:'):
-            text = "Generator Map"
+        if view.channel.startswith('crease:') and getattr(bpy.context.object, "active_material", None):
+            text = preview_name(bpy.context.object.active_material.paint_stack, view.channel)
+        elif view.channel.startswith('bake:'):
+            text = view.channel[5:].replace('_', ' ').title()
         else:
             text = LABELS.get(view.channel) or other_outputs(bpy.context.object).get(view.channel, "Output")
     row.popover(panel="VIEW3D_PT_paint_view", text=text, icon='ERROR' if view and view.error else 'SHADING_TEXTURE')
