@@ -7,13 +7,15 @@ from types import SimpleNamespace
 import bpy
 import numpy as np
 from bpy.app.handlers import persistent
-from bpy.props import BoolProperty, EnumProperty, FloatProperty, PointerProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
 from bpy.types import Operator, Panel, PropertyGroup
 
 from . import material_recipe, paint_maps, paint_stack, material_pattern_link
+from . import material_garment_inputs as garment
 
 
 KINDS = [
+    *garment.KINDS,
     ('PATTERN', "Shared Pattern", "A common object-space pattern for sculpt and paint"),
     ('SCULPT_MASK', "Sculpt Mask", "Live sculpt mask or a saved sculpt layer mask"),
     ('RELIEF', "Sculpt Relief", "Signed height relative to the mesh sculpt layer basis"),
@@ -24,12 +26,18 @@ KINDS = [
 class MaterialInputOptions(PropertyGroup):
     kind: EnumProperty(name="Input", items=KINDS, default='SCULPT_MASK')
     sculpt_layer: StringProperty(name="Sculpt Layer", description="Leave empty to follow the current sculpt mask")
+    panel: IntProperty(name="Panel ID", default=1, min=1)
+    pitch: FloatProperty(name="Pitch", description="Pattern UV intervals for grain or rest length for stitches",
+                         default=.08, min=.0001, precision=4)
+    trim_width: FloatProperty(name="Seam Width", subtype='DISTANCE', default=.032, min=.0001, precision=4)
+    angle: FloatProperty(name="Grain Rotation", subtype='ANGLE')
     gain: FloatProperty(name="Gain", default=1., min=.0001, max=1000.)
     invert: BoolProperty(name="Invert")
 
 
 def options(opt):
-    return {'kind': opt.kind, 'gain': opt.gain, 'invert': opt.invert, 'sculpt_layer': opt.sculpt_layer}
+    return {'kind': opt.kind, 'gain': opt.gain, 'invert': opt.invert, 'sculpt_layer': opt.sculpt_layer,
+            'panel': opt.panel, 'pitch': opt.pitch, 'trim_width': opt.trim_width, 'angle': opt.angle}
 
 
 def read(collection, prop, width=1, dtype=np.float32):
@@ -57,6 +65,8 @@ def sculpt_mask(mesh, name):
 def field(obj, stack, data, layer):
     mesh = obj.data
     kind = data['kind']
+    if kind in garment.NAMES:
+        return garment.values(obj, data)
     if kind == 'SCULPT_MASK':
         return sculpt_mask(mesh, data['sculpt_layer'])
     if kind in {'RELIEF', 'WRINKLE'}:
@@ -109,9 +119,12 @@ def refresh(layer, *, force=False, data=None):
     values = np.asarray(field(obj, stack, data, layer), np.float32)
     if len(values) != len(mesh.vertices) or not np.isfinite(values).all():
         raise ValueError("Restore matching finite mesh data")
-    values = np.clip(values*data['gain'], 0., 1.)
-    if data['invert']:
-        values = 1.-values
+    def adjust(signal):
+        adjusted = np.clip(signal*data['gain'], 0., 1.)
+        return 1.-adjusted if data['invert'] else adjusted
+
+    if values.ndim == 1:
+        values = adjust(values)
     slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == stack.id_data}
     if not slots:
         raise ValueError("Restore the material slot on the bound mesh")
@@ -123,6 +136,8 @@ def refresh(layer, *, force=False, data=None):
     changed = None
     if previous and not force and previous[0] == layout and previous[1].shape == values.shape:
         changed = previous[1] != values
+        if changed.ndim > 1:
+            changed = changed.any(axis=1)
         if not changed.any():
             return 0
     selected = affected(mesh, changed)
@@ -138,7 +153,8 @@ def refresh(layer, *, force=False, data=None):
         wrote = False
         for y, x, tri, weights in paint_maps.fragments(selected, slots, n, tile):
             rgba[y, x, :3] = 1.
-            rgba[y, x, 3] = weights @ values[list(tri.vertices)]
+            projected = weights @ values[list(tri.vertices)]
+            rgba[y, x, 3] = adjust(garment.mask(data, projected)) if data['kind'] in garment.NAMES else projected
             count += len(x)
             wrote = True
         if wrote or changed is None:
@@ -321,6 +337,14 @@ class VIEW3D_PT_material_inputs(Panel):
             return
         if opt.kind == 'SCULPT_MASK':
             layout.prop(opt, 'sculpt_layer')
+        if opt.kind == 'PANEL':
+            layout.prop(opt, 'panel')
+        if opt.kind in {'SEAM', 'STITCH'}:
+            layout.prop(opt, 'trim_width')
+        if opt.kind == 'GRAIN':
+            layout.prop(opt, 'angle')
+        if opt.kind in {'STITCH', 'GRAIN'}:
+            layout.prop(opt, 'pitch')
         layout.prop(opt, 'gain')
         layout.prop(opt, 'invert')
         layout.operator("material.input_layer", text="Add Live Layer", icon='ADD').action = 'ADD'

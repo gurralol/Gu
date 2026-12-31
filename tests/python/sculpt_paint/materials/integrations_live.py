@@ -52,6 +52,18 @@ def run():
     area.spaces.active.shading.type = 'MATERIAL'
     ctx.window.event_simulate(type='MOUSEMOVE', value='NOTHING', x=350, y=620)
     opt = ctx.scene.material_input
+    if step == '15.3':
+        sys.path.insert(0, str(Path(__file__).parent))
+        from integrations_test import sewn
+        opt.kind = 'STITCH'
+        assert bpy.ops.material.input_layer() == {'CANCELLED'}
+        sewn(obj)
+        opt.trim_width, opt.pitch = .16, .21
+        from mathutils import Euler, Vector
+        area.spaces.active.region_3d.view_rotation = Euler((.32, .08, .28)).to_quaternion()
+        area.spaces.active.region_3d.view_location = Vector((1, 1, 0))
+        stack.active.fill = True
+        stack.active.color = (.25, .48, .57)
     if step == '15.2':
         opt.kind = 'PATTERN'
         assert bpy.ops.material.shared_pattern(action='DETACH') == {'CANCELLED'}
@@ -96,6 +108,9 @@ def run():
         print("PASS pattern pair, local scale, detach and undo")
         return
     assert bpy.ops.material.input_layer('EXEC_DEFAULT', True) == {'FINISHED'}
+    if step == '15.3':
+        stack.active.color = (.95, .63, .18)
+        bpy.ops.wm.save_as_mainfile(filepath=str(Path(folder)/"Sewn Panels.blend"))
     if step == '15.1':
         for vertex in obj.data.vertices:
             x, y = vertex.co.xy

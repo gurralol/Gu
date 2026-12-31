@@ -99,6 +99,64 @@ class Shared(unittest.TestCase):
         bpy.ops.object.mode_set(mode='OBJECT')
 
 
+def sewn(obj):
+    from bl_operators import garment, garment_finish
+    from types import SimpleNamespace
+    import json
+    xy = [(x, y, 0.) for y in range(3) for x in range(2)]
+    faces = [(0, 1, 3, 2), (2, 3, 5, 4)]
+    pieces = [garment.new_mesh(bpy.context, name, xy, [], faces) for name in ("Front", "Back")]
+    for panel in pieces:
+        panel.hide_viewport = panel.hide_render = True
+    seam = SimpleNamespace(first=pieces[0], second=pieces[1], name="Join",
+                           runs=json.dumps([[1, 3, 5], [0, 2, 4]]), topology=garment.seam_key(*pieces))
+    settings = SimpleNamespace(seams=[seam], patterns=[SimpleNamespace(obj=p) for p in pieces], stitching=True)
+    mat = obj.active_material
+    mesh = bpy.data.meshes.new("Tailoring")
+    mesh.from_pydata(xy+[(x+1.01, y, z) for x, y, z in xy], [(1, 6), (3, 8), (5, 10)],
+                     faces+[tuple(i+6 for i in f) for f in faces])
+    mesh.materials.append(mat)
+    obj.data = mesh
+    obj['_panel_offsets'] = [0, 6]
+    obj['_fitting_topology'] = repr(garment.topology(obj))
+    garment_finish.apply_uv(obj, {'uv': [((x+i)*.5, y*.5) for i in range(2) for x, y, z in xy]})
+    garment_finish.mark_edges(settings, obj)
+    mat.paint_stack.uv_map = 'Pattern'
+    bpy.context.view_layer.update()
+
+
+class Garment(unittest.TestCase):
+    def test_paired(self):
+        obj = setup()
+        sewn(obj)
+        opt = bpy.context.scene.material_input
+        opt.trim_width = .22
+        opt.pitch = .25
+        for kind in ('SEAM', 'STITCH', 'PANEL', 'GRAIN'):
+            opt.kind = kind
+            live.add(obj, live.options(opt))
+            mask = alpha(obj)
+            if kind in {'SEAM', 'STITCH'}:
+                np.testing.assert_array_equal(mask[:, 31], mask[:, 32])
+                self.assertGreater(mask.max(), .8)
+                self.assertEqual(mask[:, 0].max(), 0.)
+                if kind == 'STITCH':
+                    self.assertLess(mask[:, 31].min(), .05)
+            if kind == 'PANEL':
+                self.assertEqual(mask[:, :32].min(), 1.)
+                self.assertEqual(mask[:, 32:].max(), 0.)
+            if kind == 'GRAIN':
+                self.assertGreater(mask[20].std(), .25)
+                self.assertEqual(mask[:, 0].std(), 0.)
+        obj.data.attributes.remove(obj.data.attributes["garment_seam"])
+        opt.kind = 'STITCH'
+        with self.assertRaisesRegex(ValueError, "Refit"):
+            live.add(obj, live.options(opt))
+        obj['_fitting_topology'] = 'mismatched'
+        with self.assertRaisesRegex(ValueError, "topology"):
+            live.add(obj, live.options(opt))
+
+
 if __name__ == '__main__':
     if not unittest.main(argv=[__file__], exit=False).result.wasSuccessful():
         raise AssertionError("Material input checks failed")
