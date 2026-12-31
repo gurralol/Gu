@@ -150,7 +150,7 @@ context ownership. Discard results from jobs whose input generation changed.
 
 ### 1. Data and compatibility
 
-- [ ] **1.1** Add an opt-in version 2 stack and stable IDs for layers, groups, sockets and effects. Duplicate with an internal reference remap. Renaming and reordering must leave identities intact.
+- [x] **1.1** Add an opt-in version 2 stack and stable IDs for layers, groups, sockets and effects. Duplicate with an internal reference remap. Renaming and reordering must leave identities intact.
 - [ ] **1.2** Create an explicit texture set binding for active material, object, UV and tiles. Warn when shared materials have incompatible object maps. Offer a local copy. Test linked, overridden and read-only data.
 - [ ] **1.3** Define channel descriptors for type, default, precision, color interpretation, legal blending and export role. Start with the four current channels. Missing contributions preserve the incoming base.
 - [ ] **1.4** Add conversion on a copy. Preserve baked and live sources, images, channel links, clips, groups and original node wiring. Report unsupported features before committing. Undo, save, reopen and compare the old stack.
@@ -397,3 +397,5 @@ measurements where relevant, limitations and the path to any external review fil
 ### Evaluation evidence
 
 **2.1** — Factory 629a77eb5e2b with checkout startup, `-b -P tests/python/sculpt_paint/materials/evaluation_test.py` passed three tests. Checked zero coverage, signed height, opacity, mask inversion, clipping, channel locks, hidden groups and pigment images. Reference CPU path only.
+
+**1.1** — Factory Release 629a77eb5e2b with checkout scripts, `stack_v2_test.py` passed setup, renaming, reorder, duplicate ID and internal reference remapping, save and reopen. Version 1 remains the default. Shared foreground review below.

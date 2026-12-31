@@ -444,6 +444,7 @@ def draw_paint_setup(layout, stack):
     layout.prop(stack, "resolution")
     layout.prop(stack, "tile_count")
     layout.operator("material.paint_stack_setup")
+    layout.operator("material.paint_stack_setup", text="Set Up Editable Stack").editable = True
 
 
 def draw_paint_canvas(layout, context, stack):
@@ -711,7 +712,7 @@ def draw_material_layers(layout, context, material, *, viewport=False):
         if viewport:
             draw_brush_stencil(layout, context)
         return
-    if stack.version != 1 or not stack.active:
+    if stack.version not in {1, 2} or not stack.active:
         layout.label(text="Unsupported or empty paint stack", icon='ERROR')
         return
 

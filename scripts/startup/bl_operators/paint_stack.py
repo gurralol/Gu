@@ -9,6 +9,7 @@ from bpy.props import (
     PointerProperty, StringProperty,
 )
 from bpy.types import PropertyGroup
+from . import material_stack_v2 as v2
 from . import surface_patterns
 from .paint_style import MATERIAL_OT_paint_style, MATERIAL_OT_paint_refine, MATERIAL_OT_paint_style_preset
 from .paint_export import MATERIAL_OT_paint_export
@@ -410,10 +411,22 @@ def assign_group(layer, context):
     groups = layer.id_data.paint_stack.groups
     if layer.group and layer.group not in groups:
         groups.add().name = layer.group
+    if layer.id_data.paint_stack.version == 2:
+        v2.assign_group(layer)
     sync_layer(layer, context)
 
 
+def rename_group(group, context):
+    if group.uid and group.id_data.paint_stack.version == 2:
+        for layer in group.id_data.paint_stack.layers:
+            if layer.group_uid == group.uid and layer.group != group.name:
+                layer.group = group.name
+
+
 class MaterialPaintGroup(PropertyGroup):
+    name: StringProperty(name="Group", update=rename_group)
+    uid: StringProperty(options={'HIDDEN'})
+    isolate: BoolProperty(name="Isolate Group")
     visible: BoolProperty(name="Show Group", default=True, update=sync_group)
     opacity: FloatProperty(name="Group Opacity", min=0, max=1, default=1, update=sync_group)
 
@@ -815,6 +828,7 @@ def sync_channel(layer, role, settings, context):
 
 
 class MaterialPaintChannel(PropertyGroup):
+    uid: StringProperty(options={'HIDDEN'})
     pattern_source: EnumProperty(
         name="Link Pattern From", description="Share a pattern while keeping this channel's values and strength",
         items=pattern_source_items, update=update_channel)
@@ -853,6 +867,8 @@ class MaterialPaintChannel(PropertyGroup):
 
 
 def copy_channels(source, layer):
+    if layer.id_data.paint_stack.version == 2:
+        v2.copy_effects(source, layer)
     for role in CHANNELS:
         src = getattr(source, role + "_settings")
         dst = getattr(layer, role + "_settings")
@@ -930,6 +946,8 @@ class MATERIAL_OT_channel_pattern_bake(bpy.types.Operator):
 
 
 class MaterialPaintLayer(PropertyGroup):
+    group_uid: StringProperty(options={'HIDDEN'})
+    effects: CollectionProperty(type=v2.MaterialPaintEffect)
     # Existing paint values remain the high endpoints and the unpatterned values.
     low_color: FloatVectorProperty(name="Low Color", subtype='COLOR', size=3, min=0, max=1, update=sync_layer)
     low_roughness: FloatProperty(name="Low Roughness", min=0, max=1, update=sync_layer)
@@ -1338,6 +1356,7 @@ class MATERIAL_OT_paint_map_mask(bpy.types.Operator):
 
 
 class MaterialPaintStack(PropertyGroup):
+    uid: StringProperty(options={'HIDDEN'})
     cache_mib: IntProperty(name="Preview Cache (MiB)", default=128, min=0, max=2048,
                            description="Maximum retained source composite. Zero disables reuse")
     tile_count: IntProperty(name="UDIM Tiles", min=1, max=100, default=1,
@@ -1434,6 +1453,8 @@ def append_layer(mat, shader, pattern=None):
     layer = stack.layers.add()
     stack.active_index = len(stack.layers) - 1
     layer.uid = uuid4().hex
+    if stack.version == 2:
+        v2.identify(layer)
     if pattern:
         layer.pattern.assign(pattern)
         layer.name = next(label for kind, label, _ in surface_patterns.KINDS if kind == pattern.kind)
@@ -1461,7 +1482,7 @@ class MATERIAL_OT_paint_layer_add(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         mat = getattr(context.object, "active_material", None)
-        return bool(mat and mat.is_editable and mat.paint_stack.version == 1 and
+        return bool(mat and mat.is_editable and mat.paint_stack.version in {1, 2} and
                     mat.paint_stack.inspection == 'MATERIAL' and principled(mat))
 
     def execute(self, context):
@@ -1612,7 +1633,7 @@ class MATERIAL_OT_paint_all_slots(bpy.types.Operator):
         count = 0
         for slot in context.object.material_slots:
             mat = slot.material
-            if mat and mat.is_editable and mat.paint_stack.version == 1 and mat.paint_stack.active:
+            if mat and mat.is_editable and mat.paint_stack.version in {1, 2} and mat.paint_stack.active:
                 count += int(select_canvas(mat))
         if not count:
             return {'CANCELLED'}
@@ -1624,6 +1645,7 @@ class MATERIAL_OT_paint_all_slots(bpy.types.Operator):
 class MATERIAL_OT_paint_stack_setup(bpy.types.Operator):
     bl_idname = "material.paint_stack_setup"
     bl_label = "Set Up Material Painting"
+    editable: BoolProperty(name="Editable Material Stack", default=False, options={'SKIP_SAVE'})
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
@@ -1637,7 +1659,10 @@ class MATERIAL_OT_paint_stack_setup(bpy.types.Operator):
         stack = mat.paint_stack
         shader = principled(mat)
         append_layer(mat, shader)
-        stack.version = 1
+        stack.version = 2 if self.editable else 1
+        if self.editable:
+            stack.uid = uuid4().hex
+            v2.identify(stack.active)
         context.view_layer.update()
         select_canvas(mat)
         return {'FINISHED'}
@@ -1651,7 +1676,7 @@ class MATERIAL_OT_paint_stack_select(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         mat = getattr(context.object, "active_material", None)
-        return bool(mat and mat.is_editable and mat.paint_stack.version == 1 and mat.paint_stack.active)
+        return bool(mat and mat.is_editable and mat.paint_stack.version in {1, 2} and mat.paint_stack.active)
 
     def execute(self, context):
         if not select_canvas(context.object.active_material):
@@ -1848,6 +1873,7 @@ classes = (
     MATERIAL_OT_paint_refine,
     MATERIAL_OT_paint_style_convert,
     MATERIAL_OT_paint_style_preset,
+    v2.MaterialPaintEffect,
     MaterialPaintGroup,
     MaterialPaintChannel,
     MATERIAL_OT_channel_pattern_bake,
