@@ -4,7 +4,7 @@ import bpy
 import numpy as np
 from bpy.props import EnumProperty, StringProperty
 
-from . import material_stack_v2 as v2
+from . import material_stack_v2 as v2, material_generators
 
 
 KINDS = [
@@ -107,6 +107,37 @@ def editable(context):
     return stack.version == 2 and stack.tile_count == 1 and not stack.active.locked
 
 
+class MATERIAL_OT_add_generator(bpy.types.Operator):
+    """Add a live mask and bind its required mesh maps to this surface"""
+    bl_idname = "material.paint_generator"
+    bl_label = "Add Generator"
+    bl_options = {'UNDO'}
+
+    generator: EnumProperty(name="Generator", items=[
+        (key, spec.label, "Uses " + ", ".join(spec.maps) if spec.maps else "No baked maps required")
+        for key, spec in material_generators.GENERATORS.items()])
+
+    @classmethod
+    def poll(cls, context):
+        return editable(context)
+
+    def execute(self, context):
+        stack = context.object.active_material.paint_stack
+        layer = stack.active
+        count = len(layer.effects)
+        try:
+            material_generators.bind(context, stack, material_generators.GENERATORS[self.generator].maps)
+            v2.validate(stack, context.object)
+            material_generators.attach(layer, self.generator)
+            finish(context, layer)
+        except (RuntimeError, ValueError, MemoryError) as ex:
+            if len(layer.effects) > count:
+                layer.effects.remove(count)
+            self.report({'WARNING'}, str(ex))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
 class MATERIAL_OT_add_effect(bpy.types.Operator):
     """Insert above the existing effects, evaluated from bottom to top"""
     bl_idname = "material.paint_effect"
@@ -181,6 +212,9 @@ class MATERIAL_OT_edit_effect(bpy.types.Operator):
                     if key not in {'uid', 'name', 'kind', 'version', 'generator', 'target', 'channel', 'control',
                                    'map_role', 'anchor_uid', 'anchor_channel', 'frozen'}:
                         effect.property_unset(key)
+                if effect.kind == 'GENERATOR':
+                    spec = material_generators.GENERATORS[effect.generator]
+                    effect.threshold, effect.width, effect.noise = spec.threshold, spec.width, spec.noise
             elif self.action == 'PAINT':
                 if effect.kind != 'PAINT':
                     return {'CANCELLED'}
@@ -194,7 +228,8 @@ def draw(layout, stack):
     layer = stack.active
     row = layout.row(align=True)
     row.operator_menu_enum("material.paint_effect", "kind", text="Add Effect", icon='ADD')
-    row.operator("material.paint_reference", text="Reference", icon='LINKED')
+    row.operator_menu_enum("material.paint_generator", "generator", text="Generator")
+    layout.operator("material.paint_reference", icon='LINKED')
     for index in reversed(range(len(layer.effects))):
         e = layer.effects[index]
         box = layout.box()
@@ -234,6 +269,23 @@ def draw(layout, stack):
             if layer.edit_effect == e.uid:
                 box.label(text="Erase Alpha hides · Draw reveals")
             continue
+        if e.kind == 'GENERATOR':
+            spec = material_generators.GENERATORS.get(e.generator)
+            if not spec:
+                box.label(text="Unavailable generator", icon='ERROR')
+                continue
+            if spec.maps:
+                box.label(text=", ".join(k.replace('_', ' ').title() for k in spec.maps), icon='MESH_DATA')
+            if e.generator == 'MATERIAL_ID':
+                box.prop(e, "selection")
+            if 'NORMAL' in spec.maps or 'POSITION' in spec.maps:
+                box.prop(e, "world")
+                box.prop(e, "direction")
+            if e.generator in {'WEAVE', 'WOOD', 'RIDGES', 'SEAM', 'VEINS', 'PORES', 'SKIN'}:
+                box.prop(e, "angle")
+            if e.generator not in {'EDGE', 'RECESS', 'SLOPE', 'ELEVATION', 'THICKNESS', 'MATERIAL_ID'}:
+                box.prop(e, "size")
+                box.prop(e, "seed")
         if e.anchor_uid:
             name = next((l.name for l in stack.layers if l.uid == e.anchor_uid), "Missing layer")
             role = v2.CHANNELS.get(e.anchor_channel)
@@ -247,10 +299,11 @@ def draw(layout, stack):
             box.prop(e, prop)
         if e.noise:
             box.prop(e, "scale")
-            box.prop(e, "seed")
+            if e.kind != 'GENERATOR':
+                box.prop(e, "seed")
 
 
-classes = (MATERIAL_OT_add_effect, MATERIAL_OT_edit_effect)
+classes = (MATERIAL_OT_add_generator, MATERIAL_OT_add_effect, MATERIAL_OT_edit_effect)
 
 
 def channels(inputs, layer, channel, images, stride):

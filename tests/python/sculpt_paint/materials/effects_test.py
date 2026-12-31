@@ -72,6 +72,16 @@ def more(stack):
     assert not any(n.get("paint_role", "").startswith("filtered_") for n in stack.id_data.node_tree.nodes)
     print("PASS mask and layer fill, live texture, reordering and restoration")
 
+    assert ops.paint_generator(generator='WEAR') == {'FINISHED'}
+    assert stack.maps.get("CURVATURE")
+    e = layer.effects[-1]
+    e.threshold = .82
+    edit = ops.paint_effect_edit
+    assert edit(action='RESET', uid=e.uid) == {'FINISHED'}
+    assert abs(e.threshold - .56) < 1e-6
+    ops.paint_effect_remove(uid=e.uid)
+    print("PASS mesh generator binding and reset")
+
 
 def live():
     try:
