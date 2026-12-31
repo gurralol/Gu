@@ -1,0 +1,9 @@
+Epoxy Flooring | edge 96 | noise 5 | union .8 1 .27 .75 | 2d3f48 3a555e 8eaba8 | 1 .00034 .45 .23 0
+Plywood | sine 1 11 .17 0 .11 | grain 10 17 | union .57 1.43 | 754725 bb8b50 e5c087 | .76 .00021 .7 .5 0
+Cast Bronze | fractal 52 .46 | !edge 19 | multiply .58 1 .29 .7 | 5a3521 b47436 dc9951 | .18 .00026 .55 .28 1
+Wire Insulation | grain 16 22 vertical | !rib 26 1 .25 0 0 0 vertical | max .39 1.2 | 400b08 971b16 d84225 | .035 .00003 .53 .37 0
+Firebrick | panel 3 6 .08 .5 | !cells 118 | multiply .71 .92 | 584438 b56739 d7934c | 1.1 .003 .86 .74 0
+Fluorescent Hall | 758285 35373a eaffef 91bbff | 6 .5 .82 .019 .12 7 .72 .1
+Loading Dock at Dusk | 4c4976 37252c ff834d 6fb3ff | 2 .345 .552 .075 .046 8 .67 .63
+Strip Light Tunnel | 382d38 17151b d7f1ff ffe477 | 12 .22 .68 .012 .23 6 .41 .09
+Open Hangar | 88b3cd 56504b fff5df c7d7ff | 1 .28 .57 .138 .16 5 .77 .04
