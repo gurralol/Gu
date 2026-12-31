@@ -264,7 +264,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.2d06** Nature · Mud Splash to Frost Fern (8).
 - [x] **L7.2d07** Nature · Ice Lens to Beetle Trail (9).
 - [x] **L7.2d08** Nature · Maple Seed Pair to Pebble Cluster (8).
-- [ ] **L7.2d09** Nature · Salt Rim to Pine Needle Fan (9).
+- [x] **L7.2d09** Nature · Salt Rim to Pine Needle Fan (9).
 - [ ] **L7.2 Nature · 213.** Cover wood, bark, sandstone, granite, gravel, mud, moss, snow, wet surfaces, roots, leaves and runoff. Demonstrate slope-dependent accumulation, water staining and tiling at three distances.
 - [x] **L7.3a01** Character · review one prototype for each of the ten source types (10).
 - [ ] **L7.3a02** Character · base 002–008 (7).
@@ -564,3 +564,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.2d07** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.2d07/report.json.
 
 **L7.2d08** — Reviewed 8 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.2d08/report.json.
+
+**L7.2d09** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.2d09/report.json.
