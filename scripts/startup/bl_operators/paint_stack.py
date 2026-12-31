@@ -1356,6 +1356,7 @@ class MATERIAL_OT_paint_map_mask(bpy.types.Operator):
 
 
 class MaterialPaintStack(PropertyGroup):
+    original: PointerProperty(type=bpy.types.Material)
     source_object: PointerProperty(type=bpy.types.Object)
     uv_map: StringProperty(name="UV Map")
     tiles: CollectionProperty(type=v2.MaterialTile)
@@ -1883,6 +1884,7 @@ classes = (
     MATERIAL_OT_paint_refine,
     MATERIAL_OT_paint_style_convert,
     MATERIAL_OT_paint_style_preset,
+    v2.MATERIAL_OT_paint_convert_copy,
     v2.MaterialTile,
     v2.MATERIAL_OT_paint_local_copy,
     v2.MaterialPaintEffect,

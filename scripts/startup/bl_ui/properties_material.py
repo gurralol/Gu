@@ -706,6 +706,8 @@ def draw_material_layers(layout, context, material, *, viewport=False):
         draw_picker(layout, context, layer=True)
     if context.scene.paint_stencil.generated:
         layout.operator("material.paint_map_restrict", text="Restore Previous Stencil")
+    if stack.version == 1 and obj.is_editable:
+        layout.operator("material.paint_convert_copy", icon='DUPLICATE')
     if stack.version == 2:
         from bl_operators.material_stack_v2 import binding_error
         problem = binding_error(stack, obj)

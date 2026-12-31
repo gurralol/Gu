@@ -149,11 +149,19 @@ def local_copy(context, material):
     obj = context.object
     if not obj.is_editable or not obj.data.uv_layers.active:
         raise ValueError("Select an editable mesh with an active UV map")
+    reason = conversion_error(material)
+    if reason:
+        raise ValueError(reason)
     result = material.copy()
     try:
-        remap_copy(result)
         stack = result.paint_stack
-        if stack.source_object != obj or stack.uv_map != obj.data.uv_layers.active.name:
+        if stack.version == 1:
+            stack.original = material
+            stack.version = 2
+        ids = remap_copy(result)
+        copy_paint_images(result)
+        copy_surface_controls(result, obj.data, ids)
+        if material.paint_stack.version == 2 and (stack.source_object != obj or stack.uv_map != obj.data.uv_layers.active.name):
             for entry in (*stack.maps, *stack.sculpt_maps):
                 entry.stale = True
         bind(stack, obj)
@@ -184,3 +192,132 @@ class MATERIAL_OT_paint_local_copy(bpy.types.Operator):
             self.report({'WARNING'}, str(error))
             return {'CANCELLED'}
         return {'FINISHED'}
+
+
+def conversion_error(material):
+    from .paint_stack import principled, tile_numbers, tile_buffer
+    stack = material.paint_stack
+    if stack.version not in {1, 2} or not stack.active:
+        return "Select a supported material with paint layers"
+    if stack.inspection != 'MATERIAL' or not principled(material):
+        return "Return to Material and connect the original Principled shader"
+    if len({layer.uid for layer in stack.layers if layer.uid}) != len(stack.layers):
+        return "Repair missing or duplicate layer IDs before copying"
+    for layer in stack.layers:
+        if layer.pattern.kind == 'NONE' and not layer.coverage:
+            return f"{layer.name}: restore the coverage image"
+        for image in (layer.coverage, layer.mask, layer.pigment, layer.baked_mask):
+            if not image:
+                continue
+            if image.source not in {'FILE', 'GENERATED', 'TILED'}:
+                return f"{layer.name}: use a still image for {image.name}"
+            for number in tile_numbers(stack):
+                try:
+                    if tile_buffer(image, number).size[:] != (stack.resolution,)*2:
+                        return f"{layer.name}: check the size of {image.name}"
+                except ValueError as ex:
+                    return f"{layer.name}: {ex}"
+    return ""
+
+
+def copy_paint_images(material):
+    """Do not share writable paint data or lose edits still in the source buffer."""
+    import numpy as np
+    from .paint_stack import tile_numbers, tile_buffer, new_canvas
+    stack = material.paint_stack
+    replacements = {}
+
+    def duplicate(item, key):
+        image = getattr(item, key)
+        if not image:
+            return
+        if image not in replacements:
+            if image.source == 'TILED':
+                new = new_canvas(stack, image.name, floating=image.is_float)
+                numbers = tile_numbers(stack)
+            else:
+                new = bpy.data.images.new(image.name, *image.size, alpha=True, float_buffer=image.is_float)
+                numbers = (1001,)
+            new.colorspace_settings.name = image.colorspace_settings.name
+            new.alpha_mode = image.alpha_mode
+            for number in numbers:
+                source = tile_buffer(image, number)
+                buffer = np.empty(len(source.pixels), np.float32)
+                source.pixels.foreach_get(buffer)
+                tile_buffer(new, number).pixels.foreach_set(buffer)
+            new.update()
+            new.pack()
+            replacements[image] = new
+        # The shader graph is already wired. Avoid callbacks that rebuild nodes.
+        item[key] = replacements[image]
+
+    for layer in stack.layers:
+        for key in ('coverage', 'mask', 'baked_mask', 'pigment', 'preview'):
+            duplicate(layer, key)
+        for role in ROLES:
+            duplicate(getattr(layer, role + "_settings"), "baked")
+        for effect in layer.effects:
+            duplicate(effect, "frozen")
+    for entry in (*stack.maps, *stack.sculpt_maps):
+        duplicate(entry, "image")
+    for node in material.node_tree.nodes:
+        if node.type == 'TEX_IMAGE' and node.image in replacements:
+            node.image = replacements[node.image]
+
+
+class MATERIAL_OT_paint_convert_copy(bpy.types.Operator):
+    """Keep the original material and shader intact and edit independent paint images"""
+    bl_idname = "material.paint_convert_copy"
+    bl_label = "Convert a Copy to Editable Stack"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.object
+        return bool(obj and obj.type == 'MESH' and obj.is_editable and obj.active_material and
+                    obj.active_material.paint_stack.version == 1)
+
+    def execute(self, context):
+        try:
+            local_copy(context, context.object.active_material)
+        except (ValueError, RuntimeError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+def copy_surface_controls(material, mesh, ids):
+    """Mesh-local pattern fields use layer IDs in both the shader and the paint operator."""
+    import numpy as np
+    names = {}
+    controls = []
+    for layer in material.paint_stack.layers:
+        if layer.pattern.kind != 'NONE' or any(getattr(layer, key + "_settings").pattern != 'NONE'
+                                               for key in ROLES):
+            controls.append(layer.uid)
+    for old, new in ids.items():
+        if new not in controls:
+            continue
+        for role in ("mask", "scale", "density", "flow"):
+            prefix = "gu_" + role + "_"
+            names[prefix + old] = prefix + new
+    for original, name in names.items():
+        if original not in mesh.attributes:
+            continue
+        if not mesh.is_editable:
+            raise ValueError("Make the mesh local before copying surface controls")
+        field, count = ('vector', 3) if name.startswith('gu_flow_') else ('value', 1)
+        data = np.empty(len(mesh.vertices)*count, np.float32)
+        mesh.attributes[original].data.foreach_get(field, data)
+        attr = mesh.attributes.new(name, mesh.attributes[original].data_type, 'POINT')
+        attr.data.foreach_set(field, data)
+    for node in material.node_tree.nodes:
+        if node.type == 'ATTRIBUTE' and node.attribute_name in names:
+            node.attribute_name = names[node.attribute_name]
+        if node.type == 'GROUP' and node.node_tree and node.node_tree.get("pattern_uid") in ids:
+            tree = node.node_tree.copy()
+            node.node_tree = tree
+            tree["pattern_uid"] = ids[tree["pattern_uid"]]
+            for inner in tree.nodes:
+                if inner.type == 'ATTRIBUTE' and inner.attribute_name in names:
+                    inner.attribute_name = names[inner.attribute_name]
