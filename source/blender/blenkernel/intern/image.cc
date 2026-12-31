@@ -85,6 +85,7 @@
 #include "BKE_lib_id.hh"
 #include "BKE_library.hh"
 #include "BKE_main.hh"
+#include "BKE_material_paint.hh"
 #include "BKE_node.hh"
 #include "BKE_node_legacy_types.hh"
 #include "BKE_node_runtime.hh"
@@ -1544,9 +1545,10 @@ static bool image_memorypack_imbuf(
     int tile_number,
     const char *filepath)
 {
+  const auto original_format = ibuf->ftype;
   ibuf->ftype = ibuf->float_data() ? IMB_FTYPE_OPENEXR : IMB_FTYPE_PNG;
-
   Vector<uint8_t> encoded = IMB_save_image_to_buffer(ibuf, ImBufFlags::ByteData);
+  ibuf->ftype = original_format;
   if (encoded.is_empty()) {
     CLOG_STR_ERROR(&LOG, "memory save for pack error");
     return false;
@@ -1582,8 +1584,9 @@ static bool image_memorypack_all(Image *ima, const bool autosave)
       const int index = (is_multiview || is_tiled) ? view : IMA_NO_INDEX;
       const int entry = is_tiled ? tile.tile_number : 0;
       ImBuf *ibuf = image_get_cached_ibuf_for_index_entry(ima, index, entry, nullptr);
-      if (!ibuf) {
-        /* After reopening, untouched tiles can still be packed but not resident. */
+      if (!ibuf || (autosave && is_tiled && !(ibuf->userflags & IB_BITMAPDIRTY))) {
+        /* Staging can share the last packed bytes of clean tiles, resident or not.
+         * A newly added tile may still need its first encode. */
         const ImagePackedFile *existing = nullptr;
         for (const ImagePackedFile &file : ima->packedfiles) {
           if (file.tile_number == tile.tile_number && file.view == view && file.packedfile) {
@@ -1591,14 +1594,17 @@ static bool image_memorypack_all(Image *ima, const bool autosave)
             break;
           }
         }
-        if (!existing) {
+        if (existing) {
+          ImagePackedFile *copy = MEM_new<ImagePackedFile>(__func__, *existing);
+          copy->packedfile = BKE_packedfile_duplicate(existing->packedfile);
+          BLI_addtail(&staged, copy);
+          IMB_freeImBuf(ibuf);
+          continue;
+        }
+        if (!ibuf) {
           ok = false;
           break;
         }
-        ImagePackedFile *copy = MEM_new<ImagePackedFile>(__func__, *existing);
-        copy->packedfile = BKE_packedfile_duplicate(existing->packedfile);
-        BLI_addtail(&staged, copy);
-        continue;
       }
 
       buffers.append(ibuf);
@@ -1666,6 +1672,21 @@ static bool image_memorypack_all(Image *ima, const bool autosave)
   }
   BKE_image_clear_autosave(ima);
   return true;
+}
+
+void bke::material_paint::mark_sources_saved(Image &image)
+{
+  /* Only resident buffers can have pending edits. Do not decode untouched
+   * packed tiles just to clear a flag after a successful file replacement. */
+  const bool tiled = image.source == IMA_SRC_TILED;
+  for (const ImageTile &tile : image.tiles) {
+    if (ImBuf *buffer = image_get_cached_ibuf_for_index_entry(
+            &image, tiled ? 0 : IMA_NO_INDEX, tiled ? tile.tile_number : 0, nullptr))
+    {
+      buffer->userflags &= ~IB_BITMAPDIRTY;
+      IMB_freeImBuf(buffer);
+    }
+  }
 }
 
 bool BKE_image_memorypack(Image *ima)

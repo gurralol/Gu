@@ -340,17 +340,7 @@ static void finish_write(PendingImage &pending, const bool commit)
   BKE_image_free_packedfiles(&image);
   image.packedfiles = pending.previous;
   if (commit) {
-    ImageUser user{};
-    BKE_imageuser_default(&user);
-    for (const ImageTile &tile : image.tiles) {
-      user.tile = tile.tile_number;
-      void *lock;
-      ImBuf *buffer = BKE_image_acquire_ibuf(&image, &user, &lock);
-      if (buffer) {
-        buffer->userflags &= ~IB_BITMAPDIRTY;
-      }
-      BKE_image_release_ibuf(&image, buffer, lock);
-    }
+    mark_sources_saved(image);
   }
 }
 

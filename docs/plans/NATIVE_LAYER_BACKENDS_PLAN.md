@@ -101,7 +101,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [ ] 19.2b Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [ ] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
-- [ ] 19.3b Compare save and reopen against 14.3 for both small strokes and dense rewrites. Profile unchanged tile reuse. Keep ordinary painting within 5% of baseline. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
+- [x] 19.3b Compare sparse edits and dense rewrites across save and reopen, reusing clean packed tiles.
+- [ ] 19.3c Compare ordinary painting and I/O to 14.3. Keep ordinary painting within 5% of baseline. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
 - [ ] 19.4 Make native painting the sole production path for supported stacks. Remove generated per-layer shader construction, Python compositing and duplicate runtime state. Retain isolated import and recovery tooling. Repeat the full suite with legacy evaluation unavailable. Document compatibility, backups, recovery and release measurements.
 
 14.2 — Created and cold-verified `work/native14/corpus2` on Gu Release with `materials/backend_corpus.py -- --save DIR` and `-- --verify DIR`. Keep this local corpus immutable. The generator is committed. Source hashes, layer state, V1 portable asset, masks, artist link, CPU maps and Cycles comparison passed. The broken link and missing UDIM produced the expected diagnostics. The mixed fixture checks sculpt stack presence. Full sculpt contributions are covered separately in Part II.
@@ -167,6 +168,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 19.1b — Reproduced reading absent 1012 clearing both 1001 and 1011 packed files. Look up packed tiles individually and preserve packed siblings when reload finds only part of the set. native_export.py checked exact packed bytes and all EXR outputs after reloading with only 1001 on disk. Missing tile publication, duplicate and failed save tests passed.
 
 18.1b — The adapter and merge/flatten now share a single native bake implementation. native_publish.py passed all three outputs on tiles 1001 and 1011 after reload and preserved the old connection on failed publication. Single-tile Cycles and EEVEE renders passed. Live refresh, animated bindings and per-instance mapping remain open.
+
+19.3b — native_io.py measured six alternating 128 px patch and dense saves of two noisy 2048² tiles with decoding and exact checksums after every reopen. Excluding the first sample, median patch save fell from 1155.7 to 583.5 ms, dense from 1179.3 to 1149.5 ms, patch open from 11.8 to 11.5 ms and patch decode plus checksum from 134.0 to 132.9 ms. These are local temporary files, uncompressed. The changed tile is still encoded in full. Failed saves, duplication, merge, publish and export tests passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

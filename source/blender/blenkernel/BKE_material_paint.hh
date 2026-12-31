@@ -24,6 +24,8 @@ enum ItemFlag : int {
 };
 
 const char *initialize(Material &material, int size);
+/** After a successful single-view source transaction, clear resident dirty flags. */
+void mark_sources_saved(Image &image);
 Image *active_image(const MaterialPaintData &stack);
 bool image_locked(const MaterialPaintData &stack, const Image &image);
 
