@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """CPU material runtime contracts. Run under a disposable factory Blender."""
-import unittest
+import errno
+from pathlib import Path
+import tempfile
 from time import perf_counter
+import unittest
+from unittest.mock import patch
 
 import bpy
 import numpy as np
@@ -178,6 +182,85 @@ class FilterTest(unittest.TestCase):
             filters.apply(data, [filters.Op(lambda a: a[1:])])
         with self.assertRaises(ValueError):
             filters.Op(np.sqrt, -1)
+
+
+class SpillTest(unittest.TestCase):
+    def test_quota_and_project_ownership(self):
+        stack = setup(512)
+        stack.active.fill = True
+        stack.active.color_settings.pattern = 'WEAVE'
+        with tempfile.TemporaryDirectory() as output:
+            cache = cpu.Cache(cpu_bytes=0, disk_bytes=1100000, directory=output)
+            reference = cpu.evaluate(stack, 'color', cache=cache)
+            self.assertEqual(len(cache.disk.items), 1)
+            self.assertEqual(cache.disk.evictions, 3)
+            self.assertLessEqual(cache.disk.peak, cache.disk.limit)
+            path = str(Path(output) / "source.blend")
+            bpy.ops.wm.save_as_mainfile(filepath=path)
+            cache.clear()
+            bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+            reopened = bpy.context.object.active_material.paint_stack
+            for a, b in zip(cpu.evaluate(reopened, 'color'), reference):
+                np.testing.assert_array_equal(a, b)
+
+    def test_spill(self):
+        stack = setup(512)
+        stack.active.fill = True
+        stack.active.color_settings.pattern = 'WEAVE'
+        reference = cpu.evaluate(stack, 'color')
+        with tempfile.TemporaryDirectory() as output:
+            cache = cpu.Cache(cpu_bytes=256*256*16, disk_bytes=5*1024**2, directory=output)
+            for count in (4, 0):
+                actual = cpu.evaluate(stack, 'color', cache=cache)
+                self.assertEqual(len(cache.dirty), count)
+                for a, b in zip(actual, reference):
+                    np.testing.assert_array_equal(a, b)
+            self.assertEqual(len(cache.disk.items), 3)
+            root, = Path(output).iterdir()
+            self.assertEqual(sum(p.stat().st_size for p in root.iterdir()), cache.disk.used)
+            for file in root.iterdir():
+                file.write_bytes(b"corrupt")
+            for a, b in zip(cpu.evaluate(stack, 'color', cache=cache), reference):
+                np.testing.assert_array_equal(a, b)
+            self.assertEqual(cache.disk.failures, 3)
+            cache.clear()
+            self.assertFalse(list(Path(output).iterdir()))
+
+    def test_missing_and_readonly(self):
+        stack = setup(32)
+        stack.active.fill = True
+        cache = cpu.Cache(cpu_bytes=0, disk_bytes=32768)
+        reference = cpu.evaluate(stack, 'color')
+
+        def verify():
+            for a, b in zip(cpu.evaluate(stack, 'color', cache=cache), reference):
+                np.testing.assert_array_equal(a, b)
+
+        verify()
+        root = Path(cache.disk._temp.name)
+        first, = root.iterdir()
+        first.unlink()
+        root.rmdir()
+        verify()
+        self.assertTrue(cache.dirty)
+        root = Path(cache.disk._temp.name)
+        entry, = root.iterdir()
+        with entry.open('r+b') as file:
+            file.seek(8)
+            file.write(b'\0'*4)
+        verify()
+        self.assertTrue(cache.dirty)
+        for error in (errno.EROFS, errno.ENOSPC):
+            cache.clear()
+            with patch.object(material_cache.tempfile, "NamedTemporaryFile", side_effect=OSError(error, "Fault")):
+                verify()
+                self.assertEqual(cache.disk.used, 0)
+                self.assertFalse(list(Path(cache.disk._temp.name).iterdir()))
+        cache.clear()
+        with patch.object(Path, 'replace', side_effect=OSError("interrupted publish")):
+            verify()
+            self.assertFalse(list(Path(cache.disk._temp.name).iterdir()))
+        cache.clear()
 
 
 class RuntimeTest(unittest.TestCase):

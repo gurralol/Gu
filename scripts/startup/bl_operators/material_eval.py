@@ -95,10 +95,10 @@ class Cache:
     settings are immutable. Re-read image data because is_dirty cannot distinguish
     two successive strokes in an unsaved file.
     """
-    def __init__(self, *, cpu_bytes=None, gpu_bytes=None, disk_bytes=None):
-        self.cpu = material_cache.Budget()
+    def __init__(self, *, cpu_bytes=None, gpu_bytes=None, disk_bytes=None, directory=None):
+        self.disk = material_cache.Spill(directory)
+        self.cpu = material_cache.Budget(evict=self.disk.store)
         self.gpu = material_cache.Budget()
-        self.disk = material_cache.Budget()
         self._limits = (cpu_bytes, gpu_bytes, disk_bytes)
         self.dirty = set()
         self.stats = None
@@ -132,10 +132,18 @@ class Cache:
         previous = self.cpu.get(address, stamp=key)
         if previous is not None:
             return previous[1:]
-        values, alpha = compose()
-        self.dirty.add(rect)
+        recovered = self.disk.restore(address, key, shape)
+        if recovered is None:
+            values, alpha = compose()
+            self.dirty.add(rect)
+        else:
+            _, values, alpha = recovered
         payload = sum(a.itemsize*a.shape[2] if a.strides[:2] == (0, 0) else a.nbytes for a in (values, alpha))
-        self.cpu.put(address, (key, values, alpha), payload)
+        entry = key, values, alpha
+        if self.cpu.put(address, entry, payload):
+            self.disk.discard(address)
+        elif recovered is None:
+            self.disk.store(address, entry)
         return values, alpha
 
 

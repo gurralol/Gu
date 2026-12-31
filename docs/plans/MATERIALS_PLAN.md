@@ -191,7 +191,7 @@ adding more generator types.
 - [x] **4.4** Introduce cancellable jobs, priority for the brush and visible regions, reduced-resolution interaction and idle refinement. Simulate rapid slider scrubbing, switching objects and undo mid-job. Reject stale generations.
 - [x] **4.5** Add GPU kernels for the measured dominant blends, levels, masks and pattern sampling through Blender GPU APIs. Batch dispatches and dirty uploads. Compare each kernel with CPU before enabling it by default.
 - [x] **4.6** Recover from unavailable compute, allocation failure and device loss. Retry smaller batches or CPU. Avoid partial publication. Exercise the failure path in foreground tests with a simulated device fault.
-- [ ] **4.7** Add bounded disk spill for recomputable tiles with atomic writes and versioned invalidation. Handle corrupt cache, full disk, read-only directories and cleanup. Deleting the cache must leave saved work intact.
+- [x] **4.7** Add bounded disk spill for recomputable tiles with atomic writes and versioned invalidation. Handle corrupt cache, full disk, read-only directories and cleanup. Deleting the cache must leave saved work intact.
 - [ ] **4.8** Run the performance matrix below. Log transfers, eviction and main-thread stalls. Choose tile size and defaults from measurements. Test repeated file opens for resource leaks.
 
 ### 5. Material Paint workspace and layer operations
@@ -475,3 +475,5 @@ measurements where relevant, limitations and the path to any external review fil
 **6.7** — 38a79b89215c `bake_test.py` passed 11 tests. Captured a native Sculpt layer mask, read a color attribute and measured 0.125 relief. Exercised existing sculpt refresh, mask changes, source swaps, transform, modifier and topology invalidation. Preserved projected normal inputs when a recipe requested a valid map. `bake_live.py` passed both scales and undo. The initial headless Sculpt fixture required initializing the undo stack before invoking layer tools. Grid-based Multires masks require transfer to a matching mesh.
 
 **4.6** — Release 38a79b89215c, foreground `gpu_live.py` verified missing compute, forced half-height dispatch and simulated Vulkan device loss after two blocks. Failed requests discarded partial cache entries and replayed all channels, matching CPU exactly. Headless `runtime_test.py` passed 11/11 plus `evaluation_test.py` and `steel_delivery.py`. Real hardware reset was not induced.
+
+**4.7** — Release 38a79b89215c, `runtime_test.py` passed 14/14 after fixing non-contiguous broadcast fills during spill. Verified quota eviction, version rejection, corruption and missing-directory recovery, simulated read-only/full disk, failed rename cleanup and equivalent output after deleting the cache and reopening the saved project. Disk spill is opt-in and session-local.
