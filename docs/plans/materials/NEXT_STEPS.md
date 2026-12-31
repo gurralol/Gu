@@ -37,8 +37,9 @@ larger feature or changing category counts.
 4. **Reduce delivery mistakes.** The first scripted prop export stopped at
    an empty template. In user testing record whether the preset is found
    without help, whether selected sets match the intended files and whether
-   users distinguish preview from delivery. Try a preset action inside the
-   empty state if needed. Avoid automatically overwriting a custom template.
+   users distinguish preview from delivery. Step 14.4b added a direct
+   preset menu to empty stacks. Check discoverability before adding controls.
+   Avoid automatically overwriting a custom template.
    Compare actual target imports of the [six layouts](DELIVERY.md) before
    adding more. Track the engine version, normal convention, shader hookups,
    desired maps and any workaround in each request.

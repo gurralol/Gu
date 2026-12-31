@@ -80,6 +80,12 @@ def test(folder):
 def live(ctx, window, shot, key, folder):
     stack = make()
     assert bpy.ops.material.export_template(directory=str(folder)) == {'CANCELLED'}
+    with window('VIEW_3D'):
+        bpy.ops.wm.call_panel('INVOKE_DEFAULT', name='MATERIAL_PT_export_template', keep_open=True)
+    yield .45
+    shot("empty")
+    key('ESC')
+    yield .35
     bpy.ops.ed.undo_push(message="Before output")
     assert bpy.ops.material.template_map('EXEC_DEFAULT', True) == {'FINISHED'}
     item = stack.template.maps[0]

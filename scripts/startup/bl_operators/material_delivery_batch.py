@@ -79,7 +79,9 @@ def plan(context, directory, scope='ACTIVE', version=0, *, refresh=False):
             continue
         items = [m for m in stack.template.maps if m.enabled]
         if not items:
-            result.errors.append(f"{name}: add outputs in Output Template")
+            hint = ("Enable a map in Output Template" if stack.template.maps else
+                    "Apply a preset or add a map in Output Template")
+            result.errors.append(f"{name}: {hint}")
         for tile in tile_numbers(stack):
             for item in items:
                 try:

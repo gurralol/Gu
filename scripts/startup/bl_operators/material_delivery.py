@@ -257,7 +257,7 @@ def draw(layout, stack):
     col = row.column(align=True)
     col.operator("material.template_map", text="", icon='ADD').action = 'ADD'
     if template.index >= len(template.maps):
-        layout.label(text="Add an output to route RGBA channels", icon='INFO')
+        layout.label(text="Apply a preset or add a map with +", icon='INFO')
         return
     col.operator("material.template_map", text="", icon='REMOVE').action = 'REMOVE'
     item = template.maps[template.index]

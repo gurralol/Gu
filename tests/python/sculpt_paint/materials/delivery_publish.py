@@ -28,6 +28,16 @@ def test(folder):
     ctx = bpy.context
     first, second, _ = setup()
     before = ctx.object.active_material
+    for item in second.template.maps:
+        item.enabled = False
+    errors = batch.plan(ctx, folder, 'OBJECT').errors
+    assert errors == [f"{second.id_data.name}: Enable a map in Output Template"], errors
+    assert not batch.plan(ctx, folder, 'ACTIVE').errors
+    second.template.maps.clear()
+    errors = batch.plan(ctx, folder, 'OBJECT').errors
+    assert errors == [f"{second.id_data.name}: Apply a preset or add a map in Output Template"], errors
+    assert not second.template.maps and len(first.template.maps) == 5
+    assert bpy.ops.material.set_batch(action='COPY') == {'FINISHED'}
     first.id_data.name, second.id_data.name = 'Mix #1', 'mix_1'
     assert any("Duplicate" in text for text in batch.plan(ctx, folder, 'OBJECT').errors)
     second.id_data.name = 'Fabric'

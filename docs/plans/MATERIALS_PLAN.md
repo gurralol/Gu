@@ -343,6 +343,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [ ] **14.3a** Collect repeatable stress, input timing and endurance traces on Linux and inspect retained resources.
 - [ ] **14.3** Run performance and endurance scenarios below. Collect slow operations and memory growth with reproducible traces. Resolve data loss, visible tile seams, wrong exports and unbounded growth before release.
 - [x] **14.4a** Measure scripted operator paths with factory settings and document mistakes and recovery separately from human timing.
+- [x] **14.4b** Surface the preset action on fresh stacks and distinguish missing maps from disabled outputs without changing existing templates.
 - [ ] **14.4** Complete three timed artist exercises with fresh preferences. Texture a prop from a recipe, build a procedural material, then reproject and export a character. Record time to first material, failed actions and recovery.
 - [ ] **14.5** Ship quick starts, node and map references, supported replay modes, library setup, migration and troubleshooting. Test examples from a clean install. Publish known limitations alongside measurements and the catalog report.
 
@@ -702,3 +703,5 @@ measurements where relevant, limitations and the path to any external review fil
 **16.2** — Scoped feasibility notes for [math](materials/feasibility/MATH.md), [OpenPBR](materials/feasibility/OPENPBR.md), [vector inputs](materials/feasibility/VECTOR.md), [interchange](materials/feasibility/INTERCHANGE.md) and [brushes](materials/feasibility/BRUSHES.md). Each separates coverage, dependencies, redistribution review and evidence needed. No new runtime or reader added.
 
 **16.3a** — [Release checklist](materials/RELEASE_CHECKLIST.md) links the five-pack rebuild and includes discovery, regression, native examples, pinned migration, telemetry-free search probes and later review gates. 16.3 is ongoing for future waves.
+
+**14.4b** — New stacks expose Apply Preset in Output. Preflight identifies the affected material and distinguishes creating a map from enabling an existing one. delivery_publish.py checked both cases and an unaffected active stack. All ten installed delivery and panel checks passed. delivery_live.py -- templates checked empty state, custom routing, 1× and 1.25×, export and undo. See Stage5/Final/templates-empty.png.
