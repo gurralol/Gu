@@ -34,3 +34,9 @@ Use **Apply Preset** to replace the output list and normal format. File naming a
 Choose **Export Textures** from the Output panel. Pick a parent directory and scope. Active Set always exports the current material. Object and Selection respect the checkboxes in Texture Sets. Every checked material uses its own template. The list previews each final filename, its resolution and the estimated total uncompressed image data. Compression and metadata change the size on disk. Include both set and UDIM tokens when names collide.
 
 Version zero chooses the first free `Textures-vNNN` directory. Enter a positive version for a specific directory. Fix reported issues such as missing overrides, stale bakes and duplicate names before proceeding. The export validates again, writes to a private staging directory, reads back every file, compares pixels, then renames the entire directory. Each delivery includes `manifest.json` with SHA-256 digests, map names, encoding, normal convention and clipping warnings. Esc cancels between files. Existing deliveries remain intact.
+
+## Portable project
+
+In Output Template choose **Portable Project**. Save or pack unsaved textures before collection. The audit checks external dependencies. Pack or localize linked data and movies first. Gu supplies its own Essentials brushes. A new `MaterialProject` folder contains `Project.blend`, relative image paths under `Textures` and `dependencies.json`. Packed paint remains inside the blend. The source project stays open. Move the entire folder together.
+
+For a missing source in a collected project choose **Relink by Hash** and select a local search directory. The operation matches the original image name and link against the saved manifest, then checks content including every recorded UDIM. Existing files, changed links and edited images are skipped. Keep tile numbers in the filenames. Save the project after relinking.

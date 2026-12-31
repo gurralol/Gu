@@ -7,6 +7,7 @@ import bpy
 import numpy as np
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 
+from .material_portable import MATERIAL_OT_portable_project
 from .material_delivery_batch import MATERIAL_OT_export_template
 from .material_delivery_presets import MATERIAL_OT_export_preset
 
@@ -293,8 +294,9 @@ class MATERIAL_PT_export_template(bpy.types.Panel):
         stack = context.object.active_material.paint_stack
         draw(self.layout, stack)
         self.layout.operator('material.export_template', icon='EXPORT')
+        self.layout.operator('material.portable_project', icon='PACKAGE')
 
 
 classes = (MaterialExportRoute, MaterialExportMap, MaterialExportTemplate, MATERIAL_OT_template_map,
-           MATERIAL_OT_export_preset,
+           MATERIAL_OT_portable_project, MATERIAL_OT_export_preset,
            MATERIAL_UL_export_maps, MATERIAL_PT_export_template, MATERIAL_OT_export_template)
