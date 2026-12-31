@@ -19,6 +19,40 @@ Editor for shading. Target original tools and assets, interoperable images and B
 files. Reading Adobe project formats, executing SBSAR, reproducing Adobe content,
 a marketplace and a new renderer are outside the first release.
 
+## Usability standard for every UI change
+
+Treat a predictable artist workflow as part of correctness from the first prototype.
+Before placing a control, walk through the equivalent task in Painter or Designer
+using the application or its documentation. Identify what the artist selects, what
+changes, what stays put and how to recover. Use Blender's familiar interaction for
+that task. Preserve the [Sculpt and Paint UI decisions](CONSOLIDATION_PLAN.md),
+default Layout, keymap and existing editor access. New workspaces are optional.
+
+Keep frequent actions beside their targets. Keep precise numeric entry, units,
+per-channel overrides and advanced controls accessible in context. Use the same
+names and ordering wherever the same settings appear. Avoid a new mode, wizard
+or custom gesture when an existing Blender interaction handles the task.
+
+| Artist task and reference | Expected behavior in BlendPhys |
+| --- | --- |
+| [Painter layer stack](https://experienceleague.adobe.com/en/docs/substance-3d-painter/using/interface/layer-stack/layer-stack) | Add above the selected layer and show the insertion point when reordering. Keep visibility and opacity beside the name. Make the scope of a blend or opacity edit clear before the edit, especially when it affects only one channel. |
+| [Painter masks and effects](https://experienceleague.adobe.com/en/docs/substance-3d-painter/using/interface/layer-stack/masking-and-effects) | Distinguish layer content, mask and their effects in the row and properties. Show Mask must leave the stroke target unchanged. Paint Mask must identify the new target in both editors. Keep brush stencils and sculpt protection distinct. |
+| [Designer graph editing](https://experienceleague.adobe.com/en/docs/substance-3d-designer/using/workspace/graph-view/the-graph-view) and [2D inspection](https://experienceleague.adobe.com/en/docs/substance-3d-designer/using/workspace/2d-view/2d-view) | Use Blender's node Add, Search, links, groups and active-node sidebar. Let the artist pin a named output in 2D and tune an upstream node while watching that result and the shaded material. Keep the output pin distinct from the editor's graph pin. |
+
+**Before ticking a UI step**, run the actual task in a foreground build as well as
+the relevant automated tests. Start from the user's normal editor, repeat with a
+narrow panel or larger UI scale, then try a plausible mistake or missing prerequisite.
+Check the result against what the UI indicated. For example, switch materials while
+inspecting a mask and verify which image the next stroke changes. Explain blocked
+actions where they occur and provide a direct way back. Check cancel and undo where
+applicable. Fix misleading targets, silent failures and avoidable detours in that step.
+
+Record the task, observed result and any untested cases under Results. Save a screenshot
+when placement or visual state matters. Extend `tests/python/sculpt_paint/stylized/ui_test.py`
+for control layout and use `tests/python/sculpt_paint/surface_patterns_live.py` as a
+foreground interaction example. Later hands-on feedback should refine an already
+tested workflow.
+
 ## Delivery order
 
 | Milestone | Required work | Demonstration before expanding scope |

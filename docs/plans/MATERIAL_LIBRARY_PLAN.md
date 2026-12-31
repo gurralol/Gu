@@ -5,6 +5,22 @@ with the same one-step, one-tested-commit rule. L0 can start immediately. Build 
 small offline library alongside the first material. Scale content production only
 after dependency collection, visual review and version upgrades work end to end.
 
+## Usability while browsing and applying assets
+
+Apply the [shared usability standard](MATERIALS_PLAN.md#usability-standard-for-every-ui-change)
+from the first shelf prototype. Use [Painter's Assets window](https://experienceleague.adobe.com/en/docs/substance-3d-painter/using/interface/assets/assets)
+as a workflow reference. Use Blender's Asset Browser for browsing and organization
+and the contextual shelf for quick access while working. Keep names, previews and
+application behavior consistent across both.
+
+Test a real sequence. Filter for a material, preview it, cancel, then insert it
+above the selected layer. Keep the search, scroll position and selection through
+preview and cancel. Show the destination and whether a drop will insert, replace
+or attach before release. Offer the same action through a menu. Try dropping a
+mask on a locked layer and applying a recipe with a missing bake. Explain how to
+proceed without silently changing the target. Verify that undo restores the prior
+stack and paint target. Record the result with the relevant library step.
+
 ## Catalog targets
 
 The columns are cumulative except for the four themed packs, which are additions.
