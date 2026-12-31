@@ -183,6 +183,8 @@ class WriteWrap {
  public:
   virtual bool open(const char *filepath) = 0;
   virtual bool close() = 0;
+  /** Preserve the first I/O error across cleanup, including calls on a compressed stream. */
+  virtual int io_error() const = 0;
   virtual bool write(const void *buf, size_t buf_len) = 0;
 
   /** Buffer output (we only want when output isn't already buffered). */
@@ -197,6 +199,12 @@ class RawWriteWrap : public WriteWrap {
 
  private:
   int file_handle = 0;
+  int error_code = 0;
+
+  int io_error() const override
+  {
+    return error_code;
+  }
 };
 
 bool RawWriteWrap::open(const char *filepath)
@@ -214,11 +222,27 @@ bool RawWriteWrap::open(const char *filepath)
 }
 bool RawWriteWrap::close()
 {
-  return (::close(file_handle) != -1);
+  if (::close(file_handle) == -1 && error_code == 0) {
+    error_code = errno;
+  }
+  return error_code == 0;
 }
 bool RawWriteWrap::write(const void *buf, size_t buf_len)
 {
-  return ::write(file_handle, buf, buf_len) == buf_len;
+  const char *data = static_cast<const char *>(buf);
+  while (buf_len && !error_code) {
+    const auto written = ::write(file_handle, data, buf_len);
+    if (written < 0 && errno == EINTR) {
+      continue;
+    }
+    if (written <= 0) {
+      error_code = written == 0 ? EIO : errno;
+      break;
+    }
+    data += written;
+    buf_len -= written;
+  }
+  return error_code == 0;
 }
 
 class ZstdWriteWrap : public WriteWrap {
@@ -240,6 +264,11 @@ class ZstdWriteWrap : public WriteWrap {
   };
 
   WriteWrap &base_wrap;
+
+  int io_error() const override
+  {
+    return base_wrap.io_error();
+  }
 
   /** Workers pool for compression tasks. */
   TaskPool *pool = nullptr;
@@ -370,7 +399,9 @@ void ZstdWriteWrap::write_u32_le(uint32_t val)
   /* NOTE: this is endianness-sensitive.
    * This value must always be written as little-endian. */
   BLI_assert(ENDIAN_ORDER == L_ENDIAN);
-  base_wrap.write(&val, sizeof(uint32_t));
+  if (!write_error && !base_wrap.write(&val, sizeof(uint32_t))) {
+    write_error = true;
+  }
 }
 
 void ZstdWriteWrap::write_seekable_frames()
@@ -398,7 +429,9 @@ void ZstdWriteWrap::write_seekable_frames()
   /* Write seek table footer (number of frames, option flags and second magic number). */
   write_u32_le(num_frames);
   const char flags = 0; /* We don't store checksums for each frame. */
-  base_wrap.write(&flags, 1);
+  if (!write_error && !base_wrap.write(&flags, 1)) {
+    write_error = true;
+  }
   write_u32_le(0x8F92EAB1);
 }
 
@@ -2134,9 +2167,8 @@ static bool BLO_write_file_impl(Main *mainvar,
   }
 
   if (err || close_error) {
-    if (err) {
-      /* Note: `errno` will often be meaningless in case of a zstd compression error. */
-      BKE_reportf(reports, RPT_ERROR, "Failed to write blendfile: %s", strerror(errno));
+    if (const int error_code = ww.io_error()) {
+      BKE_reportf(reports, RPT_ERROR, "Failed to write blendfile: %s", strerror(error_code));
     }
     else {
       BKE_report(reports, RPT_ERROR, "Failed to write blendfile");

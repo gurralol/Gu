@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Run manually in background Gu on Linux. Only disposable child processes have file limits."""
+import errno
+import hashlib
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+
+import bpy
+import numpy as np
+
+
+def sources():
+    stack = bpy.context.object.active_material.native_paint
+    assert stack.is_valid
+    state = [stack.active_uid, stack.resolution]
+    for item in stack.entries:
+        image = item.image
+        pixel_hash = None
+        if image:
+            assert image.packed_file
+            data = np.empty(len(image.pixels), np.float32)
+            image.pixels.foreach_get(data)
+            pixel_hash = hashlib.sha256(data.tobytes()).hexdigest()
+        state.append([item.kind, item.uid, item.parent_uid, item.source_uid, item.name,
+                      item.role, item.hidden, item.opacity, list(item.value), pixel_hash])
+    return state
+
+
+def child(folder, mode, compress):
+    import resource
+    path = folder / 'painting.blend'
+    prefs = bpy.context.preferences.filepaths
+    prefs.save_version = 1
+    prefs.use_auto_save_temporary_files = False
+    if mode == 'prepare':
+        mat = bpy.context.object.active_material
+        mat.node_tree.nodes.clear()
+        stack = mat.native_paint
+        stack.initialize(resolution=256)
+        assert bpy.ops.paint.native_layer() == {'FINISHED'}
+        assert bpy.ops.paint.native_layer() == {'FINISHED'}
+        stack.entries[0].hidden = True
+        for revision in range(2):
+            for index, item in enumerate(stack.entries):
+                if item.image:
+                    samples = np.random.default_rng(revision * 100 + index)
+                    item.image.pixels.foreach_set(samples.random(len(item.image.pixels), dtype=np.float32))
+                    item.image.update()
+            stack.entries[0].opacity = .125 + revision * .25
+            assert bpy.ops.wm.save_as_mainfile(filepath=str(path), compress=compress) == {'FINISHED'}
+            (folder / f'{revision}.json').write_text(json.dumps(sources()))
+        return
+    if mode == 'check':
+        for name, revision in [('painting.blend', 1), ('painting.blend1', 0)]:
+            assert bpy.ops.wm.open_mainfile(filepath=str(folder / name), load_ui=False) == {'FINISHED'}
+            assert sources() == json.loads((folder / f'{revision}.json').read_text())
+        return
+    assert mode in ('short', 'interrupt', 'footer')
+    assert bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False) == {'FINISHED'}
+    stack = bpy.context.object.active_material.native_paint
+    original = sources()
+    stack.entries[0].opacity = .875
+    for item in stack.entries:
+        if item.image:
+            item.image.pixels[3] = 1 - item.image.pixels[3]
+            item.image.update()
+    current = sources()
+    assert original != current
+    limit = 65536
+    assert path.stat().st_size > limit
+    if mode == 'footer':
+        # Repeated exports of the same state and path have an identical seek table.
+        assert compress
+        path = folder / 'footer.blend'
+        assert bpy.ops.wm.save_as_mainfile(filepath=str(path), copy=True, compress=True) == {'FINISHED'}
+        complete = path.read_bytes()
+        assert complete[-4:] == bytes.fromhex("b1ea928f")
+        limit = len(complete) - 1
+    # Keep disk, preferences, and the parent process untouched. Only this process
+    # encounters a real EFBIG from the OS. An unhandled SIGXFSZ simulates sudden exit.
+    signal.signal(signal.SIGXFSZ, signal.SIG_DFL if mode == 'interrupt' else signal.SIG_IGN)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGXFSZ])
+    limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limits[1]))
+    try:
+        try:
+            if mode == 'footer':
+                result = bpy.ops.wm.save_as_mainfile(filepath=str(path), copy=True, compress=True)
+            else:
+                result = bpy.ops.wm.save_mainfile(compress=compress)
+        except RuntimeError as err:
+            assert os.strerror(errno.EFBIG) in str(err), err
+            print("Expected save error", err)
+        else:
+            assert result == {'CANCELLED'}, result
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+    assert mode != 'interrupt'
+    if mode == 'footer':
+        assert path.read_bytes() == complete
+    assert sources() == current and all(e.image.is_dirty for e in stack.entries if e.image)
+    assert bpy.ops.wm.save_as_mainfile(filepath=str(folder / 'recovered.blend'), copy=True,
+                                     compress=compress) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=str(folder / 'recovered.blend'), load_ui=False) == {'FINISHED'}
+    assert sources() == current
+
+
+def run(folder, compress):
+    def invoke(mode):
+        command = [bpy.app.binary_path, '-b', '--factory-startup', '--offline-mode',
+                   '--disable-autoexec', '-t', '2', '-noaudio', '--python-exit-code', '1',
+                   '-P', str(Path(__file__).resolve()), '--', 'child', str(folder), mode, str(int(compress))]
+        result = subprocess.run(command, env={**os.environ, 'TMPDIR': str(folder),
+                                'BLENDER_USER_CONFIG': str(folder / 'config')}, cwd=folder,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
+        expected = -signal.SIGXFSZ if mode == 'interrupt' else 0
+        assert result.returncode == expected, (mode, result.returncode, result.stdout[-2000:])
+
+    invoke('prepare')
+    checkpoints = {name: (folder / name).read_bytes() for name in ('painting.blend', 'painting.blend1')}
+    modes = ['short', 'interrupt']
+    if compress:
+        modes.append('footer')
+    for mode in modes:
+        invoke(mode)
+        for name, data in checkpoints.items():
+            assert (folder / name).read_bytes() == data, (mode, name)
+        invoke('check')
+        print("PASS clean process recovery", mode, "compressed", compress, flush=True)
+
+
+if '--' in sys.argv and sys.argv[sys.argv.index('--') + 1:][:1] == ['child']:
+    child(Path(sys.argv[-3]), sys.argv[-2], bool(int(sys.argv[-1])))
+elif sys.platform.startswith("linux") and bpy.app.background:
+    for compress in (False, True):
+        with tempfile.TemporaryDirectory(prefix='gu-write-') as tmp:
+            run(Path(tmp), compress)
+else:
+    print("SKIP needs background Gu and Linux file size limit support")

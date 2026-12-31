@@ -76,8 +76,10 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.1 Implement deterministic tiled CPU evaluation with a full-frame reference path. Preserve straight sRGB source bytes, premultiplied scene-linear color during blending, linear data channels, HDR, signed values and normal conventions. Compare isolated operations and whole stacks with frozen fixtures.
 - [x] 17.2a Evaluate nested and isolated groups, masks, clipping and blends in stack order. Test group boundaries and disabled masks.
 - [x] 17.2b Port linked periodic UV patterns, layer adjustments and direct coverage anchors with edge sampling across blocks.
-- [ ] 17.2c Finish compound and channel anchors, channel effects, transformed sampling footprints and invalidation for global operations.
-- [ ] 17.3 Port procedural sources, mesh maps, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [ ] 17.2c Compile ordered, chained coverage and channel anchors, including clipped sources, edge bands and mixed operations.
+- [ ] 17.2d Finish channel effects, transformed sampling footprints and invalidation for global operations.
+- [ ] 17.3a Port uniform fills, levels, color, blur and sharpen on ordered masks and channel values. Compare edge clamping and wrapping against the original evaluator.
+- [ ] 17.3b Port procedural sources, mesh maps, generators, remaining filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [ ] 17.4c Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
@@ -102,7 +104,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 
 - [x] 19.1a Reject ambiguous channel, canvas, mask and adjustment ownership and invalid dimensions before editing or evaluating.
 - [x] 19.1b Preserve packed UDIM data when an added tile is missing or disk contains only a subset.
-- [ ] 19.1c Run the recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [x] 19.1c Force short writes during compressed and uncompressed overwrites. Verify exact source and backup recovery in separate processes after a failed and an interrupted save.
+- [ ] 19.1d Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [ ] 19.2b Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [x] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
@@ -199,6 +202,16 @@ At 20 layers CPU took 191 ms, OpenGL 267 ms and the first Vulkan run 7044 ms.
 These include packing and synchronous readback. This is a diagnostic operator
 option only. Keep CPU as default. Persistent GPU storage, allocation failure
 and device reset recovery still need separate testing.
+
+19.1c — native_short_write passed all five Linux child-process trials, including
+an OS file-size cap during the final compressed index. Fixed ignored seek
+table write errors and a misleading stale errno. Raw writes finish partial
+transfers and preserve the first failing system error. Handled failures kept
+both changed images dirty and recoverable in a new copy. Forced exits and
+failed writes preserved byte-identical .blend and .blend1 files. Fresh
+processes verified both revisions, IDs, hidden layer and pixels. Also passed
+native_save and legacy_save_failure. The cap produces EFBIG. Physical disk exhaustion remains untested.
+A crash before committing still loses changes since the last checkpoint.
 
 ## Part II — Harden and optimize native sculpt layers
 
