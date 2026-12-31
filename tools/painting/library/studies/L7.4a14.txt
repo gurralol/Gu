@@ -1,0 +1,9 @@
+Fretwork | fret 6 6 .09 | !panel 6 6 .15 | union .71 1.35 | 733937 a66635 f2cd89
+Gilded Scrolls | spiral 7 7 .043 .5 | tendril 7 7 .081 .5 | union .43 1.03 | 4e1b31 883a2e ffcb50
+Interlocking Stars | star 5 5 .14 | !diamond 5 5 .12 | difference .47 1.14 | 113350 3a9d8b fdde98
+Knotwork | knot 4 5 .083 .5 | links 4 5 .044 .5 | union .64 .84 | 1d1b3d 6844bc e2b6f2
+Chevron Trim | chevron 8 13 .156 | rib 1 13 .21 | subtract .45 1.08 | 452b36 865220 f2c381
+Stained Glass | edge 9 | island 9 | multiply .69 1.05 .003 .15 | 1c152e 3452b1 52dcc9
+Tessellated Leaves | leaf 7 7 .21 .5 | fern 7 7 .12 .5 | difference .46 .79 | 084746 88b94b fdbf4a
+Petal Rosettes | petals 4 5 .11 .5 | ring 4 5 .06 .5 | union .7 .83 | 5d1331 f55033 fbd49b
+Paisley | paisley 6 6 .092 .5 | stud 6 6 .18 .5 | difference .76 1.24 | 5c175c b71a65 f8bf48
