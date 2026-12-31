@@ -267,7 +267,7 @@ template. External assets must be cleared for the actual distribution method.
 - [x] **L7.2d09** Nature · Salt Rim to Pine Needle Fan (9).
 - [ ] **L7.2 Nature · 213.** Cover wood, bark, sandstone, granite, gravel, mud, moss, snow, wet surfaces, roots, leaves and runoff. Demonstrate slope-dependent accumulation, water staining and tiling at three distances.
 - [x] **L7.3a01** Character · review one prototype for each of the ten source types (10).
-- [ ] **L7.3a02** Character · base 002–008 (7).
+- [x] **L7.3a02** Character · base 002–008 (7).
 - [ ] **L7.3a03** Character · base 009–015 (7).
 - [ ] **L7.3a04** Character · base 016–020, environment 002–004 (8).
 - [ ] **L7.3a05** Character · procedural 002–010 (9).
@@ -566,3 +566,5 @@ evidence, measured time and bytes, and remaining limitations.
 **L7.2d08** — Reviewed 8 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.2d08/report.json.
 
 **L7.2d09** — Reviewed 9 original silhouettes with cutouts.py. cutout_build.py verified transparent margins, packed image, unique shelf previews and clean 1024 px readback. Local results in Stage5/Review/L7.2d09/report.json.
+
+**L7.3a02** — f50030167c5e · ledger 1 · 7 local candidates, 0 release approvals · 6.199 s · 36,849,341 bytes. Reviewed hide gloss and variation beside white fleece, denim twill, felt and directional silk. See `Stage5/Review/L7.3a02/report.json` and `sheet.png`.

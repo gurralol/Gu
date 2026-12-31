@@ -1,0 +1,7 @@
+Suede | grain 18 9 vertical | !fractal 27 | difference .36 .76 .12 .71 | 704630 986541 c9946f | .19 .00016 .9 .69 0
+Patent Leather | !edge 32 | fractal 12 | multiply .65 1.15 .19 .84 | 130d18 261521 422339 | .18 .00008 .28 .13 0
+Sheepskin | clouds 38 1.94 | loop 41 35 .142 .5 .06 0 horizontal 2.4 | union .71 1.4 | 8c704a d8bc97 f5e6ca | .26 .003 .92 .81 0
+Rawhide | clouds 6 1.8 | grain 16 6 rising | multiply .71 1.19 .2 .49 | 814b26 ba865e eabf8b | .23 .001 .76 .57 0
+Indigo Denim | twill 60 60 .1 0 0 0 rising | grain 9 23 | multiply .52 1.12 | 0c1e34 294466 b6b5ad | .096 .0002 .83 .71 0
+Wool Felt | grunge 32 1.9 | grain 33 4 rising | difference .47 1.16 .19 .63 | 3e4144 616468 8d8a85 | .097 .00015 .89 .78 0
+Silk Satin | grain 8 24 | sine 1 11 .19 | multiply .29 1.23 .18 .68 | 491329 972a53 d65483 | .13 .00005 .37 .22 0
