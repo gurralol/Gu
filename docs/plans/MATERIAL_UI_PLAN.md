@@ -266,3 +266,84 @@ response separately. Curvature still reports the signed bend.
   settings when it creates a new set. This pass leaves that action's
   existing defaults in place. To choose the canvas first, start in Paint
   and then apply the graph to the prepared set.
+
+## 07 · Mesh map walkthrough notes
+
+- [ ] **UI.7a** Preserve manual bake settings on **Rebake Material Maps**.
+  The first tray screenshot shows Cavity baked at 64 texels. Pressing
+  Rebake alone produces the much narrower band in the second screenshot.
+  The command forces the automatic Curvature, Cavity and AO pass, which
+  uses 6 texels for creases. Repeat the last successful settings for each
+  map, preserve unrelated maps, and check that the Cavity pixels match
+  before and after rebaking an unchanged tray, including after reopening.
+- [ ] **UI.7b** Investigate thin light outlines in the 3D Cavity preview.
+  Both screenshots show lines across the black rim at coplanar joins
+  and along exterior edges. Compare raw texels, UV borders, the combined
+  mask and viewport sampling before attributing the lines to the bake.
+  In the combined preview with only Cavity at full opacity, the lines
+  across the flat rim disappear. The outer silhouette still has a thin
+  outline and the floor-to-wall join has a dotted dark seam. Compare
+  the raw preview's checkerboard alpha blend against the opaque combined
+  preview, and test UV padding at the inner seam separately.
+  Switching back to **Mesh Maps → Inspect → Cavity** with the same
+  layer mask still enabled brings back the bright rim joins and exterior
+  face boundaries. Use these two eyes as a repeatable comparison.
+  In Recess Depth, the artist also sees the white lines with **Use Baked
+  Cavity** enabled and reports that they disappear with it disabled.
+  Compare manual and automatic sources at matching radii in the same
+  preview, especially coverage alpha and padding around UV islands.
+- [ ] **UI.7c** Make Polygon Fill recognize the selected painted mask
+  in the new stack. The header shows **Paint 1 · Mask 1**, but Surface
+  Tools asks for a paint mask because region_image rejects edit_effect.
+  Test Add, Subtract, Replace and undo with two painted masks, keeping
+  other masks, baked maps and layer coverage intact.
+- [x] **UI.7d** Investigate low viewport FPS after restart with Vulkan
+  selected in both Eevee and Workbench. Compare orbiting the same tray
+  in Texture Paint and Object Mode with the same shading and previews
+  off. Separate navigation from stroke latency before attributing a cause.
+  Reported setup is one fill layer with Fine Grain on Base Color,
+  Recess Depth and a painted mask. Reproduce with that minimal stack.
+  Orbiting the same mesh in Object Mode felt only slightly smoother.
+  Compare Material Paint and Layout on that scene with identical shading
+  before changing graphics backends.
+  Deleting the painted cube restored responsiveness. Compare hiding
+  the restored cube with deleting it to distinguish visible drawing
+  from work that continues while the object stays in the scene.
+  Hiding the restored cube with H did not restore performance. Check
+  for repeated updates with no paint input and compare against a plain
+  material on the same mesh.
+  Switching to Layout with the cube visible did not improve orbiting.
+  Test the same object with the material temporarily unlinked.
+  Unlinking the material with X restored smooth orbiting on the same
+  cube. Profile the attached material with and without Recess Depth,
+  painted mask and Fine Grain independently. Check idle refresh counts.
+  Disabling Recess Depth alone may have helped slightly. Geometry
+  notifications can still queue disabled crease generators. Measure actual
+  work before attributing the slowdown to a particular mask.
+  Key reproduction: unchecking both masks leaves lag. Removing just
+  Recess Depth with X restores smooth orbiting with the material still
+  attached. Compare enabled, disabled and removed states. Check for
+  geometry notifications triggered by publishing the derived mask,
+  including whether the refresh queue settles after a single change.
+  Acceptance requires responsive painting with both masks enabled. Test
+  long strokes, quick dabs and erasing on the painted mask over Fine Grain
+  and Recess Depth. Compare input-to-visible feedback and worst frame
+  stalls against the same scene without the generator. Reuse unchanged
+  geometry maps during strokes. Verify final mask accuracy, undo and save.
+- [ ] **UI.7e** Keep the entire Base Color swatch visible. The lower
+  edge appears partly hidden behind Mix and Fine Grain in the supplied
+  screenshot. Check visual spacing and click targets at narrow and wide
+  panel widths and multiple UI scales, including Use Pattern as Mask.
+  Keep scalar fields compact beside their labels and wrap controls
+  cleanly when space is limited.
+  The wider panel screenshot shows Roughness, Metallic and Height
+  spanning the panel, with numbers at the far right. At this width
+  try one row per channel with label, compact value, Mix, Pattern and
+  lock. Keep Link Pattern From on its own row. Check that dragging the
+  value and opening either menu have separate hit areas.
+- [ ] **UI.7f** Investigate the triangular gap in the orange band at
+  the rear inside corner of the upper rim. Reproduce with Curvature Breakup
+  and compare the raw source with the final material at the junction.
+  Close-up shows a symmetric notch centered on the vertical inward
+  crease where it meets the outward rim. Test whether strongest absolute
+  signed curvature suppresses the outward band near the junction.

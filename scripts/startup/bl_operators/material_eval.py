@@ -489,10 +489,11 @@ def _attempt(inputs, compute):
         return compute(retry)
 
 
-def effective_mask(stack, layer, *, obj=None, tile=1001, mip=0, backend='CPU', pad_creases=False):
+def effective_mask(stack, layer, *, obj=None, tile=1001, mip=0, backend='CPU', pad_creases=False, live_shader=False):
     """Return only the product of live effects, excluding layer coverage and the painted mask."""
     inputs = _Inputs(stack, obj, tile, backend=backend)
     inputs.pad_creases = pad_creases
+    inputs.live_shader_layer = layer.uid if live_shader else None
     if mip:
         from .material_runtime import preview_mip
         if not 0 <= mip <= preview_mip(stack, layer):

@@ -32,6 +32,14 @@ def update_effect(effect, _context):
     queue(effect.id_data, effect_uid=effect.uid)
 
 
+def toggle_effect(effect, context):
+    from .material_anchors import _geometry_updates
+    from .material_generators import CREASE_GENERATORS
+    if effect.enabled and effect.generator in CREASE_GENERATORS:
+        _geometry_updates.add(effect.id_data.session_uid)
+    update_effect(effect, context)
+
+
 class MaterialPaintEffect(PropertyGroup):
     channel: EnumProperty(name="Channel", items=[(k, v.label, "") for k, v in CHANNELS.items()], update=update_effect)
     value: FloatProperty(name="Value", default=.5, min=0, max=1, update=update_effect)
@@ -79,7 +87,7 @@ class MaterialPaintEffect(PropertyGroup):
     selection: IntProperty(name="ID", min=0, update=update_effect)
     uid: StringProperty(options={'HIDDEN'})
     version: IntProperty(default=1, options={'HIDDEN'})
-    enabled: BoolProperty(name="Enable", default=True, update=update_effect)
+    enabled: BoolProperty(name="Enable", default=True, update=toggle_effect)
     control: StringProperty()
     map_role: StringProperty()
     threshold: FloatProperty(name="Threshold", min=0, max=1, default=.5, update=update_effect)

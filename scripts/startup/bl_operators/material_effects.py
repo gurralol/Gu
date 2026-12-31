@@ -80,7 +80,10 @@ def masks(inputs, layer, items=None):
     result = None
     if items is None:
         items = (e for e in layer.effects if not e.mask_group or e.kind == 'FOLDER')
+    live = live_paint(layer) if getattr(inputs, 'live_shader_layer', None) == layer.uid else set()
     for effect in items:
+        if effect.uid in live:
+            continue
         if not effect.enabled or effect.target != 'MASK' or not effect.mix:
             continue
         if effect.version != 1:
@@ -128,6 +131,21 @@ def masks(inputs, layer, items=None):
     return result
 
 
+def live_paint(layer):
+    """Simple products can use the brush texture in the shader on every dab."""
+    if layer.id_data.paint_stack.tile_count != 1:
+        return set()
+    live = set()
+    for e in layer.effects:
+        if not e.enabled or e.target != 'MASK':
+            continue
+        if e.mask_group or e.kind in FILTERS or e.operation != 'MULTIPLY':
+            return set()
+        if e.kind == 'PAINT' and e.mix == 1 and e.frozen:
+            live.add(e.uid)
+    return live
+
+
 def sync_paint(layer, nodes):
     """Keep paint images in Blender's texture slot list without mixing raw strokes twice."""
     from .paint_stack import layer_node
@@ -140,6 +158,7 @@ def sync_paint(layer, nodes):
                 tree.nodes.remove(node)
     if not weight:
         return
+    live = live_paint(layer)
     signal = nodes["effect_texture"].outputs["Alpha"]
     for i, effect in enumerate(ordered):
         x, y = weight.location
@@ -147,13 +166,23 @@ def sync_paint(layer, nodes):
             tree, layer, "ShaderNodeTexImage", f"stroke_image_{i}", (x-680, y+800+i*420))
         slot = nodes.get(f"stroke_slot_{i}") or layer_node(
             tree, layer, "ShaderNodeMath", f"stroke_slot_{i}", (x-350, y+800+i*420))
-        image.image = effect.frozen
-        image.label = effect.name
-        slot.operation = 'MULTIPLY_ADD'
-        slot.inputs[1].default_value = 0
+        if image.image != effect.frozen:
+            image.image = effect.frozen
+        if image.label != effect.name:
+            image.label = effect.name
+        operation = 'MULTIPLY' if effect.uid in live else 'MULTIPLY_ADD'
+        if slot.operation != operation:
+            slot.operation = operation
+        index = 1 if operation == 'MULTIPLY' else 2
+        unused = 3 - index
+        if slot.inputs[unused].is_linked:
+            tree.links.remove(slot.inputs[unused].links[0])
+        if unused == 1 and slot.inputs[1].default_value:
+            slot.inputs[1].default_value = 0
         if not slot.inputs[0].is_linked:
             tree.links.new(image.outputs['Alpha'], slot.inputs[0])
-            tree.links.new(signal, slot.inputs[2])
+        if not slot.inputs[index].is_linked or slot.inputs[index].links[0].from_socket != signal:
+            tree.links.new(signal, slot.inputs[index])
         signal = slot.outputs[0]
     if not weight.inputs[1].is_linked or weight.inputs[1].links[0].from_socket != signal:
         tree.links.new(signal, weight.inputs[1])

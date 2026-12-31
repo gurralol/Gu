@@ -197,7 +197,7 @@ def sync_effects(layer, *, alpha=None, preview=False):
         preview = False
         alpha = effective_mask(stack, layer, obj=stack.source_object, tile=numbers[0])
     elif alpha is None:
-        alpha = effective_mask(stack, layer, obj=stack.source_object, pad_creases=True)
+        alpha = effective_mask(stack, layer, obj=stack.source_object, pad_creases=True, live_shader=True)
     size = len(alpha)
     if not preview and size != stack.resolution:
         raise ValueError("A draft mask cannot replace a full-resolution mask")

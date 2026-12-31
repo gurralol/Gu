@@ -77,6 +77,21 @@ def run():
     effect.crease_radius = 18
     yield .85
     shot('recess')
+    from bl_operators import material_anchors, material_effects
+    assert bpy.ops.material.paint_effect(kind='PAINT') == {'FINISHED'}
+    paint_uid = layer.edit_effect
+    assert paint_uid in material_effects.live_paint(layer)
+    yield .85
+    for enabled in (True, False, True):
+        layer.effects[0].enabled = enabled
+        yield .65
+        generation = material_anchors._jobs.generation
+        yield .45
+        assert material_anchors._jobs.generation == generation, "Idle geometry refresh loop"
+    effect = layer.effects[0]
+    assert bpy.ops.material.paint_effect_remove(uid=paint_uid) == {'FINISHED'}
+    effect = layer.effects[0]
+    yield .45
     assert image.image == layer.coverage
     before = material_eval.effective_mask(stack, layer)
     assert 0 < before.mean() < .2
