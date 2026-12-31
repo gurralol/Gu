@@ -337,7 +337,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [x] **14.1c** Keep repeated material slots together during resize, protect the source name and test rollback.
 - [x] **14.1d** Catch unrecorded paint before resuming Draw. Check bounded diameter edits, normal falloff and seam padding in projected replay.
 - [x] **14.1e** Keep automatic projection diagnostics separate from selectable roles during resize and detect changed or lost projection settings before replacing any images.
-- [ ] **14.1** Run old-file migration and new-file round trips, linked data, append, duplication, undo, autosave recovery, cache deletion and interrupted jobs. Keep version 1 fixtures read-only.
+- [x] **14.1** Run old-file migration and new-file round trips, linked data, append, duplication, undo, autosave recovery, cache deletion and interrupted jobs. Keep version 1 fixtures read-only.
 - [ ] **14.2a** Compare Linux CPU, Vulkan and OpenGL and exercise bounded cache fallback locally.
 - [ ] **14.2** Run CPU and available GPU backend comparisons on Linux and Windows, then other supported platforms where available. Record skipped devices explicitly. Test headless CPU-only operation and low-memory fallback.
 - [ ] **14.3a** Collect repeatable stress, input timing and endurance traces on Linux and inspect retained resources.
@@ -690,3 +690,5 @@ measurements where relevant, limitations and the path to any external review fil
 **15.6** — All six Paint Style presets matched the legacy filter within 2e-6 including transparent pixels. All 15 templates, integration tests, graph paint, budget checks and a foreground Pastel preview passed. Stage5/Integrations/Lit Gouache.blend has a 1K lighting bake, editable directional grain and two correction layers. Replayed authored pressure paths through native Texture Paint with Tapered Ink, then reopened and regenerated the filter. All 1,402 cheek and 811 accent pixels persisted. Cycles and Eevee rendered the character. The paths used simulated pressure without physical tablet testing.
 
 **14.1a** — CTest discovered all 20 new workflow tests in the installed build including the separate library install, transfer and style integration cases. 20/20 passed in 12.19 s. The remote install fixture serves only temporary files on loopback.
+
+**14.1** — history_recovery.py stopped a disposable writer at save_pre. The earlier saved version and autosave both reopened, the latter with matching pixels for a recorded stroke plus a native checkpoint after removing the external tip. Linked edits blocked, append and independent copy passed. history_live.py verified undo and redo. The batch, history and runtime suites cover cancellation and cache disposal. Release db331e0ce8e0 rechecked the original V1 file, exported maps and independent packed asset in read-only mode. Four stale sculpt maps refreshed in memory.
