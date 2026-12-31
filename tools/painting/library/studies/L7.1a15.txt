@@ -1,0 +1,9 @@
+Weld Smoke | clouds 7 2.5 | grain 4 10 rising | union .57 .73 .34 .78
+Solvent Stains | edge 4 | clouds 4 .82 | difference .78 1.2 .22 .6
+Grease Smears | grain 4 7 falling | fractal 3 | min .78 .68 .19 .6
+Wire Scouring | grain 16 26 | grain 22 17 rising | max .73 .45 .34 .78
+Lathe Scoring | concentric 3 3 .023 | grain 7 18 | multiply .65 .84 .18 .93
+Salt Spray | !cells 104 | grunge 27 | difference .89 .63 .34 .82
+Rusted Waterlines | sine 1 5 .03 0 .11 | !grunge 13 | multiply .79 1 .24 .54
+Paint Crazing | !edge 17 | noise 44 | multiply .28 .67 .61 .95
+Release Agent | !clouds 6 1.47 | island 47 | multiply .38 1.04 .16 .76
