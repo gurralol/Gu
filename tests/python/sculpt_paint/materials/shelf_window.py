@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from shelf import make_pack
 
 folder = tempfile.TemporaryDirectory()
+pilot = Path(sys.argv[-1]) if '--' in sys.argv else None
 
 
 def step(callback, interval=.75):
@@ -48,9 +49,11 @@ def setup():
         bpy.ops.material.paint_stack_setup()
         bpy.ops.paint.texture_paint_toggle()
         bpy.ops.material.paint_stack_select()
-        root = Path(folder.name)
-        make_pack(root)
+        root = pilot or Path(folder.name)
+        if not pilot:
+            make_pack(root)
         register_library(bpy.context, root)
+        bpy.ops.ed.undo_push(message="Before using the material shelf")
     event('MOUSEMOVE', x=580, y=715)
     step(show)
 
@@ -58,7 +61,7 @@ def setup():
 def show():
     with viewport():
         assert bpy.ops.wm.call_asset_shelf_popover('INVOKE_DEFAULT', name='VIEW3D_AST_material_paint') == {'INTERFACE'}
-    step(click)
+    step(search if pilot else click)
 
 
 def click():
@@ -71,7 +74,46 @@ def click():
 def verify():
     assert bpy.context.tool_settings.image_paint.brush.name == "Steel Draw"
     print("PASS material shelf brush click", flush=True)
-    folder.cleanup()
+    bpy.ops.wm.quit_blender()
+
+
+def search():
+    for ch in 'weather':
+        event(ch.upper(), 'PRESS', unicode=ch)
+        event(ch.upper(), 'RELEASE')
+    step(lambda: begin_drag(cancel=True))
+
+
+def begin_drag(cancel):
+    event('MOUSEMOVE', x=293, y=705)
+    event('LEFTMOUSE', 'PRESS', x=293, y=705)
+    step(lambda: drag(cancel))
+
+
+def drag(cancel):
+    assert len(bpy.context.object.active_material.paint_stack.layers) == 1
+    event('MOUSEMOVE', x=301, y=658)
+    event('MOUSEMOVE', x=512, y=454)
+    step(lambda: release(cancel))
+
+
+def release(cancel):
+    assert len(bpy.context.object.active_material.paint_stack.layers) == 1
+    assert any(op.bl_idname == "MATERIAL_OT_paint_asset_drag" for op in bpy.context.window.modal_operators)
+    if cancel:
+        event('ESC', 'PRESS')
+        event('ESC', 'RELEASE')
+    event('LEFTMOUSE', 'RELEASE', x=512, y=454)
+    step(lambda: begin_drag(cancel=False) if cancel else verify_drop())
+
+
+def verify_drop():
+    stack = bpy.context.object.active_material.paint_stack
+    assert len(stack.layers) == 7 and stack.active.recipe_role == 'scratch'
+    with viewport():
+        assert bpy.ops.ed.undo() == {'FINISHED'}
+    assert len(bpy.context.object.active_material.paint_stack.layers) == 1
+    print("PASS material search, drag, cancel, same filtered result, drop and undo", flush=True)
     bpy.ops.wm.quit_blender()
 
 

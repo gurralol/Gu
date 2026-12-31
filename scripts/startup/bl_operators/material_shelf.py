@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Material Paint's local Asset Browser library and contextual shelf."""
 from pathlib import Path
+from uuid import uuid4
 
 import bpy
 from bpy.props import EnumProperty, StringProperty
+
+from . import material_shelf_io as io
+from .material_shelf_io import save_recipe, apply_recipe  # noqa: F401
 
 
 # Use the actual enum numbers as the native asset shelf sends a weak reference.
@@ -15,6 +19,89 @@ _GROUPS = {'MATERIAL': 'Material', 'IMAGE': 'Image', 'BRUSH': 'Brush', 'WORLD': 
 
 
 _inspected = {}
+
+
+# Blender deliberately keeps active brush selection across scene undo. Restore only
+# selection changes initiated here, never a later manual switch on the brush shelf.
+_brush_changes = {}
+_before_history = None
+
+
+def brush_ref(context):
+    paint = context.tool_settings.image_paint
+    ref = paint.brush_asset_reference
+    if ref and paint.brush:
+        texture = paint.brush.mask_texture
+        return (dict(asset_library_type=ref.asset_library_type,
+                     asset_library_identifier=ref.asset_library_identifier or "",
+                     relative_asset_identifier=ref.relative_asset_identifier),
+                texture.name if texture and not texture.library else None)
+
+
+def remember_brush(context, previous):
+    current = brush_ref(context)
+    if previous and current and previous != current:
+        key = uuid4().hex
+        _brush_changes[key] = (previous, current)
+        context.scene.material_paint_brush_step = key
+
+
+@bpy.app.handlers.persistent
+def history_pre(_unused):
+    global _before_history
+    ctx = bpy.context
+    _before_history = None
+    if _brush_changes and getattr(ctx, 'image_paint_object', None):
+        _before_history = ctx.scene.material_paint_brush_step, brush_ref(ctx)
+
+
+@bpy.app.handlers.persistent
+def history_post(_unused):
+    global _before_history
+    if not _before_history:
+        return
+    old, active = _before_history
+    _before_history = None
+    ctx = bpy.context
+    new = ctx.scene.material_paint_brush_step
+    if old == new or not getattr(ctx, 'image_paint_object', None):
+        return
+    target = None
+    if old in _brush_changes and active == _brush_changes[old][1]:
+        target = _brush_changes[old][0]
+    if new in _brush_changes and active == _brush_changes[new][0]:
+        target = _brush_changes[new][1]
+    if target and brush_ref(ctx) != target:
+        try:
+            reference, texture = target
+            bpy.ops.brush.asset_activate(**reference)
+            brush = ctx.tool_settings.image_paint.brush
+            if brush and not brush.library and brush_ref(ctx) and brush_ref(ctx)[0] == reference:
+                # Brush IDs survive scene undo while their textures are restored separately.
+                brush.mask_texture = bpy.data.textures.get((texture, None)) if texture else None
+        except RuntimeError as exc:
+            print("Material Paint: unavailable previous brush", exc)
+
+
+@bpy.app.handlers.persistent
+def reset_history(_unused):
+    _brush_changes.clear()
+
+
+def register(enable):
+    handlers = bpy.app.handlers
+    if enable:
+        bpy.types.Scene.material_paint_brush_step = StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    else:
+        del bpy.types.Scene.material_paint_brush_step
+        reset_history(None)
+    for collection, callback in ((handlers.load_pre, reset_history), (handlers.undo_pre, history_pre),
+                                 (handlers.redo_pre, history_pre), (handlers.undo_post, history_post),
+                                 (handlers.redo_post, history_post)):
+        if enable:
+            collection.append(callback)
+        else:
+            collection.remove(callback)
 
 
 def checked_pack(root, *, refresh=False):
@@ -98,41 +185,282 @@ def resolve_asset(context, ref):
     raise ValueError("Asset changed or unavailable. Refresh the Asset Browser")
 
 
+def stack_target(context):
+    mat = context.object.active_material
+    return mat.paint_stack.active if mat else None
+
+
+def target_label(context, kind, replace):
+    """Identify both the affected data and the operation before committing a drop."""
+    obj = context.object
+    layer = stack_target(context)
+    if kind == 'brush':
+        return "Activate paint brush"
+    if kind in {'stamp', 'grunge'}:
+        brush = context.tool_settings.image_paint.brush
+        if not brush or brush.image_brush_type != 'DRAW':
+            raise ValueError("Select a Draw brush to use a brush alpha")
+        return "Set mask texture on " + brush.name
+    if kind == 'environment':
+        return "Preview lighting in the 3D Viewport"
+    if not obj.data.uv_layers.active:
+        raise ValueError("Create a UV map on " + obj.name + " before painting")
+    if kind in {'mask', 'generator'}:
+        if not layer:
+            raise ValueError("Select a paint layer before attaching this mask")
+        group = obj.active_material.paint_stack.groups.get(layer.group)
+        if not layer.visible or (group and not group.visible):
+            raise ValueError("Show the layer and its group before attaching a mask")
+        if all(getattr(layer, 'lock_' + channel) for channel in ('color', 'metallic', 'roughness', 'height')):
+            raise ValueError("Unlock a channel on " + layer.name + " before attaching a mask")
+        return "Attach to " + layer.name
+    if layer and not replace:
+        return "Insert above " + layer.name
+    if obj.active_material:
+        return "Replace " + obj.active_material.name + " on " + obj.name
+    return "Create a material on " + obj.name
+
+
 class MATERIAL_OT_paint_asset(AssetReference, bpy.types.Operator):
-    """Use the selected resource on the active paint target"""
+    """Apply the asset to the active material, paint layer or brush"""
     bl_idname = "material.paint_asset"
     bl_label = "Use Paint Asset"
     bl_options = {'UNDO'}
 
+    action: EnumProperty(items=[
+        ('ASK', "Choose", ""), ('INSERT', "Insert", "Add above the active layer"),
+        ('REPLACE', "Replace", "Assign a new material to this slot")],
+        options={'HIDDEN', 'SKIP_SAVE'})
+
     @classmethod
     def poll(cls, context):
-        return bool(context.image_paint_object)
+        return bool(getattr(context, 'image_paint_object', None))
 
-    def execute(self, context):
+    def invoke(self, context, _event):
         try:
-            _, item = resolve_asset(context, self)
-            if item['kind'] == 'brush':
-                return bpy.ops.brush.asset_activate(**self.reference())
-            raise ValueError("Select a material brush")
+            path, item = resolve_asset(context, self)
+            kind = item['kind']
+            target_label(context, kind, False)
+            if kind in {'base', 'smart'} and context.object.active_material:
+                if not stack_target(context):
+                    self.action = 'REPLACE'
+                    return context.window_manager.invoke_props_dialog(self, title=item['title'], confirm_text="Replace")
+                if kind == 'base' and self.action == 'ASK':
+                    self.action = 'INSERT'
+                    return context.window_manager.invoke_props_dialog(self, title=item['title'], confirm_text="Apply")
+            if kind == 'environment':
+                self._preview = io.LightPreview(context, path, item)
+                context.workspace.status_text_set("Lighting preview    •    Esc or click to return")
+                context.window_manager.modal_handler_add(self)
+                return {'RUNNING_MODAL'}
         except (RuntimeError, ValueError, OSError) as exc:
             self.report({'WARNING'}, str(exc))
             return {'CANCELLED'}
+        return self.execute(context)
+
+    def draw(self, context):
+        layout = self.layout
+        if not stack_target(context):
+            layout.label(text=target_label(context, 'base', True), icon='INFO')
+            layout.label(text="Set up paint layers first to keep the shader.")
+            return
+        for action in ('INSERT', 'REPLACE'):
+            layout.prop_enum(self, 'action', action, text=target_label(context, 'base', action == 'REPLACE'))
+
+    def modal(self, context, event):
+        if event.type in {'ESC', 'LEFTMOUSE', 'RIGHTMOUSE', 'RET', 'SPACE', 'Z', 'WINDOW_DEACTIVATE'}:
+            self.cancel(context)
+            return {'CANCELLED'}
+        return {'RUNNING_MODAL'}
+
+    def cancel(self, context):
+        if hasattr(self, '_preview'):
+            self._preview.restore()
+            context.workspace.status_text_set(None)
+
+    def execute(self, context):
+        try:
+            path, item = resolve_asset(context, self)
+            kind = item['kind']
+            target_label(context, kind, self.action == 'REPLACE')
+            insert = bool(stack_target(context))
+            mat = context.object.active_material
+            resolution = mat.paint_stack.resolution if mat else 1024
+            if kind in {'brush', 'grunge', 'stamp'}:
+                previous = brush_ref(context)
+                if kind == 'brush':
+                    if 'FINISHED' not in bpy.ops.brush.asset_activate(**self.reference()):
+                        return {'CANCELLED'}
+                else:
+                    io.equip_alpha(context, path, item)
+                remember_brush(context, previous)
+            elif kind == 'smart':
+                io.steel_from_item(context, item, insert=insert, resolution=resolution)
+            elif kind == 'base':
+                from .material_recipe import apply_base
+                apply_base(context, **io.base_values(path, item), resolution=resolution,
+                           insert=insert and self.action != 'REPLACE')
+            elif kind in {'generator', 'mask'}:
+                from .material_recipe import apply_wear_mask
+                values = io.parameters(item, io.EDGE, ('wear', 'scale', 'seed', 'noise'))
+                apply_wear_mask(context, **values)
+            else:
+                raise ValueError("Preview the lighting in a 3D Viewport")
+        except (RuntimeError, ValueError, OSError) as exc:
+            self.report({'WARNING'}, str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class MATERIAL_OT_paint_asset_drag(AssetReference, bpy.types.Operator):
+    """Drop onto the active paint object. Hold Ctrl to replace the material with a base material"""
+    bl_idname = "material.paint_asset_drag"
+    bl_label = "Drop Paint Asset"
+    bl_options = {'INTERNAL'}
+
+    def invoke(self, context, event):
+        # A completed click or keyboard activation has no future mouse release.
+        if (event.type == 'LEFTMOUSE' and event.value in {'RELEASE', 'CLICK'} or
+                event.type in {'RET', 'NUMPAD_ENTER', 'SPACE'}):
+            bpy.ops.material.paint_asset('INVOKE_DEFAULT', True, **self.reference())
+            return {'FINISHED'}
+        try:
+            _, self._item = resolve_asset(context, self)
+            self._origin = (event.mouse_x, event.mouse_y) if event.type == 'LEFTMOUSE' and event.value == 'PRESS' else None
+            self._object = context.object
+            self._material = self._object.active_material
+            self._layer = getattr(stack_target(context), 'uid', '')
+            target_label(context, self._item['kind'], event.ctrl)
+        except (RuntimeError, ValueError, OSError) as exc:
+            self.report({'WARNING'}, str(exc))
+            return {'CANCELLED'}
+        context.window_manager.modal_handler_add(self)
+        if self._origin:
+            return {'RUNNING_MODAL'}
+        context.window.cursor_modal_set('EYEDROPPER')
+        return {'RUNNING_MODAL'}
+
+    def over_target(self, context, event):
+        from bpy_extras.view3d_utils import region_2d_to_origin_3d, region_2d_to_vector_3d
+        area = context.area
+        if not area or area.type != 'VIEW_3D' or not getattr(context, 'image_paint_object', None):
+            return False
+        if (context.object != self._object or context.object.active_material != self._material
+                or getattr(stack_target(context), 'uid', '') != self._layer):
+            return False
+        region = next(r for r in area.regions if r.type == 'WINDOW')
+        xy = event.mouse_x - region.x, event.mouse_y - region.y
+        if not (0 <= xy[0] < region.width and 0 <= xy[1] < region.height):
+            return False
+        if self._item['kind'] in {'brush', 'grunge', 'stamp', 'environment'}:
+            return True
+        view = area.spaces.active.region_3d
+        origin = region_2d_to_origin_3d(region, view, xy)
+        direction = region_2d_to_vector_3d(region, view, xy)
+        hit, _, _, face, obj, _ = context.scene.ray_cast(context.evaluated_depsgraph_get(), origin, direction)
+        if not hit or obj != self._object:
+            return False
+        if len(obj.material_slots) <= 1:
+            return True
+        return 0 <= face < len(obj.data.polygons) and obj.data.polygons[face].material_index == obj.active_material_index
+
+    def modal(self, context, event):
+        if event.type in {'ESC', 'RIGHTMOUSE', 'WINDOW_DEACTIVATE'}:
+            self.cancel(context)
+            return {'CANCELLED'}
+        if self._origin:
+            x, y = self._origin
+            delta = max(abs(event.mouse_x - x), abs(event.mouse_y - y))
+            if delta < context.preferences.inputs.drag_threshold_mouse:
+                if event.type == 'LEFTMOUSE' and event.value == 'RELEASE':
+                    bpy.ops.material.paint_asset('INVOKE_DEFAULT', True, **self.reference())
+                    return {'FINISHED'}
+                return {'RUNNING_MODAL'}
+            self._origin = None
+            context.window.cursor_modal_set('EYEDROPPER')
+        kind = self._item['kind']
+        replace = kind == 'base' and event.ctrl
+        valid = self.over_target(context, event)
+        if event.type == 'LEFTMOUSE' and event.value == 'RELEASE':
+            self.cancel(context)
+            if not valid:
+                self.report({'WARNING'}, "Drop on the active paint target in the 3D Viewport")
+                return {'CANCELLED'}
+            action = 'REPLACE' if replace else 'INSERT'
+            # The invoked operator owns the single undo step.
+            bpy.ops.material.paint_asset('INVOKE_DEFAULT', True, action=action, **self.reference())
+            return {'FINISHED'}
+        title = self._item['title']
+        destination = target_label(context, kind, replace) if valid else "Move over the active paint target"
+        hint = "    •    Ctrl to replace" if kind == 'base' and self._layer and not replace else ""
+        if valid and kind in {'smart', 'generator', 'mask'}:
+            hint = "    •    Bake missing maps"
+        context.workspace.status_text_set(f"{title}    •    {destination}{hint}    •    Esc to cancel")
+        return {'RUNNING_MODAL'}
+
+    def cancel(self, context):
+        if not self._origin:
+            context.workspace.status_text_set(None)
+            context.window.cursor_modal_restore()
 
 
 class VIEW3D_AST_material_paint(bpy.types.AssetShelf):
     # Popover only, so the existing texture brush shelf stays active.
     bl_space_type = 'EMPTY'
-    bl_options = {'NO_ASSET_DRAG', 'STORE_ENABLED_CATALOGS_IN_PREFERENCES'}
-    bl_activate_operator = "MATERIAL_OT_paint_asset"
+    bl_options = {'STORE_ENABLED_CATALOGS_IN_PREFERENCES'}
+    # Popovers activate on mouse press. Delay the action until click or drop.
+    bl_activate_operator = "MATERIAL_OT_paint_asset_drag"
+    bl_drag_operator = "MATERIAL_OT_paint_asset_drag"
 
     @classmethod
     def poll(cls, context):
-        return bool(context.image_paint_object)
+        return bool(getattr(context, 'image_paint_object', None))
 
     @classmethod
     def asset_poll(cls, asset):
         return (asset.owner_asset_library.type == 'CUSTOM' and
-                asset.metadata.get("material_paint_kind") == 'brush' and asset.id_type == 'BRUSH')
+                _TYPES.get(asset.metadata.get("material_paint_kind")) == asset.id_type)
+
+    @classmethod
+    def draw_context_menu(cls, context, asset, layout):
+        library = asset.owner_asset_library.user_library
+        if not library:
+            return
+        path = Path(asset.full_library_path).relative_to(library.path).as_posix()
+        kind = asset.metadata['material_paint_kind']
+        choose = kind == 'base' and stack_target(context)
+        for action in (('INSERT', 'REPLACE') if choose else ('INSERT',)):
+            try:
+                label = target_label(context, kind, action == 'REPLACE')
+            except ValueError as exc:
+                layout.label(text=str(exc), icon='INFO')
+                return
+            op = layout.operator('material.paint_asset', text=label)
+            op.asset_library_type = 'CUSTOM'
+            op.asset_library_identifier = library.name
+            op.relative_asset_identifier = f"{path}/{_GROUPS[asset.id_type]}/{asset.name}"
+            op.action = action
+
+
+class MATERIAL_OT_paint_save_recipe(bpy.types.Operator):
+    """Save steel settings in an independent pack, excluding geometry, maps and painted scratches"""
+    bl_idname = "material.paint_save_recipe"
+    bl_label = "Save Steel Recipe"
+
+    directory: StringProperty(subtype='DIR_PATH')
+
+    def invoke(self, context, _event):
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        try:
+            path = save_recipe(context, bpy.path.abspath(self.directory))
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.report({'WARNING'}, str(exc))
+            return {'CANCELLED'}
+        self.report({'INFO'}, f"Saved steel recipe in {path.parent.parent.parent}")
+        return {'FINISHED'}
 
 
 def draw_material_shelf(layout, context):
@@ -140,10 +468,18 @@ def draw_material_shelf(layout, context):
     picker = row.operator("wm.call_asset_shelf_popover", text="Material Assets", icon='ASSET_MANAGER')
     picker.name = "VIEW3D_AST_material_paint"
     row.operator("material.paint_library_add", text="", icon='FILE_FOLDER')
+    obj = getattr(context, 'image_paint_object', None)
+    mat = obj and obj.active_material
+    if mat and mat.paint_stack.version == 2:
+        from .material_recipe import read_steel
+        if read_steel(mat.paint_stack):
+            row.operator("material.paint_save_recipe", text="", icon='ASSET_MANAGER')
 
 
 classes = (
     MATERIAL_OT_paint_library_add,
     MATERIAL_OT_paint_asset,
+    MATERIAL_OT_paint_asset_drag,
+    MATERIAL_OT_paint_save_recipe,
     VIEW3D_AST_material_paint,
 )

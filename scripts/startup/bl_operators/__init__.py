@@ -72,6 +72,7 @@ def register():
     from . import (
         bone_selection_sets,
         copy_global_transform,
+        material_shelf,
         paint_stack,
     )
 
@@ -82,6 +83,7 @@ def register():
     bone_selection_sets.register()
     copy_global_transform.register()
     paint_stack.register()
+    material_shelf.register(True)
 
 
 def unregister():
@@ -89,11 +91,13 @@ def unregister():
     from . import (
         bone_selection_sets,
         copy_global_transform,
+        material_shelf,
         paint_stack,
     )
 
     bone_selection_sets.unregister()
     copy_global_transform.unregister()
+    material_shelf.register(False)
     paint_stack.unregister()
 
     for mod in reversed(_modules_loaded):
