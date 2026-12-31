@@ -9,6 +9,7 @@ from . import material_recipe, paint_stack, material_surface_mesh as surf, mater
 
 
 from . import material_surface_projection as projection, material_surface_clone as clone
+from . import material_surface_stamps as stamps
 
 
 LABELS = {'STITCHES': "Stitches", 'RIBBON': "Ribbon", 'DECAL': "Decal"}
@@ -29,6 +30,11 @@ RENDER['PROJECTION'] = projection.paint_projection
 LABELS['CLONE'] = "Clone"
 FIELDS['CLONE'] = ('source_layer', 'width', 'opacity')
 RENDER['CLONE'] = clone.paint_clone
+
+
+LABELS['STAMP'] = "Material Stamp"
+FIELDS['STAMP'] = ('mark', 'width', 'rotation', 'tint', 'relief', 'pressure_height', 'opacity')
+RENDER['STAMP'] = stamps.paint
 
 
 def bind_raster(layer, images):
@@ -62,7 +68,7 @@ def description(layer):
 
 
 def settings(opt):
-    return {key: getattr(opt, key) for key in FIELDS[opt.tool]}
+    return {key: list(opt.tint) if key == 'tint' else getattr(opt, key) for key in FIELDS[opt.tool]}
 
 
 def create(obj, surface, handles, options, tool, layer=None, *, image=None):

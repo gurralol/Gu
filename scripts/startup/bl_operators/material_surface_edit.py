@@ -66,7 +66,7 @@ class Handles:
                         draw('LINE_LOOP', border, (.25, .75, 1., 1.))
                 except ValueError:
                     pass
-            if len(coords) > 1:
+            if len(coords) > 1 and opt.tool != 'STAMP':
                 closed = bpy.context.scene.material_surface.closed
                 draw('LINE_LOOP' if closed else 'LINE_STRIP', coords, (1., .49, .08, 1.))
             for center in coords:

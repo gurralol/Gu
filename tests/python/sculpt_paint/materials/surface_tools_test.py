@@ -337,6 +337,39 @@ class Clone(unittest.TestCase):
             source.create(obj, surface, pts, dict(options, source_layer="Absent"), 'CLONE')
 
 
+class Stamps(unittest.TestCase):
+    def test_multi_channel(self):
+        from bl_operators import material_surface_source as source, material_surface_stamps as stamps
+        obj = setup()
+        surface = surf.Surface(obj, obj.data)
+        stack = obj.active_material.paint_stack
+        mark = handle(surface, 24.5/16, 32.5/64)
+        opt = bpy.context.scene.material_surface
+        opt.tool, opt.width = 'STAMP', .91
+        options = source.settings(opt)
+        for key, *_ in stamps.STAMPS:
+            fields = stamps.paint(surface, stack, 1001, [mark], dict(options, mark=key))
+            self.assertGreater(fields['coverage'].sum(), 2.)
+            self.assertGreater(np.ptp(fields['height']), .04)
+            self.assertGreater(fields['roughness'].max(), .1)
+            self.assertGreater(fields['color'].max(), .1)
+            normal = fields['normal']*2-1
+            np.testing.assert_allclose(np.linalg.norm(normal, axis=-1), 1., atol=1e-5)
+        full = stamps.paint(surface, stack, 1001, [mark], options)
+        weak = stamps.paint(surface, stack, 1001, [dict(mark, pressure=.25)], options)
+        np.testing.assert_allclose(weak['height'], full['height']*.25)
+        np.testing.assert_array_equal(weak['coverage'], full['coverage'])
+        rotated = stamps.paint(surface, stack, 1001, [mark], dict(options, rotation=np.pi*.5))
+        self.assertGreater(np.abs(rotated['normal']-full['normal']).max(), .12)
+        # A quarter turn maps (dx, dy) to (−dy, dx) at the same local mark location.
+        a = full['normal'][32, 29] * 2 - 1
+        b = rotated['normal'][52, 24] * 2 - 1
+        self.assertGreater(np.abs(a[:2]).max(), .01)
+        np.testing.assert_allclose(b, (-a[1], a[0], a[2]), atol=1e-5)
+        layer = source.create(obj, surface, [mark], options, 'STAMP')
+        self.assertTrue(layer.material_outputs['normal'].image.packed_file)
+
+
 if __name__ == '__main__':
     if not unittest.main(argv=[__file__], exit=False).result.wasSuccessful():
         raise AssertionError("Surface tool checks failed")

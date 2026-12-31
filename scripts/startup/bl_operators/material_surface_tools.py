@@ -2,7 +2,7 @@
 """Interactive surface tools for editable Material Paint stacks."""
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatProperty, PointerProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, PointerProperty, StringProperty
 from bpy.types import Operator, Panel, PropertyGroup
 
 from . import material_surface_mesh as surf, material_surface_source as source, paint_stack
@@ -16,6 +16,7 @@ TOOLS = [
     ('DECAL', "Decal", "Place an image over a curved surface across UV seams"),
     ('PROJECTION', "Projection", "Project an image or its luminance from the 3D View"),
     ('CLONE', "Aligned Clone", "Copy surface channels with a fixed offset from one frozen source"),
+    ('STAMP', "Material Stamp", "Stamp coordinated color, roughness, metallic, height and normals"),
 ]
 MODES = [
     ('FACE', "Face", "The clicked polygon"),
@@ -59,6 +60,11 @@ class MaterialSurfaceSettings(PropertyGroup):
     stencil: BoolProperty(name="Use as Stencil")
     invert: BoolProperty(name="Invert Stencil")
     source_layer: StringProperty(name="Source Layer", description="Leave empty to sample the active layer")
+    mark: EnumProperty(name="Mark", items=source.stamps.STAMPS)
+    tint: FloatVectorProperty(name="Tint", subtype='COLOR', size=3, min=0, max=1, default=(.61, .65, .71))
+    relief: FloatProperty(name="Relief", min=-1., max=1., default=.12, precision=3)
+    pressure_height: BoolProperty(name="Pressure for Height", default=True,
+                                  description="Modulate height and the normal slope independently of opacity")
     mode: EnumProperty(name="Region", items=MODES)
     action: EnumProperty(name="Coverage", items=[
         ('ADD', "Add", "Reveal the chosen area"), ('SUBTRACT', "Subtract", "Erase the chosen area"),
@@ -155,6 +161,8 @@ class MATERIAL_OT_surface_draw(Operator):
             if self._handles else "Left click to fill   •   Ctrl click to erase   •   Esc to cancel")
         if self._tool == 'PROJECTION':
             context.workspace.status_text_set("Drag image   •   Enter project   •   Esc cancel and restore view")
+        if self._tool == 'STAMP':
+            context.workspace.status_text_set("Click to place stamps   •   Drag to adjust   •   Enter apply   •   Esc cancel")
         if self._tool == 'CLONE':
             context.workspace.status_text_set(
                 "Pick source   •   Click or drag destination   •   Enter clone   •   Esc cancel")

@@ -312,7 +312,7 @@ operations, publish peak memory and an explicit fallback when the budget is insu
 - [x] **12.4** Add decal placement, surface wrapping, projection depth, backface limits, handles, opacity and channel selection. Test a curved helmet, a thin wall and multiple UV tiles.
 - [x] **12.5** Add projected reference images and stencils with lockable camera, flip, scale and rotation. Restore viewport state on cancel. Verify color handling against imported swatches.
 - [x] **12.6** Add aligned multi-channel clone with source-layer selection, fixed offset and a snapshot to prevent feedback. Test copying normal details across tangent changes.
-- [ ] **12.7** Add correlated material stamps for bolts, scars, seams and panels. Rotate tangent normals with the stamp. Support pressure-controlled height separately from opacity.
+- [x] **12.7** Add correlated material stamps for bolts, scars, seams and panels. Rotate tangent normals with the stamp. Support pressure-controlled height separately from opacity.
 - [ ] **12.8** Introduce deterministic particle trails for rain, drips, cracks and impact scatter. Limit step count, respect boundaries and save seed and field settings. Compare interactive and replay paths.
 - [ ] **12.9** Run a practical painting review with mouse and physical tablet, quick tool switching and 2D/3D interchange. Check pressure calibration, hover cursor, Ctrl erase, keyboard navigation and legacy shortcuts.
 
@@ -634,3 +634,5 @@ measurements where relevant, limitations and the path to any external review fil
 **13.3** — Factory f50030167c5e `delivery_templates.py` round-tripped the template in a .blend. Independent Blender readback checked straight sRGB, premultiplication, inversion, constants, transparent padding, range warnings, bottom-up TGA, PNG8/16 and float EXR. Traversal and invalid filename tokens were rejected. `delivery_live.py -- templates DIR` tested empty state, both UI scales, editing, export and undo. See Stage5/Delivery and [delivery guide](materials/DELIVERY.md). The sRGB transfer assumes linear Rec. 709. Padding uses local coverage within each tile.
 
 **12.6** — Eleven factory surface checks passed. Transferring a signed engraving across a mirrored UV seam changed tangent X from +0.6 to −0.6 while preserving Z, metallic, roughness and height. Changed the source color and verified regenerated pixels exactly matched the frozen snapshot. CLONE foreground checked cancel, two picks, confirmation and undo. Packed snapshots retain source resolution and can increase file size.
+
+**12.7** — Twelve surface checks passed. Verified four stamp profiles and exact quarter-turn normal components at matching world positions despite different UV axis scales. An injected pressure value of 0.25 quartered height while preserving coverage. STAMP foreground checked two placements, cancel, undo and larger controls. Physical pen pressure remains unverified.

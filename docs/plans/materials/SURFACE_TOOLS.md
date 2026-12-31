@@ -37,3 +37,7 @@ Choose **Projection** in the 3D View, select an image and set Scale, Rotation an
 Choose a source layer in the active set. Leave the field blank for the current layer. Start a clone, click the source, then click or drag the destination. Subsequent points extend the aligned stroke. Enter saves a new layer. Ctrl Z undoes that insertion. The offset is measured in world space with the initial surface normals aligned. Mirrored or rotated UVs change the destination tangent basis for copied normal details.
 
 The tool takes a packed snapshot of the isolated layer's color, roughness, metallic, signed height, coverage and optional authored normal. It excludes the parent folder blend. Edits use that snapshot even after the original changes. Start another clone to sample the source again. The snapshot keeps the original resolution and adds several full-resolution floating-point images to the file.
+
+## Material Stamp
+
+Choose Bolt, Scar, Seam or Panel. Set Tint, Width, Rotation and signed Relief. Place several marks on one layer with repeated clicks. Drag a handle to move it. **Pressure for Height** scales relief and tangent slope from the pen pressure at contact while coverage and layer opacity stay separate. A mouse applies full pressure. Height, roughness, metallic and color use the same local mark coordinates. Authored normal images are available to export and channel inspection.
