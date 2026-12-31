@@ -44,11 +44,48 @@ def start():
 
 def open_library():
     root = directory / 'Core'
-    if not root.is_dir():
-        root = directory / 'Assembly'
     material_shelf.register_library(bpy.context, root)
     assert len(material_browser.catalog().entries) >= 100
-    show("browser-library", filters)
+    show("browser-library", move)
+
+
+def move():
+    bpy.context.window.event_simulate(type='MOUSEMOVE', value='NOTHING', x=310, y=490)
+    step(details)
+
+
+def details():
+    state = bpy.context.window_manager.material_browser
+    selected = material_browser.matches(state)[0]
+    bpy.context.object.active_material.paint_stack.resolution = 128
+    area = next(a for a in bpy.context.screen.areas if a.type == 'VIEW_3D')
+    region = next(r for r in area.regions if r.type == 'WINDOW')
+    with bpy.context.temp_override(area=area, region=region):
+        assert bpy.ops.material.browser_details('INVOKE_DEFAULT', token=selected.token) == {'FINISHED'}
+
+    def capture():
+        bpy.ops.screen.screenshot(filepath=str(directory / "browser-details.png"))
+        dismiss()
+        step(preview)
+    step(capture)
+
+
+def preview():
+    obj = bpy.context.object
+    old = obj.active_material
+    selected = material_browser.matches(bpy.context.window_manager.material_browser)[0]
+    assert bpy.ops.material.browser_preview('INVOKE_DEFAULT', token=selected.token) == {'RUNNING_MODAL'}
+    assert obj.active_material != old
+
+    def check():
+        assert obj.active_material == old
+        filters()
+
+    def capture():
+        bpy.ops.screen.screenshot(filepath=str(directory / "browser-preview.png"))
+        dismiss()
+        step(check)
+    step(capture, 2)
 
 
 def filters():

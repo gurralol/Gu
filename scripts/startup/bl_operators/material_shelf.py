@@ -234,6 +234,25 @@ def target_label(context, kind, replace):
     return "Create a material on " + obj.name
 
 
+def apply_material(context, path, item, *, insert, resolution):
+    kind = item["kind"]
+    if item['features'] == ['material-paint-core-v1']:
+        from .material_shelf_core import apply
+        apply(context, path, item, insert=insert, resolution=resolution)
+    elif kind == 'smart':
+        io.steel_from_item(context, item, insert=insert, resolution=resolution)
+    elif kind == 'base':
+        from .material_recipe import apply_base
+        apply_base(context, **io.base_values(path, item), resolution=resolution,
+                   insert=insert)
+    elif kind in {'generator', 'mask'}:
+        from .material_recipe import apply_wear_mask
+        values = io.parameters(item, io.EDGE, ('wear', 'scale', 'seed', 'noise'))
+        apply_wear_mask(context, **values)
+    else:
+        raise ValueError("Preview the lighting in a 3D Viewport")
+
+
 class MATERIAL_OT_paint_asset(AssetReference, bpy.types.Operator):
     """Apply the asset to the active material, paint layer or brush"""
     bl_idname = "material.paint_asset"
@@ -307,21 +326,8 @@ class MATERIAL_OT_paint_asset(AssetReference, bpy.types.Operator):
                 else:
                     io.equip_alpha(context, path, item)
                 remember_brush(context, previous)
-            elif item['features'] == ['material-paint-core-v1']:
-                from .material_shelf_core import apply
-                apply(context, path, item, insert=insert and self.action != 'REPLACE', resolution=resolution)
-            elif kind == 'smart':
-                io.steel_from_item(context, item, insert=insert, resolution=resolution)
-            elif kind == 'base':
-                from .material_recipe import apply_base
-                apply_base(context, **io.base_values(path, item), resolution=resolution,
-                           insert=insert and self.action != 'REPLACE')
-            elif kind in {'generator', 'mask'}:
-                from .material_recipe import apply_wear_mask
-                values = io.parameters(item, io.EDGE, ('wear', 'scale', 'seed', 'noise'))
-                apply_wear_mask(context, **values)
             else:
-                raise ValueError("Preview the lighting in a 3D Viewport")
+                apply_material(context, path, item, insert=insert and self.action != 'REPLACE', resolution=resolution)
             from . import material_browser
             index = material_browser.catalog()
             entry = index.entries.get(str(path.parents[2]) + '/' + item['id'])

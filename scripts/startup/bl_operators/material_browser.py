@@ -3,11 +3,13 @@
 from pathlib import Path
 
 import bpy
+import bpy.utils.previews
 from bpy.props import BoolProperty, EnumProperty, IntProperty, PointerProperty, StringProperty
 
-from . import material_catalog, material_pack
+from . import material_browser_preview as preview, material_catalog, material_pack
 
 _catalog = None
+_icons = None
 PER_PAGE = 6
 
 
@@ -39,6 +41,7 @@ class MaterialBrowserState(bpy.types.PropertyGroup):
     query: StringProperty(name="Search materials", update=changed, options={'TEXTEDIT_UPDATE'})
     filters: BoolProperty(name="Show Filters")
     selected: StringProperty(options={'HIDDEN'})
+    details: StringProperty(options={'HIDDEN'})
     page: IntProperty(min=0, options={'HIDDEN'})
 
 
@@ -120,16 +123,46 @@ def action(layout, kind, icon, *, text="", token="", selected=False):
     op.token = token
 
 
+def thumbnail(entry):
+    global _icons
+    data = entry.item['preview'].get('detail')
+    if not data or entry.status != 'Available' or bpy.app.background:
+        return 0
+    if _icons is None:
+        _icons = bpy.utils.previews.new()
+    key = data['sha256']
+    if key not in _icons:
+        path = (entry.root / entry.item['path']).with_name("detail.png")
+        try:
+            if path.stat().st_size != data['bytes'] or material_pack.file_digest(path) != key:
+                return 0
+            _icons.load(key, str(path), 'IMAGE')
+        except (OSError, RuntimeError):
+            return 0
+    return _icons[key].icon_id
+
+
+def preview_button(layout, context, entry):
+    obj = getattr(context, 'object', None)
+    if entry.item['kind'] in preview.OBJECT_TYPES and entry.status == 'Available' and available(context, entry):
+        if obj and obj.type == 'MESH' and obj.mode in {'OBJECT', 'TEXTURE_PAINT'}:
+            layout.operator("material.browser_preview", icon='HIDE_OFF').token = entry.token
+        else:
+            layout.label(text="Select a mesh to preview", icon='INFO')
+
+
 def draw_selection(layout, context, entry):
     from . import material_shelf
-    layout.label(text=entry.item['title'], translate=False)
+    layout.operator("material.browser_details", text="Details", icon='INFO').token = entry.token
+    preview_button(layout, context, entry)
     lib = available(context, entry)
     if not lib:
         layout.label(text="Library unavailable", icon='ERROR')
     elif entry.item['type'] not in material_shelf._GROUPS:
         layout.label(text="Open in the Asset Browser", icon='INFO')
     elif not getattr(context, 'image_paint_object', None):
-        layout.label(text="Use in Texture Paint", icon='INFO')
+        if entry.item['kind'] not in preview.OBJECT_TYPES:
+            layout.label(text="Use in Texture Paint", icon='INFO')
     else:
         item = entry.item
         group = material_shelf._GROUPS[item['type']]
@@ -210,6 +243,9 @@ class VIEW3D_PT_material_browser(bpy.types.Panel):
 
 classes = (
     MaterialBrowserState,
+    preview.MATERIAL_OT_browser_details,
+    preview.VIEW3D_PT_material_browser_details,
+    preview.MATERIAL_OT_browser_preview,
     MATERIAL_OT_browser_action,
     MATERIAL_PT_material_browser,
     VIEW3D_PT_material_browser,
@@ -217,9 +253,12 @@ classes = (
 
 
 def register(enable):
-    global _catalog
+    global _catalog, _icons
     if enable:
         bpy.types.WindowManager.material_browser = PointerProperty(type=MaterialBrowserState, options={'SKIP_SAVE'})
     else:
+        if _icons is not None:
+            bpy.utils.previews.remove(_icons)
+            _icons = None
         del bpy.types.WindowManager.material_browser
         _catalog = None

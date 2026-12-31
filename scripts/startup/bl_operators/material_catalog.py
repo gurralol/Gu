@@ -18,6 +18,7 @@ class Entry:
     item: dict
     installed: bool
     status: str
+    size: int
     facets: tuple
     text: str
 
@@ -39,7 +40,13 @@ class Entry:
                   source['license'] or "Unspecified", status)
         text = ' '.join((item['title'], item['id'], item['catalog'], *item['tags'], *item['synonyms'],
                          *facets)).casefold()
-        return cls(Path(root), pack, item, installed, status, facets, text)
+        total = item['bytes'] + sum(item['preview'].get(view, {}).get('bytes', 0)
+                                    for view in ('detail', 'example'))
+        try:
+            total += (Path(root) / item['path']).with_name('manifest.json').stat().st_size
+        except OSError:
+            pass
+        return cls(Path(root), pack, item, installed, status, total, facets, text)
 
 
 class Catalog:

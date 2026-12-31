@@ -9,6 +9,7 @@ from bl_operators import material_browser as browser, material_catalog as catalo
 
 sys.path.insert(0, str(Path(__file__).parent))
 from shelf import make_pack, reference
+from shelf_apply import build
 
 
 def test_views(folder):
@@ -57,9 +58,67 @@ def test_views(folder):
     print("PASS six browser views, eight metadata filters, favorites and shelf history")
 
 
+def test_preview(folder):
+    root = folder / 'preview'
+    items = build(root)
+    ctx = bpy.context
+    material_shelf.register_library(ctx, root)
+    obj = ctx.object
+    old = obj.active_material
+    old.paint_stack.resolution = 64
+    snapshot = lambda: tuple(len(group) for group in (bpy.data.materials, bpy.data.node_groups, bpy.data.images))
+    baseline = snapshot()
+    trial = None
+    for kind in ('base', 'smart', 'base'):
+        selected = browser.catalog().entries[str(root) + '/' + items[kind]['id']]
+        data = dict(browser.preview.details(selected))
+        assert {'Use', 'On disk', 'Package', 'Source', 'Surface', 'Inputs', 'Required bakes'} <= set(data)
+        trial = browser.preview.Trial(ctx, selected)
+        trial.begin(ctx)
+        assert obj.active_material != old and obj.active_material.paint_stack.active
+        trial.finish(ctx, False)
+        assert old == obj.active_material
+        assert snapshot() == baseline, (snapshot(), baseline)
+    trial = browser.preview.Trial(ctx, selected)
+    trial.begin(ctx)
+    trial.finish(ctx, True)
+    applied = obj.active_material
+    assert applied != old and applied.paint_stack.active
+    assert browser.catalog().recent[0] == selected.key
+    selected = browser.catalog().entries[str(root) + '/' + items['mask']['id']]
+    baseline = snapshot()
+    trial = browser.preview.Trial(ctx, selected)
+    trial.begin(ctx)
+    assert obj.active_material != applied
+    trial.finish(ctx, False)
+    assert obj.active_material == applied and snapshot() == baseline
+    assert not applied.paint_stack.active.effects
+    # A linked duplicate uses an object override while previewing. Neither copy may inherit it.
+    duplicate = obj.copy()
+    ctx.collection.objects.link(duplicate)
+    trial = browser.preview.Trial(ctx, selected)
+    trial.begin(ctx)
+    assert obj.material_slots[0].link == 'OBJECT' and duplicate.active_material == applied
+    trial.finish(ctx, False)
+    assert obj.material_slots[0].link == 'DATA' and obj.active_material == applied
+    assert snapshot() == baseline
+    bpy.data.objects.remove(duplicate, do_unlink=True)
+    obj.data.materials.clear()
+    ctx.view_layer.update()
+    assert not obj.material_slots
+    selected = browser.catalog().entries[str(root) + '/' + items['base']['id']]
+    trial = browser.preview.Trial(ctx, selected)
+    trial.begin(ctx)
+    trial.finish(ctx, False)
+    assert not obj.material_slots and snapshot() == baseline, (len(obj.material_slots), snapshot(), baseline,
+                                                                [(im.name, im.users) for im in bpy.data.images])
+    print("PASS material previews, cancel rollback, asset details, apply and isolated mask")
+
+
 def main():
     with tempfile.TemporaryDirectory() as output:
         test_views(Path(output))
+        test_preview(Path(output))
 
 
 if __name__ == '__main__':
