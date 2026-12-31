@@ -192,7 +192,7 @@ adding more generator types.
 - [x] **4.5** Add GPU kernels for the measured dominant blends, levels, masks and pattern sampling through Blender GPU APIs. Batch dispatches and dirty uploads. Compare each kernel with CPU before enabling it by default.
 - [x] **4.6** Recover from unavailable compute, allocation failure and device loss. Retry smaller batches or CPU. Avoid partial publication. Exercise the failure path in foreground tests with a simulated device fault.
 - [x] **4.7** Add bounded disk spill for recomputable tiles with atomic writes and versioned invalidation. Handle corrupt cache, full disk, read-only directories and cleanup. Deleting the cache must leave saved work intact.
-- [ ] **4.8** Run the performance matrix below. Log transfers, eviction and main-thread stalls. Choose tile size and defaults from measurements. Test repeated file opens for resource leaks.
+- [x] **4.8** Run the performance matrix below. Log transfers, eviction and main-thread stalls. Choose tile size and defaults from measurements. Test repeated file opens for resource leaks.
 
 ### 5. Material Paint workspace and layer operations
 
@@ -235,6 +235,9 @@ adding more generator types.
 - [x] **7.5** Add skin variation, pores, veins, scale ridges, fabric weave, seam wear and painterly highlights. Share existing surface settings without coupling edits to sculpt layers.
 - [x] **7.6** Create Smart Material from a folder and Smart Mask from effects. Classify dependencies as portable, bind-on-apply or object-specific. Offer to exclude or freeze local paint. Show exactly what a recipe will include.
 - [x] **7.7** Add drag-to-insert, editable instances, local copies, reset, replace and deliberate version updates with a change preview. Preserve local paint and expose conflicts. Verify two instances do not share accidental state.
+
+- [ ] **7.7b** Preserve image tile undo data when replaying from a fresh background Blender session.
+- [ ] **7.7c** Verify the combined Stage 3 interface, install and regression suites.
 
 ## Stage 4 · Procedural authoring
 
@@ -522,3 +525,5 @@ measurements where relevant, limitations and the path to any external review fil
 **5.9** — Use **Inspect** in the Material Paint 3D header, or search for **Inspect Paint View**. Active-tile channel solo, mask tint and adjustable UV checks share a viewport draw handler. Neutral Lighting exposes environment rotation. Restore View reinstates prior overlays and lighting. Factory cdb024ffe34e passed `view_test.py` with scalar, HDR, normal and user channels, inverted masks, split material slots and three shading modes. `view_window.py` verified rendered checker and overlay pixels, live synthetic tilt and pressure, keyboard search, save callbacks and restoration at 1120×780 and 125% UI under the guarded allocator. See `~/Documents/ChatGPT/BlendPhys/Materials/Stage3/Inspection`. The preview texture is capped at 1024 px. Hardware tablet ergonomics are unverified. When the cursor is over an editor, the workspace keeps the source widths to avoid a failed area-move poll.
 
 **7.7** — A search for a freshly authored Smart Material in the native shelf survived drag cancel, drop and undo. Two instances stayed independent. Reset, published revisions, stale-version rejection, replacement, detach, offline reopening and wrong-kind conflicts passed. Updates preserve local paint and untagged effects, block structural mismatches and show affected controls first. Preview pixels only include published content. Use a separate insertion for incompatible layouts.
+
+**4.8** — [Runtime matrix](materials/RUNTIME.md) records all trials, main-thread stalls, transfers and memory. Kept 256 px blocks. Four dense 2K layers favored CPU and eight favored compute. Legacy median through swap 88.35 ms versus 88.44 ms baseline. Reduced previews at 2K met 100 ms p95. Full 4K refinement still took 1.15 s median. Synthetic redraws do not certify physical display FPS. At 4K with 20 layers, peak RSS reached 2,379 MiB. Sparse 8K requests across four UDIMs reached 2,618 MiB. The first endurance process received SIGTERM after 1,252 s. A second completed 601 s. Across both, 3,800 edits and 380 reloads kept 15 images, zero pending jobs and zero retained preview bytes at each sample. The alternating-file variant also passed. Continuous 30-minute verification remains open. Release 43afb19dc828 passed runtime 14/14, evaluator 10/10 and foreground GPU recovery and eligibility checks.

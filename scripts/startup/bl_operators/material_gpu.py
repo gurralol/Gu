@@ -186,7 +186,9 @@ class Engine:
         return result[..., 0].copy()
 
     def eligible(self, layers, samples, shape):
-        if self.automatic and (len(layers) < 3 or shape[0]*shape[1] < 4096):
+        # At 2K with independent coverage, transfers dominate four layers. Eight layers
+        # favor 256 px compute blocks. Keep short stacks and narrow edges on the CPU.
+        if self.automatic and (len(layers) < 6 or shape[0]*shape[1] < 32768):
             return False
         return (shape[2] in {1, 3} and shape[0]*len(layers) <= 8192 and
                 all(not layer.isolated and layer.blend in MODES for layer in layers) and

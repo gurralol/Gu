@@ -44,6 +44,12 @@ def fixture():
 
 def compare(stack):
     cache = cpu.Cache(cpu_bytes=0, gpu_bytes=64*1024**2)
+    inputs = cpu._Inputs(stack, None, 1001, cache=cache, backend='AUTO')
+    engine = inputs.gpu
+    layers, images = cpu._extract(inputs, 'color', 1)
+    assert not engine.eligible(layers[:4], images, (256, 256, 3))
+    assert not engine.eligible(layers, images, (128, 128, 3))
+    assert engine.eligible(layers, images, (256, 256, 3))
     peak = 0.
     for role in cpu.CHANNELS:
         for base in (None, .4):
