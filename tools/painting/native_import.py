@@ -113,6 +113,7 @@ def convert_copy(material):
 
     try:
         legacy = material.paint_stack
+        result.property_unset("paint_stack")
         native = result.native_paint
         native.initialize(resolution=legacy.resolution)
         folders = set()
@@ -162,7 +163,6 @@ def convert_copy(material):
         for node in result.node_tree.nodes:
             if node.get('paint_uid') and node.type == 'TEX_IMAGE' and node.image in duplicates:
                 node.image = duplicates[node.image]
-        result.property_unset("paint_stack")
         result.use_fake_user = True
         return result
     except Exception:

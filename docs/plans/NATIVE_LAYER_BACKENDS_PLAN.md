@@ -53,7 +53,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 15.3d Verify pending worker cancellation and timed recovery on a combined project once native scheduling is available.
 - [x] 15.4a Build a non-destructive V1/V2 importer with a dry-run report. Preserve stable references, hidden data, original packed bytes and user shader wiring. Isolate ambiguous or unsupported stacks for recovery, retain their legacy data and block destructive conversion. Test repeated migration, future versions and rollback using an untouched original.
 - [x] 15.4b Preserve ordered group membership, visibility, opacity and isolation. Reject ambiguous group hierarchies.
-- [ ] 15.4c Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit all managed links and require fixture parity before cutover.
+- [x] 15.4c Prevent native and legacy setup from attaching competing stacks to the same material.
+- [ ] 15.4d Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit all managed links and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -81,7 +82,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 
 ### 18. Connect the renderer and existing workflows
 
-- [ ] 18.1 Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
+- [ ] 18.1a Publish packed single-tile color, roughness and metallic outputs with a reversible Principled connection. Verify constant node count, Cycles and EEVEE.
+- [ ] 18.1b Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
 - [ ] 18.2 Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [ ] 18.3 Switch the UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [ ] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
@@ -134,6 +136,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 16.3b — Foreground native_cancel.py reproduced Escape writing a deferred fill after undo restoration in both editors. Before the fix 27,620 components changed in 3D and all 65,536 changed in 2D. Suppress the final fill on cancel. Both modes passed exact cancellation, a completed fill and undo via simulated events in separate factory windows.
 
 17.4a — The opt-in native preview reads ImBuf change histories and compares ordered settings. native_incremental.py matched full evaluation after randomized pixels, reorder, opacity, visibility, projected strokes, undo, redo, eviction, reopen and packed reload. The unchanged request processed zero blocks. All 15 stroke, undo and redo requests processed 4 of 16 blocks. A reload without an external path retained the packed source. Normals conservatively refresh in full. Existing authored images and edited previews refused.
+
+15.4c — Both entry points now reject a competing stack. native_import_test.py reproduced protected legacy setup, copied data, checked the reverse operator poll, then reloaded the converted result. Conversion clears only the unassigned duplicate before initializing it.
 
 ## Part II — Harden and optimize native sculpt layers
 

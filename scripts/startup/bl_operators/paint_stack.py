@@ -1919,7 +1919,8 @@ class MATERIAL_OT_paint_stack_setup(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         mat = getattr(context.object, "active_material", None)
-        return bool(mat and mat.is_editable and not mat.paint_stack.version and
+        return bool(mat and mat.is_editable and not getattr(getattr(mat, "native_paint", None), "version", 0) and
+                    not mat.paint_stack.version and
                     not mat.paint_stack.layers and principled(mat))
 
     def execute(self, context):

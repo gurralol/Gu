@@ -21,10 +21,22 @@ def inspect(mat):
 def check(mat):
     assert not list(native_import.issues(mat)), list(native_import.issues(mat))
     before = snapshot(mat)
+    try:
+        mat.native_paint.initialize(resolution=mat.paint_stack.resolution)
+    except RuntimeError as error:
+        assert "separate material" in str(error)
+    else:
+        raise AssertionError("Native setup accepted a material with a legacy stack")
+    assert snapshot(mat) == before
     result = native_import.convert_copy(mat)
     assert snapshot(mat) == before
     assert mat.native_paint.version == 0
     assert result.native_paint.is_valid and not result.paint_stack.layers
+    obj = bpy.context.object
+    original = obj.active_material
+    obj.active_material = result
+    assert not bpy.ops.material.paint_stack_setup.poll()
+    obj.active_material = original
     layers = [entry for entry in result.native_paint.entries if entry.kind == 'LAYER']
     assert [entry.uid for entry in layers] == [layer.uid for layer in mat.paint_stack.layers]
     for layer, entry in zip(mat.paint_stack.layers, layers):
