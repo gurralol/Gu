@@ -67,7 +67,7 @@ def test(folder):
     layer.paint_rgb = True
     channel = stack.add('CHANNEL', role='color', parent_uid=layer.uid)
     image = bpy.data.images.new("Tiles", 32, 32, tiled=True, alpha=True)
-    image.filepath_raw = "//Tiles.<UDIM>.png"
+    image.filepath_raw = str(folder / "Tiles.<UDIM>.png")
     with bpy.context.temp_override(edit_image=image):
         bpy.ops.image.tile_add(number=1011, count=1, width=32, height=32, fill=True, alpha=True)
     for index, tile in enumerate(image.tiles):
@@ -77,9 +77,18 @@ def test(folder):
     stack.add('TARGET', image=image, parent_uid=channel.uid)
     export(folder / 'sparse')
     verify(folder / 'sparse', (1001, 1011))
+    packed = [entry.packed_file.data for entry in image.packed_files]
+    assert len(packed) == 2
     image.tiles.new(1012)
     export(folder / 'incomplete', success=False)
     assert not (folder / 'incomplete').exists()
+    assert [entry.packed_file.data for entry in image.packed_files] == packed
+    # Reload with an incomplete disk set. Tile 1011 exists only in the project.
+    (folder / 'Tiles.1001.png').write_bytes(packed[0])
+    image.reload()
+    assert [entry.packed_file.data for entry in image.packed_files] == packed
+    assert {tile.number for tile in image.tiles} >= {1001, 1011}
+    verify(folder / 'sparse', (1001, 1011))
     assert not mat.node_tree.nodes
     print("PASS exact offline EXR maps, signed height, normals, sparse tiles and rollback")
 

@@ -3399,7 +3399,9 @@ void BKE_image_signal(Main *bmain, Image *ima, ImageUser *iuser, int signal)
         const int tot_viewfiles = image_num_viewfiles(ima);
         const int tot_files = tot_viewfiles * ima->tiles.count();
 
-        if (!BLI_listbase_count_is_equal_to(&ima->packedfiles, tot_files)) {
+        if (ima->source != IMA_SRC_TILED &&
+            !BLI_listbase_count_is_equal_to(&ima->packedfiles, tot_files))
+        {
           /* in case there are new available files to be loaded */
           image_free_packedfiles(ima);
           BKE_image_packfiles(nullptr, ima, ID_BLEND_PATH(bmain, &ima->id));
@@ -3434,7 +3436,14 @@ void BKE_image_signal(Main *bmain, Image *ima, ImageUser *iuser, int signal)
         STRNCPY(filepath, ima->filepath);
         BLI_path_abs(filepath, ID_BLEND_PATH_FROM_GLOBAL(&ima->id));
         bool result = BKE_image_get_tile_info(filepath, &new_tiles, &new_start, &new_range);
-        if (result) {
+        if (result && BKE_image_has_packedfile(ima)) {
+          /* Disk can contain only part of a packed character. Add newly discovered
+           * tiles without erasing the ones that only exist in the blend file. */
+          for (LinkData &new_tile : new_tiles) {
+            BKE_image_add_tile(ima, POINTER_AS_INT(new_tile.data), nullptr);
+          }
+        }
+        else if (result) {
           /* Because the prior and new list of tiles are both sparse sequences, we need to be sure
            * to account for how the two sets might or might not overlap. To be complete, we start
            * the refresh process by clearing all existing tiles, stopping when there's only 1 tile
@@ -4460,7 +4469,19 @@ static ImBuf *image_load_image_file(
   }
 
   /* this should never happen, but just playing safe */
-  if (!is_sequence && has_packed) {
+  if (is_tiled && has_packed) {
+    /* A read of an unfilled tile must never discard the packed siblings. Only
+     * fall back to disk for a tile with no packed source of its own. */
+    const int number = image_get_tile_number_from_iuser(ima, iuser);
+    has_packed = false;
+    for (const ImagePackedFile &file : ima->packedfiles) {
+      if (file.tile_number == number && file.packedfile) {
+        has_packed = true;
+        break;
+      }
+    }
+  }
+  else if (!is_sequence && has_packed) {
     const int totfiles = tot_viewfiles * ima->tiles.count();
     if (!BLI_listbase_count_is_equal_to(&ima->packedfiles, totfiles)) {
       image_free_packedfiles(ima);
