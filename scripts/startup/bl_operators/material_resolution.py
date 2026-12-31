@@ -42,19 +42,25 @@ def preflight(context):
 
 
 @contextmanager
-def stage(context, obj, source):
+def stage(context, obj, source, *, transfer=False):
     before = {im.session_uid for im in bpy.data.images}
     original = obj.active_material
-    slot = obj.material_slots[obj.active_material_index]
-    link = slot.link
+    slots = [(slot, slot.link) for i, slot in enumerate(obj.material_slots)
+             if (i == obj.active_material_index if transfer else slot.material == original)]
+    shared = (obj.data.users > 1 or not obj.data.is_editable or
+              (original and original.users-int(original.use_fake_user) > len(slots)))
+    name = source.name
     changed = source.copy()
     try:
         # Keep stable IDs inside a resized texture set. When transferring to a separate mesh
         # allocate a new namespace as for a local copy.
-        if original != source:
+        if transfer or shared:
             ids = v2.remap_copy(changed)
             v2.copy_surface_controls(changed, obj.data, ids)
-        v2.assign_material(obj, changed)
+        for slot, link in slots:
+            if obj.data.users > 1 or not obj.data.is_editable:
+                slot.link = 'OBJECT'
+            slot.material = changed
         stack = changed.paint_stack
         stack.source_object = obj
         stack.uv_map = obj.data.uv_layers.active.name
@@ -62,9 +68,15 @@ def stage(context, obj, source):
         yield stack
         context.view_layer.update()
         ps.select_canvas(changed)
+        # Keep the exported {set} token stable without renaming a shared material.
+        if not transfer and not source.users:
+            source.name = "Previous " + name
+            changed.name = name
     except Exception:
-        slot.link = link
-        slot.material = original
+        for slot, link in slots:
+            slot.link = link
+            if slot.material != original:
+                slot.material = original
         if original:
             ps.select_canvas(original)
         bpy.data.materials.remove(changed)

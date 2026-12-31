@@ -79,5 +79,29 @@ def raster_graph():
     print("PASS graph and steel")
 
 
+def repeated_slots():
+    stack = make(64)
+    obj = ctx.object
+    name = stack.id_data.name
+    obj.data.materials.append(stack.id_data)
+    obj.data.polygons[0].material_index = 1
+    original = obj.active_material
+    ticks = iter([False, True])
+    try:
+        res.resize(ctx, 128, cancel=lambda: next(ticks))
+    except ValueError:
+        pass
+    assert all(s.material == original for s in obj.material_slots)
+    resized = res.resize(ctx, 128)
+    assert all(s.material == resized.id_data for s in obj.material_slots)
+    assert resized.id_data.name == name and resized.uid == stack.uid
+    other = obj.copy()
+    ctx.collection.objects.link(other)
+    local = res.resize(ctx, 96)
+    assert all(s.material == local.id_data for s in obj.material_slots)
+    assert other.active_material == resized.id_data and local.uid != resized.uid
+
+
 recorded('large' in sys.argv)
+repeated_slots()
 raster_graph()

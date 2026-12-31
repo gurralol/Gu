@@ -120,10 +120,7 @@ def transfer(context, mode, limit):
     tally = np.sum([np.bincount(state.ravel(), minlength=5) for state, _, _ in maps.values()], axis=0)
     context.view_layer.objects.active = dest
     try:
-        with res.stage(context, dest, material) as stack:
-            if previous == material:
-                from .material_stack_v2 import remap_copy
-                remap_copy(stack.id_data)
+        with res.stage(context, dest, material, transfer=True) as stack:
             # Never reinterpret old surface handles as vertex IDs on a new mesh.
             for layer in stack.layers:
                 if mode != 'TOPOLOGY' and layer.get("gu_surface_tool"):
