@@ -280,6 +280,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3p2 A2. Add native rename, safe removal and group editing, and expose the active target in both editors.
 - [x] 18.3p3 A3. Complete native channel, stock material, inspection and export controls.
 - [x] 18.3p4 Start painting in the current workspace, restore the standard editor headers and rebuild the Properties panel around one layer list.
+- [x] 18.3p5a Define move and nesting rules for layers and groups in the native stack, with saved collapse state and a MOVE command.
+- [ ] 18.3p5b Replace the layer list with a tree: drag to reorder and nest, collapsible groups, unchanged row controls and arrows.
 - [ ] 18.3p Route supported UI and scripting actions to native commands. Remove unsupported actions and shortcuts. Replace tests that inspect generated per-layer nodes with observable output checks.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
@@ -1109,6 +1111,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.3p3 — native_finish passed two resolutions, live height connection, fill, filter, stock steel, Cycles render and exact EXR comparison for five maps.
 
 18.3p4 — Replaces the separate painting workspace from A1 after artist feedback. Start Painting keeps the workspace and editors unchanged. The Material Paint Workspace command, the editor header buttons and the Image Editor Layers popover are removed. Files saved with that workspace keep it as an ordinary one. One native list handles selection, visibility, names, masks and opacity. Selecting a fill keeps the last canvas visible in the Image Editor but blocks strokes on it. A 3D stroke on a fill or group offers a mask or a paint layer. All 42 native, paint stack and stylized CTests passed, plus foreground native_ui with every section open and native_artist_live. Drag reordering and a right-click palette are not implemented. Unregistered foreground tests that call the removed workspace command need porting in B1.
+
+18.3p5a — One move rule now backs dragging, the arrows and Move to Group. It refuses a group in itself or its contents, locked layers or destinations, unchanged positions and moves that put an anchor's source after its consumer, before changing anything. Collapse state is a separate UI field on the item, outside paint cache keys and asset baselines. An edit that is undone can also restore the collapse state from that step. New CTest native_move covers order, nesting, refusals, undo, redo and reopen.
 
 19.4a — Fresh startup, native_default, native_finish, native_ui and native_artist_live passed without registering the old modules. Native batch, steel and shader channel controls are independent. Designer authoring, library panels, sculpt paint transfer, custom tile setup and delivery templates deferred to B.
 

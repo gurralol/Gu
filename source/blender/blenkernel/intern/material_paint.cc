@@ -13,6 +13,7 @@
 #include "BLI_listbase.hh"
 #include "BLI_map.hh"
 #include "BLI_set.hh"
+#include "BLI_vector.hh"
 #include "BLI_string_utf8.hh"
 #include "BLI_uuid.hh"
 #include "DNA_image_types.h"
@@ -561,6 +562,168 @@ const char *remove(MaterialPaintData &stack, PaintStackItem &item)
   }
   BLI_remlink(&stack.items, &item);
   MEM_delete(&item);
+  return nullptr;
+}
+
+bool is_row(const PaintStackItem &item)
+{
+  return ELEM(item.kind, PAINT_STACK_LAYER, PAINT_STACK_GROUP) &&
+         !ELEM(StringRef(item.role), "GRAPH_MAPS", "SCULPT_MAPS");
+}
+
+/** Validate a prospective order on copies, so that this is safe to call while drawing. */
+static const char *validate_order(const MaterialPaintData &stack,
+                                  const Span<const PaintStackItem *> order,
+                                  const PaintStackItem &moved,
+                                  const char *parent_uid)
+{
+  MaterialPaintData copy;
+  copy.version = stack.version;
+  copy.resolution = stack.resolution;
+  STRNCPY_UTF8(copy.active_uid, stack.active_uid);
+  for (const PaintStackItem *item : order) {
+    PaintStackItem *duplicate = MEM_new<PaintStackItem>(__func__, dna::shallow_copy(*item));
+    if (item == &moved) {
+      STRNCPY_UTF8(duplicate->parent_uid, parent_uid);
+    }
+    BLI_addtail(&copy.items, duplicate);
+  }
+  const char *error = validate(copy);
+  while (PaintStackItem *item = static_cast<PaintStackItem *>(BLI_pophead(&copy.items))) {
+    MEM_delete(item);
+  }
+  return error;
+}
+
+static const char *plan_move(const MaterialPaintData &stack,
+                             const PaintStackItem &item,
+                             const PaintStackItem *target,
+                             const MoveLocation location,
+                             Vector<const PaintStackItem *> &r_order,
+                             const PaintStackItem *&r_parent)
+{
+  if (!is_row(item) || (target && !is_row(*target))) {
+    return "Select a layer or group";
+  }
+  if (target == &item) {
+    return "Cannot move a layer next to itself";
+  }
+  if (target ? location == MoveLocation::Into && target->kind != PAINT_STACK_GROUP :
+               location == MoveLocation::Above)
+  {
+    return "Choose a group";
+  }
+  const PaintStackItem *parent = !target                          ? nullptr :
+                                 location == MoveLocation::Into   ? target :
+                                 target->parent_uid[0]            ? find(stack, target->parent_uid) :
+                                                                    nullptr;
+  if (locked(&item)) {
+    return "Unlock the layer and its parents first";
+  }
+  for (const PaintStackItem *it = parent; it; it = find(stack, it->parent_uid)) {
+    if (it == &item) {
+      return "Cannot move a group into itself";
+    }
+  }
+  if (parent && locked(parent)) {
+    return "Unlock the destination group first";
+  }
+
+  /* Later siblings are higher. Find the neighbors of the gap, ignoring the moved item. */
+  const char *parent_uid = parent ? parent->uid : "";
+  const PaintStackItem *below = nullptr, *above = nullptr, *current_above = nullptr;
+  Vector<const PaintStackItem *> siblings;
+  for (const PaintStackItem &it : stack.items) {
+    if (is_row(it) && &it != &item) {
+      if (STREQ(it.parent_uid, parent_uid)) {
+        siblings.append(&it);
+      }
+    }
+  }
+  if (location == MoveLocation::Into) {
+    below = siblings.is_empty() ? nullptr : siblings.last();
+  }
+  else if (!target) {
+    above = siblings.is_empty() ? nullptr : siblings.first();
+  }
+  else {
+    const int index = siblings.first_index_of(target);
+    if (location == MoveLocation::Above) {
+      below = target;
+      above = index + 1 < siblings.size() ? siblings[index + 1] : nullptr;
+    }
+    else {
+      above = target;
+      below = index > 0 ? siblings[index - 1] : nullptr;
+    }
+  }
+  if (STREQ(item.parent_uid, parent_uid)) {
+    for (const PaintStackItem *it = item.next; it && !current_above; it = it->next) {
+      if (is_row(*it) && STREQ(it->parent_uid, parent_uid)) {
+        current_above = it;
+      }
+    }
+    if (current_above == above) {
+      return "Already at this position";
+    }
+  }
+
+  Vector<const PaintStackItem *> moving, rest;
+  Set<StringRef> ids;
+  for (const PaintStackItem &it : stack.items) {
+    if (&it == &item || (it.parent_uid[0] && ids.contains(it.parent_uid))) {
+      ids.add(it.uid);
+      moving.append(&it);
+    }
+    else {
+      rest.append(&it);
+    }
+  }
+  /* Groups are not stored contiguously, so a gap between two siblings can contain unrelated
+   * records. References only work backwards: prefer following everything below the gap and fall
+   * back to preceding everything above it. */
+  const int last = above ? rest.first_index_of(above) : rest.size();
+  const int first = below  ? rest.first_index_of(below) + 1 :
+                    parent ? rest.first_index_of(parent) + 1 :
+                             0;
+  for (const int index : {last, first}) {
+    r_order.clear();
+    r_order.extend(rest.as_span().take_front(index));
+    r_order.extend(moving);
+    r_order.extend(rest.as_span().drop_front(index));
+    if (!validate_order(stack, r_order, item, parent_uid)) {
+      r_parent = parent;
+      return nullptr;
+    }
+  }
+  return "Keep a layer above the one it follows";
+}
+
+const char *move_check(const MaterialPaintData &stack,
+                       const PaintStackItem &item,
+                       const PaintStackItem *target,
+                       const MoveLocation location)
+{
+  Vector<const PaintStackItem *> order;
+  const PaintStackItem *parent = nullptr;
+  return plan_move(stack, item, target, location, order, parent);
+}
+
+const char *move(MaterialPaintData &stack,
+                 PaintStackItem &item,
+                 const PaintStackItem *target,
+                 const MoveLocation location)
+{
+  Vector<const PaintStackItem *> order;
+  const PaintStackItem *parent = nullptr;
+  if (const char *error = plan_move(stack, item, target, location, order, parent)) {
+    return error;
+  }
+  STRNCPY_UTF8(item.parent_uid, parent ? parent->uid : "");
+  stack.items.clear_no_delete();
+  for (const PaintStackItem *it : order) {
+    BLI_addtail(&stack.items, const_cast<PaintStackItem *>(it));
+  }
   return nullptr;
 }
 

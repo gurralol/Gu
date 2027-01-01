@@ -59,6 +59,24 @@ const char *append(MaterialPaintData &stack,
                    PaintStackItem *&r_item);
 const char *remove(MaterialPaintData &stack, PaintStackItem &item);
 
+/** Layers and groups that artists organize. Groups of mesh maps are only storage. */
+bool is_row(const PaintStackItem &item);
+enum class MoveLocation { Above, Below, Into };
+/**
+ * Explain why \a item can't be placed at a location, or return null when it can.
+ * Without a target, #MoveLocation::Into is the top and #MoveLocation::Below the bottom of the
+ * stack. Moving into a group places the item above its other layers.
+ */
+const char *move_check(const MaterialPaintData &stack,
+                       const PaintStackItem &item,
+                       const PaintStackItem *target,
+                       MoveLocation location);
+/** Move an item with everything it contains. The stack is unchanged when this returns an error. */
+const char *move(MaterialPaintData &stack,
+                 PaintStackItem &item,
+                 const PaintStackItem *target,
+                 MoveLocation location);
+
 /** Stage a consistent revision across materials. Memfile undo uses a separate path. */
 bool write_with_sources(Main &bmain,
                         ReportList *reports,

@@ -1297,6 +1297,12 @@ static void rna_def_native_paint(BlenderRNA *brna)
     RNA_def_property_boolean_sdna(prop, nullptr, "flags", flag);
     RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_flags_update");
   }
+  prop = RNA_def_property(srna, "is_expanded", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_negative_sdna(prop, nullptr, "ui_flags", PAINT_STACK_UI_COLLAPSED);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_flag(prop, PROP_NO_DEG_UPDATE);
+  RNA_def_property_ui_text(prop, "Expanded", "Show the contents of this group in the layer list");
+  RNA_def_property_update(prop, NC_MATERIAL, nullptr);
 
   srna = RNA_def_struct(brna, "MaterialPaintData", nullptr);
   RNA_def_struct_ui_text(srna, "Native Paint", "Material-owned paint sources");

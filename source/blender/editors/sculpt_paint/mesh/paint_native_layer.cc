@@ -88,6 +88,7 @@ enum LayerAction {
   RenameLayer,
   DeleteLayer,
   ReparentLayer,
+  MoveLayer,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -126,14 +127,13 @@ static const char *move_subtree(MaterialPaintData &stack,
 static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, bool up)
 {
   PaintStackItem *other = up ? layer.next : layer.prev;
-  while (other && (!ELEM(other->kind, PAINT_STACK_LAYER, PAINT_STACK_GROUP) ||
-                   !STREQ(other->parent_uid, layer.parent_uid))) {
+  while (other && (!is_row(*other) || !STREQ(other->parent_uid, layer.parent_uid))) {
     other = up ? other->next : other->prev;
   }
   if (!other) {
     return "No adjacent layer in this group";
   }
-  return move_subtree(stack, layer, other, up);
+  return move(stack, layer, other, up ? MoveLocation::Above : MoveLocation::Below);
 }
 
 }  // namespace
@@ -1806,7 +1806,7 @@ static const char *edit_layer(bContext *C, Object &object, Material &material, w
     owner->flags ^= action == ToggleLock ? Locked : action == ToggleClip ? Clip : Hidden;
     return nullptr;
   }
-  if (ELEM(action, Raise, Lower, RenameLayer, DeleteLayer, ReparentLayer)) {
+  if (ELEM(action, Raise, Lower, RenameLayer, DeleteLayer, ReparentLayer, MoveLayer)) {
     if (!ELEM(owner->kind, PAINT_STACK_LAYER, PAINT_STACK_GROUP)) {
       return "Select a layer or group";
     }
@@ -1824,22 +1824,19 @@ static const char *edit_layer(bContext *C, Object &object, Material &material, w
     }
     if (action == ReparentLayer) {
       const std::string group = RNA_string_get(op.ptr, "source_uid");
-      PaintStackItem *parent = group.empty() ? nullptr : find(stack, group.c_str());
-      if (!group.empty() && (!parent || parent->kind != PAINT_STACK_GROUP)) {
+      const PaintStackItem *parent = group.empty() ? nullptr : find(stack, group.c_str());
+      if (!group.empty() && !parent) {
         return "Choose a group";
       }
-      for (const PaintStackItem *it = parent; it; it = find(stack, it->parent_uid)) {
-        if (it == owner || it->flags & Locked) {
-          return "Cannot move into this group";
-        }
+      return move(stack, *owner, parent, MoveLocation::Into);
+    }
+    if (action == MoveLayer) {
+      const std::string target_uid = RNA_string_get(op.ptr, "source_uid");
+      const PaintStackItem *target = target_uid.empty() ? nullptr : find(stack, target_uid.c_str());
+      if (!target_uid.empty() && !target) {
+        return "Missing destination layer";
       }
-      const std::string previous = owner->parent_uid;
-      STRNCPY_UTF8(owner->parent_uid, group.c_str());
-      if (const char *error = move_subtree(stack, *owner, nullptr, false)) {
-        STRNCPY_UTF8(owner->parent_uid, previous.c_str());
-        return error;
-      }
-      return nullptr;
+      return move(stack, *owner, target, MoveLocation(RNA_enum_get(op.ptr, "location")));
     }
     if (action == DeleteLayer) {
       if (bake_animation_conflict(material, false)) {
@@ -2429,6 +2426,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {RenameLayer, "RENAME", 0, "Rename Layer", ""},
       {DeleteLayer, "DELETE", 0, "Delete Layer or Group", ""},
       {ReparentLayer, "REPARENT", 0, "Move to Group", ""},
+      {MoveLayer, "MOVE", 0, "Move Layer", "Place a layer or group relative to another one"},
       {Raise, "UP", 0, "Move Up", ""},
       {MergeVisible, "MERGE", 0, "Merge Visible to Copy", ""},
       {Flatten, "FLATTEN", 0, "Flatten to Copy", ""},
@@ -2448,6 +2446,13 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {0, nullptr, 0, nullptr, nullptr},
   };
   RNA_def_enum(ot->srna, "mapping", mappings, 2, "Coordinates", "Bind evaluated mesh coordinates");
+  static const EnumPropertyItem locations[] = {
+      {int(MoveLocation::Above), "ABOVE", 0, "Above", ""},
+      {int(MoveLocation::Below), "BELOW", 0, "Below", "Without a target, the bottom of the stack"},
+      {int(MoveLocation::Into), "INTO", 0, "Into", "Without a target, the top of the stack"},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  RNA_def_enum(ot->srna, "location", locations, 0, "Location", "Destination next to the source item");
   RNA_def_enum(ot->srna, "action", actions, AddPaint, "Action", "Layer command");
   RNA_def_int(ot->srna, "resolution", 2048, 32, 8192, "Resolution", "Canvas size", 32, 8192);
   RNA_def_string(ot->srna, "uid", nullptr, 64, "Item", "Edited item or parent identifier");

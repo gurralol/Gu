@@ -383,6 +383,11 @@ enum ePaintStackItemKind : int {
   PAINT_STACK_TARGET = 7,
 };
 
+/** #PaintStackItem::ui_flags. Never affects paint, so it stays out of cache keys and assets. */
+enum ePaintStackItemUIFlag : int {
+  PAINT_STACK_UI_COLLAPSED = 1 << 0,
+};
+
 struct PaintStackItem {
   DNA_DEFINE_CXX_METHODS(PaintStackItem)
 
@@ -399,6 +404,9 @@ struct PaintStackItem {
   float opacity = 1.0f;
   float value[4] = {0.0f, 0.0f, 0.0f, 1.0f};
   int blend = 0;
+  /** #ePaintStackItemUIFlag. */
+  int ui_flags = 0;
+  char _pad[4] = {};
 };
 
 struct MaterialPaintData {
