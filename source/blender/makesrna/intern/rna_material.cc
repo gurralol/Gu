@@ -13,6 +13,7 @@
 #include "DNA_mesh_types.h"
 
 #include "BLI_math_rotation_c.hh"
+#include "BLI_string.hh"
 
 #include "BLT_translation.hh"
 
@@ -257,6 +258,12 @@ static void rna_Material_draw_update(Main * /*bmain*/, Scene * /*scene*/, Pointe
 
   DEG_id_tag_update(&ma->id, ID_RECALC_SHADING);
   WM_main_add_notifier(NC_MATERIAL | ND_SHADING_DRAW, ma);
+}
+
+static std::optional<std::string> rna_native_paint_entry_path(const PointerRNA *ptr)
+{
+  const auto *item = static_cast<const PaintStackItem *>(ptr->data);
+  return "native_paint.entries[\"" + BLI_str_escape(item->uid) + "\"]";
 }
 
 static void rna_native_paint_update(Main *bmain, Scene *scene, PointerRNA *ptr)
@@ -1141,6 +1148,7 @@ static void rna_def_native_paint(BlenderRNA *brna)
   };
 
   StructRNA *srna = RNA_def_struct(brna, "PaintStackItem", nullptr);
+  RNA_def_struct_path_func(srna, "rna_native_paint_entry_path");
   RNA_def_struct_ui_text(srna, "Paint Stack Item", "Material-local paint record");
   PropertyRNA *prop;
   for (const char *field : {"uid", "parent_uid", "source_uid", "name", "role"}) {
