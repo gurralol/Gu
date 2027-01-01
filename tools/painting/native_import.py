@@ -930,7 +930,9 @@ def designer_inputs(layer, *, mask=False):
                 any(item.source != 'IMAGE' or not item.image or not item.image.is_float or
                     item.image.alpha_mode != 'CHANNEL_PACKED' for item in layer.material_outputs)):
             raise ValueError(f"{layer.name} needs its original Designer outputs")
-    if plan.roles or (layer['graph_kind'] == 'material' and set(plan.sinks) - set(paint_stack.CHANNELS) - extra):
+    for role in sorted(plan.roles):
+        tuple(map_tiles(layer.id_data.paint_stack, role))
+    if layer['graph_kind'] == 'material' and set(plan.sinks) - set(paint_stack.CHANNELS) - extra:
         raise ValueError(f"{layer.name} needs additional graph outputs or mesh maps")
     if layer.get('graph_channel') and layer['graph_channel'] not in plan.sinks:
         raise ValueError(f"{layer.name} needs its original fill channel")
@@ -1283,9 +1285,13 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                     node.image = duplicate(node.image)
         return definitions[tree]
 
+    graph_maps = set()
+
     def bind_designer(layer, copied, *, mask=False):
+        from bl_operators.material_graph import required_maps
         from bl_operators import material_parameters as controls
         tree, values = designer_inputs(layer, mask=mask)
+        graph_maps.update(required_maps(tree))
         copied['graph_source'] = copy_tree(tree)
         copied['graph_channel'] = layer.get('graph_channel', '')
         copied['graph_kind'] = layer['graph_kind']
@@ -1581,6 +1587,16 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                 mask.invert = layer.invert_mask
                 if layer == legacy.active and layer.mask == paint_stack.layer_canvas(layer):
                     native.select(mask.uid)
+        if graph_maps:
+            group = native.add('GROUP', name='Designer Maps', role='GRAPH_MAPS',
+                               uid=key('maps', 'designer'))
+            group.locked = True
+            for role in sorted(graph_maps):
+                if role not in maps:
+                    maps[role] = copy_map(legacy, role)
+                target = native.add('TARGET', name=role, role=role, image=maps[role],
+                                    uid=key(group.uid, role), parent_uid=group.uid)
+                target.locked = True
         if legacy.sculpt_maps:
             group = native.add('GROUP', name='Sculpt Maps', role='SCULPT_MAPS',
                                uid=key('maps', 'sculpt'))

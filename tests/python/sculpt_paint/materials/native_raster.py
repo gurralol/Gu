@@ -230,3 +230,44 @@ def designer_filter():
 
 
 designer_filter()
+
+
+def designer_inputs():
+    from bl_operators import material_designer as md, material_graph_paint as gp, paint_maps
+    from bl_operators.material_bake import map_key
+    from native_eval import evaluate
+    bpy.ops.wm.read_factory_settings()
+    ctx = bpy.context
+    stack = ctx.object.active_material.paint_stack
+    stack.resolution = 64
+    stack.tile_list = '1001,1003'
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    tiles = {1001: .2, 1003: .8}
+    for number, value in tiles.items():
+        entry = stack.maps.add()
+        entry.name = map_key('SCULPT_RELIEF', number)
+        entry.stale = False
+        entry.image = paint_maps.packed_map(entry.name, np.full((64, 64, 4), value, np.float32),
+                                            channel_packed=True)
+    tree = md.new("Height")
+    md.output(tree, md.add(tree, "MESH_MAP", Role='SCULPT_RELIEF'), 'Value', 'height')
+    layer = md.apply(ctx, tree)
+    mat = layer.id_data
+    entry = mat.paint_stack.maps['SCULPT_RELIEF.1003']
+    entry.stale = True
+    assert any("SCULPT_RELIEF on tile 1003" in error for error in native_import.issues(mat))
+    entry.stale = False
+    result = native_import.convert_copy(mat)
+    ctx.object.active_material = result
+    mat.paint_stack.maps.clear()
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'maps.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        gp.regenerate_native(ctx, ctx.object.active_material.native_paint)
+        for number, value in tiles.items():
+            np.testing.assert_allclose(evaluate('height', tile=number)[..., 0], value)
+    print("PASS imported sculpt-driven Designer relief, sparse tiles, stale refusal and reload")
+
+
+designer_inputs()

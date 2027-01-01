@@ -74,7 +74,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4u Migrate Designer mask graphs, controls and saved mask pixels independently of the layer graph.
 - [x] 15.4v Convert top-level Designer filters and verify regeneration against edited lower layers after reload.
 - [x] 15.4w Preserve optional Designer output bindings and require matching channel sets before migration.
-- [ ] 15.4x Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4x Migrate packed Designer input maps across sparse tiles and regenerate without legacy bakes.
+- [ ] 15.4y Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -899,6 +900,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4w — native_raster rejected a renamed coat output, copied nested definitions and regenerated normal, emission and coat independently of the original. Frozen V1 and V2 import cases passed.
 
 17.3ab — Built Gu. native_designer sampled both halves of a packed SCULPT_MASK, refused stale input and regenerated after reopening. designer_paint passed. Bindings use saved bakes, with no automatic rebaking after mesh edits.
+
+15.4x — native_raster converted SCULPT_RELIEF inputs for 1001 and 1003, refused stale tile 1003 and reproduced both tiles after clearing legacy maps, saving, reopening and regenerating. native_mesh_maps and frozen import passed.
 
 ## Part II — Harden and optimize native sculpt layers
 
