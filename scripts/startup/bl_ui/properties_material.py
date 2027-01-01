@@ -891,6 +891,8 @@ def draw_native_paint(layout, context, material):
     row.menu("MATERIAL_MT_native_pattern_layer", text="Pattern", icon='TEXTURE')
     command(row, 'GROUP', "Group", parent, 'FILE_FOLDER', name="Group")
     layout.operator('material.bind_native_map', icon='IMAGE_DATA')
+    if selected and selected.kind == 'LAYER':
+        layout.operator('material.apply_steel', icon='MATERIAL')
     command(layout, 'STYLE', "Add Stylization Layer", name="Stylization", icon='BRUSH_DATA')
     for item in reversed(list(stack.entries)):
         if item.kind not in {'LAYER', 'GROUP'}:
@@ -922,6 +924,18 @@ def draw_native_paint(layout, context, material):
         op.uid = item.uid
     if selected:
         layout.prop(selected, 'opacity', text="Opacity", slider=True)
+        if selected.kind == 'GROUP' and selected.role == 'STEEL':
+            box = layout.box()
+            box.enabled = not selected.locked
+            box.operator('material.native_steel_controls', text="Edit Weathering").uid = selected.uid
+            coats = {e.uid for e in stack.entries if e.parent_uid == selected.uid and e.role == 'coat'}
+            for entry in stack.entries:
+                if entry.parent_uid in coats and entry.kind == 'CHANNEL' and entry.role == 'color':
+                    box.label(text="Paint Color")
+                    row = box.row(align=True)
+                    row.enabled = not stack.entries[entry.parent_uid].locked
+                    for index, label in enumerate('RGB'):
+                        row.prop(entry, 'value', index=index, text=label)
         if selected.kind == 'LAYER':
             row = layout.row(align=True)
             command(row, "DOWN", "", selected.uid, 'TRIA_DOWN')

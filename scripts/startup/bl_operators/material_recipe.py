@@ -492,3 +492,34 @@ class MATERIAL_OT_apply_steel(bpy.types.Operator):
             self.report({'WARNING'}, str(error))
             return {'CANCELLED'}
         return {'FINISHED'}
+
+
+class MATERIAL_OT_native_steel_controls(bpy.types.Operator):
+    """Update only the changed weathering controls and keep independent edits"""
+    bl_idname = "material.native_steel_controls"
+    bl_label = "Weathered Painted Steel"
+    bl_options = {'UNDO'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN'})
+    wear: bpy.props.FloatProperty(name="Edge Wear", min=0, max=1)
+    dirt: bpy.props.FloatProperty(name="Dirt", min=0, max=1)
+    scale: bpy.props.FloatProperty(name="Scale", min=.01, soft_max=100)
+    seed: bpy.props.IntProperty(name="Seed", min=0, max=16777215)
+
+    def invoke(self, context, event):
+        folder = context.object.active_material.native_paint.entries.get(self.uid)
+        if not folder or folder.role != 'STEEL':
+            return {'CANCELLED'}
+        self.wear, self.dirt, self.scale, seed = folder.value
+        self.seed = int(seed)
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, context):
+        try:
+            settings = {name: getattr(self, name) for name in ('wear', 'dirt', 'scale', 'seed')
+                        if self.properties.is_property_set(name)}
+            return bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='UPDATE_STEEL',
+                                              uid=self.uid, **settings)
+        except RuntimeError as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}

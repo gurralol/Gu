@@ -58,6 +58,7 @@ enum LayerAction {
   AddNoise,
   AddGenerator,
   AddSteel,
+  UpdateSteel,
   AddWear,
   AddFolder,
   MoveMask,
@@ -1228,6 +1229,7 @@ static const char *add_steel(Main &main,
       return error;
     }
     target->flags |= Locked;
+    target->value[0] = mask ? 0 : cavity ? 2 : 1;
     if (const char *error = append(stack, PAINT_STACK_EFFECT, "Breakup", levels->uid, nullptr,
                                    "BREAKUP", nullptr, nullptr, noise)) {
       return error;
@@ -1249,6 +1251,10 @@ static const char *add_steel(Main &main,
                                  layer->parent_uid, nullptr, "STEEL", nullptr, nullptr, folder)) {
     return error;
   }
+  folder->value[0] = wear;
+  folder->value[1] = dirt;
+  folder->value[2] = scale;
+  folder->value[3] = seed;
   struct Layer {
     const char *name;
     const char *role;
@@ -1325,6 +1331,97 @@ static const char *add_steel(Main &main,
   return move_subtree(stack, *folder, layer, true);
 }
 
+static const char *update_steel(MaterialPaintData &stack, PaintStackItem &folder, wmOperator &op)
+{
+  if (folder.kind != PAINT_STACK_GROUP || !STREQ(folder.role, "STEEL") || (folder.flags & Locked)) {
+    return "Select an unlocked weathered steel group";
+  }
+  float4 controls(folder.value);
+  const char *names[] = {"wear", "dirt", "scale", "seed"};
+  for (int i = 0; i < 4; i++) {
+    if (RNA_struct_property_is_set(op.ptr, names[i])) {
+      controls[i] = i == 3 ? RNA_int_get(op.ptr, names[i]) : RNA_float_get(op.ptr, names[i]);
+    }
+  }
+  if (!(controls.x >= 0 && controls.x <= 1 && controls.y >= 0 && controls.y <= 1 &&
+        std::isfinite(controls.z) && controls.z >= .01f && controls.w >= 0 &&
+        controls.w <= 16777215 && std::floor(controls.w) == controls.w)) {
+    return "Invalid steel controls";
+  }
+  /* LEVEL_MAP targets store 1 for wear and 2 for dirt in their first component.
+   * Unbound masks, including new ones on the same layer, remain local. */
+  struct Binding {
+    PaintStackItem *mask, *noise;
+    bool dirt;
+  };
+  Vector<Binding> bindings;
+  Vector<PaintStackItem *> coats;
+  for (PaintStackItem &entry : stack.items) {
+    if (entry.kind != PAINT_STACK_LAYER || !STREQ(entry.parent_uid, folder.uid)) {
+      continue;
+    }
+    for (PaintStackItem &item : stack.items) {
+      if (!STREQ(item.parent_uid, entry.uid)) {
+        continue;
+      }
+      if (item.kind == PAINT_STACK_CHANNEL && STREQ(entry.role, "coat") && STREQ(item.role, "color") &&
+          RNA_struct_property_is_set(op.ptr, "color")) {
+        if (entry.flags & Locked) {
+          return "Unlock the enamel layer before changing its color";
+        }
+        coats.append(&item);
+      }
+      if (item.kind != PAINT_STACK_EFFECT || !STREQ(item.role, "MASK.LEVEL_MAP")) {
+        continue;
+      }
+      PaintStackItem *target = nullptr, *noise = nullptr;
+      for (PaintStackItem &child : stack.items) {
+        if (STREQ(child.parent_uid, item.uid)) {
+          if (child.kind == PAINT_STACK_TARGET) {
+            target = &child;
+          }
+          else if (STREQ(child.role, "BREAKUP")) {
+            noise = &child;
+          }
+        }
+      }
+      if (!target || !ELEM(target->value[0], 1, 2)) {
+        continue;
+      }
+      const bool dirt = target->value[0] == 2;
+      if (controls[dirt] == folder.value[dirt] && controls.z == folder.value[2] &&
+          controls.w == folder.value[3]) {
+        continue;
+      }
+      if ((entry.flags | item.flags) & Locked || (noise && (noise->flags & Locked))) {
+        return "Unlock the affected steel layers and masks first";
+      }
+      bindings.append({&item, noise, dirt});
+    }
+  }
+  for (PaintStackItem *coat : coats) {
+    RNA_float_get_array(op.ptr, "color", coat->value);
+  }
+  for (const Binding &binding : bindings) {
+    if (binding.dirt && controls.y != folder.value[1]) {
+      binding.mask->opacity = controls.y;
+    }
+    if (!binding.dirt && controls.x != folder.value[0]) {
+      binding.mask->opacity = std::min(1.0f, controls.x * 2);
+      binding.mask->value[0] = .61f - .125f * controls.x;
+    }
+    if (binding.noise) {
+      for (int i = 0; i < 2; i++) {
+        if (controls[i + 2] != folder.value[i + 2]) {
+          binding.noise->value[i] = controls[i + 2];
+        }
+      }
+    }
+  }
+  std::copy_n(&controls.x, 4, folder.value);
+  return nullptr;
+}
+
 static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &op)
 {
   auto action = LayerAction(RNA_enum_get(op.ptr, "action"));
@@ -1343,6 +1440,9 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
   PaintStackItem *owner = uid.empty() ? nullptr : find(stack, uid.c_str());
   if (!owner && (!uid.empty() || !ELEM(action, AddPaint, AddFill, AddGroup, AddPatternLayer, AddStyle))) {
     return "Missing paint owner";
+  }
+  if (action == UpdateSteel) {
+    return update_steel(stack, *owner, op);
   }
   if (action == AddStyle && owner) {
     return "Add stylization at the top level";
@@ -1822,6 +1922,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {AddStyle, "STYLE", 0, "Add Stylization Layer", ""},
       {AddPatternLayer, "PATTERN_LAYER", 0, "Add Pattern Layer", ""},
       {AddPattern, "PATTERN", 0, "Add Channel Pattern", ""},
+      {UpdateSteel, "UPDATE_STEEL", 0, "Edit Steel Settings", ""},
       {AddSteel, "STEEL", 0, "Weathered Painted Steel", ""},
       {AddWear, "WEAR", 0, "Convex Wear", ""},
       {AddGenerator, "GENERATOR", 0, "Add Procedural Mask", ""},

@@ -2159,6 +2159,7 @@ classes = (
     material_anchors.MATERIAL_OT_paint_effect_remove,
     material_recipe.MATERIAL_OT_recipe_rebake,
     material_recipe.MATERIAL_OT_apply_steel,
+    material_recipe.MATERIAL_OT_native_steel_controls,
     MATERIAL_OT_paint_proof,
     v2.MaterialTile,
     v2.MATERIAL_OT_paint_local_copy,

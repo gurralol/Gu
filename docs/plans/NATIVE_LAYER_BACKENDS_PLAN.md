@@ -215,7 +215,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3j Create procedural layer patterns from the native layer menu and expose independent channel controls.
 - [x] 18.3k Expose native style creation, tone, marks, palette and quarter-resolution preview controls.
 - [x] 18.3l Bind and replace packed mesh maps through native paint commands and expose native shading controls.
-- [ ] 18.3m Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [x] 18.3m Edit grouped steel recipe controls independently and preserve local mask and channel overrides.
+- [ ] 18.3n Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -920,6 +921,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2o — Built Gu. browser_test passed twice-cancelled and applied shelf trials with independent live outputs, retained stroke history, original selection, unchanged image counts after cancellation and four-channel insertion below another layer. shelf_apply and native_designer passed. Unported legacy recipe insertions now refuse instead of silently assigning a new stack.
 
 18.2p — Built Gu. native_mesh_maps compared four channels to the legacy steel recipe within 1e-5, rejected missing maps, exercised painted scratch borders, attached wear and reopened the history exactly. browser_test and shelf_apply passed. Uses the existing geometry baker for absent single-tile inputs. Sparse stacks require bound maps.
+
+18.3m — Built Gu. native_mesh_maps verified locked dirt refused a combined wear and dirt edit before mutation. Changing seed preserved the custom scale and threshold. A later wear edit updated only wear and retained the painted scratch history. Foreground panel smoke passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

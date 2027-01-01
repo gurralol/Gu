@@ -328,6 +328,23 @@ def steel():
     assert recipe.apply_steel(ctx, insert=True, **settings) == mat
     for role, value in expected.items():
         compare(role, value)
+    group = next(e for e in stack.entries if e.role == 'STEEL')
+    wear = next(e for e in stack.entries if e.role == 'wear')
+    dirt = next(e for e in stack.entries if e.role == 'dirt')
+    mask = next(e for e in stack.entries if e.parent_uid == wear.uid and e.role == 'MASK.LEVEL_MAP')
+    noise = next(e for e in stack.entries if e.parent_uid == mask.uid and e.role == 'BREAKUP')
+    mask.value[0] = .25
+    noise.value[0] = 9
+    dirt.locked = True
+    edit = bpy.ops.material.native_steel_controls
+    assert edit(uid=group.uid, wear=.2, dirt=.6) == {'CANCELLED'}
+    assert mask.value[0] == .25 and group.value[1] < .4
+    dirt.locked = False
+    assert edit(uid=group.uid, dirt=.6, seed=103) == {'FINISHED'}
+    assert noise.value[1] == 103 and noise.value[0] == 9 and mask.value[0] == .25
+    assert edit(uid=group.uid, wear=.2) == {'FINISHED'}
+    np.testing.assert_allclose((mask.value[0], mask.opacity), (.585, .4))
+    np.testing.assert_allclose(group.value, (.2, .6, 8, 103))
     empty = evaluate('roughness')
     assert bpy.ops.paint.native_record(region_face=0) == {'FINISHED'}
     after = evaluate('roughness')
