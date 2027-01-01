@@ -328,7 +328,8 @@ const char *validate(const MaterialPaintData &stack)
     if (const char *error = validate_item(item, seen)) {
       return error;
     }
-    if (item.kind == PAINT_STACK_EFFECT && StringRef(item.role).startswith("STYLE") &&
+    if (item.kind == PAINT_STACK_EFFECT &&
+        (StringRef(item.role).startswith("STYLE") || STREQ(item.role, "PIGMENT")) &&
         (seen.lookup(item.parent_uid)->kind != PAINT_STACK_LAYER ||
          !inputs.add({item.parent_uid, item.role})))
     {

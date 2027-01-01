@@ -285,7 +285,7 @@ struct Pass {
     return (*styled)[pixel / source_width / style_stride * width + (pixel % source_width) / style_stride];
   }
 
-  Plane local_mask;
+  Plane local_mask, pigment_image;
   float amount;
   bool inverse;
   MaskField effects;
@@ -364,7 +364,7 @@ static float3 pigment(const Pass &pass, const int64_t pixel, const bool color, c
   if (pass.styled) {
     return pass.style_pixel(pixel).xyz();
   }
-  float3 value = pass.value;
+  float3 value = pass.pigment_image.empty() ? pass.value : pass.pigment_image.data_rgb(pixel);
   if (!(pass.flags & Fill)) {
     if (color && ((pass.flags & PaintRGB) || pass.independent)) {
       value = pass.source.color(pixel);
@@ -400,7 +400,7 @@ static float4 composite_pixel(const Span<Pass> passes,
   for (int64_t index = 0; index < passes.size(); index++) {
     const Pass &pass = passes[index];
     float weight = pass.opacity;
-    if (pass.styled) {
+    if (pass.styled && (pass.flags & Fill)) {
       weight *= pass.style_pixel(pixel).w;
     }
     else if (!pass.local_mask.empty()) {
@@ -1333,7 +1333,7 @@ const char *EffectCompiler::compile(const StringRef role,
         !ELEM(StringRef(item.role),
               "ADJUST", "BREAKUP", "UV_SETTINGS", "BOUNDS", "MASK.FOLDER", "CURVE_POINT",
               "WORLD_X", "WORLD_Y", "WORLD_Z", "STYLE", "STYLE_PALETTE", "STYLE_SHADOW",
-              "STYLE_MIDDLE", "STYLE_LIGHT", "STYLE_BRUSH") &&
+              "STYLE_MIDDLE", "STYLE_LIGHT", "STYLE_BRUSH", "PIGMENT") &&
         !is_image_mask(item) && generator::kind(item) == generator::Kind::None &&
         motif_kind(item.role) == Motif::None && filter::kind(item) == filter::Kind::None)
     {
@@ -1544,8 +1544,16 @@ const char *EffectCompiler::compile(const StringRef role,
         }
       }
       const PaintStackItem *treatment = child(stack, layer, PAINT_STACK_EFFECT, "STYLE");
-      if (treatment && role == "color") {
-        if (only || layer.parent_uid[0] || !(pass.flags & Fill) ||
+      const PaintStackItem *pigment = child(stack, layer, PAINT_STACK_EFFECT, "PIGMENT");
+      if (role == "color" && pigment && !(pigment->flags & Hidden)) {
+        const auto *image = child(stack, *pigment, PAINT_STACK_TARGET, "PIGMENT");
+        if (!image || !load_plane(pool, *image->image, tile, size, pass.pigment_image) ||
+            !pass.pigment_image.floats || (pass.flags & PaintRGB)) {
+          return "Missing or conflicting paint pigment";
+        }
+      }
+      if (treatment && role == "color" && pass.pigment_image.empty()) {
+        if (only || layer.parent_uid[0] || (!(pass.flags & Fill) && !pigment) ||
             child(stack, layer, PAINT_STACK_EFFECT, "ADJUST") ||
             pass.pattern.kind != Motif::None || !pass.local_mask.empty())
         {
@@ -2457,7 +2465,7 @@ const char *snapshot_create(const MaterialPaintData &stack,
     return error;
   }
   for (Pass &pass : snapshot->passes) {
-    for (Plane *plane : {&pass.source, &pass.mask, &pass.pattern.baked, &pass.pattern.coords,
+    for (Plane *plane : {&pass.source, &pass.mask, &pass.pigment_image, &pass.pattern.baked, &pass.pattern.coords,
                          &pass.pattern.normals, &pass.pattern.flow, &pass.pattern.controls,
                          &pass.pattern.image.plane, &pass.coverage.image.plane, &pass.local_mask, &pass.coverage.baked, &pass.coverage.coords,
                          &pass.coverage.normals, &pass.coverage.flow, &pass.coverage.controls}) {

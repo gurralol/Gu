@@ -180,3 +180,50 @@ def command():
 
 
 command()
+
+
+def migration():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools/painting'))
+    import native_import
+    from backend_corpus import maps
+    bpy.ops.wm.read_factory_settings()
+    obj = bpy.context.object
+    mat = obj.active_material
+    mat.paint_stack.resolution = 128
+    assert bpy.ops.material.paint_stack_setup() == {'FINISHED'}
+    layer = mat.paint_stack.active
+    layer.color = (.73, .24, .38)
+    image = layer.coverage
+    image.pixels.foreach_set(np.random.default_rng(42).random(len(image.pixels), dtype=np.float32))
+    image.update()
+    image.pack()
+    assert bpy.ops.material.paint_style(create=True) == {'FINISHED'}
+    original = mat.paint_stack.active
+    original.style.finish = .41
+    assert bpy.ops.material.paint_style() == {'FINISHED'}
+    assert bpy.ops.material.paint_stack_pack() == {'FINISHED'}
+    expected = dict(maps(mat))['color']
+    copy = native_import.convert_copy(mat, detach=True)
+    obj.active_material = copy
+    copy.node_tree.nodes.clear()
+    stack = copy.native_paint
+    saved = next(e for e in stack.entries if e.kind == 'EFFECT' and e.role == 'PIGMENT')
+    signal = next(e for e in stack.entries if e.parent_uid == saved.uid)
+    assert signal.image != original.pigment and signal.locked
+    np.testing.assert_array_equal(signal.image.pixels[:], original.pigment.pixels[:])
+    first = evaluate('color')
+    np.testing.assert_allclose(first, expected, atol=1e-5, rtol=0)
+    saved.hidden = True
+    new = evaluate('color')
+    assert np.any(first != new)
+    saved.hidden = False
+    np.testing.assert_array_equal(evaluate('color'), first)
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'converted.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        np.testing.assert_array_equal(evaluate('color'), first)
+    print("PASS preserved V1 pigment, independent coverage, reversible recalculation and reload")
+
+
+migration()

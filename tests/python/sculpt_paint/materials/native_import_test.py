@@ -216,5 +216,28 @@ def test(folder):
     print("PASS isolated V1/V2 conversion, repeatability, artist links, rejection and reopen")
 
 
+def frozen_style(folder):
+    import numpy as np
+    from native_eval import evaluate
+    assert bpy.ops.wm.open_mainfile(filepath=str(folder / 'v1.blend'), load_ui=False) == {'FINISHED'}
+    mat = bpy.data.materials['V1 Paint']
+    obj = next(o for o in bpy.context.scene.objects if o.active_material == mat)
+    bpy.context.view_layer.objects.active = obj
+    obj.active_material = native_import.convert_copy(mat, detach=True)
+    obj.active_material.node_tree.nodes.clear()
+    stack = obj.active_material.native_paint
+    with np.load(folder / 'V1 Paint.npz') as fixture:
+        for role in native_import.paint_stack.CHANNELS:
+            result = evaluate(role)
+            expected = fixture[role + '-1001']
+            if expected.shape[-1] == 2:
+                result = result[..., (0, 3)]
+            np.testing.assert_allclose(result, expected, atol=1e-5, rtol=0, err_msg=role)
+        pigment = next(e for e in stack.entries if e.kind == 'TARGET' and e.role == 'PIGMENT')
+        np.testing.assert_array_equal(pigment.image.pixels[:], fixture['style'].ravel())
+    print("PASS immutable V1 Paint reference, all channels and original style pixels")
+
+
 if __name__ == '__main__':
     test(Path(sys.argv[-1]).resolve())
+    frozen_style(Path(sys.argv[-1]).resolve() / 'v1')

@@ -440,7 +440,12 @@ def audit_layer_inputs(stack, managed):
             elif prefix + 'weight' in nodes or prefix + 'range' in nodes:
                 raise ValueError(f"{layer.name} has an unexpected {role} pattern")
             high = paint_stack.adjusted_value(layer, role)
-            if role == 'color' and layer.paint_rgb:
+            if role == 'color' and layer.pigment:
+                pigment = require('pigment', 'TEX_IMAGE')
+                if pigment.image != layer.pigment:
+                    raise ValueError(f"{layer.name} has an edited pigment or an active draft")
+                check(value, pigment.outputs['Color'])
+            elif role == 'color' and layer.paint_rgb:
                 check(value, canvas.outputs['Color'])
             elif role in layer.canvases:
                 red = require('red_' + role, 'SEPARATE_COLOR')
@@ -1016,7 +1021,14 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
                 yield f"{layer.name} needs a supported pattern and its original surface"
         if (layer.pattern.kind != 'NONE' or layer.baked_mask) and (layer.canvases or layer.fill or layer.paint_rgb):
             yield f"{layer.name} has conflicting coverage sources"
-        if layer.pigment or layer.raster or layer.is_filter or layer.material_outputs:
+        if layer.pigment and (not layer.pigment.is_float or layer.paint_rgb or layer.fill):
+            yield f"{layer.name} requires separate float pigment and coverage"
+        if layer.is_filter:
+            style = layer.style
+            if (not layer.pigment or layer.group or style.seed > 16777215 or
+                    style.lighting or style.edge or style.cavity or layer.color_settings.pattern != 'NONE'):
+                yield f"{layer.name} needs advanced stylization bindings"
+        if layer.raster or layer.material_outputs:
             yield f"{layer.name} needs procedural layer support"
         for role in paint_stack.CHANNELS:
             settings = getattr(layer, role + '_settings')
@@ -1137,12 +1149,35 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                                         uid=key(layer.uid, 'target/' + role))
                     if layer == legacy.active and image == paint_stack.layer_canvas(layer):
                         native.select(target.uid)
+            if layer.pigment:
+                pigment = native.add('EFFECT', name='Saved Color', role='PIGMENT', parent_uid=item.uid,
+                                     uid=key(item.uid, 'pigment'))
+                target = native.add('TARGET', name='Pigment', role='PIGMENT', image=duplicate(layer.pigment),
+                                    parent_uid=pigment.uid, uid=key(pigment.uid, 'color'))
+                target.locked = layer.is_filter
+                if layer == legacy.active and layer.pigment == paint_stack.layer_canvas(layer):
+                    native.select(target.uid)
+            if layer.is_filter:
+                style = layer.style
+
+                def control(role, values, opacity=1):
+                    entry = native.add('EFFECT', name=role, role=role, parent_uid=item.uid,
+                                       uid=key(item.uid, role))
+                    entry.value = values
+                    entry.opacity = opacity
+
+                control('STYLE', (style.contrast, style.simplify, style.levels, style.protect))
+                control('STYLE_BRUSH', (style.size, style.seed, style.direction, style.finish), style.strokes)
+                control('STYLE_PALETTE', (style.weave, 0, 0, 0), style.palette)
+                control('STYLE_SHADOW', (*style.shadow, 1))
+                control('STYLE_MIDDLE', (*style.middle, 1))
+                control('STYLE_LIGHT', (*style.light, 1))
             if layer.pattern.kind != 'NONE' or layer.baked_mask:
                 if layer.baked_mask:
                     source = native.add('EFFECT', name='Baked Pattern', parent_uid=item.uid,
                                         role='BAKED_PATTERN', uid=key(layer.uid, 'pattern/layer'))
                     native.add('TARGET', role='SIGNAL', parent_uid=source.uid, image=duplicate(layer.coverage),
-                               uid=key(source.uid, 'signal')).locked = True
+                               uid=key(source.uid, 'signal'))
                     local = duplicate(layer.baked_mask)
                 else:
                     source, local = bind_surface(native, legacy, layer, 'layer', layer.pattern, maps)

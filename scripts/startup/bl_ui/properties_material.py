@@ -903,9 +903,19 @@ def draw_native_paint(layout, context, material):
                 command(row, 'MASK', "Mask", selected.uid, 'ADD', name="Layer Mask")
             controls = {e.role: e for e in stack.entries
                         if e.parent_uid == selected.uid and e.kind == 'EFFECT' and e.role.startswith('STYLE')}
+            pigment = next((e for e in stack.entries
+                            if e.kind == 'EFFECT' and e.parent_uid == selected.uid and e.role == 'PIGMENT'), None)
             if 'STYLE' in controls:
-                draw_native_style(layout, selected, controls)
+                if pigment:
+                    layout.prop(pigment, 'hidden', text="Recalculate Style", toggle=True)
+                    layout.label_multiline(text="Recalculation may change brush marks. Turn off to restore saved color.")
+                if not pigment or pigment.hidden:
+                    draw_native_style(layout, selected, controls)
             else:
+                if pigment:
+                    target = next((e for e in stack.entries if e.parent_uid == pigment.uid and e.image), None)
+                    if target:
+                        command(layout, 'SELECT', "Paint Pigment", target.uid, 'BRUSH_DATA')
                 for channel in stack.entries:
                     if channel.kind != 'CHANNEL' or channel.parent_uid != selected.uid:
                         continue

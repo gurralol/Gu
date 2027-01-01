@@ -65,7 +65,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4l Check authored canvas bindings and recompute linked effect and filter images during conversion preflight.
 - [x] 15.4m Migrate live and baked whole-layer patterns, local controls and per-channel intensities with graph checks.
 - [x] 15.4n Import packed pattern images, audit their shader sampling and invalidate original margins when source pixels change.
-- [ ] 15.4o Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4o Preserve independent V1 pigment, coverage and exact finished style images with optional native recalculation.
+- [ ] 15.4p Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -813,6 +814,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 19.2e — Eleven 2K CPU style previews, median 28.8 ms, maximum 32.0 ms. Each matched an independently reduced 512 square project exactly. See materials/NATIVE_BASELINE.md for the recipe and exclusions. No physical input or display measurement.
 
 18.3k — Native STYLE command, undo and redo restored exact color arrays. Foreground panel and menus rendered without Python exceptions in a shader-free project. Inspection and EXR dialogs passed. Style settings currently use indexed float controls.
+
+15.4o — Frozen V1 Paint fixture converted without shader nodes. All four outputs matched frozen maps within 1e-5. Style pixels matched exactly. Recalculation changed brush placement and toggling back restored all components before and after reload. Style, surface and import suites passed. Map-dependent styles remain guarded.
 
 ## Part II — Harden and optimize native sculpt layers
 
