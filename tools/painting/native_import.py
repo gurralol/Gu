@@ -468,12 +468,16 @@ def map_input(effect):
     return None
 
 
-def check_generator(stack, effect, role):
+def check_generator(stack, effect, role, world_matrix):
     from bl_operators import material_generators, paint_maps
     from bl_operators.material_bake import map_key
     if effect.generator in DIRECTION_MASKS:
         if effect.world:
-            raise ValueError(f"{effect.name} requires world-space evaluation")
+            if world_matrix is None:
+                raise ValueError(f"{effect.name} requires an explicit world-space transform")
+            matrix = world_matrix.to_3x3()
+            if not all(isfinite(x) for row in matrix for x in row) or not matrix.determinant():
+                raise ValueError(f"{effect.name} requires an invertible world-space transform")
         length = hypot(*effect.direction)
         if not isfinite(length) or length <= 1e-8:
             raise ValueError(f"{effect.name} requires a finite nonzero direction")
@@ -600,7 +604,7 @@ def copy_animation(material, result):
         raise
 
 
-def issues(material, *, reference_size=None, bounds=None):
+def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
     """Report unsupported features before allocating IDs or changing any source."""
     if material.native_paint.version:
         yield "Already converted"
@@ -678,7 +682,7 @@ def issues(material, *, reference_size=None, bounds=None):
                     role = BAKED_GENERATORS.get(mapped, effect.map_role)
                     tuple(map_tiles(stack, role))
                     if mapped in BAKED_GENERATORS:
-                        check_generator(stack, effect, role)
+                        check_generator(stack, effect, role, world_matrix)
                 except ValueError as error:
                     yield str(error)
                 continue
@@ -742,10 +746,10 @@ def key(uid, role):
     return uuid5(NAMESPACE_URL, f"gu-paint/{uid}/{role}").hex
 
 
-def convert_copy(material, *, detach=True, reference_size=None, bounds=None):
+def convert_copy(material, *, detach=True, reference_size=None, bounds=None, world_matrix=None):
     """Detach verified legacy outputs on the copy. Use detach=False only for graph comparisons."""
     # Bind UV spacing only on explicit request, using the longest object dimension.
-    errors = tuple(issues(material, reference_size=reference_size, bounds=bounds))
+    errors = tuple(issues(material, reference_size=reference_size, bounds=bounds, world_matrix=world_matrix))
     if errors:
         raise ValueError('\n'.join(errors))
     result = material.copy()
@@ -882,6 +886,11 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None):
                         target.value = (effect.selection, 0, 0, 0)
                     elif mapped in DIRECTION_MASKS:
                         target.value = (*effect.direction, 0)
+                        if effect.world:
+                            for axis, column in zip("XYZ", world_matrix.to_3x3().col):
+                                transform = native.add('EFFECT', parent_uid=anchor.uid,
+                                                       role='WORLD_' + axis, uid=key(effect.uid, 'world/' + axis))
+                                transform.value = (*column, 0)
                     target.locked = effect.kind != 'PAINT'
                     for extra in extra_maps(legacy, mapped):
                         if extra not in maps:

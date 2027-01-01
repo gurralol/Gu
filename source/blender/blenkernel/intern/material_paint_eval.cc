@@ -18,6 +18,7 @@
 #include "BLI_listbase.hh"
 #include "BLI_map.hh"
 #include "BLI_math_color_c.hh"
+#include "BLI_math_matrix.hh"
 #include "BLI_math_vector.hh"
 #include "BLI_set.hh"
 #include "BLI_string.hh"
@@ -905,6 +906,23 @@ struct EffectCompiler {
     const bool elevation = STREQ(item.role, "MASK.ELEVATION");
     const bool directional = STREQ(item.role, "MASK.DIRECTIONAL");
     float3 axis(target->value);
+    const PaintStackItem *x = child(stack, item, PAINT_STACK_EFFECT, "WORLD_X");
+    const PaintStackItem *y = child(stack, item, PAINT_STACK_EFFECT, "WORLD_Y");
+    const PaintStackItem *z = child(stack, item, PAINT_STACK_EFFECT, "WORLD_Z");
+    float3x3 matrix = float3x3::identity();
+    float3x3 inverse = float3x3::identity();
+    if (x || y || z) {
+      if (!(x && y && z)) {
+        return "Incomplete world transform";
+      }
+      matrix = float3x3(float3(x->value), float3(y->value), float3(z->value));
+      bool success;
+      inverse = math::invert(matrix, success);
+      if (!success || !std::isfinite(math::determinant(matrix))) {
+        return "Invalid world transform";
+      }
+    }
+    const float3x3 normal_matrix = math::transpose(inverse);
     if (accumulation) {
       if (const PaintStackItem *ao = child(stack, item, PAINT_STACK_TARGET, "AO")) {
         if (!load_plane(pool, *ao->image, tile, stack.resolution, maps.ao)) {
@@ -924,7 +942,7 @@ struct EffectCompiler {
         return "Missing position bounds";
       }
       const float3 extent(bounds->value);
-      maps.axis = double3(axis) * double3(extent);
+      maps.axis = double3(math::transpose(matrix) * axis) * double3(extent);
       const double length = math::reduce_add(math::abs(maps.axis));
       if (!std::isfinite(length) || math::reduce_min(extent) < 0) {
         return "Invalid elevation bounds or direction";
@@ -938,12 +956,14 @@ struct EffectCompiler {
       }
       axis /= length;
       if (ELEM(kind, generator::Kind::Streaks, generator::Kind::Runoff)) {
-        const float3 a = math::abs(axis);
+        /* Streak tangents transform as vectors, independently of runoff normals. */
+        const float3 along = math::normalize(inverse * float3(target->value));
+        const float3 a = math::abs(along);
         float3 base(0);
         base[a.x <= a.y && a.x <= a.z ? 0 : a.y <= a.z ? 1 : 2] = 1;
-        const float3 side = math::cross(axis, base);
-        maps.along = axis;
-        maps.across = side + math::cross(axis, side) * 0.37f;
+        const float3 side = math::cross(along, base);
+        maps.along = along;
+        maps.across = side + math::cross(along, side) * 0.37f;
       }
     }
     const float selected = target->value[0];
@@ -969,7 +989,8 @@ struct EffectCompiler {
         }
         else if (slope || directional) {
           /* Packed normals are linear data independent of UV coverage. */
-          const float3 normal = 2.0f * plane.data_rgb(i) - 1.0f;
+          const float3 local = 2.0f * plane.data_rgb(i) - 1.0f;
+          const float3 normal = x ? normal_matrix * local : local;
           const float cosine = math::dot(normal, axis) / std::max(math::length(normal), 1e-8f);
           value = 0.5f + 0.5f * std::clamp(cosine, -1.0f, 1.0f);
           if (directional) {
@@ -1157,7 +1178,9 @@ const char *EffectCompiler::compile(const StringRef role,
   }
   for (const PaintStackItem &item : stack.items) {
     if (item.kind == PAINT_STACK_EFFECT &&
-        !ELEM(StringRef(item.role), "ADJUST", "BREAKUP", "UV_SETTINGS", "BOUNDS", "MASK.FOLDER", "CURVE_POINT") &&
+        !ELEM(StringRef(item.role),
+              "ADJUST", "BREAKUP", "UV_SETTINGS", "BOUNDS", "MASK.FOLDER", "CURVE_POINT",
+              "WORLD_X", "WORLD_Y", "WORLD_Z") &&
         !is_image_mask(item) && generator::kind(item) == generator::Kind::None &&
         motif_kind(item.role) == Motif::None && filter::kind(item) == filter::Kind::None)
     {

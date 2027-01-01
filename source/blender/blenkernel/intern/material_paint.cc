@@ -215,6 +215,15 @@ static const char *validate_item(const PaintStackItem &item,
     }
     return nullptr;
   }
+  if (item.kind == PAINT_STACK_EFFECT && ELEM(StringRef(item.role), "WORLD_X", "WORLD_Y", "WORLD_Z")) {
+    if (!parent || parent->kind != PAINT_STACK_EFFECT ||
+        !(ELEM(StringRef(parent->role), "MASK.SLOPE", "MASK.HIGHLIGHT", "MASK.DIRECTIONAL",
+               "MASK.ELEVATION", "MASK.STREAKS") || generator::accumulation(generator::kind(*parent))))
+    {
+      return "World transform requires a directional mask";
+    }
+    return nullptr;
+  }
   if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "BOUNDS")) {
     if (!parent || parent->kind != PAINT_STACK_EFFECT ||
         !(STREQ(parent->role, "MASK.ELEVATION") || generator::needs_bounds(generator::kind(*parent))))
@@ -267,7 +276,8 @@ static const char *validate_item(const PaintStackItem &item,
       }
       if (!parent || !ELEM(parent->kind, PAINT_STACK_CHANNEL, PAINT_STACK_EFFECT) ||
           (parent->kind == PAINT_STACK_EFFECT &&
-           (ELEM(StringRef(parent->role), "BREAKUP", "UV_SETTINGS", "BOUNDS", "CURVE_POINT") ||
+           (ELEM(StringRef(parent->role),
+                 "BREAKUP", "UV_SETTINGS", "BOUNDS", "CURVE_POINT", "WORLD_X", "WORLD_Y", "WORLD_Z") ||
             (generator::kind(*parent) != generator::Kind::None && !is_baked_generator(*parent)))))
       {
         return "Paint targets require a channel or effect";
@@ -320,6 +330,12 @@ const char *validate(const MaterialPaintData &stack)
       else if (!targets.add(item.parent_uid)) {
         return "Duplicate canvas on a paint channel";
       }
+    }
+    if (item.kind == PAINT_STACK_EFFECT &&
+        ELEM(StringRef(item.role), "WORLD_X", "WORLD_Y", "WORLD_Z") &&
+        !inputs.add({item.parent_uid, item.role}))
+    {
+      return "Duplicate world transform column";
     }
     if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "BOUNDS") &&
         !bounds.add(item.parent_uid))

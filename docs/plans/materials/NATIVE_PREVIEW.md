@@ -118,7 +118,11 @@ These four masks use ambient occlusion when present. Refresh stale tiles
 before conversion. For elevation, mud and moss, pass `bounds=(dx, dy, dz)`
 to `convert_copy` using the local bounding box extents along each axis.
 Directional streaks use packed positions. Runoff also needs packed normals
-and uses occlusion if available. Set direction in local object space.
+and uses occlusion if available. Directions default to local object space.
+For world-space generators, pass `world_matrix=obj.matrix_world.copy()` to
+`convert_copy`. Direction remains editable in world space at binding. The
+matrix stays fixed across later object transforms and shared instances.
+Rebind when changing the reference pose. A zero scale axis prevents conversion.
 
 Use **Add Breakup** on an anchor or threshold mask to vary the signal before
 thresholding. Scale must be at least 0.01. Seed must be a whole number from

@@ -84,7 +84,7 @@ def test(tiles, folder):
     print("PASS packed maps, UV validity, levels, inversion, edge, stale rejection and reload", tiles)
 
 
-def generators(folder, with_ao):
+def generators(folder, with_ao, world=False):
     from bl_operators import material_generators
     bpy.ops.wm.read_factory_settings()
     mat = bpy.context.object.active_material
@@ -146,6 +146,12 @@ def generators(folder, with_ao):
     for v in obj.data.vertices:
         v.co.y *= .6
     obj.data.update()
+    if world:
+        obj.scale = (-1.25, .78, 1.5)
+        obj.rotation_euler = (.17, -.22, .45)
+        for effect in effects:
+            if effect.generator in native_import.DIRECTION_MASKS:
+                effect.world = True
     bpy.context.view_layer.update()
     ref = max(obj.dimensions)
     bounds = tuple(abs(x-y) for x, y in zip(obj.bound_box[6], obj.bound_box[0]))
@@ -155,7 +161,13 @@ def generators(folder, with_ao):
         ao.stale = True
         assert any('AO' in msg for msg in native_import.issues(mat, reference_size=ref, bounds=bounds))
         ao.stale = False
-    copy = native_import.convert_copy(mat, reference_size=ref, bounds=bounds)
+    matrix = obj.matrix_world.copy() if world else None
+    if world:
+        singular = matrix.copy()
+        singular.col[0] *= 0
+        assert any('invertible' in error for error in native_import.issues(
+            mat, reference_size=ref, bounds=bounds, world_matrix=singular))
+    copy = native_import.convert_copy(mat, reference_size=ref, bounds=bounds, world_matrix=matrix)
     bpy.context.object.active_material = copy
     native = copy.native_paint
     saved = {}
@@ -183,6 +195,17 @@ def generators(folder, with_ao):
     else:
         raise AssertionError("Zero mask direction accepted")
     axis.value = (*direction, 0)
+    if world:
+        column = next(item for item in native.entries if item.parent_uid == uid and item.role == 'WORLD_X')
+        old = column.value[:]
+        column.value = (0, 0, 0, 0)
+        try:
+            evaluate('height')
+        except RuntimeError as err:
+            assert 'world transform' in str(err)
+        else:
+            raise AssertionError("Accepted a singular world transform")
+        column.value = old
     native.entries[uid].hidden = True
     effect = effects[-1]
     target = next(item for item in native.entries if item.parent_uid == effect.uid and item.kind == 'TARGET')
@@ -272,4 +295,6 @@ with tempfile.TemporaryDirectory() as tmp:
         test(tiles, Path(tmp))
     for with_ao in (True, False):
         generators(Path(tmp), with_ao)
+    generators(Path(tmp), True, world=True)
+    print("PASS mirrored nonuniform world binding, singular refusal and cold reload")
     uv_masks(Path(tmp))

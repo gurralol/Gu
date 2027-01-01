@@ -628,6 +628,8 @@ def draw_native_effect_list(col, stack, layer):
                     if kind == 'MATERIAL_ID':
                         settings.prop(canvas, 'value', index=0, text="Material ID")
                     elif accumulation or kind in {'SLOPE', 'DIRECTIONAL', 'HIGHLIGHT', 'ELEVATION', 'STREAKS'}:
+                        if any(e.parent_uid == item.uid and e.role == 'WORLD_X' for e in stack.entries):
+                            settings.label(text="World direction at binding", icon='WORLD')
                         for index, axis in enumerate("XYZ"):
                             settings.prop(canvas, 'value', index=index, text="Direction " + axis)
                 else:
