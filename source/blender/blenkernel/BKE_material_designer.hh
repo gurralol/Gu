@@ -22,7 +22,7 @@ enum class Op {
   VectorSubtract, VectorMultiply, Cross, Dot, Normalize, Length, ScalarPort,
   Noise, Directional, Fractal, Clouds, Grunge, Cells, CellEdge, CellID, Pattern,
   Gray, Ramp, Curve, Gradient, SelectColor, Swatch, Hue, Adjust, Image, Component, Combine, SetAlpha, Blend, MaskCombine,
-  HeightWeight, Crossfade, WeatherWeight, Weather, Count
+  HeightWeight, Crossfade, WeatherWeight, Weather, Affine, Polar, Mapped, Count
 };
 
 struct Instruction {
@@ -41,6 +41,32 @@ struct Field {
       return float4(data[0]);
     }
     return components == 3 ? float4(float3(data), 0) : float4(data);
+  }
+
+  float4 mapped(const float2 uv, const bool repeat, const bool nearest) const
+  {
+    const float2 xy = uv * float2(width, height) - (nearest ? 0.0f : .5f);
+    if (!std::isfinite(xy.x) || !std::isfinite(xy.y)) {
+      return float4(NAN);
+    }
+    const float2 base = math::floor(xy);
+    const float2 f = xy - base;
+    const auto address = [&](float value, int size) {
+      return repeat ? material_fields::wrap(int(std::fmod(value, float(size))), size) :
+                      int(std::clamp(value, 0.0f, float(size - 1)));
+    };
+    const int x = address(base.x, width), y = address(base.y, height);
+    if (nearest) {
+      return read(y * width + x);
+    }
+    const int right = repeat ? (x + 1) % width : address(base.x + 1, width);
+    const int top = repeat ? (y + 1) % height : address(base.y + 1, height);
+    const auto row = [&](int j) {
+      const float4 left = read(j * width + x);
+      return left + (read(j * width + right) - left) * f.x;
+    };
+    const float4 bottom = row(y);
+    return bottom + (row(top) - bottom) * f.y;
   }
 
   float4 sample(const int2 pixel, const int2 extent, const bool repeat, const bool nearest) const
@@ -77,6 +103,24 @@ inline float4 execute(const Instruction &inst, const float4 a, const float4 b,
   const float4 p = inst.params;
   const float x = a.x, y = b.x;
   switch (inst.op) {
+    case Op::Affine: {
+      const float x = (uv.x - .5f - a.x) * b.x;
+      const float y = (uv.y - .5f - a.y) * b.y;
+      const float j = p.x * y - p.y * x;
+      const float i = p.x * x + p.y * y - p.z * j;
+      return float4(i / a.z + .5f, j / a.w + .5f, 0, 0);
+    }
+    case Op::Polar: {
+      constexpr float tau = 6.283185307179586f;
+      if (p.w) {
+        const float angle = uv.x * tau;
+        return float4(.5f + uv.y * std::cos(angle) * p.z / p.x,
+                      .5f + uv.y * std::sin(angle) * p.z / p.y, 0, 0);
+      }
+      const float x = (uv.x - .5f) * p.x, y = (uv.y - .5f) * p.y;
+      const float u = std::atan2(y, x) / tau;
+      return float4(u - std::floor(u), std::hypot(x, y) / p.z, 0, 0);
+    }
     case Op::HeightWeight: {
       const float mask = std::clamp(c.x, 0.0f, 1.0f);
       const float height = y - x + p.y;
@@ -294,7 +338,7 @@ inline const char *evaluate(const Span<Instruction> program,
            p.y >= 0 && p.y <= 1))) {
       return "Invalid material component or blend mode";
     }
-    if (op.op == Op::Image && !(p.x >= 0 && p.x < fields.size() && std::floor(p.x) == p.x)) {
+    if (ELEM(op.op, Op::Image, Op::Mapped) && !(p.x >= 0 && p.x < fields.size() && std::floor(p.x) == p.x)) {
       return "Missing material input field";
     }
     if ((op.op == Op::Pattern && !(p.x >= 0 && p.x <= 3)) ||
@@ -327,7 +371,10 @@ inline const char *evaluate(const Span<Instruction> program,
       const float2 uv = (float2(xy) + .5f) / float2(width, height);
       for (const int64_t i : program.index_range()) {
         const Instruction &op = program[i];
-        const float4 result = op.op == Op::Image ?
+        const float4 result = op.op == Op::Mapped ?
+            fields[int(op.params.x)].mapped(float2(registers[op.a + 1].x, registers[op.a + 1].y),
+                                             op.params.y != 0, op.params.z != 0) :
+            op.op == Op::Image ?
             fields[int(op.params.x)].sample(xy, int2(width, height), op.params.y != 0, op.params.z != 0) :
             execute(op, registers[op.a + 1], registers[op.b + 1], registers[op.c + 1], uv, gradients);
         if (!(std::isfinite(result.x) && std::isfinite(result.y) &&

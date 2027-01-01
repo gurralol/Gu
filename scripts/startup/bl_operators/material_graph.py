@@ -128,19 +128,21 @@ _OP = {name: index for index, name in enumerate("""
     NORMALIZE LENGTH SCALAR_PORT
     NOISE DIRECTIONAL FRACTAL CLOUDS GRUNGE CELLS CELL_EDGE CELL_ID PATTERN
     GRAY RAMP CURVE GRADIENT SELECT_COLOR SWATCH HUE ADJUST IMAGE
-    COMPONENT COMBINE SET_ALPHA BLEND MASK_COMBINE HEIGHT_WEIGHT CROSSFADE WEATHER_WEIGHT WEATHER
+    COMPONENT COMBINE SET_ALPHA BLEND MASK_COMBINE HEIGHT_WEIGHT CROSSFADE WEATHER_WEIGHT WEATHER AFFINE POLAR MAPPED
 """.split())}
 _NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
 _TONE = {'LEVELS', 'SCAN', 'RANGE_SELECT', 'CURVES', 'GRADIENT_MAP', 'PALETTE', 'COLOR_ADJUST'}
 _COMPOSITE = {'SPLIT', 'COMBINE', 'ALPHA', 'BLEND', 'MASK_COMBINE'}
 _BUNDLES = {'PACK_ORM', 'BUNDLE', 'HEIGHT_BLEND', 'OVERRIDE', 'UNPACK', 'WEATHER'}
+_SPATIAL = {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
 _NATIVE = _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
 
 
 def native_fields(plan, ctx, overrides, *, external=None):
     if (len(plan.sinks) > 256 or len(plan.steps) > 1024 or
-            any(getattr(node, 'op', '') not in _NATIVE or
+            any((getattr(node, 'op', '') not in _NATIVE and
+                 (external is None or getattr(node, 'op', '') not in _SPATIAL)) or
                 OPERATIONS[node.op].fn.__module__ not in {__package__ + '.material_sources',
                                                           __package__ + '.material_noise',
                                                           __package__ + '.material_tone',
@@ -234,6 +236,36 @@ def native_fields(plan, ctx, overrides, *, external=None):
     for node, ports in plan.steps.items():
         p = node_settings(node, overrides)
         op = node.op
+        if op in _SPATIAL:
+            # Spatial reads need the complete preceding field, supplied by the mixed scheduler.
+            field = external['Color']
+            inputs[node] = (len(inputs), np.ascontiguousarray(field, dtype=np.float32))
+            w, h = ctx.width, ctx.height
+            wrap, nearest = ctx.wrap, p.get('Filter') == 'NEAREST'
+            if op == 'TRANSFORM':
+                if not p['ScaleX'] or not p['ScaleY']:
+                    raise ValueError("Use a nonzero scale on both axes")
+                angle = math.radians(p['Rotation'])
+                offset = emit('CONSTANT', params=(p['OffsetX'], p['OffsetY'], p['ScaleX']*w, p['ScaleY']*h))
+                extent = emit('CONSTANT', params=(w, h))
+                uv = emit('AFFINE', offset, extent, params=(math.cos(angle), math.sin(angle), p['Shear']))
+            elif op == 'POLAR':
+                uv = emit('POLAR', params=(w, h, min(w, h)*p['Radius'], p['Mode'] == 'UNWRAP'))
+            elif op == 'CROP':
+                x, y = p['Right'] - p['Left'], p['Top'] - p['Bottom']
+                if min(x, y) <= 0:
+                    raise ValueError("Set the right and top crop edges above the left and bottom edges")
+                uv = emit('UV', params=(x, y, p['Left'], p['Bottom']))
+                wrap = False
+            elif op == 'MIRROR':
+                x, y = int(p['Axis'] != 'Y'), int(p['Axis'] != 'X')
+                uv = emit('UV', params=(1-2*x, 1-2*y, x, y))
+                nearest = True
+            else:
+                uv = emit('UV', params=(p['Columns'], p['Rows']))
+                wrap = True
+            registers[node.outputs[0]] = emit('MAPPED', uv, params=(inputs[node][0], wrap, nearest))
+            continue
         args = [operand(socket, parent) for socket, parent in ports.items()]
         if op in {'IMAGE', 'SOURCE', 'MESH_MAP'}:
             role = p.get('Role', '')
@@ -491,7 +523,7 @@ class Plan:
                     def compute():
                         # Profiles need individual node timing, cache keys and cancellation
                         # boundaries. Use the same kernels for supported parts of mixed graphs.
-                        if (profile or not cancel) and node.op in _NATIVE:
+                        if (profile or not cancel) and (node.op in _NATIVE or node.op in _SPATIAL):
                             stage = SimpleNamespace(steps={node: ports},
                                                     sinks={port.name: port for port in node.outputs})
                             result = native_fields(stage, local, overrides, external=data)

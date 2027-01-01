@@ -168,7 +168,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3ae Composite Designer RGBA, opacity, masks and blend modes through the native field program.
 - [x] 17.3af Compile Designer material bundles, overrides, height crossfades, weather and ORM packing to native instructions.
 - [x] 17.3ag Evaluate independent optional output canvases with their own alpha, clipping, channel range and emission energy.
-- [ ] 17.3ah Evaluate Designer affine, mirror, crop, repeat and polar transforms in parallel on native fields.
+- [x] 17.3ah Evaluate Designer affine, mirror, crop, repeat and polar transforms in parallel on native fields.
 - [ ] 17.3ai Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
@@ -960,6 +960,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2r — All 25 optional scalar and color Principled inputs passed publication, coverage, export independence and disconnect after reload. Foreground sparse job publication and the Cycles and EEVEE adapter suite passed. Vector and Boolean inputs require distinct adapters.
 
 15.4ac — Native raster and immutable corpus passed, including altered weight rejection, range and energy, independent shader publication and artist link restoration. Unsupported socket types refuse conversion.
+
+17.3ah — All 17 graph unit tests, group round trip, graph paint and 14 Designer CTests passed. Nine rectangular mappings matched the reference with clamping and wrapping to 1e-5. Spatial stages consume a full input field.
 
 ## Part II — Harden and optimize native sculpt layers
 

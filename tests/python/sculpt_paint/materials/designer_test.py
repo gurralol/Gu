@@ -245,6 +245,30 @@ class DesignerTest(unittest.TestCase):
             for key in ('orm', 'normal'):
                 np.testing.assert_allclose(data[key], ref[key], atol=1e-6, rtol=0)
 
+    def test_native_transforms(self):
+        from unittest.mock import patch
+        import _bpy
+        t = self.tree
+        src = md.add(t, 'SOURCE')
+        transforms = [('MIRROR', dict(Axis='Y')), ('MIRROR', dict(Axis='BOTH')),
+                      ('REPEAT', dict(Columns=3, Rows=7)), ('REPEAT', dict(Filter='NEAREST')),
+                      ('CROP', dict(Left=.31, Top=.63)), ('POLAR', dict(Radius=.7)),
+                      ('POLAR', dict(Mode='UNWRAP', Radius=.83)),
+                      ('TRANSFORM', dict(Rotation=47., ScaleX=-1.2, OffsetX=.72, Shear=.3)),
+                      ('TRANSFORM', dict(Filter='NEAREST', ScaleY=.86, OffsetY=-.12))]
+        for i, (op, params) in enumerate(transforms):
+            node = md.add(t, op, **params)
+            md.link(t, src, 0, node, 0)
+            md.output(t, node, 0, 'test' + str(i))
+        pixels = np.random.default_rng(128).random((27, 38, 4), dtype='f')
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            for wrap in (True, False):
+                native = md.evaluate(t, 38, 27, wrap=wrap, source=pixels)
+                reference = md.evaluate(t, 38, 27, wrap=wrap, source=pixels, cancel=lambda: False)
+                for key in native:
+                    np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
+            self.assertEqual(run.call_count, 2 * (1 + len(transforms)))
+
     def test_native_inputs(self):
         from unittest.mock import patch
         import _bpy
