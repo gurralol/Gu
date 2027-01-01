@@ -22,6 +22,7 @@ def exercise():
     assert bpy.ops.paint.native_record(action='ARM') == {'FINISHED'}
     ctx.preferences.experimental.use_3d_texture_paint = False
     project = '--3d' in sys.argv
+    line = '--line' in sys.argv
     if project:
         region = next(r for r in area.regions if r.type == 'WINDOW')
         with ctx.temp_override(area=area, region=region):
@@ -40,14 +41,16 @@ def exercise():
             relative_asset_identifier='brushes/essentials_brushes-mesh_texture.blend/Brush/Paint Hard'
         ) == {'FINISHED'}
         assert bpy.ops.paint.native_record_draw.poll()
+        if line:
+            ctx.tool_settings.image_paint.brush.stroke_method = 'LINE'
         ctx.tool_settings.image_paint.unified_paint_settings.color = (.8, .3, .1)
         bpy.ops.ed.undo_push(message="Before recording")
 
-    def send(kind, value='NOTHING', dx=0, ctrl=False):
+    def send(kind, value='NOTHING', dx=0, ctrl=False, dy=0):
         window.event_simulate(type=kind, value=value, x=region.x + region.width // 2 + dx,
-                              y=region.y + region.height // 2, ctrl=ctrl)
+                              y=region.y + region.height // 2 + dy, ctrl=ctrl)
 
-    def gesture(*, cancel=False, erase=False, ordinary=False):
+    def gesture(*, cancel=False, erase=False, ordinary=False, detour=False):
         send('MOUSEMOVE', dx=-25)
         yield .2
         send('LEFTMOUSE', 'PRESS', -25, erase)
@@ -56,7 +59,7 @@ def exercise():
         operators = [op.bl_idname for op in window.modal_operators]
         assert name in operators, operators
         for dx in range(-20, 26, 5):
-            send('MOUSEMOVE', dx=dx, ctrl=erase)
+            send('MOUSEMOVE', dx=dx, ctrl=erase, dy=70 if detour and abs(dx) < 15 else 0)
         yield .3
         if cancel:
             send('ESC', 'PRESS')
@@ -67,13 +70,21 @@ def exercise():
         assert not any(op.bl_idname == name for op in window.modal_operators)
 
     before = np.array(canvas().pixels[:])
-    yield from gesture(cancel=True)
+    yield from gesture(cancel=True, detour=line)
     np.testing.assert_array_equal(canvas().pixels[:], before)
     assert '_gu_native_dabs' not in canvas()
     yield from gesture()
     first = np.array(canvas().pixels[:])
     assert np.any(first != before)
     assert canvas()['_gu_native_dabs']['count'] == 1
+    if line:
+        assert bpy.ops.ed.undo() == {'FINISHED'}
+        yield .45
+        np.testing.assert_array_equal(canvas().pixels[:], before)
+        yield from gesture(detour=True)
+        np.testing.assert_array_equal(canvas().pixels[:], first)
+        assert canvas()['_gu_native_dabs']['count'] == 1
+        print("PASS recorded line ignores cursor detour", flush=True)
     if not project:
         assert area.spaces.active.image == canvas()
     else:
@@ -88,6 +99,8 @@ def exercise():
     yield .45
     np.testing.assert_array_equal(canvas().pixels[:], erased)
     settings = ctx.tool_settings.image_paint.unified_paint_settings
+    if line:
+        ctx.tool_settings.image_paint.brush.stroke_method = 'SPACE'
     settings.color = (0, 0, 1)
     settings.size = 31
     if project:

@@ -619,6 +619,7 @@ struct Capture {
   float last_pressure;
   int count = 0;
   bool project;
+  bool line;
 };
 
 static Material *capture_material(bContext *C)
@@ -660,7 +661,10 @@ static void capture_cancel(bContext *C, wmOperator *op)
 static bool capture_sample(bContext *C, wmOperator &op, const wmEvent &event, const int size)
 {
   Capture &capture = *static_cast<Capture *>(op.customdata);
-  const float pressure = WM_event_tablet_data(&event, nullptr, nullptr);
+  /* Pen release may report zero pressure. A line uses the initial pressure
+   * across its full length regardless of intervening motion events. */
+  const float pressure = capture.line && capture.count ? capture.last_pressure :
+                                                         WM_event_tablet_data(&event, nullptr, nullptr);
   const float2 point(event.mval[0], event.mval[1]);
   if (!capture.count) {
     capture.last = point;
@@ -712,14 +716,15 @@ static wmOperatorStatus capture_modal(bContext *C, wmOperator *op, const wmEvent
     capture_cancel(C, op);
     return OPERATOR_CANCELLED;
   }
-  if (ELEM(event->type, MOUSEMOVE, INBETWEEN_MOUSEMOVE, LEFTMOUSE) &&
+  const bool release = event->type == LEFTMOUSE && event->val == KM_RELEASE;
+  if ((release || (!capture.line && ELEM(event->type, MOUSEMOVE, INBETWEEN_MOUSEMOVE))) &&
       !capture_sample(C, *op, *event, material->native_paint.resolution))
   {
     BKE_report(op->reports, RPT_ERROR, "Recorded stroke too long");
     capture_cancel(C, op);
     return OPERATOR_CANCELLED;
   }
-  if (event->type == LEFTMOUSE && event->val == KM_RELEASE) {
+  if (release) {
     capture_cancel(C, op);
     return record_exec(C, op);
   }
@@ -738,7 +743,15 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
     BKE_report(op->reports, RPT_ERROR, "Select a plain Draw brush or pause recording");
     return OPERATOR_CANCELLED;
   }
+  if (!ELEM(brush->stroke_method, BRUSH_STROKE_SPACE, BRUSH_STROKE_DOTS, BRUSH_STROKE_LINE)) {
+    BKE_report(op->reports, RPT_ERROR, "Choose Space, Dots or Line for recorded strokes");
+    return OPERATOR_CANCELLED;
+  }
+  /* A fresh gesture must never inherit the previous operator's samples.
+   * Otherwise an erase after drawing also erases along the old stroke. */
+  RNA_collection_clear(op->ptr, "stroke");
   Capture *capture = MEM_new<Capture>(__func__);
+  capture->line = brush->stroke_method == BRUSH_STROKE_LINE;
   op->customdata = capture;
   capture->project = CTX_wm_view3d(C) != nullptr;
   RNA_boolean_set(op->ptr, "project", capture->project);
@@ -752,7 +765,9 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
   RNA_float_set(op->ptr, "strength", BKE_brush_alpha_get(paint, brush));
   RNA_boolean_set(op->ptr, "erase", (event->modifier & KM_CTRL) || brush->blend == IMB_BLEND_ERASE_ALPHA);
   capture_sample(C, *op, *event, material.native_paint.resolution);
-  ED_workspace_status_text(C, "Recording dabs | Release to apply | Esc to cancel");
+  ED_workspace_status_text(C,
+                           capture->line ? "Recording line | Release to apply | Esc to cancel" :
+                                           "Recording dabs | Release to apply | Esc to cancel");
   WM_event_add_modal_handler(C, op);
   return OPERATOR_RUNNING_MODAL;
 }
@@ -776,8 +791,10 @@ void PAINT_OT_native_record(wmOperatorType *ot)
   RNA_def_enum(ot->srna, "action", actions, Draw, "Action", "Recorded stroke command");
   RNA_def_string(ot->srna, "material", nullptr, MAX_ID_NAME, "Material", "Local material to verify");
   RNA_def_string(ot->srna, "uid", nullptr, 64, "Target", "Identifier of the canvas to verify");
-  RNA_def_collection_runtime(ot->srna, "stroke", RNA_OperatorStrokeElement, "Dabs",
-                              "UV in mouse, pixel radius in size and resolved pressure in pressure");
+  PropertyRNA *stroke = RNA_def_collection_runtime(
+      ot->srna, "stroke", RNA_OperatorStrokeElement, "Dabs",
+      "UV in mouse, pixel radius in size and resolved pressure in pressure");
+  RNA_def_property_flag(stroke, PROP_SKIP_SAVE);
   RNA_def_int(ot->srna, "index", 0, 0, max_records - 1, "Index", "Stroke index", 0, max_records - 1);
   RNA_def_float(ot->srna, "strength", 1, 0, 1, "Strength", "Stroke strength", 0, 1);
   RNA_def_float(ot->srna, "scale", 1, 0.001f, 16, "Scale", "Radius multiplier", 0.1f, 4);

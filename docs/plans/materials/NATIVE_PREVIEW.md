@@ -43,7 +43,9 @@ On a color canvas or mask choose **Record Strokes**. Use Texture Paint in
 the 3D Viewport or open the same image in the Image Editor in Paint mode. Use a simple Draw brush such as Paint Hard,
 drag to paint and release to apply. Ctrl erases. Escape cancels the gesture
 before any pixels change. The recorder uses circular dabs with brush radius,
-spacing, strength and pressure. It has no brush preview during the drag.
+spacing, strength and pressure. Choose Line to join the press and release
+positions using the starting pressure. Space and Dots follow the drag.
+There is no brush preview during the drag.
 Patterned tips and other tools require ordinary painting.
 
 Viewport recording stores the projected coverage per texel at release. Changing

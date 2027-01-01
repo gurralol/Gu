@@ -79,7 +79,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4c Use Blender projection to record visible surface coverage, including selection, seam bleed and depth tests. Replay independently of later view, brush and object changes.
 - [x] 16.4d Migrate eligible legacy Draw and erase records on independent originals, including UV and projected histories. Verify byte-exact native replay before returning a converted copy.
 - [x] 16.4e Restore the recorded Image Editor canvas after undo and redo without changing unrelated or pinned editors.
-- [ ] 16.4f Record straight lines in Image Editor and projected paint with brush-independent replay and cancellation.
+- [x] 16.4f Record straight lines in Image Editor and projected paint with brush-independent replay and cancellation.
 - [ ] 16.4g Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
@@ -582,6 +582,14 @@ restore now reconnects unpinned Paint editors following the original
 target on the active material. The new three-editor CTest passed undo,
 redo and undo with unrelated and pinned images unchanged. Native record
 also passed.
+
+16.4f — Foreground tests passed Space and Line in the Image Editor
+and viewport. A 70 px detour produced the same line pixels after undo.
+This exposed leaked operator samples. A repeated six-dab stroke contained
+twelve dabs and could erase the previous path. Each gesture now starts
+empty. Escape, Ctrl erase, redo, replay after brush and view changes,
+and ordinary strokes after disarming passed. Lines use starting pressure
+and commit at release without an in-progress preview.
 
 ## Part II — Harden and optimize native sculpt layers
 
