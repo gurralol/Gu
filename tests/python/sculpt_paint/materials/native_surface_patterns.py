@@ -118,3 +118,85 @@ def mapped():
 
 
 mapped()
+
+
+def migration(mapping, kind):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools/painting'))
+    import native_import
+    from backend_corpus import maps
+    bpy.ops.wm.read_factory_settings()
+    obj = bpy.context.object
+    mat = obj.active_material
+    mat.paint_stack.resolution = 32
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    layer = mat.paint_stack.active
+    layer.fill = True
+    layer.color = (.4, .25, .6)
+    layer.low_color = (.1, .05, .01)
+    layer.lock_height = False
+    layer.height = -.2
+    layer.low_height = .3
+    settings = layer.color_settings
+    settings.pattern, settings.mapping = kind, mapping
+    settings.size, settings.angle, settings.seed = .41, .32, 13
+    settings.use_pattern_as_mask = False
+    layer.height_settings.pattern_source = 'color'
+    layer.height_settings.use_pattern_as_mask = True
+    layer.height_settings.invert_pattern = True
+    if mapping == 'UV':
+        coords = obj.data.uv_layers.new(name="Offset")
+        for vertex in coords.uv:
+            vertex.vector.x -= 2
+        obj.data.uv_layers.active_index = 0
+        settings.uv_map = coords.name
+    if kind == 'FUR':
+        for name, value in (('scale', .22), ('density', .3), ('flow', (.3, -.8, .2))):
+            attr = obj.data.attributes.new('gu_' + name + '_' + layer.uid,
+                                           'FLOAT_VECTOR' if name == 'flow' else 'FLOAT', 'POINT')
+            for item in attr.data:
+                if name == 'flow':
+                    item.vector = value
+                else:
+                    item.value = value
+    bpy.context.view_layer.update()
+    group = next(n.node_tree for n in mat.node_tree.nodes if n.get('paint_role') == 'uv_color_surface')
+    size = group.nodes['Size'].outputs[0]
+    old = size.default_value
+    size.default_value = .77
+    before = len(bpy.data.node_groups)
+    assert any('edited' in error for error in native_import.issues(mat))
+    assert len(bpy.data.node_groups) == before
+    size.default_value = old
+    expected = dict(maps(mat))
+    copy = native_import.convert_copy(mat)
+    obj.active_material = copy
+    copy.node_tree.nodes.clear()
+    for channel, reference in expected.items():
+        result = evaluate(channel)
+        if reference.shape[-1] == 2:
+            result = result[..., (0, 3)]
+        error = np.max(np.abs(result-reference))
+        print("IMPORT", kind, mapping, channel, error, flush=True)
+        np.testing.assert_allclose(result, reference, rtol=0, atol=1e-5)
+    effect = next(e for e in copy.native_paint.entries if e.role == 'SURFACE.' + kind)
+    first = evaluate('color')
+    effect.value[0] = .217
+    edited = evaluate('color')
+    assert np.any(edited != first)
+    effect.value[0] = .41
+    np.testing.assert_array_equal(evaluate('color'), first)
+    import tempfile
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'live.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        np.testing.assert_array_equal(evaluate('color'), first)
+        native = bpy.context.object.active_material.native_paint
+        effect = next(e for e in native.entries if e.role == 'SURFACE.' + kind)
+        effect.value[0] = .217
+        np.testing.assert_array_equal(evaluate('color'), edited)
+
+
+for mapping, kind in [('UV', 'WOOD'), ('OBJECT', 'NOISE'), ('TRIPLANAR', 'FUR')]:
+    migration(mapping, kind)
+print("PASS live source migration, signed UV, object, triplanar, artist controls and edited group rejection")

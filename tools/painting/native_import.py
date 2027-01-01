@@ -43,6 +43,124 @@ def group_issues(stack):
 
 
 
+def audit_surface(group, layer, settings):
+    """Match the generated operations, constants and wiring before dropping the graph."""
+    if not group or group.animation_data or group.get('pattern_uid') != layer.uid:
+        raise ValueError(f"{layer.name} has an edited or animated surface group")
+
+    def signature(tree):
+        indices = {node: i for i, node in enumerate(tree.nodes)}
+
+        def socket_value(socket):
+            value = getattr(socket, 'default_value', None)
+            return tuple(value) if hasattr(value, '__len__') and not isinstance(value, str) else value
+
+        for node in tree.nodes:
+            properties = tuple(getattr(node, key, None) for key in (
+                'mute', 'operation', 'use_clamp', 'uv_map', 'from_instancer', 'attribute_name',
+                'attribute_type', 'vector_type', 'convert_from', 'convert_to', 'rotation_type',
+                'invert', 'noise_dimensions', 'noise_type', 'normalize', 'voronoi_dimensions',
+                'feature', 'distance', 'is_active_output'))
+            inputs = tuple((socket.identifier, socket_value(socket) if not socket.is_linked else
+                            tuple((indices[link.from_node], link.from_socket.identifier,
+                                   link.is_muted, link.is_valid) for link in socket.links))
+                           for socket in node.inputs)
+            yield node.bl_idname, properties, inputs, tuple(socket_value(s) for s in node.outputs)
+
+    reference = surface_patterns.pattern_group(layer, settings)
+    try:
+        if list(signature(group)) != list(signature(reference)):
+            raise ValueError(f"{layer.name} has an edited surface signal")
+    finally:
+        bpy.data.node_groups.remove(reference)
+
+
+def surface_binding(stack, layer, role, uv_name):
+    """Capture only geometric inputs using the original rasterizer, including its margins."""
+    import numpy as np
+
+    def binding(tree):
+        if role == 'SURFACE_COORDS':
+            if uv_name:
+                node = tree.nodes.new('ShaderNodeUVMap')
+                node.uv_map = uv_name
+                return node.outputs[0]
+            return tree.nodes.new('ShaderNodeTexCoord').outputs['Object']
+        if role == 'SURFACE_NORMALS':
+            node = tree.nodes.new('ShaderNodeVectorTransform')
+            node.vector_type = 'NORMAL'
+            node.convert_from, node.convert_to = 'WORLD', 'OBJECT'
+            tree.links.new(tree.nodes.new('ShaderNodeNewGeometry').outputs['Normal'], node.inputs[0])
+            return node.outputs[0]
+
+        def attribute(name):
+            node = tree.nodes.new('ShaderNodeAttribute')
+            node.attribute_name = 'gu_' + name + '_' + layer.uid
+            return node
+
+        if role == 'SURFACE_FLOW':
+            return attribute('flow').outputs['Vector']
+        combine = tree.nodes.new("ShaderNodeCombineXYZ")
+        for i, name in enumerate(('scale', 'density')):
+            tree.links.new(attribute(name).outputs['Fac'], combine.inputs[i])
+        return combine.outputs[0]
+
+    image = paint_stack.new_canvas(stack, role, floating=True)
+    try:
+        if role == 'SURFACE_ORIGINAL':
+            group = next(node.node_tree for node in stack.id_data.node_tree.nodes
+                         if node.get("paint_uid") == layer.uid and node.get("paint_role") == uv_name)
+            surface_patterns.bake_signals(bpy.context, stack.source_object, layer, group, image)
+        else:
+            image.alpha_mode = 'CHANNEL_PACKED'
+            surface_patterns.bake_signals(bpy.context, stack.source_object, layer, None, image, binding=binding)
+        values = np.empty((stack.resolution ** 2, 4), dtype=np.float32)
+        for number in paint_stack.tile_numbers(stack):
+            buffer = paint_stack.tile_buffer(image, number)
+            buffer.pixels.foreach_get(values.ravel())
+            if not np.isfinite(values).all():
+                raise ValueError(f"Invalid surface binding on tile {number}")
+            if role == 'SURFACE_ORIGINAL':
+                values[:, 3] = np.clip(values[:, 0], 0, 1)
+                values[:, :3] = 1
+                buffer.pixels.foreach_set(values.ravel())
+        image.update()
+        image.pack()
+        return image
+    except Exception:
+        bpy.data.images.remove(image)
+        raise
+
+
+def bind_surface(native, stack, layer, owner, settings, maps):
+    effect = native.add('EFFECT', name=settings.pattern, parent_uid=layer.uid,
+                        role='SURFACE.' + settings.pattern, uid=key(layer.uid, 'pattern/' + owner))
+    mapping = ('UV', 'OBJECT', 'TRIPLANAR').index(settings.mapping) + 1
+    effect.value = (settings.size, settings.seed, settings.angle, mapping)
+    uv = settings.uv_map or stack.uv_map if mapping == 1 else ''
+    original = surface_binding(stack, layer, 'SURFACE_ORIGINAL', 'uv_' + owner + '_surface')
+    maps['SURFACE_ORIGINAL', effect.uid] = original
+    preserved = native.add('TARGET', name='Original Signal', role='SURFACE_ORIGINAL', image=original,
+                           parent_uid=effect.uid, uid=key(effect.uid, 'original'))
+    preserved.value = effect.value
+    preserved.locked = True
+    inputs = [('SURFACE_COORDS', uv)]
+    if mapping == 3:
+        inputs.append(('SURFACE_NORMALS', ''))
+    attributes = stack.source_object.data.attributes
+    if settings.pattern in surface_patterns.FUR | surface_patterns.SCALES | {'PORES'}:
+        if 'gu_flow_' + layer.uid in attributes:
+            inputs.append(('SURFACE_FLOW', layer.uid))
+        if any('gu_' + name + '_' + layer.uid in attributes for name in ('scale', 'density')):
+            inputs.append(('SURFACE_CONTROLS', layer.uid))
+    for role, name in inputs:
+        if (role, name) not in maps:
+            maps[role, name] = surface_binding(stack, layer, role, name)
+        target = native.add('TARGET', name=name, role=role, image=maps[role, name],
+                            parent_uid=effect.uid, uid=key(effect.uid, role))
+        target.locked = True
+
+
 def audit_layer_inputs(stack, managed):
     """Check links whose meaning would otherwise silently change on conversion."""
     by_uid = {}
@@ -87,6 +205,8 @@ def audit_layer_inputs(stack, managed):
                     return
             raise ValueError(f"{layer.name} has an edited {socket.node.get('paint_role')} input")
 
+        audited = set()
+
         def pattern_signal(owner, settings):
             prefix = 'uv_' + owner + '_'
             if settings.baked:
@@ -94,6 +214,12 @@ def audit_layer_inputs(stack, managed):
                 if texture.image != settings.baked:
                     raise ValueError(f"{layer.name} has an edited baked signal")
                 return texture.outputs['Alpha']
+            if settings.pattern in paint_stack.SURFACE_KINDS:
+                node = require(prefix + 'surface', 'GROUP')
+                if owner not in audited:
+                    audit_surface(node.node_tree, layer, settings)
+                    audited.add(owner)
+                return node.outputs['Alpha']
             coords = require(prefix + 'coords', 'TEX_COORD')
             split = require(prefix + 'split', 'SEPXYZ')
             check(split.inputs[0], coords.outputs['UV'])
@@ -197,7 +323,7 @@ def audit_layer_inputs(stack, managed):
             owner = paint_stack.pattern_owner(layer, role)
             source_settings = getattr(layer, owner + '_settings')
             prefix = 'uv_' + role + '_'
-            if source_settings.pattern in surface_patterns.UV_KEYS or source_settings.baked:
+            if source_settings.pattern != 'NONE':
                 signal = pattern_signal(owner, source_settings)
                 strength = require(prefix + 'strength', 'MATH', 'MULTIPLY_ADD')
                 check(strength.inputs[0], signal)
@@ -798,6 +924,11 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
                         alpha = samples[3::4]
                         if not np.all((alpha >= 0) & (alpha <= 1)):
                             yield f"{layer.name} has invalid signal coverage on tile {number}"
+            elif settings.pattern in paint_stack.SURFACE_KINDS - {'IMAGE'} and not settings.image:
+                obj = stack.source_object
+                if (not obj or not obj.data.uv_layers.active or obj.data.uv_layers.active.name != stack.uv_map or
+                        (settings.mapping == 'UV' and settings.uv_map and settings.uv_map not in obj.data.uv_layers)):
+                    yield f"{layer.name} needs its original surface and UV maps"
             elif settings.pattern not in surface_patterns.UV_KEYS | {'NONE'} or settings.image or settings.baked:
                 yield f"{layer.name} has a {role} pattern"
         for image in paint_stack.layer_images(layer):
@@ -1033,6 +1164,8 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                     effect = native.add('EFFECT', name=role, parent_uid=item.uid, role=settings.pattern,
                                         uid=key(layer.uid, 'pattern/' + role))
                     effect.value = (settings.scale, 0, 0, 0)
+                elif settings.pattern in paint_stack.SURFACE_KINDS and not settings.baked:
+                    bind_surface(native, legacy, layer, role, settings, maps)
                 elif settings.baked:
                     effect = native.add('EFFECT', name=settings.pattern, parent_uid=item.uid,
                                         role='BAKED_PATTERN', uid=key(layer.uid, 'pattern/' + role))

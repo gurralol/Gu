@@ -61,7 +61,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4h Audit procedural signal wiring, response parameters and channel constants before migration.
 - [x] 15.4i Carry output templates and inclusion settings into converted copies. Preserve set locks and reject unresolved export overrides.
 - [x] 15.4j Migrate packed baked channel patterns and their source settings, audit shader identity and compare linked channels.
-- [ ] 15.4k Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4k Preflight editable live channel groups and migrate procedural signals with packed UV, object, triplanar and local controls.
+- [ ] 15.4l Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -762,6 +763,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3o — The shared BKE surface_pattern functions now evaluate all 21 procedural families. All matched texel-centered Cycles references within 0.0000071 including rotated fish scales, hex, irregular, reptile, fur, strands, clumps and pores. Every seed edit changed the result and all 7-pixel blocks matched full frames exactly.
 
 17.3p — Native surface patterns and linked baked signals passed with UV, object, signed triplanar weighting, flow, scale and invalid coverage. Foreground jobs now snapshot every pattern plane, including baked signals. Verified refusal at 11 MiB, stale source rejection, exact job output, live export and cold reopen.
+
+15.4k — Signed alternate UV wood, object noise and triplanar fur with flow, scale and density matched 12 legacy channel maps exactly, including island margins. Edited internal nodes were refused without retained groups. Size edits and return to imported values replayed exactly across save and reopen. Frozen V1/V2 corpus passed. Edits use bound inputs and can differ from freshly shaded Cycles margins.
 
 ## Part II — Harden and optimize native sculpt layers
 

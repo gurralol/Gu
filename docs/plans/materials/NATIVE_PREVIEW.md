@@ -253,6 +253,15 @@ For an active material action, the importer copies the action and remaps
 layer and group opacity, layer color, filter mix and generator strength
 to stable native IDs. Drivers, NLA and unsupported paths block conversion.
 
+For live procedural channel patterns, conversion binds the mesh coordinates,
+normal and artist controls at import. Rebind from the original project after
+geometry changes. The original signal preserves the exact Cycles margins at
+the imported settings. Changing size, seed or rotation evaluates the native
+pattern over the bound inputs. At UV island edges this can differ from a
+fresh Cycles bake, which extends margins after shading. Returning to the
+original settings restores the stored signal. Image-based patterns still
+require the legacy workflow.
+
 The reader can convert ordinary legacy Draw and erase histories. It copies
 the original canvas and resolves each recorded gesture into per-tile coverage.
 A native replay must reproduce the saved pixels exactly. Toggles and strength

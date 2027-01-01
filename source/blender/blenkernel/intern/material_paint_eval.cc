@@ -1389,8 +1389,17 @@ const char *EffectCompiler::compile(const StringRef role,
           {
             return "Missing or invalid surface pattern binding";
           }
+          /* Cycles applies adjacent-face margins after shading. Preserve those texels at
+           * the original parameters. Edited settings evaluate the bound surface directly. */
+          const PaintStackItem *original = child(stack, source, PAINT_STACK_TARGET, "SURFACE_ORIGINAL");
+          if (original && !(original->flags & Hidden) && float4(original->value) == float4(source.value)) {
+            if (!load_plane(pool, *original->image, tile, size, pattern.baked)) {
+              return "Missing original surface pattern";
+            }
+            pattern.kind = Motif::Baked;
+          }
         }
-        if (pass.pattern.kind == Motif::Baked) {
+        else if (pass.pattern.kind == Motif::Baked) {
           const PaintStackItem *texture = child(stack, source, PAINT_STACK_TARGET, "SIGNAL");
           if (!texture || !load_plane(pool, *texture->image, tile, size, pass.pattern.baked)) {
             return "Missing baked channel signal or tile";

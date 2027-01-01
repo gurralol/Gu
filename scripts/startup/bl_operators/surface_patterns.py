@@ -341,7 +341,7 @@ def update_pattern(pattern, context):
                 sync_group_parameters(node.node_tree.nodes, pattern)
 
 
-def bake_signals(context, obj, layer, group, image):
+def bake_signals(context, obj, layer, group, image, *, binding=None):
     """Emit the pattern and local coverage into separate linear channels in a scratch scene."""
     scene = bpy.data.scenes.new("Pattern Bake")
     mesh = obj.data.copy()
@@ -358,15 +358,19 @@ def bake_signals(context, obj, layer, group, image):
         view.objects.active = copy
         copy.select_set(True, view_layer=view)
         tree = mat.node_tree
-        sample = tree.nodes.new("ShaderNodeGroup")
-        sample.node_tree = group
-        mask = tree.nodes.new("ShaderNodeAttribute")
-        mask.attribute_name = "gu_mask_" + layer.uid
-        color = tree.nodes.new("ShaderNodeCombineXYZ")
-        connect(tree, color.inputs[0], sample.outputs['Alpha'])
-        connect(tree, color.inputs[1], operation(tree, 'Math', 'SUBTRACT', 1, mask.outputs['Fac']))
+        if binding:
+            signal = binding(tree)
+        else:
+            sample = tree.nodes.new("ShaderNodeGroup")
+            sample.node_tree = group
+            mask = tree.nodes.new("ShaderNodeAttribute")
+            mask.attribute_name = "gu_mask_" + layer.uid
+            color = tree.nodes.new("ShaderNodeCombineXYZ")
+            connect(tree, color.inputs[0], sample.outputs['Alpha'])
+            connect(tree, color.inputs[1], operation(tree, 'Math', 'SUBTRACT', 1, mask.outputs['Fac']))
+            signal = color.outputs[0]
         emit = tree.nodes.new("ShaderNodeEmission")
-        connect(tree, emit.inputs[0], color.outputs[0])
+        connect(tree, emit.inputs[0], signal)
         connect(tree, tree.get_output_node('ALL').inputs['Surface'], emit.outputs[0])
         target = tree.nodes.new("ShaderNodeTexImage")
         target.image = image
