@@ -303,7 +303,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1q Isolate live shader images and recorded bases when merging and flattening to a new material. Verify edits and reload independently.
 - [x] 19.1r Preserve optional live shader coverage independently of export defaults in merged and flattened copies.
 - [x] 19.1s Prevent merge and flatten from retaining animated paths that reveal hidden layers or reference removed data. Keep unrelated animation usable.
-- [ ] 19.1t1 A5. Verify the installed native-only walkthrough, save, reopen, continued editing and failed writes.
+- [x] 19.1t1 A5. Verify the installed native-only walkthrough, save, reopen, continued editing and failed writes.
 - [ ] 19.1t Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
@@ -1110,6 +1110,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 19.4a — Fresh startup, native_default, native_finish, native_ui and native_artist_live passed without registering the old modules. Native batch, steel and shader channel controls are independent. Designer authoring, library panels, sculpt paint transfer, custom tile setup and delivery templates deferred to B.
 
 19.4b — Removed the legacy stack, compositor, shader construction, registrations, obsolete sculpt callbacks and installed modules. 54/54 Phase A CTests passed, plus foreground native_ui and native_artist_live. Five-process full native_recovery passed. Native-only startup rejects old stack creation on existing legacy data. Phase B source references and 92 previous test registrations are tracked outside the runtime in tools/painting/phase_b. These are excluded from the Phase A count.
+
+19.1t1 — Phase A complete. Two fresh Gu sessions with Developer Extras off and synthetic UI events passed new material, unwrap, 3D and 2D strokes, live output, pinned image, Ctrl-erase mask, two material selection, hidden layer, save and exact cold pixel and settings comparison. Reveal, new stroke, undo, redo and five EXR readbacks passed. Also clicked duplicate, delete, confirm, undo and redo in a factory window. native_save verified failed writes and retained revisions. Installed scripts match the checkout. See the artist guide and B1 inventory. No physical pen or device-loss claims.
 
 ## Part II — Harden and optimize native sculpt layers
 

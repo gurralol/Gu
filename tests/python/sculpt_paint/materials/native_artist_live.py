@@ -1,5 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Foreground artist workflow. Run with factory settings and --enable-event-simulate."""
+"""Foreground artist workflow with factory settings and --enable-event-simulate.
+
+Pass -- followed by a fresh temporary directory to create artist.blend.
+Start another process opening that file, then run this script with the same
+directory to verify the stored state and continue painting.
+"""
+from pathlib import Path
+import sys
 import traceback
 
 import bpy
@@ -7,22 +14,74 @@ import numpy as np
 from bl_operators.material_workspace import area_of, current_target, active
 
 
-def stroke(ctx, area):
+def stroke(ctx, area, *, offset=0, erase=False):
     region = next(r for r in area.regions if r.type == 'WINDOW')
-    x, y = region.x + region.width // 2, region.y + region.height // 2
+    x, y = region.x + region.width // 2 + offset, region.y + region.height // 2
     event = ctx.window.event_simulate
-    event(type='MOUSEMOVE', value='NOTHING', x=x, y=y)
+    event(type='MOUSEMOVE', value='NOTHING', ctrl=erase, x=x, y=y)
     yield .2
-    event(type='LEFTMOUSE', value='PRESS', x=x, y=y)
+    event(type='LEFTMOUSE', value='PRESS', ctrl=erase, x=x, y=y)
     yield .1
     for i in range(1, 8):
-        event(type='MOUSEMOVE', value='NOTHING', x=x + i * 4, y=y + i)
+        event(type='MOUSEMOVE', value='NOTHING', ctrl=erase, x=x + i * 4, y=y + i)
         yield .04
-    event(type='LEFTMOUSE', value='RELEASE', x=x + 28, y=y + 7)
+    event(type='LEFTMOUSE', value='RELEASE', ctrl=erase, x=x + 28, y=y + 7)
     yield .5
 
 
-def exercise():
+def snapshot():
+    data = {}
+    for mat in bpy.context.object.data.materials:
+        stack = mat.native_paint
+        assert stack.is_valid
+        data[mat.name] = np.array([(e.uid, e.parent_uid, e.kind, e.name, e.role, str(e.hidden),
+                                   str(e.locked), str(e.opacity), str(e.blend), str(tuple(e.value)))
+                                  for e in stack.entries])
+        for item in stack.entries:
+            if item.image:
+                data[item.uid] = np.array(item.image.pixels[:])
+    return data
+
+
+def resume(folder):
+    ctx = bpy.context
+    yield 1
+    assert active(ctx)
+    assert ctx.image_paint_object
+    with np.load(folder / 'before.npz') as expected:
+        data = snapshot()
+        assert set(data) == set(expected.files)
+        for key, value in data.items():
+            np.testing.assert_array_equal(value, expected[key])
+    mat, canvas, _ = current_target(ctx)
+    stack = mat.native_paint
+    item = next(e for e in stack.entries if e.name == 'Scratches')
+    assert item.hidden
+    assert bpy.ops.paint.native_layer(action='HIDE', uid=item.uid) == {'FINISHED'}
+    assert not item.hidden
+    image = area_of(ctx.screen, 'IMAGE_EDITOR')
+    assert image.spaces.active.image == canvas
+    before = np.array(canvas.pixels[:])
+    yield from stroke(ctx, image, offset=-45)
+    after = np.array(canvas.pixels[:])
+    assert np.any(before != after)
+    region = next(r for r in image.regions if r.type == 'WINDOW')
+    with ctx.temp_override(area=image, region=region):
+        assert bpy.ops.ed.undo() == {'FINISHED'}
+    yield .5
+    np.testing.assert_array_equal(current_target(ctx)[1].pixels[:], before)
+    with ctx.temp_override(area=image, region=region):
+        assert bpy.ops.ed.redo() == {'FINISHED'}
+    yield .5
+    np.testing.assert_array_equal(current_target(ctx)[1].pixels[:], after)
+    sys.path.insert(0, str(Path(__file__).parent))
+    from native_export import export, verify
+    export(folder / 'continued')
+    verify(folder / 'continued')
+    print("PASS exact foreground reopen, reveal, paint, undo, redo and five EXRs", flush=True)
+
+
+def exercise(folder):
     ctx = bpy.context
     assert not ctx.preferences.view.show_developer_ui
     obj = ctx.object
@@ -64,12 +123,27 @@ def exercise():
     assert current_target(ctx)[1] == space.image == stack.entries[mask].image
     assert current_target(ctx)[2].endswith("Mask")
     before = np.array(space.image.pixels[:])
-    yield from stroke(ctx, image)
-    assert np.any(before != space.image.pixels[:])
+    yield from stroke(ctx, image, erase=True)
+    assert np.any(before[3::4] > space.image.pixels[:][3::4])
     assert bpy.ops.paint.native_layer(action='SELECT', uid=original) == {'FINISHED'}
     yield .3
     assert space.image == canvas
     print("PASS mask painting, pin and color reselection", flush=True)
+    if folder:
+        assert bpy.ops.material.native_name(uid=layer, name="Scratches") == {'FINISHED'}
+        assert bpy.ops.paint.native_layer(action='HIDE', uid=layer) == {'FINISHED'}
+        obj.data.materials.append(bpy.data.materials.new("Trim"))
+        obj.active_material_index = 1
+        assert bpy.ops.material.native_start(resolution=128) == {'FINISHED'}
+        yield .4
+        assert current_target(ctx)[1] == space.image != canvas
+        assert bpy.ops.paint.native_layer(action='FILL', name="Trim base") == {'FINISHED'}
+        obj.active_material_index = 0
+        yield .6
+        assert current_target(ctx)[1] == space.image == canvas
+        np.savez(folder / 'before.npz', **snapshot())
+        assert bpy.ops.wm.save_as_mainfile(filepath=str(folder / 'artist.blend')) == {'FINISHED'}
+        print("PASS two materials and hidden layer saved", flush=True)
 
 
 def poll():
@@ -83,5 +157,6 @@ def poll():
 
 
 bpy.context.preferences.view.show_splash = False
-test = exercise()
+folder = Path(sys.argv[-1]) if '--' in sys.argv else None
+test = resume(folder) if folder and bpy.data.filepath else exercise(folder)
 bpy.app.timers.register(poll, first_interval=1)

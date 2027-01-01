@@ -937,15 +937,18 @@ def draw_native_paint(layout, context, material):
     if active and active.image:
         from bl_operators.material_workspace import current_target
         layout.label(text=current_target(context)[2], icon='BRUSH_DATA', translate=False)
+        if active.kind == 'MASK':
+            layout.label_multiline(text="Ctrl-drag to hide paint. Draw to reveal it.")
     elif selected:
         layout.label(text="Select a canvas to brush", icon='INFO')
     parent = selected.uid if selected and selected.kind == 'GROUP' else ""
     row = layout.row(align=True)
     command(row, 'PAINT', "Paint", parent, 'ADD', name="Paint")
     command(row, 'FILL', "Fill", parent, name="Fill")
-    row.menu("MATERIAL_MT_native_pattern_layer", text="Pattern", icon='TEXTURE')
     command(row, 'GROUP', "Group", parent, 'FILE_FOLDER', name="Group")
-    layout.operator('material.bind_native_map', icon='IMAGE_DATA')
+    row = layout.row(align=True)
+    row.menu("MATERIAL_MT_native_pattern_layer", text="Pattern", icon='TEXTURE')
+    row.operator('material.bind_native_map', text="Bind Map", icon='IMAGE_DATA')
     if selected and selected.kind == 'LAYER':
         layout.operator('material.apply_steel', icon='MATERIAL')
     command(layout, 'STYLE', "Add Stylization Layer", name="Stylization", icon='BRUSH_DATA')

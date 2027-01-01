@@ -1,22 +1,16 @@
 # Native painting — finish the artist workflow first
 
-**Next session starts at A1.** The current local Gu beta defaults to native
-single-tile setup. This plan sets the order for the remaining work in
-[Part I](NATIVE_LAYER_BACKENDS_PLAN.md). Use its numbered steps, tests and commit
-rules. Split large steps before coding. Record what works in the installed local
-build, what still blocks painting and the next step after each session.
-
-**Phase A ships with only the native Gu painting backend.** Keep the core
-workflow below. Temporarily omit controls for unfinished features and carry
-every planned feature forward to Phase B. Old project conversion and backward
-compatibility remain out of scope. Leave existing artwork untouched.
+**Phase A complete in the local Gu beta. Next session starts at B1.**
+See the [artist guide](materials/NATIVE_PREVIEW.md) and [implementation checks](NATIVE_LAYER_BACKENDS_PLAN.md).
+Use the numbered steps and commit rules in Part I. Keep Phase A usable through
+the remaining work. No legacy fallback, old project conversion or changes to
+the artist's existing files.
 
 ## A — Finish everyday painting and remove the old backend
 
-Work through A1–A5 before starting the rest of the feature list.
-Use one small UV-unwrapped model with two materials for the entire walkthrough.
-Start with a fresh profile and Developer Extras off. Only fix gaps found in
-existing controls. Reuse the native commands and shared panels.
+A1–A5 passed with factory settings and Developer Extras off. The local
+build uses native painting exclusively. Existing Gu layer projects from the
+old system are unsupported.
 
 | Order | Work | What the artist must be able to do |
 | --- | --- | --- |
@@ -39,12 +33,24 @@ existing controls. Reuse the native commands and shared panels.
 3. Check a clean install for startup errors and stale operators. Run A1–A3
    again in that build, then A5. Verify the active workflow needs no old modules.
 
-**First usable build.** Complete A1–A5 through the interface with Developer Extras
-off. Fix lost edits, wrong targets, invisible strokes, crashes and dead ends.
-Provide the local build, a short start guide and a list of deferred features.
-For each planned feature omitted in A, record its original plan step and the
-Phase B task that will deliver it. This keeps the first build usable while
-the rest of the work proceeds.
+### Handoff to Phase B
+
+The [source inventory and historical test registrations](../../tools/painting/phase_b/README.md)
+are outside the runtime. These are required work for B1. The original source
+at 76f46a16d5a provides the workflow reference. Do not copy the old evaluator
+back into Gu.
+
+| Deferred in A | Original steps | Restore in |
+| --- | --- | --- |
+| Custom UDIM creation and tile selection, full texture set operations, projection controls, recorded paths, stamps, clones and editing tools | 16, 18.3p | B2 |
+| Shelf, library, catalog, browser, custom recipes, smart masks, asset updates and remote workflows | 18.2z, 18.2aa | B3 |
+| Designer editing, complex mesh baking, sculpt transfer and simultaneous coverage, pattern controls, remaining procedural and style tools | 17.3aw, 18.2aa | B4 |
+| Delivery templates, batch exports, portable packaging, advanced inspection, history, scripting and other integrations | 18.2aa, 18.3p | B5 |
+
+The 54 active checks cover Phase A. The 92 previous registrations include
+historical migration cases and tests that require removed APIs. Review each
+during B1 and restore functional coverage for each planned native workflow.
+The complete suite, endurance runs and hardware checks remain Phase C work.
 
 ## B — Complete every planned painting feature
 
