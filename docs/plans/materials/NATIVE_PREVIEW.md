@@ -201,6 +201,14 @@ all source tiles first. The writer snapshots dirty paint, including hidden
 canvases, and checks recorded originals before publishing a new directory.
 External shader images and delivery overrides must be packed and saved.
 Append the asset for a local editable copy.
+Give successive exports from the same source increasing revision numbers.
+Append a newer asset, select the earlier local version and choose **Update
+Asset Settings**. This compares each stored component to its previous
+baseline. Local changes win conflicts. Updates preserve images, histories,
+names, extra layers and the active canvas. Keep the same managed order,
+identities and resolution. A changed layout requires a separate append.
+**Reset Settings** restores the latest stored settings offline. **Disconnect
+Asset** removes the baseline. Both operations support undo.
 
 Use **Portable Project** to collect an offline copy including hidden native
 layers. Collection checks the stored images of inactive materials too.

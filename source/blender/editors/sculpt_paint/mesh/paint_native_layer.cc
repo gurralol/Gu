@@ -62,6 +62,9 @@ enum LayerAction {
   ToggleExtend,
   AddPattern,
   SnapshotCopy,
+  UpdateAsset,
+  ResetAsset,
+  DisconnectAsset,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -205,9 +208,203 @@ static const char *duplicate_layer(Main &main, MaterialPaintData &stack, PaintSt
   return nullptr;
 }
 
+/* The baseline contains only managed settings, never library pointers or paint buffers.
+ * Keys are ordered so that moving or deleting a managed effect cannot silently retarget it. */
+constexpr char baseline_key[] = "_gu_native_asset_v1";
+
+struct AssetSettings {
+  float values[5];
+  int flags, blend;
+};
+
+static AssetSettings settings_of(const PaintStackItem &item)
+{
+  return {{item.value[0], item.value[1], item.value[2], item.value[3], item.opacity},
+          item.flags, item.blend};
+}
+
+static void set_settings(PaintStackItem &item, const AssetSettings &settings)
+{
+  std::copy_n(settings.values, 4, item.value);
+  item.opacity = settings.values[4];
+  item.flags = settings.flags;
+  item.blend = settings.blend;
+}
+
+static void mark_revision(Material &material, const int revision)
+{
+  IDPropertyTemplate value{};
+  IDProperty *baseline = IDP_New(IDP_GROUP, &value, baseline_key);
+  IDP_AddToGroup(baseline, IDP_NewInt(revision, "revision"));
+  int i = 0;
+  for (const PaintStackItem &item : material.native_paint.items) {
+    IDProperty *entry = IDP_New(IDP_GROUP, &value, std::to_string(i++));
+    IDP_AddToGroup(baseline, entry);
+    IDP_AddToGroup(entry, IDP_NewString(item.uid, "uid"));
+    IDP_AddToGroup(entry, IDP_NewString(item.parent_uid, "parent"));
+    IDP_AddToGroup(entry, IDP_NewString(item.source_uid, "source"));
+    IDP_AddToGroup(entry, IDP_NewString(item.role, "role"));
+    IDP_AddToGroup(entry, IDP_NewInt(item.kind, "kind"));
+    IDP_AddToGroup(entry, IDP_NewInt(item.flags, "flags"));
+    IDP_AddToGroup(entry, IDP_NewInt(item.blend, "blend"));
+    value.array.type = IDP_FLOAT;
+    value.array.len = 5;
+    IDProperty *params = IDP_New(IDP_ARRAY, &value, "params");
+    const AssetSettings settings = settings_of(item);
+    std::copy_n(settings.values, 5, IDP_array_float_get(params));
+    IDP_AddToGroup(entry, params);
+  }
+  IDP_AddToGroup(baseline, IDP_NewInt(i, "count"));
+  IDP_ReplaceInGroup(IDP_EnsureProperties(&material.id), baseline);
+}
+
+static bool baseline_settings(const IDProperty &entry,
+                              const PaintStackItem &item,
+                              AssetSettings &settings)
+{
+  if (entry.type != IDP_GROUP || IDP_group_lookup_string(entry, "uid") != StringRef(item.uid) ||
+      IDP_group_lookup_string(entry, "parent") != StringRef(item.parent_uid) ||
+      IDP_group_lookup_string(entry, "source") != StringRef(item.source_uid) ||
+      IDP_group_lookup_string(entry, "role") != StringRef(item.role) ||
+      IDP_group_lookup_int(entry, "kind") != item.kind)
+  {
+    return false;
+  }
+  const auto params = IDP_group_lookup_float_array(entry, "params", 5);
+  const auto blend = IDP_group_lookup_int(entry, "blend");
+  const auto flags = IDP_group_lookup_int(entry, "flags");
+  if (!params || !flags || !blend || *blend < 0 || *blend > 5 || *flags < 0 || *flags >= 128 ||
+      (*params)[4] < 0 || (*params)[4] > 1)
+  {
+    return false;
+  }
+  for (const float v : *params) {
+    if (!std::isfinite(v)) {
+      return false;
+    }
+  }
+  std::copy_n(params->data(), 5, settings.values);
+  settings.flags = *flags;
+  settings.blend = *blend;
+  return true;
+}
+
+static const char *apply_revision(Main &main, Material &local, wmOperator &op, const LayerAction action)
+{
+  IDProperty *base = IDP_GetPropertyFromGroup_null(local.id.properties, baseline_key);
+  if (!base || base->type != IDP_GROUP) {
+    return "Select a versioned native paint asset";
+  }
+  if (action == DisconnectAsset) {
+    IDP_FreeFromGroup(local.id.properties, base);
+    return nullptr;
+  }
+  const int count = IDP_group_lookup_int(*base, "count").value_or(0);
+  const int revision = IDP_group_lookup_int(*base, "revision").value_or(0);
+  MaterialPaintData &stack = local.native_paint;
+  if (count < 1 || count > BLI_listbase_count(&stack.items) || revision < 1) {
+    return "Missing managed entries or invalid asset revision";
+  }
+  const Material *incoming = nullptr;
+  const IDProperty *next = base;
+  if (action == UpdateAsset) {
+    const int uid = RNA_int_get(op.ptr, "asset_material_uid");
+    incoming = id_cast<Material *>(BKE_libblock_find_session_uid(&main, ID_MA, uid));
+    if (!incoming || incoming == &local || incoming->native_paint.resolution != stack.resolution ||
+        validate(incoming->native_paint))
+    {
+      return "Select another compatible material revision";
+    }
+    next = IDP_GetPropertyFromGroup_null(incoming->id.properties, baseline_key);
+    if (!next || next->type != IDP_GROUP ||
+        IDP_group_lookup_int(*next, "revision").value_or(0) <= revision ||
+        IDP_group_lookup_int(*next, "count") != count ||
+        BLI_listbase_count(&incoming->native_paint.items) != count)
+    {
+      return "Select a newer revision with matching structure";
+    }
+  }
+  struct Change {
+    PaintStackItem *item;
+    AssetSettings current, updated, baseline;
+  };
+  Vector<Change> changes;
+  PaintStackItem *cursor = stack.items.first();
+  const PaintStackItem *source = incoming ? incoming->native_paint.items.first() : nullptr;
+  for (int i = 0; i < count; i++) {
+    const std::string key = std::to_string(i);
+    const IDProperty *old = IDP_GetPropertyFromGroup(base, key);
+    const IDProperty *target = IDP_GetPropertyFromGroup(next, key);
+    if (!old || old->type != IDP_GROUP || !target) {
+      return "Missing asset settings";
+    }
+    const auto uid = IDP_group_lookup_string(*old, "uid");
+    while (cursor && uid != StringRef(cursor->uid)) {
+      cursor = cursor->next;
+    }
+    AssetSettings previous, updated;
+    if (!cursor || !baseline_settings(*old, *cursor, previous) ||
+        !baseline_settings(*target, *cursor, updated) ||
+        (incoming && (!source || !baseline_settings(*target, *source, updated))))
+    {
+      return "Asset layout changed. Append separately to preserve local work";
+    }
+    /* The parameters identifying the preserved Cycles signal travel with its pixels. */
+    if (cursor->kind == PAINT_STACK_TARGET && STREQ(cursor->role, "SURFACE_ORIGINAL")) {
+      updated = previous;
+    }
+    const AssetSettings baseline = updated;
+    const AssetSettings current = settings_of(*cursor);
+    if ((previous.flags ^ updated.flags) & (Fill | PaintRGB | Associated)) {
+      return "Asset channel storage changed. Append separately";
+    }
+    if (incoming) {
+      /* Compare each component independently. A locally changed flag or color component
+       * takes precedence even if the same field changed in the new library revision. */
+      for (int j = 0; j < 5; j++) {
+        if (previous.values[j] != current.values[j]) {
+          updated.values[j] = current.values[j];
+        }
+      }
+      const int changed = previous.flags ^ current.flags;
+      updated.flags = (updated.flags & ~changed) | (current.flags & changed);
+      if (previous.blend != current.blend) {
+        updated.blend = current.blend;
+      }
+      source = source->next;
+    }
+    changes.append({cursor, current, updated, baseline});
+    cursor = cursor->next;
+  }
+  for (const Change &change : changes) {
+    set_settings(*change.item, change.updated);
+  }
+  if (const char *error = validate(stack)) {
+    for (const Change &change : changes) {
+      set_settings(*change.item, change.current);
+    }
+    return error;
+  }
+  if (incoming) {
+    /* Import typed settings only. Extra custom properties and external ID links on
+     * the incoming material must never become dependencies of the local asset. */
+    IDP_int_set(IDP_GetPropertyFromGroup(base, "revision"),
+                *IDP_group_lookup_int(*next, "revision"));
+    for (const int64_t i : changes.index_range()) {
+      IDProperty *entry = IDP_GetPropertyFromGroup(base, std::to_string(i));
+      const AssetSettings &settings = changes[i].baseline;
+      IDP_int_set(IDP_GetPropertyFromGroup(entry, "flags"), settings.flags);
+      IDP_int_set(IDP_GetPropertyFromGroup(entry, "blend"), settings.blend);
+      IDProperty *params = IDP_GetPropertyFromGroup(entry, "params");
+      std::copy_n(settings.values, 5, IDP_array_float_get(params));
+    }
+  }
+  return nullptr;
+}
+
 /** Copy a complete authored stack without switching the artist's material. The library
  * writer serializes packed files, so snapshot dirty pixels and all replay bases first. */
-static const char *snapshot_copy(Main &main, Scene *scene, Material &source, const char *name)
+static const char *snapshot_copy(Main &main, Scene *scene, Material &source, const char *name, int revision)
 {
   if (!name[0] || BKE_libblock_find_name(&main, ID_MA, name)) {
     return "Choose an unused material name";
@@ -253,6 +450,9 @@ static const char *snapshot_copy(Main &main, Scene *scene, Material &source, con
   }
   Material *result = id_cast<Material *>(BKE_id_copy(&main, &source.id));
   BKE_id_rename(main, result->id, name);
+  if (revision > 0) {
+    mark_revision(*result, revision);
+  }
   ids.append(&result->id);
   BKE_libblock_relink_multiple(&main, ids, ID_REMAP_TYPE_REMAP, remapper, ID_REMAP_SKIP_USER_CLEAR);
   for (ID *id : ids) {
@@ -887,7 +1087,7 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
   }
   if (action == SnapshotCopy) {
     const std::string name = RNA_string_get(op->ptr, "name");
-    if (const char *error = snapshot_copy(*CTX_data_main(C), CTX_data_scene(C), *mat, name.c_str())) {
+    if (const char *error = snapshot_copy(*CTX_data_main(C), CTX_data_scene(C), *mat, name.c_str(), RNA_int_get(op->ptr, "asset_revision"))) {
       BKE_report(op->reports, RPT_ERROR, error);
       return OPERATOR_CANCELLED;
     }
@@ -905,7 +1105,10 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
     WM_event_add_notifier(C, NC_MATERIAL | ND_SHADING, nullptr);
     return OPERATOR_FINISHED;
   }
-  if (const char *error = edit_layer(*CTX_data_main(C), stack, *op)) {
+  const char *error = ELEM(action, UpdateAsset, ResetAsset, DisconnectAsset) ?
+                          apply_revision(*CTX_data_main(C), *mat, *op, action) :
+                          edit_layer(*CTX_data_main(C), stack, *op);
+  if (error) {
     if (action == Start) {
       stack.version = 0;
       stack.resolution = 0;
@@ -942,6 +1145,9 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {ToggleExtend, "TOGGLE_EXTEND", 0, "Toggle Extension", ""},
       {AddFolder, "MASK_FOLDER", 0, "Add Mask Folder", ""},
       {MoveMask, "MOVE_MASK", 0, "Move Mask", "Append to a mask folder or the layer"},
+      {UpdateAsset, "UPDATE_ASSET", 0, "Update Asset Settings", "Preserve local overrides and images"},
+      {ResetAsset, "RESET_ASSET", 0, "Reset Asset Settings", "Restore the last revision's settings"},
+      {DisconnectAsset, "LOCAL_ASSET", 0, "Make Local", "Forget the library settings baseline"},
       {SnapshotCopy, "SNAPSHOT", 0, "Snapshot to Copy", ""},
       {AddPattern, "PATTERN", 0, "Add Channel Pattern", ""},
       {AddGenerator, "GENERATOR", 0, "Add Procedural Mask", ""},
@@ -971,6 +1177,8 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_string(ot->srna, "uid", nullptr, 64, "Item", "Edited item or parent identifier");
   RNA_def_string(ot->srna, "name", "Paint", 64, "Name", "New item name");
   RNA_def_string(ot->srna, "source_uid", nullptr, 64, "Source", "Lower layer for an anchor");
+  RNA_def_int(ot->srna, "asset_revision", 0, 0, INT_MAX, "Revision", "", 0, INT_MAX);
+  RNA_def_int(ot->srna, "asset_material_uid", 0, 0, INT_MAX, "Asset Material", "", 0, INT_MAX);
   RNA_def_boolean(ot->srna, "pattern_mask", false, "Use Pattern as Mask", "");
   RNA_def_string(ot->srna, "effect", "LEVELS", 32, "Effect", "Native filter or generator type");
   RNA_def_string(ot->srna, "channel", "color", 64, "Channel", "Canvas role");

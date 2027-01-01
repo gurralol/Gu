@@ -80,3 +80,91 @@ def exercise(folder):
 
 with tempfile.TemporaryDirectory() as directory:
     exercise(Path(directory))
+
+
+def revisions(folder):
+    from bl_operators.paint_library import write_asset
+    bpy.ops.wm.read_factory_settings()
+    op = bpy.ops.paint.native_layer
+    obj = bpy.context.object
+    source = obj.active_material
+    assert op(action='START', resolution=32) == {'FINISHED'}
+    stack = source.native_paint
+    uid = stack.active_uid
+    channel = stack.entries[uid].parent_uid
+    owner = stack.entries[channel].parent_uid
+    stack.entries[channel].value = (.1, .2, .3, 1)
+    stack.entries[owner].opacity = .77
+
+    def append(revision):
+        path = write_asset(source, folder, revision)
+        with bpy.data.libraries.load(str(path), assets_only=True) as (available, dest):
+            dest.materials = available.materials
+        path.rename(folder / f'gone-{revision}.blend')
+        return dest.materials[0]
+
+    local = append(1)
+    stack.entries[channel].value = (.4, .5, .6, 1)
+    stack.entries[owner].opacity = .41
+    newer = append(2)
+    newer['_gu_native_asset_v1']['unrelated'] = source
+    assert op(action='FILL') == {'FINISHED'}
+    incompatible = append(3)
+    obj.active_material = local
+    local.native_paint.entries[channel].value[1] = .82
+    assert bpy.ops.paint.native_record(region_face=0, strength=.72) == {'FINISHED'}
+    edited = canvas(local.native_paint)
+    pixels = np.array(edited.pixels[:])
+    assert op(action='FILL') == {'FINISHED'}
+    local_uid = local.native_paint.active_uid
+    bpy.ops.ed.undo_push(message="Local overrides")
+    baseline = newer['_gu_native_asset_v1']
+    last = baseline[str(baseline['count'] - 1)]
+    old_blend = last['blend']
+    last['blend'] = 999
+    try:
+        op(action='UPDATE_ASSET', asset_material_uid=newer.session_uid)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Corrupt final setting accepted")
+    assert local['_gu_native_asset_v1']['revision'] == 1
+    assert abs(local.native_paint.entries[owner].opacity - .77) < 1e-6
+    last['blend'] = old_blend
+    assert op(action='UPDATE_ASSET', asset_material_uid=newer.session_uid) == {'FINISHED'}
+    bpy.ops.ed.undo_push(message="Updated settings")
+    assert 'unrelated' not in local['_gu_native_asset_v1']
+    assert local.native_paint.entries[uid].image == edited
+    np.testing.assert_array_equal(edited.pixels[:], pixels)
+    np.testing.assert_allclose(local.native_paint.entries[channel].value, (.4, .82, .6, 1))
+    assert abs(local.native_paint.entries[owner].opacity - .41) < 1e-6
+    assert local.native_paint.active_uid == local_uid
+    for target in (newer, incompatible):
+        try:
+            op(action='UPDATE_ASSET', asset_material_uid=target.session_uid)
+        except RuntimeError as err:
+            print("Expected revision refusal", err)
+        else:
+            raise AssertionError('Accepted incompatible revision')
+        np.testing.assert_allclose(local.native_paint.entries[channel].value, (.4, .82, .6, 1))
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    stack = bpy.context.object.active_material.native_paint
+    np.testing.assert_allclose(stack.entries[channel].value, (.1, .82, .3, 1))
+    assert bpy.ops.ed.redo() == {'FINISHED'}
+    path = str(folder/'instance.blend')
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path)
+    local = bpy.context.object.active_material
+    stack = local.native_paint
+    np.testing.assert_allclose(stack.entries[channel].value, (.4, .82, .6, 1))
+    assert op(action='RESET_ASSET') == {'FINISHED'}
+    np.testing.assert_allclose(stack.entries[channel].value, (.4, .5, .6, 1))
+    np.testing.assert_array_equal(stack.entries[uid].image.pixels[:], pixels)
+    assert stack.entries.get(local_uid)
+    assert op(action='LOCAL_ASSET') == {'FINISHED'}
+    assert '_gu_native_asset_v1' not in local
+    print("PASS library revisions, local component override, independent strokes, conflicts, undo, offline reset")
+
+
+with tempfile.TemporaryDirectory() as directory:
+    revisions(Path(directory))

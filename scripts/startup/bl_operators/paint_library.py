@@ -53,7 +53,7 @@ def check_dependencies(material):
                 todo.extend(image for image in (result.color, result.roughness, result.metallic, result.height) if image)
 
 
-def write_native_asset(material, parent):
+def write_native_asset(material, parent, revision=1):
     """Stage an independent packed revision and remove only that temporary copy."""
     from uuid import uuid4
     if material != bpy.context.object.active_material or material.library:
@@ -61,7 +61,7 @@ def write_native_asset(material, parent):
     if bpy.ops.paint.native_check_sources(material_uid=material.session_uid) != {'FINISHED'}:
         raise ValueError("Check the original paint sources")
     name = "Paint " + uuid4().hex
-    if bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='SNAPSHOT', name=name) != {'FINISHED'}:
+    if bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='SNAPSHOT', name=name, asset_revision=revision) != {'FINISHED'}:
         raise ValueError("Cannot create the native paint snapshot")
     copy = bpy.data.materials[name]
     created = {entry.image for entry in copy.native_paint.entries if entry.image}
@@ -97,9 +97,9 @@ def write_native_asset(material, parent):
                     bpy.data.images.remove(image)
 
 
-def write_asset(material, parent):
+def write_asset(material, parent, revision=1):
     if material.native_paint.version:
-        return write_native_asset(material, parent)
+        return write_native_asset(material, parent, revision)
     check_dependencies(material)
     folder = Path(tempfile.mkdtemp(prefix="paint_asset_", dir=parent))
     path = folder / (bpy.path.clean_name(material.name) + ".blend")
@@ -121,6 +121,11 @@ class MATERIAL_OT_paint_write_asset(bpy.types.Operator):
     bl_description = "Write an editable material and packed images to a new asset blend file"
 
     directory: bpy.props.StringProperty(subtype='DIR_PATH')
+    revision: bpy.props.IntProperty(name="Revision", min=1, default=1)
+
+    def draw(self, context):
+        if context.object.active_material.native_paint.version:
+            self.layout.prop(self, 'revision')
 
     @classmethod
     def poll(cls, context):
@@ -136,7 +141,7 @@ class MATERIAL_OT_paint_write_asset(bpy.types.Operator):
         if not self.directory:
             return {'CANCELLED'}
         try:
-            path = write_asset(context.object.active_material, bpy.path.abspath(self.directory))
+            path = write_asset(context.object.active_material, bpy.path.abspath(self.directory), self.revision)
         except (ValueError, RuntimeError, OSError) as error:
             self.report({'WARNING'}, str(error))
             return {'CANCELLED'}

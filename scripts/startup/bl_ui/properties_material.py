@@ -471,6 +471,37 @@ class MATERIAL_MT_native_generator(Menu):
             op.action, op.uid, op.effect = 'GENERATOR', layer.uid, kind
 
 
+class MATERIAL_MT_native_revision(Menu):
+    bl_label = "Update Asset Settings"
+
+    def draw(self, context):
+        mat = context.object.active_material
+        key = "_gu_native_asset_v1"
+        current = mat.get(key)
+        if not hasattr(current, 'get'):
+            return
+        revision = current.get("revision")
+        if not isinstance(revision, int):
+            return
+        found = False
+        for other in bpy.data.materials:
+            base = other.get(key)
+            if other == mat or not hasattr(base, 'get'):
+                continue
+            version = base.get("revision")
+            if not isinstance(version, int) or version <= revision:
+                continue
+            first = base.get("0")
+            local = current.get("0")
+            if not hasattr(first, 'get') or not hasattr(local, 'get') or first.get("uid") != local.get("uid"):
+                continue
+            op = self.layout.operator('paint.native_layer', text=f"{other.name} · v{version}")
+            op.action, op.asset_material_uid = 'UPDATE_ASSET', other.session_uid
+            found = True
+        if not found:
+            self.layout.label(text="Append a newer asset revision first")
+
+
 class MATERIAL_MT_native_pattern(Menu):
     bl_label = "Add Channel Pattern"
 
@@ -900,6 +931,15 @@ def draw_native_paint(layout, context, material):
     layout.prop(material.paint_stack.delivery, "enabled", text="Include in Batch")
     layout.operator("material.portable_project", icon='PACKAGE')
     layout.operator("material.paint_write_asset", icon='ASSET_MANAGER')
+    baseline = material.get('_gu_native_asset_v1')
+    if hasattr(baseline, 'get') and isinstance(baseline.get('revision'), int):
+        box = layout.box()
+        box.label(text=f"Asset revision {baseline['revision']}")
+        box.menu("MATERIAL_MT_native_revision", icon='FILE_REFRESH')
+        box.label(text="Updates keep local pixels and overrides")
+        row = box.row(align=True)
+        row.operator("paint.native_layer", text="Reset Settings").action = 'RESET_ASSET'
+        row.operator("paint.native_layer", text="Disconnect Asset").action = 'LOCAL_ASSET'
 
 
 def draw_paint_setup(layout, context, stack):
@@ -1452,6 +1492,7 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
 
 classes = (
     MATERIAL_MT_native_generator,
+    MATERIAL_MT_native_revision,
     MATERIAL_MT_native_pattern,
     MATERIAL_MT_native_filter,
     MATERIAL_MT_native_anchor,
