@@ -15,16 +15,24 @@
 
 #include "DNA_ID.h"
 #include "DNA_collection_types.h"
+#include "DNA_material_types.h"
 #include "DNA_mesh_types.h"
 #include "DNA_node_types.h"
 #include "DNA_object_types.h"
 #include "DNA_scene_types.h"
+#include "DNA_screen_types.h"
+#include "DNA_space_types.h"
+#include "DNA_windowmanager_types.h"
 
 #include "BKE_blender_undo.hh"
 #include "BKE_compositor.hh"
 #include "BKE_context.hh"
+#include "BKE_idprop.hh"
+#include "BKE_lib_id.hh"
 #include "BKE_lib_query.hh"
 #include "BKE_main.hh"
+#include "BKE_material.hh"
+#include "BKE_material_paint.hh"
 #include "BKE_node.hh"
 #include "BKE_preview_image.hh"
 #include "BKE_scene.hh"
@@ -36,6 +44,7 @@
 #include "WM_api.hh"
 #include "WM_types.hh"
 
+#include "ED_image.hh"
 #include "ED_render.hh"
 #include "ED_undo.hh"
 #include "ED_util.hh"
@@ -139,6 +148,78 @@ static int memfile_undosys_step_id_reused_cb(LibraryIDLinkCallbackData *cb_data)
   return IDWALK_RET_NOP;
 }
 
+/* Recorded paint replaces its canvas ID on every commit. A memfile restores
+ * the material but leaves the UI outside undo, so ID remapping alone can clear
+ * the editor or leave it pointing at a previous version. Only follow editors
+ * already displaying this exact canvas. Never dereference an old UI pointer. */
+struct RecordedCanvasEditors {
+  uint32_t material_uid = 0;
+  std::string target;
+  Vector<SpaceImage *> editors;
+
+  explicit RecordedCanvasEditors(bContext *C)
+  {
+    Object *object = CTX_data_active_object(C);
+    Material *material = object ? BKE_object_material_get(object, object->actcol) : nullptr;
+    if (!material || !material->native_paint.version || !material->id.properties) {
+      return;
+    }
+    const auto &stack = material->native_paint;
+    if (IDP_group_lookup_string(*material->id.properties, "_gu_record_canvas") !=
+        StringRef(stack.active_uid))
+    {
+      return;
+    }
+    Image *canvas = bke::material_paint::active_image(stack);
+    if (!canvas) {
+      return;
+    }
+    material_uid = material->id.session_uid;
+    target = stack.active_uid;
+    foreach_editor(*CTX_data_main(C), [&](SpaceImage &space) {
+      if (space.image == canvas) {
+        editors.append(&space);
+      }
+    });
+  }
+
+  static void foreach_editor(Main &main, FunctionRef<void(SpaceImage &)> visit)
+  {
+    for (wmWindow &window : main.wm.first()->windows) {
+      for (ScrArea &area : WM_window_get_active_screen(&window)->areabase) {
+        if (area.spacetype == SPACE_IMAGE) {
+          SpaceImage &space = *area.spacedata.first_as<SpaceImage>();
+          if (!space.pin && space.mode == SI_MODE_PAINT) {
+            visit(space);
+          }
+        }
+      }
+    }
+  }
+
+  void restore(Main &main) const
+  {
+    if (editors.is_empty()) {
+      return;
+    }
+    ID *id = BKE_libblock_find_session_uid(&main, ID_MA, material_uid);
+    if (!id) {
+      return;
+    }
+    const auto &stack = id_cast<Material *>(id)->native_paint;
+    if (target != stack.active_uid) {
+      return;
+    }
+    if (Image *canvas = bke::material_paint::active_image(stack)) {
+      foreach_editor(main, [&](SpaceImage &space) {
+        if (editors.contains(&space) && space.image != canvas) {
+          ED_space_image_set(&main, &space, canvas, true);
+        }
+      });
+    }
+  }
+};
+
 static void memfile_undosys_step_decode(
     bContext *C, Main *bmain, UndoStep *us_p, const eUndoStepDir undo_direction, bool /*is_final*/)
 {
@@ -181,6 +262,7 @@ static void memfile_undosys_step_decode(
     depsgraphs = BKE_scene_undo_depsgraphs_extract(bmain);
   }
 
+  const RecordedCanvasEditors recorded_editors(C);
   ED_editors_exit(bmain, false);
   /* Ensure there's no preview job running. Unfinished previews will be scheduled for regeneration
    * via #PRV_TAG_RESTART_RENDERING in BKE_previewimg_blend_read. */
@@ -206,6 +288,7 @@ static void memfile_undosys_step_decode(
   /* bmain has been freed. */
   bmain = CTX_data_main(C);
   ED_editors_init_for_undo(bmain);
+  recorded_editors.restore(*bmain);
 
   /* Cancelled preview jobs set this on the old bmain, carry it over to
    * restart previews that were interrupted. */

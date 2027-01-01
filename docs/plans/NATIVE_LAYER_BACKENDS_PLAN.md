@@ -78,7 +78,9 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4b Capture Image Editor brush drags as native UV dab records. Check cancellation, independent later brush changes, replay and ordinary painting when disarmed.
 - [x] 16.4c Use Blender projection to record visible surface coverage, including selection, seam bleed and depth tests. Replay independently of later view, brush and object changes.
 - [x] 16.4d Migrate eligible legacy Draw and erase records on independent originals, including UV and projected histories. Verify byte-exact native replay before returning a converted copy.
-- [ ] 16.4e Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4e Restore the recorded Image Editor canvas after undo and redo without changing unrelated or pinned editors.
+- [ ] 16.4f Record straight lines in Image Editor and projected paint with brush-independent replay and cancellation.
+- [ ] 16.4g Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -573,6 +575,13 @@ records each unlinked original and preserves edits on either side.
 Conflicting edits or ambiguous older defaults leave the graph intact.
 Republish, reopen, color alpha, roughness and metallic tests passed,
 including Cycles, EEVEE and all 28 native CTests.
+
+16.4e — Undo of the first recorded stroke left the Image Editor
+empty and the next gesture fell through to ordinary painting. Memfile
+restore now reconnects unpinned Paint editors following the original
+target on the active material. The new three-editor CTest passed undo,
+redo and undo with unrelated and pinned images unchanged. Native record
+also passed.
 
 ## Part II — Harden and optimize native sculpt layers
 
