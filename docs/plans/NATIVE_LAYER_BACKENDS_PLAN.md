@@ -181,7 +181,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3h Expose native channel pattern parameters, response controls and imported signal selection in Material Properties.
 - [x] 18.3i Create and link channel patterns with native commands, preserving brush selection, locks and undo.
 - [x] 18.3j Create procedural layer patterns from the native layer menu and expose independent channel controls.
-- [ ] 18.3k Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [x] 18.3k Expose native style creation, tone, marks, palette and quarter-resolution preview controls.
+- [ ] 18.3l Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -810,6 +811,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3t — Style, evaluation and filter tests passed. Changing the seed changed the marks. Restoring it restored every component. Grain, cutouts, disabled brush, irregular blocks and fresh file reads matched. Native RNG differs from NumPy. Existing V1 brushwork is still refused on import.
 
 19.2e — Eleven 2K CPU style previews, median 28.8 ms, maximum 32.0 ms. Each matched an independently reduced 512 square project exactly. See materials/NATIVE_BASELINE.md for the recipe and exclusions. No physical input or display measurement.
+
+18.3k — Native STYLE command, undo and redo restored exact color arrays. Foreground panel and menus rendered without Python exceptions in a shader-free project. Inspection and EXR dialogs passed. Style settings currently use indexed float controls.
 
 ## Part II — Harden and optimize native sculpt layers
 

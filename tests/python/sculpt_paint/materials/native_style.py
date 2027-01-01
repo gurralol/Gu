@@ -157,3 +157,26 @@ def quarter(size, repeats):
 quarter(128, 2)
 if '--benchmark' in sys.argv:
     quarter(2048, 11)
+
+
+def command():
+    bpy.ops.wm.read_factory_settings()
+    mat = bpy.context.object.active_material
+    mat.node_tree.nodes.clear()
+    op = bpy.ops.paint.native_layer
+    assert op(action='START', resolution=64) == {'FINISHED'}
+    assert bpy.ops.paint.native_record(region_face=0, color=(.21, .61, .47)) == {'FINISHED'}
+    before = evaluate('color')
+    bpy.ops.ed.undo_push(message="Before Style")
+    assert op(action='STYLE', name="Style") == {'FINISHED'}
+    bpy.ops.ed.undo_push(message="After Style")
+    result = evaluate('color')
+    assert np.any(result != before)
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    np.testing.assert_array_equal(evaluate('color'), before)
+    assert bpy.ops.ed.redo() == {'FINISHED'}
+    np.testing.assert_array_equal(evaluate('color'), result)
+    print("PASS native stylization command, undo and redo")
+
+
+command()

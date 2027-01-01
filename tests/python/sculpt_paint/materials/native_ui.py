@@ -44,7 +44,7 @@ def exercise():
                 self.layout.menu_contents('MATERIAL_MT_native_generator')
             drawn.append(stack.active_uid)
 
-        for action in ('PAINT', 'MASK', 'PAINT_MASK', 'FILL', 'GROUP'):
+        for action in ('PAINT', 'MASK', 'PAINT_MASK', 'FILL', 'GROUP', 'STYLE'):
             if action in {'MASK', 'PAINT_MASK'}:
                 assert bpy.ops.paint.native_layer(action=action, uid=layer.uid) == {'FINISHED'}
             elif action == 'FILL':

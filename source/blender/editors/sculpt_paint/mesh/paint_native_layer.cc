@@ -66,6 +66,7 @@ enum LayerAction {
   ResetAsset,
   DisconnectAsset,
   AddPatternLayer,
+  AddStyle,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -762,8 +763,11 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
   const std::string name = RNA_string_get(op.ptr, "name");
   const std::string role = RNA_string_get(op.ptr, "channel");
   PaintStackItem *owner = uid.empty() ? nullptr : find(stack, uid.c_str());
-  if (!owner && (!uid.empty() || !ELEM(action, AddPaint, AddFill, AddGroup, AddPatternLayer))) {
+  if (!owner && (!uid.empty() || !ELEM(action, AddPaint, AddFill, AddGroup, AddPatternLayer, AddStyle))) {
     return "Missing paint owner";
+  }
+  if (action == AddStyle && owner) {
+    return "Add stylization at the top level";
   }
   if (action == Duplicate) {
     return duplicate_layer(main, stack, *owner);
@@ -957,7 +961,7 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
   PaintStackItem *selected = nullptr;
   Image *created = nullptr;
   const auto create = [&]() -> const char * {
-    if (ELEM(action, AddPaint, AddFill, AddGroup, AddPatternLayer)) {
+    if (ELEM(action, AddPaint, AddFill, AddGroup, AddPatternLayer, AddStyle)) {
       const auto kind = action == AddGroup ? PAINT_STACK_GROUP : PAINT_STACK_LAYER;
       if (const char *error = append(stack, kind, name.c_str(), uid.c_str(), nullptr, nullptr,
                                      nullptr, nullptr, selected))
@@ -984,6 +988,32 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
         else {
           item->flags |= Locked;
         }
+      }
+      if (action == AddStyle) {
+        struct Control {
+          const char *role;
+          float4 value;
+          float opacity;
+        };
+        const Control controls[] = {
+            {"STYLE", {1.1f, .35f, 12, .7f}, 1},
+            {"STYLE_BRUSH", {9, 17, .45f, 0}, .65f},
+            {"STYLE_PALETTE", {0, 0, 0, 0}, 0},
+            {"STYLE_SHADOW", {.02f, .03f, .08f, 1}, 1},
+            {"STYLE_MIDDLE", {.42f, .18f, .09f, 1}, 1},
+            {"STYLE_LIGHT", {1, .84f, .5f, 1}, 1},
+        };
+        for (const Control &control : controls) {
+          PaintStackItem *item = nullptr;
+          if (const char *error = append(stack, PAINT_STACK_EFFECT, control.role, owner->uid,
+                                         nullptr, control.role, nullptr, nullptr, item))
+          {
+            return error;
+          }
+          std::copy_n(&control.value.x, 4, item->value);
+          item->opacity = control.opacity;
+        }
+        return nullptr;
       }
       if (action == AddPatternLayer) {
         const std::string effect = RNA_string_get(op.ptr, "effect");
@@ -1185,6 +1215,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {ResetAsset, "RESET_ASSET", 0, "Reset Asset Settings", "Restore the last revision's settings"},
       {DisconnectAsset, "LOCAL_ASSET", 0, "Make Local", "Forget the library settings baseline"},
       {SnapshotCopy, "SNAPSHOT", 0, "Snapshot to Copy", ""},
+      {AddStyle, "STYLE", 0, "Add Stylization Layer", ""},
       {AddPatternLayer, "PATTERN_LAYER", 0, "Add Pattern Layer", ""},
       {AddPattern, "PATTERN", 0, "Add Channel Pattern", ""},
       {AddGenerator, "GENERATOR", 0, "Add Procedural Mask", ""},

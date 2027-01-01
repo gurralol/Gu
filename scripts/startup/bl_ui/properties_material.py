@@ -813,6 +813,41 @@ def draw_native_effect_list(col, stack, layer):
                 op.action, op.uid = 'BREAKUP', item.uid
 
 
+def draw_native_style(layout, layer, controls):
+    box = layout.box()
+    box.enabled = not layer.locked
+    main = controls['STYLE']
+    for index, name in enumerate(("Contrast", "Simplify", "Tone Bands (2–64)", "Protect Detail")):
+        box.prop(main, 'value', index=index, text=name)
+    brush = controls.get('STYLE_BRUSH')
+    if brush:
+        box.prop(brush, 'opacity', text="Brushwork", slider=True)
+        for index, name in enumerate(("Stroke Width (2–96)", "Seed", "Flat Area Direction", "Surface Grain")):
+            box.prop(brush, 'value', index=index, text=name)
+    palette = controls.get('STYLE_PALETTE')
+    if palette:
+        box.prop(palette, 'value', index=0, text="Canvas Weave")
+        box.prop(palette, 'opacity', text="Palette Influence", slider=True)
+        if palette.opacity:
+            for role, name in (('SHADOW', "Shadows"), ('MIDDLE', "Midtones"), ('LIGHT', "Highlights")):
+                entry = controls.get('STYLE_' + role)
+                if entry:
+                    box.label(text=name)
+                    row = box.row(align=True)
+                    for index, text in enumerate("RGB"):
+                        row.prop(entry, 'value', index=index, text=text)
+    row = layout.row()
+    row.operator_context = 'INVOKE_DEFAULT'
+    op = row.operator('paint.native_evaluate', text="Quarter Size Preview", icon='IMAGE_DATA')
+    op.quarter = True
+    name = "Style Preview"
+    index = 1
+    while name in bpy.data.images:
+        name = f"Style Preview {index}"
+        index += 1
+    op.output = name
+
+
 def draw_native_paint(layout, context, material):
     """Thin panel for native stacks. All edits, evaluation and publication run in C++."""
     stack = material.native_paint
@@ -839,6 +874,7 @@ def draw_native_paint(layout, context, material):
     command(row, 'FILL', "Fill", parent, name="Fill")
     row.menu("MATERIAL_MT_native_pattern_layer", text="Pattern", icon='TEXTURE')
     command(row, 'GROUP', "Group", parent, 'FILE_FOLDER', name="Group")
+    command(layout, 'STYLE', "Add Stylization Layer", name="Stylization", icon='BRUSH_DATA')
     for item in reversed(list(stack.entries)):
         if item.kind not in {'LAYER', 'GROUP'}:
             continue
@@ -865,31 +901,36 @@ def draw_native_paint(layout, context, material):
                 row.prop(mask, "invert", text="Invert", toggle=True)
             else:
                 command(row, 'MASK', "Mask", selected.uid, 'ADD', name="Layer Mask")
-            for channel in stack.entries:
-                if channel.kind != 'CHANNEL' or channel.parent_uid != selected.uid:
-                    continue
-                target = next((e for e in stack.entries if e.kind == 'TARGET' and e.parent_uid == channel.uid), None)
-                row = layout.row(align=True)
-                enabled = not channel.locked
-                row.prop(channel, 'locked', text="", icon='CHECKBOX_HLT' if enabled else 'CHECKBOX_DEHLT')
-                if target:
-                    command(row, 'SELECT', channel.role.title(), target.uid, 'BRUSH_DATA')
-                elif not selected.fill:
-                    command(row, 'CANVAS', channel.role.title(), selected.uid, 'ADD',
-                            channel=channel.role, name=channel.role.title())
-                else:
-                    row.label(text=channel.role.title())
-                row.prop(channel, 'blend', text="")
-                if channel.role in {'color', 'roughness', 'metallic', 'height'}:
-                    button = row.row(align=True)
-                    button.enabled = not selected.locked
-                    button.context_pointer_set("native_pattern_channel", channel)
-                    button.menu("MATERIAL_MT_native_pattern", text="", icon='TEXTURE')
-                if selected.fill or not target:
+            controls = {e.role: e for e in stack.entries
+                        if e.parent_uid == selected.uid and e.kind == 'EFFECT' and e.role.startswith('STYLE')}
+            if 'STYLE' in controls:
+                draw_native_style(layout, selected, controls)
+            else:
+                for channel in stack.entries:
+                    if channel.kind != 'CHANNEL' or channel.parent_uid != selected.uid:
+                        continue
+                    target = next((e for e in stack.entries if e.kind == 'TARGET' and e.parent_uid == channel.uid), None)
                     row = layout.row(align=True)
-                    for index in range(3 if channel.role == 'color' else 1):
-                        row.prop(channel, 'value', index=index, text="" if channel.role == 'color' else "Value")
-            draw_native_effects(layout, stack, selected)
+                    enabled = not channel.locked
+                    row.prop(channel, 'locked', text="", icon='CHECKBOX_HLT' if enabled else 'CHECKBOX_DEHLT')
+                    if target:
+                        command(row, 'SELECT', channel.role.title(), target.uid, 'BRUSH_DATA')
+                    elif not selected.fill:
+                        command(row, 'CANVAS', channel.role.title(), selected.uid, 'ADD',
+                                channel=channel.role, name=channel.role.title())
+                    else:
+                        row.label(text=channel.role.title())
+                    row.prop(channel, 'blend', text="")
+                    if channel.role in {'color', 'roughness', 'metallic', 'height'}:
+                        button = row.row(align=True)
+                        button.enabled = not selected.locked
+                        button.context_pointer_set("native_pattern_channel", channel)
+                        button.menu("MATERIAL_MT_native_pattern", text="", icon='TEXTURE')
+                    if selected.fill or not target:
+                        row = layout.row(align=True)
+                        for index in range(3 if channel.role == 'color' else 1):
+                            row.prop(channel, 'value', index=index, text="" if channel.role == 'color' else "Value")
+                draw_native_effects(layout, stack, selected)
     if active and active.image:
         layout.label(text=active.image.name, icon='IMAGE_DATA', translate=False)
         parent = stack.entries.get(active.parent_uid)
