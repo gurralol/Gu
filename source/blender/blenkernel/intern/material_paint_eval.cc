@@ -151,7 +151,8 @@ static Motif motif_kind(const StringRef role)
 
 struct Pattern {
   Motif kind;
-  Plane baked;
+  Plane baked, coords, normals, flow, controls;
+  int mapping;
   pattern::Kind surface;
   float seed, spacing, angle;
   int size;
@@ -171,7 +172,24 @@ struct Pattern {
     const float u = (tile - 1001) % 10 + (float(pixel % size) + 0.5f) / size;
     const float v = (tile - 1001) / 10 + (float(pixel / size) + 0.5f) / size;
     if (kind == Motif::Surface) {
-      const float signal = pattern::sample(surface, float3(u, v, 0) / spacing, seed, angle);
+      const float3 p = mapping ? coords.data_rgb(pixel) : float3(u, v, 0);
+      const float3 direction = flow.empty() ? float3(0) : flow.data_rgb(pixel);
+      const float3 control = controls.empty() ? float3(0) : controls.data_rgb(pixel);
+      const auto evaluate = [&](const float3 position) {
+        return pattern::sample(surface, position / spacing, seed, angle, direction, control.x, control.y);
+      };
+      float signal = 0;
+      if (!mapping || coords.alpha(pixel) > 0) {
+        if (mapping == 3) {
+          const float3 n = math::normalize(normals.data_rgb(pixel));
+          signal = n.x * n.x * evaluate(float3(p.y, p.z, 0)) +
+                   n.y * n.y * evaluate(float3(p.x, p.z, 0)) +
+                   n.z * n.z * evaluate(float3(p.x, p.y, 0));
+        }
+        else {
+          signal = evaluate(p);
+        }
+      }
       return invert ? 1 - strength * signal : (1 - strength) + strength * signal;
     }
     const float x = std::sin(u * frequency);
@@ -1338,9 +1356,38 @@ const char *EffectCompiler::compile(const StringRef role,
           pass.pattern.seed = source.value[1];
           pass.pattern.angle = source.value[2];
           if (source.value[0] < .0001f || source.value[1] < 0 || source.value[1] > 16777215 ||
-              std::floor(source.value[1]) != source.value[1] || source.value[3] != 0)
+              std::floor(source.value[1]) != source.value[1] ||
+              !ELEM(source.value[3], 0, 1, 2, 3) || !std::isfinite(source.value[0]) ||
+              !std::isfinite(source.value[2]))
           {
             return "Invalid surface pattern size, seed or mapping";
+          }
+          Pattern &pattern = pass.pattern;
+          pattern.mapping = int(source.value[3]);
+          const auto bind = [&](StringRef input, Plane &plane, bool required) {
+            const PaintStackItem *texture = child(stack, source, PAINT_STACK_TARGET, input);
+            if (!texture) {
+              return !required;
+            }
+            if (!load_plane(pool, *texture->image, tile, size, plane) || !plane.floats) {
+              return false;
+            }
+            /* Prevent invalid coordinates from reaching noise lattice integer conversions. */
+            const float limit = input == "SURFACE_COORDS" ?
+                                    std::min(1.0e8f, pattern.spacing * 1.0e6f) : 1.0e6f;
+            for (const float v : Span<float>(plane.floats, int64_t(size) * size * 4)) {
+              if (!(std::abs(v) <= limit)) {
+                return false;
+              }
+            }
+            return true;
+          };
+          if (!bind("SURFACE_COORDS", pattern.coords, pattern.mapping != 0) ||
+              !bind("SURFACE_NORMALS", pattern.normals, pattern.mapping == 3) ||
+              !bind("SURFACE_FLOW", pattern.flow, false) ||
+              !bind("SURFACE_CONTROLS", pattern.controls, false))
+          {
+            return "Missing or invalid surface pattern binding";
           }
         }
         if (pass.pattern.kind == Motif::Baked) {
@@ -2184,7 +2231,8 @@ const char *snapshot_create(const MaterialPaintData &stack,
     return error;
   }
   for (Pass &pass : snapshot->passes) {
-    for (Plane *plane : {&pass.source, &pass.mask}) {
+    for (Plane *plane : {&pass.source, &pass.mask, &pass.pattern.baked, &pass.pattern.coords,
+                         &pass.pattern.normals, &pass.pattern.flow, &pass.pattern.controls}) {
       if (plane->empty()) {
         continue;
       }

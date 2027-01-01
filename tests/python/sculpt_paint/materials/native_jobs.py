@@ -56,6 +56,33 @@ def exercise():
     expected = evaluate('color')
     np.testing.assert_array_equal(bpy.data.images['Latest'].pixels[:], expected.ravel())
     assert image.is_dirty
+    # An additional float signal costs 4 MiB at 512². A worker must own the
+    # signal independently of the image pool, including when a job is superseded.
+    layer = stack.entries[0]
+    effect = stack.add('EFFECT', parent_uid=layer.uid, role='BAKED_PATTERN')
+    extra = bpy.data.images.new("Signal", 512, 512, alpha=True, float_buffer=True, is_data=True)
+    extra.pixels.foreach_set(np.random.default_rng(411).random(len(extra.pixels), dtype=np.float32))
+    stack.add('TARGET', role='SIGNAL', parent_uid=effect.uid, image=extra)
+    ref = stack.add('REFERENCE', role='color.mask', parent_uid=layer.uid, source_uid=effect.uid)
+    try:
+        schedule(output='OverBudget', budget=11)
+    except RuntimeError as error:
+        assert 'budget' in str(error)
+    else:
+        raise AssertionError("Snapshot omitted the signal from its budget")
+    assert schedule(output='SignalStale') == {'FINISHED'}
+    extra.pixels[3] = 0
+    extra.update()
+    yield .45
+    assert 'SignalStale' not in bpy.data.images
+    assert schedule(output='SignalResult') == {'FINISHED'}
+    start = time.monotonic()
+    while 'SignalResult' not in bpy.data.images:
+        assert time.monotonic() - start < 8
+        yield .05
+    np.testing.assert_array_equal(bpy.data.images['SignalResult'].pixels[:], evaluate('color').ravel())
+    ref.hidden = True
+    print("PASS independent baked signal snapshot, budget and stale rejection", flush=True)
     assert schedule(output='Pending') == {'FINISHED'}
     path = str(folder / 'second.blend')
     assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}

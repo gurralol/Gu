@@ -126,7 +126,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3m Evaluate baked surface channel signals in the native engine, sharing packed inputs across linked ranges and masks.
 - [x] 17.3n Evaluate live procedural noise, cellular and grain channel patterns with editable seed and size, checking against Cycles.
 - [x] 17.3o Use the shared native surface pattern kernels for all procedural channel families including pores, fur and scale rotation.
-- [ ] 17.3p Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3p Evaluate bound UV, object and triplanar patterns with packed flow, scale and density controls.
+- [ ] 17.3q Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -759,6 +760,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3n — All 13 live UV signals matched independent Cycles shaders sampled at identical texel centers (maximum error 0.00000632). Native blocks matched exactly and changing seeds changed each output. Blender bake rasterization offsets centers by 0.001 and 0.002 pixels. The reference explicitly snaps centers. Unmodified legacy bakes require separate migration parity.
 
 17.3o — The shared BKE surface_pattern functions now evaluate all 21 procedural families. All matched texel-centered Cycles references within 0.0000071 including rotated fish scales, hex, irregular, reptile, fur, strands, clumps and pores. Every seed edit changed the result and all 7-pixel blocks matched full frames exactly.
+
+17.3p — Native surface patterns and linked baked signals passed with UV, object, signed triplanar weighting, flow, scale and invalid coverage. Foreground jobs now snapshot every pattern plane, including baked signals. Verified refusal at 11 MiB, stale source rejection, exact job output, live export and cold reopen.
 
 ## Part II — Harden and optimize native sculpt layers
 
