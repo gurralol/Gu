@@ -132,6 +132,7 @@ _OP = {name: index for index, name in enumerate("""
     GAUSSIAN_BLUR SHARPEN HIGH_PASS CAVITY DIRECTIONAL_BLUR SLOPE_BLUR
     WARP DIRECTIONAL_WARP VECTOR_WARP DISPLACE SWIRL
     DISTANCE INSIDE OUTSIDE DILATE ERODE OUTLINE BEVEL COMPONENTS FLOOD_FILL
+    ISLAND_RANDOM ISLAND_BOUNDS ISLAND_CENTROID ISLAND_GRADIENT ISLAND_COLOR
 """.split())}
 _NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
 _TONE = {'LEVELS', 'SCAN', 'RANGE_SELECT', 'CURVES', 'GRADIENT_MAP', 'PALETTE', 'COLOR_ADJUST'}
@@ -143,7 +144,8 @@ _FILTERS = _DISTORT | {'GAUSSIAN_BLUR', 'SHARPEN', 'HIGH_PASS', 'DIRECTIONAL_BLU
 _MORPHOLOGY = {'DISTANCE', 'DILATE', 'ERODE', 'OUTLINE', 'BEVEL'}
 _LABELS = {'COMPONENTS', 'FLOOD_FILL'}
 _NEIGHBORHOOD = _LABELS | _MORPHOLOGY | _FILTERS | {key + '_COLOR' for key in _FILTERS} | {'CAVITY'}
-_SPATIAL = _NEIGHBORHOOD | _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
+_ISLANDS = {'ISLAND_RANDOM', 'ISLAND_BOUNDS', 'ISLAND_CENTROID', 'ISLAND_GRADIENT', 'ISLAND_COLOR'}
+_SPATIAL = _ISLANDS | _NEIGHBORHOOD | _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
 _NATIVE = {'NORMAL_BLEND'} | _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
 
@@ -245,6 +247,19 @@ def native_fields(plan, ctx, overrides, *, external=None):
     for node, ports in plan.steps.items():
         p = node_settings(node, overrides)
         op = node.op
+        if op in _ISLANDS:
+            if external['ID'] is None:
+                raise ValueError(f"{node.name} · Connect integer island IDs")
+            inputs['ID'] = (0, np.ascontiguousarray(external['ID'], dtype=np.uint32))
+            if external.get('Color') is not None:
+                inputs['Color'] = (1, np.ascontiguousarray(external['Color'], dtype=np.float32))
+            seed = int(ctx.seed) + p.get('Seed', 0)
+            key = emit('CONSTANT', params=(seed & 65535, (seed >> 16) & 65535))
+            index = emit(op, key, params=(0, p.get('Repeat', False), math.radians(p.get('Angle', 0)),
+                                          p.get('Variation', 0)))
+            for port in node.outputs:
+                registers[port] = index
+            continue
         if op in _NEIGHBORHOOD:
             for key, field in external.items():
                 if field is None:

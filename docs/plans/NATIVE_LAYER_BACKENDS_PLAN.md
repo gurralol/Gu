@@ -179,7 +179,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3ak Move height, vector and directional warp, UV displacement and swirl to native scalar and RGBA stages.
 - [x] 17.3al Port signed distance, dilation, erosion, outline and bevel with wrapping and bounded scratch space.
 - [x] 17.3am Label connected components and flood fill with exact 32-bit region identities across seams.
-- [ ] 17.3an Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3an Compute island centroids, bounds, gradients, random fields and average or generated colors with full integer labels.
+- [ ] 17.3ao Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -1004,6 +1005,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3al — 21 graph tests and 15 Designer CTests passed. Seven mask operations matched reference at 1e-6 for uniform, random and sparse shapes on 33×17 with periodic and clipped edges.
 
 17.3am — 22 graph tests and 15 Designer CTests passed. All labels, dtypes and selected regions matched exactly with four and eight neighbors, seam wrapping, empty masks and a seed on the upper boundary.
+
+17.3an — 23 graph tests and 15 Designer CTests passed. Compared wrapped and unwrapped island outputs, seam crossings and empty labels. Random values matched exactly for adjacent labels above 2^24 and the maximum uint32 label.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -245,6 +245,44 @@ class DesignerTest(unittest.TestCase):
             for key in ('orm', 'normal'):
                 np.testing.assert_allclose(data[key], ref[key], atol=1e-6, rtol=0)
 
+    def test_native_islands(self):
+        from unittest.mock import patch
+        import _bpy
+        t = self.tree
+        src = md.add(t, 'SOURCE')
+        split = md.add(t, 'SPLIT')
+        md.link(t, src, 0, split, 0)
+        labels = md.add(t, 'COMPONENTS', Connectivity='FOUR', Repeat=True)
+        md.link(t, split, 0, labels, 0)
+        cases = [('ISLAND_RANDOM', dict(Seed=519)), ('ISLAND_COLOR', {}), ('ISLAND_COLOR', dict(Seed=613))]
+        for repeat in (True, False):
+            cases.extend([('ISLAND_CENTROID', dict(Repeat=repeat)), ('ISLAND_BOUNDS', dict(Repeat=repeat)),
+                          ('ISLAND_GRADIENT', dict(Repeat=repeat, Variation=.74, Angle=-71.))])
+        for i, (op, params) in enumerate(cases):
+            node = md.add(t, op, **params)
+            md.link(t, labels, 0, node, 'ID')
+            if i == 1:
+                md.link(t, src, 0, node, 'Color')
+            for port in node.outputs:
+                md.output(t, node, port.name, op + str(i) + port.name)
+        pixels = np.random.default_rng(814).random((33, 75, 4), dtype='f')
+        pixels[:, 0] = 1
+        pixels[-1, -1] = 1
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            for image in (pixels, np.zeros_like(pixels)):
+                native = md.evaluate(t, 75, 33, source=image)
+                reference = md.evaluate(t, 75, 33, source=image, cancel=lambda: False)
+                for key in native:
+                    np.testing.assert_allclose(native[key], reference[key], atol=1e-6, rtol=0, err_msg=key)
+            self.assertEqual(run.call_count, 24)
+        from bl_operators.material_graph import _OP
+        from bl_operators.material_filters_nodes import _random
+        ids = np.array([0, 16777216, 16777217, 0xffffffff], np.uint32).reshape(1, 4, 1)
+        code = ((_OP['CONSTANT'], -1, -1, -1, 7, 0, 0, 0),
+                (_OP['ISLAND_RANDOM'], 0, -1, -1, 0, 0, 0, 0))
+        result, = _bpy._material_program(4, 1, 4096, code, ((1, 1),), (ids,))
+        np.testing.assert_array_equal(np.frombuffer(result, np.float32), _random(ids, 7).ravel())
+
     def test_native_labels(self):
         from unittest.mock import patch
         import _bpy

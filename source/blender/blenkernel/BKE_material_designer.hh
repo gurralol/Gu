@@ -27,7 +27,8 @@ enum class Op {
   Edge, Relief, HeightNormal, Curvature, HeightAO,
   Gaussian, Sharpen, HighPass, Cavity, DirectionalBlur, SlopeBlur,
   Warp, DirectionalWarp, VectorWarp, Displace, Swirl,
-  Distance, Inside, Outside, Dilate, Erode, Outline, Bevel, Components, Flood, Count
+  Distance, Inside, Outside, Dilate, Erode, Outline, Bevel, Components, Flood,
+  IslandRandom, IslandBounds, IslandCentroid, IslandGradient, IslandColor, Count
 };
 
 struct Instruction {
@@ -38,6 +39,7 @@ struct Instruction {
 struct Field {
   int width, height, components;
   Array<float> pixels;
+  bool ids = false;
 
   float4 read(const int pixel) const
   {
@@ -736,6 +738,158 @@ inline const char *components(const Instruction &op, const Field &src,
   return nullptr;
 }
 
+inline float island_random(const uint32_t id, const uint32_t seed)
+{
+  uint32_t x = id ^ seed;
+  x ^= x >> 16;
+  x *= 0x7feb352dU;
+  x ^= x >> 15;
+  x *= 0x846ca68bU;
+  x ^= x >> 16;
+  return float(x >> 8) / 16777216.0f;
+}
+
+struct IslandAxis {
+  int low, high;
+  double center;
+};
+
+template<typename Axis>
+inline IslandAxis island_axis(Span<int> pixels, int size, bool repeat, const Axis &coord)
+{
+  /* Wrapped coordinates arrive sorted. Cut the circle at the largest gap,
+   * breaking ties by the smallest coordinate following a gap. */
+  int start = 0;
+  if (repeat) {
+    int previous = coord(pixels.last()) - size, gap = -1;
+    for (const int index : pixels) {
+      const int x = coord(index);
+      if (x - previous > gap) {
+        gap = x - previous;
+        start = x;
+      }
+      previous = x;
+    }
+  }
+  int low = 2 * size, high = 0;
+  int64_t sum = 0;
+  for (const int index : pixels) {
+    int x = coord(index);
+    x += x < start ? size : 0;
+    low = std::min(low, x);
+    high = std::max(high, x + 1);
+    sum += x;
+  }
+  return {low, high, std::fmod((double(sum) / pixels.size() + .5) / size, 1.0)};
+}
+
+inline const char *islands(const Instruction &op, const Span<Field> fields, MutableSpan<Output> outputs,
+                           const int64_t budget, const float4 key)
+{
+  const Field &src = fields[0];
+  const int w = src.width, h = src.height;
+  const bool bounds = op.op == Op::IslandBounds, color = op.op == Op::IslandColor;
+  const bool repeat = op.params.y != 0;
+  const int channels = color ? 4 : bounds || op.op == Op::IslandCentroid ? 3 : 1;
+  if (!src.ids || src.components != 1 || outputs.size() != (bounds ? 3 : 1) ||
+      !(key.x >= 0 && key.x <= 65535 && key.y >= 0 && key.y <= 65535) ||
+      !std::isfinite(op.params.z) || !(op.params.w >= 0 && op.params.w <= 1) ||
+      (fields.size() != 1 && (!color || fields.size() != 2 || fields[1].ids ||
+                             fields[1].width != w || fields[1].height != h ||
+                             fields[1].components != 4))) {
+    return "Invalid material island inputs";
+  }
+  for (Output &out : outputs) {
+    if (out.components != channels) {
+      return "Invalid material island output";
+    }
+    out.data.fill(0);
+  }
+  const uint32_t seed = uint32_t(key.x) | (uint32_t(key.y) << 16);
+  const auto id = [&](int i) {
+    uint32_t value;
+    std::memcpy(&value, &src.pixels[i], sizeof(value));
+    return value;
+  };
+  if (op.op == Op::IslandRandom || (color && fields.size() == 1)) {
+    threading::parallel_for(IndexRange(w * h), 2048, [&](IndexRange range) {
+      for (int i : range) {
+        const uint32_t label = id(i);
+        if (!label) {
+          continue;
+        }
+        for (int c = 0; c < channels; c++) {
+          outputs[0].data[i * channels + c] = c == 3 ? 1 : island_random(label, seed + c * 37);
+        }
+      }
+    });
+    return nullptr;
+  }
+  if (budget < int64_t(w) * h * int(sizeof(int))) {
+    return "Insufficient working memory for material islands";
+  }
+  Array<int> active(w * h);
+  int count = 0;
+  for (int i = 0; i < w * h; i++) {
+    if (id(i)) {
+      active[count++] = i;
+    }
+  }
+  std::sort(active.begin(), active.begin() + count, [&](int a, int b) {
+    return id(a) == id(b) ? a < b : id(a) < id(b);
+  });
+  for (int begin = 0; begin < count;) {
+    const uint32_t label = id(active[begin]);
+    int end = begin + 1;
+    while (end < count && id(active[end]) == label) {
+      end++;
+    }
+    MutableSpan<int> pixels = active.as_mutable_span().slice(begin, end - begin);
+    begin = end;
+    if (color) {
+      double4 sum(0);
+      for (int i : pixels) {
+        sum += double4(fields[1].read(i));
+      }
+      const float4 mean(sum / double(pixels.size()));
+      for (int i : pixels) {
+        std::copy_n(&mean.x, 4, &outputs[0].data[i * 4]);
+      }
+      continue;
+    }
+    const auto x = [&](int i) { return i % w; };
+    const auto y = [&](int i) { return i / w; };
+    const IslandAxis v = island_axis(pixels, h, repeat, y);
+    if (repeat) {
+      std::sort(pixels.begin(), pixels.end(), [&](int a, int b) { return x(a) < x(b); });
+    }
+    const IslandAxis u = island_axis(pixels, w, repeat, x);
+    const float angle = op.params.z + op.params.w * island_random(label, seed) * float(2 * M_PI);
+    const float c = std::cos(angle), s = std::sin(angle);
+    const float2 lo = float2(u.low, v.low) / float2(w, h);
+    const float2 hi = float2(u.high, v.high) / float2(w, h);
+    for (int i : pixels) {
+      if (bounds) {
+        for (int j = 0; j < 2; j++) {
+          outputs[0].data[i * 3 + j] = lo[j];
+          outputs[1].data[i * 3 + j] = hi[j];
+          outputs[2].data[i * 3 + j] = hi[j] - lo[j];
+        }
+      }
+      else if (op.op == Op::IslandCentroid) {
+        outputs[0].data[i * 3] = float(u.center);
+        outputs[0].data[i * 3 + 1] = float(v.center);
+      }
+      else {
+        const double dx = (x(i) + (x(i) < u.low ? w : 0) + .5 - u.low) / (u.high - u.low) - .5;
+        const double dy = (y(i) + (y(i) < v.low ? h : 0) + .5 - v.low) / (v.high - v.low) - .5;
+        outputs[0].data[i] = float(.5 + (dx * c + dy * s) / (std::abs(c) + std::abs(s)));
+      }
+    }
+  }
+  return nullptr;
+}
+
 inline const char *evaluate(const Span<Instruction> program,
                             const int width,
                             const int height,
@@ -792,6 +946,17 @@ inline const char *evaluate(const Span<Instruction> program,
     if (out.components < 1 || out.components > 4 || out.index < 0 ||
         out.index >= program.size() || out.data.size() != count * out.components) {
       return "Invalid material output";
+    }
+  }
+  if (program.last().op >= Op::IslandRandom) {
+    if (program.size() != 2 || program[0].op != Op::Constant || program.last().params.x != 0) {
+      return "Isolate island fields before evaluation";
+    }
+    return islands(program.last(), fields, outputs, budget, program[0].params);
+  }
+  for (const Field &field : fields) {
+    if (field.ids) {
+      return "Integer IDs require an island operation";
     }
   }
   for (const Instruction &op : program) {

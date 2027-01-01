@@ -712,9 +712,10 @@ static PyObject *bpy_material_program(PyObject * /*self*/, PyObject *args)
       if (PyObject_GetBuffer(PyTuple_GET_ITEM(inputs, i), &buf, PyBUF_ND | PyBUF_FORMAT) < 0) {
         return nullptr;
       }
+      const bool ids = buf.format && STREQ(buf.format, "I");
       if (buf.ndim != 3 || !buf.shape || buf.shape[0] < 1 || buf.shape[0] > 8192 ||
           buf.shape[1] < 1 || buf.shape[1] > 8192 || !ELEM(buf.shape[2], 1, 3, 4) ||
-          !buf.format || !STREQ(buf.format, "f") || buf.itemsize != sizeof(float) ||
+          !buf.format || (ids ? buf.shape[2] != 1 : !STREQ(buf.format, "f")) || buf.itemsize != sizeof(float) ||
           buf.len != int64_t(buf.shape[0] * buf.shape[1] * buf.shape[2]) * int64_t(sizeof(float)) ||
           buf.len > budget || !PyBuffer_IsContiguous(&buf, 'C'))
       {
@@ -727,6 +728,11 @@ static PyObject *bpy_material_program(PyObject * /*self*/, PyObject *args)
                   Array<float>(buf.len / sizeof(float))};
       memcpy(field.pixels.data(), buf.buf, buf.len);
       PyBuffer_Release(&buf);
+      if (ids) {
+        field.ids = true;
+        fields.append(std::move(field));
+        continue;
+      }
       for (const float v : field.pixels) {
         if (!std::isfinite(v)) {
           PyErr_SetString(PyExc_ValueError, "Expected finite material input pixels");
