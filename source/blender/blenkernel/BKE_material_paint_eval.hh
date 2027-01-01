@@ -62,6 +62,8 @@ inline constexpr ShaderChannel shader_channels[] = {
     {"subsurface_radius", "Subsurface Radius", "shader.subsurface_radius"},
     {"tangent", "Tangent", "shader.tangent"},
     {"thin_wall", "Thin Wall", "shader.thin_wall"},
+    {"tangent_normal", "Normal", "shader.tangent_normal"},
+    {"coat_normal", "Coat Normal", "shader.coat_normal"},
 };
 
 /** Sample a single layer at selected linear pixel offsets, in associated linear RGBA. */

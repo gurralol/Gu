@@ -436,6 +436,46 @@ def animation(folder):
     print("PASS shader action, NLA and driver protection and animated upstream link")
 
 
+def normal_outputs(folder):
+    bpy.ops.wm.read_factory_settings()
+    mat = material()
+    tree = mat.node_tree
+    original = tree.nodes.new("ShaderNodeNewGeometry")
+    original.name = "Artist Normal"
+    tree.links.new(original.outputs['Normal'], shader().inputs['Normal'])
+    stack = mat.native_paint
+    stack.initialize(resolution=32)
+    layer = stack.add('LAYER')
+    layer.fill, layer.opacity = True, .5
+    stack.add('CHANNEL', role='color', parent_uid=layer.uid)
+    for role in ('tangent_normal', 'coat_normal'):
+        channel = stack.add('CHANNEL', role=role, parent_uid=layer.uid)
+        channel.value = (.5, .8, .9, 1)
+        binding = stack.add('EFFECT', role='OUTPUT.' + role, parent_uid=layer.uid)
+        binding.value = (.5, .5, 1, 1)
+        binding.shader_output = True
+    assert publish(live=True) == {'FINISHED'}
+    assert publish(live=True) == {'FINISHED'}
+    assert set(outputs()) == {1, 2, 3, 4, 33, 34}
+    for key in (33, 34):
+        np.testing.assert_allclose(outputs()[key].pixels[:4], (.5, .8, .9, .5), atol=1e-6)
+    bump = shader().inputs['Normal'].links[0].from_node
+    assert bump.type == 'BUMP'
+    for socket in (bump.inputs['Normal'], shader().inputs['Coat Normal']):
+        mix = socket.links[0].from_node
+        assert mix.type == 'MIX'
+        normal = next(s for s in mix.inputs if s.identifier == 'B_Vector').links[0].from_node
+        assert normal.type == 'NORMAL_MAP' and normal.inputs['Color'].is_linked
+    path = str(folder / 'normals.blend')
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+    assert publish(disconnect=True) == {'FINISHED'}
+    assert not outputs() and shader().inputs['Normal'].links[0].from_node.name == "Artist Normal"
+    assert not shader().inputs['Coat Normal'].is_linked
+    assert not any(n.get(tag) for n in material().node_tree.nodes)
+    print("PASS normal map, height ordering, geometry fallback and normal link restoration")
+
+
 def optional_outputs(folder):
     from bl_operators.material_channels import SOCKETS
 
@@ -508,3 +548,4 @@ if __name__ == '__main__':
         defaults(Path(tmp))
         instances(Path(tmp))
         optional_outputs(Path(tmp))
+        normal_outputs(Path(tmp))

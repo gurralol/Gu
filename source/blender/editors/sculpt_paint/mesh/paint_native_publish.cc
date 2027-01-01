@@ -54,6 +54,14 @@ struct OutputChannel {
   Image *staged = nullptr;
   Image *prior = nullptr;
   bool restore_default = false;
+  bNode *direction = nullptr;
+  bNode *geometry = nullptr;
+  bNode *destination = nullptr;
+
+  bool is_normal() const
+  {
+    return ELEM(StringRef(role), "shader.tangent_normal", "shader.coat_normal");
+  }
 };
 
 static int marker(const IDProperty *props)
@@ -76,7 +84,7 @@ static eNodeSocketDatatype mix_type(const OutputChannel &channel)
   if (bke::material_paint::color_channel(channel.role)) {
     return SOCK_RGBA;
   }
-  return ELEM(StringRef(channel.role), "shader.subsurface_radius", "shader.tangent") ?
+  return channel.is_normal() || ELEM(StringRef(channel.role), "shader.subsurface_radius", "shader.tangent") ?
              SOCK_VECTOR : SOCK_FLOAT;
 }
 
@@ -107,6 +115,7 @@ static bNodeSocket *artist_input(const OutputChannel &channel)
 
 static bool inspect(bNodeTree &tree, bNode &shader, OutputChannel &channel)
 {
+  channel.destination = &shader;
   channel.input = bke::node_find_socket(shader, SOCK_IN, UString(channel.socket));
   const auto expected = channel.id == 4 ? SOCK_VECTOR :
                         STREQ(channel.role, "shader.thin_wall") ? SOCK_BOOLEAN : mix_type(channel);
@@ -124,6 +133,12 @@ static bool inspect(bNodeTree &tree, bNode &shader, OutputChannel &channel)
     else if (channel.id == 4 && node->is_type("ShaderNodeBump"_ustr) && !channel.bump) {
       channel.bump = node;
     }
+    else if (channel.is_normal() && node->is_type("ShaderNodeNormalMap"_ustr) && !channel.direction) {
+      channel.direction = node;
+    }
+    else if (channel.is_normal() && node->is_type("ShaderNodeNewGeometry"_ustr) && !channel.geometry) {
+      channel.geometry = node;
+    }
     else if (node->is_type("ShaderNodeTexImage"_ustr) && !channel.texture) {
       channel.texture = node;
     }
@@ -131,7 +146,7 @@ static bool inspect(bNodeTree &tree, bNode &shader, OutputChannel &channel)
       return false;
     }
   }
-  if (!channel.mix && !channel.texture && !channel.bump) {
+  if (!channel.mix && !channel.texture && !channel.bump && !channel.geometry && !channel.direction) {
     return true;
   }
   if (!channel.mix || !channel.texture || channel.mix->is_muted() || channel.texture->is_muted() ||
@@ -142,7 +157,10 @@ static bool inspect(bNodeTree &tree, bNode &shader, OutputChannel &channel)
     return false;
   }
   const auto &settings = *static_cast<const NodeShaderMix *>(channel.mix->storage);
-  if (settings.data_type != (mix_type(channel)) ||
+  if (settings.data_type != mix_type(channel) ||
+      (channel.is_normal() && (!channel.direction || channel.direction->is_muted() ||
+                               channel.direction->parent)) ||
+      (channel.geometry && (channel.geometry->is_muted() || channel.geometry->parent)) ||
       (channel.id == 4 && (!channel.bump || channel.bump->parent || channel.bump->is_muted())))
   {
     return false;
@@ -155,6 +173,9 @@ static bool inspect(bNodeTree &tree, bNode &shader, OutputChannel &channel)
   }
   bNodeSocket *factor = bke::node_find_socket(*channel.mix, SOCK_IN, "Factor_Float"_ustr);
   bNodeSocket *base = artist_input(channel);
+  if (channel.is_normal() && !base->link) {
+    return false;
+  }
   bNodeSocket *result = mix_result(channel);
   if (channel.bump) {
     if (static_cast<bNodeSocketValueFloat *>(mix_input(channel, false)->default_value)->value != 0) {
@@ -167,13 +188,16 @@ static bool inspect(bNodeTree &tree, bNode &shader, OutputChannel &channel)
   for (const bNodeLink &link : tree.links) {
     if (link.fromnode == channel.texture || link.fromnode == channel.mix ||
         link.tonode == channel.texture || link.tonode == channel.mix ||
+        (channel.geometry && (link.tonode == channel.geometry || link.fromnode == channel.geometry)) ||
+        (channel.direction && (link.tonode == channel.direction || link.fromnode == channel.direction)) ||
         (channel.bump && (link.tonode == channel.bump || link.fromnode == channel.bump)))
     {
       if (link.is_muted()) {
         return false;
       }
       if (link.tosock == base && link.fromnode != channel.texture && link.fromnode != channel.mix &&
-          link.fromnode != channel.bump)
+          link.fromnode != channel.bump && link.fromnode != channel.direction &&
+          (!channel.geometry || link.fromsock == bke::node_find_socket(*channel.geometry, SOCK_OUT, "Normal"_ustr)))
       {
         continue;
       }
@@ -182,7 +206,10 @@ static bool inspect(bNodeTree &tree, bNode &shader, OutputChannel &channel)
            link.tosock == bke::node_find_socket(*channel.bump, SOCK_IN, "Height"_ustr)) ||
           (link.tosock == factor &&
            link.fromsock == bke::node_find_socket(*channel.texture, SOCK_OUT, "Alpha"_ustr)) ||
-          (link.tosock == paint &&
+          (channel.direction && link.tosock == paint &&
+           link.fromsock == bke::node_find_socket(*channel.direction, SOCK_OUT, "Normal"_ustr)) ||
+          (link.tosock == (channel.direction ?
+                              bke::node_find_socket(*channel.direction, SOCK_IN, "Color"_ustr) : paint) &&
            link.fromsock == bke::node_find_socket(*channel.texture, SOCK_OUT, "Color"_ustr)))
       {
         connected++;
@@ -191,7 +218,7 @@ static bool inspect(bNodeTree &tree, bNode &shader, OutputChannel &channel)
       return false;
     }
   }
-  return connected == (channel.bump ? 4 : 3);
+  return connected == (channel.bump || channel.direction ? 4 : 3);
 }
 
 static const char *stage(Main &main, const MaterialPaintData &stack, OutputChannel &channel)
@@ -258,6 +285,18 @@ static bool resolve_default(OutputChannel &channel)
   return channel.restore_default;
 }
 
+/* During a multi-channel edit the cached socket link may still describe the
+ * previous topology. Follow the actual links, including newly inserted bumps. */
+static bNodeLink *incoming(bNodeTree &tree, const bNodeSocket *socket)
+{
+  for (bNodeLink &link : tree.links) {
+    if (link.tosock == socket) {
+      return &link;
+    }
+  }
+  return nullptr;
+}
+
 static void connect(bContext *C, bNodeTree &tree, bNode &shader, OutputChannel &channel)
 {
   if (channel.texture) {
@@ -290,11 +329,20 @@ static void connect(bContext *C, bNodeTree &tree, bNode &shader, OutputChannel &
     static_cast<bNodeSocketValueFloat *>(mix_input(channel, false)->default_value)->value = 0;
   }
   bNodeSocket *base = artist_input(channel);
-  if (bNodeLink *old = channel.input->link) {
+  if (bNodeLink *old = incoming(tree, channel.input)) {
     bNode *node = old->fromnode;
     bNodeSocket *socket = old->fromsock;
     bke::node_remove_link(&tree, *old);
     bke::node_add_link(tree, *node, *socket, channel.bump ? *channel.bump : *channel.mix, *base);
+  }
+  else if (channel.is_normal()) {
+    channel.geometry = bke::node_add_static_node(C, tree, SH_NODE_NEW_GEOMETRY);
+    tag_node(*channel.geometry, channel.id, "Original Normal");
+    channel.geometry->location[0] = channel.mix->location[0] - 220;
+    channel.geometry->location[1] = y + 220;
+    bke::node_add_link(tree, *channel.geometry,
+                       *bke::node_find_socket(*channel.geometry, SOCK_OUT, "Normal"_ustr),
+                       *channel.mix, *base);
   }
   else if (!channel.bump) {
     float boolean;
@@ -310,9 +358,20 @@ static void connect(bContext *C, bNodeTree &tree, bNode &shader, OutputChannel &
   bke::node_add_link(tree, *channel.texture,
                      *bke::node_find_socket(*channel.texture, SOCK_OUT, "Alpha"_ustr),
                      *channel.mix, *bke::node_find_socket(*channel.mix, SOCK_IN, "Factor_Float"_ustr));
-  bke::node_add_link(tree, *channel.texture,
-                     *bke::node_find_socket(*channel.texture, SOCK_OUT, "Color"_ustr),
-                     *channel.mix, *mix_input(channel, true));
+  bNode *source = channel.texture;
+  bNodeSocket *color = bke::node_find_socket(*source, SOCK_OUT, "Color"_ustr);
+  if (channel.is_normal()) {
+    channel.direction = bke::node_add_static_node(C, tree, SH_NODE_NORMAL_MAP);
+    tag_node(*channel.direction, channel.id, "Paint Normal");
+    channel.direction->location[0] = channel.mix->location[0] - 220;
+    channel.direction->location[1] = y;
+    channel.texture->location[0] -= 220;
+    bke::node_add_link(tree, *source, *color, *channel.direction,
+                       *bke::node_find_socket(*channel.direction, SOCK_IN, "Color"_ustr));
+    source = channel.direction;
+    color = bke::node_find_socket(*source, SOCK_OUT, "Normal"_ustr);
+  }
+  bke::node_add_link(tree, *source, *color, *channel.mix, *mix_input(channel, true));
   if (channel.bump) {
     bke::node_add_link(tree,
                        *channel.mix,
@@ -344,11 +403,16 @@ static void disconnect(Main &main, bNodeTree &tree, bNode &shader, OutputChannel
       socket_default(*channel.input).copy_from(value);
     }
   }
-  bNodeLink *old = artist_input(channel)->link;
+  bNodeLink *old = channel.geometry ? nullptr : incoming(tree, artist_input(channel));
   bNode *node = old ? old->fromnode : nullptr;
   bNodeSocket *socket = old ? old->fromsock : nullptr;
   if (channel.bump) {
     bke::node_remove_node(&main, tree, *channel.bump, true);
+  }
+  for (bNode *node : {channel.direction, channel.geometry}) {
+    if (node) {
+      bke::node_remove_node(&main, tree, *node, true);
+    }
   }
   bke::node_remove_node(&main, tree, *channel.mix, true);
   bke::node_remove_node(&main, tree, *channel.texture, true);
@@ -369,7 +433,7 @@ static bool animation_conflict(bNodeTree &tree,
   Vector<std::string> paths;
   for (const OutputChannel &channel : channels) {
     if (disconnecting) {
-      for (bNode *node : {channel.texture, channel.mix, channel.bump}) {
+      for (bNode *node : {channel.texture, channel.mix, channel.bump, channel.direction, channel.geometry}) {
         if (node) {
           const PointerRNA ptr = RNA_pointer_create_discrete(&tree.id, RNA_Node, node);
           paths.append(*RNA_path_from_ID_to_struct(&ptr));
@@ -443,7 +507,9 @@ static wmOperatorStatus publish_exec(bContext *C, wmOperator *op)
     if (!remove && !include) {
       const std::string binding = std::string("OUTPUT.") + entry.role;
       for (const PaintStackItem &item : stack.items) {
-        if ((i == 3 && item.kind == PAINT_STACK_CHANNEL && STREQ(item.role, "height") &&
+        if ((i == 3 && item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "OUTPUT.tangent_normal") &&
+             item.flags & ShaderOutput) ||
+            (i == 3 && item.kind == PAINT_STACK_CHANNEL && STREQ(item.role, "height") &&
              !(item.flags & Locked)) ||
             (item.kind == PAINT_STACK_EFFECT && item.role == binding && item.flags & ShaderOutput))
         {
@@ -456,8 +522,14 @@ static wmOperatorStatus publish_exec(bContext *C, wmOperator *op)
       channels.append({i + 1, entry.evaluation, entry.socket});
     }
   }
+  OutputChannel *height = nullptr;
   for (OutputChannel &channel : channels) {
-    if (!inspect(tree, shader, channel)) {
+    if (channel.id == 4) {
+      height = &channel;
+    }
+    const bool tangent = STREQ(channel.role, "shader.tangent_normal");
+    if ((tangent && !height) ||
+        !inspect(tree, tangent && height->bump ? *height->bump : shader, channel)) {
       BKE_report(op->reports, RPT_ERROR, "Edited paint connection, leaving shader intact");
       return OPERATOR_CANCELLED;
     }
@@ -492,15 +564,21 @@ static wmOperatorStatus publish_exec(bContext *C, wmOperator *op)
   const bool live = !remove && RNA_boolean_get(op->ptr, "live");
   const int token = live ? int(channels[0].staged->id.session_uid) : 0;
   IDP_ReplaceInGroup(IDP_EnsureProperties(&material->id), IDP_NewInt(token, live_tag));
-  for (OutputChannel &channel : channels) {
+  /* Detach the painted normal before removing its destination bump. */
+  for (const int64_t index : channels.index_range()) {
+    OutputChannel &channel = channels[remove ? channels.size() - 1 - index : index];
     if (live) {
       IDP_AddToGroup(IDP_EnsureProperties(&channel.staged->id), IDP_NewInt(token, live_tag));
     }
     if (remove) {
-      disconnect(*main, tree, shader, channel);
+      disconnect(*main, tree, *channel.destination, channel);
     }
     else {
-      connect(C, tree, shader, channel);
+      if (STREQ(channel.role, "shader.tangent_normal")) {
+        channel.destination = height->bump;
+        channel.input = bke::node_find_socket(*height->bump, SOCK_IN, "Normal"_ustr);
+      }
+      connect(C, tree, *channel.destination, channel);
     }
   }
   BKE_main_ensure_invariants(*main);
