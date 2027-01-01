@@ -329,6 +329,32 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
   return nullptr;
 }
 
+/* Keep the original segment order for ties at corners and crossings. A flat depth-first
+ * hierarchy skips whole subpaths without a traversal stack or per-texel allocations. */
+void NativeSurfacePath::build_bounds(const int start, const int count)
+{
+  const int index = bounds.size();
+  bounds.append({});
+  if (count > 8) {
+    const int left = index + 1;
+    build_bounds(start, count / 2);
+    const int right = bounds.size();
+    build_bounds(start + count / 2, count - count / 2);
+    bounds[index] = {math::min(bounds[left].min, bounds[right].min),
+                     math::max(bounds[left].max, bounds[right].max),
+                     start, 0, int(bounds.size())};
+    return;
+  }
+  float3 minimum = segments[start].origin, maximum = minimum;
+  for (const Segment &s : segments.as_span().slice(start, count)) {
+    const float3 end = stitches ? s.origin : s.origin + s.direction * s.length;
+    minimum = math::min(minimum, math::min(s.origin, end));
+    maximum = math::max(maximum, math::max(s.origin, end));
+  }
+  /* Includes square caps, rotated stitches and terminal drops. */
+  bounds[index] = {minimum - width, maximum + width, start, count, index + 1};
+}
+
 float NativeSurfacePath::coverage(const float3 point, const float3 normal, const int face) const
 {
   if (math::reduce_max(math::max(low - point, point - high)) > 2 * width) {
@@ -336,71 +362,79 @@ float NativeSurfacePath::coverage(const float3 point, const float3 normal, const
   }
   const float radius = width * 0.5f;
   float best = 1, value = 0;
-  for (const Segment &s : segments) {
-    if (math::dot(s.normal, normal) <= 0.05f) {
+  for (int i = 0; i < bounds.size();) {
+    const Bounds &node = bounds[i];
+    if (math::reduce_max(math::max(node.min - point, point - node.max)) > 0) {
+      i = node.skip;
       continue;
     }
-    const float3 delta = point - s.origin;
-    const float depth = std::abs(math::dot(delta, s.normal));
-    const float t = math::dot(delta, s.direction);
-    if (trails) {
-      if (components[face] != s.component) {
+    i++;
+    for (const Segment &s : segments.as_span().slice(node.start, node.count)) {
+      if (math::dot(s.normal, normal) <= 0.05f) {
         continue;
       }
-      if (s.tip && math::dot(s.normal, normal) > .3f) {
-        const float distance = math::length(delta - s.direction * s.length);
-        value = std::max(value, std::clamp((1 - distance / (width * .57f)) * 6, 0.0f, 1.0f));
-      }
-      const float r = width * (trail == 0 ? .18f : .29f);
-      if (depth <= r * .55f && t >= -r && t <= s.length + r) {
-        const float offset = std::clamp(t, 0.0f, s.length);
-        const float progress = (s.start + offset) / s.total;
-        const float falloff = 1 - (trail == 2 ? .64f : .22f) * std::abs(2 * progress - 1);
-        const float ratio = math::length(delta - offset * s.direction) / (r * falloff);
-        const float mark = std::clamp((1 - ratio) * 18, 0.0f, 1.0f);
-        value = std::max(value, trail == 3 ? .18f * mark : mark);
-      }
-      continue;
-    }
-    if (stitches) {
-      if (depth <= 0.25f * s.length && std::abs(t) <= s.length) {
-        const float longitudinal = std::max(std::abs(t) / s.length - 0.34f, 0.0f);
-        const float side = math::dot(delta, math::cross(s.normal, s.direction)) / s.length;
-        value = std::max(value, std::clamp((0.16f - std::hypot(longitudinal, side)) * 35, 0.0f, 1.0f));
-      }
-      continue;
-    }
-    if (depth > radius * 0.55f || t < -radius || t > s.length + radius) {
-      continue;
-    }
-    const float offset = std::clamp(t, 0.0f, s.length);
-    float d = math::length(delta - offset * s.direction);
-    if (!closed && cap) {
-      const float extension = cap == 2 ? radius : 0;
-      const Segment &a = segments.first(), &b = segments.last();
-      if ((s.start <= radius && math::dot(point - a.origin, a.direction) < -extension) ||
-          (total - s.start - s.length <= radius &&
-           math::dot(point - b.origin, b.direction) > b.length + extension))
-      {
+      const float3 delta = point - s.origin;
+      const float depth = std::abs(math::dot(delta, s.normal));
+      const float t = math::dot(delta, s.direction);
+      if (trails) {
+        if (components[face] != s.component) {
+          continue;
+        }
+        if (s.tip && math::dot(s.normal, normal) > .3f) {
+          const float distance = math::length(delta - s.direction * s.length);
+          value = std::max(value, std::clamp((1 - distance / (width * .57f)) * 6, 0.0f, 1.0f));
+        }
+        const float r = width * (trail == 0 ? .18f : .29f);
+        if (depth <= r * .55f && t >= -r && t <= s.length + r) {
+          const float offset = std::clamp(t, 0.0f, s.length);
+          const float progress = (s.start + offset) / s.total;
+          const float falloff = 1 - (trail == 2 ? .64f : .22f) * std::abs(2 * progress - 1);
+          const float ratio = math::length(delta - offset * s.direction) / (r * falloff);
+          const float mark = std::clamp((1 - ratio) * 18, 0.0f, 1.0f);
+          value = std::max(value, trail == 3 ? .18f * mark : mark);
+        }
         continue;
       }
-      if (extension && ((&s == &a && t < 0) || (&s == &b && t > s.length))) {
-        d = math::length(delta - t * s.direction);
+      if (stitches) {
+        if (depth <= 0.25f * s.length && std::abs(t) <= s.length) {
+          const float longitudinal = std::max(std::abs(t) / s.length - 0.34f, 0.0f);
+          const float side = math::dot(delta, math::cross(s.normal, s.direction)) / s.length;
+          value = std::max(value, std::clamp((0.16f - std::hypot(longitudinal, side)) * 35, 0.0f, 1.0f));
+        }
+        continue;
       }
-    }
-    const float u = (s.start + offset) / total;
-    float factor = profile == 1 ? 0.35f + 0.65f * std::sin(u * float(M_PI)) :
-                   profile == 2 ? 0.68f + 0.32f * std::cos(u * float(6 * M_PI)) : 1;
-    if (!closed) {
-      factor *= 1 - taper * std::abs(2 * u - 1);
-    }
-    const float ratio = d / std::max(1e-8f, radius * factor);
-    if (ratio < best) {
-      best = ratio;
-      value = std::min((1 - ratio) * 18, 1.0f);
-      if (stripe) {
-        const float marks = closed ? std::max(1.0f, std::nearbyint(total / spacing)) : total / spacing;
-        value *= 0.65f + 0.35f * std::cos((u * marks + phase) * float(2 * M_PI));
+      if (depth > radius * 0.55f || t < -radius || t > s.length + radius) {
+        continue;
+      }
+      const float offset = std::clamp(t, 0.0f, s.length);
+      float d = math::length(delta - offset * s.direction);
+      if (!closed && cap) {
+        const float extension = cap == 2 ? radius : 0;
+        const Segment &a = segments.first(), &b = segments.last();
+        if ((s.start <= radius && math::dot(point - a.origin, a.direction) < -extension) ||
+            (total - s.start - s.length <= radius &&
+             math::dot(point - b.origin, b.direction) > b.length + extension))
+        {
+          continue;
+        }
+        if (extension && ((&s == &a && t < 0) || (&s == &b && t > s.length))) {
+          d = math::length(delta - t * s.direction);
+        }
+      }
+      const float u = (s.start + offset) / total;
+      float factor = profile == 1 ? 0.35f + 0.65f * std::sin(u * float(M_PI)) :
+                     profile == 2 ? 0.68f + 0.32f * std::cos(u * float(6 * M_PI)) : 1;
+      if (!closed) {
+        factor *= 1 - taper * std::abs(2 * u - 1);
+      }
+      const float ratio = d / std::max(1e-8f, radius * factor);
+      if (ratio < best) {
+        best = ratio;
+        value = std::min((1 - ratio) * 18, 1.0f);
+        if (stripe) {
+          const float marks = closed ? std::max(1.0f, std::nearbyint(total / spacing)) : total / spacing;
+          value *= 0.65f + 0.35f * std::cos((u * marks + phase) * float(2 * M_PI));
+        }
       }
     }
   }

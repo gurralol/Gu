@@ -265,3 +265,21 @@ pixels and reversible history survived the cold starts. GPU results use
 absolute tolerance 0.0001. No OS driver reset was requested. This exercise
 cannot establish that Gu stays responsive if the driver terminates a context
 during a blocking API call.
+
+### Dense recorded paths
+
+Run `tests/python/sculpt_paint/materials/native_path_benchmark.py` in factory
+background mode with four threads. Use the default 512 px or append
+`-- 2048`. Each case creates one path and re-edits it three times. Median
+edit time includes rasterization, history verification, replay and packing.
+The complete RGBA buffers had matching SHA-256 values across all four
+transactions and across the 512 px builds, before and after bounds culling.
+
+| Case | 512 before (ms) | 512 after (ms) | 2048 after (ms) |
+| --- | ---: | ---: | ---: |
+| 16 crack trails × 48 steps | 172 | 20 | 355 |
+| Dense stitches | 1506 | 29 | 491 |
+| Striped smooth ribbon | 878 | 32 | 562 |
+
+These are synthetic background measurements on a single plane in the local
+Gu Release build. They exclude input and viewport presentation time.

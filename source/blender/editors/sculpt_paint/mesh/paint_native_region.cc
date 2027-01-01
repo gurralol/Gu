@@ -299,6 +299,7 @@ const char *native_region_resolve(bContext *C,
     if (const char *error = path.prepare(op, *evaluated, *mesh, visible)) {
       return error;
     }
+    path.build_bounds(0, path.segments.size());
   }
   IDSelection ids;
   if (!is_path && mode == BakedID) {

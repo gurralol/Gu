@@ -20,6 +20,11 @@ struct NativeSurfacePath {
     float total = 0;
     bool tip = false;
   };
+  struct Bounds {
+    float3 min, max;
+    int start, count, skip;
+  };
+  Vector<Bounds> bounds;
   Array<int> components;
   Array<float3> positions;
   Vector<Segment> segments;
@@ -31,6 +36,7 @@ struct NativeSurfacePath {
   float3 low, high;
 
   const char *prepare(wmOperator &op, const Object &object, const Mesh &mesh, Span<bool> visible);
+  void build_bounds(int start, int count);
   float coverage(float3 point, float3 normal, int face) const;
 };
 
