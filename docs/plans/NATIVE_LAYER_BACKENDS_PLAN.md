@@ -211,7 +211,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3i Create and link channel patterns with native commands, preserving brush selection, locks and undo.
 - [x] 18.3j Create procedural layer patterns from the native layer menu and expose independent channel controls.
 - [x] 18.3k Expose native style creation, tone, marks, palette and quarter-resolution preview controls.
-- [ ] 18.3l Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [x] 18.3l Bind and replace packed mesh maps through native paint commands and expose native shading controls.
+- [ ] 18.3m Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -908,6 +909,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3ac — Built Gu. native_style matched reference edge light, cavity shading and tinted lighting within 1e-6 for full and quarter size. Stale light input failed explicitly. Brush, undo and migration cases passed.
 
 15.4y — native_style rejected stale LIGHT, preserved original pigment and settings and reproduced recalculated pixels after a lighting edit and restore. Saved pigment reopened exactly. Frozen import corpus passed.
+
+18.3l — Built Gu. native_style bound and replaced packed light maps, rejected wrong-sized input without changing selection or previous image and passed undo and redo. Both Designer tests and isolated paint panel smoke test passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

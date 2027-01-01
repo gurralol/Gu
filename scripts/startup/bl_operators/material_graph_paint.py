@@ -359,6 +359,40 @@ def refresh(context, layer, effect=None):
                     owner['graph_channel'], layer, effect)
 
 
+from .material_sources import _MAPS
+
+
+class MATERIAL_OT_bind_native_map(bpy.types.Operator):
+    """Use a packed float image for shading and Designer. Refresh existing graphs to use this bake"""
+    bl_idname = "material.bind_native_map"
+    bl_label = "Bind Mesh Map"
+    bl_options = {'UNDO'}
+
+    role: EnumProperty(name="Map", items=[(name, name.replace('_', ' ').title(), "") for name in _MAPS])
+    image: StringProperty(name="Image")
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def draw(self, context):
+        self.layout.prop(self, "role")
+        self.layout.prop_search(self, "image", bpy.data, "images")
+        self.layout.label(text="Use a packed float image with Channel Packed alpha.")
+        self.layout.label(text="Refresh existing graphs to use this bake.")
+
+    def execute(self, context):
+        image = bpy.data.images.get(self.image)
+        if not image:
+            self.report({'WARNING'}, "Choose a mesh map image")
+            return {'CANCELLED'}
+        try:
+            return bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='BIND_MAP',
+                                              channel=self.role, map_image_uid=image.session_uid)
+        except RuntimeError as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+
+
 class MATERIAL_OT_use_graph(bpy.types.Operator):
     """Apply the graph to the selected mesh or active brush"""
     bl_idname = "material.use_graph"
@@ -485,4 +519,4 @@ class NODE_PT_material_paint(bpy.types.Panel):
             layout.label(text="Name a paint channel", icon='INFO')
 
 
-classes = (MATERIAL_OT_use_graph, MATERIAL_OT_refresh_graph, NODE_PT_material_paint)
+classes = (MATERIAL_OT_bind_native_map, MATERIAL_OT_use_graph, MATERIAL_OT_refresh_graph, NODE_PT_material_paint)

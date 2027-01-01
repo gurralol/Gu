@@ -287,3 +287,34 @@ def shading():
 
 
 shading()
+
+
+def bind():
+    from bl_operators import paint_maps
+    setup(64)
+    op = bpy.ops.material.bind_native_map
+    stack = bpy.context.object.active_material.native_paint
+    selection = stack.active_uid
+    data = np.ones((64, 64, 4), dtype=np.float32)
+    a = paint_maps.packed_map("Original", data, channel_packed=True)
+    b = paint_maps.packed_map("Edited", data*.6, channel_packed=True)
+    bad = paint_maps.packed_map("Partial", data[:16], channel_packed=True)
+    assert op(role='LIGHT', image=bad.name) == {'CANCELLED'}
+    assert not any(e.role == 'GRAPH_MAPS' for e in stack.entries)
+    assert op(role='LIGHT', image=a.name) == {'FINISHED'}
+    target = next(e for e in stack.entries if e.role == 'LIGHT')
+    uid = target.uid
+    bpy.ops.ed.undo_push(message="Original")
+    assert op(role='LIGHT', image=b.name) == {'FINISHED'}
+    assert stack.entries[uid].image == b and stack.active_uid == selection
+    assert op(role='LIGHT', image=bad.name) == {'CANCELLED'}
+    assert stack.entries[uid].image == b
+    bpy.ops.ed.undo_push(message="Edited")
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    assert bpy.context.object.active_material.native_paint.entries[uid].image.name == "Original"
+    assert bpy.ops.ed.redo() == {'FINISHED'}
+    assert bpy.context.object.active_material.native_paint.entries[uid].image.name == "Edited"
+    print("PASS mesh map binding, replacement, selection, partial rejection, undo and redo")
+
+
+bind()

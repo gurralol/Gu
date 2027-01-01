@@ -70,6 +70,7 @@ enum LayerAction {
   AddStyle,
   InstallGraph,
   InstallGraphMask,
+  BindGraphMap,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -758,6 +759,87 @@ static const char *add_generator(MaterialPaintData &stack,
 
 /* A graph instance owns a paintable veil and five packed generated planes. Switching
  * generated revisions must leave the veil, its stroke history and masks in place. */
+static const char *check_graph_image(MaterialPaintData &stack, Image *image)
+{
+  Set<int> numbers;
+  for (const PaintStackItem &item : stack.items) {
+    if (item.image && item.image->source == IMA_SRC_TILED) {
+      for (const ImageTile &tile : item.image->tiles) {
+        numbers.add(tile.tile_number);
+      }
+    }
+  }
+  if (numbers.is_empty()) {
+    numbers.add(1001);
+  }
+  if (!image || image->id.lib || BKE_image_is_multiview(image) ||
+      BKE_image_is_dirty(image) || image->alpha_mode != IMA_ALPHA_CHANNEL_PACKED ||
+      BLI_listbase_count(&image->packedfiles) != numbers.size() ||
+      BLI_listbase_count(&image->tiles) != numbers.size())
+  {
+    return "Stage separate packed graph planes before applying";
+  }
+  ImageUser user{};
+  BKE_imageuser_default(&user);
+  for (const ImageTile &tile : image->tiles) {
+    user.tile = tile.tile_number;
+    ImBuf *buf = BKE_image_acquire_ibuf(image, &user, nullptr);
+    const bool valid = numbers.contains(user.tile) && buf && buf->float_data() && buf->channels == 4 &&
+                       buf->x == stack.resolution && buf->y == stack.resolution;
+    BKE_image_release_ibuf(image, buf, nullptr);
+    if (!valid) {
+      return "Graph tiles must match the native material";
+    }
+  }
+  return nullptr;
+}
+
+static const char *bind_graph_map(Main &main, MaterialPaintData &stack, wmOperator &op)
+{
+  const int session = RNA_int_get(op.ptr, "map_image_uid");
+  const std::string role = RNA_string_get(op.ptr, "channel");
+  Image *image = id_cast<Image *>(BKE_libblock_find_session_uid(&main, ID_IM, session));
+  if (const char *error = check_graph_image(stack, image)) {
+    return error;
+  }
+  PaintStackItem *group = nullptr;
+  for (PaintStackItem &item : stack.items) {
+    if (item.kind == PAINT_STACK_GROUP && STREQ(item.role, "GRAPH_MAPS")) {
+      group = &item;
+    }
+    if (item.kind != PAINT_STACK_TARGET || role != item.role) {
+      continue;
+    }
+    const auto *parent = find(stack, item.parent_uid);
+    if (parent && parent->kind == PAINT_STACK_GROUP && STREQ(parent->role, "GRAPH_MAPS")) {
+      id_us_plus(&image->id);
+      id_us_min(&item.image->id);
+      item.image = image;
+      item.flags &= ~Hidden;
+      item.flags |= Locked;
+      return nullptr;
+    }
+  }
+  const bool create = !group;
+  if (create) {
+    if (const char *error = append(stack, PAINT_STACK_GROUP, "Mesh Maps", nullptr, nullptr,
+                                   "GRAPH_MAPS", nullptr, nullptr, group)) {
+      return error;
+    }
+    group->flags |= Locked;
+  }
+  PaintStackItem *target = nullptr;
+  if (const char *error = append(stack, PAINT_STACK_TARGET, role.c_str(), group->uid, nullptr,
+                                 role.c_str(), image, nullptr, target)) {
+    if (create) {
+      remove(stack, *group);
+    }
+    return error;
+  }
+  target->flags |= Locked;
+  return nullptr;
+}
+
 static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperator &op)
 {
   const std::string uid = RNA_string_get(op.ptr, "uid");
@@ -808,45 +890,22 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
     RNA_int_get_array(op.ptr, "graph_outputs", ids + 5);
   }
   Image *images[count]{};
-  Set<int> numbers, used;
-  for (const PaintStackItem &item : stack.items) {
-    if (item.image && item.image->source == IMA_SRC_TILED) {
-      for (const ImageTile &tile : item.image->tiles) {
-        numbers.add(tile.tile_number);
-      }
-    }
-  }
-  if (numbers.is_empty()) {
-    numbers.add(1001);
-  }
+  Set<int> used;
   for (int i = mask ? 4 : 0; i < count; i++) {
     if (i >= 5 && !ids[i]) {
       continue;
     }
     Image *image = images[i] = id_cast<Image *>(BKE_libblock_find_session_uid(&main, ID_IM, ids[i]));
-    if (!image || image->id.lib || !used.add(ids[i]) || BKE_image_is_multiview(image) ||
-        BKE_image_is_dirty(image) || image->alpha_mode != IMA_ALPHA_CHANNEL_PACKED ||
-        BLI_listbase_count(&image->packedfiles) != numbers.size() ||
-        BLI_listbase_count(&image->tiles) != numbers.size())
-    {
-      return "Stage separate packed graph planes before applying";
+    if (!used.add(ids[i])) {
+      return "Stage separate graph planes before applying";
+    }
+    if (const char *error = check_graph_image(stack, image)) {
+      return error;
     }
     if (i >= 5 && (!image->id.properties ||
                    IDP_group_lookup_string(*image->id.properties, "_gu_generated_field") !=
                        StringRef(outputs[i - 5].role))) {
       return "Unexpected Designer output role";
-    }
-    ImageUser user{};
-    BKE_imageuser_default(&user);
-    for (const ImageTile &tile : image->tiles) {
-      user.tile = tile.tile_number;
-      ImBuf *buf = BKE_image_acquire_ibuf(image, &user, nullptr);
-      const bool valid = numbers.contains(user.tile) && buf && buf->float_data() && buf->channels == 4 &&
-                         buf->x == stack.resolution && buf->y == stack.resolution;
-      BKE_image_release_ibuf(image, buf, nullptr);
-      if (!valid) {
-        return "Graph tiles must match the native material";
-      }
     }
   }
   const auto source = [](Image *image) -> ID * {
@@ -1061,6 +1120,9 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
 static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &op)
 {
   auto action = LayerAction(RNA_enum_get(op.ptr, "action"));
+  if (action == BindGraphMap) {
+    return bind_graph_map(main, stack, op);
+  }
   if (ELEM(action, InstallGraph, InstallGraphMask)) {
     return install_graph(main, stack, op);
   }
@@ -1492,7 +1554,7 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, error);
     return OPERATOR_CANCELLED;
   }
-  if (ELEM(action, InstallGraph, InstallGraphMask)) {
+  if (ELEM(action, InstallGraph, InstallGraphMask, BindGraphMap)) {
     DEG_relations_tag_update(CTX_data_main(C));
   }
   BKE_texpaint_slot_refresh_cache(CTX_data_scene(C), mat, ob);
@@ -1528,6 +1590,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {ResetAsset, "RESET_ASSET", 0, "Reset Asset Settings", "Restore the last revision's settings"},
       {DisconnectAsset, "LOCAL_ASSET", 0, "Make Local", "Forget the library settings baseline"},
       {SnapshotCopy, "SNAPSHOT", 0, "Snapshot to Copy", ""},
+      {BindGraphMap, "BIND_MAP", 0, "Bind Mesh Map", ""},
       {InstallGraphMask, "GRAPH_MASK", 0, "Install Designer Mask", ""},
       {InstallGraph, "GRAPH", 0, "Install Designer Fields", ""},
       {AddStyle, "STYLE", 0, "Add Stylization Layer", ""},
@@ -1562,6 +1625,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_string(ot->srna, "source_uid", nullptr, 64, "Source", "Lower layer for an anchor");
   RNA_def_int_array(ot->srna, "graph_images", 5, nullptr, 0, INT_MAX, "Graph Fields", "", 0, INT_MAX);
   RNA_def_int_array(ot->srna, "graph_outputs", 31, nullptr, 0, INT_MAX, "Material Fields", "", 0, INT_MAX);
+  RNA_def_int(ot->srna, "map_image_uid", 0, 0, INT_MAX, "Mesh Map Image", "", 0, INT_MAX);
   RNA_def_int(ot->srna, "asset_revision", 0, 0, INT_MAX, "Revision", "", 0, INT_MAX);
   RNA_def_int(ot->srna, "asset_material_uid", 0, 0, INT_MAX, "Asset Material", "", 0, INT_MAX);
   RNA_def_boolean(ot->srna, "pattern_mask", false, "Use Pattern as Mask", "");

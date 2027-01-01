@@ -827,6 +827,19 @@ def draw_native_style(layout, layer, controls):
         box.prop(brush, 'opacity', text="Brushwork", slider=True)
         for index, name in enumerate(("Stroke Width (2–96)", "Seed", "Flat Area Direction", "Surface Grain")):
             box.prop(brush, 'value', index=index, text=name)
+    maps = {e.role for e in layer.id_data.native_paint.entries if e.kind == 'TARGET' and not e.hidden}
+    relief = controls.get('STYLE_RELIEF')
+    if relief and 'CURVATURE' in maps:
+        box.prop(relief, 'opacity', text="Edge Light", slider=True)
+        box.prop(relief, 'value', index=0, text="Cavity")
+    shade = controls.get('STYLE_SHADE')
+    if shade and 'LIGHT' in maps:
+        box.prop(shade, 'opacity', text="Baked Light", slider=True)
+        if shade.opacity:
+            box.label(text="Shadow Tint")
+            row = box.row(align=True)
+            for index, text in enumerate("RGB"):
+                row.prop(shade, 'value', index=index, text=text)
     palette = controls.get('STYLE_PALETTE')
     if palette:
         box.prop(palette, 'value', index=0, text="Canvas Weave")
@@ -877,9 +890,19 @@ def draw_native_paint(layout, context, material):
     command(row, 'FILL', "Fill", parent, name="Fill")
     row.menu("MATERIAL_MT_native_pattern_layer", text="Pattern", icon='TEXTURE')
     command(row, 'GROUP', "Group", parent, 'FILE_FOLDER', name="Group")
+    layout.operator('material.bind_native_map', icon='IMAGE_DATA')
     command(layout, 'STYLE', "Add Stylization Layer", name="Stylization", icon='BRUSH_DATA')
     for item in reversed(list(stack.entries)):
         if item.kind not in {'LAYER', 'GROUP'}:
+            continue
+        if item.role == 'GRAPH_MAPS':
+            box = layout.box()
+            box.label(text="Mesh Maps", icon='MESH_DATA')
+            for entry in stack.entries:
+                if entry.parent_uid == item.uid and entry.image:
+                    op = box.operator('material.bind_native_map', text=f"{entry.name} · {entry.image.name}",
+                                      icon='ERROR' if entry.hidden else 'IMAGE_DATA')
+                    op.role, op.image = entry.role, entry.image.name
             continue
         if item.role == 'SCULPT_MAPS':
             box = layout.box()
