@@ -18,8 +18,11 @@
 #include "BLI_listbase.hh"
 #include "BLI_map.hh"
 #include "BLI_math_matrix.hh"
+#include "BLI_string_utils.hh"
 #include "BLI_string_utf8.hh"
 #include "BLI_vector.hh"
+
+#include "BLT_translation.hh"
 #include "DEG_depsgraph.hh"
 #include "DEG_depsgraph_build.hh"
 #include "DNA_anim_types.h"
@@ -89,6 +92,9 @@ enum LayerAction {
   DeleteLayer,
   ReparentLayer,
   MoveLayer,
+  GroupRows,
+  Isolate,
+  ShowAll,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -163,8 +169,8 @@ namespace {
 
 static const char *duplicate_layer(Main &main, MaterialPaintData &stack, PaintStackItem &layer)
 {
-  if (layer.kind != PAINT_STACK_LAYER) {
-    return "Select a layer to duplicate";
+  if (!is_row(layer)) {
+    return "Select a layer or group to duplicate";
   }
   Map<StringRef, PaintStackItem *> copied;
   Map<Image *, Image *> images;
@@ -225,7 +231,7 @@ static const char *duplicate_layer(Main &main, MaterialPaintData &stack, PaintSt
   for (Image *image : images.values()) {
     id_us_min(&image->id);
   }
-  if (!selected) {
+  if (!selected || layer.kind == PAINT_STACK_GROUP) {
     selected = copied.lookup(layer.uid);
   }
   STRNCPY_UTF8(stack.active_uid, selected->uid);
@@ -1757,6 +1763,240 @@ static const char *update_steel(MaterialPaintData &stack, PaintStackItem &folder
   return nullptr;
 }
 
+/** Parents and referenced sources precede their dependents in a valid stack.
+ * Preflight every subtree before releasing any image users. */
+static const char *delete_rows(MaterialPaintData &stack, const Span<PaintStackItem *> rows)
+{
+  Vector<PaintStackItem *> items;
+  Set<StringRef> ids;
+  for (PaintStackItem &item : stack.items) {
+    if (rows.contains(&item) || ids.contains(item.parent_uid)) {
+      if (ELEM(item.kind, PAINT_STACK_LAYER, PAINT_STACK_GROUP) && item.flags & Locked) {
+        return "Unlock the layers in this group first";
+      }
+      items.append(&item);
+      ids.add(item.uid);
+    }
+    else if (ids.contains(item.source_uid)) {
+      return "Remove references to this layer first";
+    }
+  }
+  while (!items.is_empty()) {
+    if (const char *error = remove(stack, *items.pop_last())) {
+      return error;
+    }
+  }
+  if (!stack.active_uid[0]) {
+    for (const PaintStackItem &item : stack.items) {
+      if (item.kind == PAINT_STACK_LAYER) {
+        STRNCPY_UTF8(stack.active_uid, item.uid);
+      }
+    }
+  }
+  return nullptr;
+}
+
+/** Copy every row and place each copy right above its original. */
+static const char *duplicate_rows(Main &main, MaterialPaintData &stack, const Span<PaintStackItem *> rows)
+{
+  const std::string active = stack.active_uid;
+  PaintStackItem *original_last = stack.items.last();
+  Vector<PaintStackItem *> copies;
+  const char *error = nullptr;
+  for (PaintStackItem *row : rows) {
+    PaintStackItem *last = stack.items.last();
+    error = duplicate_layer(main, stack, *row);
+    if (error) {
+      break;
+    }
+    PaintStackItem *copy = last->next;
+    copies.append(copy);
+    BLI_uniquename_cb(
+        [&](const StringRefNull name) {
+          for (const PaintStackItem &item : stack.items) {
+            if (&item != copy && is_row(item) && name == item.name) {
+              return true;
+            }
+          }
+          return false;
+        },
+        "Layer", '.', copy->name, sizeof(copy->name));
+    copy->ui_flags = row->ui_flags & PAINT_STACK_UI_COLLAPSED;
+  }
+  if (error) {
+    /* Copies are new, so that nothing refers to them. */
+    for (PaintStackItem *item = original_last->next; item; item = item->next) {
+      item->flags &= ~Locked;
+    }
+    Set<Image *> images;
+    for (PaintStackItem *item = original_last->next; item; item = item->next) {
+      if (item->image) {
+        images.add(item->image);
+      }
+    }
+    delete_rows(stack, copies);
+    for (Image *image : images) {
+      if (!image->id.us) {
+        BKE_id_free(&main, image);
+      }
+    }
+    STRNCPY_UTF8(stack.active_uid, active.c_str());
+    return error;
+  }
+  for (const int64_t i : rows.index_range()) {
+    /* The copy may have to stay at the top, when it follows a layer in between. */
+    move(stack, *copies[i], rows[i], MoveLocation::Above);
+  }
+  deselect_rows(stack);
+  if (copies.size() > 1) {
+    for (PaintStackItem *copy : copies) {
+      copy->ui_flags |= PAINT_STACK_UI_SELECTED;
+    }
+  }
+  return nullptr;
+}
+
+static const char *group_rows(MaterialPaintData &stack,
+                              const Span<PaintStackItem *> rows,
+                              const std::string &name)
+{
+  PaintStackItem &top = *rows.last();
+  PaintStackItem *group = nullptr;
+  if (const char *error = append(stack, PAINT_STACK_GROUP, name.c_str(), top.parent_uid, nullptr, nullptr,
+                                 nullptr, nullptr, group))
+  {
+    return error;
+  }
+  /* The group is empty, so that it can go anywhere. */
+  move(stack, *group, &top, MoveLocation::Above);
+  if (const char *error = move(stack, rows, group, MoveLocation::Into)) {
+    remove(stack, *group);
+    return error;
+  }
+  return nullptr;
+}
+
+static void show_isolated(MaterialPaintData &stack)
+{
+  for (PaintStackItem &item : stack.items) {
+    if (item.ui_flags & PAINT_STACK_UI_ISOLATED_OUT) {
+      item.ui_flags &= ~PAINT_STACK_UI_ISOLATED_OUT;
+      item.flags &= ~Hidden;
+    }
+  }
+}
+
+/** Hide every other row and remember which ones were visible. */
+static void isolate_rows(MaterialPaintData &stack, const Span<PaintStackItem *> rows)
+{
+  show_isolated(stack);
+  Set<const PaintStackItem *> keep;
+  for (PaintStackItem *row : rows) {
+    row->flags &= ~Hidden;
+    for (PaintStackItem *item = row; item; item = find(stack, item->parent_uid)) {
+      keep.add(item);
+      /* A clipped layer only shows inside the layer below. */
+      for (PaintStackItem *below = item; below && below->flags & Clip;) {
+        const char *parent_uid = below->parent_uid;
+        do {
+          below = below->prev;
+        } while (below && !(is_row(*below) && STREQ(below->parent_uid, parent_uid)));
+        if (below) {
+          keep.add(below);
+        }
+      }
+    }
+  }
+  for (PaintStackItem &item : stack.items) {
+    if (!is_row(item) || keep.contains(&item) || item.flags & Hidden) {
+      continue;
+    }
+    const PaintStackItem *parent = find(stack, item.parent_uid);
+    if (parent && !keep.contains(parent)) {
+      /* Hiding the group is enough, or the whole group stays visible. */
+      continue;
+    }
+    while (parent && !rows.contains(const_cast<PaintStackItem *>(parent))) {
+      parent = find(stack, parent->parent_uid);
+    }
+    if (!parent) {
+      item.flags |= Hidden;
+      item.ui_flags |= PAINT_STACK_UI_ISOLATED_OUT;
+    }
+  }
+}
+
+/** Commands for all rows that are selected in the layer list. */
+static const char *edit_selected(Main &main, Material &material, wmOperator &op, const LayerAction action)
+{
+  MaterialPaintData &stack = material.native_paint;
+  const Vector<PaintStackItem *> rows = selected_rows(stack);
+  if (rows.is_empty()) {
+    return "Select a layer or group";
+  }
+  const PaintStackItem *active = active_row(stack);
+  if (action == Isolate) {
+    isolate_rows(stack, rows);
+    return nullptr;
+  }
+  if (ELEM(action, ToggleHidden, ToggleLock)) {
+    const int flag = action == ToggleHidden ? Hidden : Locked;
+    const bool enable = !((active ? active : rows.last())->flags & flag);
+    for (PaintStackItem *row : rows) {
+      SET_FLAG_FROM_TEST(row->flags, enable, flag);
+    }
+    return nullptr;
+  }
+  if (action == Duplicate) {
+    return duplicate_rows(main, stack, rows);
+  }
+  for (const PaintStackItem *row : rows) {
+    for (const PaintStackItem *it = row; it; it = find(stack, it->parent_uid)) {
+      if (it->flags & Locked) {
+        return "Unlock the layers and their parents first";
+      }
+    }
+  }
+  if (action == GroupRows) {
+    return group_rows(stack, rows, RNA_string_get(op.ptr, "name"));
+  }
+  if (action == MoveLayer) {
+    const std::string uid = RNA_string_get(op.ptr, "source_uid");
+    const PaintStackItem *target = uid.empty() ? nullptr : find(stack, uid.c_str());
+    if (!uid.empty() && !target) {
+      return "Missing destination layer";
+    }
+    return move(stack, rows, target, MoveLocation(RNA_enum_get(op.ptr, "location")));
+  }
+  if (action == DeleteLayer) {
+    if (bake_animation_conflict(material, false)) {
+      return "Remove paint animation before deleting layers";
+    }
+    return delete_rows(stack, rows);
+  }
+  if (ELEM(action, Raise, Lower)) {
+    /* Start at the end that moves ahead, so that the rows do not change places. */
+    Vector<PaintStackItem *> order, moving = rows;
+    for (PaintStackItem &item : stack.items) {
+      order.append(&item);
+    }
+    if (action == Raise) {
+      std::reverse(moving.begin(), moving.end());
+    }
+    for (PaintStackItem *row : moving) {
+      if (const char *error = move_layer(stack, *row, action == Raise)) {
+        stack.items.clear_no_delete();
+        for (PaintStackItem *item : order) {
+          BLI_addtail(&stack.items, item);
+        }
+        return error;
+      }
+    }
+    return nullptr;
+  }
+  return "This command works on one layer";
+}
+
 static const char *edit_layer(bContext *C, Object &object, Material &material, wmOperator &op)
 {
   Main &main = *CTX_data_main(C);
@@ -1767,6 +2007,13 @@ static const char *edit_layer(bContext *C, Object &object, Material &material, w
   }
   if (ELEM(action, InstallGraph, InstallGraphMask)) {
     return install_graph(main, stack, op);
+  }
+  if (action == ShowAll) {
+    show_isolated(stack);
+    return nullptr;
+  }
+  if (ELEM(action, GroupRows, Isolate) || RNA_boolean_get(op.ptr, "selected")) {
+    return edit_selected(main, material, op, action);
   }
   Vector<int> tiles;
   if (action == Start) {
@@ -1789,7 +2036,7 @@ static const char *edit_layer(bContext *C, Object &object, Material &material, w
     return "Add stylization at the top level";
   }
   if (action == Duplicate) {
-    return duplicate_layer(main, stack, *owner);
+    return duplicate_rows(main, stack, {owner});
   }
   if (action == Select) {
     if (owner->kind == PAINT_STACK_LAYER && !(owner->flags & Fill)) {
@@ -1846,35 +2093,7 @@ static const char *edit_layer(bContext *C, Object &object, Material &material, w
       if (bake_animation_conflict(material, false)) {
         return "Remove paint animation before deleting layers";
       }
-      /* Parents and referenced sources precede their dependents in a valid stack.
-       * Preflight the entire subtree before releasing any image users. */
-      Vector<PaintStackItem *> items;
-      Set<StringRef> ids;
-      for (PaintStackItem &item : stack.items) {
-        if (&item == owner || ids.contains(item.parent_uid)) {
-          if (ELEM(item.kind, PAINT_STACK_LAYER, PAINT_STACK_GROUP) && item.flags & Locked) {
-            return "Unlock the layers in this group first";
-          }
-          items.append(&item);
-          ids.add(item.uid);
-        }
-        else if (ids.contains(item.source_uid)) {
-          return "Remove references to this layer first";
-        }
-      }
-      while (!items.is_empty()) {
-        if (const char *error = remove(stack, *items.pop_last())) {
-          return error;
-        }
-      }
-      if (!stack.active_uid[0]) {
-        for (const PaintStackItem &item : stack.items) {
-          if (item.kind == PAINT_STACK_LAYER) {
-            STRNCPY_UTF8(stack.active_uid, item.uid);
-          }
-        }
-      }
-      return nullptr;
+      return delete_rows(stack, {owner});
     }
     return move_layer(stack, *owner, action == Raise);
   }
@@ -2314,6 +2533,17 @@ static const char *edit_layer(bContext *C, Object &object, Material &material, w
   return nullptr;
 }
 
+/** One operator carries all commands, so describe the command of the button. */
+static std::string native_layer_description(bContext *C, wmOperatorType * /*ot*/, PointerRNA *ptr)
+{
+  PropertyRNA *prop = RNA_struct_find_property(ptr, "action");
+  EnumPropertyItem item;
+  if (!RNA_property_enum_item_from_value(C, ptr, prop, RNA_property_enum_get(ptr, prop), &item)) {
+    return "";
+  }
+  return item.description && item.description[0] ? TIP_(item.description) : TIP_(item.name);
+}
+
 static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
 {
   Object *ob = CTX_data_active_object(C);
@@ -2431,10 +2661,13 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {DeleteLayer, "DELETE", 0, "Delete Layer or Group", ""},
       {ReparentLayer, "REPARENT", 0, "Move to Group", ""},
       {MoveLayer, "MOVE", 0, "Move Layer", "Place a layer or group relative to another one"},
+      {GroupRows, "GROUP_ROWS", 0, "Group Selected", "Put the selected layers in a new group"},
+      {Isolate, "ISOLATE", 0, "Isolate", "Hide all layers except the selected ones"},
+      {ShowAll, "SHOW_ALL", 0, "Show All Layers", "Show the layers hidden by Isolate"},
       {Raise, "UP", 0, "Move Up", ""},
       {MergeVisible, "MERGE", 0, "Merge Visible to Copy", ""},
       {Flatten, "FLATTEN", 0, "Flatten to Copy", ""},
-      {Duplicate, "DUPLICATE", 0, "Duplicate Layer", ""},
+      {Duplicate, "DUPLICATE", 0, "Duplicate Layer", "Copy layers and groups with their paint"},
       {Lower, "DOWN", 0, "Move Down", ""},
       {0, nullptr, 0, nullptr, nullptr},
   };
@@ -2442,6 +2675,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   ot->idname = "PAINT_OT_native_layer";
   ot->description = "Edit a native material paint stack";
   ot->exec = native_layer_exec;
+  ot->get_description = native_layer_description;
   ot->flag = OPTYPE_UNDO | OPTYPE_INTERNAL;
   static const EnumPropertyItem mappings[] = {
       {0, "UV", 0, "UV", ""},
@@ -2460,6 +2694,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_enum(ot->srna, "action", actions, AddPaint, "Action", "Layer command");
   RNA_def_int(ot->srna, "resolution", 2048, 32, 8192, "Resolution", "Canvas size", 32, 8192);
   RNA_def_string(ot->srna, "tiles", nullptr, 1024, "Tiles", "UDIM numbers for a new stack, 1001 when empty");
+  RNA_def_boolean(ot->srna, "selected", false, "Selected", "Edit all selected layers and groups");
   RNA_def_string(ot->srna, "uid", nullptr, 64, "Item", "Edited item or parent identifier");
   RNA_def_string(ot->srna, "name", "Paint", 64, "Name", "New item name");
   RNA_def_string(ot->srna, "source_uid", nullptr, 64, "Source", "Lower layer for an anchor");
@@ -2488,6 +2723,13 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_string(ot->srna, "channel", "color", 64, "Channel", "Canvas role");
   static const float color[4] = {0.5f, 0.5f, 0.5f, 1};
   RNA_def_float_color(ot->srna, "color", 4, color, 0, 1, "Color", "Fill color", 0, 1);
+
+  /* Each button describes its whole command. Never reuse the layer or target of the last one. */
+  PointerRNA ptr = RNA_pointer_create_discrete(nullptr, ot->srna, nullptr);
+  RNA_STRUCT_BEGIN (&ptr, prop) {
+    RNA_def_property_flag(prop, PROP_SKIP_SAVE);
+  }
+  RNA_STRUCT_END;
 }
 
 }  // namespace blender

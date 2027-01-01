@@ -45,6 +45,11 @@ project converter.
    Click the triangle to collapse a group. This is saved with the file. A dot
    marks a collapsed group that holds the selected layer, and the brush keeps
    painting on that layer. Double-click a name to rename it.
+   Shift-click selects a range and Ctrl-click adds one layer. Drag, the arrows,
+   the minus and the menu below it then change all of them. That menu also
+   duplicates layers and whole groups, puts the selection in a new group and
+   isolates it, which hides everything else until **Show All Layers**. Small
+   pictures show what is painted on each layer.
    Fill layers have checkboxes and values for each channel. They cannot be
    brushed directly. Use **Add Mask**, then draw to reveal and Ctrl-drag to
    hide. Brushing a fill in 3D offers the same choice.

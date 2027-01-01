@@ -354,17 +354,17 @@ class MATERIAL_OT_native_name(bpy.types.Operator):
 
 
 class MATERIAL_OT_native_delete(bpy.types.Operator):
-    """Remove this layer or group and all its children"""
+    """Remove the selected layers and groups with their contents"""
     bl_idname = "material.native_delete"
     bl_label = "Delete Layer or Group"
     bl_options = {"UNDO"}
     uid: bpy.props.StringProperty(options={'SKIP_SAVE'})
 
     def invoke(self, context, event):
-        return context.window_manager.invoke_confirm(self, event, message="Delete this item and its contents?")
+        return context.window_manager.invoke_confirm(self, event, message="Delete the selected layers and their contents?")
 
     def execute(self, context):
-        return bpy.ops.paint.native_layer(action='DELETE', uid=self.uid)
+        return bpy.ops.paint.native_layer(action='DELETE', uid=self.uid, selected=not self.uid)
 
 
 classes = (

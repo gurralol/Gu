@@ -977,8 +977,9 @@ class MATERIAL_MT_native_layer(Menu):
         stack = context.object.active_material.native_paint
         item = native_selection(stack)
         if item:
-            if item.kind == 'LAYER':
-                native_command(layout, 'DUPLICATE', "Duplicate", item.uid, 'DUPLICATE')
+            native_command(layout, 'DUPLICATE', "Duplicate", icon='DUPLICATE', selected=True)
+            native_command(layout, 'GROUP_ROWS', "Group Selected", icon='NEWFOLDER', name=native_name(stack, "Group"))
+            native_command(layout, 'ISOLATE', "Isolate", icon='HIDE_OFF')
             layout.menu("MATERIAL_MT_native_parent", text="Move to Group", icon='FILE_FOLDER')
             layout.separator()
             layout.prop(item, 'locked', text="Lock")
@@ -1277,13 +1278,15 @@ def draw_native_paint(layout, context, material, *, compact=False):
     sub = col.column(align=True)
     sub.enabled = bool(selected)
     sub.operator_context = 'INVOKE_DEFAULT'
-    sub.operator("material.native_delete", text="", icon='REMOVE').uid = selected.uid if selected else ""
+    sub.operator("material.native_delete", text="", icon='REMOVE')
     col.menu("MATERIAL_MT_native_layer", text="", icon='DOWNARROW_HLT')
     col.separator()
     sub = col.column(align=True)
     sub.enabled = bool(selected)
-    native_command(sub, 'UP', "", selected.uid if selected else "", 'TRIA_UP')
-    native_command(sub, 'DOWN', "", selected.uid if selected else "", 'TRIA_DOWN')
+    native_command(sub, 'UP', "", icon='TRIA_UP', selected=True)
+    native_command(sub, 'DOWN', "", icon='TRIA_DOWN', selected=True)
+    if any(e.is_isolated_out for e in stack.entries):
+        native_command(layout, 'SHOW_ALL', "Show All Layers", icon='HIDE_ON')
 
     if not material.get("_gu_native_live_v1"):
         row = layout.row()

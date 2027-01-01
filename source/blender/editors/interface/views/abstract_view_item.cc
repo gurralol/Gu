@@ -87,6 +87,10 @@ void AbstractViewItem::activate(bContext &C)
 void AbstractViewItem::activate_for_context_menu(bContext &C)
 {
   if (activate_for_context_menu_) {
+    if (this->get_view().is_multiselect_supported() && !is_selected_) {
+      /* The menu is about this item only. */
+      this->get_view().foreach_view_item([](auto &item) { item.set_selected(false); });
+    }
     this->activate(C);
   }
   else {

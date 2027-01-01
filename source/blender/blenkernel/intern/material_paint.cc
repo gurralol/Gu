@@ -599,6 +599,8 @@ bool is_row(const PaintStackItem &item)
          !ELEM(StringRef(item.role), "GRAPH_MAPS", "SCULPT_MAPS");
 }
 
+static constexpr const char *already_there = "Already at this position";
+
 /** Validate a prospective order on copies, so that this is safe to call while drawing. */
 static const char *validate_order(const MaterialPaintData &stack,
                                   const Span<const PaintStackItem *> order,
@@ -692,7 +694,7 @@ static const char *plan_move(const MaterialPaintData &stack,
       }
     }
     if (current_above == above) {
-      return "Already at this position";
+      return already_there;
     }
   }
 
@@ -753,6 +755,104 @@ const char *move(MaterialPaintData &stack,
     BLI_addtail(&stack.items, const_cast<PaintStackItem *>(it));
   }
   return nullptr;
+}
+
+PaintStackItem *active_row(const MaterialPaintData &stack)
+{
+  PaintStackItem *item = find(stack, stack.active_uid);
+  while (item && !is_row(*item)) {
+    item = find(stack, item->parent_uid);
+  }
+  return item;
+}
+
+Vector<PaintStackItem *> selected_rows(const MaterialPaintData &stack)
+{
+  const PaintStackItem *active = active_row(stack);
+  /* Without the active row, the selection is left over from before it changed. */
+  const bool is_valid = active && active->ui_flags & PAINT_STACK_UI_SELECTED;
+  const auto chosen = [&](const PaintStackItem &item) {
+    return is_row(item) &&
+           (&item == active || (is_valid && item.ui_flags & PAINT_STACK_UI_SELECTED));
+  };
+  Vector<PaintStackItem *> rows;
+  for (const PaintStackItem &item : stack.items) {
+    if (!chosen(item)) {
+      continue;
+    }
+    const PaintStackItem *parent = find(stack, item.parent_uid);
+    while (parent && !chosen(*parent)) {
+      parent = find(stack, parent->parent_uid);
+    }
+    if (!parent) {
+      rows.append(const_cast<PaintStackItem *>(&item));
+    }
+  }
+  return rows;
+}
+
+void deselect_rows(MaterialPaintData &stack)
+{
+  for (PaintStackItem &item : stack.items) {
+    item.ui_flags &= ~PAINT_STACK_UI_SELECTED;
+  }
+}
+
+bool is_isolated(const MaterialPaintData &stack)
+{
+  for (const PaintStackItem &item : stack.items) {
+    if (item.ui_flags & PAINT_STACK_UI_ISOLATED_OUT) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const char *move(MaterialPaintData &stack,
+                 const Span<PaintStackItem *> rows,
+                 const PaintStackItem *target,
+                 const MoveLocation location)
+{
+  if (rows.size() == 1) {
+    return move(stack, *rows[0], target, location);
+  }
+  if (rows.is_empty() || rows.contains(const_cast<PaintStackItem *>(target))) {
+    return "Choose a place outside the selected layers";
+  }
+  Vector<PaintStackItem *> order;
+  Vector<std::string> parents;
+  for (PaintStackItem &item : stack.items) {
+    order.append(&item);
+    parents.append(item.parent_uid);
+  }
+  /* A layer stays above the one it follows after every single move. Moving the rows in one
+   * direction can break that on the way although the result is valid, so try both. */
+  const char *error = nullptr;
+  for (const bool upwards : {true, false}) {
+    error = nullptr;
+    PaintStackItem *previous = nullptr;
+    for (const int64_t i : rows.index_range()) {
+      PaintStackItem *row = rows[upwards ? i : rows.size() - i - 1];
+      error = previous ? move(stack, *row, previous, upwards ? MoveLocation::Above : MoveLocation::Below) :
+                         move(stack, *row, target, location);
+      if (error && StringRef(error) == already_there) {
+        error = nullptr;
+      }
+      if (error) {
+        break;
+      }
+      previous = row;
+    }
+    if (!error) {
+      return nullptr;
+    }
+    stack.items.clear_no_delete();
+    for (const int64_t i : order.index_range()) {
+      STRNCPY_UTF8(order[i]->parent_uid, parents[i].c_str());
+      BLI_addtail(&stack.items, order[i]);
+    }
+  }
+  return error;
 }
 
 /** Use the autosave encoder to keep dirty flags until the file has been replaced.

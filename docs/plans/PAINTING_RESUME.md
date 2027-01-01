@@ -1,6 +1,6 @@
 # Native painting — finish the artist workflow first
 
-**Phase A, the B1 check, B2.1–B2.6 and B3.1 are complete. Next: B2.7, layer list tools.**
+**Phase A, the B1 check, B2.1–B2.7 and B3.1 are complete. Next: B2.8, recorded strokes.**
 See the [feature check](PAINTING_AUDIT.md) for what works and what is missing.
 See the [artist guide](materials/NATIVE_PREVIEW.md) and [implementation checks](NATIVE_LAYER_BACKENDS_PLAN.md).
 Use the numbered steps and commit rules in Part I. Keep Phase A usable through
@@ -97,7 +97,7 @@ control an artist can reach and a passing check.
 - [x] B2.4 Viewport tools for stamps, decals, projection and stencils, aligned clone, ribbons, stitches and trails, with editable handles.
 - [x] B2.5 Choose UDIM tiles at Start Painting, including gaps, and add tiles later.
 - [x] B2.6 Add images as fills, masks and grayscale patterns with their mapping controls.
-- [ ] B2.7 Duplicate groups, select several layers, isolate a layer and show thumbnails.
+- [x] B2.7 Duplicate groups, select several layers, isolate a layer and show thumbnails.
 - [ ] B2.8 Edit, re-aim and delete recorded strokes and paths in the panel.
 - [ ] B2.9 Show status, resolution and lock for every texture set on the object.
 - [ ] B2.10 Limit brushes by a mesh map. Verify the Clone and Mask brushes on native canvases.

@@ -246,7 +246,6 @@ def refuse(folder):
     layer_uid = layer.uid
     before, count, entries = evaluate('color'), len(bpy.data.images), len(stack().entries)
     good = picture(folder, "Good", noise(10))
-    # An unreadable file cannot be tested here, as its logged error ends the test program.
     for path, settings in ((str(Path(folder) / "missing.png"), {}), ("", {}),
                            (good, dict(target='MASK', uid="nothing")),
                            (good, dict(target='CHANNEL', uid=layer.uid, channel='tangent_normal')),
@@ -274,9 +273,37 @@ def refuse(folder):
     print("PASS refuse unreadable images and locked layers, undo and redo", flush=True)
 
 
+def broken(folder):
+    """Damaged files. Runs as its own test, as the logged read error would end the others."""
+    begin()
+    layer = next(e for e in add(picture(folder, "Base", noise(9)))[1] if e.kind == 'LAYER').uid
+    before, count = evaluate('color'), len(bpy.data.images)
+    entries = [(e.uid, e.parent_uid, e.image) for e in stack().entries]
+    good = Path(picture(folder, "Good", noise(10)))
+    cut = Path(folder) / "cut.png"
+    cut.write_bytes(good.read_bytes()[:60])
+    garbage = Path(folder) / "garbage.png"
+    garbage.write_bytes(b"not an image")
+    empty = Path(folder) / "empty.png"
+    empty.write_bytes(b"")
+    for path in (garbage, empty, cut):
+        for target in ('LAYER', 'MASK', 'CHANNEL', 'PATTERN'):
+            uid = "" if target == 'LAYER' else layer
+            result = add(str(path), target, uid)[0]
+            assert result == {'CANCELLED'}, (path.name, target, result)
+            assert [(e.uid, e.parent_uid, e.image) for e in stack().entries] == entries
+            assert len(bpy.data.images) == count and stack().is_valid
+    image = bpy.data.images.load(str(garbage))
+    assert add("", image=image.session_uid)[0] == {'CANCELLED'}
+    assert image.name in bpy.data.images
+    np.testing.assert_array_equal(evaluate('color'), before)
+    assert add(str(good), 'MASK', layer)[0] == {'FINISHED'}
+    print("PASS refuse damaged images and keep the layers", flush=True)
+
+
 if __name__ == '__main__':
     chosen = sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ()
-    for check in (fills, masks, placement, tiles, refuse):
-        if not chosen or check.__name__ in chosen:
+    for check in (fills, masks, placement, tiles, refuse, broken):
+        if check.__name__ in chosen or (not chosen and check != broken):
             with tempfile.TemporaryDirectory() as directory:
                 check(directory)

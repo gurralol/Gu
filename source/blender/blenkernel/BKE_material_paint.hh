@@ -3,7 +3,9 @@
 #pragma once
 
 #include "BLI_function_ref.hh"
+#include "BLI_span.hh"
 #include "BLI_string_ref.hh"
+#include "BLI_vector.hh"
 #include "DNA_material_types.h"
 
 namespace blender {
@@ -70,6 +72,18 @@ enum class MoveLocation { Above, Below, Into };
  * Without a target, #MoveLocation::Into is the top and #MoveLocation::Below the bottom of the
  * stack. Moving into a group places the item above its other layers.
  */
+/** The layer or group that owns the active canvas. */
+PaintStackItem *active_row(const MaterialPaintData &stack);
+/** The active row and the rows selected with it, bottom to top, without the contents of selected groups. */
+Vector<PaintStackItem *> selected_rows(const MaterialPaintData &stack);
+void deselect_rows(MaterialPaintData &stack);
+/** Some rows are temporarily hidden, see #PAINT_STACK_UI_ISOLATED_OUT. */
+bool is_isolated(const MaterialPaintData &stack);
+/** Move several rows together and keep their order. Nothing changes if one of them cannot move. */
+const char *move(MaterialPaintData &stack,
+                 Span<PaintStackItem *> rows,
+                 const PaintStackItem *target,
+                 MoveLocation location);
 const char *move_check(const MaterialPaintData &stack,
                        const PaintStackItem &item,
                        const PaintStackItem *target,

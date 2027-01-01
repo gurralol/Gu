@@ -2387,12 +2387,19 @@ if(TEST_SRC_DIR_EXISTS)
 
   # New-project workflow checks. Phase B tracks cases that require retired APIs
   # in tools/painting/phase_b/test_ports.cmake.
-  foreach(case organize move finish cutover reach palette channels smart surface tiles images)
+  foreach(case organize move finish cutover reach palette channels smart surface tiles images select)
     add_blender_test(
       bl_material_paint_native_${case}
       --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/native_${case}.py
     )
   endforeach()
+
+  # Damaged images are refused, and reading them logs an error.
+  add_blender_test_allow_error(
+    bl_material_paint_native_images_broken
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/native_images.py
+    -- broken
+  )
 
   add_blender_test(
     bl_material_paint_scenes

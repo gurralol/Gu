@@ -386,6 +386,10 @@ enum ePaintStackItemKind : int {
 /** #PaintStackItem::ui_flags. Never affects paint, so it stays out of cache keys and assets. */
 enum ePaintStackItemUIFlag : int {
   PAINT_STACK_UI_COLLAPSED = 1 << 0,
+  /** Chosen together with the active row. */
+  PAINT_STACK_UI_SELECTED = 1 << 1,
+  /** Hidden by isolating other rows, and shown again with them. */
+  PAINT_STACK_UI_ISOLATED_OUT = 1 << 2,
 };
 
 struct PaintStackItem {
