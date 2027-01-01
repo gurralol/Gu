@@ -136,7 +136,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.1e Restore edited shader defaults on disconnect and refuse conflicting edits before changing any output.
 - [x] 18.1f Address animated native entries by escaped stable identity and verify independent keys across reorder and reload.
 - [x] 18.1g Synchronize live output textures on animated frame changes and verify keyframed background renders and cold reload.
-- [ ] 18.1h Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
+- [x] 18.1h Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
 - [x] 18.2a Export standard and sparse tiled EXR maps from native data to a new directory without a shader.
 - [x] 18.2b Collect native stacks into portable projects with hidden edits, offline texture recovery and matching native EXR export.
 - [x] 18.2c Evaluate paint-only export templates and pack RGBA in native code for versioned deliveries across materials and sparse tiles.
@@ -708,6 +708,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2e — Compared fractional paint over RGB, roughness, metallic, emission and alpha constants before and after connecting the adapter. Verified original paint coverage separately. A procedural input failed with cleanup. All native export, native publish and legacy source tests passed.
 
 18.2f — Eight image overrides matched independent 7×5 bilinear sampling, normalized normals, fractional alpha and scalar routes. Missing UDIM rejected and source paint unchanged. Frozen conversion copied a packed override independently and reopened its pixels. Legacy sets, templates, sources, portable and animation passed. Overrides apply to delivery, not shader baking.
+
+18.1h — Background Cycles and EEVEE passed the publish and animation suites. Republish replaced image IDs. After cold reopen, a 512 px checker reduced to 24 px stayed balanced on a shared mesh and a collection instance. Its live change from yellow to cyan refreshed both without replacing the image. A separate mesh used its render UV on tile 1011 while its editing UV pointed at 1001. Verified EEVEE minification variance and both engines’ pixel means at full render percentage. Interactive threaded rendering remains a separate check.
 
 ## Part II — Harden and optimize native sculpt layers
 

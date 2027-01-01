@@ -58,6 +58,103 @@ def render(folder, engine, name):
     return data
 
 
+def instances(folder):
+    """Render a minified checker through a shared material and a collection instance."""
+    bpy.ops.wm.read_factory_settings(use_empty=False)
+    scene = bpy.context.scene
+    bpy.data.objects.remove(bpy.context.object, do_unlink=True)
+    camera = scene.camera
+    camera.location = (0, 0, 8)
+    camera.rotation_euler = (0, 0, 0)
+    camera.data.type = 'ORTHO'
+    camera.data.ortho_scale = 6
+    sun = bpy.data.objects['Light']
+    sun.data.type = 'SUN'
+    sun.rotation_euler = (0, 0, 0)
+    sun.data.energy = 2
+    scene.view_settings.view_transform = 'Standard'
+    bpy.ops.mesh.primitive_plane_add(size=1.5, location=(-2, 0, 0))
+    plane = bpy.context.object
+    mat = bpy.data.materials.new("Shared Paint")
+    plane.data.materials.append(mat)
+    # The active editing map on the second mesh intentionally differs from its render UV.
+    second = plane.copy()
+    second.data = plane.data.copy()
+    scene.collection.objects.link(second)
+    second.location.x = 0
+    uv = second.data.uv_layers.active
+    other = second.data.uv_layers.new(name="Edit")
+    second.data.uv_layers.active = other
+    uv.active_render = True
+    for loop in uv.uv:
+        loop.vector.y += 1
+    collection = bpy.data.collections.new("Repeated paint")
+    replica = plane.copy()
+    replica.location.x = 0
+    collection.objects.link(replica)
+    instance = bpy.data.objects.new("Instance", None)
+    scene.collection.objects.link(instance)
+    instance.location.x = 2
+    instance.instance_type = 'COLLECTION'
+    instance.instance_collection = collection
+    stack = mat.native_paint
+    size = 512
+    stack.initialize(resolution=size)
+    layer = stack.add('LAYER')
+    layer.paint_rgb = True
+    channel = stack.add('CHANNEL', role='color', parent_uid=layer.uid)
+    source = bpy.data.images.new("Shared tiles", size, size, tiled=True, alpha=True)
+    source.filepath_raw = "//Shared.<UDIM>.png"
+    with bpy.context.temp_override(edit_image=source):
+        bpy.ops.image.tile_add(number=1011, width=size, height=size, fill=True, alpha=True)
+    checker = np.indices((size, size)).sum(axis=0) % 2
+    values = np.ones((size, size, 4), dtype=np.float32)
+    values[..., 0], values[..., 1], values[..., 2] = checker, 1-checker, 0
+    source.tiles[0].pixels.foreach_set(values.ravel())
+    values[:] = (0, 0, 1, 1)
+    source.tiles[1].pixels.foreach_set(values.ravel())
+    source.update()
+    source.pack()
+    stack.add('TARGET', image=source, parent_uid=channel.uid)
+    assert publish(live=True) == {'FINISHED'}
+    first = outputs()[1].session_uid
+    assert publish(live=True) == {'FINISHED'}
+    assert first != outputs()[1].session_uid
+    path = str(folder / "instances.blend")
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    engines = ['CYCLES'] + (['BLENDER_EEVEE'] if '--eevee' in sys.argv else [])
+    stack = material().native_paint
+    layer = next(e for e in stack.entries if e.kind == 'LAYER')
+    source = next(e.image for e in stack.entries if e.kind == 'TARGET')
+    resident = outputs()[1]
+    for engine in engines:
+        for index in range(2):
+            values[..., 0], values[..., 1], values[..., 2] = checker, 1-checker, 0
+            if index:
+                values[:] = values[..., [2, 1, 0, 3]]
+            source.tiles[0].pixels.foreach_set(values.ravel())
+            source.update()
+            layer.opacity = .99 if index else 1.
+            assert outputs()[1] == resident
+            render(folder, engine, engine + '-instance')
+            image = bpy.data.images.load(str(folder / (engine + '-instance.png')))
+            rgb = np.array(image.pixels[:]).reshape(96, 96, 4)[42:54, :, :3]
+            bpy.data.images.remove(image)
+            left, center, right = [rgb[:, x-6:x+6] for x in (16, 48, 80)]
+            for patch in (left, right):
+                if index:
+                    patch = patch[..., ::-1]
+                mean = patch.mean((0, 1))
+                assert min(mean[:2]) > mean[2] + .2, (engine, mean)
+                assert abs(mean[0] - mean[1]) < .06, (engine, mean)
+                if engine == 'BLENDER_EEVEE':
+                    assert patch[..., :2].std() < .04, patch.std((0, 1))
+            blue = center.mean((0, 1))
+            assert blue[2] > max(blue[:2]) + .2, (engine, blue)
+    print("PASS minified checker, render UV, shared and instanced sparse tiles after reload", engines)
+
+
 def test(folder):
     tree = material().node_tree
     artist = tree.nodes.new('ShaderNodeRGB')
@@ -346,3 +443,4 @@ if __name__ == '__main__':
         height_output(Path(tmp))
         animation(Path(tmp))
         defaults(Path(tmp))
+        instances(Path(tmp))

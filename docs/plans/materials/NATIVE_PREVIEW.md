@@ -33,6 +33,10 @@ existing painting workflow available.
    you added to paint output nodes before disconnecting. Live paint follows keyframed
    channel values on main-thread frame changes. Background Cycles and EEVEE
    sequences are covered. Check threaded interactive rendering separately.
+   Shared materials and collection instances sample the render UV of each
+   mesh. Check that the painting UV and render UV match before painting.
+   A new Publish replaces the connected output images. Live edits refresh
+   those images in place.
 5. **Merge to Copy** and **Flatten to Copy** create separate materials. Assign
    the result explicitly to inspect it. Merge keeps hidden copies of the sources.
    Flatten keeps the baked canvases. Both support standard channels and sparse
