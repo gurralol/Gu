@@ -210,7 +210,7 @@ with tempfile.TemporaryDirectory() as tmp:
     migrate(Path(tmp), nla=True)
 
 
-def optional(folder):
+def optional(folder, constant=False):
     from bl_operators import material_channels, material_channel_paint, material_eval
     import native_import
     bpy.ops.wm.read_factory_settings()
@@ -227,7 +227,7 @@ def optional(folder):
                   ('coat_tint', 'color'), ('opacity', 'amount')]
     for role, prop in properties:
         output = material_channels.add_output(layer, role)
-        if role in {'ior', 'emission'}:
+        if role == 'ior' or (role == 'emission' and not constant):
             image = material_channel_paint.add_canvas(layer, role).image
             image.pixels[:4] = (.5, .2, .4, .8)
             image.update()
@@ -236,6 +236,10 @@ def optional(folder):
             output.scalar = .3
         for frame, value in ((1, .2), (9, .9)):
             setattr(output, prop, (value, .4, 1-value) if prop == 'color' else value)
+            if constant and role == 'emission':
+                output.color = (1-value, .5, value)
+                output.energy = 0 if frame == 1 else 4
+                assert output.keyframe_insert(data_path='color', frame=frame)
             assert output.keyframe_insert(data_path=prop, frame=frame)
     expected = {}
     for frame in (1, 6, 9):
@@ -262,6 +266,7 @@ def optional(folder):
 
 with tempfile.TemporaryDirectory() as tmp:
     optional(Path(tmp))
+    optional(Path(tmp), constant=True)
 
 
 def migrate_drivers(folder):

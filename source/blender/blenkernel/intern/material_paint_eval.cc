@@ -617,6 +617,12 @@ struct EffectCompiler {
     }
     const auto *image = child(stack, binding, PAINT_STACK_TARGET, "OUTPUT_IMAGE");
     if (!image) {
+      if (role == "emission") {
+        if (!(std::isfinite(channel.value[3]) && channel.value[3] >= 0)) {
+          return "Invalid emission strength";
+        }
+        pass.value *= channel.value[3];
+      }
       return nullptr;
     }
     ImageUser user{};

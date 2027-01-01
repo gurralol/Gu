@@ -1024,6 +1024,8 @@ def draw_native_paint(layout, context, material):
                             settings.prop(channel, "value", index=3,
                                           text="Strength" if key == 'emission' else "White Value")
                         elif not target and not any(e.parent_uid == binding.uid for e in stack.entries):
+                            if key == 'emission':
+                                settings.prop(channel, "value", index=3, text="Strength")
                             values = layout.row(align=True)
                             values.enabled = settings.enabled
                             for index in range(size):

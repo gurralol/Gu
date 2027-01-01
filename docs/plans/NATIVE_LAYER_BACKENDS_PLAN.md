@@ -87,7 +87,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4ah Support sparse tiled output textures with independent source resolution and reject incomplete or unexpected tiles before conversion.
 - [x] 15.4ai Remap active and non-linear animation actions on isolated copies, retaining shared strip slots, timing and original paths.
 - [x] 15.4aj Remap supported material driver destinations and self-references on conversion. Reject unsafe or unresolved dependencies.
-- [ ] 15.4ak Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4ak Preserve emission color and energy as independent editable and animated fill controls.
+- [ ] 15.4al Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -1034,6 +1035,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4aj — A paint property driving another on the same material produced a dependency cycle. Refuse that case, implicit self expressions and unresolved targets. Simple keyed-frame expressions with a local custom property retained independent input and output paths and exactly tracked three frame changes after reload within 1e-6. native_animation and frozen import passed.
 
 17.3au — The broad run passed 157/158. Four Oil components exceeded the existing 2e-6 threshold with peak 9.45e-6. Restored two-pass tensor rounding and matching axis trigonometry in Designer. integrations_style, 28 Designer tests and native_style then passed with unchanged tolerances.
+
+15.4ak — Independent RGB and energy keys from zero to four matched legacy frames 9, 1 and 6 after reload. Existing baked constant colors use unit energy. native_animation, native_raster, four-process native_output_recovery and the frozen corpus passed.
 
 ## Part II — Harden and optimize native sculpt layers
 
