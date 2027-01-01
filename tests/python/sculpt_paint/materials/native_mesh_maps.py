@@ -367,3 +367,41 @@ def steel():
 
 
 steel()
+
+
+def imported_steel():
+    from bl_operators import material_recipe as recipe
+    from backend_corpus import maps
+    from native_eval import compare
+    bpy.ops.wm.read_factory_settings()
+    ctx = bpy.context
+    source = recipe.apply_steel(ctx, resolution=64)
+    stack = source.paint_stack
+    scratch = stack.active
+    pixels = np.zeros((64, 64, 4), dtype=np.float32)
+    pixels[20:40, 20:40, 3] = 1.
+    scratch.coverage.pixels.foreach_set(pixels.ravel())
+    scratch.coverage.update()
+    scratch.coverage.pack()
+    recipe.refresh(stack)
+    expected = dict(maps(source))
+    group_id = stack.groups[0].uid
+    result = native_import.convert_copy(source)
+    ctx.object.active_material = result
+    for role, value in expected.items():
+        compare(role, value)
+    ctx.object.active_material = source
+    stack.groups[0].wear = .9
+    stack.groups[0].dirt = .7
+    stack.groups[0].scale = 8
+    stack.groups[0].seed = 19
+    updated = dict(maps(source))
+    ctx.object.active_material = result
+    assert bpy.ops.material.native_steel_controls(uid=group_id, wear=.9, dirt=.7, scale=8, seed=19) == {'FINISHED'}
+    assert np.any(updated['roughness'] != expected['roughness'])
+    for role, value in updated.items():
+        compare(role, value)
+    print("PASS imported steel recipe, painted scratches and four-channel parity after editing controls")
+
+
+imported_steel()

@@ -76,7 +76,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4w Preserve optional Designer output bindings and require matching channel sets before migration.
 - [x] 15.4x Migrate packed Designer input maps across sparse tiles and regenerate without legacy bakes.
 - [x] 15.4y Preserve V1 lighting, edge, cavity, shadow tint and packed inputs during conversion.
-- [ ] 15.4z Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4z Migrate weathered steel groups with editable wear controls, independent scratch anchors and local overrides.
+- [ ] 15.4aa Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -923,6 +924,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2p — Built Gu. native_mesh_maps compared four channels to the legacy steel recipe within 1e-5, rejected missing maps, exercised painted scratch borders, attached wear and reopened the history exactly. browser_test and shelf_apply passed. Uses the existing geometry baker for absent single-tile inputs. Sparse stacks require bound maps.
 
 18.3m — Built Gu. native_mesh_maps verified locked dirt refused a combined wear and dirt edit before mutation. Changing seed preserved the custom scale and threshold. A later wear edit updated only wear and retained the painted scratch history. Foreground panel smoke passed.
+
+15.4z — native_mesh_maps compared a converted weathered group including artist-painted scratches against all four legacy channels, then changed wear, dirt, scale and seed and compared again. Frozen import corpus passed. Isolated or externally managed recipe groups still require separate conversion.
 
 ## Part II — Harden and optimize native sculpt layers
 

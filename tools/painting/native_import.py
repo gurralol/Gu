@@ -38,8 +38,23 @@ def group_issues(stack):
             yield f"{layer.name} would change group order"
         used.update(current)
         previous = current
-    if set(groups) != used or any(g.recipe for g in stack.groups):
-        yield "Empty or recipe-controlled groups require separate migration"
+    if set(groups) != used:
+        yield "Empty groups require separate migration"
+    for group in stack.groups:
+        if not group.recipe:
+            continue
+        if group.recipe != 'STEEL' or group.isolate or group.get('smart_base'):
+            yield f"{group.name} needs a supported independent steel recipe"
+            continue
+        for layer in stack.layers:
+            if layer.group_uid != group.uid:
+                continue
+            if layer.recipe_role == 'coat' and 'graph_source' in layer:
+                yield f"{layer.name} has conflicting enamel and Designer controls"
+            for effect in layer.effects:
+                if effect.control and (effect.control not in {'wear', 'dirt'} or effect.mask_group or
+                                       map_input(effect) != 'LEVEL_MAP'):
+                    yield f"{effect.name} requires its original weathering control"
 
 
 
@@ -1339,14 +1354,18 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                 uid = group_id(group)
                 if uid not in folders:
                     folder = native.add('GROUP', name=group.name, uid=uid, parent_uid=parent,
-                                        role='isolated' if group.isolate else '')
+                                        role='isolated' if group.isolate else group.recipe)
+                    if group.recipe == 'STEEL':
+                        folder.value = (group.wear, group.dirt, group.scale, group.seed)
                     folder.hidden = not group.visible
                     folder.opacity = group.opacity
                     folders.add(uid)
                 parent = uid
             designer = 'graph_source' in layer
+            steel = parent and native.entries[parent].role == 'STEEL'
+            recipe_role = layer.recipe_role if steel else ''
             item = native.add('LAYER', name=layer.name, uid=layer.uid, parent_uid=parent,
-                              role='DESIGNER' if designer else '')
+                              role='DESIGNER' if designer else recipe_role)
             item.opacity = layer.opacity
             item.hidden = not layer.visible
             item.locked = layer.locked or legacy.delivery.locked
@@ -1503,6 +1522,8 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                         image = duplicate(effect.frozen)
                     target = native.add('TARGET', image=image, parent_uid=anchor.uid,
                                         role=map_role, uid=key(effect.uid, 'image'))
+                    if steel and mapped == 'LEVEL_MAP' and effect.control in {'wear', 'dirt'}:
+                        target.value = (1 if effect.control == 'wear' else 2, 0, 0, 1)
                     if mapped == 'MATERIAL_ID':
                         target.value = (effect.selection, 0, 0, 0)
                     elif mapped in DIRECTION_MASKS:
