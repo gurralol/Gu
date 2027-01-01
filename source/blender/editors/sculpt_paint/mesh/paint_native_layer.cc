@@ -54,6 +54,10 @@ enum LayerAction {
   AddGenerator,
   AddFolder,
   MoveMask,
+  InsertPoint,
+  RemovePoint,
+  ChangeHandle,
+  ToggleExtend,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -340,7 +344,7 @@ static const char *add_effect(MaterialPaintData &stack,
     return "Select an existing channel or the layer mask";
   }
   const std::string kind = RNA_string_get(op.ptr, "effect");
-  if (!ELEM(kind, "FILL", "LEVELS", "COLOR", "BLUR", "SHARPEN")) {
+  if (!ELEM(kind, "FILL", "LEVELS", "COLOR", "BLUR", "SHARPEN", "CURVE")) {
     return "Unsupported paint filter";
   }
   const std::string key = std::string(role) + "." + kind;
@@ -349,7 +353,23 @@ static const char *add_effect(MaterialPaintData &stack,
   {
     return error;
   }
-  if (kind == "FILL") {
+  if (kind == "CURVE") {
+    item->value[0] = 1;
+    for (int i = 0; i < 2; i++) {
+      PaintStackItem *point = nullptr;
+      if (const char *error = append(stack, PAINT_STACK_EFFECT, "Point", item->uid, nullptr,
+                                     "CURVE_POINT", nullptr, nullptr, point))
+      {
+        while (stack.items.last() != item) {
+          remove(stack, *stack.items.last());
+        }
+        remove(stack, *item);
+        return error;
+      }
+      point->value[0] = point->value[1] = float(i);
+    }
+  }
+  else if (kind == "FILL") {
     item->value[0] = item->value[1] = item->value[2] = 0.5f;
   }
   else if (ELEM(kind, "BLUR", "SHARPEN")) {
@@ -457,6 +477,62 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
   }
 
   /* Effects do not change the active paint canvas. */
+  if (ELEM(action, InsertPoint, RemovePoint, ChangeHandle, ToggleExtend)) {
+    const bool point = STREQ(owner->role, "CURVE_POINT");
+    PaintStackItem *curve = point ? find(stack, owner->parent_uid) : owner;
+    if (!curve || curve->kind != PAINT_STACK_EFFECT || !StringRef(curve->role).endswith(".CURVE") ||
+        point != ELEM(action, RemovePoint, ChangeHandle))
+    {
+      return "Select a response curve or control point";
+    }
+    for (const PaintStackItem *it = curve; it; it = find(stack, it->parent_uid)) {
+      if (it->flags & Locked) {
+        return "Curve owner is locked";
+      }
+    }
+    if (action == ChangeHandle) {
+      owner->value[2] = owner->value[2] == 0 ? 1 : owner->value[2] == 1 ? 2 : 0;
+      return nullptr;
+    }
+    if (action == ToggleExtend) {
+      curve->value[0] = !curve->value[0];
+      return nullptr;
+    }
+    Vector<float2> points;
+    for (const PaintStackItem &it : stack.items) {
+      if (STREQ(it.parent_uid, curve->uid) && STREQ(it.role, "CURVE_POINT")) {
+        points.append(float2(it.value));
+      }
+    }
+    if (action == RemovePoint) {
+      return points.size() > 2 ? remove(stack, *owner) : "Keep at least two curve points";
+    }
+    if (points.size() < 2 || points.size() >= 1024) {
+      return "Cannot subdivide this curve";
+    }
+    std::sort(points.begin(), points.end(), [](const float2 a, const float2 b) { return a.x < b.x; });
+    float width = 0;
+    float2 center(0);
+    for (int i = 1; i < points.size(); i++) {
+      const float gap = points[i].x - points[i - 1].x;
+      if (gap > width) {
+        width = gap;
+        center = (points[i] + points[i - 1]) * 0.5f;
+      }
+    }
+    if (width <= 1e-6f) {
+      return "No space for another curve point";
+    }
+    PaintStackItem *added = nullptr;
+    if (const char *error = append(stack, PAINT_STACK_EFFECT, "Point", curve->uid, nullptr,
+                                   "CURVE_POINT", nullptr, nullptr, added))
+    {
+      return error;
+    }
+    added->value[0] = center.x;
+    added->value[1] = center.y;
+    return nullptr;
+  }
   if (action == AddFolder) {
     PaintStackItem *folder = nullptr;
     return append(stack, PAINT_STACK_EFFECT, name.c_str(), owner->uid, nullptr,
@@ -728,6 +804,10 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {AddGroup, "GROUP", 0, "Add Group", ""},
       {AddMask, "MASK", 0, "Add Mask", ""},
       {AddPaintEffect, "PAINT_MASK", 0, "Add Paint Mask Effect", ""},
+      {InsertPoint, "INSERT_POINT", 0, "Add Curve Point", "Split the widest interval"},
+      {RemovePoint, "REMOVE_POINT", 0, "Remove Curve Point", ""},
+      {ChangeHandle, "CHANGE_HANDLE", 0, "Cycle Curve Handle", ""},
+      {ToggleExtend, "TOGGLE_EXTEND", 0, "Toggle Extension", ""},
       {AddFolder, "MASK_FOLDER", 0, "Add Mask Folder", ""},
       {MoveMask, "MOVE_MASK", 0, "Move Mask", "Append to a mask folder or the layer"},
       {AddGenerator, "GENERATOR", 0, "Add Procedural Mask", ""},

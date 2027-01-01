@@ -44,7 +44,7 @@ def exercise():
                 assert bpy.ops.paint.native_layer(action='FILL') == {'FINISHED'}
                 uid = stack.active_uid
                 assert bpy.ops.paint.native_layer(action='GENERATOR', uid=uid, effect='WOOD') == {'FINISHED'}
-                for kind in ('LEVELS', 'COLOR', 'SHARPEN', 'BLUR', 'FILL'):
+                for kind in ('LEVELS', 'COLOR', 'SHARPEN', 'BLUR', 'FILL', 'CURVE'):
                     assert bpy.ops.paint.native_layer(action='FILTER', uid=uid, effect=kind) == {'FINISHED'}
                 assert bpy.ops.paint.native_layer(action='ANCHOR', channel='coverage',
                                                   uid=uid, source_uid=layer.uid) == {'FINISHED'}

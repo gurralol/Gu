@@ -133,7 +133,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
 - [x] 18.3d Create procedural masks from native layer commands and Material Properties.
 - [x] 18.3e Create mask folders and move masks into and out of them with native commands and panel controls.
-- [ ] 18.3f Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [x] 18.3f Create and edit native response curves in Material Properties with point insertion and removal.
+- [ ] 18.3g Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -654,6 +655,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.3e — native_layer verified folder commands, lock and nesting rejection, stable selection and moving anchors. native_filters, native_duplicate and foreground native_ui passed, including a moved anchor with child breakup.
 
 17.3k — native_filters matched legacy mask, color, roughness and height curves with vector and auto-clamped handles, both extension modes and wrapped blur. Verified editable control points, duplicate-input refusal and exact reopen. native_incremental and native_anchor passed. Static unit-bounds curves only.
+
+18.3f — native_layer verified point insertion, handle changes, extension, minimum point count and lock refusal on masks, height and color. native_filters and foreground native_ui passed. Numeric point controls use the same stored values as migration.
 
 ## Part II — Harden and optimize native sculpt layers
 

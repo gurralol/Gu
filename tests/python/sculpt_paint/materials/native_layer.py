@@ -69,6 +69,23 @@ for operation in ('BLUR', 'SHARPEN', 'FILL', 'COLOR', 'LEVELS'):
         effect = stack.entries[-1]
         assert effect.role == channel + '.' + operation
         assert edit('REMOVE_EFFECT', effect.uid) == destination
+for role in ('MASK', 'height', 'color'):
+    assert edit('FILTER', owner.uid, channel=role, effect='CURVE') == destination
+    curve = stack.entries[-3]
+    assert curve.role == role + '.CURVE'
+    rejected('REMOVE_POINT', stack.entries[-1].uid)
+    assert edit('INSERT_POINT', curve.uid) == destination
+    point = stack.entries[-1]
+    assert point.value[:2] == (.5, .5)
+    for handle in (1, 2, 0):
+        assert edit('CHANGE_HANDLE', point.uid) == destination
+        assert point.value[2] == handle
+    assert edit('TOGGLE_EXTEND', curve.uid) == destination and curve.value[0] == 0
+    owner.locked = True
+    rejected('REMOVE_POINT', point.uid)
+    owner.locked = False
+    assert edit('REMOVE_POINT', point.uid) == destination
+    assert edit('REMOVE_EFFECT', curve.uid) == destination
 assert edit('ANCHOR', owner.uid, channel='coverage', source_uid=base.uid) == destination
 effect = stack.entries[-1]
 assert effect.role == 'anchor.coverage' and effect.source_uid == base.uid

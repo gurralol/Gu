@@ -447,6 +447,7 @@ def native_selection(stack):
 _NATIVE_FILTERS = {
     'FILL': ("Value",), 'LEVELS': ("Black", "White", "Gamma"),
     'COLOR': ("Exposure", "Contrast", "Saturation"),
+    'CURVE': (),
     'BLUR': ("Radius",), 'SHARPEN': ("Radius", "Amount"),
 }
 
@@ -577,6 +578,24 @@ def draw_native_effect_list(col, stack, layer):
         settings = box.column(align=True)
         settings.active = not item.hidden
         settings.prop(item, 'opacity', text="Strength" if anchor else "Mix", slider=True)
+        if kind == 'CURVE':
+            points = sorted((e for e in stack.entries if e.parent_uid == item.uid and e.role == 'CURVE_POINT'),
+                            key=lambda e: e.value[0])
+            handles = {0: "Auto", 1: "Vector", 2: "Clamped"}
+            for point in points:
+                row = settings.row(align=True)
+                row.prop(point, 'value', index=0, text="In")
+                row.prop(point, 'value', index=1, text="Out")
+                op = row.operator("paint.native_layer", text=handles.get(point.value[2], "Invalid"))
+                op.action, op.uid = 'CHANGE_HANDLE', point.uid
+                if len(points) > 2:
+                    op = row.operator("paint.native_layer", text="", icon='X')
+                    op.action, op.uid = 'REMOVE_POINT', point.uid
+            row = settings.row(align=True)
+            op = row.operator("paint.native_layer", text="Add Point", icon='ADD')
+            op.action, op.uid = 'INSERT_POINT', item.uid
+            op = row.operator("paint.native_layer", text="Extrapolated" if item.value[0] else "Horizontal")
+            op.action, op.uid = 'TOGGLE_EXTEND', item.uid
         accumulation = kind in {'DUST', 'SNOW', 'MUD', 'MOSS', 'RUNOFF'}
         if procedural or (mask_image and (accumulation or kind in {'HIGHLIGHT', 'CHIPS', 'EXPOSE', 'SEAM', 'OXIDE', 'STREAKS'})):
             uv = next((e for e in stack.entries if e.parent_uid == item.uid and e.role == 'UV_SETTINGS'), None)

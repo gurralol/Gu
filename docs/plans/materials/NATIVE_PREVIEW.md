@@ -75,10 +75,13 @@ to an earlier image still shows that earlier revision.
 ## Filters and anchors
 
 In the selected layer, **Add Filter** offers a column for the layer mask and
-each channel. Choose Fill, Levels, Color, Blur or Sharpen. Filters run in list
+each channel. Choose Fill, Levels, Color, Curve, Blur or Sharpen. Filters run in list
 order. Use whole pixels from 1 to 512 for the radius, positive gamma and
 exposures from −16 to 16. The experimental controls expose raw values.
 An invalid setting stops evaluation until corrected.
+For a Curve, adjust each input and output and click the handle name to cycle
+through Auto, Vector and Clamped. Add Point splits the widest interval.
+Keep at least two points with distinct inputs.
 
 **Add Paint Mask Effect** creates a white mask at the current position in the
 effect list. Use **Paint Mask** to target its alpha. Set Combine and Mix to
