@@ -150,3 +150,37 @@ def designer_material():
 
 
 designer_material()
+
+
+def designer_mask():
+    from bl_operators import material_designer as md, material_graph_paint as gp
+
+    bpy.ops.wm.read_factory_settings()
+    ctx = bpy.context
+    tree = md.new("Bronze")
+    md.output(tree, md.add(tree, 'COLOR', R=.8, G=.4, B=.2), 0, 'color')
+    md.apply(ctx, tree, resolution=64)
+    mask = md.new("Fade")
+    value = md.add(mask, 'CONSTANT', Value=.6)
+    key = md.expose(value, 'Value', name="Mix", minimum=0, maximum=1).uid
+    md.output(mask, value, 0, 'mask')
+    layer = md.apply(ctx, mask, kind='mask', overrides={key: .25})
+    mat = layer.id_data
+    expected = dict(maps(mat))
+    result = native_import.convert_copy(mat)
+    ctx.object.active_material = result
+    stack = result.native_paint
+    for role, value in expected.items():
+        compare(role, value)
+    effect = next(e for e in stack.entries if e.role == 'MASK.GRAPH')
+    image = gp.native_instance(stack, gp.native_layer(stack), effect.uid)
+    assert image[key] == .25 and image['graph_source'] != mask
+    image[key] = .5
+    gp.regenerate_native(ctx, stack, effect.uid)
+    compare('color', np.array((.4, .2, .1, .5)))
+    for role, value in maps(mat):
+        np.testing.assert_array_equal(value, expected[role])
+    print("PASS independent imported mask graph and controls on a generated material")
+
+
+designer_mask()

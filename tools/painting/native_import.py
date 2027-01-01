@@ -910,11 +910,13 @@ def supported_pattern(settings):
             '_gu_history' not in image and '_gu_native_dabs' not in image)
 
 
-def designer_inputs(layer):
+def designer_inputs(layer, *, mask=False):
     from bl_operators import material_graph, material_parameters as controls
     tree = layer.get('graph_source')
     if (not tree or getattr(tree, 'bl_idname', None) != 'MaterialDesignerTree' or
-            not layer.raster or layer.get('graph_kind') not in {'material', 'fill'} or layer.material_outputs):
+            (mask and layer.get('graph_kind') != 'mask') or
+            (not mask and (not layer.raster or layer.get('graph_kind') not in {'material', 'fill'} or
+                           layer.material_outputs))):
         raise ValueError(f"{layer.name} needs its original material or fill graph")
     plan = material_graph.Plan(tree)
     if plan.roles or (layer['graph_kind'] == 'material' and set(plan.sinks) - set(paint_stack.CHANNELS)):
@@ -1129,10 +1131,15 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
             if effect.version == 1 and filter_parameters(effect) is not None:
                 continue
             if (effect.version == 1 and effect.target == 'MASK' and
-                    effect.frozen and effect.kind in {'PAINT', 'SOURCE'}):
+                    effect.frozen and effect.kind in {'PAINT', 'SOURCE', 'GRAPH'}):
                 image = effect.frozen
+                if effect.kind == 'GRAPH':
+                    try:
+                        designer_inputs(effect, mask=True)
+                    except ValueError as error:
+                        yield str(error)
                 if (image.is_dirty or not image.packed_files or image.is_missing or
-                        (effect.kind == 'SOURCE' and '_gu_history' in image)):
+                        (effect.kind != 'PAINT' and '_gu_history' in image)):
                     yield f"{effect.name} requires an independent packed mask"
                 continue
             source = next((e for e in stack.layers if e.uid == effect.anchor_uid), None)
@@ -1265,6 +1272,17 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                     node.image = duplicate(node.image)
         return definitions[tree]
 
+    def bind_designer(layer, copied, *, mask=False):
+        from bl_operators import material_parameters as controls
+        tree, values = designer_inputs(layer, mask=mask)
+        copied['graph_source'] = copy_tree(tree)
+        copied['graph_channel'] = layer.get('graph_channel', '')
+        copied['graph_kind'] = layer['graph_kind']
+        for p in controls.parameters(tree):
+            copied[p.uid] = float(values.get(p.uid, p.value))
+            copied.id_properties_ui(p.uid).update(min=p.minimum, max=p.maximum,
+                                                  default=p.default, description=p.description)
+
     try:
         legacy = material.paint_stack
         if detach:
@@ -1334,15 +1352,7 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                     if designer:
                         copied['_gu_generated_field'] = role
                         if role == 'signal':
-                            from bl_operators import material_parameters as controls
-                            tree, values = designer_inputs(layer)
-                            copied['graph_source'] = copy_tree(tree)
-                            copied['graph_channel'] = layer.get('graph_channel', '')
-                            copied['graph_kind'] = layer['graph_kind']
-                            for p in controls.parameters(tree):
-                                copied[p.uid] = float(values.get(p.uid, p.value))
-                                copied.id_properties_ui(p.uid).update(min=p.minimum, max=p.maximum,
-                                                                      default=p.default, description=p.description)
+                            bind_designer(layer, copied)
                     native.add('TARGET', role=role, image=copied, parent_uid=raster.uid,
                                uid=key(raster.uid, role)).locked = True
             if layer.pigment:
@@ -1484,8 +1494,11 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                         anchor.mask_operation = effect.operation
                         anchor.hidden = not effect.enabled
                         continue
-                    if effect.kind == 'PAINT':
-                        if layer == legacy.active and effect.frozen == paint_stack.layer_canvas(layer):
+                    if effect.kind in {'PAINT', 'GRAPH'}:
+                        if effect.kind == 'GRAPH':
+                            image['_gu_generated_field'] = 'mask'
+                            bind_designer(effect, image, mask=True)
+                        elif layer == legacy.active and effect.frozen == paint_stack.layer_canvas(layer):
                             native.select(target.uid)
                         anchor.opacity = effect.mix
                         anchor.mask_operation = effect.operation

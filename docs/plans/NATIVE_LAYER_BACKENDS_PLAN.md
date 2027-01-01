@@ -71,7 +71,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4r Convert optional material constants and packed images, including normals on legacy raster stamps, to native channel bindings.
 - [x] 15.4s Translate legacy material stamp handles, pressure and settings to the native placement recipe, with validation before conversion.
 - [x] 15.4t Retain editable Designer definitions and local settings when converting generated raster materials and fills.
-- [ ] 15.4u Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4u Migrate Designer mask graphs, controls and saved mask pixels independently of the layer graph.
+- [ ] 15.4v Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -878,6 +879,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 19.1n — Seed 22491. Four independent offline factory processes created a compressed hidden graph and erasure, replaced a parameter with one of identical label, attempted regeneration, saved uncompressed, checked the new file and regenerated the prior .blend1. Identity, local value, history and all pixels matched. Unresolved controls now block refresh without allocating or overwriting images. native_designer also passed.
 
 18.2l — Rebuilt Gu. native_designer, native_designer_recovery and designer_paint passed, including mask control edits, strength, unchanged local material control, missing control refusal and sparse tile reload. The pre-mask broader suite passed 155/155. Corrected the 18.2k checkbox label to match the graph material commit. The broad workflow gate 18.2j remains open.
+
+15.4u — native_raster and frozen import corpus passed. Independently copied a Designer material and a Designer mask bound to it, checked all outputs, changed just the mask override, regenerated and verified all original maps were untouched.
 
 ## Part II — Harden and optimize native sculpt layers
 
