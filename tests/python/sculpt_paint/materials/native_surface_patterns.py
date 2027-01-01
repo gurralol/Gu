@@ -200,3 +200,55 @@ def migration(mapping, kind):
 for mapping, kind in [('UV', 'WOOD'), ('OBJECT', 'NOISE'), ('TRIPLANAR', 'FUR')]:
     migration(mapping, kind)
 print("PASS live source migration, signed UV, object, triplanar, artist controls and edited group rejection")
+
+
+def whole_layer():
+    import native_import
+    from backend_corpus import maps
+    bpy.ops.wm.read_factory_settings()
+    obj = bpy.context.object
+    mat = obj.active_material
+    mat.paint_stack.resolution = 32
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    settings = bpy.context.scene.surface_pattern
+    settings.kind, settings.mapping, settings.size = 'WOOD', 'OBJECT', .38
+    assert bpy.ops.material.pattern_layer() == {'FINISHED'}
+    layer = mat.paint_stack.active
+    layer.opacity, layer.amount_color, layer.amount_height = .76, .32, .91
+    layer.invert_height = True
+    layer.lock_height = False
+    layer.height = -.62
+    control = obj.data.attributes.new('gu_mask_' + layer.uid, 'FLOAT', 'POINT')
+    for i, vertex in enumerate(control.data):
+        vertex.value = i / len(control.data)
+    bpy.context.view_layer.update()
+    for baked in (False, True):
+        if baked:
+            assert bpy.ops.material.pattern_bake() == {'FINISHED'}
+        expected = dict(maps(mat))
+        copy = native_import.convert_copy(mat, detach=True)
+        obj.active_material = copy
+        copy.node_tree.nodes.clear()
+        for channel, reference in expected.items():
+            result = evaluate(channel)
+            if reference.shape[-1] == 2:
+                result = result[..., (0, 3)]
+            np.testing.assert_allclose(result, reference, rtol=0, atol=1e-5, err_msg=channel)
+        ref = next(e for e in copy.native_paint.entries if e.role == 'local.color')
+        ref.invert = True
+        assert np.any(evaluate('color') != expected['color'])
+        ref.invert = False
+        if baked:
+            image = copy.native_paint.entries[copy.native_paint.active_uid].image
+            mask = next(e.image for e in copy.native_paint.entries if e.role == 'LOCAL_MASK')
+            pixel = int(np.argmax(mask.pixels[3::4])) * 4 + 3
+            image.pixels[pixel] = float(image.pixels[pixel] < .5)
+            image.update()
+        else:
+            copy.native_paint.entries[ref.source_uid].value[0] = .19
+        assert np.any(evaluate('color') != expected['color'])
+        obj.active_material = mat
+    print("PASS live and baked pattern layers, local mask, amount, inversion and editing")
+
+
+whole_layer()

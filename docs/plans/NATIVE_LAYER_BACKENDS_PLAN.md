@@ -63,7 +63,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4j Migrate packed baked channel patterns and their source settings, audit shader identity and compare linked channels.
 - [x] 15.4k Preflight editable live channel groups and migrate procedural signals with packed UV, object, triplanar and local controls.
 - [x] 15.4l Check authored canvas bindings and recompute linked effect and filter images during conversion preflight.
-- [ ] 15.4m Migrate live and baked whole-layer patterns, local controls and per-channel intensities with graph checks.
+- [x] 15.4m Migrate live and baked whole-layer patterns, local controls and per-channel intensities with graph checks.
 - [ ] 15.4n Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
@@ -790,6 +790,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4l — Filter and frozen import tests passed. Recomputed mask alpha and channel RGB reject changed pixels at tolerance 1e-5. A generated gate over constant roughness now audits the retained original mix value. Preview substitutions for authored canvases are refused.
 
 17.3q — Rebuilt Blender passed native_eval and native_surface_patterns. Analytic local weight, inverted response, zero intensity preserving raw clip coverage and irregular blocks matched. Verified original and edited pattern signals against Cycles and packed controls. The first wide run used the old binary for native_eval and refused the new LOCAL_MASK slot.
+
+15.4m — Native surface patterns, filters and frozen corpus conversion passed. Whole-layer object wood with a varying mesh control mask, signed height, inversion and intensity matched all four maps before and after Bake Pattern. Edited both the native size and the baked coverage. Mesh attributes are captured at conversion and require rebinding after geometry changes.
 
 ## Part II — Harden and optimize native sculpt layers
 

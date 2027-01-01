@@ -75,7 +75,7 @@ def audit_surface(group, layer, settings):
         bpy.data.node_groups.remove(reference)
 
 
-def surface_binding(stack, layer, role, uv_name):
+def surface_binding(stack, layer, role, uv_name, local=None):
     """Capture only geometric inputs using the original rasterizer, including its margins."""
     import numpy as np
 
@@ -121,6 +121,10 @@ def surface_binding(stack, layer, role, uv_name):
             if not np.isfinite(values).all():
                 raise ValueError(f"Invalid surface binding on tile {number}")
             if role == 'SURFACE_ORIGINAL':
+                if local:
+                    mask = np.ones_like(values)
+                    mask[:, 3] = np.clip(values[:, 1], 0, 1)
+                    paint_stack.tile_buffer(local, number).pixels.foreach_set(mask.ravel())
                 values[:, 3] = np.clip(values[:, 0], 0, 1)
                 values[:, :3] = 1
                 buffer.pixels.foreach_set(values.ravel())
@@ -133,12 +137,19 @@ def surface_binding(stack, layer, role, uv_name):
 
 
 def bind_surface(native, stack, layer, owner, settings, maps):
-    effect = native.add('EFFECT', name=settings.pattern, parent_uid=layer.uid,
-                        role='SURFACE.' + settings.pattern, uid=key(layer.uid, 'pattern/' + owner))
+    whole = owner == 'layer'
+    kind = settings.kind if whole else settings.pattern
+    effect = native.add('EFFECT', name=kind, parent_uid=layer.uid,
+                        role='SURFACE.' + kind, uid=key(layer.uid, 'pattern/' + owner))
     mapping = ('UV', 'OBJECT', 'TRIPLANAR').index(settings.mapping) + 1
     effect.value = (settings.size, settings.seed, settings.angle, mapping)
     uv = settings.uv_map or stack.uv_map if mapping == 1 else ''
-    original = surface_binding(stack, layer, 'SURFACE_ORIGINAL', 'uv_' + owner + '_surface')
+    local = None
+    if whole:
+        local = paint_stack.new_canvas(stack, layer.name + ' Local Mask', floating=True)
+        maps['LOCAL_MASK', effect.uid] = local
+    original = surface_binding(stack, layer, 'SURFACE_ORIGINAL',
+                               'pattern' if whole else 'uv_' + owner + '_surface', local)
     maps['SURFACE_ORIGINAL', effect.uid] = original
     preserved = native.add('TARGET', name='Original Signal', role='SURFACE_ORIGINAL', image=original,
                            parent_uid=effect.uid, uid=key(effect.uid, 'original'))
@@ -148,7 +159,7 @@ def bind_surface(native, stack, layer, owner, settings, maps):
     if mapping == 3:
         inputs.append(('SURFACE_NORMALS', ''))
     attributes = stack.source_object.data.attributes
-    if settings.pattern in surface_patterns.FUR | surface_patterns.SCALES | {'PORES'}:
+    if kind in surface_patterns.FUR | surface_patterns.SCALES | {'PORES'}:
         if 'gu_flow_' + layer.uid in attributes:
             inputs.append(('SURFACE_FLOW', layer.uid))
         if any('gu_' + name + '_' + layer.uid in attributes for name in ('scale', 'density')):
@@ -159,6 +170,10 @@ def bind_surface(native, stack, layer, owner, settings, maps):
         target = native.add('TARGET', name=name, role=role, image=maps[role, name],
                             parent_uid=effect.uid, uid=key(effect.uid, role))
         target.locked = True
+    if local:
+        local.update()
+        local.pack()
+    return effect, local
 
 
 def audit_generated_image(stack, layer, node, channel=None):
@@ -207,8 +222,8 @@ def audit_layer_inputs(stack, managed):
 
     previous = None
     for layer in stack.layers:
-        if layer.pattern.kind != 'NONE':
-            raise ValueError(f"{layer.name} needs procedural layer support")
+        live = layer.pattern.kind != 'NONE'
+        whole = live or bool(layer.baked_mask)
         nodes = by_uid.get(layer.uid, {})
 
         def require(role, kind, operation=None):
@@ -268,13 +283,27 @@ def audit_layer_inputs(stack, managed):
 
             return paint_stack.channel_pattern(settings.pattern, *split.outputs[:2], settings.scale, operation)
 
-        canvas = require('canvas', 'TEX_IMAGE')
-        if canvas.image != layer.coverage or (layer.mask and require('mask', 'TEX_IMAGE').image != layer.mask):
+        canvas = require('pattern', 'GROUP') if live else require('canvas', 'TEX_IMAGE')
+        if ((not live and canvas.image != layer.coverage) or
+                (layer.mask and require('mask', 'TEX_IMAGE').image != layer.mask)):
             raise ValueError(f"{layer.name} has a preview or substituted paint image")
         fill = require('fill', 'MATH', 'MAXIMUM')
         clip = require('clip', 'MATH', 'MULTIPLY')
         opacity = require('coverage', 'MATH', 'MULTIPLY')
-        check(fill.inputs[0], canvas.outputs['Alpha'])
+        if live:
+            audit_surface(canvas.node_tree, layer, layer.pattern)
+            control = require('surface_mask', 'ATTRIBUTE')
+            if control.attribute_type != 'GEOMETRY' or control.attribute_name != 'gu_mask_' + layer.uid:
+                raise ValueError(f"{layer.name} has an edited local control")
+            keep = require('surface_keep', 'MATH', 'SUBTRACT')
+            check(keep.inputs[0], constant=1)
+            check(keep.inputs[1], control.outputs['Fac'])
+            check(fill.inputs[0], keep.outputs[0])
+        else:
+            local = require('baked_mask', 'TEX_IMAGE') if whole else canvas
+            if whole and local.image != layer.baked_mask:
+                raise ValueError(f"{layer.name} has a substituted local mask")
+            check(fill.inputs[0], local.outputs['Alpha'])
         check(fill.inputs[1], constant=float(layer.fill))
         weight = fill.outputs[0]
         effects = None
@@ -319,6 +348,21 @@ def audit_layer_inputs(stack, managed):
         check(opacity.inputs[0], weight)
         check(opacity.inputs[1], constant=paint_stack.effective_opacity(layer))
         previous = opacity.outputs[0]
+        if whole:
+            visible = require('pattern_alpha', 'MATH', 'MULTIPLY')
+            check(visible.inputs[0], canvas.outputs['Alpha'])
+            check(visible.inputs[1], previous)
+            previous = visible.outputs[0]
+            for role in paint_stack.CHANNELS:
+                response = require('response_' + role, 'MATH', 'MULTIPLY_ADD')
+                amount = getattr(layer, 'amount_' + role)
+                inverse = getattr(layer, 'invert_' + role)
+                check(response.inputs[0], canvas.outputs['Alpha'])
+                check(response.inputs[1], constant=-amount if inverse else amount)
+                check(response.inputs[2], constant=amount if inverse else 0)
+                driver = require('weight_' + role, 'MATH', 'MULTIPLY')
+                check(driver.inputs[0], response.outputs[0])
+                check(driver.inputs[1], opacity.outputs[0])
         if layer.canvases:
             gate = require('gate_opacity', 'MATH', 'MULTIPLY')
             check(gate.inputs[0], constant=paint_stack.effective_opacity(layer))
@@ -943,8 +987,16 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
                     effect.anchor_channel not in ('coverage', *paint_stack.CHANNELS) or
                     effect.target != 'MASK' or effect.version != 1):
                 yield f"{layer.name} needs advanced effect support"
-        if (layer.pattern.kind != 'NONE' or layer.baked_mask or
-                layer.pigment or layer.raster or layer.is_filter or layer.material_outputs):
+        if layer.pattern.kind != 'NONE':
+            source = layer.pattern
+            obj = stack.source_object
+            if (source.kind not in paint_stack.SURFACE_KINDS - {'IMAGE'} or source.image or
+                    not obj or not obj.data.uv_layers.active or obj.data.uv_layers.active.name != stack.uv_map or
+                    (source.mapping == 'UV' and source.uv_map and source.uv_map not in obj.data.uv_layers)):
+                yield f"{layer.name} needs a supported pattern and its original surface"
+        if (layer.pattern.kind != 'NONE' or layer.baked_mask) and (layer.canvases or layer.fill or layer.paint_rgb):
+            yield f"{layer.name} has conflicting coverage sources"
+        if layer.pigment or layer.raster or layer.is_filter or layer.material_outputs:
             yield f"{layer.name} needs procedural layer support"
         for role in paint_stack.CHANNELS:
             settings = getattr(layer, role + '_settings')
@@ -1065,6 +1117,24 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                                         uid=key(layer.uid, 'target/' + role))
                     if layer == legacy.active and image == paint_stack.layer_canvas(layer):
                         native.select(target.uid)
+            if layer.pattern.kind != 'NONE' or layer.baked_mask:
+                if layer.baked_mask:
+                    source = native.add('EFFECT', name='Baked Pattern', parent_uid=item.uid,
+                                        role='BAKED_PATTERN', uid=key(layer.uid, 'pattern/layer'))
+                    native.add('TARGET', role='SIGNAL', parent_uid=source.uid, image=duplicate(layer.coverage),
+                               uid=key(source.uid, 'signal')).locked = True
+                    local = duplicate(layer.baked_mask)
+                else:
+                    source, local = bind_surface(native, legacy, layer, 'layer', layer.pattern, maps)
+                    if layer == legacy.active:
+                        native.select(layer.uid)
+                native.add('TARGET', role='LOCAL_MASK', parent_uid=source.uid, image=local,
+                           uid=key(source.uid, 'local')).locked = True
+                for role in paint_stack.CHANNELS:
+                    ref = native.add('REFERENCE', role='local.' + role, parent_uid=item.uid,
+                                     source_uid=source.uid, uid=key(source.uid, role))
+                    ref.opacity = getattr(layer, 'amount_' + role)
+                    ref.invert = getattr(layer, 'invert_' + role)
             # Folder placement and member order are independent in legacy stacks.
             ordered = []
             for root in layer.effects:
