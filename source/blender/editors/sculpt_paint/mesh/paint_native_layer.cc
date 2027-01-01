@@ -3,6 +3,8 @@
 #include "BKE_context.hh"
 #include "BKE_image.hh"
 #include "BKE_lib_id.hh"
+#include "BKE_idprop.hh"
+#include "BKE_lib_remap.hh"
 #include "BKE_library.hh"
 #include "BKE_material.hh"
 #include "BKE_material_paint.hh"
@@ -59,6 +61,7 @@ enum LayerAction {
   ChangeHandle,
   ToggleExtend,
   AddPattern,
+  SnapshotCopy,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -199,6 +202,65 @@ static const char *duplicate_layer(Main &main, MaterialPaintData &stack, PaintSt
     selected = copied.lookup(layer.uid);
   }
   STRNCPY_UTF8(stack.active_uid, selected->uid);
+  return nullptr;
+}
+
+/** Copy a complete authored stack without switching the artist's material. The library
+ * writer serializes packed files, so snapshot dirty pixels and all replay bases first. */
+static const char *snapshot_copy(Main &main, Scene *scene, Material &source, const char *name)
+{
+  if (!name[0] || BKE_libblock_find_name(&main, ID_MA, name)) {
+    return "Choose an unused material name";
+  }
+  Vector<Image *> images;
+  Set<Image *> seen;
+  for (const PaintStackItem &item : source.native_paint.items) {
+    if (item.image && seen.add(item.image)) {
+      images.append(item.image);
+    }
+  }
+  for (int i = 0; i < images.size(); i++) {
+    Image *image = images[i];
+    if (ID_IS_LINKED(image) || !BKE_image_has_packedfile(image) ||
+        BLI_listbase_count(&image->tiles) != BLI_listbase_count(&image->packedfiles))
+    {
+      return "Pack all paint and recorded original tiles before saving this asset";
+    }
+    const IDProperty *history = IDP_GetPropertyFromGroup_null(image->id.properties, "_gu_native_dabs");
+    if (history) {
+      const IDProperty *base = history->type == IDP_GROUP ? IDP_GetPropertyFromGroup(history, "base") : nullptr;
+      ID *id = base && base->type == IDP_ID ? IDP_ID_get(base) : nullptr;
+      if (!id || GS(id->name) != ID_IM || id == &image->id) {
+        return "Missing recorded original";
+      }
+      if (seen.add(id_cast<Image *>(id))) {
+        images.append(id_cast<Image *>(id));
+      }
+    }
+  }
+  bke::id::IDRemapper remapper;
+  Vector<ID *> ids;
+  for (Image *image : images) {
+    Image *copy = native_copy_canvas(main, *image);
+    if (!copy) {
+      for (ID *id : ids) {
+        BKE_id_free(&main, id);
+      }
+      return "Unable to preserve packed paint data";
+    }
+    remapper.add(&image->id, &copy->id);
+    ids.append(&copy->id);
+  }
+  Material *result = id_cast<Material *>(BKE_id_copy(&main, &source.id));
+  BKE_id_rename(main, result->id, name);
+  ids.append(&result->id);
+  BKE_libblock_relink_multiple(&main, ids, ID_REMAP_TYPE_REMAP, remapper, ID_REMAP_SKIP_USER_CLEAR);
+  for (ID *id : ids) {
+    id_us_min(id);
+  }
+  id_fake_user_set(&result->id);
+  BKE_texpaint_slot_refresh_cache(scene, result, nullptr);
+  DEG_id_tag_update(&result->id, ID_RECALC_SHADING);
   return nullptr;
 }
 
@@ -823,6 +885,15 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, "Initialize a valid native stack up to 8192 square");
     return OPERATOR_CANCELLED;
   }
+  if (action == SnapshotCopy) {
+    const std::string name = RNA_string_get(op->ptr, "name");
+    if (const char *error = snapshot_copy(*CTX_data_main(C), CTX_data_scene(C), *mat, name.c_str())) {
+      BKE_report(op->reports, RPT_ERROR, error);
+      return OPERATOR_CANCELLED;
+    }
+    WM_event_add_notifier(C, NC_MATERIAL | ND_SHADING, nullptr);
+    return OPERATOR_FINISHED;
+  }
   if (ELEM(action, MergeVisible, Flatten)) {
     const std::string name = RNA_string_get(op->ptr, "name");
     if (const char *error = flatten_copy(
@@ -871,6 +942,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {ToggleExtend, "TOGGLE_EXTEND", 0, "Toggle Extension", ""},
       {AddFolder, "MASK_FOLDER", 0, "Add Mask Folder", ""},
       {MoveMask, "MOVE_MASK", 0, "Move Mask", "Append to a mask folder or the layer"},
+      {SnapshotCopy, "SNAPSHOT", 0, "Snapshot to Copy", ""},
       {AddPattern, "PATTERN", 0, "Add Channel Pattern", ""},
       {AddGenerator, "GENERATOR", 0, "Add Procedural Mask", ""},
       {AddFilter, "FILTER", 0, "Add Filter", ""},

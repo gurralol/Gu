@@ -196,6 +196,12 @@ enabled. This refreshes all connected shader outputs for that tile. A later sour
 edit, a shared output or a disconnected adapter can discard the pending job.
 Use a synchronous export for a standalone deliverable.
 
+Use **Save Material Asset** for an independent material library file. Pack
+all source tiles first. The writer snapshots dirty paint, including hidden
+canvases, and checks recorded originals before publishing a new directory.
+External shader images and delivery overrides must be packed and saved.
+Append the asset for a local editable copy.
+
 Use **Portable Project** to collect an offline copy including hidden native
 layers. Collection checks the stored images of inactive materials too.
 Pack all tiles of a partially packed image before collecting. Verify the

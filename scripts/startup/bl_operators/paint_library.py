@@ -30,7 +30,21 @@ def check_dependencies(material):
                     if target:
                         todo.append(target)
         elif isinstance(datablock, bpy.types.Material):
-            todo.append(datablock.node_tree)
+            if datablock.node_tree:
+                todo.append(datablock.node_tree)
+            if datablock.native_paint.version:
+                if bpy.ops.paint.native_check_sources(material_uid=datablock.session_uid) != {'FINISHED'}:
+                    raise ValueError("Check all stored paint sources")
+                for entry in datablock.native_paint.entries:
+                    if not entry.image:
+                        continue
+                    todo.append(entry.image)
+                    if '_gu_native_dabs' in entry.image:
+                        if bpy.ops.paint.native_record(action='VERIFY', material=datablock.name,
+                                                       uid=entry.uid) != {'FINISHED'}:
+                            raise ValueError("Check recorded stroke history")
+                        todo.append(entry.image['_gu_native_dabs']['base'])
+                todo.extend(o.image for o in datablock.paint_stack.delivery.overrides if o.image)
             stack = datablock.paint_stack
             for layer in stack.layers:
                 todo.extend(image for image in (layer.mask, layer.coverage, layer.pigment, layer.preview) if image)
@@ -39,7 +53,53 @@ def check_dependencies(material):
                 todo.extend(image for image in (result.color, result.roughness, result.metallic, result.height) if image)
 
 
+def write_native_asset(material, parent):
+    """Stage an independent packed revision and remove only that temporary copy."""
+    from uuid import uuid4
+    if material != bpy.context.object.active_material or material.library:
+        raise ValueError("Select the local material to export")
+    if bpy.ops.paint.native_check_sources(material_uid=material.session_uid) != {'FINISHED'}:
+        raise ValueError("Check the original paint sources")
+    name = "Paint " + uuid4().hex
+    if bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='SNAPSHOT', name=name) != {'FINISHED'}:
+        raise ValueError("Cannot create the native paint snapshot")
+    copy = bpy.data.materials[name]
+    created = {entry.image for entry in copy.native_paint.entries if entry.image}
+    originals = set()
+    try:
+        for image in tuple(created):
+            if '_gu_native_dabs' in image:
+                originals.add(image['_gu_native_dabs']['base'])
+        check_dependencies(copy)
+        copy.name = material.name
+        if not copy.asset_data:
+            copy.asset_mark()
+        copy.asset_data.description = "Editable native paint stack from " + material.name
+        copy.asset_data.tags.new("Native Painting")
+        with tempfile.TemporaryDirectory(prefix='.paint-', dir=parent) as staging:
+            folder = Path(staging) / ('paint_asset_' + uuid4().hex)
+            folder.mkdir()
+            path = folder / (bpy.path.clean_name(material.name) + ".blend")
+            bpy.data.libraries.write(str(path), {copy}, fake_user=True, compress=True)
+            with bpy.data.libraries.load(str(path), assets_only=True) as (available, _):
+                if copy.name not in available.materials:
+                    raise ValueError("Asset file verification failed")
+            destination = Path(parent) / folder.name
+            folder.rename(destination)
+            return destination / path.name
+    finally:
+        bpy.data.materials.remove(copy)
+        # Release recorded owners before their replay originals. Skip images
+        # retained by another user, even if a save handler introduced that user.
+        for group in (created - originals, originals):
+            for image in group:
+                if not image.users:
+                    bpy.data.images.remove(image)
+
+
 def write_asset(material, parent):
+    if material.native_paint.version:
+        return write_native_asset(material, parent)
     check_dependencies(material)
     folder = Path(tempfile.mkdtemp(prefix="paint_asset_", dir=parent))
     path = folder / (bpy.path.clean_name(material.name) + ".blend")
@@ -65,7 +125,8 @@ class MATERIAL_OT_paint_write_asset(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         mat = getattr(context.object, "active_material", None)
-        return bool(mat and mat.paint_stack.version == 1 and mat.paint_stack.inspection == 'MATERIAL')
+        return bool(mat and (mat.native_paint.version or
+                             (mat.paint_stack.version == 1 and mat.paint_stack.inspection == 'MATERIAL')))
 
     def invoke(self, context, _event):
         context.window_manager.fileselect_add(self)
@@ -114,7 +175,7 @@ class MATERIAL_OT_paint_audit(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return MATERIAL_OT_paint_write_asset.poll(context)
+        return MATERIAL_OT_paint_write_asset.poll(context) and not context.object.active_material.native_paint.version
 
     def execute(self, context):
         mat = context.object.active_material
@@ -135,7 +196,7 @@ class MATERIAL_OT_paint_refresh(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return MATERIAL_OT_paint_write_asset.poll(context) and context.object.active_material.is_editable
+        return MATERIAL_OT_paint_write_asset.poll(context) and not context.object.active_material.native_paint.version and context.object.active_material.is_editable
 
     def execute(self, context):
         from .paint_stack import sync_layer, sync_clips, select_canvas

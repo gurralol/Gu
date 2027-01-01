@@ -899,6 +899,7 @@ def draw_native_paint(layout, context, material):
     row.operator("material.export_template", text="Export Textures", icon='EXPORT')
     layout.prop(material.paint_stack.delivery, "enabled", text="Include in Batch")
     layout.operator("material.portable_project", icon='PACKAGE')
+    layout.operator("material.paint_write_asset", icon='ASSET_MANAGER')
 
 
 def draw_paint_setup(layout, context, stack):

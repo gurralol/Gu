@@ -160,7 +160,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2d Bake the current native revision in an isolated Cycles scene and route the resulting pixels through native template packing.
 - [x] 18.2e Support Material Channels delivery over original constant Principled inputs with and without the native adapter.
 - [x] 18.2f Implement native template image overrides, preserve independent overrides during migration and verify sampling and missing tiles.
-- [ ] 18.2g Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [x] 18.2g Save standalone material assets from independent native snapshots, including dirty hidden canvases and editable recorded history.
+- [ ] 18.2h Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -771,6 +772,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.3h — Foreground native UI passed drawing live fur controls, original signal override, a packed range, linked mask and checker controls while preserving active selection. Inspect and export cancel/confirm passed in the same shader-free session.
 
 18.3i — Native patterns passed creation, sharing a wood source between a color range and a height mask, invalid and duplicate links, layer lock, undo/redo and checker output. The live surface tests and foreground Material Properties popup passed. The 150-test cross-feature suite passed immediately before the new command.
+
+18.2g — 45 native, library and stack CTests plus foreground UI passed. Standalone asset write retained hidden dirty pixels and independent recorded originals after append and offline reopen. Missing destination and conflicting replay both left no asset, temporary IDs or user-count changes. Pack external dependencies first.
 
 ## Part II — Harden and optimize native sculpt layers
 
