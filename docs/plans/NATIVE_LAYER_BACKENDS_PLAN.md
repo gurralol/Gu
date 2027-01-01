@@ -111,7 +111,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4x Create pressure-sensitive native material stamp layers with coordinated color, roughness, metallic, signed height and tangent-space normals.
 - [x] 16.4y Freeze an aligned surface clone across material channels and mirrored UV islands.
 - [x] 16.4z Reopen saved material stamp and aligned clone handles on a new layer, preserving subsequent edits on the original.
-- [ ] 16.4aa Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4aa Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -834,6 +834,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 16.4y — Rebuilt Gu. native_paths matched mirrored tangent transfer, fractional metallic alpha, signed height, color and roughness after source edits and cold file reload in the test process. Hidden empty source rejected without changes. Simulated Clone source and destination picks, cancellation, undo and redo passed in Image Editor and 3D View. Independent layers only, no clipped source or cross-material sampling. Limited to five roles, 1,048,576 hits and a 1 GiB destination budget.
 
 16.4z — Rebuilt Gu. native_paths checked reload of pressure, settings and stable clone binding, and refused a malformed stamp. Four foreground runs in both editors moved the saved handles on new layers, preserved the original pixels and undid the copies. Resampling explicitly requires the current source, while the initial clone remains frozen and works without it.
+
+16.4aa — native_paths added sparse 1001 to 1003 cross-tile sampling, checked every packed tile and all five outputs after hiding the original and reopening a compressed file. Together 16.4a–z cover all eight surface tools and native recording modes on supported inputs. Limits remain on image formats, projection and stroke sizes, and procedural seed parity as reported per tool. No automatic migration or UI promotion implied.
 
 ## Part II — Harden and optimize native sculpt layers
 

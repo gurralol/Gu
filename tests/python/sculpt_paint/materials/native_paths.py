@@ -426,3 +426,59 @@ def aligned_clone():
 
 
 aligned_clone()
+
+
+def sparse_marks():
+    from native_eval import evaluate
+    obj = setup()
+    for loop in list(obj.data.loops)[8:]:
+        uv = obj.data.uv_layers.active.uv[loop.index].vector
+        uv.x += 1.5
+    surface = surf.Surface(obj, obj.data)
+    obj.data.materials[0] = bpy.data.materials.new("Sparse")
+    stack = obj.active_material.native_paint
+    stack.initialize(resolution=64)
+    layer = stack.add('LAYER')
+    layer.paint_rgb = True
+    channel = stack.add('CHANNEL', role='color', parent_uid=layer.uid)
+    image = bpy.data.images.new("Layout", 64, 64, alpha=True, tiled=True)
+    image.filepath_raw = "//Layout.<UDIM>.png"
+    with bpy.context.temp_override(edit_image=image):
+        bpy.ops.image.tile_add(number=1003, count=1, width=64, height=64, fill=True, alpha=True,
+                               color=(0, 0, 0, 0))
+    image.pixels[0] = 0
+    image.update()
+    image.pack()
+    stack.select(stack.add('TARGET', image=image, parent_uid=channel.uid).uid)
+    layer.hidden = True
+    bpy.context.view_layer.update()
+    opt = bpy.context.scene.material_surface
+    opt.width = .66
+    points = [handle(surface, x, .5) for x in (.5, 2.5)]
+    tools.paint_path(bpy.context, 'STAMP', points[:1])
+    roles = ('color', 'metallic', 'roughness', 'height', 'tangent_normal')
+    original = {role: evaluate(role) for role in roles}
+    assert original['color'][32, 8, 3] > 0
+    assert not evaluate('color', tile=1003).any()
+    stamp = next(e for e in reversed(list(stack.entries)) if e.kind == 'LAYER')
+    opt.width = .9
+    tools.paint_path(bpy.context, 'CLONE', points)
+    stamp.hidden = True
+    for role, expected in original.items():
+        np.testing.assert_allclose(evaluate(role, tile=1003), expected, atol=1e-5, err_msg=role)
+        assert not evaluate(role).any()
+    for entry in stack.entries:
+        if entry.image:
+            assert [t.number for t in entry.image.tiles] == [1001, 1003]
+            assert len(entry.image.packed_files) == 2
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'sparse.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path, compress=True)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        for role, expected in original.items():
+            np.testing.assert_allclose(evaluate(role, tile=1003), expected, atol=1e-5, err_msg=role)
+            assert not evaluate(role).any()
+    print("PASS five-channel stamp and aligned clone from 1001 to sparse 1003 after compressed reload")
+
+
+sparse_marks()
