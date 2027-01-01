@@ -133,7 +133,9 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3p Evaluate bound UV, object and triplanar patterns with packed flow, scale and density controls.
 - [x] 17.3q Evaluate layer patterns with a local control mask, independent channel responses and raw clipping coverage.
 - [x] 17.3r Sample packed grayscale image patterns with repeat addressing, linear interpolation and object or triplanar projections.
-- [ ] 17.3s Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3s Evaluate editable stylization layers with tone simplification, detail protection, palette and weave in the native composite.
+- [ ] 17.3t Add deterministic brush marks aligned to the local structure tensor and seeded surface grain.
+- [ ] 17.3u Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -801,6 +803,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3r — Native pattern, surface pattern, source and foreground job tests passed. Repeated 7 by 3 float samples matched independent bilinear values within 1e-6. A 31 by 9 byte image in a 512 square job was copied at its own dimensions. Editing it rejected the pending job and the new result matched synchronous evaluation exactly.
 
 15.4n — All 34 native CTests and frozen conversion passed. Packed 11 by 5 triplanar stamp matched the legacy output, modified extension and unpacked input were refused. Editing source pixels invalidated the original signal across a save and reload. Exact comparison uses a second packed reference per distinct source image.
+
+17.3s — Rebuilt and passed style, evaluation, filters and groups CTests. A 64 square randomized image with transparent holes matched the CPU reference at three opacities within 1e-5. Irregular blocks and reload matched exactly. Top-level fill layers only. Neighborhood changes conservatively refresh the entire tile.
 
 ## Part II — Harden and optimize native sculpt layers
 

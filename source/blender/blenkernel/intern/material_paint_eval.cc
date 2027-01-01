@@ -49,6 +49,7 @@
 #include "material_paint_filter.hh"
 #include "material_paint_generator.hh"
 #include "material_paint_pattern.hh"
+#include "material_paint_style.hh"
 #include "material_paint_noise.hh"
 
 namespace blender::bke::material_paint {
@@ -272,6 +273,7 @@ struct Pass {
   int64_t group_size;
   Pattern pattern;
   Pattern coverage;
+  std::shared_ptr<Array<float4>> styled;
   Plane local_mask;
   float amount;
   bool inverse;
@@ -348,6 +350,9 @@ static float3 blend(const int mode, const float3 base, const float3 value)
 
 static float3 pigment(const Pass &pass, const int64_t pixel, const bool color, const bool height)
 {
+  if (pass.styled) {
+    return (*pass.styled)[pixel].xyz();
+  }
   float3 value = pass.value;
   if (!(pass.flags & Fill)) {
     if (color && ((pass.flags & PaintRGB) || pass.independent)) {
@@ -384,7 +389,10 @@ static float4 composite_pixel(const Span<Pass> passes,
   for (int64_t index = 0; index < passes.size(); index++) {
     const Pass &pass = passes[index];
     float weight = pass.opacity;
-    if (!pass.local_mask.empty()) {
+    if (pass.styled) {
+      weight *= (*pass.styled)[pixel].w;
+    }
+    else if (!pass.local_mask.empty()) {
       weight *= pass.local_mask.alpha(pixel);
     }
     else if (!pass.group_size && !(pass.flags & Fill)) {
@@ -1312,7 +1320,8 @@ const char *EffectCompiler::compile(const StringRef role,
     if (item.kind == PAINT_STACK_EFFECT &&
         !ELEM(StringRef(item.role),
               "ADJUST", "BREAKUP", "UV_SETTINGS", "BOUNDS", "MASK.FOLDER", "CURVE_POINT",
-              "WORLD_X", "WORLD_Y", "WORLD_Z") &&
+              "WORLD_X", "WORLD_Y", "WORLD_Z", "STYLE", "STYLE_PALETTE", "STYLE_SHADOW",
+              "STYLE_MIDDLE", "STYLE_LIGHT") &&
         !is_image_mask(item) && generator::kind(item) == generator::Kind::None &&
         motif_kind(item.role) == Motif::None && filter::kind(item) == filter::Kind::None)
     {
@@ -1521,6 +1530,64 @@ const char *EffectCompiler::compile(const StringRef role,
         if (!target || !load_plane(pool, *target->image, tile, size, pass.source)) {
           return "Unavailable channel source or tile";
         }
+      }
+      const PaintStackItem *treatment = child(stack, layer, PAINT_STACK_EFFECT, "STYLE");
+      if (treatment && role == "color") {
+        if (only || layer.parent_uid[0] || !(pass.flags & Fill) ||
+            child(stack, layer, PAINT_STACK_EFFECT, "ADJUST") ||
+            pass.pattern.kind != Motif::None || !pass.local_mask.empty())
+        {
+          return "Stylization needs a top-level fill layer without linked patterns";
+        }
+        if ((treatment->flags & Hidden) || !pass.opacity || pass.disabled) {
+          pass.opacity = 0;
+          passes.append(pass);
+          continue;
+        }
+        style::Settings settings{};
+        settings.contrast = treatment->value[0];
+        settings.simplify = treatment->value[1];
+        settings.levels = treatment->value[2];
+        settings.protect = treatment->value[3];
+        if (!(settings.contrast >= 0 && settings.contrast <= 3 &&
+              settings.simplify >= 0 && settings.simplify <= 1 &&
+              settings.levels >= 2 && settings.levels <= 64 &&
+              settings.levels == std::floor(settings.levels) &&
+              settings.protect >= 0 && settings.protect <= 1)) {
+          return "Invalid stylization settings";
+        }
+        if (const auto *palette = child(stack, layer, PAINT_STACK_EFFECT, "STYLE_PALETTE")) {
+          settings.palette = palette->opacity;
+          settings.weave = palette->value[0];
+          const auto *shadow = child(stack, layer, PAINT_STACK_EFFECT, "STYLE_SHADOW");
+          const auto *middle = child(stack, layer, PAINT_STACK_EFFECT, "STYLE_MIDDLE");
+          const auto *light = child(stack, layer, PAINT_STACK_EFFECT, "STYLE_LIGHT");
+          if (!shadow || !middle || !light || !(settings.weave >= 0 && settings.weave <= 1)) {
+            return "Missing or invalid style palette";
+          }
+          settings.shadow = float3(shadow->value);
+          settings.middle = float3(middle->value);
+          settings.light = float3(light->value);
+          for (const float3 color : {settings.shadow, settings.middle, settings.light}) {
+            if (!(math::reduce_min(color) >= 0 && math::reduce_max(color) <= 1)) {
+              return "Invalid palette color";
+            }
+          }
+        }
+        const int64_t count = int64_t(size) * size;
+        if (remaining < count * 2 * int64_t(sizeof(float4))) {
+          return "Stylization exceeds the paint memory budget";
+        }
+        remaining -= count * sizeof(float4);
+        Array<float4> input(count);
+        threading::parallel_for(IndexRange(count), 2048, [&](IndexRange range) {
+          for (int64_t i : range) {
+            const float4 c = composite_pixel(passes, i, true, false);
+            input[i] = c.w > 0 ? float4(c.xyz() / c.w, c.w) : float4(0);
+          }
+        });
+        pass.styled = std::make_shared<Array<float4>>(count);
+        style::apply(input, size, settings, *pass.styled);
       }
       if (const char *error = channel_filters(layer, role, pass)) {
         return error;
@@ -1891,6 +1958,9 @@ static const char *dirty_blocks(const MaterialPaintData &stack,
   int halo = ELEM(role, "normal", "normal_dx") ? 1 : 0;
   bool periodic = false;
   for (const PaintStackItem &item : stack.items) {
+    if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "STYLE")) {
+      halo = size;
+    }
     if (filter::neighborhood(filter::kind(item)) && std::isfinite(item.value[0])) {
       /* A wrapped footprint can also change the opposite edge. */
       periodic |= filter::wrap(item);

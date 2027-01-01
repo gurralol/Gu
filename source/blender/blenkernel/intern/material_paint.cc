@@ -328,6 +328,12 @@ const char *validate(const MaterialPaintData &stack)
     if (const char *error = validate_item(item, seen)) {
       return error;
     }
+    if (item.kind == PAINT_STACK_EFFECT && StringRef(item.role).startswith("STYLE") &&
+        (seen.lookup(item.parent_uid)->kind != PAINT_STACK_LAYER ||
+         !inputs.add({item.parent_uid, item.role})))
+    {
+      return "Duplicate or misplaced stylization control";
+    }
     if (item.kind == PAINT_STACK_CHANNEL && !channels.add({item.parent_uid, item.role})) {
       return "Duplicate channel on a paint layer";
     }
