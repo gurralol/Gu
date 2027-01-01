@@ -206,3 +206,47 @@ def live_optional(folder):
 
 with tempfile.TemporaryDirectory() as directory:
     live_optional(Path(directory))
+
+
+def animated_copies():
+    bpy.ops.wm.read_factory_settings()
+    mat = bpy.context.object.active_material
+    assert op(action='START', resolution=32) == {'FINISHED'}
+    assert op(action='FILL', name='Animated') == {'FINISHED'}
+    stack = mat.native_paint
+    item = stack.entries[stack.active_uid]
+    assert mat.keyframe_insert(data_path='diffuse_color', frame=1)
+    assert op(action='FLATTEN', name='Unrelated') == {'FINISHED'}
+    assert bpy.data.materials['Unrelated'].animation_data.action
+    assert item.keyframe_insert(data_path='opacity', frame=1)
+    assert op(action='MERGE', name='Retained') == {'FINISHED'}
+    assert bpy.data.materials['Retained'].native_paint.entries[item.uid].hidden
+
+    def reject(mode):
+        before = set(bpy.data.images)
+        try:
+            op(action=mode, name='Conflict')
+        except RuntimeError as error:
+            assert 'animated paint' in str(error)
+        else:
+            raise AssertionError(mode)
+        assert 'Conflict' not in bpy.data.materials and set(bpy.data.images) == before
+
+    reject('FLATTEN')
+    assert item.keyframe_insert(data_path='hidden', frame=1)
+    reject('MERGE')
+    adt = mat.animation_data
+    action, slot = adt.action, adt.action_slot
+    adt.action = None
+    strip = adt.nla_tracks.new().strips.new('Animation', 1, action)
+    strip.action_slot = slot
+    reject('FLATTEN')
+    reject('MERGE')
+    adt.nla_tracks.remove(adt.nla_tracks[0])
+    item.driver_add('hidden').driver.expression = 'frame == 1'
+    reject('MERGE')
+    reject('FLATTEN')
+    print("PASS action, NLA and driver isolation for animated material copies")
+
+
+animated_copies()

@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
+#include "ANIM_action.hh"
+#include "ANIM_action_iterators.hh"
 #include "BKE_context.hh"
 #include "BKE_image.hh"
 #include "BKE_lib_id.hh"
@@ -19,6 +21,7 @@
 #include "BLI_vector.hh"
 #include "DEG_depsgraph.hh"
 #include "DEG_depsgraph_build.hh"
+#include "DNA_anim_types.h"
 #include "DNA_image_types.h"
 #include "DNA_material_types.h"
 #include "DNA_object_types.h"
@@ -525,12 +528,44 @@ static const char *snapshot_copy(Main &main, Scene *scene, Material &source, con
   return nullptr;
 }
 
+/* A merged copy retains hidden originals. Animating their visibility would
+ * composite them over the bake again. Flatten removes every original path. */
+static bool bake_animation_conflict(Material &source, const bool merge)
+{
+  if (!source.adt) {
+    return false;
+  }
+  bool conflict = false;
+  const auto check = [&](const FCurve &curve) {
+    const StringRef path = curve.rna_path();
+    if (path.startswith("native_paint.entries[") && (!merge || path.endswith(".hidden"))) {
+      conflict = true;
+    }
+  };
+  for (const FCurve &driver : source.adt->drivers) {
+    check(driver);
+  }
+  animrig::foreach_action_slot_use(source.id, [&](animrig::Action &action, animrig::slot_handle_t slot) {
+    animrig::foreach_fcurve_in_action_slot(action, slot, check);
+    return !conflict;
+  });
+  if (source.adt->tmpact) {
+    animrig::foreach_fcurve_in_action_slot(
+        source.adt->tmpact->wrap(), source.adt->tmp_slot_handle, check);
+  }
+  return conflict;
+}
+
 static const char *flatten_copy(
     Main &main, Scene *scene, Material &source, const bool merge, const char *name)
 {
   const MaterialPaintData &input = source.native_paint;
   if (!name[0] || BKE_libblock_find_name(&main, ID_MA, name)) {
     return "Choose an unused material name";
+  }
+  if (bake_animation_conflict(source, merge)) {
+    return merge ? "Remove animated paint visibility before merging" :
+                   "Use Merge Visible to keep animated paint layers";
   }
   Vector<const char *> roles;
   if (const char *error = output_roles(input, roles)) {
