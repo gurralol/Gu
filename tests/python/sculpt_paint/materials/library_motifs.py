@@ -74,6 +74,40 @@ def check_pack(root):
     assert layer.effects[-1]['graph_kind'] == 'mask'
     assert library.graph_type(layer.effects[-1]['graph_source']) == 'generator'
     print('PASS published pattern and generator targeting an editable mask')
+    bpy.ops.wm.read_factory_settings()
+    from bl_operators import material_graph_paint as gp
+    from native_eval import evaluate
+    ctx = bpy.context
+    mat = ctx.object.active_material
+    mat.node_tree.nodes.clear()
+    assert bpy.ops.paint.native_layer(action='START', resolution=64) == {'FINISHED'}
+    item = next(i for i in report['items'] if i['kind'] == 'base')
+    path = root / item['path']
+    fields = core.read_maps(path, item, 64)
+    assert core.apply(ctx, path, item, insert=True, resolution=64) == mat
+    assert not mat.node_tree.nodes
+    def verify():
+        for key, value in fields.items():
+            if key == 'height':
+                value = value*.13-.065
+            actual = evaluate(key)
+            np.testing.assert_allclose(actual[..., :3] if key == 'color' else actual[..., 0], value,
+                                       atol=1e-6, err_msg=key)
+            np.testing.assert_array_equal(actual[..., 3], 1)
+    verify()
+    path.rename(path.with_suffix('.offline'))
+    project = str(root / 'isolated.blend')
+    bpy.ops.wm.save_as_mainfile(filepath=project)
+    bpy.ops.wm.open_mainfile(filepath=project, load_ui=False)
+    stack = bpy.context.object.active_material.native_paint
+    gp.regenerate_native(bpy.context, stack)
+    verify()
+    owner = gp.native_instance(stack, gp.native_layer(stack))
+    control = next(iter(md.parameters(owner['graph_source'])))
+    owner[control.uid] = .25
+    gp.regenerate_native(bpy.context, stack)
+    np.testing.assert_allclose(evaluate('metallic')[..., 0], .25)
+    print("PASS independent packed shelf maps, signed height, offline regeneration and metallic override")
 
 
 check_profiles()

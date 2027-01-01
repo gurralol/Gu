@@ -86,6 +86,58 @@ def scalar_map(layer, key, values):
     setattr(layer, key, high)
 
 
+def native_maps(context, path, item):
+    """Import packed pixels only. The library shader never participates in evaluation."""
+    from . import material_designer as md
+    mat = context.object.active_material
+    size = mat.native_paint.resolution
+    tree = md.new(item['title'])
+    tree.use_fake_user = False
+    images = []
+    try:
+        with io.temporary_asset(path, item) as block:
+            textures = [n for n in block.node_tree.nodes if n.type == 'TEX_IMAGE']
+            if len(textures) != 3 or {n.label for n in textures} != {'color', 'roughness', 'height'}:
+                raise ValueError("Repair the material map set")
+            metal = md.add(tree, 'CONSTANT', Value=block.metallic, x=440, y=-720)
+            md.output(tree, metal, 'Value', 'metallic')
+            md.expose(metal, 'Value', name="Metallic", minimum=0, maximum=1)
+            for i, texture in enumerate(textures):
+                role = texture.label
+                image = texture.image
+                if not image or not image.packed_file or image.source == 'TILED' or image.is_missing:
+                    raise ValueError(f"Missing embedded {role} map")
+                local = image.copy()
+                local.use_fake_user = False
+                images.append(local)
+                if local.size[:] != (size, size):
+                    local.scale(size, size)
+                    local.pack()
+                source = md.add(tree, 'IMAGE', image=local, x=0, y=-240*i)
+                split = md.add(tree, 'SPLIT', x=220, y=-240*i)
+                md.link(tree, source, 'Color', split, 'Color')
+                if role == 'color':
+                    color = md.add(tree, 'COMBINE', x=440, y=-240*i)
+                    for key in 'RGB':
+                        md.link(tree, split, key, color, key)
+                    md.output(tree, color, 'Color', role)
+                elif role == 'height':
+                    height = md.add(tree, 'REMAP', ToMin=-.065, ToMax=.065, Clamp=False, x=440, y=-240*i)
+                    md.link(tree, split, 'R', height, 'Value')
+                    md.output(tree, height, 'Value', role)
+                else:
+                    md.output(tree, split, 'R', role)
+        md.apply(context, tree, kind='material')
+        return mat
+    except Exception:
+        if not tree.users:
+            bpy.data.node_groups.remove(tree)
+        for image in images:
+            if not image.users:
+                bpy.data.images.remove(image)
+        raise
+
+
 def native_filter(context, title, index):
     from . import material_designer as md
     from .material_style_nodes import SHELF_FILTERS
@@ -123,6 +175,8 @@ def apply(context, path, item, *, insert, resolution):
                           not 1 <= i <= {'base': 12, 'pattern': 16, 'filter': 6}[kind]):
         raise ValueError("Choose an available core material, pattern or filter")
     old = context.object.active_material
+    if kind == 'base' and insert and old and old.native_paint.version:
+        return native_maps(context, path, item)
     if kind == 'pattern' and insert and old and old.native_paint.version:
         from .material_graph_paint import native_layer
         from .surface_patterns import UV_KEYS
