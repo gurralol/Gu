@@ -126,6 +126,32 @@ def local_patterns():
     print("PASS local coverage, inversion, intensity and clipping independent of the channel response")
 
 
+def reoriented_normals():
+    from bl_operators.material_channels import combine_normal, normalize
+    bpy.ops.wm.read_factory_settings()
+    stack = bpy.context.object.active_material.native_paint
+    stack.initialize(resolution=32)
+    layer = stack.add('LAYER')
+    channel = stack.add('CHANNEL', role='height', parent_uid=layer.uid)
+    height = bpy.data.images.new("Height", 32, 32, alpha=True, float_buffer=True)
+    height.pixels.foreach_set(np.random.default_rng(815).random(32 * 32 * 4, dtype='f'))
+    stack.add('TARGET', image=height, parent_uid=channel.uid)
+    field = evaluate("height")
+    axis = np.zeros_like(field[..., :3])
+    axis[..., 2] = 1
+    for direction, amount in (((.6, 0, .8), .4), ((0, -.8, .6), .65), ((0, 0, -1), 1)):
+        layer = stack.add('LAYER')
+        layer.fill = True
+        channel = stack.add('CHANNEL', role='tangent_normal', parent_uid=layer.uid)
+        channel.value = (*(np.asarray(direction)*.5+.5), 1)
+        channel.opacity = amount
+        axis = normalize(axis*(1-amount) + np.asarray(direction, dtype='f')*amount)
+        for role, convention in (("normal", "OPENGL"), ("normal_dx", "DIRECTX")):
+            normal = combine_normal(axis, field, convention, 4)
+            compare(role, np.concatenate([normal, np.ones_like(field[..., :1])], axis=-1))
+    print("PASS reoriented authored normals, partial opacity, opposite pole, OpenGL and DirectX")
+
+
 def raster_planes():
     bpy.ops.wm.read_factory_settings()
     mat = bpy.context.object.active_material
@@ -160,5 +186,6 @@ if __name__ == '__main__':
     srgb()
     local_patterns()
     raster_planes()
+    reoriented_normals()
     if '--' in sys.argv:
         frozen(Path(sys.argv[-1]).resolve())

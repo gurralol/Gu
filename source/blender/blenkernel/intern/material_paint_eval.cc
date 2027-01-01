@@ -398,10 +398,16 @@ static float4 composite_pixel(const Span<Pass> passes,
                               const int64_t pixel,
                               const bool color,
                               const bool height,
-                              float previous = 1.0f)
+                              float previous = 1.0f,
+                              const bool tangent = false,
+                              const bool opaque_base = false)
 {
-  float3 rgb(0.0f);
-  float alpha = 0;
+  float3 rgb = opaque_base ? float3(.5f, .5f, 1) : float3(0);
+  float alpha = opaque_base ? 1 : 0;
+  const auto normalize_tangent = [&]() {
+    const float3 axis = math::normalize(rgb * 2 - alpha);
+    rgb = (math::is_zero(axis) ? float3(0, 0, 1) : axis) * (.5f * alpha) + .5f * alpha;
+  };
   for (int64_t index = 0; index < passes.size(); index++) {
     const Pass &pass = passes[index];
     float weight = pass.opacity;
@@ -426,10 +432,13 @@ static float4 composite_pixel(const Span<Pass> passes,
     }
     if (pass.group_size) {
       const Span<Pass> members = passes.slice(index + 1, pass.group_size - 1);
-      const float4 group = composite_pixel(members, pixel, color, height);
+      const float4 group = composite_pixel(members, pixel, color, height, 1, tangent);
       previous = group.w * weight;
       rgb = rgb * (1 - previous) + group.xyz() * weight;
       alpha += (1 - alpha) * previous;
+      if (tangent) {
+        normalize_tangent();
+      }
       index += pass.group_size - 1;
       continue;
     }
@@ -454,6 +463,9 @@ static float4 composite_pixel(const Span<Pass> passes,
     }
     rgb = rgb * (1 - weight) + value * weight;
     alpha += (1 - alpha) * weight;
+    if (tangent) {
+      normalize_tangent();
+    }
   }
   return float4(rgb, alpha);
 }
@@ -1928,6 +1940,7 @@ bool evaluate_gpu(const MaterialPaintData &stack,
  * from the adjacent blocks. Do not use the already encoded normal output as
  * temporary height storage during a partial refresh. */
 static void normal_block(const Span<Pass> passes,
+                         const Span<Pass> authored,
                          const int size,
                          const rcti &rect,
                          const float strength,
@@ -1952,8 +1965,19 @@ static void normal_block(const Span<Pass> passes,
       const int i = x - rect.xmin + 1;
       const float dx = (current[i + 1] - current[i - 1]) * (ELEM(x, 0, size - 1) ? 1 : .5f);
       const float dy = (next[i] - previous[i]) * (ELEM(y, 0, size - 1) ? 1 : .5f);
-      const float3 n = math::normalize(float3(-dx * strength, sign * dy * strength, 1));
-      output[int64_t(y) * size + x] = float4(n * .5f + .5f, 1);
+      const int64_t pixel = int64_t(y) * size + x;
+      float3 n = math::normalize(float3(-dx * strength, -dy * strength, 1));
+      if (!authored.is_empty()) {
+        /* Reorient the height normal by the shortest rotation from +Z to the painted
+         * axis. At the opposite pole, use a half-turn about X. */
+        const float3 encoded = composite_pixel(authored, pixel, false, false, 1, true, true).xyz();
+        const float3 t = encoded * 2 - float3(1, 1, 0);
+        const float3 u(-n.x, -n.y, n.z);
+        n = t.z < 1e-7f ? float3(n.x, -n.y, -n.z) :
+                          math::normalize(t * (math::dot(t, u) / t.z) - u);
+      }
+      n.y *= -sign;
+      output[pixel] = float4(n * .5f + .5f, 1);
     }
     std::swap(previous, current);
     std::swap(current, next);
@@ -2004,6 +2028,17 @@ static const char *evaluate_impl(const MaterialPaintData &stack,
       return nullptr;
     }
   }
+  Vector<Pass> authored;
+  if (normal) {
+    for (const PaintStackItem &item : stack.items) {
+      if (item.kind == PAINT_STACK_CHANNEL && STREQ(item.role, "tangent_normal")) {
+        if (const char *error = compile_passes(stack, "tangent_normal", tile, pool.get(), authored)) {
+          return error;
+        }
+        break;
+      }
+    }
+  }
   const StringRef input = normal ? StringRef("height") : role;
   if (const char *error = compile_passes(stack, input, tile, pool.get(), passes)) {
     return error;
@@ -2019,7 +2054,7 @@ static const char *evaluate_impl(const MaterialPaintData &stack,
       if (normal) {
         const rcti rect{x0, std::min(x0 + block, size), y0, std::min(y0 + block, size)};
         const float sign = role == "normal_dx" ? 1.0f : -1.0f;
-        normal_block(passes, size, rect, normal_strength, sign, output);
+        normal_block(passes, authored, size, rect, normal_strength, sign, output);
         continue;
       }
       for (int y = y0; y < std::min(y0 + block, size); y++) {
