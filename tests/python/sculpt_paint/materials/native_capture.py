@@ -45,17 +45,23 @@ def exercise():
         ) == {'FINISHED'}
         assert bpy.ops.paint.native_record_draw.poll()
         if clone:
-            assert not project
             assert bpy.ops.brush.asset_activate(
                 asset_library_type='ESSENTIALS',
                 relative_asset_identifier='brushes/essentials_brushes-mesh_texture.blend/Brush/Clone'
             ) == {'FINISHED'}
-            source = bpy.data.images.new("Clone", width=128, height=128)
+            source = canvas() if project else bpy.data.images.new("Clone", width=128, height=128)
             values = np.ones((128, 128, 4), dtype=np.float32)
             values[..., 0] = 0
+            if project:
+                values[..., 1] = np.arange(128)[None, :] / 127
+                values[..., 2] = np.arange(128)[:, None] / 127
             source.pixels.foreach_set(values.ravel())
             source.update()
-            ctx.tool_settings.image_paint.clone_image = source
+            if project:
+                source.pack()
+                ctx.scene.cursor.location = (.25, 0, 0)
+            else:
+                ctx.tool_settings.image_paint.clone_image = source
         if line:
             ctx.tool_settings.image_paint.brush.stroke_method = 'LINE'
         if stamp:
@@ -168,7 +174,7 @@ def exercise():
         print("PASS recorded", "stamp" if stamp else "line", "ignores cursor detour", flush=True)
     if not project:
         assert area.spaces.active.image == canvas()
-    else:
+    elif not clone:
         assert canvas()['_gu_native_dabs']['0'][6] == 0
     if clone:
         assert canvas()['_gu_native_dabs']['0'][6] == -1
@@ -176,12 +182,19 @@ def exercise():
         assert bpy.ops.ed.undo() == {'FINISHED'}
         yield .45
         np.testing.assert_array_equal(canvas().pixels[:], before)
-        assert area.spaces.active.image == canvas()
+        assert project or area.spaces.active.image == canvas()
         assert bpy.ops.ed.redo() == {'FINISHED'}
         yield .45
         np.testing.assert_array_equal(canvas().pixels[:], first)
-        assert area.spaces.active.image == canvas()
-        print("PASS Image Editor clone cancel, recording, undo and redo", flush=True)
+        assert project or area.spaces.active.image == canvas()
+        if project:
+            ctx.scene.cursor.location = (10, 4, 3)
+            ctx.object.rotation_euler.z += .5
+            assert bpy.ops.paint.native_record(action='TOGGLE', index=0) == {'FINISHED'}
+            np.testing.assert_array_equal(canvas().pixels[:], before)
+            assert bpy.ops.paint.native_record(action='TOGGLE', index=0) == {'FINISHED'}
+            np.testing.assert_array_equal(canvas().pixels[:], first)
+        print("PASS clone cancel, recording, undo and redo", project, flush=True)
         return
     yield from gesture(erase=True)
     erased = np.array(canvas().pixels[:])

@@ -6648,11 +6648,15 @@ const char *paint_proj_record(bContext *C,
   Scene &scene = *CTX_data_scene(C);
   ImagePaintSettings &settings = scene.toolsettings->imapaint;
   const Brush *brush = BKE_paint_brush(&settings.paint);
-  if (!brush || brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW ||
+  const bool clone = brush && brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_CLONE;
+  if (clone && (brush->mtex.tex || (settings.flag & IMAGEPAINT_PROJECT_LAYER_CLONE))) {
+    return "Use cursor cloning without a color texture or clone layer";
+  }
+  if (!brush || (!clone && brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW) ||
       settings.mode != IMAGEPAINT_MODE_MATERIAL ||
       !ED_paint_proj_mesh_data_check(scene, object, nullptr, nullptr, nullptr, nullptr))
   {
-    return "Select a Draw brush and a material canvas on a UV mesh";
+    return "Select Draw or Clone and a material canvas on a UV mesh";
   }
   const RecordedPaintTip tip(*brush);
   const RecordedPaintTip pigment(*brush, true);
@@ -6681,6 +6685,10 @@ const char *paint_proj_record(bContext *C,
     stamp.clear();
     for (int view = 0; view < handle->ps_views_tot; view++) {
       ProjPaintState *ps = handle->ps_views[view];
+      if (clone && (!std::isfinite(ps->cloneOffset[0]) || !std::isfinite(ps->cloneOffset[1]))) {
+        error = "Move the clone cursor onto a visible surface";
+        break;
+      }
       ps->record_only = true;
       ps->brush_size = dab.z;
       const float2 point(dab.x, dab.y);
@@ -6725,13 +6733,23 @@ const char *paint_proj_record(bContext *C,
             weight *= std::min(intensity, 1.0f);
           }
           float4 rgba(1);
-          if (pigment.valid()) {
+          if (pigment.valid() || clone) {
             if (!target.ibuf->byte_buffer.colorspace || target.ibuf->float_data() ||
                 !IMB_colormanagement_space_is_srgb(target.ibuf->byte_buffer.colorspace) ||
-                !pigment.color((float2(pixel.projCoSS) - point) / dab.z, rgba))
+                (!clone && !pigment.color((float2(pixel.projCoSS) - point) / dab.z, rgba)))
             {
               error = "Use an sRGB byte canvas and a valid color texture";
               break;
+            }
+            if (clone) {
+              /* Sample before staging any destination. Even a self-overlapping
+               * stroke reads the same original for every dab and symmetry view. */
+              const float2 source = float2(pixel.projCoSS) - float2(ps->cloneOffset);
+              uchar sampled[4];
+              if (!project_paint_PickColor(ps, source, nullptr, sampled, true)) {
+                continue;
+              }
+              rgba = float4(sampled) / 255.0f;
             }
             weight *= rgba.w;
             if (weight <= 0) {
@@ -6775,7 +6793,7 @@ const char *paint_proj_record(bContext *C,
     const int64_t pixel = index % area;
     coverage.lookup_or_add_default(image).append(
         float4(pixel % stride, pixel / stride, index / area, entry.value.alpha));
-    if (pigment.valid()) {
+    if (pigment.valid() || clone) {
       colors.lookup_or_add_default(image).append(entry.value.rgb);
     }
   }

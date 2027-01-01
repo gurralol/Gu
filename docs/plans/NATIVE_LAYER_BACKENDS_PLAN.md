@@ -87,7 +87,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4i Record fixed-offset Image Editor clone colors from an immutable source snapshot with independent replay.
 - [x] 16.4j Commit Paint Curve paths in both texture editors using resolved native dabs and verify independent replay and undo.
 - [x] 16.4k Capture View Plane color textures and alpha in UV and projected recordings with independent replay after removing the brush texture.
-- [ ] 16.4l Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4l Record projected clone colors from a fixed cursor source, with undo and independent replay.
+- [ ] 16.4m Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -681,6 +682,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 16.4j — Simulated Enter after editing three path points in the Image Editor and 3D Viewport. Both committed one stroke, undid and redid exactly and replayed independently after brush changes. Line gestures, native_record and editor undo passed. Curves use constant pressure and fixed tip rotation.
 
 16.4k — Foreground shelf decals recorded in both editors and replayed exactly after deleting the texture. native_record checked half-alpha across a UDIM border, invalid mapping refusal, masks, projection and clone histories. Editor undo passed. Fixed View Plane, normalized samples and sRGB byte color canvases only.
+
+16.4l — Foreground Clone passed in both editors with cancellation, exact undo and redo. Projected self-clone replayed exactly after moving the source cursor and object. native_record, native_record_editors and the full five-process recovery scenario passed. Projected cursor samples require an sRGB byte destination. Clone layer mapping remains unsupported.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -659,8 +659,8 @@ static const char *stage_gesture(bContext *C,
   {
     return stage_record(C, op, material, {}, remaining_pixels, pending);
   }
-  if (clone && (project || RNA_boolean_get(op.ptr, "erase"))) {
-    return "Clone recording requires an Image Editor stroke without erase";
+  if (clone && RNA_boolean_get(op.ptr, "erase")) {
+    return "Clone recording cannot erase";
   }
   if (RNA_collection_length(op.ptr, "stroke") > max_dabs) {
     return "Too many recorded dabs";
@@ -701,6 +701,10 @@ static const char *stage_gesture(bContext *C,
       }
     }
     return stage_record(C, op, material, texels, remaining_pixels, pending, colors);
+  }
+  const Brush *brush = BKE_paint_brush(&CTX_data_scene(C)->toolsettings->imapaint.paint);
+  if (!brush || clone != (brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_CLONE)) {
+    return "Select the matching Draw or Clone brush";
   }
   Map<Image *, Vector<float4>> coverage;
   Map<Image *, Vector<float3>> colors;
@@ -1020,12 +1024,15 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
     BKE_report(op->reports, RPT_ERROR, "Add at least two points to the paint curve");
     return OPERATOR_CANCELLED;
   }
-  const bool clone = brush && brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_CLONE &&
-                     CTX_wm_space_image(C);
+  const bool clone = brush && brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_CLONE;
+  if (clone && CTX_wm_view3d(C) && (event->modifier & KM_CTRL)) {
+    /* Keep Blender's 3D cursor placement gesture available while armed. */
+    return OPERATOR_PASS_THROUGH;
+  }
   if (!brush || (!clone && brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW) ||
       !ELEM(brush->blend, IMB_BLEND_MIX, IMB_BLEND_ERASE_ALPHA) || (clone && brush->mtex.tex))
   {
-    BKE_report(op->reports, RPT_ERROR, "Select a Draw brush without a color texture or pause recording");
+    BKE_report(op->reports, RPT_ERROR, "Select a Draw brush or a Clone brush without a color texture");
     return OPERATOR_CANCELLED;
   }
   const bool anchored = brush->stroke_method == BRUSH_STROKE_ANCHORED;

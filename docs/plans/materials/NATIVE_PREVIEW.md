@@ -61,7 +61,9 @@ Use single-tile byte color images with matching size and color space.
 The offset rounds to a whole pixel. Cloning captures the sampled color
 and opacity at release, so later changes to the source cannot alter replay.
 Clone records use history version 2. Earlier builds cannot edit that history.
-Clone strokes do not support Ctrl erase, projected cloning or mask canvases.
+In the viewport, Ctrl-click to position the clone cursor and paint on an sRGB
+byte canvas. Source colors are sampled before any destinations change.
+Clone layers, mask canvases and erasing with Clone are unsupported.
 
 Viewport strokes and textured UV strokes store coverage per texel at release. Changing
 the view, object or brush afterward does not move the stroke. For a gesture
