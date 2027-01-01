@@ -32,7 +32,7 @@ def panels():
         mesh.polygons[i].material_index = i
         mat.paint_stack.resolution = size
     ctx.view_layer.update()
-    assert bpy.ops.material.set_batch(action='SETUP') == {'FINISHED'}
+    assert bpy.ops.material.set_batch(action='LEGACY') == {'FINISHED'}
     first, second, third = stacks = [s for _, _, s in material_sets.sets(ctx)]
     assert [s.resolution for s in stacks] == sizes
     assert obj.active_material == first.id_data

@@ -1,15 +1,15 @@
-# Testing native texture paint in Gu
+# Native texture paint in Gu (Beta)
 
-**Use a separate test project.** The native material format is experimental. Keep an
+**Start a new project.** Native painting is the default for new single-tile materials. Keep an
 untouched master and its external files. Opening and saving a native project in
-a build without these DNA fields can lose the stack. The current build keeps the
-existing painting workflow available.
+a build without these DNA fields can lose the stack. Legacy project conversion is unsupported.
 
 ## First project
 
-1. Use a local material on a UV-unwrapped mesh. Enable Developer Extras and open
-   Material Painting. With no existing layers and one tile, choose a resolution
-   and **Start Native Paint (Experimental)**.
+1. Use a local material on a UV-unwrapped mesh. Open **Material Properties →
+   Material Painting**, choose a resolution, leave the tile count at one and
+   click **Start Painting (Beta)**. Developer Extras are unnecessary. Custom
+   or multiple tile setup still creates a legacy stack.
 2. Select a paint layer and its color canvas. Paint in Texture Paint mode. Add a
    mask, select it, paint a second stroke, then switch back to color. The panel
    shows the active image. Leave a layer hidden to check its contents later.

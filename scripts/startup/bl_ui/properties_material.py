@@ -897,7 +897,7 @@ def draw_native_paint(layout, context, material):
     if not material.is_editable or material.override_library:
         layout.label(text="Make the material local before editing", icon='INFO')
         return
-    layout.label(text=f"Native Paint · {stack.resolution} px", icon='TPAINT_HLT')
+    layout.label(text=f"Native Paint (Beta) · {stack.resolution} px", icon='TPAINT_HLT')
 
     def command(row, action, text, uid="", icon='NONE', **settings):
         op = row.operator('paint.native_layer', text=text, icon=icon)
@@ -1132,13 +1132,8 @@ def draw_paint_setup(layout, context, stack):
     if not obj.data.uv_layers.active:
         layout.label_multiline(text="Unwrap the mesh before painting", icon='INFO')
         return
-    if (context.preferences.view.show_developer_ui and hasattr(stack.id_data, "native_paint") and
-            not stack.custom_tiles and stack.tile_count == 1 and not stack.layers):
-        op = layout.operator("paint.native_layer", text="Start Native Paint (Experimental)")
-        op.action = 'START'
-        op.resolution = stack.resolution
-    if not bpy.ops.material.paint_stack_setup.poll():
-        layout.label_multiline(text="Connect a Principled BSDF to Surface", icon='INFO')
+    if stack.layers or stack.id_data.override_library:
+        layout.label_multiline(text="Start painting on a new local material", icon='INFO')
         return
     mat = stack.id_data
     shared_mesh = obj.data.users > 1 and obj.material_slots[obj.active_material_index].link == 'DATA'
@@ -1153,12 +1148,20 @@ def draw_paint_setup(layout, context, stack):
     row.prop(stack, "custom_tiles", toggle=True)
     if stack.custom_tiles:
         layout.prop(stack, "tile_list", text="", placeholder="1001, 1002, 1011")
+    if not stack.custom_tiles and stack.tile_count == 1:
+        op = layout.operator("paint.native_layer", text="Start Painting (Beta)", icon='TPAINT_HLT')
+        op.action = 'START'
+        op.resolution = stack.resolution
+        return
+    if not bpy.ops.material.paint_stack_setup.poll():
+        layout.label_multiline(text="Legacy UDIM setup requires a Principled BSDF", icon='INFO')
+        return
     try:
         tile_ids(stack)
     except ValueError as error:
         layout.label_multiline(text=str(error), icon='ERROR', translate=False)
     else:
-        op = layout.operator("material.paint_stack_setup", text="Start Painting", icon='TPAINT_HLT')
+        op = layout.operator("material.paint_stack_setup", text="Start UDIM Painting (Legacy)", icon='TPAINT_HLT')
         op.editable = True
         op.paint_rgb = True
 
@@ -1644,7 +1647,7 @@ class MATERIAL_PT_slot_sets(MaterialButtonsPanel, Panel):
             return False
         mat = obj.active_material
         return (mat and mat == context.material and
-                (active(context) or context.image_paint_object or mat.paint_stack.version) and
+                (active(context) or context.image_paint_object or mat.paint_stack.version or mat.native_paint.version) and
                 any(slot.material and slot.material != mat for slot in obj.material_slots))
 
     def draw(self, context):
@@ -1664,10 +1667,7 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
     def draw(self, context):
         self.layout.operator("material.paint_workspace", icon='TPAINT_HLT')
         self.layout.operator("material.designer_workspace", icon='NODETREE')
-        if (context.material.paint_stack.version or
-                getattr(getattr(context.material, "native_paint", None), "version", 0) or
-                context.preferences.view.show_developer_ui):
-            draw_material_layers(self.layout, context, context.material)
+        draw_material_layers(self.layout, context, context.material)
 
 
 classes = (

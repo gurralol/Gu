@@ -10,7 +10,7 @@ import bpy
 
 def exercise():
     ctx = bpy.context
-    ctx.preferences.view.show_developer_ui = True
+    ctx.preferences.view.show_developer_ui = False
     area = next(a for a in ctx.screen.areas if a.type == 'PROPERTIES')
     area.spaces.active.context = 'MATERIAL'
     mat = ctx.object.active_material

@@ -102,6 +102,9 @@ def apply_overrides(stack, tile, fields):
 
 def status(stack, obj):
     from .material_stack_v2 import issues
+    native = stack.id_data.native_paint
+    if native.version:
+        return "Native Paint (Beta)" if native.is_valid else "Check native paint data"
     if not stack.version:
         return "Set up painting"
     if stack.version != 2:
@@ -127,7 +130,8 @@ class MATERIAL_OT_set_batch(bpy.types.Operator):
     bl_label = "Edit Texture Sets"
     bl_options = {'UNDO'}
 
-    action: EnumProperty(items=[('SETUP', "Initialize Checked Sets", "Use each new set's chosen resolution"),
+    action: EnumProperty(items=[('SETUP', "Initialize Checked Sets", "Create native single-tile paint canvases"),
+                                ('LEGACY', "Initialize Legacy Sets", "Create editable shader stacks"),
                                 ('COPY', "Copy Output Settings", "Copy format, preset and normal options from active"),
                                 ('LOCK', "Lock Paint", ""), ('UNLOCK', "Unlock Paint", "")])
 
@@ -138,9 +142,10 @@ class MATERIAL_OT_set_batch(bpy.types.Operator):
     def execute(self, context):
         from .paint_stack import principled
         from .material_stack_v2 import tile_ids
-        jobs = list(sets(context, checked=True, include_empty=self.action == 'SETUP'))
-        if self.action == 'SETUP':
-            jobs = [job for job in jobs if not job[2].version]
+        setup = self.action in {'SETUP', 'LEGACY'}
+        jobs = list(sets(context, checked=True, include_empty=setup))
+        if setup:
+            jobs = [job for job in jobs if not job[2].version and not job[2].id_data.native_paint.version]
         if not jobs:
             self.report({'WARNING'}, "Check at least one eligible set")
             return {'CANCELLED'}
@@ -154,13 +159,22 @@ class MATERIAL_OT_set_batch(bpy.types.Operator):
                 if not mat.is_editable:
                     raise ValueError(f"{mat.name}: make a local copy first")
                 if self.action == 'SETUP':
+                    if stack.layers or mat.override_library or not obj.is_editable or not obj.data.uv_layers.active:
+                        raise ValueError(f"{mat.name}: use a new local material and active UVs")
+                    if stack.custom_tiles or stack.tile_count != 1:
+                        raise ValueError(f"{mat.name}: native setup requires a single tile")
+                elif self.action == 'LEGACY':
                     if stack.layers or not principled(mat) or not obj.data.uv_layers.active:
                         raise ValueError(f"{mat.name}: check the Principled shader and active UVs")
                     tile_ids(stack)
             for obj, index, stack in jobs:
-                if self.action == 'SETUP':
+                if setup:
                     with activate(context, obj, index):
-                        if bpy.ops.material.paint_stack_setup(editable=True) != {'FINISHED'}:
+                        if self.action == 'SETUP':
+                            result = bpy.ops.paint.native_layer(action='START', resolution=stack.resolution)
+                        else:
+                            result = bpy.ops.material.paint_stack_setup(editable=True)
+                        if result != {'FINISHED'}:
                             raise ValueError(f"{stack.id_data.name}: setup failed")
                 elif self.action == 'COPY':
                     from .material_delivery import copy
@@ -211,19 +225,22 @@ def draw_sets(layout, context):
         row.prop(stack.delivery, 'enabled', text="")
         op = row.operator('wm.context_set_int', text=mat.name, translate=False, depress=active == stack)
         op.data_path, op.value = 'object.active_material_index', index
-        if stack.version:
+        if mat.native_paint.version:
+            row.label(text=f"{mat.native_paint.resolution} px")
+        elif stack.version:
             row.label(text=f"{stack.resolution} px · {stack.tile_count} tile" + ("s" if stack.tile_count > 1 else ""))
             row.prop(stack.delivery, 'locked', text="", icon='LOCKED' if stack.delivery.locked else 'UNLOCKED')
         else:
             row.prop(stack, 'resolution', text="")
         row.label(text=status(stack, obj), translate=False)
-    if any(not s.version for _, _, s in sets(context, **options)):
-        layout.operator("material.set_batch", text="Set Up Checked Sets").action = 'SETUP'
-    row = layout.row(align=True)
-    row.operator("material.set_batch", text="Lock", icon='LOCKED').action = 'LOCK'
-    row.operator("material.set_batch", text="Unlock", icon='UNLOCKED').action = 'UNLOCK'
-    row.operator("material.set_batch", text="Copy Output Settings", icon='COPYDOWN').action = 'COPY'
-    layout.operator("material.paint_all_slots", text="Use Active Layers for Projection", icon='TPAINT_HLT')
+    if any(not s.version and not s.id_data.native_paint.version for _, _, s in sets(context, **options)):
+        layout.operator("material.set_batch", text="Set Up Checked Sets (Beta)").action = 'SETUP'
+    if any(s.version == 2 for _, _, s in sets(context, **options)):
+        row = layout.row(align=True)
+        row.operator("material.set_batch", text="Lock", icon='LOCKED').action = 'LOCK'
+        row.operator("material.set_batch", text="Unlock", icon='UNLOCKED').action = 'UNLOCK'
+        row.operator("material.set_batch", text="Copy Output Settings", icon='COPYDOWN').action = 'COPY'
+        layout.operator("material.paint_all_slots", text="Use Active Layers for Projection", icon='TPAINT_HLT')
     if active.version == 2:
         layout.separator()
         layout.label(text=f"{obj.active_material.name} · Preview and Export Overrides", translate=False)

@@ -1320,8 +1320,9 @@ class VIEW3D_PT_paint_layers(Panel, View3DPaintPanel):
             layout.label(text="Select a material to paint layers", icon='INFO')
             draw_brush_stencil(layout, context)
             return
-        if material.paint_stack.version:
+        if material.paint_stack.version or material.native_paint.version:
             draw_material_shelf(layout, context)
+        if material.paint_stack.version:
             draw_picker(layout, context, layer=True)
         if len(obj.material_slots) > 1:
             layout.label(text=material.name, translate=False, icon='MATERIAL')

@@ -7,6 +7,13 @@ tested commit. Prefix it with `Painting: <step>` or `Sculpting: <step>`, tick it
 that commit and record test results and outstanding limitations here. Split a large
 step into lettered commits before starting it. Never push or promote automatically.
 
+## New-project beta scope
+
+Native painting is the default for fresh single-tile materials in Gu. Legacy
+painting project conversion and backward compatibility are outside Part I.
+Existing readers and frozen comparisons can remain as development tools.
+Recovery and save/reopen checks for native projects remain required.
+
 ## The artist's acceptance test
 
 Paint a character across materials and UV tiles. Put scratches on a separate layer,
@@ -90,7 +97,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4ak Preserve emission color and energy as independent editable and animated fill controls.
 - [x] 15.4al Preserve signed tangent and coat normal controls and normalize animated tangent directions after interpolation.
 - [x] 15.4am Convert the five independent core smart group types while retaining edited layer settings and generator inputs.
-- [ ] 15.4an Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+15.4an retired by scope change. No further legacy project migration required.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -260,7 +267,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3m Edit grouped steel recipe controls independently and preserve local mask and channel overrides.
 - [x] 18.3n Add native optional channels to paint and fill layers with shader routing, amount, range and canvas selection.
 - [x] 18.3o Expose UV, object and triplanar binding commands on native surface patterns.
-- [ ] 18.3p Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [x] 18.3beta Default to native painting in new single-tile material and texture set setup without Developer Extras. Follow the active native canvas in the workspace.
+- [ ] 18.3p Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -284,7 +292,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1q Isolate live shader images and recorded bases when merging and flattening to a new material. Verify edits and reload independently.
 - [x] 19.1r Preserve optional live shader coverage independently of export defaults in merged and flattened copies.
 - [x] 19.1s Prevent merge and flatten from retaining animated paths that reveal hidden layers or reference removed data. Keep unrelated animation usable.
-- [ ] 19.1t Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [ ] 19.1t Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
 - [x] 19.2c Measure simulated foreground brush events through viewport redraw during live painting at 2K and 4K. Verify all connected outputs.
@@ -299,7 +307,9 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.3c Compare ordinary painting and I/O to 14.3. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
 - [x] 19.3d Repeat each ordinary painting control in fresh processes. Report and flag individual run medians over the 5% regression limit.
 - [x] 19.3e Resolve the remaining variation at 2K and verify ordinary painting consistently stays within 5% of baseline.
-- [ ] 19.4 Make native painting the sole production path for supported stacks. Remove generated per-layer shader construction, Python compositing and duplicate runtime state. Retain isolated import and recovery tooling. Repeat the full suite with legacy evaluation unavailable. Document compatibility, backups, recovery and release measurements.
+- [ ] 19.4 Make native painting the sole production path for supported stacks. Remove generated per-layer shader construction, Python compositing and duplicate runtime state. Retain native recovery tooling. Repeat the full suite with legacy evaluation unavailable. Document compatibility, backups, recovery and release measurements.
+
+18.3beta — Local Gu background tests native_default.py and delivery_sets.py passed. Verified default setup with Developer Extras off, with and without shader nodes, native canvas lookup, independent resolutions, existing stack preservation and explicit legacy projection. No foreground or full-suite rerun. Multi-tile setup still uses the labeled legacy command.
 
 14.2 — Created and cold-verified `work/native14/corpus2` on Gu Release with `materials/backend_corpus.py -- --save DIR` and `-- --verify DIR`. Keep this local corpus immutable. The generator is committed. Source hashes, layer state, V1 portable asset, masks, artist link, CPU maps and Cycles comparison passed. The broken link and missing UDIM produced the expected diagnostics. The mixed fixture checks sculpt stack presence. Full sculpt contributions are covered separately in Part II.
 

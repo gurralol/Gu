@@ -195,7 +195,7 @@ class MATERIAL_PT_workspace(bpy.types.Panel):
             layout.label(text="Select or create a material", icon='INFO')
             layout.operator("material.new")
             return
-        if context.image_paint_object and obj.active_material.paint_stack.version:
+        if context.image_paint_object and (obj.active_material.paint_stack.version or obj.active_material.native_paint.version):
             draw_material_shelf(layout, context)
         draw_material_layers(layout, context, obj.active_material)
 
@@ -214,6 +214,12 @@ def current_target(context):
     mat = obj.active_material
     if not mat:
         return None, None, "Select a material"
+    if mat.native_paint.version:
+        stack = mat.native_paint
+        target = stack.entries.get(stack.active_uid)
+        if not target or target.kind != 'TARGET' or not target.image:
+            return mat, None, target.name if target else "Select a paint canvas"
+        return mat, target.image, target.image.name
     if not mat.paint_stack.version:
         return None, None, mat.name
     if not mat.paint_stack.active:
@@ -261,7 +267,9 @@ def sync():
             continue
         with ctx.temp_override(window=window):
             mat, image, _ = current_target(ctx)
-            if mat and image and mat.is_editable:
+            if mat and mat.native_paint.version:
+                follow(mat, image)
+            elif mat and image and mat.is_editable:
                 select_canvas(mat)
             else:
                 follow(getattr(ctx.object, 'active_material', None), None)
