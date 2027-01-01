@@ -52,7 +52,9 @@ later leaves the recorded stroke unchanged.
 There is no brush preview during the drag.
 Both editors accept still image mask tips with View Plane mapping,
 fixed rotation and no mask pressure mapping. Choose Anchored and drag to
-set the stamp radius. Color textures still require ordinary painting.
+set the stamp radius. For color decals, use a still image on an sRGB byte
+color canvas. The recorder saves the tinted RGB and alpha at release.
+These strokes use the same history version as Clone.
 
 In the Image Editor, select Clone and choose a clone image and offset.
 Use single-tile byte color images with matching size and color space.

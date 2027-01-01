@@ -25,6 +25,7 @@ def exercise():
     line = '--line' in sys.argv
     stamp = '--stamp' in sys.argv
     clone = '--clone' in sys.argv
+    colored = '--color-tip' in sys.argv
     if project:
         region = next(r for r in area.regions if r.type == 'WINDOW')
         with ctx.temp_override(area=area, region=region):
@@ -66,6 +67,18 @@ def exercise():
             pattern.update()
             equip_image(ctx, pattern, dict(kind='stamp', title="Recorded Stamp"))
             assert ctx.tool_settings.image_paint.brush.stroke_method == 'ANCHORED'
+        if colored:
+            from bl_operators.material_shelf_io import equip_image
+            pattern = bpy.data.images.new("Color stamp", width=64, height=64, alpha=True)
+            values = np.zeros((64, 64, 4), dtype=np.float32)
+            values[:, :32, 0] = 1
+            values[:, 32:, 1] = 1
+            values[..., 3] = 1
+            pattern.pixels.foreach_set(values.ravel())
+            pattern.update()
+            equip_image(ctx, pattern, dict(kind='decal', title="Colored tip"))
+            tip = ctx.tool_settings.image_paint.brush.texture
+            assert tip.image == pattern
         ctx.tool_settings.image_paint.unified_paint_settings.color = (.8, .3, .1)
         bpy.ops.ed.undo_push(message="Before recording")
 
@@ -133,6 +146,18 @@ def exercise():
     first = np.array(canvas().pixels[:])
     assert np.any(first != before)
     assert canvas()['_gu_native_dabs']['count'] == 1
+    if colored:
+        assert canvas()['_gu_native_dabs']['0'][6] == -1
+        assert first[0::4].max() > .1 and first[1::4].max() > .1 and not np.any(first[2::4])
+        ctx.tool_settings.image_paint.brush.texture = None
+        bpy.data.textures.remove(tip)
+        bpy.data.images.remove(pattern)
+        assert bpy.ops.paint.native_record(action='TOGGLE', index=0) == {'FINISHED'}
+        np.testing.assert_array_equal(canvas().pixels[:], before)
+        assert bpy.ops.paint.native_record(action='TOGGLE', index=0) == {'FINISHED'}
+        np.testing.assert_array_equal(canvas().pixels[:], first)
+        print("PASS recorded color stamp and replay after deleting the texture", flush=True)
+        return
     if line or stamp:
         assert bpy.ops.ed.undo() == {'FINISHED'}
         yield .45

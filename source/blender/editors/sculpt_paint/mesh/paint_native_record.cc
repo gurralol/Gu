@@ -187,10 +187,12 @@ static const char *change_record(wmOperator &op,
       BLI_assert(colors.size() == projected.size());
       IDP_int_set(IDP_GetPropertyFromGroup(&history, "version"), 2);
       record[Scale] = clone_scale;
+      const float3 tint = RNA_boolean_get(op.ptr, "clone") ? float3(1) : float3(record);
       for (const int64_t i : colors.index_range()) {
         float *dst = record + HeaderSize + clone_stride * i;
         std::copy_n(&projected[i].x, 4, dst);
-        std::copy_n(&colors[i].x, 3, dst + 4);
+        const float3 rgb = colors[i] * tint;
+        std::copy_n(&rgb.x, 3, dst + 4);
       }
     }
     else if (!projected.is_empty()) {
@@ -424,7 +426,7 @@ static const char *stage_record(bContext *C,
   const bool mask = item->kind == PAINT_STACK_MASK ||
                     (parent && parent->kind == PAINT_STACK_EFFECT && STREQ(parent->role, "MASK.PAINT"));
   if (mask && !colors.is_empty()) {
-    return "Select a color canvas for cloning";
+    return "Select a color canvas for sampled colors";
   }
   if (!mask && (!parent || parent->kind != PAINT_STACK_CHANNEL || !color_channel(parent->role))) {
     return "Select a color or mask canvas for recorded dabs";
@@ -561,7 +563,8 @@ static const char *stamp_uv(bContext *C,
                             Material &material,
                             const Span<float4> dabs,
                             const bool clone,
-                            Vector<float4> &texels)
+                            Vector<float4> &texels,
+                            Vector<float3> &colors)
 {
   const auto &stack = material.native_paint;
   if (const char *error = bke::material_paint::validate(stack)) {
@@ -569,20 +572,35 @@ static const char *stamp_uv(bContext *C,
   }
   Image *image = bke::material_paint::active_image(stack);
   const Brush *brush = BKE_paint_brush(&CTX_data_scene(C)->toolsettings->imapaint.paint);
-  if (!image || !brush || brush->mtex.tex ||
+  if (!image || !brush || (clone && brush->mtex.tex) ||
       (!clone && brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW))
   {
     return "Select a paint canvas and a Draw brush without a color texture";
   }
   const RecordedPaintTip tip(*brush);
-  if (!tip.valid() && (!clone || brush->mask_mtex.tex)) {
+  const RecordedPaintTip pigment(*brush, true);
+  if (brush->mtex.tex && (!pigment.valid() || !STREQ(image->colorspace_settings.name, "sRGB"))) {
+    return "Use an sRGB byte canvas and a still color image with fixed View Plane mapping";
+  }
+  if (!tip.valid() && ((!clone && !pigment.valid()) || brush->mask_mtex.tex)) {
     return "Use a still image mask with View Plane mapping and fixed rotation and pressure";
   }
   const int size = stack.resolution;
   for (const ImageTile &tile : image->tiles) {
     const int number = image->source == IMA_SRC_TILED ? tile.tile_number : 1001;
+    if (pigment.valid()) {
+      ImageUser user{};
+      BKE_imageuser_default(&user);
+      user.tile = number;
+      ImBuf *buf = BKE_image_acquire_ibuf(image, &user, nullptr);
+      const bool valid = buf && buf->byte_data() && !buf->float_data();
+      BKE_image_release_ibuf(image, buf, nullptr);
+      if (!valid) {
+        return "Use a byte color canvas for a color texture";
+      }
+    }
     const float2 origin((number - 1001) % 10, (number - 1001) / 10);
-    Map<int, float> coverage;
+    Map<int, RecordedInk> coverage;
     for (const float4 &dab : dabs) {
       const float2 center = (float2(dab.x, dab.y) - origin) * size - 0.5f;
       const float radius = dab.z;
@@ -603,8 +621,14 @@ static const char *stamp_uv(bContext *C,
             continue;
           }
           const float falloff = std::clamp((1 - d) * std::clamp(radius, 1.0f, 12.0f), 0.0f, 1.0f);
-          float &alpha = coverage.lookup_or_add(y * size + x, 0.0f);
-          alpha += (1 - alpha) * falloff * dab.w * std::min(intensity, 1.0f);
+          float4 rgba(1);
+          if (pigment.valid() && !pigment.color(delta, rgba)) {
+            return "Invalid color texture";
+          }
+          if (rgba.w > 0) {
+            coverage.lookup_or_add_default(y * size + x).add(
+                rgba.xyz(), falloff * dab.w * std::min(intensity, 1.0f) * rgba.w);
+          }
           if (coverage.size() + texels.size() > max_projected_pixels) {
             return "Split the textured stroke into smaller parts";
           }
@@ -612,7 +636,10 @@ static const char *stamp_uv(bContext *C,
       }
     }
     for (const auto entry : coverage.items()) {
-      texels.append(float4(entry.key % size, entry.key / size, number, entry.value));
+      texels.append(float4(entry.key % size, entry.key / size, number, entry.value.alpha));
+      if (pigment.valid()) {
+        colors.append(entry.value.rgb);
+      }
     }
   }
   return texels.is_empty() ? "No brush mask coverage on the active canvas" : nullptr;
@@ -657,10 +684,13 @@ static const char *stage_gesture(bContext *C,
   }
   if (!project) {
     Vector<float4> texels;
-    if (const char *error = stamp_uv(C, material, dabs, clone, texels)) {
+    Vector<float3> colors;
+    if (const char *error = stamp_uv(C, material, dabs, clone, texels, colors)) {
       return error;
     }
-    Vector<float3> colors;
+    if (RNA_boolean_get(op.ptr, "erase")) {
+      colors.clear();
+    }
     if (clone) {
       auto &stack = material.native_paint;
       Image &canvas = *bke::material_paint::active_image(stack);
@@ -673,7 +703,8 @@ static const char *stage_gesture(bContext *C,
     return stage_record(C, op, material, texels, remaining_pixels, pending, colors);
   }
   Map<Image *, Vector<float4>> coverage;
-  if (const char *error = paint_proj_record(C, op.reports, object, dabs, coverage)) {
+  Map<Image *, Vector<float3>> colors;
+  if (const char *error = paint_proj_record(C, op.reports, object, dabs, coverage, colors)) {
     return error;
   }
 
@@ -703,8 +734,12 @@ static const char *stage_gesture(bContext *C,
     {
       return "Enable recording on every material touched by the stroke";
     }
+    Span<float3> sampled;
+    if (!RNA_boolean_get(op.ptr, "erase") && colors.contains(entry.key)) {
+      sampled = colors.lookup(entry.key);
+    }
     if (const char *error = stage_record(
-            C, op, owner, coverage.lookup(entry.key), remaining_pixels, pending))
+            C, op, owner, coverage.lookup(entry.key), remaining_pixels, pending, sampled))
     {
       return error;
     }
@@ -988,7 +1023,7 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
   const bool clone = brush && brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_CLONE &&
                      CTX_wm_space_image(C);
   if (!brush || (!clone && brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW) ||
-      !ELEM(brush->blend, IMB_BLEND_MIX, IMB_BLEND_ERASE_ALPHA) || brush->mtex.tex)
+      !ELEM(brush->blend, IMB_BLEND_MIX, IMB_BLEND_ERASE_ALPHA) || (clone && brush->mtex.tex))
   {
     BKE_report(op->reports, RPT_ERROR, "Select a Draw brush without a color texture or pause recording");
     return OPERATOR_CANCELLED;
@@ -1011,7 +1046,7 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
   capture->project = CTX_wm_view3d(C) != nullptr;
   RNA_boolean_set(op->ptr, "project", capture->project);
   RNA_boolean_set(op->ptr, "clone", clone);
-  RNA_boolean_set(op->ptr, "mask_tip", brush->mask_mtex.tex != nullptr);
+  RNA_boolean_set(op->ptr, "mask_tip", brush->mask_mtex.tex || brush->mtex.tex);
   capture->image_uid = bke::material_paint::active_image(material.native_paint)->id.session_uid;
   capture->material_uid = material.id.session_uid;
   capture->radius = BKE_brush_radius_get(paint, brush);

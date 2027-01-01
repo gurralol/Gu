@@ -521,7 +521,8 @@ const char *paint_proj_record(bContext *C,
                               ReportList *reports,
                               Object &object,
                               Span<float4> dabs,
-                              Map<Image *, Vector<float4>> &coverage);
+                              Map<Image *, Vector<float4>> &coverage,
+                              Map<Image *, Vector<float3>> &colors);
 void paint_proj_stroke_done(void *ps_handle_p, wmPaintCursor *cursor);
 
 void paint_brush_color_get(const Paint *paint,

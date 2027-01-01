@@ -163,6 +163,34 @@ with bpy.context.temp_override(**view()):
     np.testing.assert_array_equal(pixels(), before)
     record(action='TOGGLE', index=1)
     np.testing.assert_array_equal(pixels(), masked)
+    brush = bpy.context.tool_settings.image_paint.brush
+    tip = bpy.data.textures.new("Red and green", type='IMAGE')
+    values[:, :, :3] = 0
+    values[:, :32, 0] = 1
+    values[:, 32:, 1] = 1
+    values[..., 3] = .5
+    pattern.pixels.foreach_set(values.ravel())
+    pattern.update()
+    tip.image = pattern
+    brush.texture = tip
+    brush.texture_slot.map_mode = 'RANDOM'
+    dabs = [dict(mouse=(1, .5), size=10, pressure=1)]
+    rejected(mask_tip=True, stroke=dabs)
+    brush.texture_slot.map_mode = 'VIEW_PLANE'
+    record(action='TOGGLE', index=1)
+    record(mask_tip=True, stroke=dabs, color=(1, .8, 1))
+    colored = pixels()
+    assert active()['_gu_native_dabs']['version'] == 2
+    assert np.any(colored[0, 0::4] > .1) and np.any(colored[1, 1::4] > .1)
+    assert .4 < colored[1, 3::4].max() < .6, colored[1, 3::4].max()
+    brush.texture = None
+    bpy.data.textures.remove(tip)
+    bpy.data.images.remove(pattern)
+    record(action='TOGGLE', index=2)
+    np.testing.assert_array_equal(pixels(), before)
+    record(action='TOGGLE', index=2)
+    np.testing.assert_array_equal(pixels(), colored)
+    print("PASS colored UDIM stamp, fractional alpha and independent replay")
 bpy.ops.paint.texture_paint_toggle()
 print("PASS textured stroke across the UDIM seam and empty stamp refusal")
 active().tiles[1].pixels[7] = .42

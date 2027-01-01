@@ -6637,7 +6637,8 @@ const char *paint_proj_record(bContext *C,
                               ReportList *reports,
                               Object &object,
                               Span<float4> dabs,
-                              Map<Image *, Vector<float4>> &coverage)
+                              Map<Image *, Vector<float4>> &coverage,
+                              Map<Image *, Vector<float3>> &colors)
 {
   if (dabs.is_empty() || !CTX_wm_view3d(C) || !CTX_wm_region_view3d(C) ||
       object.type != OB_MESH || !(object.mode & OB_MODE_TEXTURE_PAINT))
@@ -6647,13 +6648,17 @@ const char *paint_proj_record(bContext *C,
   Scene &scene = *CTX_data_scene(C);
   ImagePaintSettings &settings = scene.toolsettings->imapaint;
   const Brush *brush = BKE_paint_brush(&settings.paint);
-  if (!brush || brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW || brush->mtex.tex ||
+  if (!brush || brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW ||
       settings.mode != IMAGEPAINT_MODE_MATERIAL ||
       !ED_paint_proj_mesh_data_check(scene, object, nullptr, nullptr, nullptr, nullptr))
   {
-    return "Select a Draw brush without a color texture and a material canvas on a UV mesh";
+    return "Select a Draw brush and a material canvas on a UV mesh";
   }
   const RecordedPaintTip tip(*brush);
+  const RecordedPaintTip pigment(*brush, true);
+  if (brush->mtex.tex && !pigment.valid()) {
+    return "Use a still color image with View Plane mapping and fixed rotation";
+  }
   if (brush->mask_mtex.tex && !tip.valid()) {
     return "Use a still image mask with View Plane mapping and fixed rotation and pressure";
   }
@@ -6669,8 +6674,8 @@ const char *paint_proj_record(bContext *C,
   /* Retain the strongest sample at a seam for each dab. Each subsequent dab
    * accumulates over earlier coverage. Pixels are resolved once, on release. */
   using Texel = std::pair<Image *, int64_t>;
-  Map<Texel, float> result;
-  Map<Texel, float> stamp;
+  Map<Texel, RecordedInk> result;
+  Map<Texel, RecordedInk> stamp;
   const char *error = nullptr;
   for (const float4 &dab : dabs) {
     stamp.clear();
@@ -6719,8 +6724,24 @@ const char *paint_proj_record(bContext *C,
             }
             weight *= std::min(intensity, 1.0f);
           }
-          float &value = stamp.lookup_or_add(key, 0.0f);
-          value = std::max(value, weight);
+          float4 rgba(1);
+          if (pigment.valid()) {
+            if (!target.ibuf->byte_buffer.colorspace || target.ibuf->float_data() ||
+                !IMB_colormanagement_space_is_srgb(target.ibuf->byte_buffer.colorspace) ||
+                !pigment.color((float2(pixel.projCoSS) - point) / dab.z, rgba))
+            {
+              error = "Use an sRGB byte canvas and a valid color texture";
+              break;
+            }
+            weight *= rgba.w;
+            if (weight <= 0) {
+              continue;
+            }
+          }
+          RecordedInk &value = stamp.lookup_or_add_default(key);
+          if (weight > value.alpha) {
+            value = {rgba.xyz(), weight};
+          }
           if (stamp.size() > 1048576) {
             error = "Split the projected stroke into smaller parts";
             break;
@@ -6738,8 +6759,7 @@ const char *paint_proj_record(bContext *C,
       break;
     }
     for (const auto entry : stamp.items()) {
-      float &value = result.lookup_or_add(entry.key, 0.0f);
-      value += (1 - value) * entry.value;
+      result.lookup_or_add_default(entry.key).add(entry.value.rgb, entry.value.alpha);
     }
     if (result.size() > 1048576) {
       error = "Split the projected stroke into smaller parts";
@@ -6754,7 +6774,10 @@ const char *paint_proj_record(bContext *C,
     const auto [image, index] = entry.key;
     const int64_t pixel = index % area;
     coverage.lookup_or_add_default(image).append(
-        float4(pixel % stride, pixel / stride, index / area, entry.value));
+        float4(pixel % stride, pixel / stride, index / area, entry.value.alpha));
+    if (pigment.valid()) {
+      colors.lookup_or_add_default(image).append(entry.value.rgb);
+    }
   }
   return nullptr;
 }
