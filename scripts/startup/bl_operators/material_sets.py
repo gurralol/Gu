@@ -227,13 +227,17 @@ def draw_sets(layout, context):
     if active.version == 2:
         layout.separator()
         layout.label(text=f"{obj.active_material.name} · Preview and Export Overrides", translate=False)
-        for i, item in enumerate(active.delivery.overrides):
-            row = layout.row(align=True)
-            row.prop(item, 'enabled', text="")
-            row.label(text=dict((k, v) for k, v, _ in ROLES)[item.role])
-            row.prop(item, 'image', text="")
-            row.operator('material.set_override', text="", icon='X').remove = i
-        layout.operator_menu_enum("material.set_override", "role", text="Add Map Override", icon='ADD')
+        draw_overrides(layout, active)
+
+
+def draw_overrides(layout, active):
+    for i, item in enumerate(active.delivery.overrides):
+        row = layout.row(align=True)
+        row.prop(item, 'enabled', text="")
+        row.label(text=dict((k, v) for k, v, _ in ROLES)[item.role])
+        row.prop(item, 'image', text="")
+        row.operator('material.set_override', text="", icon='X').remove = i
+    layout.operator_menu_enum("material.set_override", "role", text="Add Map Override", icon='ADD')
 
 
 class MATERIAL_PT_texture_sets(bpy.types.Panel):

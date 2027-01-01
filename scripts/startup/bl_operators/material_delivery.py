@@ -245,6 +245,9 @@ def draw(layout, stack):
     layout.prop(template, 'source')
     if stack.id_data.native_paint.version and template.source == 'PAINT':
         layout.prop(stack, 'normal_strength')
+    if stack.id_data.native_paint.version and template.source != 'BAKE':
+        from .material_sets import draw_overrides
+        draw_overrides(layout, stack)
     if template.source == 'BAKE':
         layout.prop(template, 'pass_type')
         layout.label(text="RGB only · use the Unlit preset", icon='INFO')

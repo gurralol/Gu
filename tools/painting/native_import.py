@@ -612,8 +612,12 @@ def issues(material, *, reference_size=None, bounds=None):
     if not stack.active or not material.node_tree:
         yield "No active layer or legacy shader"
         return
-    if stack.delivery.overrides:
-        yield "Resolve and remove texture set overrides before converting"
+    for override in stack.delivery.overrides:
+        image = override.image
+        if (not image or not image.packed_files or image.is_dirty or image.is_missing or
+                image.source not in {'GENERATED', 'FILE', 'TILED'} or '_gu_history' in image or
+                (image.source == 'TILED' and len(image.tiles) != len(image.packed_files))):
+            yield "Pack all texture set overrides before converting"
     if stack.version == 2:
         yield from material_stack_v2.issues(stack)
     else:
@@ -771,6 +775,11 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None):
         material_delivery.copy(legacy.template, settings.template)
         settings.normal_strength = legacy.normal_strength
         settings.delivery.enabled = legacy.delivery.enabled
+        for override in legacy.delivery.overrides:
+            entry = settings.delivery.overrides.add()
+            entry.role = override.role
+            entry.enabled = override.enabled
+            entry.image = duplicate(override.image)
         native = result.native_paint
         native.initialize(resolution=legacy.resolution)
         folders = set()

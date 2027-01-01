@@ -32,6 +32,23 @@ def resolution(stack):
     return native.resolution if native.version else stack.resolution
 
 
+def override_ids(stack):
+    ids = {}
+    if stack.template.source != 'BAKE':
+        for item in stack.delivery.overrides:
+            if not item.enabled:
+                continue
+            if item.role in ids:
+                raise ValueError(f"Remove duplicate {item.role} overrides")
+            image = item.image
+            if not image or image.is_missing:
+                raise ValueError(f"Restore the {item.role} override")
+            if item.role not in {'color', 'emission'} and not image.colorspace_settings.is_data:
+                raise ValueError(f"{image.name}: choose Non-Color for {item.role}")
+            ids[item.role] = image.session_uid
+    return tuple(ids.get(role, 0) for role, *_ in material_sets.ROLES)
+
+
 def native_map(stack, tile, item, *, bake=None):
     from uuid import uuid4
     from .material_graph import pixels
@@ -48,7 +65,7 @@ def native_map(stack, tile, item, *, bake=None):
     name = ".delivery-" + uuid4().hex
     result = bpy.ops.paint.native_pack_map(
         material_uid=stack.id_data.session_uid, bake_uid=bake.session_uid if bake else 0, tile=tile, output=name,
-        material_channels=template.source == 'MATERIAL',
+        material_channels=template.source == 'MATERIAL', overrides=override_ids(stack),
         red=routes[0], green=routes[1], blue=routes[2], alpha=routes[3],
         constants=constants, invert=invert, padding=template.padding,
         normal_strength=stack.normal_strength, directx=template.convention == 'DIRECTX',
@@ -77,8 +94,7 @@ def check_native(stack):
         from .paint_stack import principled
         if not principled(stack.id_data):
             raise ValueError("Connect a Principled surface for Material Channels")
-    if any(item.enabled for item in stack.delivery.overrides):
-        raise ValueError("Disable legacy export overrides before a native paint delivery")
+    override_ids(stack)
     channels = {entry.role for entry in stack.id_data.native_paint.entries if entry.kind == 'CHANNEL'}
     for item in stack.template.maps:
         if not item.enabled:

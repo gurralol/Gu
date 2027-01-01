@@ -176,7 +176,11 @@ def test(folder):
     group.parent_uid = ""
     stack.delivery.overrides.add().enabled = False
     assert any("overrides" in error for error in native_import.issues(mat))
-    stack.delivery.overrides.clear()
+    override = stack.delivery.overrides[0]
+    override.image = bpy.data.images.new("Stored Override", 7, 5, alpha=True, float_buffer=True)
+    override.image.pixels[:] = (.45, .2, .4, 1.) * 35
+    override.image.update()
+    override.image.pack()
     stack.delivery.enabled = False
     stack.delivery.locked = True
     stack.normal_strength = 6.25
@@ -185,6 +189,7 @@ def test(folder):
     stack.template.pattern = "{object}_{map}_{udim}"
     saved = native_import.convert_copy(mat)
     assert all(item.locked for item in saved.native_paint.entries if item.kind == 'LAYER')
+    assert saved.paint_stack.delivery.overrides[0].image != override.image
     stack.template.maps.clear()
     stack.template.padding = 1
     stack.delivery.enabled = True
@@ -198,6 +203,8 @@ def test(folder):
         saved = bpy.data.materials[saved_name]
         settings = saved.paint_stack
         assert not settings.layers and not settings.delivery.enabled and settings.normal_strength == 6.25
+        override = settings.delivery.overrides[0]
+        assert not override.enabled and abs(override.image.pixels[0] - .45) < 1e-6
         assert settings.template.pattern == "{object}_{map}_{udim}" and settings.template.padding == 5
         assert settings.template.convention == 'DIRECTX'
         assert [r.source for r in settings.template.maps["ORM"].routes] == [

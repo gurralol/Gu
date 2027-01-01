@@ -164,6 +164,10 @@ For **Bake Shader**, select the source UV map and use a material with one
 Principled shader. Apply **Unlit** for an RGBA output. Cycles uses a temporary
 copy with freshly evaluated native paint, even if the original shader is
 disconnected from the stack or still shows an older published image.
+Use **Add Map Override** in Output Template for a delivery-only replacement.
+Regular images repeat per tile. Tiled images need every requested tile.
+Pack overrides before migration. Bake Shader reads the actual shader and
+ignores template overrides.
 Route a custom channel by its identifier. Use linear EXR for signed values.
 The export pauses between files for cancellation. Keep the scene and frame
 unchanged until it finishes.

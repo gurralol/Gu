@@ -31,9 +31,73 @@
 namespace blender {
 namespace {
 
+static constexpr const char *override_roles[] = {
+    "color", "metallic", "roughness", "height", "normal", "opacity", "ao", "emission"};
+
+static const char *read_override(Image &image,
+                                 const StringRef role,
+                                 const int tile,
+                                 const int size,
+                                 MutableSpan<float4> plane)
+{
+  ImageUser user{};
+  BKE_imageuser_default(&user);
+  user.tile = image.source == IMA_SRC_TILED ? tile : 1001;
+  const ImageTile *requested = BKE_image_get_tile(&image, user.tile);
+  if (!requested || requested->tile_number != user.tile) {
+    return "Missing paint override tile";
+  }
+  ImBuf *buf = BKE_image_acquire_ibuf(&image, &user, nullptr);
+  if (!buf || buf->channels != 4 || (!buf->byte_data() && !buf->float_data())) {
+    BKE_image_release_ibuf(&image, buf, nullptr);
+    return "Cannot read paint override";
+  }
+  const auto texel = [&](int x, int y) {
+    const int64_t p = int64_t(std::clamp(y, 0, buf->y - 1)) * buf->x + std::clamp(x, 0, buf->x - 1);
+    if (buf->float_data()) {
+      return float4(buf->float_data() + 4 * p);
+    }
+    return float4(uchar4(buf->byte_data() + 4 * p)) / 255.0f;
+  };
+  const bool normal = role == "normal";
+  const bool color = role == "color";
+  const bool premul = image.alpha_mode == IMA_ALPHA_PREMUL;
+  const bool scalar = !normal && !color && role != "emission";
+  const char *error = nullptr;
+  for (int y = 0; y < size && !error; y++) {
+    const float v = ((y + 0.5f) / size) * buf->y - 0.5f;
+    const int j = int(std::floor(v));
+    for (int x = 0; x < size; x++) {
+      const float u = ((x + 0.5f) / size) * buf->x - 0.5f;
+      const int i = int(std::floor(u));
+      const float4 bottom = math::interpolate(texel(i, j), texel(i + 1, j), u - i);
+      const float4 top = math::interpolate(texel(i, j + 1), texel(i + 1, j + 1), u - i);
+      float4 value = math::interpolate(bottom, top, v - j);
+      if (normal) {
+        const float3 direction = value.xyz() * 2 - 1;
+        if (math::length_squared(direction) < 1e-16f) {
+          error = "Tangent normals need a nonzero direction";
+          break;
+        }
+        value = float4(math::normalize(direction) * 0.5f + 0.5f, 1);
+      }
+      else if (color && !premul) {
+        value = float4(value.xyz() * value.w, value.w);
+      }
+      else if (!color) {
+        value = float4(scalar ? float3(value.x) : value.xyz(), 1);
+      }
+      plane[y * size + x] = value;
+    }
+  }
+  BKE_image_release_ibuf(&image, buf, nullptr);
+  return error;
+}
+
 /* Each file is packed from one immutable evaluation per referenced channel.
  * Keep just one channel plane resident alongside the result, even at 8K. */
-static const char *pack_map(const MaterialPaintData &stack,
+static const char *pack_map(Main &main,
+                            const MaterialPaintData &stack,
                             const PaintMaterialBases *bases,
                             Image *bake,
                             PointerRNA *props,
@@ -88,10 +152,27 @@ static const char *pack_map(const MaterialPaintData &stack,
   Array<float> coverage(alpha ? output.size() : 0);
   Array<float4> plane(output.size());
   output.fill(constants);
+  int overrides[ARRAY_SIZE(override_roles)];
+  RNA_int_get_array(props, "overrides", overrides);
   for (const std::string &role : inputs) {
+    int uid = 0;
+    for (const int index : IndexRange(ARRAY_SIZE(override_roles))) {
+      if (role == override_roles[index]) {
+        uid = overrides[index];
+      }
+    }
     const bool present = std::any_of(
         roles.begin(), roles.end(), [&](const char *name) { return name == role; });
-    if (bake && role == "color") {
+    if (uid) {
+      Image *image = id_cast<Image *>(BKE_libblock_find_session_uid(&main, ID_IM, uid));
+      if (!image) {
+        return "Missing paint override image";
+      }
+      if (const char *error = read_override(*image, role, tile, size, plane)) {
+        return error;
+      }
+    }
+    else if (bake && role == "color") {
       ImBuf *buf = BKE_image_acquire_ibuf(bake, nullptr, nullptr);
       if (!buf || !buf->float_data() || buf->x != size || buf->y != size || buf->channels != 4) {
         BKE_image_release_ibuf(bake, buf, nullptr);
@@ -129,7 +210,7 @@ static const char *pack_map(const MaterialPaintData &stack,
     if (color && (alpha || padding)) {
       for (const int64_t p : output.index_range()) {
         if (alpha) {
-          coverage[p] = bases ? 1.0f : plane[p].w;
+          coverage[p] = bases && !uid ? 1.0f : plane[p].w;
         }
         if (padding && plane[p].w > 0) {
           distance[p] = 0;
@@ -154,7 +235,7 @@ static const char *pack_map(const MaterialPaintData &stack,
         base = bases->emission;
       }
     }
-    const bool over_base = bases && (color || height || opacity || role == "roughness" ||
+    const bool over_base = bases && !uid && (color || height || opacity || role == "roughness" ||
                                       role == "metallic" || role == "emission");
     for (int c = 0; c < 4; c++) {
       if (color && routes[c] == "coverage") {
@@ -276,7 +357,7 @@ static wmOperatorStatus pack_exec(bContext *C, wmOperator *op)
   if (buf && buf->float_data()) {
     MutableSpan<float4> pixels(reinterpret_cast<float4 *>(buf->float_data_for_write()),
                                int64_t(size) * size);
-    error = pack_map(material->native_paint, use_bases ? &bases : nullptr, bake, op->ptr, pixels);
+    error = pack_map(*main, material->native_paint, use_bases ? &bases : nullptr, bake, op->ptr, pixels);
   }
   BKE_image_release_ibuf(image, buf, nullptr);
   if (error) {
@@ -390,6 +471,8 @@ void PAINT_OT_native_pack_map(wmOperatorType *ot)
   ot->exec = pack_exec;
   ot->flag = OPTYPE_INTERNAL;
   RNA_def_int(ot->srna, "material_uid", 0, 0, INT_MAX, "Material", "", 0, INT_MAX);
+  RNA_def_int_array(ot->srna, "overrides", ARRAY_SIZE(override_roles), nullptr, 0, INT_MAX,
+                    "Override Images", "Image session identifiers in texture set order", 0, INT_MAX);
   RNA_def_boolean(ot->srna, "material_channels", false, "Material Channels", "");
   RNA_def_int(ot->srna, "bake_uid", 0, 0, INT_MAX, "Bake", "Optional Cycles result", 0, INT_MAX);
   RNA_def_string(ot->srna, "output", nullptr, 63, "Output", "New image name");

@@ -142,7 +142,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2c Evaluate paint-only export templates and pack RGBA in native code for versioned deliveries across materials and sparse tiles.
 - [x] 18.2d Bake the current native revision in an isolated Cycles scene and route the resulting pixels through native template packing.
 - [x] 18.2e Support Material Channels delivery over original constant Principled inputs with and without the native adapter.
-- [ ] 18.2f Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [x] 18.2f Implement native template image overrides, preserve independent overrides during migration and verify sampling and missing tiles.
+- [ ] 18.2g Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -705,6 +706,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2d — Isolated Cycles Combined and Emit deliveries passed with the adapter disconnected and with stale published red over newly painted blue. Confirmed current color, preserved original graph, dirty canvas and unchanged scene, world, object data, material and image counts. Legacy source and native publish tests passed. Requires one Principled shader and the active UV map. Bakes per output file.
 
 18.2e — Compared fractional paint over RGB, roughness, metallic, emission and alpha constants before and after connecting the adapter. Verified original paint coverage separately. A procedural input failed with cleanup. All native export, native publish and legacy source tests passed.
+
+18.2f — Eight image overrides matched independent 7×5 bilinear sampling, normalized normals, fractional alpha and scalar routes. Missing UDIM rejected and source paint unchanged. Frozen conversion copied a packed override independently and reopened its pixels. Legacy sets, templates, sources, portable and animation passed. Overrides apply to delivery, not shader baking.
 
 ## Part II — Harden and optimize native sculpt layers
 

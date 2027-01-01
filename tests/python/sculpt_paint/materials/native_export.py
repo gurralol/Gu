@@ -36,6 +36,48 @@ def verify(path, tiles=None, directx=False):
     assert {file.name for file in path.iterdir()} == expected
 
 
+def override_test(folder):
+    from bl_operators import material_delivery as delivery, material_delivery_batch as batch
+    from bl_operators.material_channels import read_texture, normalize
+    mat = bpy.context.object.active_material
+    assert bpy.ops.paint.native_layer(action='START', resolution=32) == {'FINISHED'}
+    settings = mat.paint_stack
+    source = evaluate('color')
+    images = {}
+    for i, role in enumerate(('color', 'metallic', 'roughness', 'height', 'normal', 'opacity', 'ao', 'emission')):
+        assert bpy.ops.material.set_override(role=role) == {'FINISHED'}
+        entry = settings.delivery.overrides[-1]
+        image = entry.image = bpy.data.images.new(role, 7, 5, alpha=True, float_buffer=role != 'metallic')
+        image.colorspace_settings.name = 'Non-Color'
+        image.alpha_mode = 'CHANNEL_PACKED'
+        image.pixels[:] = np.random.default_rng(i).random(7*5*4, dtype=np.float32)
+        image.update()
+        images[role] = read_texture(image, 32, 1001)
+    fields = {role: value[..., :3] for role, value in images.items()}
+    fields['normal'] = normalize(fields['normal']*2-1)*.5+.5
+    fields['coverage'] = images['color'][..., 3:]
+    fields['alpha'] = fields['coverage']*fields['opacity'][..., :1]
+    for name, routes in [('Color', ('color.r', 'color.g', 'color.b', 'alpha')),
+                         ('Normal', ('normal.r', 'normal.g', 'normal.b', 'coverage')),
+                         ('Scalar', ('metallic', 'roughness', 'height', 'ao')),
+                         ('Emission', ('emission.r', 'emission.g', 'emission.b', 'opacity'))]:
+        item = delivery.add(settings.template, name, routes, fmt='EXR')
+        expected = delivery.routed(settings.template, item, fields)
+        actual = batch.native_map(settings, 1001, item)
+        np.testing.assert_allclose(actual, expected, atol=2e-6, err_msg=name)
+    batch.publish(bpy.context, folder)
+    np.testing.assert_array_equal(evaluate('color'), source)
+    entry = settings.delivery.overrides[0]
+    entry.image = bpy.data.images.new("Missing UV Tile", 32, 32, alpha=True, tiled=True)
+    try:
+        batch.native_map(settings, 1011, settings.template.maps[0])
+    except RuntimeError as error:
+        assert 'tile' in str(error), error
+    else:
+        raise AssertionError("Replaced a missing override tile with 1001")
+    print("PASS eight native overrides, 7x5 linear sampling, missing tile and authored paint unchanged")
+
+
 def bases_test(folder):
     from bl_operators import material_delivery as delivery, material_delivery_batch as batch
     from bl_operators.paint_stack import principled
@@ -259,6 +301,8 @@ def test(folder):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
+        override_test(Path(tmp))
+        bpy.ops.wm.read_factory_settings(use_empty=False)
         bases_test(Path(tmp))
         bpy.ops.wm.read_factory_settings(use_empty=False)
         bake_test(Path(tmp))
