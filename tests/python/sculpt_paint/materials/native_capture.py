@@ -128,7 +128,12 @@ def exercise():
         assert not any(op.bl_idname == name for op in window.modal_operators)
 
     before = np.array(canvas().pixels[:])
-    if '--region' in sys.argv:
+    if '--region' in sys.argv or '--ribbon' in sys.argv or '--stitches' in sys.argv:
+        path = '--region' not in sys.argv
+        if path:
+            ctx.scene.material_surface.native_tool = 'RIBBON' if '--ribbon' in sys.argv else 'STITCHES'
+            ctx.scene.material_surface.width = .24
+            ctx.scene.material_surface.spacing = .26
         with ctx.temp_override(area=area, region=region):
             ctx.scene.material_surface.native_mode = 'FACE'
             assert bpy.ops.material.surface_draw('INVOKE_DEFAULT') == {'RUNNING_MODAL'}
@@ -143,6 +148,14 @@ def exercise():
         send('MOUSEMOVE', dx=-12, dy=12)
         send('LEFTMOUSE', 'PRESS', dx=-12, dy=12)
         send('LEFTMOUSE', 'RELEASE', dx=-12, dy=12)
+        if path:
+            yield .2
+            send('MOUSEMOVE', dx=-25, dy=12)
+            send('LEFTMOUSE', 'PRESS', dx=-25, dy=12)
+            send('LEFTMOUSE', 'RELEASE', dx=-25, dy=12)
+            yield .2
+            send('RET', 'PRESS')
+            send('RET', 'RELEASE')
         yield .6
         painted = np.array(canvas().pixels[:])
         assert np.any(painted != before)
@@ -153,7 +166,7 @@ def exercise():
         assert bpy.ops.ed.redo() == {'FINISHED'}
         yield .4
         np.testing.assert_array_equal(canvas().pixels[:], painted)
-        print("PASS native polygon pick, cancel and joint undo", project, flush=True)
+        print("PASS native surface pick, cancel and joint undo", ctx.scene.material_surface.native_tool, project, flush=True)
         return
     if clone and not project and '--change' in sys.argv:
         settings = ctx.tool_settings.image_paint

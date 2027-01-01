@@ -95,7 +95,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4o Resolve face, connected element, UV island and material fills into native recorded transactions across texture sets.
 - [x] 16.4p Match visible texels by packed material and object IDs during native region fills.
 - [x] 16.4q Compress native fill histories by row and verify full 2K Replace, mixed-format replay and malformed input.
-- [ ] 16.4r Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4r Resolve world-space ribbons and stitches against visible triangles and record native coverage in both editors.
+- [ ] 16.4s Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -735,6 +736,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 16.4p — Native record passed cross-set Material ID, Object ID, clear-only Replace, uncovered picks, missing tiles, ambiguous map refusal and replay after source changes. Editor undo tests and isolated foreground picks in both editors passed.
 
 16.4q — A full 2048² half-strength Replace stored 4,096 runs instead of 8,388,608 texels. All alpha values, toggles after reopen, mixed clone and fill history, malformed and overlapping run refusal, editor undo and foreground UI passed. Version 3 is required to replay row fills.
+
+16.4r — All 32 native and surface CTests passed. Six ribbon/stitch fixtures matched the original coverage within 0.002 including loops, caps, profiles, stripes, taper and manual tangents. Foreground pick, cancel and undo/redo passed for both tools in both editors. Resolved replay is independent of geometry and brush changes. Handle re-editing follows.
 
 ## Part II — Harden and optimize native sculpt layers
 

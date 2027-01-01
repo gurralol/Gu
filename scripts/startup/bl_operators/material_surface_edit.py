@@ -26,7 +26,8 @@ def knob(center, color):
 
 
 class Handles:
-    def __init__(self, context, surface, region, points):
+    def __init__(self, context, surface, region, points, tool=None):
+        self.tool = tool or context.scene.material_surface.tool
         self.region = region
         self.area = context.area
         self.editor = self.area.type == 'IMAGE_EDITOR'
@@ -55,7 +56,7 @@ class Handles:
         try:
             gpu.state.line_width_set(2.)
             opt = bpy.context.scene.material_surface
-            if opt.tool == 'DECAL' and not self.editor and opt.image:
+            if self.tool == 'DECAL' and not self.editor and opt.image:
                 from . import material_surface_projection as projection, material_surface_source as source
                 try:
                     origin, u, v, _, size = projection.axes(self.surface, self.points, source.settings(opt))
@@ -66,7 +67,7 @@ class Handles:
                         draw('LINE_LOOP', border, (.25, .75, 1., 1.))
                 except ValueError:
                     pass
-            if opt.tool == 'TRAILS' and not self.editor:
+            if self.tool == 'TRAILS' and not self.editor:
                 from . import material_surface_source as source
                 try:
                     for trail in source.trails.integrate(self.surface, self.points, source.settings(opt)):
@@ -75,7 +76,7 @@ class Handles:
                             draw('LINE_STRIP', projected, (.14, .8, 1., 1.))
                 except ValueError:
                     pass
-            if len(coords) > 1 and opt.tool not in {'STAMP', 'TRAILS'}:
+            if len(coords) > 1 and self.tool not in {'STAMP', 'TRAILS'}:
                 closed = bpy.context.scene.material_surface.closed
                 draw('LINE_LOOP' if closed else 'LINE_STRIP', coords, (1., .49, .08, 1.))
             for center in coords:
@@ -108,11 +109,11 @@ class Handles:
                     if co is not None and (mouse-co).length <= 10:
                         self.drag = (index, key or ('tangent' if event.shift else ''))
                         return
-            if context.scene.material_surface.tool == 'DECAL' and len(points) == 2:
+            if self.tool == 'DECAL' and len(points) == 2:
                 points.pop()
             points.append(self.surface.pick(context, region, mouse))
             points[-1]['pressure'] = float(event.pressure) if event.is_tablet else 1.
-            if len(points) > 1 and context.scene.material_surface.tool == 'CLONE':
+            if len(points) > 1 and self.tool == 'CLONE':
                 self.drag = (len(points)-1, 'stroke')
             else:
                 self.drag = (len(points)-1, 'tangent' if event.shift else '')
@@ -127,7 +128,7 @@ class Handles:
                 points[index][key] = hit
             else:
                 points[index].update(hit)
-                if event.is_tablet and context.scene.material_surface.tool == 'STAMP':
+                if event.is_tablet and self.tool == 'STAMP':
                     # Contact can begin below a pen's useful pressure range. Track the peak
                     # until release instead of committing a near-zero height immediately.
                     points[index]['pressure'] = max(points[index].get('pressure', 0.), float(event.pressure))

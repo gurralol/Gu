@@ -25,6 +25,7 @@
 #include "WM_types.hh"
 
 #include "paint_native_region.hh"
+#include "paint_native_path.hh"
 
 namespace blender {
 namespace {
@@ -132,6 +133,7 @@ static const char *rasterize(const Mesh &mesh,
                              const Span<Material *> materials,
                              const Span<bool> selected,
                              const IDSelection &ids,
+                             const NativeSurfacePath *path,
                              const bool replace,
                              int64_t &limit,
                              PaintRegion &region)
@@ -144,9 +146,11 @@ static const char *rasterize(const Mesh &mesh,
   }
   const Span<int3> tris = mesh.corner_tris();
   const Span<int> faces = mesh.corner_tri_faces();
-  Array<uint8_t> seen(int64_t(size) * size);
+  Array<uint8_t> seen(path ? 0 : int64_t(size) * size);
+  Array<float> coverage(path ? int64_t(size) * size : 0);
   for (const ImageTile &tile : image->tiles) {
     seen.fill(0);
+    coverage.fill(0);
     const int number = tile.tile_number;
     const float4 *map = ids.role ? ids.pixels(stack, number) : nullptr;
     if (ids.role && !map) {
@@ -170,6 +174,15 @@ static const char *rasterize(const Mesh &mesh,
       if (std::abs(det) < 1e-10) {
         continue;
       }
+      float3 base{}, edge_u{}, edge_v{}, normal{};
+      if (path) {
+        const int3 tri = tris[i];
+        const Span<int> verts = mesh.corner_verts();
+        base = path->positions[verts[tri.x]];
+        edge_u = path->positions[verts[tri.y]] - base;
+        edge_v = path->positions[verts[tri.z]] - base;
+        normal = math::normalize(math::cross(edge_u, edge_v));
+      }
       const double2 lo = math::min(a, math::min(b, c));
       const double2 hi = math::max(a, math::max(b, c));
       const int2 start(math::clamp(math::ceil(lo), double2(0), double2(size)));
@@ -182,13 +195,29 @@ static const char *rasterize(const Mesh &mesh,
           if (std::min({p, q, 1 - p - q}) < -1e-7) {
             continue;
           }
-          uint8_t &flags = seen[y * size + x];
           const int index = y * size + x;
+          if (path) {
+            const float3 world = base + float(p) * edge_u + float(q) * edge_v;
+            coverage[index] = std::max(coverage[index], path->coverage(world, normal));
+            continue;
+          }
+          uint8_t &flags = seen[index];
           const bool match = !map || (map[index].w > 0 && map[index].x == ids.value);
           flags |= replace ? 1 : 0;
           flags |= match && selected[face] ? 2 : 0;
         }
       }
+    }
+    if (path) {
+      for (const int64_t i : coverage.index_range()) {
+        if (coverage[i] > 0) {
+          if (--limit < 0) {
+            return "Split the surface stroke into smaller paths";
+          }
+          region.fill.append(float4(i % size, i / size, number, coverage[i]));
+        }
+      }
+      continue;
     }
     /* Store each contiguous row interval once, independent of face order and overlap. */
     for (const int flag : {1, 2}) {
@@ -243,7 +272,8 @@ const char *native_region_resolve(bContext *C,
   }
   const auto slots = *attributes.lookup_or_default<int>("material_index", bke::AttrDomain::Face, 0);
   const auto hidden = *original.attributes().lookup_or_default<bool>(".hide_poly", bke::AttrDomain::Face, false);
-  const bool sets = RNA_boolean_get(op.ptr, "region_sets");
+  const bool is_path = RNA_enum_get(op.ptr, "path_tool") != 0;
+  const bool sets = !is_path && RNA_boolean_get(op.ptr, "region_sets");
   const Material *active = BKE_object_material_get(&object, object.actcol);
   Array<Material *> materials(mesh->faces_num, nullptr);
   Array<bool> visible(mesh->faces_num, false);
@@ -263,9 +293,15 @@ const char *native_region_resolve(bContext *C,
   }
   const Span<float2> coords = uv.varray.get_internal_span();
   const RegionMode mode = RegionMode(RNA_enum_get(op.ptr, "region_mode"));
-  const Array<bool> selected = select_faces(*mesh, coords, visible, slots, seed, mode);
+  Array<bool> selected = select_faces(*mesh, coords, visible, slots, seed, is_path ? BakedID : mode);
+  NativeSurfacePath path;
+  if (is_path) {
+    if (const char *error = path.prepare(op, *evaluated, *mesh, visible)) {
+      return error;
+    }
+  }
   IDSelection ids;
-  if (mode == BakedID) {
+  if (!is_path && mode == BakedID) {
     ids.role = RNA_enum_get(op.ptr, "region_id_role") ? "OBJECT_ID" : "MATERIAL_ID";
     float2 hit;
     RNA_float_get_array(op.ptr, "region_uv", hit);
@@ -304,7 +340,7 @@ const char *native_region_resolve(bContext *C,
     }
     regions.append(PaintRegion{mat, {}, {}});
     PaintRegion &region = regions.last();
-    if (const char *error = rasterize(*mesh, coords, materials, selected, ids,
+    if (const char *error = rasterize(*mesh, coords, materials, selected, ids, is_path ? &path : nullptr,
                                       RNA_boolean_get(op.ptr, "region_replace"), limit, region))
     {
       return error;
@@ -319,6 +355,7 @@ const char *native_region_resolve(bContext *C,
 
 void native_region_properties(wmOperatorType *ot)
 {
+  native_path_properties(ot);
   static const EnumPropertyItem modes[] = {
       {Face, "FACE", 0, "Face", "Picked polygon"},
       {Element, "ELEMENT", 0, "Connected Element", "Visible edge-connected polygons"},

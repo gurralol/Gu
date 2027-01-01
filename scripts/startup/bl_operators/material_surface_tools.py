@@ -81,6 +81,7 @@ class MaterialSurfaceSettings(PropertyGroup):
     travel: FloatProperty(name="Travel", min=.0001, default=.65, subtype='DISTANCE')
     turbulence: FloatProperty(name="Turbulence", subtype='FACTOR', min=0., max=1., default=.46)
     mode: EnumProperty(name="Region", items=MODES)
+    native_tool: EnumProperty(name="Tool", items=TOOLS[:3], update=_refresh_tools)
     native_mode: EnumProperty(name="Region", items=MODES)
     action: EnumProperty(name="Coverage", items=[
         ('ADD', "Add", "Reveal the chosen area"), ('SUBTRACT', "Subtract", "Erase the chosen area"),
@@ -110,6 +111,28 @@ def stack_for(context):
         stack = obj.active_material.paint_stack
         if stack.version == 2 and stack.active:
             return stack
+
+
+def paint_path(context, tool, points):
+    if not points:
+        raise ValueError("Place path handles on the surface")
+    opt = settings(context)
+    stroke = []
+    for point in points:
+        for handle in (point, point.get('tangent')):
+            if handle:
+                stroke.append(dict(name="Handle", location=handle['point'], is_start=handle is point,
+                                   mouse=(0, 0), mouse_event=(0, 0), pressure=1, size=1,
+                                   x_tilt=0, y_tilt=0, time=0))
+    paint = context.tool_settings.image_paint
+    brush = paint.brush
+    color = (paint.unified_paint_settings if not brush or brush.use_unified_color else brush).color
+    kwargs = {'path_' + field: getattr(opt, field) for field in source.FIELDS[tool]}
+    result = bpy.ops.paint.native_record(
+        'EXEC_DEFAULT', False, path_tool=tool, region_face=points[0]['face'], stroke=stroke,
+        color=color, strength=opt.strength, **kwargs)
+    if result != {'FINISHED'}:
+        raise ValueError("Could not record this surface path")
 
 
 def paint_region(context, mesh, point, erase=False):
@@ -167,7 +190,7 @@ class MATERIAL_OT_surface_draw(Operator):
             native = native_for(context)
             stack = native or surf.target(obj, obj.active_material)
             self._native_uid = (obj.session_uid, obj.active_material.session_uid, native.active_uid) if native else None
-            self._tool = 'FILL' if native else settings(context).tool
+            self._tool = settings(context).native_tool if native else settings(context).tool
             self._handles = None
             if self._tool in source.IMAGE_TOOLS and not settings(context).image:
                 raise ValueError("Choose an image first")
@@ -181,12 +204,13 @@ class MATERIAL_OT_surface_draw(Operator):
                 self._surface = surf.Surface(obj, self._mesh, self._tool == 'FILL' and settings(context).sets)
                 if self._tool != 'FILL':
                     from . import material_surface_edit
-                    points = source.description(stack.active)['handles'] if self.edit else []
+                    points = source.description(stack.active)['handles'] if self._edit else []
                     if self._tool == 'PROJECTION':
                         self._handles = material_surface_edit.Projector(context, self._region, points)
                     else:
                         material_surface_edit.restore(self._surface, points)
-                        self._handles = material_surface_edit.Handles(context, self._surface, self._region, points)
+                        self._handles = material_surface_edit.Handles(
+                            context, self._surface, self._region, points, self._tool)
             except Exception:
                 self._geometry.__exit__(None, None, None)
                 raise
@@ -230,6 +254,13 @@ class MATERIAL_OT_surface_draw(Operator):
                             f"Pen pressure {event.pressure:.0%}   •   Release to place   •   Enter apply   •   Esc cancel")
                     context.area.tag_redraw()
                     return {'RUNNING_MODAL'}
+                if self._native_uid:
+                    native = native_for(context)
+                    if not native or self._native_uid != (
+                            context.object.session_uid, context.object.active_material.session_uid, native.active_uid):
+                        raise ValueError("Restore the selected native paint canvas")
+                    paint_path(context, self._tool, self._handles.points)
+                    return {'FINISHED'}
                 stack = stack_for(context)
                 if not stack or self._edit and stack.active.uid != self._edit:
                     raise ValueError("Restore the active layer")
@@ -303,7 +334,17 @@ class MATERIAL_OT_surface_settings(Operator):
 def draw_tools(layout, context):
     opt = settings(context)
     if native_for(context):
-        layout.label(text="Polygon Fill")
+        layout.prop(opt, 'native_tool', text="")
+        if opt.native_tool != 'FILL':
+            for key in source.FIELDS[opt.native_tool]:
+                if key in {'cap', 'taper'} and opt.closed:
+                    continue
+                if opt.native_tool == 'RIBBON' and key in {'spacing', 'phase'} and not opt.stripe:
+                    continue
+                layout.prop(opt, key)
+            layout.prop(opt, 'strength')
+            layout.operator("material.surface_draw", text="Record " + source.LABELS[opt.native_tool])
+            return
         layout.prop(opt, 'native_mode')
         if opt.native_mode == 'ID':
             layout.prop(opt, 'role')

@@ -2524,6 +2524,11 @@ if(TEST_SRC_DIR_EXISTS)
   )
 
   add_blender_test(
+    bl_material_paint_native_paths
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/native_paths.py
+  )
+
+  add_blender_test(
     bl_material_paint_native_record
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/native_record.py
   )

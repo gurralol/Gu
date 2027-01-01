@@ -205,7 +205,7 @@ static const char *change_record(wmOperator &op,
       }
     }
     else if (!projected.is_empty()) {
-      const bool runs = RNA_int_get(op.ptr, "region_face") >= 0;
+      const bool runs = RNA_int_get(op.ptr, "region_face") >= 0 && !RNA_enum_get(op.ptr, "path_tool");
       if (runs) {
         IDP_int_set(IDP_GetPropertyFromGroup(&history, "version"), 3);
       }
@@ -710,6 +710,9 @@ static const char *stage_gesture(bContext *C,
                                  Vector<PendingRecord> &pending)
 {
   int64_t remaining_pixels = (1LL << 30) / 52;
+  if (RNA_enum_get(op.ptr, "path_tool") && RNA_int_get(op.ptr, "region_face") < 0) {
+    return "Choose the starting face of the surface path";
+  }
   if (RNA_enum_get(op.ptr, "action") == Draw && RNA_int_get(op.ptr, "region_face") >= 0) {
     Vector<PaintRegion> regions;
     if (const char *error = native_region_resolve(C, op, object, max_projected_pixels, regions)) {
