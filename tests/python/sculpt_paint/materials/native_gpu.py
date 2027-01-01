@@ -49,6 +49,17 @@ def compare(size, layers, repeat):
             image.update()
             edited = read(False, [])
             assert np.max(abs(edited - expected)) > .01
+            if pixel and not bpy.app.background:
+                # Suppress the last transfer, including a partial batch at 131px.
+                source = pixels(image)
+                old_debug = bpy.app.debug_value
+                try:
+                    bpy.app.debug_value = 17603
+                    np.testing.assert_array_equal(read(True, []), edited)
+                finally:
+                    bpy.app.debug_value = old_debug
+                np.testing.assert_array_equal(pixels(image), source)
+                print("PASS missing transfer CPU recovery", size, flush=True)
             np.testing.assert_allclose(read(True, []), edited, rtol=0, atol=1e-4)
             expected = edited
         image.pixels.foreach_set(saved)

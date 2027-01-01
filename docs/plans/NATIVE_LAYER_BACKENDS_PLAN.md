@@ -113,7 +113,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.5b Connect job publication to visible production outputs. Measure end-to-end memory, including decoded image buffers and all active channels.
 - [x] 17.6a Measure a bounded GPU compositor on dense sRGB layers and verify full-frame CPU parity with explicit CPU-only fallback.
 - [x] 17.6b Reuse bounded dense color source batches between evaluations in the same GPU context. Check exact invalidation and context teardown.
-- [ ] 17.6c Reuse resident tiles across edits. Verify device loss and fallback without losing a stroke. Keep committed source data recoverable without the GPU.
+- [x] 17.6c Detect missing GPU readback and sampled mismatches, discard cached batches and verify CPU recovery and retry.
+- [ ] 17.6d Reuse resident tiles across edits. Verify device loss and fallback without losing a stroke. Keep committed source data recoverable without the GPU.
 
 ### 18. Connect the renderer and existing workflows
 
@@ -642,6 +643,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3j — Twenty-one mapped generators and eight UV generators passed native_mesh_maps. Local streaks and runoff matched CPU within 1e-5 with and without AO on sparse tiles, and reopened exactly. World-space conversion remains blocked.
 
 19.1l — native_storage passed. Made the linked material and each image local, edited and hid a layer and reopened in a separate offline process without the library. Verified exact target and mask pixels, identities, visibility, editability and unchanged library data. Material localization alone retains linked images.
+
+17.6c — All 29 native CTests passed. On RTX 4070 OpenGL and Vulkan, debug_value 17603 skipped the last read at 131px and 2048px. CPU fallback matched exactly after editing, source pixels were intact and the retry uploaded all 1 or 8 batches. Three CPU probes per batch detect missing reads and sampled differences only. This does not verify physical device loss.
 
 ## Part II — Harden and optimize native sculpt layers
 

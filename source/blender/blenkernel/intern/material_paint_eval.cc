@@ -1236,6 +1236,7 @@ bool evaluate_gpu(const MaterialPaintData &stack,
   GPU_shader_uniform_1i(shader.get(), "layer_count", int(passes.size()));
   GPU_storagebuf_bind(colors.get(), table);
   GPU_storagebuf_bind(dst.get(), result);
+  bool valid = true;
   for (int64_t start = 0; start < output.size(); start += count) {
     const int64_t n = std::min(output.size() - start, count);
     DensePaintCache::Batch &batch = cache.batches[resident ? start / count : 0];
@@ -1257,23 +1258,42 @@ bool evaluate_gpu(const MaterialPaintData &stack,
     GPU_shader_uniform_1i(shader.get(), "pixel_count", int(n));
     GPU_compute_dispatch(shader.get(), int((n + 127) / 128), 1, 1);
     GPU_memory_barrier(GPU_BARRIER_SHADER_STORAGE | GPU_BARRIER_BUFFER_UPDATE);
-    if (n == count) {
-      GPU_storagebuf_read(dst.get(), output.data() + start);
+    /* The storage buffer API has no read status. Seed probes so a skipped read
+     * cannot accidentally pass when the old output already matches the stack. */
+    const int64_t probes[] = {start, start + n / 2, start + n - 1};
+    Array<float4> tail(n == count ? 0 : count);
+    float4 *readback = n == count ? output.data() + start : tail.data();
+    for (const int64_t pixel : probes) {
+      readback[pixel - start] = float4(-1.0f);
     }
-    else {
-      Array<float4> tail(count);
-      GPU_storagebuf_read(dst.get(), tail.data());
-      output.slice(start, n).copy_from(tail.as_span().take_front(n));
+    /* Exercise a missing final transfer after earlier batches have completed. */
+    if (G.debug_value != 17603 || start + n != output.size()) {
+      GPU_storagebuf_read(dst.get(), readback);
     }
     GPU_storagebuf_unbind(batch.buffer.get());
+    for (const int64_t pixel : probes) {
+      const float4 expected = composite_pixel(passes, pixel, true, false);
+      const float4 actual = readback[pixel - start];
+      const float4 error = math::abs(actual - expected);
+      if (!(error.x <= 1e-4f && error.y <= 1e-4f && error.z <= 1e-4f && error.w <= 1e-4f)) {
+        valid = false;
+        break;
+      }
+    }
+    if (!valid) {
+      break;
+    }
+    if (n != count) {
+      output.slice(start, n).copy_from(tail.as_span().take_front(n));
+    }
   }
-  if (!resident) {
+  if (!resident || !valid) {
     cache.batches.clear();
   }
   GPU_storagebuf_unbind(colors.get());
   GPU_storagebuf_unbind(dst.get());
   GPU_shader_unbind();
-  return true;
+  return valid;
 }
 
 /* Keep three rows of height samples per worker, including a one-texel border
