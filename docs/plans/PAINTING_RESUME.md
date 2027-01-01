@@ -1,6 +1,6 @@
 # Native painting — finish the artist workflow first
 
-**Phase A, the B1 check, B2, B3.1 and B4.1 are complete. Next: B4.2, sculpt masks, relief and color as paint inputs.**
+**Phase A, the B1 check, B2, B3.1 and B4.1 are complete. Next: B5.1, channel viewing. B4.2 is optional, and Designer (B4.3 and B4.4) is a later project.**
 See the [feature check](PAINTING_AUDIT.md) for what works and what is missing.
 See the [artist guide](materials/NATIVE_PREVIEW.md) and [implementation checks](NATIVE_LAYER_BACKENDS_PLAN.md).
 Use the numbered steps and commit rules in Part I. Keep Phase A usable through
@@ -85,8 +85,9 @@ must work natively by the end of B. Keep the old backend removed.
 
 ### Tasks from the B1 check
 
-Build in this order: B2.1, B2.2, B3.1, B2.3, B2.4, the rest of B2, B4.1, B4.2,
-B5.1, B5.2, the rest of B3, the rest of B4, the rest of B5. Each task needs a
+Build in this order: B2.1, B2.2, B3.1, B2.3, B2.4, the rest of B2, B4.1,
+B5.1, B5.2, the rest of B3, B5.3, B5.4, B5.5.
+B4.5 to B4.7 have no place in this order yet. B4.2 is optional and comes last. Each other task needs a
 control an artist can reach and a passing check.
 
 **B2 — Painting**
@@ -112,15 +113,12 @@ control an artist can reach and a passing check.
 - [ ] B3.2 Restore pack validation, install and repair. This also fixes `bl_material_library_ledger` and the library tools.
 - [ ] B3.3 Material shelf with search, favorites, preview and drag and drop.
 - [ ] B3.4 Create smart materials and masks from layers, with independent instances, replace, update and reset.
-- [ ] B3.5 Publish materials, masks, brushes and graphs to a local library.
+- [ ] B3.5 Publish materials, masks and brushes to a local library. Keep an item type free for Designer graphs.
 - [ ] B3.6 Optional online libraries.
 
 **B4 — Procedural authoring**
 
 - [x] B4.1 Mesh map baking panel with high-poly sources, cages, tiles, progress and stale map warnings.
-- [ ] B4.2 Sculpt masks, relief and color as live paint inputs.
-- [ ] B4.3 Designer editor, node library and previews on the native kernels.
-- [ ] B4.4 Designer templates, groups, exchange and batch tools.
 - [ ] B4.5 Flow, scale and density brushes for paint patterns, pattern baking and thumbnails.
 - [ ] B4.6 Six style presets and Convert to Paint. Restore the style pixel checks.
 - [ ] B4.7 Garment, recorded wear, pose and shared-pattern inputs.
@@ -133,8 +131,23 @@ control an artist can reach and a passing check.
 - [ ] B5.4 Collect, audit and relink portable projects.
 - [ ] B5.5 Python commands for bake, validate, publish and batch export.
 
+**Optional, after all other steps**
+
+- [ ] B4.2 Sculpt masks, relief and color as live paint inputs. Set aside because the artist does not expect to
+      use it. Unfinished code is on the local branch `wip/painting-b4.2-sculpt-inputs`. It builds, but its tests
+      do not pass yet.
+
+**Later project: Designer**
+
+Postponed, not dropped. The artist wants it later for many custom materials. Keep `tools/painting/phase_b` and
+the C++ kernels as its starting point. The library must be able to take Designer materials later.
+
+- [ ] B4.3 Designer editor, node library and previews on the native kernels.
+- [ ] B4.4 Designer templates, groups, exchange and batch tools, and publishing graphs to the library.
+
 **Phase B is complete** when every feature in B1 has a working native path and
-a passing functional check, with no deferred features left. Run the full Part I
+a passing functional check, with no deferred features left except the optional B4.2
+and the Designer project. Run the full Part I
 character walkthrough across materials and UDIMs, including offline reopen,
 hidden masks, undo, rendering and export. Resolve any missing functionality
 before moving to C.

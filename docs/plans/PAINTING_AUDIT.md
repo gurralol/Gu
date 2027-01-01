@@ -50,11 +50,11 @@ describe engine work only. This applies to 16.4o–16.4aa and most of 18.2b–18
 3. **B2.3 and B2.4:** polygon fill, then decals, stamps, clone and paths. The
    engine is ready; the work is the viewport tools.
 4. **B2.7 to B2.11:** the rest of the layer tools.
-5. **B4.1 and B4.2:** mesh baking and sculpt inputs, before custom smart
-   materials, which depend on the maps.
+5. **B4.1:** mesh baking, before custom smart materials. B4.2, sculpt inputs, is optional and comes last.
 6. **B5.1 and B5.2:** inspection and export formats.
 7. **B3.2 to B3.6:** packs, shelf and custom smart materials.
-8. **B4.3 to B4.7:** Designer. This is the largest piece.
+8. **B4.3 and B4.4:** Designer. This is the largest piece and is now a later project of its own.
+   B4.5 to B4.7, patterns, styles and other inputs, have no place in the order yet.
 9. **B5.3 to B5.5:** delivery, portable projects and scripting.
 
 The numbered tasks are in [Painting next steps](PAINTING_RESUME.md).
@@ -146,7 +146,7 @@ absent from the installed build. All were removed in 5e55fee3af3 or 5a4ca1641ff.
 | Material Designer editor, previews and parameters | M8 | `designer_new`, `SCENE_PT_designer`. C++ kernels remain | B4.3 |
 | Designer node library | M9 | `material_nodes`, `material_graph` | B4.3 |
 | Designer templates, groups, exchange and batch tools | M10 | `designer_template`, `graph_extract` | B4.4 |
-| Sculpt masks, relief, strokes and color driving paint | M6.7, M15.1, 15.4p | `paint_sculpt_transfer` | B4.2 |
+| Sculpt masks, relief, strokes and color driving paint | M6.7, M15.1, 15.4p | `paint_sculpt_transfer` | B4.2, optional |
 | Garment, recorded wear, pose and shared-pattern inputs | M15.2–15.5 | `input_layer`, `record_wear`, `shared_pattern` | B4.7 |
 | Delivery templates, baked shader output and versioned folders | M13.5, M13.6 | `export_template`, `template_map` | B5.3 |
 | Portable project collection and relink | M13.7 | `portable_project` | B5.4 |
