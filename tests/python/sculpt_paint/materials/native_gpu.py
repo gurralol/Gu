@@ -41,6 +41,21 @@ def compare(size, layers, repeat):
         np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-4)
     np.testing.assert_array_equal(pixels(image), saved)
     print("TIMINGS", size, layers, np.median(cpu[1:]), np.median(gpu[1:]), flush=True)
+    if layers <= 8:
+        # Keep image identities and dimensions fixed. Change opposite ends
+        # of the plane so the last, possibly partial, batch is also tested.
+        for pixel in (0, size * size - 1):
+            image.pixels[pixel * 4:pixel * 4 + 4] = (.1, .95, .4, 1)
+            image.update()
+            edited = read(False, [])
+            assert np.max(abs(edited - expected)) > .01
+            np.testing.assert_allclose(read(True, []), edited, rtol=0, atol=1e-4)
+            expected = edited
+        image.pixels.foreach_set(saved)
+        image.update()
+        np.testing.assert_allclose(read(True, []), read(False, []), rtol=0, atol=1e-4)
+        np.testing.assert_array_equal(pixels(image), saved)
+        print("PASS first and last pixel invalidation and restoration", size, flush=True)
     stack.entries[0].opacity = .37
     np.testing.assert_array_equal(read(True, []), read(False, []))
     np.testing.assert_array_equal(pixels(image), saved)
@@ -52,9 +67,12 @@ def run():
         import gpu
         print("DEVICE", gpu.platform.backend_type_get(), gpu.platform.renderer_get(), flush=True)
     compare(131, 3, 2)
+    if '--teardown' in sys.argv:
+        return
     if not bpy.app.background:
         compare(2048, 8, 3)
-        compare(2048, 20, 3)
+        if '--resident-only' not in sys.argv:
+            compare(2048, 20, 3)
 
 
 def foreground():

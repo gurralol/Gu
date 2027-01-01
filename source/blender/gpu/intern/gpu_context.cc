@@ -70,6 +70,12 @@ static void gpu_backend_discard();
 
 namespace gpu {
 
+std::unique_ptr<ContextCache> &context_cache_internal::context_cache_slot(const void *key)
+{
+  BLI_assert(active_ctx && active_ctx->is_active_on_thread());
+  return active_ctx->caches.lookup_or_add_default(key);
+}
+
 Context::Context()
 {
   thread_ = pthread_self();
@@ -225,6 +231,7 @@ void GPU_context_discard(GPUContext *ctx_)
   /* Flush any remaining printf while making sure we are inside render boundaries. */
   backend->render_begin();
   printf_end(ctx);
+  ctx->caches.clear();
   backend->render_end();
 
   delete ctx;

@@ -188,9 +188,10 @@ static wmOperatorStatus native_evaluate_exec(bContext *C, wmOperator *op)
       MutableSpan<float4> output(reinterpret_cast<float4 *>(buf->float_data_for_write()),
                                  int64_t(size) * size);
       const bool request = RNA_boolean_get(op->ptr, "use_gpu");
-      if (request && bke::material_paint::evaluate_gpu(stack, role, tile, output)) {
+      int uploads;
+      if (request && bke::material_paint::evaluate_gpu(stack, role, tile, output, uploads)) {
         error = nullptr;
-        BKE_report(op->reports, RPT_INFO, "Native GPU composite");
+        BKE_reportf(op->reports, RPT_INFO, "Native GPU composite, %d source uploads", uploads);
       }
       else {
         error = bke::material_paint::evaluate(stack, role, tile, width, output, strength);

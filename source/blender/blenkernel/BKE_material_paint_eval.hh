@@ -49,7 +49,11 @@ const char *evaluate(const MaterialPaintData &stack,
                      float normal_strength = 4.0f);
 
 /** Return false without touching any source if the CPU reference is required. */
-bool evaluate_gpu(const MaterialPaintData &stack, StringRef role, int tile, MutableSpan<float4> output);
+bool evaluate_gpu(const MaterialPaintData &stack,
+                  StringRef role,
+                  int tile,
+                  MutableSpan<float4> output,
+                  int &r_uploads);
 
 /** Refresh a transient output. Reject existing authored images and edited previews. */
 const char *refresh_preview(const MaterialPaintData &stack,

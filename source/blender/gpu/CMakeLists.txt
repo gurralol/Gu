@@ -153,6 +153,7 @@ set(SRC
   GPU_compilation_subprocess.hh
   GPU_compute.hh
   GPU_context.hh
+  GPU_context_cache.hh
   GPU_debug.hh
   GPU_format.hh
   GPU_framebuffer.hh

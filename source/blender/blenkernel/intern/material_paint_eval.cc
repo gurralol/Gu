@@ -34,6 +34,7 @@
 #include "GPU_capabilities.hh"
 #include "GPU_compute.hh"
 #include "GPU_context.hh"
+#include "GPU_context_cache.hh"
 #include "GPU_shader.hh"
 #include "GPU_state.hh"
 #include "GPU_storage_buffer.hh"
@@ -1006,13 +1007,51 @@ static const char *compile_passes(const MaterialPaintData &stack,
   return compiler.compile(role, passes, nullptr);
 }
 
+/* Diagnostic GPU composite. Exact byte mirrors avoid relying on ID lifetimes,
+ * edit notifications or hashes when undo or file loading replaces a source. */
+struct DensePaintCache : gpu::ContextCache {
+  using Buffer = std::unique_ptr<gpu::StorageBuf, decltype(&GPU_storagebuf_free)>;
+  struct Batch {
+    Array<uint32_t> input;
+    Buffer buffer{nullptr, GPU_storagebuf_free};
+    int64_t length = 0;
+  };
+  Vector<Batch> batches;
+  int64_t pixels = 0;
+  int64_t layers = 0;
+
+  bool ensure(const int64_t count, const int64_t depth, const int64_t slots)
+  {
+    if (pixels == count && layers == depth && batches.size() == slots) {
+      return true;
+    }
+    batches.clear();
+    pixels = count;
+    layers = depth;
+    for (int64_t i = 0; i < slots; i++) {
+      batches.append(Batch{});
+      Batch &batch = batches.last();
+      batch.input = Array<uint32_t>(count * depth, 0);
+      batch.buffer.reset(GPU_storagebuf_create_ex(
+          batch.input.as_span().size_in_bytes(), nullptr, GPU_USAGE_DYNAMIC, "Paint sources"));
+      if (!batch.buffer) {
+        batches.clear();
+        return false;
+      }
+    }
+    return true;
+  }
+};
+
 /* This path is optional and reads only immutable source spans. A caller can always
  * discard the scratch output and run the reference evaluator instead. */
 bool evaluate_gpu(const MaterialPaintData &stack,
                   const StringRef role,
                   const int tile,
-                  MutableSpan<float4> output)
+                  MutableSpan<float4> output,
+                  int &r_uploads)
 {
+  r_uploads = 0;
   if (G.background || role != "color" || !BLI_thread_is_main() || !GPU_context_active_get() ||
       std::endian::native != std::endian::little || validate(stack) || stack.resolution < 1 ||
       output.size() != int64_t(stack.resolution) * stack.resolution ||
@@ -1036,8 +1075,12 @@ bool evaluate_gpu(const MaterialPaintData &stack,
     }
   }
 
-  /* Keep a single pair of buffers resident for the whole evaluation, even on 8K stacks. */
-  const int64_t limit = std::min<int64_t>(64LL << 20, GPU_max_storage_buffer_size());
+  /* Reuse up to 128 MiB of source buffers per context. Larger stacks stream
+   * through one scratch buffer, retaining no source storage between calls. */
+  constexpr int64_t budget = 128LL << 20;
+  const bool small = output.size() <= budget / 4 / passes.size();
+  const int64_t limit = std::min<int64_t>((small ? 16LL : 64LL) << 20,
+                                          GPU_max_storage_buffer_size());
   const int64_t count = std::min({(output.size() + 127) / 128 * 128,
                                   int64_t(GPU_max_work_group_count(0)) * 128,
                                   limit / 16,
@@ -1064,16 +1107,18 @@ bool evaluate_gpu(const MaterialPaintData &stack,
     srgb_to_linearrgb_uchar4(value, sample);
     lut[i] = value.x;
   }
-  Array<uint32_t> input(count * passes.size(), 0);
-  Buffer src(GPU_storagebuf_create_ex(
-                 input.as_span().size_in_bytes(), nullptr, GPU_USAGE_DYNAMIC, "Paint sources"),
-             GPU_storagebuf_free);
+  DensePaintCache &cache = gpu::context_cache_get<DensePaintCache>();
+  const int64_t slots = (output.size() + count - 1) / count;
+  const bool resident = slots <= budget / 4 / passes.size() / count;
+  if (!cache.ensure(count, passes.size(), resident ? slots : 1)) {
+    return false;
+  }
   Buffer colors(GPU_storagebuf_create_ex(sizeof(lut), lut, GPU_USAGE_STATIC, "Paint linear table"),
                 GPU_storagebuf_free);
   Buffer dst(GPU_storagebuf_create_ex(
                  count * sizeof(float4), nullptr, GPU_USAGE_DEVICE_ONLY, "Paint output"),
              GPU_storagebuf_free);
-  if (!src || !colors || !dst) {
+  if (!colors || !dst) {
     return false;
   }
   GPU_shader_bind(shader.get());
@@ -1082,11 +1127,22 @@ bool evaluate_gpu(const MaterialPaintData &stack,
   GPU_storagebuf_bind(dst.get(), result);
   for (int64_t start = 0; start < output.size(); start += count) {
     const int64_t n = std::min(output.size() - start, count);
+    DensePaintCache::Batch &batch = cache.batches[resident ? start / count : 0];
+    bool changed = batch.length != n;
     for (const int64_t i : passes.index_range()) {
-      memcpy(input.data() + i * n, passes[i].source.bytes + 4 * start, n * 4);
+      uint32_t *target = batch.input.data() + i * n;
+      const uint8_t *source = passes[i].source.bytes + 4 * start;
+      if (batch.length != n || memcmp(target, source, n * 4) != 0) {
+        memcpy(target, source, n * 4);
+        changed = true;
+      }
     }
-    GPU_storagebuf_update(src.get(), input.data());
-    GPU_storagebuf_bind(src.get(), planes);
+    if (changed) {
+      GPU_storagebuf_update(batch.buffer.get(), batch.input.data());
+      batch.length = n;
+      r_uploads++;
+    }
+    GPU_storagebuf_bind(batch.buffer.get(), planes);
     GPU_shader_uniform_1i(shader.get(), "pixel_count", int(n));
     GPU_compute_dispatch(shader.get(), int((n + 127) / 128), 1, 1);
     GPU_memory_barrier(GPU_BARRIER_SHADER_STORAGE | GPU_BARRIER_BUFFER_UPDATE);
@@ -1098,8 +1154,11 @@ bool evaluate_gpu(const MaterialPaintData &stack,
       GPU_storagebuf_read(dst.get(), tail.data());
       output.slice(start, n).copy_from(tail.as_span().take_front(n));
     }
+    GPU_storagebuf_unbind(batch.buffer.get());
   }
-  GPU_storagebuf_unbind(src.get());
+  if (!resident) {
+    cache.batches.clear();
+  }
   GPU_storagebuf_unbind(colors.get());
   GPU_storagebuf_unbind(dst.get());
   GPU_shader_unbind();

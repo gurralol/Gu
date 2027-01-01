@@ -110,7 +110,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.5a Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
 - [x] 17.5b Connect job publication to visible production outputs. Measure end-to-end memory, including decoded image buffers and all active channels.
 - [x] 17.6a Measure a bounded GPU compositor on dense sRGB layers and verify full-frame CPU parity with explicit CPU-only fallback.
-- [ ] 17.6b Reuse resident tiles across edits. Verify device loss and fallback without losing a stroke. Keep committed source data recoverable without the GPU.
+- [x] 17.6b Reuse bounded dense color source batches between evaluations in the same GPU context. Check exact invalidation and context teardown.
+- [ ] 17.6c Reuse resident tiles across edits. Verify device loss and fallback without losing a stroke. Keep committed source data recoverable without the GPU.
 
 ### 18. Connect the renderer and existing workflows
 
@@ -614,6 +615,15 @@ foreground cancellation and undo/redo. History version 2 stores resolved
 colors. Version 1 Draw history remains readable. Limited to matching
 single-tile byte color images, whole-pixel offsets and fixed radius.
 Multi-channel and topology-aware surface cloning remain open.
+
+17.6b — Dense color source batches are local to the active GPU context,
+with a 128 MiB source cap and matching CPU byte mirrors. Larger stacks
+stream. OpenGL and Vulkan passed pixel parity, CPU fallback, two end edits
+and shutdown with live buffers. 2K eight-layer uploads went 8, 0, 0,
+then 1 for each individual edit and 2 restoring both. Warm medians were
+69.89 ms OpenGL and 3667.36 ms Vulkan. Twenty layers streamed correctly.
+Vulkan readback remains slow. Device loss is unverified. The broader
+120-test suite passed on the preceding clone build.
 
 ## Part II — Harden and optimize native sculpt layers
 

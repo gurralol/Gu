@@ -11,9 +11,11 @@
 #pragma once
 
 #include "BKE_global.hh"
+#include "BLI_map.hh"
 
 #include "GPU_batch.hh"
 #include "GPU_context.hh"
+#include "GPU_context_cache.hh"
 #include "GPU_texture_pool.hh"
 
 #include "gpu_debug_private.hh"
@@ -34,6 +36,8 @@ namespace gpu {
 
 class Context {
  public:
+  Map<const void *, std::unique_ptr<ContextCache>> caches;
+
   /** State management */
   Shader *shader = nullptr;
   FrameBuffer *active_fb = nullptr;
