@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 
 #include "BKE_material_fields.hh"
 #include "BLI_array.hh"
@@ -26,7 +27,7 @@ enum class Op {
   Edge, Relief, HeightNormal, Curvature, HeightAO,
   Gaussian, Sharpen, HighPass, Cavity, DirectionalBlur, SlopeBlur,
   Warp, DirectionalWarp, VectorWarp, Displace, Swirl,
-  Distance, Inside, Outside, Dilate, Erode, Outline, Bevel, Count
+  Distance, Inside, Outside, Dilate, Erode, Outline, Bevel, Components, Flood, Count
 };
 
 struct Instruction {
@@ -665,6 +666,76 @@ inline const char *morphology(const Instruction &op, const Field &src, Output &o
   return nullptr;
 }
 
+/* Keep the minimum one-based linear index as the stable island identity.
+ * Store IDs in the byte buffer as uint32, avoiding float rounding above 2^24. */
+inline const char *components(const Instruction &op, const Field &src,
+                              MutableSpan<Output> outputs, const int64_t budget)
+{
+  const int w = src.width, h = src.height;
+  const uint32_t count = w * h;
+  const bool flood = op.op == Op::Flood;
+  if (src.components != 1 || outputs.size() != (flood ? 2 : 1) ||
+      outputs[0].components != 1 || (flood && outputs[1].components != 1) ||
+      !(op.params.z >= 0 && op.params.z <= 1) || !(op.params.w >= 0 && op.params.w <= 3) ||
+      budget < int64_t(count + 1) * int(sizeof(uint32_t))) {
+    return "Invalid island input or insufficient memory for labels";
+  }
+  const int seed_x = op.a, seed_y = op.b;
+  if (flood && (seed_x < 0 || seed_x >= w || seed_y < 0 || seed_y >= h)) {
+    return "Invalid flood seed";
+  }
+  const bool wrap = op.params.y != 0, diagonal = op.params.w != 0;
+  Array<uint32_t> parent(count + 1);
+  parent[0] = 0;
+  for (uint32_t i = 1; i <= count; i++) {
+    parent[i] = src.pixels[i - 1] >= op.params.z ? i : 0;
+  }
+  const auto root = [&](uint32_t i) {
+    while (parent[i] != i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  for (int y = 0; y < h; y++) {
+    for (int x = 0; x < w; x++) {
+      const uint32_t i = y * w + x + 1;
+      if (!parent[i]) {
+        continue;
+      }
+      const auto join = [&](int u, int v) {
+        if (wrap) {
+          u = material_fields::wrap(u, w);
+          v = material_fields::wrap(v, h);
+        }
+        else if (u < 0 || u >= w || v >= h) {
+          return;
+        }
+        const uint32_t j = v * w + u + 1;
+        if (parent[j]) {
+          const uint32_t a = root(i), b = root(j);
+          parent[std::max(a, b)] = std::min(a, b);
+        }
+      };
+      join(x + 1, y);
+      join(x, y + 1);
+      if (diagonal) {
+        join(x - 1, y + 1);
+        join(x + 1, y + 1);
+      }
+    }
+  }
+  const uint32_t seed = flood ? root(seed_y * w + seed_x + 1) : 0;
+  for (uint32_t i = 1; i <= count; i++) {
+    const uint32_t id = root(i);
+    std::memcpy(&outputs[0].data[i - 1], &id, sizeof(id));
+    if (flood) {
+      outputs[1].data[i - 1] = float(seed && seed == id);
+    }
+  }
+  return nullptr;
+}
+
 inline const char *evaluate(const Span<Instruction> program,
                             const int width,
                             const int height,
@@ -709,8 +780,9 @@ inline const char *evaluate(const Span<Instruction> program,
     {
       return "Invalid material noise parameters";
     }
-    if (int(op.op) < 0 || op.op >= Op::Count || op.a < -1 || op.b < -1 || op.a >= i ||
-        op.b >= i || op.c < -1 || op.c >= i ||
+    if (int(op.op) < 0 || op.op >= Op::Count ||
+        (op.op != Op::Flood && (op.a < -1 || op.b < -1 || op.a >= i || op.b >= i)) ||
+        op.c < -1 || op.c >= i ||
         ((op.op == Op::Remap || op.op == Op::Gradient) && op.params.y == 0)) {
       return "Invalid material instruction or operand";
     }
@@ -723,6 +795,12 @@ inline const char *evaluate(const Span<Instruction> program,
     }
   }
   for (const Instruction &op : program) {
+    if (ELEM(op.op, Op::Components, Op::Flood)) {
+      if (program.size() != 1 || op.params.x != 0) {
+        return "Isolate connected components before evaluation";
+      }
+      return components(op, fields[0], outputs, budget);
+    }
     if (op.op >= Op::Distance || (op.op >= Op::Gaussian && op.op <= Op::SlopeBlur)) {
       if (program.size() != 1 || outputs.size() != 1 || op.params.x != 0) {
         return "Isolate neighborhood filters before evaluation";

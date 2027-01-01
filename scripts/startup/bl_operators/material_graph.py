@@ -131,7 +131,7 @@ _OP = {name: index for index, name in enumerate("""
     COMPONENT COMBINE SET_ALPHA BLEND MASK_COMBINE HEIGHT_WEIGHT CROSSFADE WEATHER_WEIGHT WEATHER AFFINE POLAR MAPPED NORMAL_BLEND EDGE_DETECT RELIEF HEIGHT_NORMAL CURVATURE HEIGHT_AO
     GAUSSIAN_BLUR SHARPEN HIGH_PASS CAVITY DIRECTIONAL_BLUR SLOPE_BLUR
     WARP DIRECTIONAL_WARP VECTOR_WARP DISPLACE SWIRL
-    DISTANCE INSIDE OUTSIDE DILATE ERODE OUTLINE BEVEL
+    DISTANCE INSIDE OUTSIDE DILATE ERODE OUTLINE BEVEL COMPONENTS FLOOD_FILL
 """.split())}
 _NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
 _TONE = {'LEVELS', 'SCAN', 'RANGE_SELECT', 'CURVES', 'GRADIENT_MAP', 'PALETTE', 'COLOR_ADJUST'}
@@ -141,7 +141,8 @@ _DERIVATIVES = {'EDGE_DETECT', 'RELIEF', 'HEIGHT_NORMAL', 'CURVATURE', 'HEIGHT_A
 _DISTORT = {'WARP', 'DIRECTIONAL_WARP', 'VECTOR_WARP', 'DISPLACE', 'SWIRL'}
 _FILTERS = _DISTORT | {'GAUSSIAN_BLUR', 'SHARPEN', 'HIGH_PASS', 'DIRECTIONAL_BLUR', 'SLOPE_BLUR'}
 _MORPHOLOGY = {'DISTANCE', 'DILATE', 'ERODE', 'OUTLINE', 'BEVEL'}
-_NEIGHBORHOOD = _MORPHOLOGY | _FILTERS | {key + '_COLOR' for key in _FILTERS} | {'CAVITY'}
+_LABELS = {'COMPONENTS', 'FLOOD_FILL'}
+_NEIGHBORHOOD = _LABELS | _MORPHOLOGY | _FILTERS | {key + '_COLOR' for key in _FILTERS} | {'CAVITY'}
 _SPATIAL = _NEIGHBORHOOD | _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
 _NATIVE = {'NORMAL_BLEND'} | _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
@@ -250,6 +251,15 @@ def native_fields(plan, ctx, overrides, *, external=None):
                     raise ValueError(f"{node.name} · Connect a {key} source")
                 inputs[key] = (len(inputs), np.ascontiguousarray(field, dtype=np.float32))
             kind = op.removesuffix('_COLOR')
+            if kind in _LABELS:
+                seed = ()
+                if kind == 'FLOOD_FILL':
+                    seed = (min(ctx.width-1, int(p['SeedX']*ctx.width)),
+                            min(ctx.height-1, int(p['SeedY']*ctx.height)))
+                index = emit(kind, *seed, params=(0, p['Repeat'], p['Threshold'], p['Connectivity'] == 'EIGHT'))
+                for port in node.outputs:
+                    registers[port] = index
+                continue
             if kind in _MORPHOLOGY:
                 unit = ctx.size / ctx.width if p['Units'] == 'METERS' else 1
                 scale = unit if kind == 'DISTANCE' else p['Width'] / unit
@@ -455,7 +465,10 @@ def native_fields(plan, ctx, overrides, *, external=None):
         if key is not None:
             result.setdefault(name, {})[key] = field
         else:
-            result[name] = field.astype(np.uint32) if plan.sinks[name].kind == 'ID' else field
+            port = plan.sinks[name]
+            if port.kind == 'ID':
+                field = field.view(np.uint32) if port.node.op in _LABELS else field.astype(np.uint32)
+            result[name] = field
     return result
 
 

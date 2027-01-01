@@ -245,6 +245,35 @@ class DesignerTest(unittest.TestCase):
             for key in ('orm', 'normal'):
                 np.testing.assert_allclose(data[key], ref[key], atol=1e-6, rtol=0)
 
+    def test_native_labels(self):
+        from unittest.mock import patch
+        import _bpy
+        t = self.tree
+        src = md.add(t, 'SOURCE')
+        split = md.add(t, 'SPLIT')
+        md.link(t, src, 0, split, 0)
+        for connectivity in ('FOUR', 'EIGHT'):
+            for wrap in (True, False):
+                for op in ('COMPONENTS', 'FLOOD_FILL'):
+                    params = dict(Connectivity=connectivity, Repeat=wrap)
+                    if op == 'FLOOD_FILL':
+                        params.update(SeedX=1., SeedY=1.)
+                    node = md.add(t, op, **params)
+                    md.link(t, split, 0, node, 0)
+                    for port in node.outputs:
+                        md.output(t, node, port.name, op + connectivity + str(wrap) + port.name)
+        pixels = np.random.default_rng(814).random((33, 257, 4), dtype='f')
+        pixels[:, 0] = 1
+        pixels[-1, -1] = 1
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            for image in (pixels, np.zeros_like(pixels)):
+                native = md.evaluate(t, 257, 33, source=image)
+                reference = md.evaluate(t, 257, 33, source=image, cancel=lambda: False)
+                for key in native:
+                    self.assertEqual(native[key].dtype, reference[key].dtype)
+                    np.testing.assert_array_equal(native[key], reference[key], err_msg=key)
+            self.assertEqual(run.call_count, 20)
+
     def test_native_distance(self):
         from unittest.mock import patch
         import _bpy
