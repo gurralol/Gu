@@ -253,7 +253,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1m Replay seeded paths, row fills and linked procedural edits across standalone asset moves, offline revisions, malformed inputs and independent backups.
 - [x] 19.1n Refuse regeneration when locally overridden Designer controls disappear, preserving the saved source and override values for recovery.
 - [x] 19.1o Repeat recovery across two materials on a sculpted character head with an editable facial detail layer and disconnected sources.
-- [ ] 19.1p Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [x] 19.1p Cold-check all optional painted channels, hidden work and packed shader images in the project and its backup. Register cold Designer recovery.
+- [ ] 19.1q Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
 - [x] 19.2c Measure simulated foreground brush events through viewport redraw during live painting at 2K and 4K. Verify all connected outputs.
@@ -980,6 +981,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.3n — All 31 optional channels passed fill and canvas creation, selection, packed format checks and duplicate refusal. Native Designer, raster, UI menu and both foreground export and inspection dialogs passed.
 
 15.4af — Packed AO over white and authored AO matched legacy evaluation on single and sparse tiles before and after reload. Stale inputs refused on both paths. Native mesh maps, raster and evaluation passed.
+
+19.1p — Seed 29103 passed four offline processes. Compared metadata and exact pixels before saving, after saving and after reopening compressed hidden and uncompressed current revisions. All 34 live shader images agreed within 1e-6. Four-stage Designer recovery also passed.
 
 ## Part II — Harden and optimize native sculpt layers
 
