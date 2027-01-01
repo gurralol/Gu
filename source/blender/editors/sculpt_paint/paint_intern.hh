@@ -33,6 +33,8 @@ namespace blender {
 
 enum class PaintMode : int8_t;
 
+struct MaterialPaintData;
+struct PaintStackItem;
 struct ARegion;
 struct bContext;
 struct Brush;
@@ -566,6 +568,19 @@ Image *native_copy_canvas(Main &main, Image &image);
 /** Read UDIM numbers separated by spaces or commas, sorted and without duplicates. */
 const char *native_parse_tiles(StringRef text, Vector<int> &tiles);
 void PAINT_OT_native_tiles(wmOperatorType *ot);
+/** Textures with coordinates of their own do not follow the tiles of the material. */
+bool native_follows_tiles(const PaintStackItem &item);
+/** Masks reveal everything until they are painted. */
+bool native_starts_white(const MaterialPaintData &stack, const PaintStackItem &item);
+/** Replay strokes at another size over the resized original. False when they have fixed pixels. */
+bool native_resize_records(const MaterialPaintData &stack,
+                           const PaintStackItem &item,
+                           Image &base,
+                           Image &new_base,
+                           Image &result,
+                           int size,
+                           int new_size);
+void PAINT_OT_native_resample(wmOperatorType *ot);
 void PAINT_OT_native_record(wmOperatorType *ot);
 void PAINT_OT_native_record_draw(wmOperatorType *ot);
 void PAINT_OT_native_layer(wmOperatorType *ot);

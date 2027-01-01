@@ -73,18 +73,14 @@ const char *native_parse_tiles(const StringRef text, Vector<int> &tiles)
   return nullptr;
 }
 
-namespace {
-
-constexpr char history_key[] = "_gu_native_dabs";
-
 /** Textures with coordinates of their own do not follow the tiles of the material. */
-bool follows_tiles(const PaintStackItem &item)
+bool native_follows_tiles(const PaintStackItem &item)
 {
   return !ELEM(StringRef(item.role), "UV_TEXTURE", "PATTERN_IMAGE", "PATTERN_REFERENCE", "OUTPUT_IMAGE");
 }
 
 /** Masks reveal everything until they are painted. */
-bool starts_white(const MaterialPaintData &stack, const PaintStackItem &item)
+bool native_starts_white(const MaterialPaintData &stack, const PaintStackItem &item)
 {
   if (item.kind == PAINT_STACK_MASK || STREQ(item.role, "LOCAL_MASK")) {
     return true;
@@ -92,6 +88,10 @@ bool starts_white(const MaterialPaintData &stack, const PaintStackItem &item)
   const PaintStackItem *parent = bke::material_paint::find(stack, item.parent_uid);
   return parent && parent->kind == PAINT_STACK_EFFECT && STREQ(parent->role, "MASK.PAINT");
 }
+
+namespace {
+
+constexpr char history_key[] = "_gu_native_dabs";
 
 Image *recorded_base(const Image &image)
 {
@@ -178,12 +178,12 @@ const char *add_tiles(Main &main, Material &material, const Span<int> tiles)
   Vector<Image *> sources;
   const auto copy = [&]() -> const char * {
     for (const PaintStackItem &item : stack.items) {
-      if (!item.image || !follows_tiles(item)) {
+      if (!item.image || !native_follows_tiles(item)) {
         continue;
       }
       for (Image *image = item.image; image && !images.contains(image); image = recorded_base(*image)) {
         Image *result = nullptr;
-        const char *error = expand(main, stack, *image, starts_white(stack, item), tiles, result);
+        const char *error = expand(main, stack, *image, native_starts_white(stack, item), tiles, result);
         if (result) {
           images.add_new(image, result);
           sources.append(image);
@@ -212,7 +212,7 @@ const char *add_tiles(Main &main, Material &material, const Span<int> tiles)
     }
   }
   for (PaintStackItem &item : stack.items) {
-    if (item.image && follows_tiles(item)) {
+    if (item.image && native_follows_tiles(item)) {
       Image *result = images.lookup(item.image);
       id_us_min(&item.image->id);
       id_us_plus(&result->id);

@@ -33,6 +33,7 @@
 #include "BKE_main.hh"
 #include "BKE_material.hh"
 #include "BKE_material_paint.hh"
+#include "BKE_material_paint_eval.hh"
 #include "BKE_node.hh"
 #include "BKE_preview_image.hh"
 #include "BKE_scene.hh"
@@ -367,6 +368,8 @@ static void memfile_undosys_step_decode(
     }
     FOREACH_MAIN_ID_END;
 
+    bke::material_paint::refresh_live_after_undo(*bmain);
+
     FOREACH_MAIN_ID_BEGIN (bmain, id) {
       /* Clear temporary tag. */
       id->tag &= ~(ID_TAG_UNDO_OLD_ID_REUSED_UNCHANGED | ID_TAG_UNDO_OLD_ID_REUSED_NOUNDO |
@@ -388,6 +391,9 @@ static void memfile_undosys_step_decode(
       }
     }
     FOREACH_MAIN_ID_END;
+  }
+  else {
+    bke::material_paint::refresh_live_after_undo(*bmain);
   }
 
   WM_event_add_notifier(C, NC_SCENE | ND_LAYER_CONTENT, CTX_data_scene(C));

@@ -118,7 +118,7 @@ absent from the installed build. All were removed in 5e55fee3af3 or 5a4ca1641ff.
 | Limit brushes by mesh map | P8.6 | Done: Limit Brush To, per material and UV tile, in 3D and 2D, with stripes in the view. `native_limit` and a window check | B2.10 |
 | Flow, scale and density brushes on paint patterns. They remain in Sculpt Mode | S4.2, S4.3 | `paint.pattern_control` refuses outside Sculpt Mode (`surface_patterns.py:386`) | B4.5 |
 | Pattern baking and pattern thumbnails for layers | P12.2, P12.3, S5.2 | `pattern_bake`, `channel_pattern_bake` | B4.5 |
-| Change resolution, UV transfer and reprojection | M11.7–11.9 | `paint_resolution`, `paint_transfer` | B2.11 |
+| Change resolution, UV transfer and reprojection | M11.7–11.9 | Done: Change Resolution and Transfer Paint, always on a copy. `native_transfer` and a window check | B2.11 |
 | Material shelf, search, favorites, drag and drop | L2–L4, M5.1 | `VIEW3D_AST_material_paint`, `browser_*` | B3.3 |
 | Material packs: validate, install, repair | L1, L5.4, L5.5 | `material_pack`. See the ledger result below | B3.2 |
 | Create smart materials and masks; instances, replace, update | M3.1, M7.6, M7.7 | `paint_create_smart`, `paint_instance` | B3.4 |

@@ -112,6 +112,16 @@ project converter.
    in the panel to move the points again. Editing a stamp or clone makes a new layer and
    hides the previous one. Hide modifiers that change the topology, such as
    Subdivision, while using these tools.
+   **Change Resolution:** click the size under the layers, such as 2048 × 2048 px,
+   and choose a new one. Larger paint does not get sharper, but new strokes do.
+   **Transfer Paint** in the **More** menu moves the paint to another UV map of
+   the same mesh, or copies it to another mesh in the same place, such as a
+   retopology. Select that mesh too and it is filled in for you. For a new UV map,
+   add one under Data and unwrap it first. Gu tells you when parts found no paint,
+   and **Limit Brush To** can then keep the brush on those parts. Both commands
+   work on a copy. The original material stays in the file under a longer name.
+   Recorded strokes stay editable when the size changes, except for a few that
+   were made in fixed pixels. After a transfer they become normal paint.
 6. **Merge Visible to New Material** and **Flatten to New Material** create separate materials. Assign
    the result explicitly to inspect it. Merge keeps hidden copies of the sources.
    Flatten keeps the baked canvases. Both support standard channels and sparse

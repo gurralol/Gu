@@ -148,6 +148,7 @@ class MATERIAL_MT_brush_limit(bpy.types.Menu):
             layout.operator("material.brush_limit", text=name).kind = key
         from .paint_images import choices
         images = choices(context.object.active_material.native_paint)
+        images += [image for image in bpy.data.images if "missed" in image and image not in images]
         if images:
             layout.separator()
             layout.label(text="Bright Parts Of")

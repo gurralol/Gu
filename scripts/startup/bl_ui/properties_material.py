@@ -1031,6 +1031,9 @@ class MATERIAL_MT_native_more(Menu):
         layout.operator('material.paint_write_asset', icon='ASSET_MANAGER')
         layout.operator('material.bind_native_map', text="Bind Mesh Map...", icon='MESH_DATA')
         layout.separator()
+        layout.operator('material.paint_resolution', text="Change Resolution...", icon='FULLSCREEN_ENTER')
+        layout.operator('material.paint_transfer', text="Transfer Paint...", icon='MOD_DATA_TRANSFER')
+        layout.separator()
         layout.operator_context = 'EXEC_DEFAULT'
         layout.operator("paint.native_publish", text="Reconnect Live Preview", icon='FILE_REFRESH').live = True
         layout.operator("paint.native_publish", text="Use Fixed Snapshot")
@@ -1328,10 +1331,14 @@ def draw_native_paint(layout, context, material, *, compact=False):
     row.menu("MATERIAL_MT_native_more")
     from bl_operators.material_workspace import stack_tiles
     tiles = stack_tiles(stack)
-    row = layout.row()
-    row.label(text=f"{stack.resolution} × {stack.resolution} px"
+    row = layout.row(align=True)
+    text = (f"{stack.resolution} × {stack.resolution} px"
               + (f", UV tiles {', '.join(map(str, tiles[:4]))}{'…' if len(tiles) > 4 else ''}" if tiles != [1001] else ""))
-    if not stack.locked:
+    if stack.locked:
+        row.label(text=text)
+    else:
+        row.operator_context = 'INVOKE_DEFAULT'
+        row.operator("material.paint_resolution", text=text)
         row.operator("material.native_tiles", text="", icon='ADD')
 
 

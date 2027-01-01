@@ -2765,6 +2765,32 @@ void refresh_live(Main &main, const Set<Image *> &changed)
   }
 }
 
+void refresh_live_after_undo(Main &main)
+{
+  const auto reread = [](const ID &id) {
+    return (id.tag & (ID_TAG_UNDO_OLD_ID_REUSED_UNCHANGED | ID_TAG_UNDO_OLD_ID_REUSED_NOUNDO)) == 0;
+  };
+  for (Material &material : main.materials) {
+    if (!material.native_paint.version || !marker(material.id.properties, live_tag)) {
+      continue;
+    }
+    LiveImages outputs{};
+    if (live_images(material, outputs) || !outputs[0]) {
+      continue;
+    }
+    bool stale = reread(material.id);
+    for (const Image *image : outputs) {
+      stale |= image && reread(image->id);
+    }
+    for (const PaintStackItem &item : material.native_paint.items) {
+      stale |= item.image && reread(item.image->id);
+    }
+    if (stale) {
+      refresh_live(material);
+    }
+  }
+}
+
 struct Snapshot {
   std::string settings;
   std::string role;

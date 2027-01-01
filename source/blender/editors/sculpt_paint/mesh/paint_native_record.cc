@@ -529,6 +529,69 @@ static const char *rebuild_tiles(Image &original,
                                                         "Could not pack the recorded result";
 }
 
+static Ink ink_of(const MaterialPaintData &stack, const PaintStackItem &item)
+{
+  using namespace bke::material_paint;
+  const PaintStackItem *parent = find(stack, item.parent_uid);
+  if (item.kind == PAINT_STACK_MASK ||
+      (parent && parent->kind == PAINT_STACK_EFFECT && STREQ(parent->role, "MASK.PAINT")))
+  {
+    return Ink::Mask;
+  }
+  return parent && parent->kind == PAINT_STACK_CHANNEL && STREQ(parent->role, "height") ?
+             Ink::Height :
+             Ink::Color;
+}
+
+}  // namespace
+
+bool native_resize_records(const MaterialPaintData &stack,
+                           const PaintStackItem &item,
+                           Image &base,
+                           Image &new_base,
+                           Image &result,
+                           const int size,
+                           const int new_size)
+{
+  IDProperty *history = IDP_GetPropertyFromGroup_null(result.id.properties, history_key);
+  Vector<Span<float>> records;
+  if (!history || history->type != IDP_GROUP || read_records(*history, records)) {
+    return false;
+  }
+  const Ink ink_type = ink_of(stack, item);
+  /* Paint that was added by hand is not in the records. */
+  if (std::any_of(records.begin(), records.end(), [](const auto &r) { return r[Scale] <= 0; }) ||
+      rebuild_tiles(base, *item.image, nullptr, size, ink_type, records, {}))
+  {
+    return false;
+  }
+  Array<Vector<float>> scaled(records.size());
+  Vector<Span<float>> after;
+  const int version = IDP_group_lookup_int(*history, "version").value_or(1);
+  for (const int i : records.index_range()) {
+    scaled[i].extend(records[i]);
+    for (int j = HeaderSize; j < scaled[i].size(); j += 4) {
+      scaled[i][j + 2] *= float(new_size) / size;
+    }
+    if (!valid_stroke(scaled[i], version)) {
+      return false;
+    }
+    after.append(scaled[i]);
+  }
+  if (rebuild_tiles(new_base, new_base, &result, new_size, ink_type, {}, after)) {
+    return false;
+  }
+  for (const int i : scaled.index_range()) {
+    std::copy(scaled[i].begin(),
+              scaled[i].end(),
+              IDP_array_float_get(IDP_GetPropertyFromGroup(history, std::to_string(i))));
+  }
+  IDP_AssignID(IDP_GetPropertyFromGroup(history, "base"), &new_base.id, 0);
+  return true;
+}
+
+namespace {
+
 struct PendingRecord {
   Material *material;
   PaintStackItem *item;

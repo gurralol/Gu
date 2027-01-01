@@ -148,6 +148,9 @@ inline constexpr char output_tag[] = "_gu_native_output_v1";
 const char *refresh_live(Material &material, bool pack = false);
 /** Refresh each live material using one or more changed images once per transaction. */
 void refresh_live(Main &main, const Set<Image *> &changed);
+/** Outputs are also stored by commands that do not paint, so undo can bring back an older one while
+ * its sources stay as they are. Call while the undo tags of the data-blocks are still set. */
+void refresh_live_after_undo(Main &main);
 /** Sample evaluated keys while retaining ownership of the original live images. */
 void refresh_animated(Main &main, const Depsgraph &depsgraph);
 
