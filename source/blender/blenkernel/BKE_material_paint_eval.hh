@@ -59,6 +59,12 @@ const char *evaluate(const MaterialPaintData &stack,
                      MutableSpan<float4> output,
                      float normal_strength = 4.0f);
 
+/** Straight color and coverage under a top-level graph, or the full stack on insertion. */
+const char *graph_input(const MaterialPaintData &stack,
+                        int tile,
+                        const char *before_uid,
+                        MutableSpan<float4> output);
+
 /** Export using a validated live color cache when possible, without updating it. */
 const char *evaluate_delivery(Material &material,
                               StringRef role,

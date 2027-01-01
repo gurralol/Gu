@@ -569,6 +569,7 @@ struct EffectCompiler {
   Map<StringRef, MaskField> masks;
   int depth = 0;
   int style_stride = 1;
+  const PaintStackItem *stop_before = nullptr;
 
   MaskField allocate()
   {
@@ -1454,6 +1455,9 @@ const char *EffectCompiler::compile(const StringRef role,
       {
         continue;
       }
+      if (!only && &layer == stop_before) {
+        break;
+      }
       Pass pass{};
       pass.flags = layer.flags;
       pass.opacity = layer.flags & Hidden ? 0 : layer.opacity * opacity;
@@ -1806,6 +1810,44 @@ const char *sample_layer(const MaterialPaintData &stack,
       output[i] = composite_pixel(passes, indices[i], color_channel(role), role == "height");
     }
   });
+  return nullptr;
+}
+
+const char *graph_input(const MaterialPaintData &stack,
+                        const int tile,
+                        const char *before_uid,
+                        const MutableSpan<float4> output)
+{
+  if (const char *error = validate(stack)) {
+    return error;
+  }
+  if (output.size() != int64_t(stack.resolution) * stack.resolution) {
+    return "Invalid graph input dimensions";
+  }
+  int64_t limit = 2LL << 30;
+  std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
+                                                                  BKE_image_pool_free);
+  Vector<Pass> passes;
+  EffectCompiler compiler{stack, tile, pool.get(), limit, {}, {}};
+  if (before_uid[0]) {
+    const PaintStackItem *layer = find(stack, before_uid);
+    if (!layer || layer->kind != PAINT_STACK_LAYER || layer->parent_uid[0]) {
+      return "Select a top-level graph filter";
+    }
+    compiler.stop_before = layer;
+  }
+  if (const char *error = compiler.compile("color", passes, nullptr)) {
+    return error;
+  }
+  threading::parallel_for(output.index_range(), 2048, [&](IndexRange range) {
+    for (const int64_t i : range) {
+      const float4 value = composite_pixel(passes, i, true, false);
+      output[i] = float4(value.xyz() / std::max(1e-8f, value.w), value.w);
+    }
+  });
+  if (std::none_of(output.begin(), output.end(), [](const float4 color) { return color.w > 0; })) {
+    return "Paint a visible base color before filtering";
+  }
   return nullptr;
 }
 

@@ -153,3 +153,52 @@ with tempfile.TemporaryDirectory() as folder:
     for tile in (1001, 1003):
         np.testing.assert_allclose(evaluate('color', tile=tile)[0, 0], color_before*.625, atol=1e-6)
 print("PASS native sparse graph mask, edits, independent strength, missing control refusal and reload")
+
+# Regeneration must stop at the filter. Upper layers and its own earlier output
+# cannot be fed back into a new revision.
+bpy.ops.wm.read_factory_settings()
+ctx = bpy.context
+ctx.object.active_material.node_tree.nodes.clear()
+assert bpy.ops.paint.native_layer(action='START', resolution=64) == {'FINISHED'}
+tree = md.new("Filter")
+value = md.add(tree, 'SOURCE')
+adjust = md.add(tree, 'COLOR_ADJUST', Exposure=1)
+md.link(tree, value, 0, adjust, 0)
+md.output(tree, adjust, 0, 'color')
+before = set(bpy.data.images)
+try:
+    md.apply(ctx, tree, kind='filter')
+except RuntimeError as err:
+    assert 'visible base color' in str(err)
+else:
+    raise AssertionError("Filtered an empty stack")
+assert set(bpy.data.images) == before
+assert bpy.ops.paint.native_layer(action='FILL', color=(.2, .4, .6, 1)) == {'FINISHED'}
+base = gp.native_layer(stack())
+base.opacity = .5
+layer = md.apply(ctx, tree, kind='filter')
+uid = stack().active_uid
+first = evaluate('color')
+np.testing.assert_allclose(first[0, 0], (.25, .5, .75, .75), atol=1e-6)
+gp.regenerate_native(ctx, stack())
+np.testing.assert_array_equal(evaluate('color'), first)
+assert bpy.ops.paint.native_layer(action='FILL', color=(1, 0, 0, 1)) == {'FINISHED'}
+top = gp.native_layer(stack())
+stack().select(uid)
+base.opacity = .25
+gp.regenerate_native(ctx, stack())
+np.testing.assert_array_equal(evaluate('color')[0, 0], (1, 0, 0, 1))
+top.hidden = True
+np.testing.assert_allclose(evaluate('color')[0, 0], (.1375, .275, .4125, .4375), atol=1e-6)
+before = set(bpy.data.images)
+base.hidden = True
+try:
+    gp.regenerate_native(ctx, stack())
+except RuntimeError as err:
+    assert 'visible base color' in str(err)
+else:
+    raise AssertionError("Allowed feedback from prior filter revision")
+assert set(bpy.data.images) == before
+base.hidden = False
+np.testing.assert_allclose(evaluate('color')[0, 0], (.1375, .275, .4125, .4375), atol=1e-6)
+print("PASS native filter straight input, lower edit, upper isolation, feedback and empty rollback")

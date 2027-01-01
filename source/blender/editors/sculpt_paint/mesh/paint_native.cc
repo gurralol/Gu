@@ -157,7 +157,12 @@ static wmOperatorStatus native_evaluate_exec(bContext *C, wmOperator *op)
     return OPERATOR_CANCELLED;
   }
 
+  const bool graph = RNA_boolean_get(op->ptr, "graph_input");
   const bool quarter = RNA_boolean_get(op->ptr, "quarter");
+  if (graph && (reuse || quarter || role != "color" || RNA_boolean_get(op->ptr, "use_gpu"))) {
+    BKE_report(op->reports, RPT_ERROR, "Graph filters require an independent CPU color output");
+    return OPERATOR_CANCELLED;
+  }
   if (quarter && (reuse || role != "color" || RNA_boolean_get(op->ptr, "use_gpu"))) {
     BKE_report(op->reports, RPT_ERROR, "Quarter previews require a new CPU color output");
     return OPERATOR_CANCELLED;
@@ -203,7 +208,11 @@ static wmOperatorStatus native_evaluate_exec(bContext *C, wmOperator *op)
                                  int64_t(resolution) * resolution);
       const bool request = RNA_boolean_get(op->ptr, "use_gpu");
       int uploads;
-      if (quarter) {
+      if (graph) {
+        const std::string before = RNA_string_get(op->ptr, "before_uid");
+        error = bke::material_paint::graph_input(stack, tile, before.c_str(), output);
+      }
+      else if (quarter) {
         error = bke::material_paint::style_preview(stack, tile, output);
       }
       else if (request && bke::material_paint::evaluate_gpu(stack, role, tile, output, uploads)) {
@@ -247,6 +256,8 @@ void PAINT_OT_native_evaluate(wmOperatorType *ot)
   ot->flag = OPTYPE_INTERNAL;
   RNA_def_string(ot->srna, "output", "Composite", 63, "Output", "New image name");
   RNA_def_string(ot->srna, "channel", "color", 32, "Channel", "Channel role");
+  RNA_def_boolean(ot->srna, "graph_input", false, "Graph Input", "Read straight color below a filter");
+  RNA_def_string(ot->srna, "before_uid", nullptr, 64, "Stop Before Layer", "");
   RNA_def_boolean(ot->srna, "quarter", false, "Quarter Size", "Preview paint and style at quarter resolution");
   RNA_def_boolean(ot->srna, "use_gpu", false, "GPU", "Try GPU evaluation for dense color stacks");
   RNA_def_boolean(ot->srna, "reuse", false, "Reuse", "Update an unused transient preview");

@@ -205,12 +205,26 @@ def native_instance(stack, layer, effect=""):
         return next((e.image for e in stack.entries if e.parent_uid == raster.uid and e.role == 'signal'), None)
 
 
+def native_filter_input(layer, tile):
+    from uuid import uuid4
+    name = "Filter Input " + uuid4().hex
+    result = bpy.ops.paint.native_evaluate('EXEC_DEFAULT', False, graph_input=True, output=name,
+                                           channel='color', tile=tile, before_uid=layer.uid if layer else '')
+    if result != {'FINISHED'}:
+        raise ValueError("Select an editable native paint material")
+    image = bpy.data.images[name]
+    try:
+        return graph.pixels(image)
+    finally:
+        bpy.data.images.remove(image)
+
+
 def install_native(context, tree, stack, kind, overrides, channel, layer=None, effect=""):
     """Stage outputs away from visible paint, then commit a single native edit."""
     from types import SimpleNamespace
     from . import material_stack_v2 as v2
-    if kind not in {'material', 'fill', 'mask'}:
-        raise ValueError("Choose a material, mask or channel fill for this native layer")
+    if kind not in {'material', 'fill', 'mask', 'filter'}:
+        raise ValueError("Choose a material, filter, mask or channel fill for this native layer")
     mask = kind == 'mask'
     if mask:
         layer = layer or native_layer(stack)
@@ -227,7 +241,8 @@ def install_native(context, tree, stack, kind, overrides, channel, layer=None, e
     images = {}
     try:
         for tile in numbers:
-            fields = channels(graph.evaluate(tree, size, size, overrides=overrides,
+            source = native_filter_input(layer, tile) if kind == 'filter' else None
+            fields = channels(graph.evaluate(tree, size, size, overrides=overrides, source=source,
                                              outputs=channel if kind == 'fill' and channel else None))
             if kind == 'material' and fields.keys() - set(v2.ROLES):
                 raise ValueError("Select an individual standard channel for this graph")
