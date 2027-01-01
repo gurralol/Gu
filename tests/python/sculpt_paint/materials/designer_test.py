@@ -245,6 +245,27 @@ class DesignerTest(unittest.TestCase):
             for key in ('orm', 'normal'):
                 np.testing.assert_allclose(data[key], ref[key], atol=1e-6, rtol=0)
 
+    def test_native_histogram(self):
+        from unittest.mock import patch
+        import _bpy
+        t = self.tree
+        src = md.add(t, 'SOURCE')
+        split = md.add(t, 'SPLIT')
+        md.link(t, src, 0, split, 0)
+        for mode, bins in (('EQUALIZE', 1024), ('NORMALIZE', 17), ('ORIGINAL', 2)):
+            node = md.add(t, 'HISTOGRAM', Mode=mode, Bins=bins)
+            md.link(t, split, 0, node, 0)
+            for port in node.outputs:
+                md.output(t, node, port.name, mode + port.name)
+        pixels = np.random.default_rng(815).random((67, 45, 4), dtype='f') * 5 - 2
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            for image in (pixels, np.full_like(pixels, 2)):
+                native = md.evaluate(t, 45, 67, source=image)
+                reference = md.evaluate(t, 45, 67, source=image, cancel=lambda: False)
+                for key in native:
+                    np.testing.assert_array_equal(native[key], reference[key], err_msg=key)
+            self.assertEqual(run.call_count, 10)
+
     def test_native_islands(self):
         from unittest.mock import patch
         import _bpy

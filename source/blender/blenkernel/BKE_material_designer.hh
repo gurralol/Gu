@@ -28,7 +28,7 @@ enum class Op {
   Gaussian, Sharpen, HighPass, Cavity, DirectionalBlur, SlopeBlur,
   Warp, DirectionalWarp, VectorWarp, Displace, Swirl,
   Distance, Inside, Outside, Dilate, Erode, Outline, Bevel, Components, Flood,
-  IslandRandom, IslandBounds, IslandCentroid, IslandGradient, IslandColor, Count
+  IslandRandom, IslandBounds, IslandCentroid, IslandGradient, IslandColor, Histogram, Count
 };
 
 struct Instruction {
@@ -890,6 +890,53 @@ inline const char *islands(const Instruction &op, const Span<Field> fields, Muta
   return nullptr;
 }
 
+inline const char *histogram(const Instruction &op, const Field &src, MutableSpan<Output> outputs,
+                             const int64_t budget)
+{
+  const float4 p = op.params;
+  if (src.ids || src.components != 1 || outputs.size() != 2 || outputs[0].components != 1 ||
+      outputs[1].components != 1 || !(p.z >= 2 && p.z <= 1024) ||
+      !ELEM(p.w, 0.0f, 1.0f, 2.0f)) {
+    return "Invalid material histogram";
+  }
+  const int bins = int(p.z);
+  if (budget < int64_t(2 * bins + src.width) * int(sizeof(float))) {
+    return "Insufficient working memory for material histogram";
+  }
+  const auto [low, high] = std::minmax_element(src.pixels.begin(), src.pixels.end());
+  const double spread = *low == *high ? 1 : double(*high) - *low;
+  const auto unit = [&](float v) { return (double(v) - *low) / spread; };
+  const auto bin = [&](float v) { return std::min(int(unit(v) * bins), bins - 1); };
+  Array<int> counts(bins, 0);
+  for (float v : src.pixels) {
+    counts[bin(v)]++;
+  }
+  Array<float> table(bins), heights(src.width, 0.0f);
+  const int peak = *std::max_element(counts.begin(), counts.end());
+  const int range = std::max(1, src.width * src.height - counts[0]);
+  int sum = 0;
+  for (int i = 0; i < bins; i++) {
+    sum += counts[i];
+    table[i] = float(double(sum - counts[0]) / range);
+    float &column = heights[i * src.width / bins];
+    column = std::max(column, float(double(counts[i]) / peak));
+  }
+  if (src.width > bins) {
+    for (int x : heights.index_range()) {
+      heights[x] = float(double(counts[x * bins / src.width]) / peak);
+    }
+  }
+  threading::parallel_for(src.pixels.index_range(), 2048, [&](IndexRange block) {
+    for (int i : block) {
+      const float v = src.pixels[i];
+      outputs[0].data[i] = *low == *high || p.w == 2 ? v :
+                           p.w == 1 ? float(unit(v)) : table[bin(v)];
+      outputs[1].data[i] = float((i / src.width + .5f) / src.height <= heights[i % src.width]);
+    }
+  });
+  return nullptr;
+}
+
 inline const char *evaluate(const Span<Instruction> program,
                             const int width,
                             const int height,
@@ -947,6 +994,12 @@ inline const char *evaluate(const Span<Instruction> program,
         out.index >= program.size() || out.data.size() != count * out.components) {
       return "Invalid material output";
     }
+  }
+  if (program.last().op == Op::Histogram) {
+    if (program.size() != 1 || program.last().params.x != 0) {
+      return "Isolate histogram before evaluation";
+    }
+    return histogram(program.last(), fields[0], outputs, budget);
   }
   if (program.last().op >= Op::IslandRandom) {
     if (program.size() != 2 || program[0].op != Op::Constant || program.last().params.x != 0) {

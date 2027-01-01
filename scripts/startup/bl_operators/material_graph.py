@@ -132,7 +132,7 @@ _OP = {name: index for index, name in enumerate("""
     GAUSSIAN_BLUR SHARPEN HIGH_PASS CAVITY DIRECTIONAL_BLUR SLOPE_BLUR
     WARP DIRECTIONAL_WARP VECTOR_WARP DISPLACE SWIRL
     DISTANCE INSIDE OUTSIDE DILATE ERODE OUTLINE BEVEL COMPONENTS FLOOD_FILL
-    ISLAND_RANDOM ISLAND_BOUNDS ISLAND_CENTROID ISLAND_GRADIENT ISLAND_COLOR
+    ISLAND_RANDOM ISLAND_BOUNDS ISLAND_CENTROID ISLAND_GRADIENT ISLAND_COLOR HISTOGRAM
 """.split())}
 _NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
 _TONE = {'LEVELS', 'SCAN', 'RANGE_SELECT', 'CURVES', 'GRADIENT_MAP', 'PALETTE', 'COLOR_ADJUST'}
@@ -145,7 +145,7 @@ _MORPHOLOGY = {'DISTANCE', 'DILATE', 'ERODE', 'OUTLINE', 'BEVEL'}
 _LABELS = {'COMPONENTS', 'FLOOD_FILL'}
 _NEIGHBORHOOD = _LABELS | _MORPHOLOGY | _FILTERS | {key + '_COLOR' for key in _FILTERS} | {'CAVITY'}
 _ISLANDS = {'ISLAND_RANDOM', 'ISLAND_BOUNDS', 'ISLAND_CENTROID', 'ISLAND_GRADIENT', 'ISLAND_COLOR'}
-_SPATIAL = _ISLANDS | _NEIGHBORHOOD | _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
+_SPATIAL = {'HISTOGRAM'} | _ISLANDS | _NEIGHBORHOOD | _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
 _NATIVE = {'NORMAL_BLEND'} | _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
 
@@ -247,6 +247,13 @@ def native_fields(plan, ctx, overrides, *, external=None):
     for node, ports in plan.steps.items():
         p = node_settings(node, overrides)
         op = node.op
+        if op == 'HISTOGRAM':
+            inputs[node] = (0, np.ascontiguousarray(external['Value'], dtype=np.float32))
+            mode = ('EQUALIZE', 'NORMALIZE', 'ORIGINAL').index(p['Mode'])
+            index = emit(op, params=(0, 0, p['Bins'], mode))
+            for port in node.outputs:
+                registers[port] = index
+            continue
         if op in _ISLANDS:
             if external['ID'] is None:
                 raise ValueError(f"{node.name} · Connect integer island IDs")
