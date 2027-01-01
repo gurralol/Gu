@@ -533,6 +533,59 @@ def draw_native_effects(layout, stack, layer):
     draw_native_effect_list(col, stack, layer)
 
 
+def draw_native_pattern(col, stack, item):
+    from bl_operators.surface_patterns import CHANNEL_LABELS, FUR, SCALES
+    live = item.role.startswith("SURFACE.")
+    baked = item.role == "BAKED_PATTERN"
+    kind = item.role.partition('.')[2] if live else item.name if baked else item.role
+    box = col.box()
+    row = box.row(align=True)
+    row.prop(item, 'hidden', text="", icon='HIDE_ON' if item.hidden else 'HIDE_OFF', emboss=False)
+    row.label(text=CHANNEL_LABELS.get(kind, kind.title()))
+    refs = [entry for entry in stack.entries if entry.source_uid == item.uid]
+    if not refs:
+        op = row.operator('paint.native_layer', text="", icon='X', emboss=False)
+        op.action, op.uid = 'REMOVE_EFFECT', item.uid
+    settings = box.column(align=True)
+    settings.active = not item.hidden
+    if live:
+        mode = {0: "UV", 1: "Bound UV", 2: "Object", 3: "Triplanar"}.get(item.value[3], "Unknown")
+        settings.label(text=mode, icon='UV')
+        settings.prop(item, 'value', index=0, text="Size")
+        settings.prop(item, 'value', index=1, text="Seed (integer)")
+        if kind in FUR | SCALES:
+            settings.prop(item, 'value', index=2, text="Rotation (rad)")
+        original = next((e for e in stack.entries
+                         if e.parent_uid == item.uid and e.role == 'SURFACE_ORIGINAL'), None)
+        if original:
+            row = settings.row()
+            row.enabled = tuple(original.value) == tuple(item.value)
+            row.prop(original, 'hidden', text="Recalculate Original", toggle=True)
+    elif baked:
+        signal = next((e for e in stack.entries if e.parent_uid == item.uid and e.role == 'SIGNAL'), None)
+        if signal and signal.image:
+            settings.label(text=signal.image.name, translate=False, icon='IMAGE_DATA')
+        else:
+            settings.label(text="Missing baked signal", icon='ERROR')
+    else:
+        settings.prop(item, 'value', index=0, text="Repeats")
+    for ref in refs:
+        role, _, mask = ref.role.partition('.')
+        row = settings.row(align=True)
+        row.prop(ref, 'hidden', text="", icon='HIDE_ON' if ref.hidden else 'HIDE_OFF', emboss=False)
+        row.label(text=role.title() + (" Mask" if mask else " Range"))
+        op = row.operator('paint.native_layer', text="", icon='X', emboss=False)
+        op.action, op.uid = 'REMOVE_EFFECT', ref.uid
+        response = settings.column(align=True)
+        response.active = not ref.hidden
+        response.prop(ref, 'opacity', text="Strength", slider=True)
+        response.prop(ref, 'invert', text="Invert Pattern")
+        if not mask:
+            row = response.row(align=True)
+            for i in range(3 if role == 'color' else 1):
+                row.prop(ref, 'value', index=i, text="Low" if not i else "")
+
+
 def draw_native_effect_list(col, stack, layer):
     in_folder = layer.role == 'MASK.FOLDER'
     root = layer.parent_uid if in_folder else layer.uid
@@ -549,6 +602,10 @@ def draw_native_effect_list(col, stack, layer):
             'MASK.EXPOSE', 'MASK.OXIDE', 'MASK.DUST', 'MASK.SNOW', 'MASK.MUD', 'MASK.MOSS',
             'MASK.ELEVATION', 'MASK.STREAKS', 'MASK.RUNOFF'}
         procedural = item.kind == 'EFFECT' and target == 'MASK' and kind in _NATIVE_GENERATORS
+        if item.kind == 'EFFECT' and (target == 'SURFACE' or item.role in {
+                'BAKED_PATTERN', 'STRIPES', 'WEAVE', 'DOTS', 'CHECKER'}):
+            draw_native_pattern(col, stack, item)
+            continue
         if item.kind == 'EFFECT' and item.role == 'MASK.FOLDER':
             title = item.name
             labels = ()

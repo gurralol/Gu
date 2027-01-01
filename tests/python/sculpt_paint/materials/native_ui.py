@@ -61,6 +61,15 @@ def exercise():
                 source = stack.add('TARGET', image=target.image, parent_uid=selection.uid, role='MATERIAL_ID')
                 source.locked = True
                 assert bpy.ops.paint.native_layer(action='BREAKUP', uid=selection.uid) == {'FINISHED'}
+                for kind, role in (('SURFACE.FUR', 'color.mask'), ('BAKED_PATTERN', 'roughness'),
+                                   ('CHECKER', 'height')):
+                    pattern = stack.add('EFFECT', name="FUR", parent_uid=uid, role=kind)
+                    pattern.value = (.32, 11, .45, 0)
+                    if kind != 'CHECKER':
+                        signal = stack.add('TARGET', parent_uid=pattern.uid, image=target.image,
+                                           role='SIGNAL' if kind == 'BAKED_PATTERN' else 'SURFACE_ORIGINAL')
+                        signal.value = pattern.value
+                    stack.add('REFERENCE', parent_uid=uid, role=role, source_uid=pattern.uid)
                 stack.select(uid)
             elif action != 'PAINT':
                 assert bpy.ops.paint.native_layer(action=action) == {'FINISHED'}
