@@ -245,6 +245,36 @@ class DesignerTest(unittest.TestCase):
             for key in ('orm', 'normal'):
                 np.testing.assert_allclose(data[key], ref[key], atol=1e-6, rtol=0)
 
+    def test_native_derivatives(self):
+        from unittest.mock import patch
+        import _bpy
+        t = self.tree
+        src = md.add(t, 'NOISE', Scale=7, Seed=815)
+        for op, params in [('EDGE_DETECT', {}), ('RELIEF', dict(Angle=48.)),
+                           ('HEIGHT_AO', dict(Radius=13, Units='METERS'))]:
+            node = md.add(t, op, Strength=1.5, **params)
+            md.link(t, src, 0, node, 0)
+            md.output(t, node, 0, op)
+        for fmt in ('OPENGL', 'DIRECTX'):
+            n = md.add(t, 'HEIGHT_NORMAL', Strength=.35, Units='METERS', Format=fmt)
+            md.link(t, src, 0, n, 0)
+            md.output(t, n, 0, 'height' + fmt)
+            c = md.add(t, 'CURVATURE', Format=fmt)
+            md.link(t, n, 0, c, 0)
+            md.output(t, c, 0, 'curvature' + fmt)
+            mix = md.add(t, 'NORMAL_BLEND', Format=fmt, Strength=.71)
+            md.link(t, n, 0, mix, 'Base')
+            md.link(t, n, 0, mix, 'Detail')
+            md.link(t, src, 0, mix, 'Mask')
+            md.output(t, mix, 0, 'blend' + fmt)
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            for wrap in (True, False):
+                native = md.evaluate(t, 37, 23, wrap=wrap)
+                reference = md.evaluate(t, 37, 23, wrap=wrap, cancel=lambda: False)
+                for key in native:
+                    np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
+            self.assertEqual(run.call_count, 20)
+
     def test_native_transforms(self):
         from unittest.mock import patch
         import _bpy

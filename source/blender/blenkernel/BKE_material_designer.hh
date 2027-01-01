@@ -22,7 +22,8 @@ enum class Op {
   VectorSubtract, VectorMultiply, Cross, Dot, Normalize, Length, ScalarPort,
   Noise, Directional, Fractal, Clouds, Grunge, Cells, CellEdge, CellID, Pattern,
   Gray, Ramp, Curve, Gradient, SelectColor, Swatch, Hue, Adjust, Image, Component, Combine, SetAlpha, Blend, MaskCombine,
-  HeightWeight, Crossfade, WeatherWeight, Weather, Affine, Polar, Mapped, Count
+  HeightWeight, Crossfade, WeatherWeight, Weather, Affine, Polar, Mapped, NormalBlend,
+  Edge, Relief, HeightNormal, Curvature, HeightAO, Count
 };
 
 struct Instruction {
@@ -92,6 +93,58 @@ struct Field {
   }
 };
 
+inline float3 normalized(const float3 value)
+{
+  const float length = math::length(value);
+  return length < 1e-8f ? float3(NAN) : value / length;
+}
+
+inline float4 derivative(const Field &field, const Instruction &op, const int2 xy)
+{
+  const float4 p = op.params;
+  const auto read = [&](const int dx, const int dy) {
+    const auto bound = [&](int i, int size) {
+      return p.y ? material_fields::wrap(i, size) : std::clamp(i, 0, size - 1);
+    };
+    return field.read(bound(xy.y + dy, field.height) * field.width + bound(xy.x + dx, field.width));
+  };
+  if (op.op == Op::HeightAO) {
+    const int radius = int(p.w);
+    const float center = read(0, 0).x;
+    float visibility = 1;
+    for (const int2 dir : {int2(1, 0), int2(1, 1), int2(0, 1), int2(-1, 1),
+                           int2(-1, 0), int2(-1, -1), int2(0, -1), int2(1, -1)})
+    {
+      float horizon = 0;
+      const float scale = p.z / math::length(float2(dir));
+      for (int d = 1;; d = std::min(radius, d * 2)) {
+        const float slope = (read(dir.x * d, dir.y * d).x - center) * (scale / d);
+        horizon = std::max(horizon, slope);
+        if (d == radius) {
+          break;
+        }
+      }
+      visibility -= .125f * horizon / std::hypot(1.0f, horizon);
+    }
+    return float4(std::max(0.0f, visibility));
+  }
+  if (op.op == Op::Curvature) {
+    const auto normal = [&](int x, int y) { return normalized(read(x, y).xyz() * 2 - 1); };
+    const float divergence = normal(1, 0).x - normal(-1, 0).x +
+                             (normal(0, 1).y - normal(0, -1).y) * p.w;
+    return float4(std::clamp(.5f + .25f * p.z * divergence, 0.0f, 1.0f));
+  }
+  const float x = .5f * (read(1, 0).x - read(-1, 0).x);
+  const float y = .5f * (read(0, 1).x - read(0, -1).x);
+  if (op.op == Op::Edge) {
+    return float4(std::clamp(p.z * std::hypot(x, y), 0.0f, 1.0f));
+  }
+  if (op.op == Op::Relief) {
+    return float4(p.z * x + p.w * y);
+  }
+  return float4(normalized(float3(-x * p.z, -y * p.z * p.w, 1)) * .5f + .5f, 1);
+}
+
 struct Output {
   int index, components;
   MutableSpan<float> data;
@@ -103,6 +156,14 @@ inline float4 execute(const Instruction &inst, const float4 a, const float4 b,
   const float4 p = inst.params;
   const float x = a.x, y = b.x;
   switch (inst.op) {
+    case Op::NormalBlend: {
+      const float3 sign(1, p.y, 1);
+      const float3 base = normalized((a.xyz() * 2 - 1) * sign);
+      const float3 detail = normalized((b.xyz() * 2 - 1) * sign);
+      const float3 mixed = material_fields::reorient(base, detail);
+      const float mask = std::clamp(c.x * p.x, 0.0f, 1.0f);
+      return float4(normalized(base * (1 - mask) + mixed * mask) * sign * .5f + .5f, 1);
+    }
     case Op::Affine: {
       const float x = (uv.x - .5f - a.x) * b.x;
       const float y = (uv.y - .5f - a.y) * b.y;
@@ -338,8 +399,15 @@ inline const char *evaluate(const Span<Instruction> program,
            p.y >= 0 && p.y <= 1))) {
       return "Invalid material component or blend mode";
     }
-    if (ELEM(op.op, Op::Image, Op::Mapped) && !(p.x >= 0 && p.x < fields.size() && std::floor(p.x) == p.x)) {
+    if ((ELEM(op.op, Op::Image, Op::Mapped) || op.op >= Op::Edge) && !(p.x >= 0 && p.x < fields.size() && std::floor(p.x) == p.x)) {
       return "Missing material input field";
+    }
+    if (op.op >= Op::Edge) {
+      const Field &field = fields[int(p.x)];
+      if (field.width != width || field.height != height ||
+          (op.op == Op::HeightAO && !(p.w >= 1 && p.w <= 128))) {
+        return "Invalid material derivative input";
+      }
     }
     if ((op.op == Op::Pattern && !(p.x >= 0 && p.x <= 3)) ||
         (op.op >= Op::Noise && op.op <= Op::Cells &&
@@ -371,7 +439,8 @@ inline const char *evaluate(const Span<Instruction> program,
       const float2 uv = (float2(xy) + .5f) / float2(width, height);
       for (const int64_t i : program.index_range()) {
         const Instruction &op = program[i];
-        const float4 result = op.op == Op::Mapped ?
+        const float4 result = op.op >= Op::Edge ? derivative(fields[int(op.params.x)], op, xy) :
+            op.op == Op::Mapped ?
             fields[int(op.params.x)].mapped(float2(registers[op.a + 1].x, registers[op.a + 1].y),
                                              op.params.y != 0, op.params.z != 0) :
             op.op == Op::Image ?

@@ -11,6 +11,15 @@
 
 namespace blender::bke::material_fields {
 
+/** Shortest rotation from +Z to the base direction, with a half turn about X at the pole. */
+inline float3 reorient(const float3 base, const float3 detail)
+{
+  const float3 t = base + float3(0, 0, 1);
+  const float3 u(-detail.x, -detail.y, detail.z);
+  return t.z < 1e-7f ? float3(detail.x, -detail.y, -detail.z) :
+                       t * (math::dot(t, u) / t.z) - u;
+}
+
 inline float3 blend(const int mode, const float3 base, const float3 value)
 {
   switch (mode) {

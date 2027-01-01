@@ -174,7 +174,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3af Compile Designer material bundles, overrides, height crossfades, weather and ORM packing to native instructions.
 - [x] 17.3ag Evaluate independent optional output canvases with their own alpha, clipping, channel range and emission energy.
 - [x] 17.3ah Evaluate Designer affine, mirror, crop, repeat and polar transforms in parallel on native fields.
-- [ ] 17.3ai Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3ai Share normal reorientation with Designer and port height derivatives, edge, relief, curvature and horizon AO.
+- [ ] 17.3aj Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -989,6 +990,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4ag — Native animation passed keys at frames 1 and 9 plus interpolated frame 6 in reverse order after reload. Matched legacy IOR range, painted emission strength, specular scalar, coat tint and opacity amount.
 
 15.4ah — Different size 11×9 and 13×8 packed EXRs on 1001 and 1003 matched at 64 square after compressed reload. Missing tile rejected before allocation. Native raster, Designer and evaluation passed.
+
+17.3ai — 18 Designer tests, group round trip, graph paint, native evaluation, raster and normal refresh passed. OpenGL and DirectX, meter scaling, wrap and clamp and 13 pixel AO matched reference within 1e-5.
 
 ## Part II — Harden and optimize native sculpt layers
 

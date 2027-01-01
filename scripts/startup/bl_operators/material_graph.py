@@ -128,14 +128,15 @@ _OP = {name: index for index, name in enumerate("""
     NORMALIZE LENGTH SCALAR_PORT
     NOISE DIRECTIONAL FRACTAL CLOUDS GRUNGE CELLS CELL_EDGE CELL_ID PATTERN
     GRAY RAMP CURVE GRADIENT SELECT_COLOR SWATCH HUE ADJUST IMAGE
-    COMPONENT COMBINE SET_ALPHA BLEND MASK_COMBINE HEIGHT_WEIGHT CROSSFADE WEATHER_WEIGHT WEATHER AFFINE POLAR MAPPED
+    COMPONENT COMBINE SET_ALPHA BLEND MASK_COMBINE HEIGHT_WEIGHT CROSSFADE WEATHER_WEIGHT WEATHER AFFINE POLAR MAPPED NORMAL_BLEND EDGE_DETECT RELIEF HEIGHT_NORMAL CURVATURE HEIGHT_AO
 """.split())}
 _NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
 _TONE = {'LEVELS', 'SCAN', 'RANGE_SELECT', 'CURVES', 'GRADIENT_MAP', 'PALETTE', 'COLOR_ADJUST'}
 _COMPOSITE = {'SPLIT', 'COMBINE', 'ALPHA', 'BLEND', 'MASK_COMBINE'}
 _BUNDLES = {'PACK_ORM', 'BUNDLE', 'HEIGHT_BLEND', 'OVERRIDE', 'UNPACK', 'WEATHER'}
-_SPATIAL = {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
-_NATIVE = _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
+_DERIVATIVES = {'EDGE_DETECT', 'RELIEF', 'HEIGHT_NORMAL', 'CURVATURE', 'HEIGHT_AO'}
+_SPATIAL = _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
+_NATIVE = {'NORMAL_BLEND'} | _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
 
 
@@ -236,6 +237,16 @@ def native_fields(plan, ctx, overrides, *, external=None):
     for node, ports in plan.steps.items():
         p = node_settings(node, overrides)
         op = node.op
+        if op in _DERIVATIVES:
+            field = next(iter(external.values()))
+            inputs[node] = (len(inputs), np.ascontiguousarray(field, dtype=np.float32))
+            strength = p['Strength'] * (ctx.width / ctx.size if p.get('Units') == 'METERS' else 1)
+            other = p.get('Radius', -1 if p.get('Format') == 'DIRECTX' else 1)
+            if op == 'RELIEF':
+                angle = math.radians(p['Angle'])
+                strength, other = strength*math.cos(angle), strength*math.sin(angle)
+            registers[node.outputs[0]] = emit(op, params=(inputs[node][0], ctx.wrap, strength, other))
+            continue
         if op in _SPATIAL:
             # Spatial reads need the complete preceding field, supplied by the mixed scheduler.
             field = external['Color']
@@ -300,6 +311,8 @@ def native_fields(plan, ctx, overrides, *, external=None):
         elif op in {'BLEND', 'ALPHA'}:
             modes = ('MIX', 'MULTIPLY', 'SCREEN', 'OVERLAY', 'ADD', 'SUBTRACT', 'MIN', 'MAX', 'DIFFERENCE')
             result = emit('BLEND', *args, params=(modes.index(p.get('Mode', 'MIX')), p['Opacity']))
+        elif op == 'NORMAL_BLEND':
+            result = emit(op, *args, params=(p['Strength'], -1 if p['Format'] == 'DIRECTX' else 1))
         elif op == 'MASK_COMBINE':
             modes = ('MULTIPLY', 'MAX', 'MIN', 'UNION', 'SUBTRACT', 'DIFFERENCE')
             result = emit(op, *args, params=(modes.index(p['Mode']), p['Opacity']))

@@ -2173,13 +2173,8 @@ static void normal_block(const Span<Pass> passes,
       const int64_t pixel = int64_t(y) * size + x;
       float3 n = math::normalize(float3(-dx * strength, -dy * strength, 1));
       if (!authored.is_empty()) {
-        /* Reorient the height normal by the shortest rotation from +Z to the painted
-         * axis. At the opposite pole, use a half-turn about X. */
         const float3 encoded = composite_pixel(authored, pixel, false, false, 1, true, true).xyz();
-        const float3 t = encoded * 2 - float3(1, 1, 0);
-        const float3 u(-n.x, -n.y, n.z);
-        n = t.z < 1e-7f ? float3(n.x, -n.y, -n.z) :
-                          math::normalize(t * (math::dot(t, u) / t.z) - u);
+        n = math::normalize(material_fields::reorient(encoded * 2 - 1, n));
       }
       n.y *= -sign;
       output[pixel] = float4(n * .5f + .5f, 1);
