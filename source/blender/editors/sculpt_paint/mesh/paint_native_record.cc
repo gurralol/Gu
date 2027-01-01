@@ -840,6 +840,7 @@ struct CaptureInputs {
   Tip color;
   Tip mask;
   uint32_t clone;
+  bool layer_clone;
   float2 offset;
   std::string target;
 
@@ -862,6 +863,7 @@ struct CaptureInputs {
             tip(brush.mtex),
             tip(brush.mask_mtex),
             clone && settings.clone ? settings.clone->id.session_uid : 0,
+            clone && bool(settings.flag & IMAGEPAINT_PROJECT_LAYER_CLONE),
             clone ? float2(settings.clone_offset) : float2(0),
             material.native_paint.active_uid};
   }

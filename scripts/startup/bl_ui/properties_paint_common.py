@@ -602,7 +602,8 @@ class ClonePanel(BrushPanel):
         ob = context.active_object
         col = layout.column()
 
-        if settings.mode == 'MATERIAL':
+        native = ob.active_material and ob.active_material.native_paint.version
+        if settings.mode == 'MATERIAL' and not native:
             if len(ob.material_slots) > 1:
                 col.label(text="Materials")
                 col.template_list(
@@ -622,7 +623,7 @@ class ClonePanel(BrushPanel):
                     rows=2,
                 )
 
-        elif settings.mode == 'IMAGE':
+        elif settings.mode == 'IMAGE' or native:
             mesh = ob.data
 
             clone_text = mesh.uv_layer_clone.name if mesh.uv_layer_clone else ""

@@ -24,8 +24,17 @@ def exercise():
     project = '--3d' in sys.argv
     line = '--line' in sys.argv
     stamp = '--stamp' in sys.argv
-    clone = '--clone' in sys.argv
+    layer_clone = '--layer-clone' in sys.argv
+    clone = '--clone' in sys.argv or layer_clone
     colored = '--color-tip' in sys.argv
+    if layer_clone:
+        assert project
+        mesh = ctx.object.data
+        uv = mesh.uv_layers.new(name="Clone UV")
+        for loop in uv.uv:
+            loop.vector = (.25, .75)
+        mesh.uv_layer_clone = uv
+        assert mesh.uv_layers.active != uv
     if project:
         region = next(r for r in area.regions if r.type == 'WINDOW')
         with ctx.temp_override(area=area, region=region):
@@ -49,12 +58,17 @@ def exercise():
                 asset_library_type='ESSENTIALS',
                 relative_asset_identifier='brushes/essentials_brushes-mesh_texture.blend/Brush/Clone'
             ) == {'FINISHED'}
-            source = canvas() if project else bpy.data.images.new("Clone", width=128, height=128)
+            source = canvas() if project and not layer_clone else bpy.data.images.new("Clone", width=128, height=128)
             values = np.ones((128, 128, 4), dtype=np.float32)
             values[..., 0] = 0
             if project:
                 values[..., 1] = np.arange(128)[None, :] / 127
                 values[..., 2] = np.arange(128)[:, None] / 127
+            if layer_clone:
+                values[..., :3] = (1, 0, 0)
+                values[90:102, 26:38, :3] = (0, 1, 0)
+                ctx.tool_settings.image_paint.use_clone_layer = True
+                ctx.tool_settings.image_paint.clone_image = source
             source.pixels.foreach_set(values.ravel())
             source.update()
             if project:
@@ -210,6 +224,14 @@ def exercise():
         yield .45
         np.testing.assert_array_equal(canvas().pixels[:], first)
         assert project or area.spaces.active.image == canvas()
+        if layer_clone:
+            assert not np.any(first[2::4])
+            settings = ctx.tool_settings.image_paint
+            ctx.object.data.uv_layer_clone = ctx.object.data.uv_layers.active
+            old = settings.clone_image
+            settings.clone_image = None
+            bpy.data.images.remove(old)
+            print("PASS projected layer clone sampled separate UV map", flush=True)
         if project:
             ctx.scene.cursor.location = (10, 4, 3)
             ctx.object.rotation_euler.z += .5

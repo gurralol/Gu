@@ -349,6 +349,8 @@ struct ProjPaintState {
   /** Fail before the first dab if a participating native canvas cannot be used. */
   bool invalid_native_target;
   bool record_only;
+  /** Borrowed for the duration of a read-only layer clone transaction. */
+  ImBuf *record_clone;
 
   /* The following are all updated for symmetry passes. */
   /** verts projected into floating point screen space. */
@@ -652,6 +654,9 @@ static Image *project_paint_face_clone_image(const ProjPaintState *ps, int tri_i
 {
   const int face_i = ps->corner_tri_faces_eval[tri_index];
   Material *ma = tex_get_material(ps, face_i);
+  if (ma && ma->native_paint.version) {
+    return ps->clone_ima;
+  }
   TexPaintSlot *slot = ma && ma->texpaintslot ? ma->texpaintslot + ma->paint_clone_slot : nullptr;
   return slot ? slot->ima : ps->clone_ima;
 }
@@ -2053,6 +2058,13 @@ static ProjPixel *project_paint_uvpixel_init(const ProjPaintState *ps,
     projPixel->y_px = y_px;
     projPixel->image_index = projima - ps->projImages;
     projPixel->mask = ushort(mask * 65535);
+    if (ps->record_clone) {
+      const int3 &tri = ps->corner_tris_eval[tri_index];
+      const int face = ps->corner_tri_faces_eval[tri_index];
+      const float *uv[3] = {PS_CORNER_TRI_AS_UV_3(ps->poly_to_loop_uv_clone, face, tri)};
+      auto *clone = reinterpret_cast<ProjPixelClone *>(projPixel);
+      project_face_pixel(uv, ps->record_clone, w, clone->clonepx.ch, nullptr);
+    }
     return projPixel;
   }
 
@@ -4310,6 +4322,7 @@ static bool proj_paint_state_mesh_eval_init(const bContext *C, ProjPaintState *p
 
 struct ProjPaintLayerClone {
   const float2 *uv_map_clone_base;
+  const float2 *native_uv;
   const TexPaintSlot *slot_last_clone;
   const TexPaintSlot *slot_clone;
 };
@@ -4346,6 +4359,7 @@ static void proj_paint_layer_clone_init(ProjPaintState *ps, ProjPaintLayerClone 
   }
 
   memset(layer_clone, 0, sizeof(*layer_clone));
+  layer_clone->native_uv = uv_map_clone_base;
   layer_clone->uv_map_clone_base = uv_map_clone_base;
 }
 
@@ -4359,6 +4373,19 @@ static bool project_paint_clone_face_skip(ProjPaintState *ps,
   const StringRef active_uv_map_name = ps->mesh_eval->active_uv_map_name();
   if (ps->do_layer_clone) {
     if (ps->do_material_slots) {
+      const int face = ps->corner_tri_faces_eval[tri_index];
+      const Material *material = tex_get_material(ps, face);
+      if (material && material->native_paint.version) {
+        /* The native material has just one transient destination slot. Resolve
+         * its clone source independently, using the mesh's clone UV layer. */
+        if (!ps->clone_ima || !lc->native_uv || !slot || ps->clone_ima == slot->ima ||
+            ps->clone_ima->source == IMA_SRC_TILED)
+        {
+          return true;
+        }
+        ps->poly_to_loop_uv_clone[face] = lc->native_uv;
+        return false;
+      }
       lc->slot_clone = project_paint_face_clone_slot(ps, tri_index);
       /* all faces should have a valid slot, reassert here */
       if (ELEM(lc->slot_clone, nullptr, slot)) {
@@ -6401,7 +6428,7 @@ static void project_state_init(bContext *C,
   ps->do_material_slots = (settings->imapaint.mode == IMAGEPAINT_MODE_MATERIAL);
   ps->stencil_ima = settings->imapaint.stencil;
   ps->canvas_ima = (!ps->do_material_slots) ? settings->imapaint.canvas : nullptr;
-  ps->clone_ima = (!ps->do_material_slots) ? settings->imapaint.clone : nullptr;
+  ps->clone_ima = settings->imapaint.clone;
 
   ps->do_mask_cavity = (settings->imapaint.paint.flags & PAINT_USE_CAVITY_MASK);
   ps->cavity_curve = settings->imapaint.paint.cavity_curve;
@@ -6649,8 +6676,12 @@ const char *paint_proj_record(bContext *C,
   ImagePaintSettings &settings = scene.toolsettings->imapaint;
   const Brush *brush = BKE_paint_brush(&settings.paint);
   const bool clone = brush && brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_CLONE;
-  if (clone && (brush->mtex.tex || (settings.flag & IMAGEPAINT_PROJECT_LAYER_CLONE))) {
-    return "Use cursor cloning without a color texture or clone layer";
+  const bool layer_clone = clone && (settings.flag & IMAGEPAINT_PROJECT_LAYER_CLONE);
+  if (clone && brush->mtex.tex) {
+    return "Use Clone without a color texture";
+  }
+  if (layer_clone && (!settings.clone || settings.clone->source == IMA_SRC_TILED)) {
+    return "Choose a single-tile clone source";
   }
   if (!brush || (!clone && brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW) ||
       settings.mode != IMAGEPAINT_MODE_MATERIAL ||
@@ -6672,6 +6703,18 @@ const char *paint_proj_record(bContext *C,
   if (!handle) {
     return "Cannot initialize recorded projection";
   }
+  ImBuf *clone_buffer = nullptr;
+  if (layer_clone) {
+    clone_buffer = BKE_image_acquire_ibuf(settings.clone, nullptr, nullptr);
+    if (!clone_buffer || !clone_buffer->byte_data() || clone_buffer->float_data() ||
+        !clone_buffer->byte_buffer.colorspace ||
+        !IMB_colormanagement_space_is_srgb(clone_buffer->byte_buffer.colorspace))
+    {
+      BKE_image_release_ibuf(settings.clone, clone_buffer, nullptr);
+      paint_proj_stroke_done(handle, nullptr);
+      return "Choose a readable sRGB byte image for layer cloning";
+    }
+  }
   /* Use a fixed stride so adjacent materials can have different resolutions. */
   constexpr int64_t stride = 8192;
   constexpr int64_t area = stride * stride;
@@ -6685,7 +6728,8 @@ const char *paint_proj_record(bContext *C,
     stamp.clear();
     for (int view = 0; view < handle->ps_views_tot; view++) {
       ProjPaintState *ps = handle->ps_views[view];
-      if (clone && (!std::isfinite(ps->cloneOffset[0]) || !std::isfinite(ps->cloneOffset[1]))) {
+      ps->record_clone = clone_buffer;
+      if (clone && !layer_clone && (!std::isfinite(ps->cloneOffset[0]) || !std::isfinite(ps->cloneOffset[1]))) {
         error = "Move the clone cursor onto a visible surface";
         break;
       }
@@ -6741,7 +6785,11 @@ const char *paint_proj_record(bContext *C,
               error = "Use an sRGB byte canvas and a valid color texture";
               break;
             }
-            if (clone) {
+            if (layer_clone) {
+              const auto &stored = reinterpret_cast<const ProjPixelClone &>(pixel);
+              rgba = float4(stored.clonepx.ch) / 255.0f;
+            }
+            else if (clone) {
               /* Sample before staging any destination. Even a self-overlapping
                * stroke reads the same original for every dab and symmetry view. */
               const float2 source = float2(pixel.projCoSS) - float2(ps->cloneOffset);
@@ -6783,6 +6831,9 @@ const char *paint_proj_record(bContext *C,
       error = "Split the projected stroke into smaller parts";
       break;
     }
+  }
+  if (clone_buffer) {
+    BKE_image_release_ibuf(settings.clone, clone_buffer, nullptr);
   }
   paint_proj_stroke_done(handle, nullptr);
   if (error || result.is_empty()) {

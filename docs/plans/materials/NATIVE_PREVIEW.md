@@ -67,7 +67,11 @@ and opacity at release, so later changes to the source cannot alter replay.
 Clone records use history version 2. Earlier builds cannot edit that history.
 In the viewport, Ctrl-click to position the clone cursor and paint on an sRGB
 byte canvas. Source colors are sampled before any destinations change.
-Clone layers, mask canvases and erasing with Clone are unsupported.
+For layer cloning, enable the checkbox in the viewport **Clone**
+panel. Choose a separate single-tile sRGB byte image and a source UV map.
+The source is sampled through that map instead of the cursor. Recording
+rejects mask canvases and erasing with Clone. Switching the brush, texture
+or clone image during a recorded drag cancels the gesture.
 
 Viewport strokes and textured UV strokes store coverage per texel at release. Changing
 the view, object or brush afterward does not move the stroke. For a gesture
