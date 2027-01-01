@@ -63,7 +63,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4j Migrate packed baked channel patterns and their source settings, audit shader identity and compare linked channels.
 - [x] 15.4k Preflight editable live channel groups and migrate procedural signals with packed UV, object, triplanar and local controls.
 - [x] 15.4l Check authored canvas bindings and recompute linked effect and filter images during conversion preflight.
-- [ ] 15.4m Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [ ] 15.4m Migrate live and baked whole-layer patterns, local controls and per-channel intensities with graph checks.
+- [ ] 15.4n Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -129,7 +130,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3n Evaluate live procedural noise, cellular and grain channel patterns with editable seed and size, checking against Cycles.
 - [x] 17.3o Use the shared native surface pattern kernels for all procedural channel families including pores, fur and scale rotation.
 - [x] 17.3p Evaluate bound UV, object and triplanar patterns with packed flow, scale and density controls.
-- [ ] 17.3q Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3q Evaluate layer patterns with a local control mask, independent channel responses and raw clipping coverage.
+- [ ] 17.3r Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -786,6 +788,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2i — Reproduced false success with an unpacked image in nested custom properties. Both native asset tests passed after auditing ID relationships. A nested unpacked image and an object referenced from an action are refused without writing files. A local action survives append. External sequences and dependencies outside the supported ID types require making the asset self-contained.
 
 15.4l — Filter and frozen import tests passed. Recomputed mask alpha and channel RGB reject changed pixels at tolerance 1e-5. A generated gate over constant roughness now audits the retained original mix value. Preview substitutions for authored canvases are refused.
+
+17.3q — Rebuilt Blender passed native_eval and native_surface_patterns. Analytic local weight, inverted response, zero intensity preserving raw clip coverage and irregular blocks matched. Verified original and edited pattern signals against Cycles and packed controls. The first wide run used the old binary for native_eval and refused the new LOCAL_MASK slot.
 
 ## Part II — Harden and optimize native sculpt layers
 

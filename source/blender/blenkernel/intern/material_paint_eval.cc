@@ -257,6 +257,10 @@ struct Pass {
   /* Nonzero for an isolated group, including this opening record. */
   int64_t group_size;
   Pattern pattern;
+  Pattern coverage;
+  Plane local_mask;
+  float amount;
+  bool inverse;
   MaskField effects;
   std::shared_ptr<Array<float3>> filtered;
   Plane source;
@@ -366,7 +370,10 @@ static float4 composite_pixel(const Span<Pass> passes,
   for (int64_t index = 0; index < passes.size(); index++) {
     const Pass &pass = passes[index];
     float weight = pass.opacity;
-    if (!pass.group_size && !(pass.flags & Fill)) {
+    if (!pass.local_mask.empty()) {
+      weight *= pass.local_mask.alpha(pixel);
+    }
+    else if (!pass.group_size && !(pass.flags & Fill)) {
       weight *= pass.source.alpha(pixel);
     }
     if (!pass.mask.empty()) {
@@ -389,11 +396,17 @@ static float4 composite_pixel(const Span<Pass> passes,
       continue;
     }
     previous = std::clamp(weight, 0.0f, 1.0f);
-    if (pass.disabled || previous == 0) {
+    weight = previous;
+    if (!pass.local_mask.empty()) {
+      /* Clipping follows the raw shape even on a locked or inverted channel. */
+      const float signal = pass.coverage.sample(pixel);
+      previous *= signal;
+      weight *= pass.amount * (pass.inverse ? 1 - signal : signal);
+    }
+    if (pass.disabled || weight == 0) {
       continue;
     }
     float3 value = pass.filtered ? (*pass.filtered)[pixel] : pigment(pass, pixel, color, height);
-    weight = previous;
     if (pass.pattern.kind != Motif::None && pass.pattern.as_mask) {
       weight *= pass.pattern.sample(pixel);
     }
@@ -560,6 +573,8 @@ struct EffectCompiler {
     Pass &pass = single.first();
     if (coverage) {
       pass.disabled = false;
+      pass.amount = 1;
+      pass.inverse = false;
       pass.pattern.kind = Motif::None;
       pass.flags &= ~PaintRGB;
       pass.opacity = source.flags & Hidden ? 0.0f : source.opacity;
@@ -1341,9 +1356,11 @@ const char *EffectCompiler::compile(const StringRef role,
         return error;
       }
       const std::string mask_role = std::string(role) + ".mask";
+      const std::string local_role = "local." + std::string(role);
       for (const PaintStackItem &item : stack.items) {
+        const bool local = local_role == item.role;
         if (item.kind != PAINT_STACK_REFERENCE || !STREQ(item.parent_uid, layer.uid) ||
-            (role != item.role && mask_role != item.role) || item.flags & Hidden)
+            (!local && role != item.role && mask_role != item.role) || item.flags & Hidden)
         {
           continue;
         }
@@ -1351,15 +1368,16 @@ const char *EffectCompiler::compile(const StringRef role,
         if (source.flags & Hidden) {
           continue;
         }
-        if (pass.pattern.kind != Motif::None) {
+        Pattern &pattern = local ? pass.coverage : pass.pattern;
+        if (pattern.kind != Motif::None) {
           return "Ambiguous linked channel patterns";
         }
-        pass.pattern.kind = motif_kind(source.role);
-        if (pass.pattern.kind == Motif::Surface) {
-          pass.pattern.surface = pattern::kind(source.role);
-          pass.pattern.spacing = source.value[0];
-          pass.pattern.seed = source.value[1];
-          pass.pattern.angle = source.value[2];
+        pattern.kind = motif_kind(source.role);
+        if (pattern.kind == Motif::Surface) {
+          pattern.surface = pattern::kind(source.role);
+          pattern.spacing = source.value[0];
+          pattern.seed = source.value[1];
+          pattern.angle = source.value[2];
           if (source.value[0] < .0001f || source.value[1] < 0 || source.value[1] > 16777215 ||
               std::floor(source.value[1]) != source.value[1] ||
               !ELEM(source.value[3], 0, 1, 2, 3) || !std::isfinite(source.value[0]) ||
@@ -1367,7 +1385,6 @@ const char *EffectCompiler::compile(const StringRef role,
           {
             return "Invalid surface pattern size, seed or mapping";
           }
-          Pattern &pattern = pass.pattern;
           pattern.mapping = int(source.value[3]);
           const auto bind = [&](StringRef input, Plane &plane, bool required) {
             const PaintStackItem *texture = child(stack, source, PAINT_STACK_TARGET, input);
@@ -1404,19 +1421,30 @@ const char *EffectCompiler::compile(const StringRef role,
             pattern.kind = Motif::Baked;
           }
         }
-        else if (pass.pattern.kind == Motif::Baked) {
+        else if (pattern.kind == Motif::Baked) {
           const PaintStackItem *texture = child(stack, source, PAINT_STACK_TARGET, "SIGNAL");
-          if (!texture || !load_plane(pool, *texture->image, tile, size, pass.pattern.baked)) {
+          if (!texture || !load_plane(pool, *texture->image, tile, size, pattern.baked)) {
             return "Missing baked channel signal or tile";
           }
         }
-        pass.pattern.size = size;
-        pass.pattern.tile = tile;
-        pass.pattern.frequency = float(double(source.value[0]) * (2.0 * M_PI));
-        pass.pattern.strength = item.opacity;
-        pass.pattern.low = scalar ? float3(item.value[0]) : float3(item.value);
-        pass.pattern.invert = item.flags & Invert;
-        pass.pattern.as_mask = mask_role == item.role;
+        pattern.size = size;
+        pattern.tile = tile;
+        pattern.frequency = float(double(source.value[0]) * (2.0 * M_PI));
+        if (local) {
+          const PaintStackItem *mask = child(stack, source, PAINT_STACK_TARGET, "LOCAL_MASK");
+          if (!mask || !load_plane(pool, *mask->image, tile, size, pass.local_mask)) {
+            return "Missing local pattern mask or tile";
+          }
+          if (layer.flags & PaintRGB) {
+            return "A layer pattern cannot use painted RGB as pigment";
+          }
+          pass.amount = item.opacity;
+          pass.inverse = item.flags & Invert;
+        }
+        pattern.strength = local ? 1.0f : item.opacity;
+        pattern.low = scalar ? float3(item.value[0]) : float3(item.value);
+        pattern.invert = !local && (item.flags & Invert);
+        pattern.as_mask = mask_role == item.role;
       }
       if (const PaintStackItem *effect = child(stack, layer, PAINT_STACK_EFFECT, "ADJUST")) {
         if (!(effect->flags & Hidden)) {
@@ -1424,7 +1452,7 @@ const char *EffectCompiler::compile(const StringRef role,
           pass.pattern.low = adjusted(pass.pattern.low, role, *effect);
         }
       }
-      if (!(layer.flags & Fill)) {
+      if (!(layer.flags & Fill) && pass.local_mask.empty()) {
         const PaintStackItem *target = child(stack, *channel, PAINT_STACK_TARGET);
         pass.independent = target && role != "color";
         pass.vector = vector_channel(role);
@@ -1524,7 +1552,7 @@ bool evaluate_gpu(const MaterialPaintData &stack,
     if (pass.group_size || pass.disabled || pass.opacity != 1.0f || pass.blend ||
         !(pass.flags & PaintRGB) || (pass.flags & (Fill | Clip)) || !pass.source.bytes ||
         pass.source.floats || !pass.mask.empty() || pass.effects || pass.filtered ||
-        pass.pattern.kind != Motif::None)
+        !pass.local_mask.empty() || pass.pattern.kind != Motif::None)
     {
       return false;
     }
@@ -2246,7 +2274,9 @@ const char *snapshot_create(const MaterialPaintData &stack,
   }
   for (Pass &pass : snapshot->passes) {
     for (Plane *plane : {&pass.source, &pass.mask, &pass.pattern.baked, &pass.pattern.coords,
-                         &pass.pattern.normals, &pass.pattern.flow, &pass.pattern.controls}) {
+                         &pass.pattern.normals, &pass.pattern.flow, &pass.pattern.controls,
+                         &pass.local_mask, &pass.coverage.baked, &pass.coverage.coords,
+                         &pass.coverage.normals, &pass.coverage.flow, &pass.coverage.controls}) {
       if (plane->empty()) {
         continue;
       }

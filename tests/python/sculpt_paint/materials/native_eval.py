@@ -95,8 +95,40 @@ def frozen(folder):
             print("PASS frozen", role)
 
 
+def local_patterns():
+    bpy.ops.wm.read_factory_settings()
+    mat = bpy.context.object.active_material
+    mat.node_tree.nodes.clear()
+    stack = mat.native_paint
+    stack.initialize(resolution=32)
+    layer = stack.add('LAYER')
+    layer.opacity = .8
+    for role in ('color', 'roughness'):
+        channel = stack.add('CHANNEL', role=role, parent_uid=layer.uid)
+        channel.value = (1, 0, 0, 1)
+    source = stack.add('EFFECT', role='BAKED_PATTERN', parent_uid=layer.uid)
+    for name, alpha in [('SIGNAL', .25), ('LOCAL_MASK', .5)]:
+        image = bpy.data.images.new(name, 32, 32, alpha=True, float_buffer=True)
+        image.pixels[:] = (1, 1, 1, alpha) * 1024
+        stack.add('TARGET', role=name, image=image, parent_uid=source.uid)
+    for role in ('color', 'roughness'):
+        ref = stack.add('REFERENCE', role='local.' + role, parent_uid=layer.uid, source_uid=source.uid)
+        ref.invert = role == 'color'
+        ref.opacity = .5
+    compare('color', np.array((.15, 0, 0, .15)))
+    compare('roughness', np.array((.05, .05)))
+    top = stack.add('LAYER')
+    top.fill = top.clip = True
+    stack.add('CHANNEL', role='color', parent_uid=top.uid).value = (0, 1, 0, 1)
+    compare('color', np.array((.135, .1, 0, .235)))
+    next(e for e in stack.entries if e.role == 'local.color').opacity = 0
+    compare('color', np.array((0, .1, 0, .1)))
+    print("PASS local coverage, inversion, intensity and clipping independent of the channel response")
+
+
 if __name__ == '__main__':
     analytic()
     srgb()
+    local_patterns()
     if '--' in sys.argv:
         frozen(Path(sys.argv[-1]).resolve())

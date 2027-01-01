@@ -269,7 +269,14 @@ static const char *validate_item(const PaintStackItem &item,
       }
       break;
     case PAINT_STACK_TARGET:
-      if (ELEM(StringRef(item.role), "SURFACE_COORDS", "SURFACE_NORMALS", "SURFACE_FLOW",
+      if (STREQ(item.role, "LOCAL_MASK") &&
+          (!parent || parent->kind != PAINT_STACK_EFFECT ||
+           (!STREQ(parent->role, "BAKED_PATTERN") && !StringRef(parent->role).startswith("SURFACE."))))
+      {
+        return "A local control mask requires a layer pattern";
+      }
+      if (!STREQ(item.role, "LOCAL_MASK") &&
+          ELEM(StringRef(item.role), "SURFACE_COORDS", "SURFACE_NORMALS", "SURFACE_FLOW",
                "SURFACE_CONTROLS", "SURFACE_ORIGINAL") !=
           (parent && parent->kind == PAINT_STACK_EFFECT && StringRef(parent->role).startswith("SURFACE.")))
       {
@@ -326,7 +333,7 @@ const char *validate(const MaterialPaintData &stack)
       const auto kind = generator::kind(*seen.lookup(item.parent_uid));
       if (ELEM(StringRef(item.role), "UV_TEXTURE", "PROJECTION_COORDS", "PROJECTION_NORMALS",
                "SURFACE_COORDS", "SURFACE_NORMALS", "SURFACE_FLOW", "SURFACE_CONTROLS",
-               "SURFACE_ORIGINAL")) {
+               "SURFACE_ORIGINAL", "LOCAL_MASK")) {
         if (!inputs.add({item.parent_uid, item.role})) {
           return "Duplicate projection input";
         }
