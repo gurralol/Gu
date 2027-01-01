@@ -268,4 +268,12 @@ _km_hierarchy = [
         ('Generic Tool: Annotate Polygon', 'EMPTY', 'WINDOW', []),
         ('Generic Tool: Annotate Eraser', 'EMPTY', 'WINDOW', []),
     ]),
+    ('Generic Tool: Paint Polygon Fill', 'EMPTY', 'WINDOW', []),
+    ('Generic Tool: Paint Ribbon', 'EMPTY', 'WINDOW', []),
+    ('Generic Tool: Paint Stitches', 'EMPTY', 'WINDOW', []),
+    ('Generic Tool: Paint Trails', 'EMPTY', 'WINDOW', []),
+    ('Generic Tool: Paint Decal', 'EMPTY', 'WINDOW', []),
+    ('Generic Tool: Paint Projection', 'EMPTY', 'WINDOW', []),
+    ('Generic Tool: Paint Material Stamp', 'EMPTY', 'WINDOW', []),
+    ('Generic Tool: Paint Aligned Clone', 'EMPTY', 'WINDOW', []),
 ]

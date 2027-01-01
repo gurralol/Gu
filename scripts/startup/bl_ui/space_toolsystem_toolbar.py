@@ -2143,6 +2143,49 @@ class _defs_texture_paint:
             brush_type='MASK',
         )
 
+    @staticmethod
+    def surface_tools(*, projection):
+        """Tools for painted materials."""
+        def tool(key, label, icon, description, draw):
+            def draw_settings(context, layout, tool, *, extra=False):
+                from bl_operators import paint_surface
+                draw(paint_surface)(context, layout, tool, extra=extra)
+            return ToolDef.from_dict(dict(
+                idname="builtin.paint_" + key,
+                label=label,
+                icon=icon,
+                description=description,
+                cursor='PAINT_CROSS',
+                keymap="Generic Tool: Paint " + label,
+                draw_settings=draw_settings,
+            ))
+
+        def place(key, label, icon, description):
+            return tool(key.lower(), label, icon, description, lambda module: module.place_settings(key))
+
+        decal = place('DECAL', "Decal", "ops.mesh.primitive_grid_add_gizmo", "Wrap an image over the surface")
+        return (
+            tool("polygon_fill", "Polygon Fill", "ops.paint.vertex_color_fill",
+                 "Fill a polygon, connected element, UV island, material or baked ID",
+                 lambda module: module.draw_fill_settings),
+            (
+                place('RIBBON', "Ribbon", "ops.curve.draw", "Paint a strip along points on the surface"),
+                place('STITCHES', "Stitches", "ops.gpencil.draw.poly", "Sew stitches along points on the surface"),
+                place('TRAILS', "Trails", "brush.particle.comb", "Paint rain, drips, cracks or impacts"),
+            ),
+            (
+                decal,
+                place('PROJECTION', "Projection", "ops.sculpt.line_project",
+                      "Project an image or stencil from the view"),
+            ) if projection else decal,
+            (
+                place('STAMP', "Material Stamp", "brush.sculpt.draw_face_sets",
+                      "Stamp bolts, scars, seams and panels with matching color, roughness, metallic and height"),
+                place('CLONE', "Aligned Clone", "ops.gpencil.sculpt_clone",
+                      "Copy all channels from one place on the surface to another"),
+            ),
+        )
+
 
 class _defs_weight_paint:
 
@@ -3730,6 +3773,8 @@ class IMAGE_PT_tools_active(ToolSelectPanelHelper, Panel):
             _defs_texture_paint.fill,
             _defs_texture_paint.mask,
             None,
+            *_defs_texture_paint.surface_tools(projection=False),
+            None,
             *_tools_annotate,
         ],
     }
@@ -4176,6 +4221,8 @@ class VIEW3D_PT_tools_active(ToolSelectPanelHelper, Panel):
             _defs_texture_paint.clone,
             _defs_texture_paint.fill,
             _defs_texture_paint.mask,
+            None,
+            *_defs_texture_paint.surface_tools(projection=True),
             None,
             lambda context: (
                 VIEW3D_PT_tools_active._tools_select

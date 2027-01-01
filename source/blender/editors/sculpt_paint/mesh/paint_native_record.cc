@@ -24,6 +24,7 @@
 #include "BLI_listbase.hh"
 #include "BLI_string_utf8.hh"
 #include "BLI_set.hh"
+#include "BLI_math_color_c.hh"
 #include "BLI_math_vector.hh"
 #include "DEG_depsgraph.hh"
 #include "DEG_depsgraph_build.hh"
@@ -292,12 +293,28 @@ static const char *change_record(wmOperator &op,
   return nullptr;
 }
 
+/** How a recorded color is written. Values are stored as the red component between 0 and 1. */
+enum class Ink { Color, Mask, Height };
+
+static float3 ink_color(const Ink ink, const float3 color)
+{
+  switch (ink) {
+    case Ink::Mask:
+      return float3(1);
+    case Ink::Height:
+      return color * 2.0f - 1.0f;
+    case Ink::Color:
+      break;
+  }
+  return color;
+}
+
 template<typename T>
 static void replay(MutableSpan<T> pixels,
                    const Span<Span<float>> strokes,
                    const int size,
                    const int tile,
-                   const bool mask)
+                   const Ink ink_type)
 {
   Array<float> ink(int64_t(size) * size);
   const float2 origin((tile - 1001) % 10, (tile - 1001) / 10);
@@ -332,7 +349,7 @@ static void replay(MutableSpan<T> pixels,
       }
     };
     if (record[Scale] == run_scale) {
-      const float3 color = mask ? float3(1) : float3(record.data());
+      const float3 color = ink_color(ink_type, float3(record.data()));
       for (int i = HeaderSize; i < record.size(); i += 4) {
         if (int(record[i + 2]) != tile) {
           continue;
@@ -375,7 +392,7 @@ static void replay(MutableSpan<T> pixels,
         }
       }
     }
-    const float3 color = mask ? float3(1) : float3(record.data());
+    const float3 color = ink_color(ink_type, float3(record.data()));
     for (const int64_t i : ink.index_range()) {
       if (!ink[i]) {
         continue;
@@ -391,7 +408,7 @@ static bool rebuild(const T *base,
                     T *result,
                     const int size,
                     const int tile,
-                    const bool mask,
+                    const Ink ink_type,
                     const Span<Span<float>> before,
                     const Span<Span<float>> after)
 {
@@ -403,7 +420,7 @@ static bool rebuild(const T *base,
   Array<T, 0> scratch(result ? 0 : n);
   MutableSpan<T> data(result ? result : scratch.data(), n);
   data.copy_from(Span<T>(base, n));
-  replay(data, before, size, tile, mask);
+  replay(data, before, size, tile, ink_type);
   if (memcmp(data.data(), current, n * sizeof(T))) {
     return false;
   }
@@ -411,15 +428,18 @@ static bool rebuild(const T *base,
     return true;
   }
   data.copy_from(Span<T>(base, n));
-  replay(data, after, size, tile, mask);
+  replay(data, after, size, tile, ink_type);
   return true;
 }
+
+static const char changed_canvas[] =
+    "Canvas changed outside the recorded history. Preserve it as a new layer";
 
 static const char *rebuild_tiles(Image &original,
                                   Image &current,
                                   Image *candidate,
                                   const int size,
-                                  const bool mask,
+                                  const Ink ink_type,
                                   const Span<Span<float>> before,
                                   const Span<Span<float>> after)
 {
@@ -475,12 +495,12 @@ static const char *rebuild_tiles(Image &original,
     const bool match = active->float_data() ?
                            rebuild(base->float_data(), active->float_data(),
                                    out ? out->float_data_for_write() : nullptr,
-                                   size, user.tile, mask, before, after) :
+                                   size, user.tile, ink_type, before, after) :
                            rebuild(base->byte_data(), active->byte_data(),
                                    out ? out->byte_data_for_write() : nullptr,
-                                   size, user.tile, mask, before, after);
+                                   size, user.tile, ink_type, before, after);
     if (!match) {
-      return "Canvas changed outside the recorded history. Preserve it as a new layer";
+      return changed_canvas;
     }
     if (out) {
       IMB_partial_update_mark_full(out);
@@ -497,6 +517,7 @@ struct PendingRecord {
   Image *source;
   Image *candidate;
   Image *new_base;
+  bool restarted;
 };
 
 static const char *stage_record(bContext *C,
@@ -505,7 +526,7 @@ static const char *stage_record(bContext *C,
                                 const Span<float4> projection,
                                 int64_t &remaining_pixels,
                                 Vector<PendingRecord> &pending,
-                                const Span<float3> colors = {},
+                                Span<float3> colors = {},
                                 const Span<float4> clear = {},
                                 const Span<double> recipe = {})
 {
@@ -524,10 +545,21 @@ static const char *stage_record(bContext *C,
   const PaintStackItem *parent = find(stack, item->parent_uid);
   const bool mask = item->kind == PAINT_STACK_MASK ||
                     (parent && parent->kind == PAINT_STACK_EFFECT && STREQ(parent->role, "MASK.PAINT"));
+  const bool channel = !mask && parent && parent->kind == PAINT_STACK_CHANNEL;
+  const bool value = channel && !color_channel(parent->role) && !vector_channel(parent->role);
+  const Ink ink_type = mask ? Ink::Mask : value && STREQ(parent->role, "height") ? Ink::Height : Ink::Color;
+  const int kind = RNA_enum_get(op.ptr, "action");
+  const bool region = ELEM(kind, Draw, Repath) && RNA_int_get(op.ptr, "region_face") >= 0;
+  if (region && (mask || value)) {
+    /* The coverage of a decal carries the chosen value. */
+    colors = {};
+  }
   if (mask && !colors.is_empty()) {
     return "Select a color canvas for sampled colors";
   }
-  if (!mask && (!parent || parent->kind != PAINT_STACK_CHANNEL || !color_channel(parent->role))) {
+  if (!mask && (!channel || vector_channel(parent->role) ||
+                (value && !region && ELEM(kind, Draw, Arm))))
+  {
     return "Select a color or mask canvas for recorded dabs";
   }
   if (IDP_GetPropertyFromGroup_null(image->id.properties, "_gu_history")) {
@@ -562,10 +594,18 @@ static const char *stage_record(bContext *C,
   }
   remaining_pixels -= count;
   if (verify) {
-    return base ? rebuild_tiles(*base, *image, nullptr, stack.resolution, mask, before, {}) :
+    return base ? rebuild_tiles(*base, *image, nullptr, stack.resolution, ink_type, before, {}) :
                   "Missing recorded history";
   }
   Main &main = *CTX_data_main(C);
+  /* Filling a canvas that was also painted by hand starts a new history from its current pixels. */
+  const bool restart = prior && region && kind == Draw &&
+                       rebuild_tiles(*base, *image, nullptr, stack.resolution, ink_type, before, {}) ==
+                           changed_canvas;
+  if (restart) {
+    prior = nullptr;
+    before.clear();
+  }
   Image *candidate = native_copy_canvas(main, *image);
   if (!candidate) {
     return "Check all packed source tiles before recording";
@@ -577,6 +617,11 @@ static const char *stage_record(bContext *C,
     if (!base) {
       BKE_id_free(&main, candidate);
       return "Cannot preserve the original paint canvas";
+    }
+    if (restart) {
+      IDP_FreeFromGroup(props, history);
+      IDProperty *copied = IDP_EnsureProperties(&base->id);
+      IDP_FreeFromGroup(copied, IDP_GetPropertyFromGroup(copied, history_key));
     }
     IDPropertyTemplate value{};
     history = IDP_New(IDP_GROUP, &value, history_key);
@@ -602,7 +647,7 @@ static const char *stage_record(bContext *C,
     if (const char *error = read_records(*history, after)) {
       return error;
     }
-    return rebuild_tiles(*base, *image, candidate, stack.resolution, mask, before, after);
+    return rebuild_tiles(*base, *image, candidate, stack.resolution, ink_type, before, after);
   };
   if (const char *error = stage()) {
     BKE_id_free(&main, candidate);
@@ -612,7 +657,7 @@ static const char *stage_record(bContext *C,
     return error;
   }
 
-  pending.append({&material, item, image, candidate, prior ? nullptr : base});
+  pending.append({&material, item, image, candidate, prior ? nullptr : base, restart});
   return nullptr;
 }
 
@@ -1040,7 +1085,7 @@ static const char *record(bContext *C, wmOperator &op, Material &material, Objec
       BKE_report(op.reports, RPT_WARNING, warning);
     }
     /* Preserve initial artist canvases and other users of a previous version. */
-    if (!change.new_base && !change.source->id.us) {
+    if ((!change.new_base || change.restarted) && !change.source->id.us) {
       BKE_id_delete(&main, change.source);
     }
     DEG_id_tag_update(&change.material->id, ID_RECALC_SHADING);
@@ -1377,7 +1422,15 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
   capture->spacing = std::max(0.5f, 0.02f * capture->radius * brush->spacing);
   capture->pressure_size = BKE_brush_use_size_pressure(brush);
   capture->pressure_alpha = BKE_brush_use_alpha_pressure(brush);
-  RNA_float_set_array(op->ptr, "color", BKE_brush_color_get(paint, brush));
+  /* Records keep colors the way the canvas stores them. */
+  float3 ink(BKE_brush_color_get(paint, brush));
+  Image *canvas = bke::material_paint::active_image(material.native_paint);
+  ImBuf *buffer = BKE_image_acquire_ibuf(canvas, nullptr, nullptr);
+  if (buffer && !buffer->float_data() && STREQ(canvas->colorspace_settings.name, "sRGB")) {
+    linearrgb_to_srgb_v3_v3(ink, ink);
+  }
+  BKE_image_release_ibuf(canvas, buffer, nullptr);
+  RNA_float_set_array(op->ptr, "color", ink);
   RNA_float_set(op->ptr, "strength", BKE_brush_alpha_get(paint, brush));
   RNA_boolean_set(op->ptr, "erase", (event->modifier & KM_CTRL) || brush->blend == IMB_BLEND_ERASE_ALPHA);
   if (path) {

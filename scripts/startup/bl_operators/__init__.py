@@ -41,6 +41,7 @@ _modules = [
     "paint_library",
     "material_workspace",
     "paint_palette",
+    "paint_surface",
     "presets",
     "references",
     "render",
@@ -77,6 +78,7 @@ def register():
         copy_global_transform,
         material_native,
         material_workspace,
+        paint_surface,
         surface_patterns,
     )
 
@@ -88,6 +90,7 @@ def register():
     copy_global_transform.register()
     surface_patterns.register()
     material_native.register()
+    paint_surface.register()
     material_workspace.listen(True)
 
 
@@ -98,12 +101,14 @@ def unregister():
         copy_global_transform,
         material_native,
         material_workspace,
+        paint_surface,
         surface_patterns,
     )
 
     bone_selection_sets.unregister()
     copy_global_transform.unregister()
     material_workspace.listen(False)
+    paint_surface.unregister()
     material_native.unregister()
     surface_patterns.unregister()
 

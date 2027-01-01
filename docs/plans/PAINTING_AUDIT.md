@@ -87,12 +87,12 @@ day. "Ran" means a one-off check for this audit.
 
 | Feature | Plan | Evidence | Task |
 | --- | --- | --- | --- |
-| Polygon Fill by face, element, UV island, material or baked ID | M12.1, 16.4o–q | `native_reach`. Baked ID not run | B2.3 |
-| Ribbon and stitch paths | M12.2, M12.3, 16.4r–u | `native_reach` | B2.4 |
-| Decals, projected images and stencils | M12.4, M12.5, 16.4v–w | `native_reach`. Stencil option not run | B2.4 |
-| Material stamps: bolts, scars, seams, panels | M12.7, 16.4x | `native_reach`, bolt only | B2.4 |
-| Aligned clone across channels | M12.6, 16.4y | `native_reach` | B2.4 |
-| Rain, drip, crack and impact trails | M12.8, 16.4t | `native_reach`, drips only | B2.4 |
+| Polygon Fill by face, element, UV island, material or baked ID | M12.1, 16.4o–q | Done: Polygon Fill tool, all five regions. `native_surface` and a window check | B2.3 |
+| Ribbon and stitch paths | M12.2, M12.3, 16.4r–u | Done: tools with editable points. `native_surface`, ribbon in a window | B2.4 |
+| Decals, projected images and stencils | M12.4, M12.5, 16.4v–w | Done: tools with editable placement, stencil and inverted stencil. `native_surface`, projection in a window | B2.4 |
+| Material stamps: bolts, scars, seams, panels | M12.7, 16.4x | Done: Material Stamp tool, all four marks. `native_surface`, bolt in a window | B2.4 |
+| Aligned clone across channels | M12.6, 16.4y | Done: Aligned Clone tool. `native_surface` | B2.4 |
+| Rain, drip, crack and impact trails | M12.8, 16.4t | Done: Trails tool, all four patterns. `native_surface` | B2.4 |
 | UDIM canvases: painting, layers, live output and export work, but Start Painting always makes one tile | P10.5, M13.1 | `native_sparse`, `bl_paint_stack_multi_udim`. Starting on two-tile UVs made one image, and Add Tile refused it | B2.5 |
 | 18 smart masks such as edge wear, dirt, dust and runoff | P8.5, P8.7, M7.2–7.5, 18.2x | Done: Smart Mask menu, maps made and reused automatically on one tile. `native_smart` and a window check | B3.1 |
 | Five core smart materials: brass, leather, stone, pottery, wood | M7.5, 18.2y | Done: Smart Material menu. `native_smart` and a window check | B3.1 |

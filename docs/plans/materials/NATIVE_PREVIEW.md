@@ -58,12 +58,24 @@ project converter.
    both on the shader and on Paint Coverage, match the values first.
    Animated inputs need an animated source node before connecting.
    Match the paint UV and render UV.
-5. **Merge Visible to New Material** and **Flatten to New Material** create separate materials. Assign
+5. The toolbar in Texture Paint has tools that paint on the surface. Settings are
+   in the header. **Polygon Fill** fills the clicked face, connected element, UV
+   island, material or baked ID color. Ctrl-click erases. Baked ID needs an ID map
+   added with **Bind Mesh Map**. **Ribbon**, **Stitches** and **Trails** follow
+   points that you click. **Decal** wraps an image over the surface and
+   **Projection** paints an image or stencil from the view. **Material Stamp**
+   adds bolts, scars, seams and panels to every channel, and **Aligned Clone**
+   copies all channels from one place to another. Press Enter to apply or Esc
+   to cancel. Each mark gets its own layer. Select it and click **Edit** in the
+   panel to move the points again. Editing a stamp or clone makes a new layer and
+   hides the previous one. Hide modifiers that change the topology, such as
+   Subdivision, while using these tools.
+6. **Merge Visible to New Material** and **Flatten to New Material** create separate materials. Assign
    the result explicitly to inspect it. Merge keeps hidden copies of the sources.
    Flatten keeps the baked canvases. Both support standard channels and sparse
    tiles with available sources. Check the original before discarding any copy.
 
-6. Save a numbered .blend in a new location. Close and reopen it in this
+7. Save a numbered .blend in a new location. Close and reopen it in this
    build. Reveal a hidden layer and check the mask before doing a long session.
    Undo history starts over on reopen. **Export Textures** writes color, roughness,
    metallic, height and normal maps to a new directory. Keep the .blend for
@@ -74,7 +86,7 @@ project converter.
 - Use local meshes and materials. Group or layer deletion requires unlocked
   layers, no incoming anchors and no animated paint channels on the material.
 - Custom UDIM setup, the full shelf and Designer, sculpt-to-paint transfer,
-  advanced brush paths, packaging and template exports are pending in
+  packaging and template exports are pending in
   [Phase B](../PAINTING_RESUME.md). Weathered Painted Steel and EXR export
   are available now. Painting in a standard Blender image remains available.
 - Keep versioned backups. If saving fails, keep Gu open. Check available disk

@@ -7169,6 +7169,32 @@ def km_generic_tool_annotate_polygon(params):
     )
 
 
+def km_generic_tool_paint_surface(params):
+    """Tools for painted materials, shared by the 3D View and the Image Editor."""
+    press = {"type": params.tool_mouse, "value": 'PRESS'}
+    space = {"space_type": 'EMPTY', "region_type": 'WINDOW'}
+    yield (
+        "Generic Tool: Paint Polygon Fill", space,
+        {"items": [
+            ("paint.surface_fill", press, None),
+            ("paint.surface_fill", {**press, "ctrl": True}, {"properties": [("erase", True)]}),
+        ]},
+    )
+    for name, tool in (
+            ("Ribbon", 'RIBBON'),
+            ("Stitches", 'STITCHES'),
+            ("Trails", 'TRAILS'),
+            ("Decal", 'DECAL'),
+            ("Projection", 'PROJECTION'),
+            ("Material Stamp", 'STAMP'),
+            ("Aligned Clone", 'CLONE'),
+    ):
+        yield (
+            "Generic Tool: Paint " + name, space,
+            {"items": [("paint.surface_place", press, {"properties": [("tool", tool)]})]},
+        )
+
+
 def km_generic_tool_annotate_eraser(params):
     return (
         "Generic Tool: Annotate Eraser",
@@ -9309,6 +9335,7 @@ def generate_keymaps(params=None):
         km_generic_tool_annotate_line(params),
         km_generic_tool_annotate_polygon(params),
         km_generic_tool_annotate_eraser(params),
+        *km_generic_tool_paint_surface(params),
 
         km_image_editor_tool_generic_sample(params),
         km_image_editor_tool_uv_cursor(params),

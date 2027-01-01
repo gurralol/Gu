@@ -1194,6 +1194,14 @@ def draw_native_recording(layout, context, material, active):
         op.action, op.index = 'TOGGLE', index
 
 
+def draw_native_marks(layout, stack):
+    """Ribbons, decals and stamps on the active canvas that can be moved again."""
+    from bl_operators.paint_surface import editable
+    for label, index in editable(stack):
+        op = layout.operator("paint.surface_edit", text=f"Edit {label}", icon='CURVE_BEZCURVE')
+        op.index = index
+
+
 def draw_native_maps(layout, stack):
     for group in stack.entries:
         if group.role not in {'GRAPH_MAPS', 'SCULPT_MAPS'}:
@@ -1319,6 +1327,7 @@ def draw_native_layer(layout, context, stack, layer, compact):
                           depress=bool(mask and mask.uid == stack.active_uid))
         op.uid, op.channel = layer.uid, 'mask'
     draw_native_target(layout, context, stack, layer)
+    draw_native_marks(layout, stack)
     if mask:
         layout.prop(mask, 'invert', text="Invert Mask")
     if compact:
