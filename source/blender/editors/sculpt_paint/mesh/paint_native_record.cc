@@ -55,7 +55,7 @@ constexpr int max_dabs = 32768;
  * Unlike UV dabs these can change strength, but cannot change radius. */
 constexpr int max_projected_pixels = 1048576;
 
-enum Action { Draw, Toggle, Edit, Arm };
+enum Action { Draw, Toggle, Edit, Arm, Verify };
 constexpr char arm_key[] = "_gu_record_canvas";
 
 static bool armed(const Material &material)
@@ -280,15 +280,20 @@ static bool rebuild(const T *base,
                     const Span<Span<float>> before,
                     const Span<Span<float>> after)
 {
-  if (!base || !current || !result) {
+  if (!base || !current) {
     return false;
   }
+  /* A read-only migration check compares in scratch space, even for locked targets. */
   const int64_t n = int64_t(size) * size * 4;
-  MutableSpan<T> data(result, n);
+  Array<T, 0> scratch(result ? 0 : n);
+  MutableSpan<T> data(result ? result : scratch.data(), n);
   data.copy_from(Span<T>(base, n));
   replay(data, before, size, tile, mask);
-  if (memcmp(result, current, n * sizeof(T))) {
+  if (memcmp(data.data(), current, n * sizeof(T))) {
     return false;
+  }
+  if (!result) {
+    return true;
   }
   data.copy_from(Span<T>(base, n));
   replay(data, after, size, tile, mask);
@@ -297,7 +302,7 @@ static bool rebuild(const T *base,
 
 static const char *rebuild_tiles(Image &original,
                                   Image &current,
-                                  Image &candidate,
+                                  Image *candidate,
                                   const int size,
                                   const bool mask,
                                   const Span<Span<float>> before,
@@ -318,24 +323,33 @@ static const char *rebuild_tiles(Image &original,
     }
     const ImBuf *base = BKE_image_pool_acquire_ibuf(&original, &user, pool.get());
     const ImBuf *active = BKE_image_pool_acquire_ibuf(&current, &user, pool.get());
-    ImBuf *out = BKE_image_pool_acquire_ibuf(&candidate, &user, pool.get());
-    for (const ImBuf *buf : {base, active, static_cast<const ImBuf *>(out)}) {
-      if (!buf || buf->x != size || buf->y != size || buf->channels != 4) {
-        return "Cannot read recorded paint tiles";
-      }
+    ImBuf *out = candidate ? BKE_image_pool_acquire_ibuf(candidate, &user, pool.get()) : nullptr;
+    const auto valid = [size](const ImBuf *buf) {
+      return buf && buf->x == size && buf->y == size && buf->channels == 4;
+    };
+    if (!valid(base) || !valid(active) || (candidate && !valid(out)) ||
+        bool(active->float_data()) != bool(base->float_data()) ||
+        (out && bool(out->float_data()) != bool(active->float_data())))
+    {
+      return "Cannot read recorded paint tiles";
     }
-    const bool match = out->float_data() ?
-                           rebuild(base->float_data(), active->float_data(), out->float_data_for_write(),
+    const bool match = active->float_data() ?
+                           rebuild(base->float_data(), active->float_data(),
+                                   out ? out->float_data_for_write() : nullptr,
                                    size, user.tile, mask, before, after) :
-                           rebuild(base->byte_data(), active->byte_data(), out->byte_data_for_write(),
+                           rebuild(base->byte_data(), active->byte_data(),
+                                   out ? out->byte_data_for_write() : nullptr,
                                    size, user.tile, mask, before, after);
     if (!match) {
       return "Canvas changed outside the recorded history. Preserve it as a new layer";
     }
-    IMB_partial_update_mark_full(out);
-    IMB_mark_dirty(out);
+    if (out) {
+      IMB_partial_update_mark_full(out);
+      IMB_mark_dirty(out);
+    }
   }
-  return BKE_image_memorypack(&candidate) ? nullptr : "Could not pack the recorded result";
+  return !candidate || BKE_image_memorypack(candidate) ? nullptr :
+                                                        "Could not pack the recorded result";
 }
 
 struct PendingRecord {
@@ -358,8 +372,10 @@ static const char *stage_record(bContext *C,
   if (const char *error = validate(stack)) {
     return error;
   }
-  PaintStackItem *item = find(stack, stack.active_uid);
-  Image *image = active_image(stack);
+  const bool verify = RNA_enum_get(op.ptr, "action") == Verify;
+  const std::string uid = verify ? RNA_string_get(op.ptr, "uid") : stack.active_uid;
+  PaintStackItem *item = find(stack, uid.c_str());
+  Image *image = verify && item ? item->image : active_image(stack);
   if (!item || !image || !ID_IS_EDITABLE(image) || ID_IS_OVERRIDE_LIBRARY(image)) {
     return "Select an unlocked paint canvas";
   }
@@ -400,6 +416,10 @@ static const char *stage_record(bContext *C,
     return "Recorded paint exceeds the 1 GiB pixel budget";
   }
   remaining_pixels -= count;
+  if (verify) {
+    return base ? rebuild_tiles(*base, *image, nullptr, stack.resolution, mask, before, {}) :
+                  "Missing recorded history";
+  }
   Main &main = *CTX_data_main(C);
   Image *candidate = native_copy_canvas(main, *image);
   if (!candidate) {
@@ -430,7 +450,7 @@ static const char *stage_record(bContext *C,
     if (const char *error = read_records(*history, after)) {
       return error;
     }
-    return rebuild_tiles(*base, *image, *candidate, stack.resolution, mask, before, after);
+    return rebuild_tiles(*base, *image, candidate, stack.resolution, mask, before, after);
   };
   if (const char *error = stage()) {
     BKE_id_free(&main, candidate);
@@ -556,6 +576,22 @@ static const char *record(bContext *C, wmOperator &op, Material &material, Objec
 
 static wmOperatorStatus record_exec(bContext *C, wmOperator *op)
 {
+  /* Verify a detached migration copy before it is assigned to any object. */
+  if (RNA_enum_get(op->ptr, "action") == Verify) {
+    const std::string name = RNA_string_get(op->ptr, "material");
+    ID *id = BKE_libblock_find_name(CTX_data_main(C), ID_MA, name.c_str(), nullptr);
+    if (!id) {
+      BKE_report(op->reports, RPT_ERROR, "Missing local material to verify");
+      return OPERATOR_CANCELLED;
+    }
+    Vector<PendingRecord> pending;
+    int64_t budget = (1LL << 30) / 52;
+    if (const char *error = stage_record(C, *op, *id_cast<Material *>(id), {}, budget, pending)) {
+      BKE_report(op->reports, RPT_ERROR, error);
+      return OPERATOR_CANCELLED;
+    }
+    return OPERATOR_FINISHED;
+  }
   Object *object = CTX_data_active_object(C);
   Material *material = object ? BKE_object_material_get(object, object->actcol) : nullptr;
   if (!material || !ID_IS_EDITABLE(material) || ID_IS_OVERRIDE_LIBRARY(material)) {
@@ -726,6 +762,7 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
 void PAINT_OT_native_record(wmOperatorType *ot)
 {
   static const EnumPropertyItem actions[] = {
+      {Verify, "VERIFY", 0, "Verify", "Check every tile without altering the recorded canvas"},
       {Arm, "ARM", 0, "Record Strokes", "Toggle recording for this canvas"},
       {Draw, "DRAW", 0, "Record", "Commit resolved UV stamps on the active canvas"},
       {Toggle, "TOGGLE", 0, "Toggle", "Mute or enable a recorded stroke"},
@@ -737,6 +774,8 @@ void PAINT_OT_native_record(wmOperatorType *ot)
   ot->exec = record_exec;
   ot->flag = OPTYPE_UNDO | OPTYPE_INTERNAL;
   RNA_def_enum(ot->srna, "action", actions, Draw, "Action", "Recorded stroke command");
+  RNA_def_string(ot->srna, "material", nullptr, MAX_ID_NAME, "Material", "Local material to verify");
+  RNA_def_string(ot->srna, "uid", nullptr, 64, "Target", "Identifier of the canvas to verify");
   RNA_def_collection_runtime(ot->srna, "stroke", RNA_OperatorStrokeElement, "Dabs",
                               "UV in mouse, pixel radius in size and resolved pressure in pressure");
   RNA_def_int(ot->srna, "index", 0, 0, max_records - 1, "Index", "Stroke index", 0, max_records - 1);

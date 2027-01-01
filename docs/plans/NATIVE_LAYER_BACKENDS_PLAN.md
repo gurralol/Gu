@@ -76,7 +76,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4a Store immutable UV dab records on native canvases and rebuild from an independent packed base. Verify edit, toggle, undo, redo, cold reopen and rejection of changed pixels.
 - [x] 16.4b Capture Image Editor brush drags as native UV dab records. Check cancellation, independent later brush changes, replay and ordinary painting when disarmed.
 - [x] 16.4c Use Blender projection to record visible surface coverage, including selection, seam bleed and depth tests. Replay independently of later view, brush and object changes.
-- [ ] 16.4d Move clone, textured stamps, paths and other surface tools onto native transactions. Migrate eligible legacy histories. Exercise restrictions, replay and brush independence.
+- [x] 16.4d Migrate eligible legacy Draw and erase records on independent originals, including UV and projected histories. Verify byte-exact native replay before returning a converted copy.
+- [ ] 16.4e Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -349,6 +350,16 @@ passed 96 preview requests with redraw. native_publish and native_live passed
 Cycles and EEVEE. native_independent and three small Freestyle-enabled render
 and reload cycles passed. The original crash was intermittent. No thread
 sanitizer build was used.
+
+16.4d — The isolated importer resolves legacy scatter, pressure,
+projection and erase into immutable coverage. C++ verifies every tile of the
+detached copy against the saved revision before assignment. native_history_import
+passed both a UV stroke across tiles and a surface stroke, toggles, an erase,
+cold replay, original independence and refusal with no leaked users on
+damaged originals and mismatched enabled flags. native_import_test passed
+the frozen corpus. native_mask_images, native_record, native_layer and
+history_test passed. Converted gestures keep strength and visibility, with
+fixed radius. Animated histories and raster checkpoints are still refused.
 
 ## Part II — Harden and optimize native sculpt layers
 

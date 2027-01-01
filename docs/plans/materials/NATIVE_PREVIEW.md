@@ -110,6 +110,13 @@ guarantee equivalence for hand-edited graphs. Some procedural layers, animated
 materials, custom outputs, nested effects and external references remain outside
 the tested conversion set. Keep those projects on the existing workflow.
 
+The reader can convert ordinary legacy Draw and erase histories. It copies
+the original canvas and resolves each recorded gesture into per-tile coverage.
+A native replay must reproduce the saved pixels exactly. Toggles and strength
+edits remain available. Radius, scatter and angle are fixed during migration.
+Keep the original project for these settings, animated histories and raster
+checkpoints. Conversion can refuse large or damaged histories.
+
 ## When something goes wrong
 
 - If saving reports a missing tile or an unsaved external image, keep the session

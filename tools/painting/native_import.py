@@ -122,6 +122,80 @@ def filter_parameters(effect):
     return None
 
 
+def checked_history(stack, image):
+    """Check integrity and bounds before decoding strokes or allocating any image copies."""
+    from bl_operators import material_history as history
+
+    numbers = tuple(paint_stack.tile_numbers(stack))
+    if stack.resolution ** 2 * len(numbers) * 52 > 1024**3:
+        raise ValueError(f"{image.name}: recorded canvas exceeds the replay budget")
+    try:
+        data = history.verify(image)
+        original = data['base']
+        if (original == image or original.is_dirty or not original.packed_files or
+                original.is_missing or getattr(original, 'animation_data', None) or history.KEY in original):
+            raise ValueError(f"{image.name}: restore a packed independent original")
+        count = data['count']
+        if not isinstance(count, int) or not 0 <= count <= 2048:
+            raise ValueError(f"{image.name}: invalid stroke count")
+        if history.last_checkpoint(data) >= 0:
+            raise ValueError(f"{image.name}: keep raster checkpoints in the original project")
+        if getattr(image, 'animation_data', None) or image.get("gu_stroke_end", count) != count:
+            raise ValueError(f"{image.name}: animated history requires path migration")
+        if "_gu_native_dabs" in image:
+            raise ValueError(f"{image.name}: ambiguous recorded history")
+        return data
+    except (AttributeError, KeyError, TypeError) as error:
+        raise ValueError(f"{image.name}: damaged recorded history ({error})") from error
+
+
+def convert_history(stack, image, copy, originals):
+    """Resolve legacy brush dynamics once. Native replay must match before publishing."""
+    import numpy as np
+    from bl_operators import material_history as history, material_strokes as strokes
+
+    source = checked_history(stack, image)
+    original = source['base']
+    if original not in originals:
+        originals[original] = original.copy()
+    result = dict(version=1, base=originals[original], count=source['count'])
+    remaining = 256 * 1024**2
+    for index in range(source['count']):
+        record = source[history.entry(index)]
+        tx = strokes.decode(record)
+        role = tx['target']['role']
+        if (tx['tool'] != 'DRAW' or tx['space'] not in {'UV', 'SURFACE'} or
+                tx['blend'] not in {'MIX', 'ERASE_ALPHA'} or tx['target']['resolution'] != stack.resolution or
+                role not in {'Coverage', 'Pigment', 'Mask', 'Effect'}):
+            raise ValueError(f"{image.name}: unsupported recorded stroke {index + 1}")
+        color = tx['color'] if role == 'Pigment' else (1, 1, 1)
+        header = np.array([*color, 1, tx['erase'], record['enabled'], 0], np.float32)
+        # Rendering over transparent float pixels yields the unquantized coverage,
+        # including pressure, scatter, surface occlusion and island padding.
+        tx['erase'] = False
+        segments = [header]
+        count = 0
+        for number in paint_stack.tile_numbers(stack):
+            buffer = np.zeros((stack.resolution, stack.resolution, 4), np.float32)
+            strokes.apply(tx, buffer, number, floating=True)
+            alpha = buffer[..., 3]
+            count += np.count_nonzero(alpha)
+            if count > 1048576 or header.nbytes + count * 16 > remaining:
+                raise ValueError(f"{image.name}: recorded stroke exceeds native replay limits")
+            y, x = np.nonzero(alpha)
+            texels = np.empty((len(x), 4), np.float32)
+            texels[:, 0], texels[:, 1], texels[:, 2], texels[:, 3] = x, y, number, alpha[y, x]
+            segments.append(texels.ravel())
+        if not count:
+            raise ValueError(f"{image.name}: recorded stroke has no coverage")
+        result[str(index)] = np.concatenate(segments)
+        remaining -= result[str(index)].nbytes
+    copy["_gu_native_dabs"] = result
+    del copy[history.KEY]
+    if "gu_stroke_end" in copy:
+        del copy["gu_stroke_end"]
+
+
 def issues(material):
     """Report unsupported features before allocating IDs or changing any source."""
     if material.native_paint.version:
@@ -168,8 +242,9 @@ def issues(material):
             if (effect.version == 1 and effect.target == 'MASK' and not effect.mask_group and
                     effect.frozen and (effect.kind == 'PAINT' or (effect.kind == 'SOURCE' and not effect.noise))):
                 image = effect.frozen
-                if image.is_dirty or not image.packed_files or image.is_missing or '_gu_history' in image:
-                    yield f"{effect.name} requires a packed mask without legacy history"
+                if (image.is_dirty or not image.packed_files or image.is_missing or
+                        (effect.kind == 'SOURCE' and '_gu_history' in image)):
+                    yield f"{effect.name} requires an independent packed mask"
                 continue
             source = next((e for e in stack.layers if e.uid == effect.anchor_uid), None)
             if (not source or effect.kind != 'SOURCE' or effect.mask_group or effect.frozen or
@@ -185,7 +260,10 @@ def issues(material):
                 yield f"{layer.name} has a {role} pattern"
         for image in paint_stack.layer_images(layer):
             if image and "_gu_history" in image:
-                yield f"{image.name} needs conversion of legacy stroke records"
+                try:
+                    checked_history(stack, image)
+                except ValueError as error:
+                    yield str(error)
             if image and (image.is_dirty or not image.packed_files or image.is_missing):
                 yield f"{image.name} needs a saved, packed source"
     if material.animation_data or material.node_tree.animation_data:
@@ -203,10 +281,13 @@ def convert_copy(material, *, detach=True):
         raise ValueError('\n'.join(errors))
     result = material.copy()
     duplicates = {}
+    originals = {}
 
     def duplicate(image):
         if image not in duplicates:
             duplicates[image] = image.copy()
+            if "_gu_history" in image:
+                convert_history(legacy, image, duplicates[image], originals)
             # Native locks are stored on items. A legacy image flag would survive unlocking.
             if "_gu_paint_lock" in duplicates[image]:
                 del duplicates[image]["_gu_paint_lock"]
@@ -318,6 +399,15 @@ def convert_copy(material, *, detach=True):
                     native.select(mask.uid)
         if not native.is_valid or not native.active_uid:
             raise ValueError("No matching paint target")
+        for entry in native.entries:
+            if entry.image and "_gu_native_dabs" in entry.image:
+                if bpy.ops.paint.native_record(action='VERIFY', material=result.name,
+                                               uid=entry.uid) != {'FINISHED'}:
+                    raise ValueError("Native replay failed")
+                if entry.uid == native.active_uid:
+                    source = paint_stack.layer_canvas(legacy.active)
+                    if source and source.get("_gu_history", {}).get("record"):
+                        result["_gu_record_canvas"] = entry.uid
         # Graph comparisons must reference the copied canvases, never the originals.
         for node in result.node_tree.nodes:
             if node.get('paint_uid') and node.type == 'TEX_IMAGE' and node.image in duplicates:
@@ -326,7 +416,6 @@ def convert_copy(material, *, detach=True):
         return result
     except Exception:
         bpy.data.materials.remove(result)
-        for image in duplicates.values():
-            if not image.users:
-                bpy.data.images.remove(image)
+        for image in (*duplicates.values(), *originals.values()):
+            bpy.data.images.remove(image)
         raise
