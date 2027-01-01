@@ -543,6 +543,14 @@ struct EffectCompiler {
     return filter::apply(item, *result, stack.resolution, false, false, remaining);
   }
 
+  /* Legacy noise samples use double precision for lattice coordinates.
+   * Keep the low part only while it rounds back to the editable frequency. */
+  static double noise_frequency(const PaintStackItem &settings)
+  {
+    const double full = double(settings.value[0]) + settings.value[3];
+    return float(full) == settings.value[0] ? full : settings.value[0];
+  }
+
   const char *procedural_mask(const PaintStackItem &item, MaskField &field)
   {
     using generator::Kind;
@@ -550,7 +558,8 @@ struct EffectCompiler {
     if (!settings || tile < 1001) {
       return "Missing procedural mask settings or tile";
     }
-    const float frequency = settings->value[0], seed_value = settings->value[1];
+    const double frequency = noise_frequency(*settings);
+    const float seed_value = settings->value[1];
     const double angle = settings->value[2];
     if (!std::isfinite(frequency) || frequency <= 0 || frequency > 4096 ||
         !std::isfinite(seed_value) || seed_value < 0 || seed_value > 16777215 ||
@@ -558,7 +567,10 @@ struct EffectCompiler {
     {
       return "Invalid procedural mask frequency, seed or rotation";
     }
-    field = allocate();
+    /* Mapped generators consume and replace their own decoded field in place. */
+    if (!field) {
+      field = allocate();
+    }
     if (!field) {
       return "Procedural mask exceeds the memory budget";
     }
@@ -566,7 +578,16 @@ struct EffectCompiler {
     const uint32_t seed = uint32_t(seed_value);
     const Kind kind = generator::kind(item);
     std::optional<MaskNoise> first, second;
-    if (kind == Kind::Skin || kind == Kind::Pores) {
+    if (ELEM(kind, Kind::Chips, Kind::Expose, Kind::Oxide)) {
+      const bool oxide = kind == Kind::Oxide;
+      first.emplace(size, tile, frequency * (oxide ? 0.43 : 1.0), seed);
+      second.emplace(
+          size, tile, frequency * (oxide ? 2.5 : 4.0), (seed + (oxide ? 37 : 13)) % 16777216);
+    }
+    else if (kind == Kind::Highlight) {
+      first.emplace(size, tile, frequency, seed);
+    }
+    else if (kind == Kind::Skin || kind == Kind::Pores) {
       const bool skin = kind == Kind::Skin;
       first.emplace(size, tile, frequency * (skin ? 0.25 : 1.7), seed);
       second.emplace(
@@ -580,19 +601,38 @@ struct EffectCompiler {
     const auto fract = [](const double x) { return x - std::floor(x); };
     const auto square = [](const double x) { return x * x; };
     const auto sample = [&](const int64_t i) -> float {
+      if (kind == Kind::Highlight) {
+        const float band = std::nearbyint((*field)[i] * 5) / 5;
+        return band + 0.15f * ((0.5f + (*first)[i]) - 0.5f);
+      }
+      if (kind == Kind::Oxide) {
+        return (0.5f + (*first)[i]) * 0.75f + (*field)[i] * 0.42f +
+               (0.5f + (*second)[i]) * 0.25f;
+      }
+      float chips = 0;
+      if (ELEM(kind, Kind::Chips, Kind::Expose)) {
+        chips = 0.34f + ((*field)[i] - 0.5f) * 1.25f +
+                ((0.5f + (*first)[i]) - 0.5f) * 0.8f +
+                ((0.5f + (*second)[i]) - 0.5f) * 0.34f;
+        if (kind == Kind::Chips) {
+          return chips;
+        }
+      }
       if (kind == Kind::Noise) {
         return 0.5f + (*first)[i];
       }
       if (kind == Kind::Skin) {
         return (0.5f + (*first)[i]) * 0.63f + (0.5f + (*second)[i]) * 0.37f;
       }
-      const float u = ((i % size + 0.5f) / size + (tile - 1001) % 10) * frequency;
-      const float v = ((i / size + 0.5f) / size + (tile - 1001) / 10) * frequency;
-      if (kind == Kind::Scratch) {
+      const float u = ((i % size + 0.5f) / size + (tile - 1001) % 10) * float(frequency);
+      const float v = ((i / size + 0.5f) / size + (tile - 1001) / 10) * float(frequency);
+      if (ELEM(kind, Kind::Scratch, Kind::Expose)) {
         const float offset = seed * 0.312;
         const float line = std::abs(std::sin((v + 0.24f * u) * float(M_PI) + offset));
         const float stops = std::sin(u * 0.76f + offset) * std::sin(v * 4.32f);
-        return std::clamp(1 - line * 7, 0.0f, 1.0f) * std::clamp(stops * 2.4f, 0.0f, 1.0f);
+        const float scratch = std::clamp(1 - line * 7, 0.0f, 1.0f) *
+                              std::clamp(stops * 2.4f, 0.0f, 1.0f);
+        return std::max(chips, scratch);
       }
       const double x = u * c - v * s + (seed % 103) * 0.17;
       const double y = u * s + v * c + (seed % 41) * 0.27;
@@ -616,9 +656,13 @@ struct EffectCompiler {
         const double phase = x * 3.1 + 6 * (0.5f + (*first)[i]);
         return 0.5 + 0.5 * std::sin(phase + 0.38 * std::sin(y * 0.57));
       }
-      BLI_assert(kind == Kind::Weave);
+      BLI_assert(ELEM(kind, Kind::Weave, Kind::Seam));
       const bool warp = std::fmod(std::floor(x) + std::floor(y), 2.0) != 0;
-      return std::sin(M_PI * fract(warp ? x : y));
+      const double weave = std::sin(M_PI * fract(warp ? x : y));
+      if (kind == Kind::Seam) {
+        return weave * std::clamp(0.3f + 2.8f * ((*field)[i] - 0.5f), 0.0f, 1.0f);
+      }
+      return weave;
     };
     threading::parallel_for(field->index_range(), 4096, [&](const IndexRange range) {
       for (const int64_t i : range) {
@@ -643,9 +687,9 @@ struct EffectCompiler {
      * invalid pixels hidden even when the signal is inverted or dilated. */
     const bool map = is_baked_generator(item) ||
                      ELEM(StringRef(item.role), "MASK.MAP", "MASK.LEVEL_MAP");
-    const bool recess = ELEM(StringRef(item.role), "MASK.RECESS", "MASK.DIRT");
+    const bool recess = ELEM(StringRef(item.role), "MASK.RECESS", "MASK.DIRT", "MASK.OXIDE");
     const bool selection = STREQ(item.role, "MASK.MATERIAL_ID");
-    const bool slope = STREQ(item.role, "MASK.SLOPE");
+    const bool slope = ELEM(StringRef(item.role), "MASK.SLOPE", "MASK.HIGHLIGHT");
     const bool directional = STREQ(item.role, "MASK.DIRECTIONAL");
     float3 axis(target->value);
     if (slope || directional) {
@@ -729,17 +773,17 @@ struct EffectCompiler {
       }
       MaskField input;
       Plane validity;
+      if (image) {
+        if (const char *error = mask_image(item, input, validity)) {
+          return error;
+        }
+      }
       if (procedural) {
         if (const char *error = procedural_mask(item, input)) {
           return error;
         }
       }
-      else if (image) {
-        if (const char *error = mask_image(item, input, validity)) {
-          return error;
-        }
-      }
-      else {
+      else if (!image) {
         const StringRef role = legacy ? StringRef("coverage") : StringRef(item.role).drop_prefix(7);
         if (const char *error = signal(*find(stack, item.source_uid), role, input)) {
           return error;
@@ -760,7 +804,10 @@ struct EffectCompiler {
           {
             return "Invalid mask noise scale or seed";
           }
-          noise.emplace(stack.resolution, tile, scale, uint32_t(seed));
+          const double frequency = STREQ(item.role, "MASK.EDGE_BREAK") ?
+                                       noise_frequency(*settings) :
+                                       scale;
+          noise.emplace(stack.resolution, tile, frequency, uint32_t(seed));
           amount = settings->opacity;
         }
       }
@@ -773,7 +820,7 @@ struct EffectCompiler {
       }
       /* A wide transition or noise must not create creases on a flat surface.
        * Determine support after dilation, before noise, inversion and valid-UV coverage. */
-      const bool convex = ELEM(StringRef(item.role), "MASK.EDGE", "MASK.WEAR");
+      const bool convex = ELEM(StringRef(item.role), "MASK.EDGE", "MASK.WEAR", "MASK.EDGE_BREAK");
       const bool crease = convex || ELEM(StringRef(item.role), "MASK.RECESS", "MASK.DIRT");
       const float floor = convex ? 0.5f : 0.0f;
       const float start = std::max(floor, threshold - 0.5f * width);

@@ -94,7 +94,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3e Evaluate edge, wear, recess, dirt, thickness and material ID masks from packed bakes. Preserve editable levels, valid UVs and noise. Reject unavailable object-dependent sources.
 - [x] 17.3f Evaluate editable object-space slope and directional masks from normal maps.
 - [x] 17.3g Evaluate eight editable UV detail masks with explicit size binding and compare to legacy UDIMs.
-- [ ] 17.3h Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3h Combine mesh maps and UV generators for chips, exposure, oxidation, seam wear, highlights and curvature breakup.
+- [ ] 17.3i Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -549,6 +550,13 @@ with their settings and optional breakup, preserving the brush canvas.
 Locked layers, invalid owners and unknown masks left the stack unchanged.
 Layer and mesh map tests passed. The foreground UI test drew the menu
 and wood settings on a material with no shader nodes.
+
+17.3h — Chips, exposed metal, oxidation, seam wear, painted highlights
+and curvature breakup matched the CPU reference on two tiles. Preserving
+the low bits of noise frequency fixed a chip mismatch of 1.07e-5 without
+raising the 1e-5 tolerance. All six reproduced their exact 1011 output
+after reopening. All 28 native CTests passed. The same explicit reference
+size is required for matching the legacy object scale.
 
 ## Part II — Harden and optimize native sculpt layers
 

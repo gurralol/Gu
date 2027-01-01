@@ -24,7 +24,17 @@ namespace blender::bke::material_paint {
 
 bool is_baked_generator(const PaintStackItem &item)
 {
+  if (ELEM(generator::kind(item),
+           generator::Kind::Chips,
+           generator::Kind::Expose,
+           generator::Kind::Oxide,
+           generator::Kind::Seam,
+           generator::Kind::Highlight))
+  {
+    return true;
+  }
   return item.kind == PAINT_STACK_EFFECT && ELEM(StringRef(item.role),
+                                                "MASK.EDGE_BREAK",
                                                 "MASK.EDGE",
                                                 "MASK.WEAR",
                                                 "MASK.RECESS",
@@ -218,7 +228,7 @@ static const char *validate_item(const PaintStackItem &item,
       if (!parent || !ELEM(parent->kind, PAINT_STACK_CHANNEL, PAINT_STACK_EFFECT) ||
           (parent->kind == PAINT_STACK_EFFECT &&
            (ELEM(StringRef(parent->role), "BREAKUP", "UV_SETTINGS") ||
-            generator::kind(*parent) != generator::Kind::None)))
+            (generator::kind(*parent) != generator::Kind::None && !is_baked_generator(*parent)))))
       {
         return "Paint targets require a channel or effect";
       }

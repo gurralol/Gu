@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Isolated V1/V2 reader. Conversion creates a separate material, never assigns it or saves a file."""
+from ctypes import c_float
 from math import hypot, isfinite
 from uuid import NAMESPACE_URL, uuid5
 
@@ -348,10 +349,16 @@ def uv_settings(effect, reference_size):
     frequency = min(4096, reference_size / effect.size * effect.scale / 8.)
     if not isfinite(effect.angle) or frequency <= 0:
         raise ValueError(f"{effect.name} has invalid UV settings")
-    return frequency, effect.seed, effect.angle, 0
+    # Preserve the low bits used to sample the legacy noise lattice.
+    high = c_float(frequency).value
+    return high, effect.seed, effect.angle, frequency - high
 
+
+MAPPED_DETAILS = {'CHIPS', 'EXPOSE', 'OXIDE', 'SEAM', 'HIGHLIGHT'}
 
 BAKED_GENERATORS = {
+    'CHIPS': 'CURVATURE', 'EXPOSE': 'CURVATURE', 'OXIDE': 'CAVITY', 'SEAM': 'CURVATURE',
+    'EDGE_BREAK': 'CURVATURE', 'HIGHLIGHT': 'NORMAL',
     'SLOPE': 'NORMAL', 'DIRECTIONAL': 'NORMAL',
     'EDGE': 'CURVATURE', 'WEAR': 'CURVATURE', 'RECESS': 'CAVITY', 'DIRT': 'CAVITY',
     'THICKNESS': 'THICKNESS', 'MATERIAL_ID': 'MATERIAL_ID',
@@ -374,7 +381,7 @@ def map_input(effect):
 def check_generator(stack, effect, role):
     from bl_operators import material_generators, paint_maps
     from bl_operators.material_bake import map_key
-    if effect.generator in {'SLOPE', 'DIRECTIONAL'}:
+    if effect.generator in {'SLOPE', 'DIRECTIONAL', 'HIGHLIGHT'}:
         if effect.world:
             raise ValueError(f"{effect.name} requires world-space normals")
         length = hypot(*effect.direction)
@@ -471,6 +478,10 @@ def issues(material, *, reference_size=None):
                     if mapped in UV_GENERATORS:
                         uv_settings(effect, reference_size)
                         continue
+                    if mapped in MAPPED_DETAILS:
+                        uv_settings(effect, reference_size)
+                    if mapped == 'EDGE_BREAK' and effect.noise and uv_settings(effect, reference_size)[0] < .01:
+                        raise ValueError(f"{effect.name} requires a breakup scale of at least 0.01")
                     role = BAKED_GENERATORS.get(mapped, effect.map_role)
                     tuple(map_tiles(stack, role))
                     if mapped in BAKED_GENERATORS:
@@ -592,9 +603,6 @@ def convert_copy(material, *, detach=True, reference_size=None):
                 if mapped in UV_GENERATORS:
                     anchor = native.add('EFFECT', name=effect.name, parent_uid=item.uid,
                                         role='MASK.' + mapped, uid=effect.uid)
-                    settings = native.add('EFFECT', name='UV Settings', parent_uid=anchor.uid,
-                                          role='UV_SETTINGS', uid=key(anchor.uid, 'uv'))
-                    settings.value = uv_settings(effect, reference_size)
                 elif effect.frozen or mapped:
                     anchor = native.add('EFFECT', name=effect.name, parent_uid=item.uid,
                                         role='MASK.' + (mapped or effect.kind), uid=effect.uid)
@@ -609,7 +617,7 @@ def convert_copy(material, *, detach=True, reference_size=None):
                                         role=map_role, uid=key(effect.uid, 'image'))
                     if mapped == 'MATERIAL_ID':
                         target.value = (effect.selection, 0, 0, 0)
-                    elif mapped in {'SLOPE', 'DIRECTIONAL'}:
+                    elif mapped in {'SLOPE', 'DIRECTIONAL', 'HIGHLIGHT'}:
                         target.value = (*effect.direction, 0)
                     target.locked = effect.kind != 'PAINT'
                     if mapped == 'MAP':
@@ -629,6 +637,10 @@ def convert_copy(material, *, detach=True, reference_size=None):
                     anchor = native.add('REFERENCE', name=effect.name, parent_uid=item.uid,
                                         role="anchor." + effect.anchor_channel, uid=effect.uid,
                                         source_uid=effect.anchor_uid)
+                if mapped in UV_GENERATORS or mapped in MAPPED_DETAILS:
+                    settings = native.add('EFFECT', name='UV Settings', parent_uid=anchor.uid,
+                                          role='UV_SETTINGS', uid=key(anchor.uid, 'uv'))
+                    settings.value = uv_settings(effect, reference_size)
                 anchor.opacity = effect.strength
                 anchor.mask_operation = effect.operation
                 anchor.value = (effect.threshold, effect.width, effect.edge_width, effect.mix)
@@ -637,7 +649,11 @@ def convert_copy(material, *, detach=True, reference_size=None):
                 if effect.noise:
                     noise = native.add('EFFECT', parent_uid=anchor.uid, role='BREAKUP',
                                        name='Breakup', uid=key(anchor.uid, 'breakup'))
-                    noise.value = (effect.scale, effect.seed, 0, 0)
+                    if mapped == 'EDGE_BREAK':
+                        scale, seed, _, low = uv_settings(effect, reference_size)
+                        noise.value = (scale, seed, 0, low)
+                    else:
+                        noise.value = (effect.scale, effect.seed, 0, 0)
                     noise.opacity = effect.noise
             if layer.exposure or layer.saturation != 1 or layer.roughness_offset:
                 adjustment = native.add('EFFECT', parent_uid=item.uid, role="ADJUST",

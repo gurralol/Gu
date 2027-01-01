@@ -7,12 +7,42 @@
 
 namespace blender::bke::material_paint::generator {
 
-enum class Kind { None, Noise, Scratch, Skin, Pores, Veins, Ridges, Weave, Wood };
+enum class Kind {
+  None,
+  Noise,
+  Scratch,
+  Skin,
+  Pores,
+  Veins,
+  Ridges,
+  Weave,
+  Wood,
+  Chips,
+  Expose,
+  Oxide,
+  Seam,
+  Highlight,
+};
 
 inline Kind kind(const PaintStackItem &item)
 {
   if (item.kind == PAINT_STACK_EFFECT) {
     const StringRef role(item.role);
+    if (role == "MASK.CHIPS") {
+      return Kind::Chips;
+    }
+    if (role == "MASK.EXPOSE") {
+      return Kind::Expose;
+    }
+    if (role == "MASK.OXIDE") {
+      return Kind::Oxide;
+    }
+    if (role == "MASK.SEAM") {
+      return Kind::Seam;
+    }
+    if (role == "MASK.HIGHLIGHT") {
+      return Kind::Highlight;
+    }
     if (role == "MASK.NOISE") {
       return Kind::Noise;
     }

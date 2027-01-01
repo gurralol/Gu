@@ -113,10 +113,11 @@ def generators(folder):
             item.image = paint_maps.packed_map(role, values, channel_packed=True)
             item.stale = False
     direction = (.3, -.4, .8)
-    keys = ('EDGE', 'WEAR', 'RECESS', 'DIRT', 'THICKNESS', 'SLOPE', 'DIRECTIONAL', 'MATERIAL_ID')
+    keys = ('EDGE', 'WEAR', 'RECESS', 'DIRT', 'THICKNESS', 'EDGE_BREAK', 'CHIPS', 'EXPOSE',
+            'OXIDE', 'SEAM', 'HIGHLIGHT', 'SLOPE', 'DIRECTIONAL', 'MATERIAL_ID')
     for i, key in enumerate(keys):
         material_generators.attach(layer, key, selection=3, strength=.85, seed=10+i, scale=3.9,
-                                   world=False, direction=direction,
+                                   world=False, direction=direction, angle=-.32,
                                    invert=bool(i % 2), edge_width=2 if i == 2 else 0)
     # Collection growth can reallocate the legacy property array. Reacquire its entries.
     effects = layer.effects
@@ -129,9 +130,11 @@ def generators(folder):
     effects[-2].direction = (0, 0, 0)
     assert any("nonzero" in msg for msg in native_import.issues(mat))
     effects[-2].direction = direction
-    copy = native_import.convert_copy(mat)
+    assert any("reference size" in msg for msg in native_import.issues(mat))
+    copy = native_import.convert_copy(mat, reference_size=max(bpy.context.object.dimensions))
     bpy.context.object.active_material = copy
     native = copy.native_paint
+    saved = {}
     for selected in effects:
         for item in effects:
             item.enabled = item == selected
@@ -143,6 +146,8 @@ def generators(folder):
             assert np.any(alpha) and not np.any(alpha[:4]), selected.generator
             np.testing.assert_allclose(evaluate('height', 13, tile=number)[..., (0, 3)],
                                        expected, atol=1e-5, rtol=0, err_msg=selected.generator)
+        if selected.generator in {'CHIPS', 'EXPOSE', 'HIGHLIGHT', 'OXIDE', 'SEAM', 'EDGE_BREAK'}:
+            saved[selected.uid] = evaluate('height', tile=1011)
     uid = effects[-2].uid
     axis = next(item for item in native.entries if item.parent_uid == uid and item.kind == 'TARGET')
     axis.value = (0, 0, 0, 0)
@@ -172,6 +177,7 @@ def generators(folder):
     else:
         raise AssertionError("Fractional material ID accepted")
     target.value[0] = 1
+    selection_uid = effect.uid
     path = str(folder / "generator.blend")
     assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
     assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
@@ -179,7 +185,12 @@ def generators(folder):
     entries = bpy.context.object.active_material.native_paint.entries
     axis = next(item for item in entries if item.parent_uid == uid and item.kind == 'TARGET')
     np.testing.assert_allclose(axis.value[:3], direction)
-    print("PASS eight editable baked generators, sparse UVs, local radius refusal and cold reload")
+    entries[selection_uid].hidden = True
+    for uid, reference in saved.items():
+        entries[uid].hidden = False
+        np.testing.assert_array_equal(evaluate('height', tile=1011), reference)
+        entries[uid].hidden = True
+    print("PASS fourteen editable baked generators, sparse UVs, local radius refusal and cold reload")
 
 
 def uv_masks(folder):
