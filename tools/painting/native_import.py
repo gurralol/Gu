@@ -588,17 +588,19 @@ def original_inputs(material):
         if not live:
             continue
         target = shader.inputs.get(name)
-        if not target or target.type not in {'VALUE', 'RGBA'}:
+        if not target or target.type not in {'VALUE', 'RGBA', 'VECTOR', 'BOOLEAN'} or role in {'normal', 'coat_normal'}:
             raise ValueError(f"{name} requires a dedicated shader adapter")
         base = target
         for layer in reversed(live):
             output = source(base)
             mix = output.node
-            rgb = target.type == 'RGBA'
+            rgb = target.type in {'RGBA', 'VECTOR'}
             if (mix.type != 'MIX' or mix.get('paint_uid') != layer.uid or
                     mix.get('paint_role') != 'output_' + role or output != mix.outputs[2 if rgb else 0]):
                 raise ValueError(f"Edited {role} chain at {layer.name}")
             base = mix.inputs[6 if rgb else 2]
+        if not base.is_linked and target.type == 'BOOLEAN' and base.default_value not in (0, 1):
+            raise ValueError(f"{name} cannot preserve a fractional default")
         restore.append((target, base))
     allowed = {target for target, _ in restore}
     artist = {base for _, base in restore}
@@ -621,6 +623,10 @@ def detach_outputs(material):
     for target, base in restore:
         if base.is_linked:
             tree.links.new(base.links[0].from_socket, target)
+        elif target.type == 'BOOLEAN':
+            target.default_value = bool(base.default_value)
+        elif target.type == 'VECTOR' and base.type == 'RGBA':
+            target.default_value = base.default_value[:3]
         elif target.type == 'VALUE' and base.type == 'RGBA':
             target.default_value = base.default_value[0]
         else:
@@ -1106,7 +1112,7 @@ def optional_output(stack, layer, output):
     from bl_operators import material_channels
     descriptor = material_channels.definition(output)
     if output.live and (output.name not in material_channels.SOCKETS or
-                        output.name in {'normal', 'coat_normal', 'tangent', 'subsurface_radius', 'thin_wall'}):
+                        output.name in {'normal', 'coat_normal'}):
         raise ValueError(f"{layer.name} needs a dedicated {output.name} shader adapter")
     if output.name in layer.canvases:
         image = layer.canvases[output.name].image

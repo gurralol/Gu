@@ -371,7 +371,9 @@ def live_outputs():
     original = tree.nodes.new("ShaderNodeValue")
     original.name = 'Artist IOR'
     tree.links.new(original.outputs[0], shader.inputs['IOR'])
-    for role in ('ior', 'specular', 'coat_tint', 'emission'):
+    shader.inputs['Thin Wall'].default_value = True
+    shader.inputs['Subsurface Radius'].default_value = (.31, .45, .76)
+    for role in ('ior', 'specular', 'coat_tint', 'emission', 'subsurface_radius', 'thin_wall', 'tangent'):
         assert bpy.ops.material.paint_output_add(role=role) == {'FINISHED'}
         image = layer.canvases[role].image
         image.pixels[:4] = (.8, .2, .4, .6)
@@ -386,11 +388,17 @@ def live_outputs():
     amount.inputs[1].default_value = .25
     assert any('edited amount_ior' in x for x in native_import.issues(mat))
     amount.inputs[1].default_value = 1
+    thin = shader.inputs['Thin Wall'].links[0].from_node.inputs[2]
+    thin.default_value = .25
+    assert any('fractional default' in x for x in native_import.issues(mat))
+    thin.default_value = 1
     result = native_import.convert_copy(mat)
     obj.active_material = result
     assert bpy.ops.paint.native_publish(live=True) == {'FINISHED'}
     shader = paint_stack.principled(result)
     for role, expected in (('ior', (2.4, 2.4, 2.4)), ('specular', (.8, .8, .8)),
+                           ('thin_wall', (.8, .8, .8)), ('tangent', (.8, .2, .4)),
+                           ('subsurface_radius', (.8, .2, .4)),
                            ('coat_tint', (.603827, .033105, .132868)),
                            ('emission', (3.019135, .165525, .66434))):
         mix = shader.inputs[material_channels.SOCKETS[role]].links[0].from_node
@@ -399,6 +407,8 @@ def live_outputs():
         np.testing.assert_allclose(image.pixels[:4], (*np.multiply(expected, scale), .6), atol=1e-5)
     assert bpy.ops.paint.native_publish(disconnect=True) == {'FINISHED'}
     assert shader.inputs['IOR'].links[0].from_node.name == 'Artist IOR'
+    assert shader.inputs['Thin Wall'].default_value
+    np.testing.assert_allclose(shader.inputs['Subsurface Radius'].default_value[:], (.31, .45, .76))
     assert paint_stack.principled(mat).inputs['IOR'].links[0].from_node.get('paint_role') == 'output_ior'
     print("PASS live optional shader chain migration, altered weight rejection and original links")
 

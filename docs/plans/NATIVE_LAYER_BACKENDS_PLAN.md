@@ -80,7 +80,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4aa Verify and preserve sparse Designer bundle channels, including nested groups, before copying their editable definitions.
 - [x] 15.4ab Convert packed independent optional canvases, retaining active targets and authored range.
 - [x] 15.4ac Audit and migrate live optional scalar and color shader chains with their original inputs.
-- [ ] 15.4ad Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4ad Convert live tangent, subsurface radius and Thin Wall outputs while preserving typed shader defaults.
+- [ ] 15.4ae Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -965,6 +966,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3ah — All 17 graph unit tests, group round trip, graph paint and 14 Designer CTests passed. Nine rectangular mappings matched the reference with clamping and wrapping to 1e-5. Spatial stages consume a full input field.
 
 18.2s — 28 optional Principled routes passed live publication and restoration after reload, including tangent, subsurface radius and Thin Wall. Disconnect refused a fractional Boolean base without losing the connection.
+
+15.4ad — Raster migration and immutable corpus passed with painted tangent, subsurface radius and Thin Wall pixels, typed base restoration and fractional Boolean refusal.
 
 ## Part II — Harden and optimize native sculpt layers
 
