@@ -17,6 +17,12 @@ project converter.
    created when you click it. Value channels show a slider. The brush color
    returns when you go back to Color. To paint in 2D, open an Image Editor in
    Paint mode. It follows the selected canvas unless its image is pinned.
+   **Right-click** in the 3D view or Image Editor for the palette. Click one of
+   the 12 favorite brushes, or the large preview for all brushes. The star adds
+   the current brush to the favorites or takes it out. Below are the color
+   wheel, the colors of your latest strokes and your saved colors. The plus saves
+   the brush color, and both color rows are stored in the file. On Roughness, Metallic
+   and Height the palette shows a value instead of colors.
 3. Use the plus beside the layer list for a paint layer, fill, group, pattern,
    stylization or stock material. With a group selected, new paint and fill
    layers go inside. Drag a row to reorder it. Drop it on the middle of a group

@@ -131,6 +131,8 @@ void BKE_palette_clear(Palette *palette);
 
 void BKE_palette_color_set(PaletteColor *color, const float rgb[3]);
 void BKE_palette_color_sync_legacy(PaletteColor *color);
+/** Move a scene linear color to the front of the recently painted colors. */
+void BKE_paint_recent_color_add(ImagePaintSettings &settings, const float3 &color);
 
 /* Paint curves. */
 

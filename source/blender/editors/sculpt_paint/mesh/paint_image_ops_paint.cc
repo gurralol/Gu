@@ -39,6 +39,8 @@
 
 #include "GPU_immediate.hh"
 #include "GPU_state.hh"
+#include "IMB_colormanagement.hh"
+#include "IMB_imbuf.hh"
 
 #include "MEM_guardedalloc.h"
 
@@ -109,6 +111,39 @@ static void gradient_draw_line(bContext *C,
     GPU_blend(GPU_BLEND_NONE);
     GPU_line_smooth(false);
   }
+}
+
+/** Remember the color of a finished stroke. Masks and value channels do not use colors. */
+static void remember_color(bContext *C, const bool inverted)
+{
+  const Main &bmain = *CTX_data_main(C);
+  Scene &scene = *CTX_data_scene(C);
+  ImagePaintSettings &settings = scene.toolsettings->imapaint;
+  const Brush *brush = BKE_paint_brush_for_read(&settings.paint);
+  if (!brush || inverted || brush->flag & BRUSH_USE_GRADIENT ||
+      ELEM(brush->blend, IMB_BLEND_ERASE_ALPHA, IMB_BLEND_ADD_ALPHA) ||
+      !ELEM(brush->image_brush_type, IMAGE_PAINT_BRUSH_TYPE_DRAW, IMAGE_PAINT_BRUSH_TYPE_FILL))
+  {
+    return;
+  }
+
+  const Image *image = nullptr;
+  if (const SpaceImage *sima = CTX_wm_space_image(C)) {
+    image = sima->image;
+  }
+  else {
+    ViewLayer *view_layer = CTX_data_view_layer(C);
+    BKE_view_layer_synced_ensure(bmain, &scene, view_layer);
+    if (Object *ob = BKE_view_layer_active_object_get(view_layer)) {
+      if (std::optional<CanvasImageData> canvas = BKE_paint_canvas_image_get(settings, *ob)) {
+        image = canvas->first;
+      }
+    }
+  }
+  if (!image || IMB_colormanagement_space_name_is_data(image->colorspace_settings.name)) {
+    return;
+  }
+  BKE_paint_recent_color_add(settings, float3(BKE_brush_color_get(&settings.paint, brush)));
 }
 
 struct ImagePaintStroke final : public PaintStroke {
@@ -231,6 +266,7 @@ void ImagePaintStroke::done(const bool is_cancel, const bool /*stroke_started*/)
   paint_2d_stroke_done(stroke_handle_, cursor_);
 
   if (!is_cancel) {
+    remember_color(evil_C, this->stroke_inverted() || this->stroke_flipped());
     ED_image_undo_push_end();
   }
 }
@@ -404,6 +440,7 @@ void TexturePaintStroke::done(const bool is_cancel, const bool /*stroke_started*
   paint_proj_stroke_done(stroke_handle_, cursor_);
 
   if (!is_cancel) {
+    remember_color(evil_C, this->stroke_inverted() || this->stroke_flipped());
     ED_image_undo_push_end();
   }
 }
@@ -763,6 +800,7 @@ void ExperimentalTexturePaintStroke::done(bool is_cancel, bool stroke_started)
   ss.cache = nullptr;
 
   if (!is_cancel && stroke_started) {
+    remember_color(this->evil_C, this->stroke_inverted() || this->stroke_flipped());
     ED_image_undo_push_end();
   }
 

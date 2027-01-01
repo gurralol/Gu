@@ -1314,6 +1314,14 @@ enum eImagePaint_MissingData : short {
 };
 ENUM_OPERATORS(eImagePaint_MissingData)
 
+#define PAINT_RECENT_COLORS_MAX 12
+
+struct PaintRecentColor {
+  /** Scene linear. */
+  float color[3] = {};
+  char _pad[4] = {};
+};
+
 /** Texture/Image Editor. */
 struct ImagePaintSettings {
   Paint paint;
@@ -1345,7 +1353,10 @@ struct ImagePaintSettings {
   float clone_offset[2] = {};
   /** Transparency for drawing of clone image in Image editor. */
   float clone_alpha = 0.5f;
-  char _pad2[4] = {};
+  /** Number of used #recent_colors. */
+  int recent_colors_num = 0;
+  /** Colors of the latest strokes, newest first. */
+  PaintRecentColor recent_colors[/*PAINT_RECENT_COLORS_MAX*/ 12];
 };
 
 /** \} */

@@ -1501,6 +1501,13 @@ static void rna_def_image_paint(BlenderRNA *brna)
       {0, nullptr, 0, nullptr, nullptr},
   };
 
+  srna = RNA_def_struct(brna, "PaintRecentColor", nullptr);
+  RNA_def_struct_ui_text(srna, "Recent Color", "Color of an earlier stroke");
+  prop = RNA_def_property(srna, "color", PROP_FLOAT, PROP_COLOR);
+  RNA_def_property_range(prop, 0.0, 1.0);
+  RNA_def_property_array(prop, 3);
+  RNA_def_property_ui_text(prop, "Color", "");
+
   srna = RNA_def_struct(brna, "ImagePaint", "Paint");
   RNA_def_struct_sdna(srna, "ImagePaintSettings");
   RNA_def_struct_path_func(srna, "rna_ImagePaintSettings_path");
@@ -1555,6 +1562,12 @@ static void rna_def_image_paint(BlenderRNA *brna)
   RNA_def_property_update(prop, NC_SCENE | ND_TOOLSETTINGS, "rna_ImaPaint_canvas_update");
   RNA_def_property_pointer_funcs(
       prop, nullptr, nullptr, nullptr, "rna_Image_no_renderresult_or_viewer_poll");
+
+  prop = RNA_def_property(srna, "recent_colors", PROP_COLLECTION, PROP_NONE);
+  RNA_def_property_collection_sdna(prop, nullptr, "recent_colors", "recent_colors_num");
+  RNA_def_property_struct_type(prop, "PaintRecentColor");
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  RNA_def_property_ui_text(prop, "Recent Colors", "Colors of the latest strokes, newest first");
 
   prop = RNA_def_property(srna, "clone_image", PROP_POINTER, PROP_NONE);
   RNA_def_property_pointer_sdna(prop, nullptr, "clone");

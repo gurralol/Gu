@@ -1,6 +1,6 @@
 # Native painting — finish the artist workflow first
 
-**Phase A and the B1 check are complete. Next: B2.1, the right-click palette.**
+**Phase A, the B1 check and B2.1 are complete. Next: B2.2, painting several channels with one stroke.**
 See the [feature check](PAINTING_AUDIT.md) for what works and what is missing.
 See the [artist guide](materials/NATIVE_PREVIEW.md) and [implementation checks](NATIVE_LAYER_BACKENDS_PLAN.md).
 Use the numbered steps and commit rules in Part I. Keep Phase A usable through
@@ -91,7 +91,7 @@ control an artist can reach and a passing check.
 
 **B2 — Painting**
 
-- [ ] B2.1 Right-click palette with brushes and recent and saved colors, in both editors. Show the sliders the active brush uses.
+- [x] B2.1 Right-click palette with brushes and recent and saved colors, in both editors. Show the sliders the active brush uses.
 - [ ] B2.2 Multi-channel strokes: one brush stroke paints color, roughness, metallic and height together. Restore material presets for it.
 - [ ] B2.3 Polygon Fill tool for face, element, UV island, material and baked ID.
 - [ ] B2.4 Viewport tools for stamps, decals, projection and stencils, aligned clone, ribbons, stitches and trails, with editable handles.

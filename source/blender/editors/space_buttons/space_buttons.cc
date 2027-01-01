@@ -877,6 +877,8 @@ static void buttons_area_listener(const wmSpaceTypeListenerParams *params)
       break;
     case NC_BRUSH:
       buttons_area_redraw(area, BCONTEXT_TEXTURE);
+      /* The brush color of painted materials. */
+      buttons_area_redraw(area, BCONTEXT_MATERIAL);
       buttons_area_redraw(area, BCONTEXT_TOOL);
       break;
     case NC_TEXTURE:

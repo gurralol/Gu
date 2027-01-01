@@ -1308,6 +1308,23 @@ void rna_uiTemplateAssetShelfPopover(Layout *layout,
   ui::template_asset_shelf_popover(*layout, *C, asset_shelf_id, name ? name : "", icon);
 }
 
+static void rna_uiTemplateBrushAsset(Layout *layout,
+                                     bContext *C,
+                                     const int asset_library_type,
+                                     const char *asset_library_identifier,
+                                     const char *relative_asset_identifier,
+                                     const float size,
+                                     const bool active)
+{
+  AssetWeakReference reference{};
+  reference.asset_library_type = eAssetLibraryType(asset_library_type);
+  reference.asset_library_identifier = asset_library_identifier[0] ?
+                                           BLI_strdup(asset_library_identifier) :
+                                           nullptr;
+  reference.relative_asset_identifier = BLI_strdup(relative_asset_identifier);
+  ui::template_brush_asset(*layout, *C, reference, size, active);
+}
+
 PointerRNA rna_uiTemplatePopupConfirm(Layout *layout,
                                       ReportList *reports,
                                       const char *opname,
@@ -2431,6 +2448,10 @@ void RNA_api_ui_layout(StructRNA *srna)
   RNA_def_function_ui_description(func, "Item. A palette used to pick colors.");
   api_ui_item_rna_common(func);
 
+  func = RNA_def_function(srna, "template_color_swatches", "template_color_swatches");
+  RNA_def_function_ui_description(func, "Buttons that set the brush color");
+  api_ui_item_rna_common(func);
+
   func = RNA_def_function(srna, "template_image_layers", "uiTemplateImageLayers");
   RNA_def_function_flag(func, FUNC_USE_CONTEXT);
   parm = RNA_def_pointer(func, "image", "Image", "", "Image data-block to display layers for");
@@ -2836,6 +2857,21 @@ void RNA_api_ui_layout(StructRNA *srna)
   RNA_def_property_ui_text(parm, "Icon", "Override automatic icon of the item");
   parm = RNA_def_property(func, "icon_value", PROP_INT, PROP_UNSIGNED);
   RNA_def_property_ui_text(parm, "Icon Value", "Override automatic icon of the item");
+
+  func = RNA_def_function(srna, "template_brush_asset", "rna_uiTemplateBrushAsset");
+  RNA_def_function_ui_description(func, "Create a preview button that activates a brush asset");
+  RNA_def_function_flag(func, FUNC_USE_CONTEXT);
+  parm = RNA_def_enum(
+      func, "asset_library_type", rna_enum_asset_library_type_items, 0, "Library Type", "");
+  RNA_def_parameter_flags(parm, PropertyFlag(0), PARM_REQUIRED);
+  parm = RNA_def_string(
+      func, "asset_library_identifier", nullptr, 0, "Asset Library Identifier", "");
+  RNA_def_parameter_flags(parm, PropertyFlag(0), PARM_REQUIRED);
+  parm = RNA_def_string(
+      func, "relative_asset_identifier", nullptr, 0, "Relative Asset Identifier", "");
+  RNA_def_parameter_flags(parm, PropertyFlag(0), PARM_REQUIRED);
+  RNA_def_float(func, "size", 2.0f, 1.0f, 10.0f, "Size", "Size in widget units", 1.0f, 10.0f);
+  RNA_def_boolean(func, "active", false, "", "Show the button as pressed");
 
   /* A version of `operator` that defines a [Cancel, Confirm] pair of buttons. */
   func = RNA_def_function(srna, "template_popup_confirm", "rna_uiTemplatePopupConfirm");

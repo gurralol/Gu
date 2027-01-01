@@ -6,6 +6,8 @@
  * \ingroup edinterface
  */
 
+#include "AS_asset_representation.hh"
+
 #include "BKE_context.hh"
 #include "BKE_report.hh"
 #include "BKE_screen.hh"
@@ -17,6 +19,9 @@
 #include "UI_resources.hh"
 #include "interface_intern.hh"
 
+#include "ED_asset.hh"
+#include "ED_asset_list.hh"
+#include "ED_asset_menu_utils.hh"
 #include "ED_asset_shelf.hh"
 
 #include "WM_api.hh"
@@ -61,6 +66,43 @@ void template_asset_shelf_popover(Layout &layout,
      * see #132293. */
     button_menu_disable_hover_open(but);
   }
+}
+
+void template_brush_asset(Layout &layout,
+                          const bContext &C,
+                          const AssetWeakReference &reference,
+                          const float size,
+                          const bool active)
+{
+  using namespace ed;
+  const asset_system::AssetRepresentation *asset = asset::find_asset_from_weak_ref(
+      C, reference, nullptr);
+  int icon = ICON_BRUSH_DATA;
+  const StringRef identifier = reference.relative_asset_identifier;
+  std::string name = identifier.substr(identifier.find_last_of('/') + 1);
+  if (asset) {
+    const_cast<asset_system::AssetRepresentation *>(asset)->ensure_previewable(C);
+    icon = asset::asset_preview_or_icon(*asset);
+    name = asset->get_name();
+  }
+
+  Layout &cell = layout.column(true);
+  cell.ui_units_x_set(size);
+  cell.scale_y_set(size);
+  PointerRNA op_ptr = cell.op("BRUSH_OT_asset_activate",
+                              "",
+                              icon,
+                              wm::OpCallContext::ExecDefault,
+                              active ? ITEM_O_DEPRESS : UI_ITEM_NONE);
+  RNA_enum_set(&op_ptr, "asset_library_type", reference.asset_library_type);
+  RNA_string_set(&op_ptr, "asset_library_identifier", reference.asset_library_identifier);
+  RNA_string_set(&op_ptr, "relative_asset_identifier", reference.relative_asset_identifier);
+
+  Button *but = layout.block()->buttons_ptrs.last().get();
+  def_but_icon(but, icon, UI_HAS_ICON | BUT_ICON_PREVIEW);
+  button_func_tooltip_custom_set_cpp(*but, [name](bContext & /*C*/, TooltipData &tip) {
+    tooltip_text_field_add(tip, name, {}, TIP_STYLE_HEADER, TIP_LC_MAIN);
+  });
 }
 
 bool asset_shelf_popover_invoke(bContext &C, StringRef asset_shelf_idname, ReportList &reports)

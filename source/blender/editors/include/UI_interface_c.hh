@@ -2674,6 +2674,8 @@ void template_color_picker(Layout *layout,
                            bool lock_luminosity,
                            bool cubic);
 void template_palette(Layout *layout, PointerRNA *ptr, StringRefNull propname);
+/** Buttons that set the brush color, for a collection of items with a \a color. */
+void template_color_swatches(Layout *layout, const PointerRNA *ptr, StringRefNull propname);
 void template_crypto_picker(Layout *layout, PointerRNA *ptr, StringRefNull propname, int icon);
 /**
  * TODO: for now, grouping of layers is determined by dividing up the length of
@@ -2856,6 +2858,16 @@ void template_file_select_path(Layout *layout, bContext *C, FileSelectParams *pa
 
 void template_asset_shelf_popover(
     Layout &layout, const bContext &C, StringRefNull asset_shelf_id, StringRef name, int icon);
+
+/**
+ * Button with the preview of a brush asset that activates the brush.
+ * \param size: Width and height in widget units.
+ */
+void template_brush_asset(Layout &layout,
+                          const bContext &C,
+                          const AssetWeakReference &reference,
+                          float size,
+                          bool active);
 
 void template_light_linking_collection(
     Layout *layout, bContext *C, Layout *context_layout, PointerRNA *ptr, StringRefNull propname);

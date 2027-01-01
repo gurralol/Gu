@@ -211,6 +211,48 @@ void template_color_picker(Layout *layout,
   }
 }
 
+void template_color_swatches(Layout *layout, const PointerRNA *ptr, const StringRefNull propname)
+{
+  PointerRNA owner_ptr = *ptr;
+  PropertyRNA *prop = RNA_struct_find_property(&owner_ptr, propname.c_str());
+  if (!prop || RNA_property_type(prop) != PROP_COLLECTION) {
+    RNA_warning("not a collection of colors: %s.%s",
+                RNA_struct_identifier(ptr->type),
+                propname.c_str());
+    return;
+  }
+
+  Block *block = layout->block();
+  const int cols_per_row = std::max(layout->width() / UI_UNIT_X, 1);
+  const bool is_palette = ptr->owner_id && GS(ptr->owner_id->name) == ID_PAL;
+  Layout *col = &layout->column(true);
+  int index = 0;
+  RNA_PROP_BEGIN (&owner_ptr, color_ptr, prop) {
+    if (index % cols_per_row == 0) {
+      col->row(true);
+    }
+    ButtonColor *color_but = static_cast<ButtonColor *>(
+        uiDefButR(block,
+                  ButtonType::Color,
+                  "",
+                  0,
+                  0,
+                  UI_UNIT_X,
+                  UI_UNIT_Y,
+                  &color_ptr,
+                  "color",
+                  -1,
+                  0.0,
+                  1.0,
+                  is_palette ? TIP_("Click to paint with this color. Ctrl-click to edit it, or "
+                                    "press Delete to remove it") :
+                               TIP_("Click to paint with this color")));
+    color_but->is_palette_color = true;
+    color_but->palette_color_index = index++;
+  }
+  RNA_PROP_END;
+}
+
 static void template_palette_menu(bContext * /*C*/, Layout *layout, void * /*but_p*/)
 {
 
@@ -304,35 +346,7 @@ void template_palette(Layout *layout, PointerRNA *ptr, const StringRefNull propn
         block, template_palette_menu, nullptr, ICON_SORTSIZE, 0, 0, UI_UNIT_X, UI_UNIT_Y, "");
   }
 
-  col = &layout->column(true);
-  col->row(true);
-
-  int row_cols = 0, col_id = 0;
-  for (PaletteColor &color : palette->colors) {
-    if (row_cols >= cols_per_row) {
-      col->row(true);
-      row_cols = 0;
-    }
-
-    PointerRNA color_ptr = RNA_pointer_create_discrete(&palette->id, RNA_PaletteColor, &color);
-    ButtonColor *color_but = static_cast<ButtonColor *>(uiDefButR(block,
-                                                                  ButtonType::Color,
-                                                                  "",
-                                                                  0,
-                                                                  0,
-                                                                  UI_UNIT_X,
-                                                                  UI_UNIT_Y,
-                                                                  &color_ptr,
-                                                                  "color",
-                                                                  -1,
-                                                                  0.0,
-                                                                  1.0,
-                                                                  ""));
-    color_but->is_palette_color = true;
-    color_but->palette_color_index = col_id;
-    row_cols++;
-    col_id++;
-  }
+  template_color_swatches(layout, &cptr, "colors");
 }
 
 void template_crypto_picker(Layout *layout,

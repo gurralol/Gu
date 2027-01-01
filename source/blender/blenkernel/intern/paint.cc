@@ -1336,6 +1336,30 @@ void BKE_palette_color_sync_legacy(PaletteColor *color)
   linearrgb_to_srgb_v3_v3(color->rgb, color->color);
 }
 
+void BKE_paint_recent_color_add(ImagePaintSettings &settings, const float3 &color)
+{
+  /* Differences below one 8 bit step look identical in a swatch. */
+  constexpr float threshold = 0.5f / 255.0f;
+  int index = 0;
+  float3 srgb;
+  linearrgb_to_srgb_v3_v3(srgb, color);
+  for (; index < settings.recent_colors_num; index++) {
+    float3 other;
+    linearrgb_to_srgb_v3_v3(other, settings.recent_colors[index].color);
+    if (compare_v3v3(other, srgb, threshold)) {
+      break;
+    }
+  }
+  if (index == settings.recent_colors_num) {
+    settings.recent_colors_num = std::min(index + 1, PAINT_RECENT_COLORS_MAX);
+    index = settings.recent_colors_num - 1;
+  }
+  for (; index > 0; index--) {
+    settings.recent_colors[index] = settings.recent_colors[index - 1];
+  }
+  copy_v3_v3(settings.recent_colors[0].color, color);
+}
+
 Palette *BKE_palette_add(Main *bmain, const char *name)
 {
   Palette *palette = BKE_id_new<Palette>(bmain, name);

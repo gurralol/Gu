@@ -16,7 +16,9 @@ from bl_ui.properties_paint_common import (
     brush_basic_grease_pencil_vertex_settings,
     BrushAssetShelf,
     draw_mesh_automasking_settings,
+    draw_paint_deposition,
     show_experimental_texture_paint,
+    uses_paint_deposition,
 )
 from bl_ui.properties_grease_pencil_common import (
     AnnotationDataPanel,
@@ -9162,6 +9164,7 @@ class VIEW3D_PT_paint_texture_context_menu(Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'WINDOW'
     bl_label = "Texture Paint"
+    bl_ui_units_x = 14
 
     @classmethod
     def poll(cls, context):
@@ -9171,19 +9174,82 @@ class VIEW3D_PT_paint_texture_context_menu(Panel):
             return False
         return True
 
+    @staticmethod
+    def draw_brushes(layout, context, brush):
+        from bl_operators.paint_palette import active_brush, favorites
+
+        active = active_brush(context)
+        row = layout.row()
+        preview = brush.preview.icon_id if brush.preview else 0
+        row.column().template_asset_shelf_popover(
+            BrushAssetShelf.get_shelf_name_from_context(context),
+            icon='NONE' if preview else 'BRUSH_DATA',
+            icon_value=preview,
+        )
+        grid = row.column(align=True)
+        items = favorites()
+        for start in range(0, len(items), 4):
+            sub = grid.row(align=True)
+            sub.alignment = 'LEFT'
+            for item in items[start:start + 4]:
+                sub.template_brush_asset(*item, size=2.0, active=item == active)
+        row = layout.row(align=True)
+        row.label(text=brush.name)
+        row.operator("paint.favorite_brush", text="", emboss=False,
+                     icon='SOLO_ON' if active in items else 'SOLO_OFF')
+
+    @staticmethod
+    def draw_colors(layout, context, paint, brush):
+        split = layout.split(factor=0.1)
+        UnifiedPaintPanel.prop_unified_color(split, context, brush, "color", text="")
+        UnifiedPaintPanel.prop_unified_color_picker(split, context, brush, "color", value_slider=True)
+        if paint.recent_colors:
+            col = layout.column(align=True)
+            col.label(text="Recent")
+            col.template_color_swatches(paint, "recent_colors")
+        col = layout.column(align=True)
+        row = col.row(align=True)
+        if len(bpy.data.palettes) > 1:
+            row.prop_search(paint, "palette", bpy.data, "palettes", text="", icon='COLOR')
+        else:
+            row.label(text="Saved")
+        row.operator("paint.save_color", text="", icon='ADD', emboss=False)
+        if paint.palette and paint.palette.colors:
+            row.operator("palette.color_delete", text="", icon='REMOVE', emboss=False)
+            col.template_color_swatches(paint.palette, "colors")
+        layout.prop(brush, "blend", text="")
+
     def draw(self, context):
+        from bl_operators.paint_palette import brush_target
+
         layout = self.layout
 
         paint = context.tool_settings.image_paint
         space = context.space_data
         brush = paint.brush
+        if brush is None:
+            BrushAssetShelf.draw_popup_selector(layout, context, brush)
+            return
         capabilities = brush.image_paint_capabilities
 
-        if capabilities.has_color:
-            split = layout.split(factor=0.1)
-            UnifiedPaintPanel.prop_unified_color(split, context, brush, "color", text="")
-            UnifiedPaintPanel.prop_unified_color_picker(split, context, brush, "color", value_slider=True)
-            layout.prop(brush, "blend", text="")
+        self.draw_brushes(layout, context, brush)
+
+        target, name = brush_target(context)
+        if target == 'NONE':
+            layout.label(text="Select a canvas to paint on", icon='INFO')
+        elif name:
+            layout.label(text=name, icon='MOD_MASK' if target == 'MASK' else 'TEXTURE')
+        if target == 'MASK':
+            layout.label(text="Draw to reveal, Ctrl-drag to hide")
+        elif capabilities.has_color and target in {'VALUE', 'HEIGHT'}:
+            col = layout.column(align=True)
+            col.prop(context.object.active_material, "paint_value", slider=True,
+                     text="Height (0.5 is flat)" if target == 'HEIGHT' else "Value")
+            row = col.row(align=True)
+            for value in (0.0, 0.25, 0.5, 0.75, 1.0):
+                row.operator("paint.pick_value", text=f"{value:g}").value = value
+        elif capabilities.has_color and target == 'COLOR':
+            self.draw_colors(layout, context, paint, brush)
 
         if capabilities.has_radius:
             size = "size"
@@ -9203,6 +9269,9 @@ class VIEW3D_PT_paint_texture_context_menu(Panel):
                 text="Size",
                 slider=True,
             )
+        if uses_paint_deposition(brush):
+            draw_paint_deposition(layout, brush)
+        elif capabilities.has_radius:
             UnifiedPaintPanel.prop_unified(
                 layout,
                 context,

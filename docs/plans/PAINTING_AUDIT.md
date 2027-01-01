@@ -102,7 +102,7 @@ day. "Ran" means a one-off check for this audit.
 
 | Feature | Plan | Evidence | Task |
 | --- | --- | --- | --- |
-| Right-click palette | Requested | Ran in both editors: color wheel, blend, size and strength appear. No brushes, recent or saved colors. Stylized brushes show Strength here, but Flow and Stroke Opacity in the header | B2.1 |
+| Right-click palette | Requested | Done: favorites, recent and saved colors, values and the sliders of the brush. `native_palette` and a window check | B2.1 |
 | Layer management | P7.3, M5.3 | Groups cannot be duplicated (ran: refused). No multiselect, isolate or thumbnails (code) | B2.7 |
 | Stroke recording | M11.1–11.5, 16.4 | Record and mute work. Editing strength and size works in `native_record` but has no control | B2.8 |
 | Several texture sets at once | M13.2, B2 | Checked materials can be started together (`native_default`). No per-set status, lock or later edits | B2.9 |

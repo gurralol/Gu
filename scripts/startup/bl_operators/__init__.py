@@ -40,6 +40,7 @@ _modules = [
     "material_native",
     "paint_library",
     "material_workspace",
+    "paint_palette",
     "presets",
     "references",
     "render",
