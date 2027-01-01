@@ -1,6 +1,8 @@
 # Native stylized texture painting
 
-Next work follows the [native layer backends plan](NATIVE_LAYER_BACKENDS_PLAN.md), Part I, steps 14–19.
+Start with the [artist workflow plan](PAINTING_RESUME.md) for the order of work.
+The [native layer backends plan](NATIVE_LAYER_BACKENDS_PLAN.md), Part I, steps 14–19,
+tracks implementation and verification.
 
 Work on gu. One buildable tested commit per step, prefix Painting: and step number.
 Tick its checkbox in that commit. Never push automatically. Preserve legacy assets and files.
