@@ -129,13 +129,16 @@ _OP = {name: index for index, name in enumerate("""
     NOISE DIRECTIONAL FRACTAL CLOUDS GRUNGE CELLS CELL_EDGE CELL_ID PATTERN
     GRAY RAMP CURVE GRADIENT SELECT_COLOR SWATCH HUE ADJUST IMAGE
     COMPONENT COMBINE SET_ALPHA BLEND MASK_COMBINE HEIGHT_WEIGHT CROSSFADE WEATHER_WEIGHT WEATHER AFFINE POLAR MAPPED NORMAL_BLEND EDGE_DETECT RELIEF HEIGHT_NORMAL CURVATURE HEIGHT_AO
+    GAUSSIAN_BLUR SHARPEN HIGH_PASS CAVITY DIRECTIONAL_BLUR SLOPE_BLUR
 """.split())}
 _NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
 _TONE = {'LEVELS', 'SCAN', 'RANGE_SELECT', 'CURVES', 'GRADIENT_MAP', 'PALETTE', 'COLOR_ADJUST'}
 _COMPOSITE = {'SPLIT', 'COMBINE', 'ALPHA', 'BLEND', 'MASK_COMBINE'}
 _BUNDLES = {'PACK_ORM', 'BUNDLE', 'HEIGHT_BLEND', 'OVERRIDE', 'UNPACK', 'WEATHER'}
 _DERIVATIVES = {'EDGE_DETECT', 'RELIEF', 'HEIGHT_NORMAL', 'CURVATURE', 'HEIGHT_AO'}
-_SPATIAL = _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
+_FILTERS = {'GAUSSIAN_BLUR', 'SHARPEN', 'HIGH_PASS', 'DIRECTIONAL_BLUR', 'SLOPE_BLUR'}
+_NEIGHBORHOOD = _FILTERS | {key + '_COLOR' for key in _FILTERS} | {'CAVITY'}
+_SPATIAL = _NEIGHBORHOOD | _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
 _NATIVE = {'NORMAL_BLEND'} | _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
 
@@ -237,6 +240,20 @@ def native_fields(plan, ctx, overrides, *, external=None):
     for node, ports in plan.steps.items():
         p = node_settings(node, overrides)
         op = node.op
+        if op in _NEIGHBORHOOD:
+            for key, field in external.items():
+                if field is None:
+                    raise ValueError(f"{node.name} · Connect a {key} source")
+                inputs[key] = (len(inputs), np.ascontiguousarray(field, dtype=np.float32))
+            value = p.get('Strength', 1)
+            if p.get('Units') == 'METERS':
+                value *= ctx.width / ctx.size
+            if 'Mode' in p:
+                value = ('MEAN', 'MIN', 'MAX').index(p['Mode'])
+            elif 'Angle' in p:
+                value = math.radians(p['Angle'])
+            registers[node.outputs[0]] = emit(op.removesuffix('_COLOR'), params=(0, ctx.wrap, p['Radius'], value))
+            continue
         if op in _DERIVATIVES:
             field = next(iter(external.values()))
             inputs[node] = (len(inputs), np.ascontiguousarray(field, dtype=np.float32))

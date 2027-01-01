@@ -765,7 +765,7 @@ static PyObject *bpy_material_program(PyObject * /*self*/, PyObject *args)
   }
   const char *error;
   Py_BEGIN_ALLOW_THREADS
-  error = evaluate(program, width, height, outputs, fields);
+  error = evaluate(program, width, height, outputs, fields, budget);
   Py_END_ALLOW_THREADS
   if (error) {
     Py_DECREF(result);

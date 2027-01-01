@@ -23,7 +23,8 @@ enum class Op {
   Noise, Directional, Fractal, Clouds, Grunge, Cells, CellEdge, CellID, Pattern,
   Gray, Ramp, Curve, Gradient, SelectColor, Swatch, Hue, Adjust, Image, Component, Combine, SetAlpha, Blend, MaskCombine,
   HeightWeight, Crossfade, WeatherWeight, Weather, Affine, Polar, Mapped, NormalBlend,
-  Edge, Relief, HeightNormal, Curvature, HeightAO, Count
+  Edge, Relief, HeightNormal, Curvature, HeightAO,
+  Gaussian, Sharpen, HighPass, Cavity, DirectionalBlur, SlopeBlur, Count
 };
 
 struct Instruction {
@@ -380,11 +381,126 @@ inline float4 execute(const Instruction &inst, const float4 a, const float4 b,
   return float4(inst.op == Op::Normalize && length > 0 ? v / length : v, length);
 }
 
+/* Neighborhood operations require complete inputs. The scheduler isolates them
+ * so the horizontal pass uses one temporary field, regardless of filter radius. */
+inline const char *neighborhood(const Instruction &op,
+                                const Span<Field> fields,
+                                Output &output,
+                                const int64_t budget)
+{
+  const Field &src = fields[0];
+  const float4 p = op.params;
+  const bool slope = op.op == Op::SlopeBlur;
+  if (output.components != src.components || !ELEM(src.components, 1, 4) ||
+      !(p.z >= 0 && p.z <= 32 && p.z == std::floor(p.z)) || !std::isfinite(p.w) ||
+      (slope && (fields.size() != 2 || fields[1].width != src.width ||
+                 fields[1].height != src.height || fields[1].components != 1 ||
+                 !ELEM(p.w, 0.0f, 1.0f, 2.0f)))) {
+    return "Invalid material filter inputs";
+  }
+  const int radius = int(p.z);
+  const bool line = slope || op.op == Op::DirectionalBlur;
+  const IndexRange pixels(int64_t(src.width) * src.height);
+  const auto bound = [&](int v, int size) {
+    return p.y ? material_fields::wrap(v, size) : std::clamp(v, 0, size - 1);
+  };
+  const auto at = [&](int x, int y) {
+    return bound(y, src.height) * src.width + bound(x, src.width);
+  };
+  Field tmp{src.width, src.height, src.components, {}};
+  float weights[65];
+  if (!line) {
+    if (budget < src.pixels.size() * int64_t(sizeof(float))) {
+      return "Insufficient working memory for separable filter";
+    }
+    tmp.pixels.reinitialize(src.pixels.size());
+    float sum = 0;
+    for (int i = -radius; i <= radius; i++) {
+      const float x = i / std::max(.5f, radius / 3.0f);
+      sum += weights[i + radius] = std::exp(-.5f * x * x);
+    }
+    for (int i = 0; i <= radius * 2; i++) {
+      weights[i] /= sum;
+    }
+    threading::parallel_for(pixels, 2048, [&](IndexRange range) {
+      for (const int64_t i : range) {
+        float4 value(0);
+        for (int d = -radius; d <= radius; d++) {
+          value += src.read(at(i % src.width + d, i / src.width)) * weights[d + radius];
+        }
+        std::copy_n(&value.x, src.components, &tmp.pixels[i * src.components]);
+      }
+    });
+  }
+  const float2 angle(std::cos(p.w), std::sin(p.w));
+  std::atomic<bool> invalid = false;
+  threading::parallel_for(pixels, 1024, [&](IndexRange range) {
+    for (const int64_t i : range) {
+      const int x = i % src.width, y = i / src.width;
+      const float4 center = src.read(i);
+      float4 value(0);
+      if (line) {
+        float2 direction = angle;
+        if (slope) {
+          const Array<float> &map = fields[1].pixels;
+          direction = .5f * float2(map[at(x + 1, y)] - map[at(x - 1, y)],
+                                   map[at(x, y + 1)] - map[at(x, y - 1)]);
+          direction /= std::max(1e-8f, std::hypot(direction.x, direction.y));
+          if (!std::isfinite(direction.x) || !std::isfinite(direction.y)) {
+            invalid = true;
+            return;
+          }
+          if (p.w) {
+            value = center;
+          }
+        }
+        const int start = slope ? 0 : -radius;
+        for (int d = start; d <= radius; d++) {
+          const float2 pos = float2(x, y) + direction * d;
+          const int2 low(math::floor(pos));
+          const float2 f = pos - float2(low);
+          const auto row = [&](int j) {
+            return src.read(at(low.x, j)) * (1 - f.x) + src.read(at(low.x + 1, j)) * f.x;
+          };
+          const float4 sample = row(low.y) * (1 - f.y) + row(low.y + 1) * f.y;
+          if (!slope || !p.w) {
+            value += sample / float(radius - start + 1);
+          }
+          else {
+            value = p.w == 1 ? math::min(value, sample) : math::max(value, sample);
+          }
+        }
+      }
+      else {
+        for (int d = -radius; d <= radius; d++) {
+          value += tmp.read(at(x, y + d)) * weights[d + radius];
+        }
+        if (ELEM(op.op, Op::HighPass, Op::Sharpen)) {
+          value = op.op == Op::HighPass ? center - value : center + (center - value) * p.w;
+          value.w = center.w;
+        }
+        else if (op.op == Op::Cavity) {
+          value = float4(std::clamp((value.x - center.x) * p.w, 0.0f, 1.0f));
+        }
+      }
+      for (int c = 0; c < src.components; c++) {
+        if (!std::isfinite(value[c])) {
+          invalid = true;
+          return;
+        }
+        output.data[i * src.components + c] = value[c];
+      }
+    }
+  });
+  return invalid ? "Invalid material filter result" : nullptr;
+}
+
 inline const char *evaluate(const Span<Instruction> program,
                             const int width,
                             const int height,
                             const MutableSpan<Output> outputs,
-                            const Span<Field> fields = {})
+                            const Span<Field> fields,
+                            const int64_t budget)
 {
   if (width < 1 || height < 1 || width > 8192 || height > 8192 ||
       program.is_empty() || program.size() > 4096 || outputs.is_empty()) {
@@ -427,6 +543,14 @@ inline const char *evaluate(const Span<Instruction> program,
     if (out.components < 1 || out.components > 4 || out.index < 0 ||
         out.index >= program.size() || out.data.size() != count * out.components) {
       return "Invalid material output";
+    }
+  }
+  for (const Instruction &op : program) {
+    if (op.op >= Op::Gaussian) {
+      if (program.size() != 1 || outputs.size() != 1 || op.params.x != 0) {
+        return "Isolate neighborhood filters before evaluation";
+      }
+      return neighborhood(op, fields, outputs[0], budget);
     }
   }
   std::atomic<bool> invalid = false;

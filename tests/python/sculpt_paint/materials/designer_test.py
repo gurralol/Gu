@@ -245,6 +245,36 @@ class DesignerTest(unittest.TestCase):
             for key in ('orm', 'normal'):
                 np.testing.assert_allclose(data[key], ref[key], atol=1e-6, rtol=0)
 
+    def test_native_neighborhood(self):
+        from unittest.mock import patch
+        import _bpy
+        t = self.tree
+        src = md.add(t, 'SOURCE')
+        split = md.add(t, 'SPLIT')
+        md.link(t, src, 0, split, 0)
+        cases = [('GAUSSIAN_BLUR', dict(Radius=0)), ('GAUSSIAN_BLUR', dict(Radius=13)),
+                 ('SHARPEN', dict(Strength=2.3)), ('HIGH_PASS', dict(Radius=4)),
+                 ('DIRECTIONAL_BLUR', dict(Angle=28.)),
+                 *[('SLOPE_BLUR', dict(Mode=mode)) for mode in ('MEAN', 'MIN', 'MAX')]]
+        for i, (op, params) in enumerate(cases):
+            for suffix in ('', '_COLOR'):
+                node = md.add(t, op+suffix, **params)
+                md.link(t, src if suffix else split, 0, node, 0)
+                if op == 'SLOPE_BLUR':
+                    md.link(t, split, 2, node, 'Slope')
+                md.output(t, node, 0, 'filter' + str(i) + suffix)
+        cavity = md.add(t, 'CAVITY', Units='METERS', Strength=.4)
+        md.link(t, split, 0, cavity, 0)
+        md.output(t, cavity, 0, 'cavity')
+        pixels = np.random.default_rng(815).random((17, 33, 4), dtype='f')
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            for wrap in (True, False):
+                native = md.evaluate(t, 33, 17, wrap=wrap, source=pixels)
+                reference = md.evaluate(t, 33, 17, wrap=wrap, source=pixels, cancel=lambda: False)
+                for key in native:
+                    np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
+            self.assertEqual(run.call_count, 38)
+
     def test_native_derivatives(self):
         from unittest.mock import patch
         import _bpy
