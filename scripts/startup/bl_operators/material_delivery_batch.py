@@ -48,6 +48,7 @@ def native_map(stack, tile, item, *, bake=None):
     name = ".delivery-" + uuid4().hex
     result = bpy.ops.paint.native_pack_map(
         material_uid=stack.id_data.session_uid, bake_uid=bake.session_uid if bake else 0, tile=tile, output=name,
+        material_channels=template.source == 'MATERIAL',
         red=routes[0], green=routes[1], blue=routes[2], alpha=routes[3],
         constants=constants, invert=invert, padding=template.padding,
         normal_strength=stack.normal_strength, directx=template.convention == 'DIRECTX',
@@ -72,8 +73,10 @@ def check_native(stack):
         from .material_delivery_sources import preflight
         preflight(stack)
         return
-    if stack.template.source != 'PAINT':
-        raise ValueError("Choose Paint Only or Bake Shader for a native paint delivery")
+    if stack.template.source == 'MATERIAL':
+        from .paint_stack import principled
+        if not principled(stack.id_data):
+            raise ValueError("Connect a Principled surface for Material Channels")
     if any(item.enabled for item in stack.delivery.overrides):
         raise ValueError("Disable legacy export overrides before a native paint delivery")
     channels = {entry.role for entry in stack.id_data.native_paint.entries if entry.kind == 'CHANNEL'}

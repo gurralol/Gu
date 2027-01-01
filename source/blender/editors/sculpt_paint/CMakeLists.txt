@@ -86,6 +86,7 @@ set(SRC
   mesh/paint_native.cc
   mesh/paint_native_layer.cc
   mesh/paint_native_record.cc
+  mesh/paint_native_publish.hh
   mesh/paint_native_tip.hh
   mesh/paint_native_job.cc
   mesh/paint_native_publish.cc

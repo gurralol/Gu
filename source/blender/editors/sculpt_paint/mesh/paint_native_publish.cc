@@ -34,6 +34,7 @@
 #include "WM_types.hh"
 
 #include "../paint_intern.hh"
+#include "paint_native_publish.hh"
 
 namespace blender {
 namespace {
@@ -469,6 +470,84 @@ static wmOperatorStatus publish_exec(bContext *C, wmOperator *op)
 }
 
 }  // namespace
+
+static bool constant_input(bNodeSocket *input, const MutableSpan<float> result)
+{
+  if (!input) {
+    return false;
+  }
+  if (input->link) {
+    const bNode &node = *input->link->fromnode;
+    if (input->link->is_muted() || node.is_muted() ||
+        !(node.is_type("ShaderNodeValue"_ustr) || node.is_type("ShaderNodeRGB"_ustr)))
+    {
+      return false;
+    }
+    input = input->link->fromsock;
+  }
+  if (input->type == SOCK_FLOAT) {
+    result.fill(socket_default(*input).first());
+    return true;
+  }
+  if (input->type != SOCK_RGBA) {
+    return false;
+  }
+  const Span<float> rgb = socket_default(*input).take_front(3);
+  if (result.size() == 1 && (rgb[1] != rgb[0] || rgb[2] != rgb[0])) {
+    return false;
+  }
+  result.copy_from(rgb.take_front(result.size()));
+  return true;
+}
+
+const char *paint_material_bases(Material &material, PaintMaterialBases &result)
+{
+  if (!material.nodetree) {
+    return "Material Channels requires a Principled shader";
+  }
+  bNodeTree &tree = *material.nodetree;
+  tree.ensure_topology_cache();
+  const Span<bNode *> shaders = tree.nodes_by_type("ShaderNodeBsdfPrincipled"_ustr);
+  if (shaders.size() != 1 || shaders.first()->is_muted()) {
+    return "Material Channels requires one active Principled shader";
+  }
+  bNode &shader = *shaders.first();
+  OutputChannel channels[] = {{1, "color", "Base Color"},
+                              {2, "roughness", "Roughness"},
+                              {3, "metallic", "Metallic"},
+                              {4, "height", "Normal"}};
+  for (OutputChannel &channel : channels) {
+    if (!inspect(tree, shader, channel) || !resolve_default(channel)) {
+      return "Check the paint adapter and original shader inputs";
+    }
+    bNodeSocket *base = channel.mix ? artist_input(channel) : channel.input;
+    if (channel.id == 4) {
+      if (base->link) {
+        return "Choose Bake Shader for linked normals";
+      }
+      continue;
+    }
+    float *scalar = channel.id == 2 ? &result.roughness : &result.metallic;
+    MutableSpan<float> value = channel.id == 1 ? MutableSpan<float>(result.color, 3) :
+                                                MutableSpan<float>(scalar, 1);
+    if (channel.mix && !base->link && !channel.restore_default) {
+      /* Ignore the generated mix link when the underlying default wins. */
+      value.copy_from(socket_default(*channel.input).take_front(value.size()));
+    }
+    else if (!constant_input(base, value)) {
+      return "Choose Bake Shader for non-constant Principled inputs";
+    }
+  }
+  float strength;
+  if (!constant_input(bke::node_find_socket(shader, SOCK_IN, "Alpha"_ustr), {&result.opacity, 1}) ||
+      !constant_input(bke::node_find_socket(shader, SOCK_IN, "Emission Strength"_ustr), {&strength, 1}) ||
+      !constant_input(bke::node_find_socket(shader, SOCK_IN, "Emission Color"_ustr), {result.emission, 3}))
+  {
+    return "Choose Bake Shader for non-constant opacity or emission";
+  }
+  result.emission *= strength;
+  return nullptr;
+}
 
 void PAINT_OT_native_publish(wmOperatorType *ot)
 {

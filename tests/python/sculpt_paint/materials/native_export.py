@@ -36,6 +36,49 @@ def verify(path, tiles=None, directx=False):
     assert {file.name for file in path.iterdir()} == expected
 
 
+def bases_test(folder):
+    from bl_operators import material_delivery as delivery, material_delivery_batch as batch
+    from bl_operators.paint_stack import principled
+    mat = bpy.context.object.active_material
+    shader = principled(mat)
+    shader.inputs['Base Color'].default_value = (.1, .2, .3, 1)
+    shader.inputs['Metallic'].default_value = .7
+    shader.inputs['Alpha'].default_value = .82
+    shader.inputs['Emission Color'].default_value = (.1, .15, .2, 1)
+    shader.inputs['Emission Strength'].default_value = 2
+    tree = mat.node_tree
+    rough = tree.nodes.new("ShaderNodeValue")
+    rough.outputs[0].default_value = .23
+    tree.links.new(rough.outputs[0], shader.inputs['Roughness'])
+    stack = mat.native_paint
+    stack.initialize(resolution=32)
+    layer = stack.add('LAYER')
+    layer.fill = True
+    layer.opacity = .4
+    for role, value in (('color', (.6, .3, .2, 1)), ('roughness', (.8,)*4), ('metallic', (.4,)*4)):
+        entry = stack.add('CHANNEL', role=role, parent_uid=layer.uid)
+        entry.value = value
+    settings = mat.paint_stack
+    template = settings.template
+    template.source = 'MATERIAL'
+    color = delivery.add(template, 'Base', fmt='EXR')
+    packed = delivery.add(template, 'Packed', ('roughness', 'metallic', 'emission.b', 'coverage'), fmt='EXR')
+    for connected in (False, True):
+        if connected:
+            assert bpy.ops.paint.native_publish() == {'FINISHED'}
+        for item, expected in ((color, [.3, .24, .26, .82]), (packed, [.458, .58, .4, .4])):
+            actual = batch.native_map(settings, 1001, item)
+            np.testing.assert_allclose(actual, np.broadcast_to(expected, actual.shape), atol=1e-6)
+        batch.publish(bpy.context, folder)
+    assert bpy.ops.paint.native_publish(disconnect=True) == {'FINISHED'}
+    noise = tree.nodes.new('ShaderNodeTexNoise')
+    tree.links.new(noise.outputs['Fac'], shader.inputs['Roughness'])
+    before = set(bpy.data.images)
+    assert bpy.ops.material.export_template(directory=str(folder)) == {'CANCELLED'}
+    assert set(bpy.data.images) == before and not list(folder.glob('.textures-*'))
+    print("PASS native constant bases, opacity, emission, coverage and procedural link refusal")
+
+
 def bake_test(folder):
     from bl_operators import material_delivery_batch as batch
     from bl_operators.material_graph import pixels
@@ -216,6 +259,8 @@ def test(folder):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
+        bases_test(Path(tmp))
+        bpy.ops.wm.read_factory_settings(use_empty=False)
         bake_test(Path(tmp))
         bpy.ops.wm.read_factory_settings(use_empty=False)
         delivery_test(Path(tmp))

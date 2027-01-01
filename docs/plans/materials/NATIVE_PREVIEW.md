@@ -157,6 +157,9 @@ Use **Output Template** to apply a preset or route individual channels to RGBA.
 **Export Textures** writes a new version folder with a manifest and decoded
 file checks. Choose **Include in Batch** per material for object and selection
 exports. Paint Only uses the native resolution and the available UDIM numbers.
+Choose **Material Channels** to composite over constant Principled inputs,
+including Value and RGB nodes. The coverage route still reports paint coverage.
+Use a shader bake for procedural inputs or linked normals.
 For **Bake Shader**, select the source UV map and use a material with one
 Principled shader. Apply **Unlit** for an RGBA output. Cycles uses a temporary
 copy with freshly evaluated native paint, even if the original shader is
