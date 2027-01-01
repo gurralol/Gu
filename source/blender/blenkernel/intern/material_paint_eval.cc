@@ -390,11 +390,53 @@ struct UVFill {
     return int(j < size ? j : period - j - 1);
   }
 
-  float3 sample(const float2 uv) const
+  float2 transform(const float2 uv) const
   {
     const float2 p = uv - offset - 0.5f;
     const float2 rotated(p.x * c + p.y * s, p.y * c - p.x * s);
-    const float2 coord = rotated * tiling + 0.5f;
+    return rotated * tiling + 0.5f;
+  }
+
+  /* Test the inclusive bilinear footprint against a half-open changed interval.
+   * Check both halves of a mirrored period, including repeated negative UVs. */
+  bool overlaps(float lo, float hi, int size, int begin, int end) const
+  {
+    const double first = std::floor(double(lo) * size - 0.5);
+    const double last = std::floor(double(hi) * size - 0.5) + 1;
+    if (address == 2) {
+      return (begin == 0 || last >= begin) && (end == size || first < end);
+    }
+    const double period = address == 1 ? 2.0 * size : size;
+    const auto intersects = [&](const double a, const double b) {
+      const double shift = std::floor((last - a) / period) * period;
+      return first < b + shift;
+    };
+    return intersects(begin, end) || (address == 1 && intersects(period - end, period - begin));
+  }
+
+  bool affected(const rcti &block, const int size, const Span<rcti> regions) const
+  {
+    float2 lo(FLT_MAX), hi(-FLT_MAX);
+    for (const int y : {block.ymin, block.ymax - 1}) {
+      for (const int x : {block.xmin, block.xmax - 1}) {
+        const float2 p = transform((float2(x, y) + 0.5f) / float(size));
+        lo = math::min(lo, p);
+        hi = math::max(hi, p);
+      }
+    }
+    for (const rcti &rect : regions) {
+      if (overlaps(lo.x, hi.x, width, rect.xmin, rect.xmax) &&
+          overlaps(lo.y, hi.y, height, rect.ymin, rect.ymax))
+      {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  float3 sample(const float2 uv) const
+  {
+    const float2 coord = transform(uv);
     const double x = double(coord.x) * width - 0.5;
     const double y = double(coord.y) * height - 0.5;
     const int64_t ix = int64_t(std::floor(x)), iy = int64_t(std::floor(y));
@@ -1642,7 +1684,8 @@ static const char *refresh_tile(const MaterialPaintData &stack,
       return "Paint output cannot be its own input";
     }
     ImBuf *source = BKE_image_pool_acquire_ibuf(item.image, &user, pool.get());
-    if (!source || source->x != size || source->y != size) {
+    const bool mapped = STREQ(item.role, "UV_TEXTURE");
+    if (!source || (!mapped && (source->x != size || source->y != size))) {
       full = true;
       continue;
     }
@@ -1654,14 +1697,46 @@ static const char *refresh_tile(const MaterialPaintData &stack,
     if (changes.kind == Kind::None) {
       continue;
     }
-    if (changes.kind != Kind::Partial || halo == size || STREQ(item.role, "UV_TEXTURE")) {
+    if (changes.kind != Kind::Partial || halo == size) {
       full = true;
       continue;
     }
     /* A periodic filter can reach across either axis or both at a corner.
      * Clip translated copies in pixel space before rounding to whole blocks. */
     const int repeat = periodic ? 1 : 0;
-    for (const rcti &rect : changes.modified_regions()) {
+    const Vector<rcti> regions = changes.modified_regions();
+    if (mapped) {
+      /* A transformed source can repeat across the entire output. Test blocks
+       * in output space, including wrapped copies of any downstream halo. */
+      const PaintStackItem &owner = *find(stack, item.parent_uid);
+      const float angle = item.value[0];
+      const int address = item.value[1] == 1 ? 1 : item.value[1] == 2 ? 2 : 0;
+      const UVFill fill{{}, source->x, source->y, address, false, float2(owner.value + 2),
+                        float2(owner.value), std::cos(angle), std::sin(angle)};
+      if (regions.size() > 256 || dirty.size() > 65536) {
+        full = true;
+        continue;
+      }
+      for (const int64_t i : dirty.index_range()) {
+        const int x = (i % side) * block;
+        const int y = (i / side) * block;
+        for (int v = -repeat; v <= repeat && !dirty[i]; v++) {
+          for (int u = -repeat; u <= repeat && !dirty[i]; u++) {
+            const rcti bounds{std::max(0, x - halo + u * size),
+                              std::min(size, std::min(x + block, size) + halo + u * size),
+                              std::max(0, y - halo + v * size),
+                              std::min(size, std::min(y + block, size) + halo + v * size)};
+            if (bounds.xmin < bounds.xmax && bounds.ymin < bounds.ymax &&
+                fill.affected(bounds, size, regions))
+            {
+              dirty[i] = 1;
+            }
+          }
+        }
+      }
+      continue;
+    }
+    for (const rcti &rect : regions) {
       for (int v = -repeat; v <= repeat; v++) {
         const int ymin = std::max(0, rect.ymin - halo + v * size);
         const int ymax = std::min(size, rect.ymax + halo + v * size);
@@ -1941,7 +2016,6 @@ const char *snapshot_live(Material &material,
     return "Enable live paint before scheduling a refresh";
   }
   const MaterialPaintData &stack = material.native_paint;
-  const int64_t count = int64_t(stack.resolution) * stack.resolution;
   ImageUser user{};
   BKE_imageuser_default(&user);
   user.tile = tile;

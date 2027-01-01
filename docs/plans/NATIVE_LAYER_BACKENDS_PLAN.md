@@ -111,7 +111,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
 - [x] 17.4d Limit brush and undo refresh to materials referencing touched images. Check shared sources and unrelated edits.
 - [x] 17.4e Refresh live outputs while dragging in both paint editors and restore previews on Escape. Verify committed and undone pixels.
-- [ ] 17.4f Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
+- [x] 17.4f Propagate texture edits through transformed bilinear UV fills with filter halos and address modes.
+- [ ] 17.4g Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
 - [x] 17.5a Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
 - [x] 17.5b Connect job publication to visible production outputs. Measure end-to-end memory, including decoded image buffers and all active channels.
 - [x] 17.6a Measure a bounded GPU compositor on dense sRGB layers and verify full-frame CPU parity with explicit CPU-only fallback.
@@ -660,6 +661,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.3f — native_layer verified point insertion, handle changes, extension, minimum point count and lock refusal on masks, height and color. native_filters and foreground native_ui passed. Numeric point controls use the same stored values as migration.
 
 17.2e — Native filters matched legacy transformed image fills on masks and three channels using negative tiling, rotation, offset, all three address modes and an independent 17 × 9 packed image. Source checks, edits, reload, storage, incremental and EXR export tests passed. Stack UV only. Partial edits conservatively refresh the whole tile until 17.4f.
+
+17.4f — All 29 native CTests passed. Nine projected edits matched full frames with repeat, mirror and clamp, negative scale, rotation and a wrapped blur. Partial updates touched 128–188 of 256 output blocks. Large region lists fall back to full refresh. Filter inputs still compile in full.
 
 ## Part II — Harden and optimize native sculpt layers
 

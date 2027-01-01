@@ -17,7 +17,7 @@ def stack():
 
 
 def preview(name='Preview', role='color'):
-    assert bpy.ops.paint.native_evaluate(output=name, reuse=True, block=128, channel=role,
+    assert bpy.ops.paint.native_evaluate(output=name, reuse=True, block=32, channel=role,
                                          report_blocks=True) == {'FINISHED'}
     return bpy.data.images[name]
 
@@ -97,6 +97,27 @@ def test(folder):
         check()
         assert bpy.ops.ed.redo() == {'FINISHED'}
         check()
+    # The same painted source also drives a transformed fill. Only the fill
+    # contributes, so edits across seams must reach the mapped destination.
+    stack().entries[layer].opacity = 0
+    fill = stack().add('EFFECT', parent_uid=ground, role='color.UV_FILL')
+    fill.value = (-1.35, 1.14, -.18, .24)
+    source = stack().entries[stack().active_uid].image
+    texture = stack().add('TARGET', parent_uid=fill.uid, image=source, role='UV_TEXTURE')
+    blur = stack().add('EFFECT', parent_uid=ground, role='color.BLUR')
+    blur.value = (7, 0, 1, 0)
+    changed = 0
+    for mode in range(3):
+        texture.value = (.34, mode, 0, 0)
+        before = pixels(check())
+        for x, y in rng.uniform(.32, .68, (3, 2)):
+            events = samples(lambda u, v: (region.width * (x + .06 * u), region.height * y), 'line', 20)
+            paint(view(), events)
+            after = pixels(check())
+            changed += int(np.any(before != after))
+            before = after
+    assert changed, "No transformed paint edit reached the output"
+    print("PASS transformed UV dirty blocks, negative tiling and wrapped blur", changed)
     path = str(folder / "preview.blend")
     assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
     assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
