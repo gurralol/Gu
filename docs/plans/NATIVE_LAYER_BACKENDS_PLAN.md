@@ -70,7 +70,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4q Convert packed raster layers with independent channel weights and clipping, auditing shader links and requiring output parity.
 - [x] 15.4r Convert optional material constants and packed images, including normals on legacy raster stamps, to native channel bindings.
 - [x] 15.4s Translate legacy material stamp handles, pressure and settings to the native placement recipe, with validation before conversion.
-- [ ] 15.4t Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4t Retain editable Designer definitions and local settings when converting generated raster materials and fills.
+- [ ] 15.4u Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -869,6 +870,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 19.2f — Five alternating runs at 2048×2048 on 12 threads gave a 115.90 ms median for the eight-node native graph versus 1468.71 ms reference, exactly equal RGBA. See materials/NATIVE_BASELINE.md. This is full graph evaluation, not tablet latency or visible preview timing.
 
 18.2k — Rebuilt Gu. native_designer and designer_paint passed. Controls, erasures with replay history, painted masks and signed height survived regeneration, undo, redo and reload. Repeated refresh held image count steady and retained a user-kept signal on sparse tiles 1001 and 1003. A height-only fill initially obscured color, fixed by setting missing channel alpha to zero. This step supports four standard channels and explicit refresh. Graph masks, filters and extended channels are separate. Python still stages the graph output images.
+
+15.4t — native_raster copied a nested Designer definition and exposed control, matched four channels, regenerated a local override and rechecked the original maps exactly. Frozen import corpus passed. Mesh-dependent definitions, filters, masks and optional output graphs still require integration. Conversion refuses to detach unsupported instances.
 
 ## Part II — Harden and optimize native sculpt layers
 

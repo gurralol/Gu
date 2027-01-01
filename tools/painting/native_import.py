@@ -910,6 +910,40 @@ def supported_pattern(settings):
             '_gu_history' not in image and '_gu_native_dabs' not in image)
 
 
+def designer_inputs(layer):
+    from bl_operators import material_graph, material_parameters as controls
+    tree = layer.get('graph_source')
+    if (not tree or getattr(tree, 'bl_idname', None) != 'MaterialDesignerTree' or
+            not layer.raster or layer.get('graph_kind') not in {'material', 'fill'} or layer.material_outputs):
+        raise ValueError(f"{layer.name} needs its original material or fill graph")
+    plan = material_graph.Plan(tree)
+    if plan.roles or (layer['graph_kind'] == 'material' and set(plan.sinks) - set(paint_stack.CHANNELS)):
+        raise ValueError(f"{layer.name} needs additional graph outputs or mesh maps")
+    if layer.get('graph_channel') and layer['graph_channel'] not in plan.sinks:
+        raise ValueError(f"{layer.name} needs its original fill channel")
+    seen = set()
+
+    def audit(source):
+        if source in seen:
+            return
+        seen.add(source)
+        if source.animation_data or source.library:
+            raise ValueError("Convert only local static Designer definitions")
+        for node in source.nodes:
+            if node.bl_idname == 'MaterialDesignerGroup' and node.child:
+                audit(node.child)
+            image = getattr(node, 'image', None)
+            if image and (image.library or not image.packed_files or image.is_missing or image.is_dirty):
+                raise ValueError(f"{image.name} needs a packed Designer source")
+    audit(tree)
+    values = {key: layer[key] for key in layer.keys()
+              if len(key) == 32 and all(c in '0123456789abcdef' for c in key)}
+    valid, removed = controls.migrate(tree, values)
+    if removed:
+        raise ValueError(f"{layer.name} has unresolved graph controls")
+    return tree, valid
+
+
 def stamp_recipe(layer):
     from array import array
     from bl_operators import material_surface_tools as tools
@@ -1135,6 +1169,11 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
                 if (not image or not image.is_float or image.alpha_mode != 'CHANNEL_PACKED' or
                         '_gu_history' in image or image.library):
                     yield f"{layer.name} requires packed straight float raster {role}"
+        if 'graph_source' in layer or 'graph_kind' in layer:
+            try:
+                designer_inputs(layer)
+            except ValueError as error:
+                yield str(error)
         if layer.get('gu_surface_tool') == 'STAMP':
             try:
                 stamp_recipe(layer)
@@ -1201,6 +1240,7 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
         raise ValueError('\n'.join(errors))
     result = material.copy()
     duplicates = {}
+    definitions = {}
     originals = {}
     maps = {}
 
@@ -1213,6 +1253,17 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
             if "_gu_paint_lock" in duplicates[image]:
                 del duplicates[image]["_gu_paint_lock"]
         return duplicates[image]
+
+    def copy_tree(tree):
+        if tree not in definitions:
+            local = definitions[tree] = tree.copy()
+            local.use_fake_user = False
+            for node in local.nodes:
+                if node.bl_idname == 'MaterialDesignerGroup' and node.child:
+                    node.child = copy_tree(node.child)
+                if getattr(node, 'image', None):
+                    node.image = duplicate(node.image)
+        return definitions[tree]
 
     try:
         legacy = material.paint_stack
@@ -1246,7 +1297,9 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                     folder.opacity = group.opacity
                     folders.add(uid)
                 parent = uid
-            item = native.add('LAYER', name=layer.name, uid=layer.uid, parent_uid=parent)
+            designer = 'graph_source' in layer
+            item = native.add('LAYER', name=layer.name, uid=layer.uid, parent_uid=parent,
+                              role='DESIGNER' if designer else '')
             item.opacity = layer.opacity
             item.hidden = not layer.visible
             item.locked = layer.locked or legacy.delivery.locked
@@ -1277,7 +1330,20 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                 raster = native.add('EFFECT', name='Raster', role='RASTER', parent_uid=item.uid,
                                     uid=key(item.uid, 'raster'))
                 for role, image in sorted(stored(layer).items()):
-                    native.add('TARGET', role=role, image=duplicate(image), parent_uid=raster.uid,
+                    copied = duplicate(image)
+                    if designer:
+                        copied['_gu_generated_field'] = role
+                        if role == 'signal':
+                            from bl_operators import material_parameters as controls
+                            tree, values = designer_inputs(layer)
+                            copied['graph_source'] = copy_tree(tree)
+                            copied['graph_channel'] = layer.get('graph_channel', '')
+                            copied['graph_kind'] = layer['graph_kind']
+                            for p in controls.parameters(tree):
+                                copied[p.uid] = float(values.get(p.uid, p.value))
+                                copied.id_properties_ui(p.uid).update(min=p.minimum, max=p.maximum,
+                                                                      default=p.default, description=p.description)
+                    native.add('TARGET', role=role, image=copied, parent_uid=raster.uid,
                                uid=key(raster.uid, role)).locked = True
             if layer.pigment:
                 pigment = native.add('EFFECT', name='Saved Color', role='PIGMENT', parent_uid=item.uid,
@@ -1522,6 +1588,8 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
         return result
     except Exception:
         bpy.data.materials.remove(result)
+        for tree in definitions.values():
+            bpy.data.node_groups.remove(tree)
         for image in (*duplicates.values(), *originals.values(), *maps.values()):
             bpy.data.images.remove(image)
         raise

@@ -115,3 +115,38 @@ def stamp_outputs():
 
 
 stamp_outputs()
+
+
+def designer_material():
+    from bl_operators import material_designer as md, material_graph_paint as gp
+
+    bpy.ops.wm.read_factory_settings()
+    ctx = bpy.context
+    tree = md.new("Bronze")
+    child = md.new("Coating")
+    md.output(child, md.add(child, 'NOISE', Scale=3), 0, 'roughness')
+    md.output(tree, md.group(tree, child), 0, 'roughness')
+    color = md.add(tree, 'COLOR', R=.2, G=.3, B=.4)
+    key = md.expose(color, 'R', name="Red", minimum=0, maximum=1).uid
+    md.output(tree, color, 0, 'color')
+    layer = md.apply(ctx, tree, resolution=64, overrides={key: .75})
+    mat = layer.id_data
+    mat.use_fake_user = True
+    expected = dict(maps(mat))
+    result = native_import.convert_copy(mat)
+    ctx.object.active_material = result
+    stack = result.native_paint
+    instance = gp.native_instance(stack, gp.native_layer(stack))
+    assert instance[key] == .75 and instance['graph_source'] != tree
+    assert next(n.child for n in instance['graph_source'].nodes if hasattr(n, 'child')) != child
+    for role, value in expected.items():
+        compare(role, value)
+    instance[key] = .125
+    gp.regenerate_native(ctx, stack)
+    compare('color', np.array((.125, .3, .4, 1)))
+    for role, value in maps(mat):
+        np.testing.assert_array_equal(value, expected[role])
+    print("PASS independent nested graph copies, local controls, regeneration and original pixels")
+
+
+designer_material()
