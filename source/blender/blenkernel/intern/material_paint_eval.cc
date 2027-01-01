@@ -274,6 +274,8 @@ struct Pass {
   float amount;
   bool inverse;
   MaskField effects;
+  MaskField canvas_clip;
+  float canvas_scale = 1;
   std::shared_ptr<Array<float3>> filtered;
   Plane source;
   Plane mask;
@@ -352,7 +354,7 @@ static float3 pigment(const Pass &pass, const int64_t pixel, const bool color, c
   if (pass.pattern.kind != Motif::None && !pass.pattern.as_mask) {
     value = pass.pattern.low + pass.pattern.sample(pixel) * (value - pass.pattern.low);
   }
-  return value;
+  return value * pass.canvas_scale;
 }
 
 static float4 composite_pixel(const Span<Pass> passes,
@@ -388,7 +390,10 @@ static float4 composite_pixel(const Span<Pass> passes,
     if (pass.effects) {
       weight *= (*pass.effects)[pixel];
     }
-    if (pass.flags & Clip) {
+    if (pass.canvas_clip) {
+      weight *= (*pass.canvas_clip)[pixel];
+    }
+    else if (pass.flags & Clip) {
       weight *= previous;
     }
     if (pass.group_size) {
@@ -557,13 +562,42 @@ struct EffectCompiler {
     return std::make_shared<Array<float>>(count);
   }
 
-  /* Legacy Material Outputs share the layer's clipping shape, even when the
-   * layer uses independent channel canvases. Texture alpha is not coverage. */
+  /* A painted output uses its own alpha. Constants and texture fills share the
+   * layer shape and intentionally ignore the texture's alpha. */
   const char *material_output(const PaintStackItem &layer,
                               const PaintStackItem &channel,
                               const PaintStackItem &binding,
                               Pass &pass)
   {
+    if (const auto *canvas = child(stack, channel, PAINT_STACK_TARGET)) {
+      if (child(stack, binding, PAINT_STACK_TARGET, "OUTPUT_IMAGE")) {
+        return "Choose either a painted output or a texture fill";
+      }
+      const StringRef role(channel.role);
+      pass.flags &= ~(Fill | PaintRGB | Clip);
+      pass.opacity *= channel.opacity;
+      pass.disabled = channel.flags & Locked;
+      pass.independent = true;
+      pass.vector = vector_channel(role);
+      pass.output_normal = role == "tangent_normal";
+      pass.canvas_scale = channel.value[3];
+      if (!(std::isfinite(pass.canvas_scale) && pass.canvas_scale >= 0) ||
+          !load_plane(pool, *canvas->image, tile, stack.resolution, pass.source)) {
+        return "Invalid material canvas scale or unavailable pixels";
+      }
+      if (layer.flags & Clip) {
+        /* The layer immediately below can have no output for this role. */
+        for (const PaintStackItem *prior = layer.prev; prior; prior = prior->prev) {
+          if (prior->kind == PAINT_STACK_LAYER) {
+            if (const char *error = signal(*prior, "coverage", pass.canvas_clip)) {
+              return error;
+            }
+            break;
+          }
+        }
+      }
+      return mask(layer, pass.effects);
+    }
     pass = {};
     pass.flags = Fill;
     pass.opacity = channel.opacity;

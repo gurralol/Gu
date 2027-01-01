@@ -152,6 +152,46 @@ def reoriented_normals():
     print("PASS reoriented authored normals, partial opacity, opposite pole, OpenGL and DirectX")
 
 
+def optional_canvases():
+    bpy.ops.wm.read_factory_settings()
+    stack = bpy.context.object.active_material.native_paint
+    stack.initialize(resolution=32)
+    lower = stack.add('LAYER')
+    lower.fill = True
+    lower.opacity = .25
+    stack.add('CHANNEL', role='color', parent_uid=lower.uid)
+    layer = stack.add('LAYER')
+    layer.clip = True
+    layer.opacity = .8
+    color = stack.add('CHANNEL', role='color', parent_uid=layer.uid)
+    blank = bpy.data.images.new("Transparent pigment", 32, 32, alpha=True)
+    stack.add('TARGET', image=blank, parent_uid=color.uid)
+    mask = bpy.data.images.new("Mask", 32, 32, alpha=True, float_buffer=True)
+    mask.pixels[:] = (0, 0, 0, .3)*1024
+    stack.add('MASK', image=mask, parent_uid=layer.uid).invert = True
+    weight = .8 * .25 * .7 * .6 * (128/255)
+    for role, scale in (('ior', 3), ('emission', 4), ('tangent_normal', 1)):
+        channel = stack.add('CHANNEL', role=role, parent_uid=layer.uid)
+        channel.opacity = .6
+        channel.value[3] = scale
+        binding = stack.add('EFFECT', role='OUTPUT.' + role, parent_uid=layer.uid)
+        field = bpy.data.images.new(role, 32, 32, alpha=True)
+        field.pixels[:] = (1, .5, 0., .5)*1024
+        stack.add('TARGET', image=field, parent_uid=channel.uid)
+        if role == 'ior':
+            binding.value = (1.5, 1.5, 1.5, 1)
+            compare(role, np.array((1.5 + weight*1.5, 1)))
+        elif role == 'emission':
+            compare(role, np.array((4*weight, 4*weight*((128/255+.055)/1.055)**2.4, 0, 1)))
+        else:
+            binding.value = (.5, .5, 1, 1)
+            axis = np.array([weight, weight/255, 1-2*weight])
+            compare(role, np.array((*(axis/np.linalg.norm(axis)*.5+.5), 1)))
+    layer.hidden = True
+    compare('emission', np.array((0, 0, 0, 1)))
+    print("PASS independent output canvas alpha, missing lower channel, mask, scale, normal and clip")
+
+
 def optional_outputs():
     from bl_operators.material_channels import read_texture
     bpy.ops.wm.read_factory_settings()
@@ -235,5 +275,6 @@ if __name__ == '__main__':
     raster_planes()
     reoriented_normals()
     optional_outputs()
+    optional_canvases()
     if '--' in sys.argv:
         frozen(Path(sys.argv[-1]).resolve())
