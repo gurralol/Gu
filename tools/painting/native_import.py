@@ -263,7 +263,7 @@ def audit_layer_inputs(stack, managed):
                     if constant is None:
                         return
                     actual = socket.default_value
-                    values = tuple(actual) if socket.type == 'RGBA' else (actual,)
+                    values = tuple(actual) if socket.type in {'RGBA', 'VECTOR'} else (actual,)
                     expected = constant if isinstance(constant, tuple) else (constant,)
                     if len(values) == len(expected) and all(
                             x == c_float(y).value for x, y in zip(values, expected)):
@@ -410,6 +410,48 @@ def audit_layer_inputs(stack, managed):
                 check(response.inputs[0], texture.outputs['Alpha'])
                 check(response.inputs[1], gate.outputs[0])
 
+        for output in layer.material_outputs:
+            if not output.live:
+                continue
+            from bl_operators import material_channels
+            role = output.name
+            rgb = material_channels.definition(output).components == 3
+            mix = require('output_' + role, 'MIX')
+            if (mix.data_type != ('RGBA' if rgb else 'FLOAT') or
+                    (rgb and (mix.blend_type != 'MIX' or mix.clamp_result))):
+                raise ValueError(f"{layer.name} has an edited {role} output mix")
+            amount = require('amount_' + role, 'MATH', 'MULTIPLY')
+            painted = role in layer.canvases
+            factor = require('weight_' + role, 'MATH') if painted else nodes['coverage']
+            check(amount.inputs[0], factor.outputs[0])
+            check(amount.inputs[1], constant=output.amount if output.enabled else 0)
+            check(mix.inputs[0], amount.outputs[0])
+            signal = None
+            if painted or output.source == 'IMAGE':
+                source = require(('channel_' if painted else 'source_') + role, 'TEX_IMAGE')
+                if not painted and source.image != output.image:
+                    raise ValueError(f"{layer.name} has a substituted {role} texture")
+                signal = source.outputs[0]
+                if not rgb:
+                    red = require(('red_' if painted else 'component_') + role, 'SEPARATE_COLOR')
+                    if red.mode != 'RGB':
+                        raise ValueError(f"{layer.name} uses a different {role} color model")
+                    check(red.inputs[0], signal)
+                    signal = red.outputs[0]
+            if role == 'emission':
+                scale = require('energy_' + role, 'VECT_MATH')
+                if scale.operation != 'SCALE':
+                    raise ValueError(f"{layer.name} has an edited emission scale")
+                check(scale.inputs[0], signal, tuple(output.color))
+                check(scale.inputs['Scale'], constant=output.energy)
+                signal = scale.outputs[0]
+            elif painted and not rgb and output.range_max != 1:
+                scale = require('scale_' + role, 'MATH', 'MULTIPLY')
+                check(scale.inputs[0], signal)
+                check(scale.inputs[1], constant=output.range_max)
+                signal = scale.outputs[0]
+            check(mix.inputs[7 if rgb else 3], signal, (*output.color, 1) if rgb else output.scalar)
+
         for role in paint_stack.CHANNELS:
             mix = require(role, 'MIX')
             driver = nodes.get('uv_' + role + '_weight') or nodes.get('weight_' + role) or opacity
@@ -540,6 +582,24 @@ def original_inputs(material):
                 raise ValueError("An external height input needs a separate adapter")
         else:
             restore.append((target, base))
+    from bl_operators import material_channels
+    for role, name in material_channels.SOCKETS.items():
+        live = [layer for layer in stack.layers if role in layer.material_outputs and layer.material_outputs[role].live]
+        if not live:
+            continue
+        target = shader.inputs.get(name)
+        if not target or target.type not in {'VALUE', 'RGBA'}:
+            raise ValueError(f"{name} requires a dedicated shader adapter")
+        base = target
+        for layer in reversed(live):
+            output = source(base)
+            mix = output.node
+            rgb = target.type == 'RGBA'
+            if (mix.type != 'MIX' or mix.get('paint_uid') != layer.uid or
+                    mix.get('paint_role') != 'output_' + role or output != mix.outputs[2 if rgb else 0]):
+                raise ValueError(f"Edited {role} chain at {layer.name}")
+            base = mix.inputs[6 if rgb else 2]
+        restore.append((target, base))
     allowed = {target for target, _ in restore}
     artist = {base for _, base in restore}
     for link in tree.links:
@@ -1045,8 +1105,9 @@ def optional_output(stack, layer, output):
     """Validate before allocating the copy. A live shader needs its own socket audit."""
     from bl_operators import material_channels
     descriptor = material_channels.definition(output)
-    if output.live:
-        raise ValueError(f"{layer.name} needs live output conversion")
+    if output.live and (output.name not in material_channels.SOCKETS or
+                        output.name in {'normal', 'coat_normal', 'tangent', 'subsurface_radius', 'thin_wall'}):
+        raise ValueError(f"{layer.name} needs a dedicated {output.name} shader adapter")
     if output.name in layer.canvases:
         image = layer.canvases[output.name].image
         if (output.source == 'IMAGE' or not image or image.library or image.is_float or
@@ -1083,6 +1144,7 @@ def add_output(native, stack, layer, output, duplicate):
                          uid=key(channel.uid, 'binding'))
     default = desc.default * 3 if desc.components == 1 else desc.default
     binding.value = (*default, 1)
+    binding.shader_output = output.live
     canvas = layer.canvases.get(output.name)
     if canvas:
         scale = output.range_max if desc.components == 1 else output.energy if output.name == 'emission' else 1

@@ -79,7 +79,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4z Migrate weathered steel groups with editable wear controls, independent scratch anchors and local overrides.
 - [x] 15.4aa Verify and preserve sparse Designer bundle channels, including nested groups, before copying their editable definitions.
 - [x] 15.4ab Convert packed independent optional canvases, retaining active targets and authored range.
-- [ ] 15.4ac Audit and migrate live optional scalar and color shader chains with their original inputs.
+- [x] 15.4ac Audit and migrate live optional scalar and color shader chains with their original inputs.
 - [ ] 15.4ad Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
@@ -958,6 +958,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4ab — Painted IOR, emission and normals matched reference pixels before and after reload. Independent selection, altered shader input refusal and frozen import suite passed.
 
 18.2r — All 25 optional scalar and color Principled inputs passed publication, coverage, export independence and disconnect after reload. Foreground sparse job publication and the Cycles and EEVEE adapter suite passed. Vector and Boolean inputs require distinct adapters.
+
+15.4ac — Native raster and immutable corpus passed, including altered weight rejection, range and energy, independent shader publication and artist link restoration. Unsupported socket types refuse conversion.
 
 ## Part II — Harden and optimize native sculpt layers
 
