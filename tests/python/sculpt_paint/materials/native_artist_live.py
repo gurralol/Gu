@@ -46,6 +46,26 @@ def exercise():
         assert np.any(before != canvas.pixels[:]), area.type
         np.testing.assert_allclose(canvas.pixels[:][3::4], live.pixels[:][3::4], atol=1e-6)
         print("PASS first stroke and live preview", area.type, flush=True)
+    stack = mat.native_paint
+    original = stack.active_uid
+    layer = stack.entries[stack.entries[original].parent_uid].parent_uid
+    space = image.spaces.active
+    space.use_image_pin = True
+    assert bpy.ops.paint.native_layer(action='MASK', uid=layer) == {'FINISHED'}
+    yield .3
+    assert space.image == canvas
+    mask = stack.active_uid
+    space.use_image_pin = False
+    assert bpy.ops.paint.native_layer(action='SELECT', uid=mask) == {'FINISHED'}
+    yield .3
+    assert space.image == stack.entries[mask].image
+    before = np.array(space.image.pixels[:])
+    yield from stroke(ctx, image)
+    assert np.any(before != space.image.pixels[:])
+    assert bpy.ops.paint.native_layer(action='SELECT', uid=original) == {'FINISHED'}
+    yield .3
+    assert space.image == canvas
+    print("PASS mask painting, pin and color reselection", flush=True)
 
 
 def poll():

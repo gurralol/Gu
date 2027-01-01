@@ -589,6 +589,26 @@ class MATERIAL_MT_native_filter(Menu):
                 op.action, op.uid, op.channel, op.effect = 'FILTER', layer.uid, role, kind
 
 
+class MATERIAL_MT_native_parent(Menu):
+    bl_label = "Move to Group"
+
+    def draw(self, context):
+        stack = context.object.active_material.native_paint
+        selected = native_selection(stack)
+        if not selected:
+            return
+        for group in [None, *(item for item in stack.entries if item.kind == 'GROUP')]:
+            uid = group.uid if group else ""
+            if uid in {selected.uid, selected.parent_uid}:
+                continue
+            ancestor = group
+            while ancestor and ancestor != selected:
+                ancestor = stack.entries.get(ancestor.parent_uid)
+            if not ancestor:
+                op = self.layout.operator('paint.native_layer', text=group.name if group else "Top Level")
+                op.action, op.uid, op.source_uid = 'REPARENT', selected.uid, uid
+
+
 class MATERIAL_MT_native_anchor(Menu):
     bl_label = "Add Anchor"
 
@@ -900,7 +920,8 @@ def draw_native_paint(layout, context, material):
     layout.label(text=f"Native Paint (Beta) · {stack.resolution} px", icon='TPAINT_HLT')
 
     def command(row, action, text, uid="", icon='NONE', **settings):
-        op = row.operator('paint.native_layer', text=text, icon=icon)
+        op = row.operator('paint.native_layer', text=text, icon=icon,
+                          depress=bool(action == 'SELECT' and uid == stack.active_uid))
         op.action = action
         op.uid = uid
         for key, value in settings.items():
@@ -908,6 +929,11 @@ def draw_native_paint(layout, context, material):
 
     active = stack.entries.get(stack.active_uid)
     selected = native_selection(stack)
+    if active and active.image:
+        from bl_operators.material_workspace import current_target
+        layout.label(text=current_target(context)[2], icon='BRUSH_DATA', translate=False)
+    elif selected:
+        layout.label(text="Select a canvas to brush", icon='INFO')
     parent = selected.uid if selected and selected.kind == 'GROUP' else ""
     row = layout.row(align=True)
     command(row, 'PAINT', "Paint", parent, 'ADD', name="Paint")
@@ -918,9 +944,14 @@ def draw_native_paint(layout, context, material):
     if selected and selected.kind == 'LAYER':
         layout.operator('material.apply_steel', icon='MATERIAL')
     command(layout, 'STYLE', "Add Stylization Layer", name="Stylization", icon='BRUSH_DATA')
-    for item in reversed(list(stack.entries)):
-        if item.kind not in {'LAYER', 'GROUP'}:
-            continue
+    children = {}
+    for entry in stack.entries:
+        if entry.kind in {'LAYER', 'GROUP'}:
+            children.setdefault(entry.parent_uid, []).append(entry)
+    pending = [(entry, 0) for entry in children.get("", [])]
+    while pending:
+        item, depth = pending.pop()
+        pending.extend((child, depth + 1) for child in children.get(item.uid, []))
         if item.role == 'GRAPH_MAPS':
             box = layout.box()
             box.label(text="Mesh Maps", icon='MESH_DATA')
@@ -938,8 +969,8 @@ def draw_native_paint(layout, context, material):
                     box.label(text=entry.name, icon='ERROR' if entry.hidden else 'IMAGE_DATA')
             continue
         row = layout.row(align=True)
-        if item.parent_uid:
-            row.separator()
+        if depth:
+            row.separator(factor=min(depth, 4))
         row.prop(item, "hidden", text="", icon='HIDE_ON' if item.hidden else 'HIDE_OFF', emboss=False)
         row.prop(item, "locked", text="", icon='LOCKED' if item.locked else 'UNLOCKED', emboss=False)
         op = row.operator('paint.native_layer', text=item.name or "Layer", depress=item == selected,
@@ -947,6 +978,16 @@ def draw_native_paint(layout, context, material):
         op.action = 'SELECT'
         op.uid = item.uid
     if selected:
+        row = layout.row(align=True)
+        command(row, "DOWN", "", selected.uid, 'TRIA_DOWN')
+        command(row, "UP", "", selected.uid, 'TRIA_UP')
+        row.menu("MATERIAL_MT_native_parent", text="", icon='FILE_FOLDER')
+        row.operator_context = 'INVOKE_DEFAULT'
+        rename = row.operator("material.native_name", text="", icon='GREASEPENCIL')
+        rename.uid, rename.name = selected.uid, selected.name
+        if selected.kind == 'LAYER':
+            command(row, "DUPLICATE", "", selected.uid, 'DUPLICATE')
+        row.operator("material.native_delete", text="", icon='TRASH').uid = selected.uid
         layout.prop(selected, 'opacity', text="Opacity", slider=True)
         if selected.kind == 'GROUP' and selected.role == 'STEEL':
             box = layout.box()
@@ -962,9 +1003,6 @@ def draw_native_paint(layout, context, material):
                         row.prop(entry, 'value', index=index, text=label)
         if selected.kind == 'LAYER':
             row = layout.row(align=True)
-            command(row, "DOWN", "", selected.uid, 'TRIA_DOWN')
-            command(row, "UP", "", selected.uid, 'TRIA_UP')
-            command(row, "DUPLICATE", "", selected.uid, 'DUPLICATE')
             row.prop(selected, 'clip', text="Clip", toggle=True)
             mask = next((e for e in stack.entries if e.kind == 'MASK' and e.parent_uid == selected.uid), None)
             if mask:
@@ -1677,6 +1715,7 @@ classes = (
     MATERIAL_MT_native_pattern,
     MATERIAL_MT_native_output,
     MATERIAL_MT_native_filter,
+    MATERIAL_MT_native_parent,
     MATERIAL_MT_native_anchor,
     MATERIAL_PT_slot_sets,
     MATERIAL_PT_paint_stack,

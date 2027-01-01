@@ -85,6 +85,9 @@ enum LayerAction {
   BindSurface,
   ShelfMask,
   ShelfMaterial,
+  RenameLayer,
+  DeleteLayer,
+  ReparentLayer,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -123,7 +126,8 @@ static const char *move_subtree(MaterialPaintData &stack,
 static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, bool up)
 {
   PaintStackItem *other = up ? layer.next : layer.prev;
-  while (other && (other->kind != PAINT_STACK_LAYER || !STREQ(other->parent_uid, layer.parent_uid))) {
+  while (other && (!ELEM(other->kind, PAINT_STACK_LAYER, PAINT_STACK_GROUP) ||
+                   !STREQ(other->parent_uid, layer.parent_uid))) {
     other = up ? other->next : other->prev;
   }
   if (!other) {
@@ -1802,9 +1806,74 @@ static const char *edit_layer(bContext *C, Object &object, Material &material, w
     owner->flags ^= action == ToggleLock ? Locked : action == ToggleClip ? Clip : Hidden;
     return nullptr;
   }
-  if (ELEM(action, Raise, Lower)) {
-    if (owner->kind != PAINT_STACK_LAYER) {
-      return "Select a layer to reorder";
+  if (ELEM(action, Raise, Lower, RenameLayer, DeleteLayer, ReparentLayer)) {
+    if (!ELEM(owner->kind, PAINT_STACK_LAYER, PAINT_STACK_GROUP)) {
+      return "Select a layer or group";
+    }
+    for (const PaintStackItem *it = owner; it; it = find(stack, it->parent_uid)) {
+      if (it->flags & Locked) {
+        return "Unlock the layer and its parents first";
+      }
+    }
+    if (action == RenameLayer) {
+      if (name.empty()) {
+        return "Enter a layer name";
+      }
+      STRNCPY_UTF8(owner->name, name.c_str());
+      return nullptr;
+    }
+    if (action == ReparentLayer) {
+      const std::string group = RNA_string_get(op.ptr, "source_uid");
+      PaintStackItem *parent = group.empty() ? nullptr : find(stack, group.c_str());
+      if (!group.empty() && (!parent || parent->kind != PAINT_STACK_GROUP)) {
+        return "Choose a group";
+      }
+      for (const PaintStackItem *it = parent; it; it = find(stack, it->parent_uid)) {
+        if (it == owner || it->flags & Locked) {
+          return "Cannot move into this group";
+        }
+      }
+      const std::string previous = owner->parent_uid;
+      STRNCPY_UTF8(owner->parent_uid, group.c_str());
+      if (const char *error = move_subtree(stack, *owner, nullptr, false)) {
+        STRNCPY_UTF8(owner->parent_uid, previous.c_str());
+        return error;
+      }
+      return nullptr;
+    }
+    if (action == DeleteLayer) {
+      if (bake_animation_conflict(material, false)) {
+        return "Remove paint animation before deleting layers";
+      }
+      /* Parents and referenced sources precede their dependents in a valid stack.
+       * Preflight the entire subtree before releasing any image users. */
+      Vector<PaintStackItem *> items;
+      Set<StringRef> ids;
+      for (PaintStackItem &item : stack.items) {
+        if (&item == owner || ids.contains(item.parent_uid)) {
+          if (ELEM(item.kind, PAINT_STACK_LAYER, PAINT_STACK_GROUP) && item.flags & Locked) {
+            return "Unlock the layers in this group first";
+          }
+          items.append(&item);
+          ids.add(item.uid);
+        }
+        else if (ids.contains(item.source_uid)) {
+          return "Remove references to this layer first";
+        }
+      }
+      while (!items.is_empty()) {
+        if (const char *error = remove(stack, *items.pop_last())) {
+          return error;
+        }
+      }
+      if (!stack.active_uid[0]) {
+        for (const PaintStackItem &item : stack.items) {
+          if (item.kind == PAINT_STACK_LAYER) {
+            STRNCPY_UTF8(stack.active_uid, item.uid);
+          }
+        }
+      }
+      return nullptr;
     }
     return move_layer(stack, *owner, action == Raise);
   }
@@ -2293,7 +2362,7 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, error);
     return OPERATOR_CANCELLED;
   }
-  if (ELEM(action, InstallGraph, InstallGraphMask, BindGraphMap, BindSurface, ShelfMask, ShelfMaterial) ||
+  if (ELEM(action, DeleteLayer, InstallGraph, InstallGraphMask, BindGraphMap, BindSurface, ShelfMask, ShelfMaterial) ||
       (action == AddFill && RNA_boolean_get(op->ptr, "pattern_fill"))) {
     DEG_relations_tag_update(CTX_data_main(C));
   }
@@ -2353,6 +2422,9 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {ToggleLock, "LOCK", 0, "Toggle Lock", ""},
       {ToggleClip, "CLIP", 0, "Toggle Clipping", ""},
       {ToggleHidden, "HIDE", 0, "Toggle Visibility", ""},
+      {RenameLayer, "RENAME", 0, "Rename Layer", ""},
+      {DeleteLayer, "DELETE", 0, "Delete Layer or Group", ""},
+      {ReparentLayer, "REPARENT", 0, "Move to Group", ""},
       {Raise, "UP", 0, "Move Up", ""},
       {MergeVisible, "MERGE", 0, "Merge Visible to Copy", ""},
       {Flatten, "FLATTEN", 0, "Flatten to Copy", ""},

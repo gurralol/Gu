@@ -176,6 +176,38 @@ class MATERIAL_OT_native_start(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class MATERIAL_OT_native_name(bpy.types.Operator):
+    """Rename a paint layer or group without changing its identity"""
+    bl_idname = "material.native_name"
+    bl_label = "Rename Layer or Group"
+    bl_options = {"UNDO"}
+    uid: bpy.props.StringProperty(options={'SKIP_SAVE'})
+    name: bpy.props.StringProperty(name="Name", maxlen=63, options={'SKIP_SAVE'})
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def draw(self, context):
+        self.layout.prop(self, "name")
+
+    def execute(self, context):
+        return bpy.ops.paint.native_layer(action='RENAME', uid=self.uid, name=self.name.strip())
+
+
+class MATERIAL_OT_native_delete(bpy.types.Operator):
+    """Remove this layer or group and all its children"""
+    bl_idname = "material.native_delete"
+    bl_label = "Delete Layer or Group"
+    bl_options = {"UNDO"}
+    uid: bpy.props.StringProperty(options={'SKIP_SAVE'})
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_confirm(self, event, message="Delete this item and its contents?")
+
+    def execute(self, context):
+        return bpy.ops.paint.native_layer(action='DELETE', uid=self.uid)
+
+
 class MATERIAL_OT_workspace(bpy.types.Operator):
     """Open the optional Material Paint workspace, keeping original editor layouts intact"""
     bl_idname = "material.paint_workspace"
@@ -278,7 +310,7 @@ class MATERIAL_PT_workspace(bpy.types.Panel):
         draw_material_layers(layout, context, obj.active_material)
 
 
-classes = (MATERIAL_OT_paint_unwrap, MATERIAL_OT_native_start, MATERIAL_OT_workspace, MATERIAL_OT_layout, MATERIAL_PT_workspace)
+classes = (MATERIAL_OT_native_name, MATERIAL_OT_native_delete, MATERIAL_OT_paint_unwrap, MATERIAL_OT_native_start, MATERIAL_OT_workspace, MATERIAL_OT_layout, MATERIAL_PT_workspace)
 
 
 def current_target(context):
@@ -297,7 +329,12 @@ def current_target(context):
         target = stack.entries.get(stack.active_uid)
         if not target or target.kind != 'TARGET' or not target.image:
             return mat, None, target.name if target else "Select a paint canvas"
-        return mat, target.image, target.image.name
+        parent = stack.entries.get(target.parent_uid)
+        role = "Mask" if target.kind == 'MASK' else (parent.role.title() if parent else target.name)
+        layer = parent
+        while layer and layer.kind != 'LAYER':
+            layer = stack.entries.get(layer.parent_uid)
+        return mat, target.image, f"{mat.name} · {layer.name if layer else target.name} · {role}"
     if not mat.paint_stack.version:
         return None, None, mat.name
     if not mat.paint_stack.active:
