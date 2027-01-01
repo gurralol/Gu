@@ -177,3 +177,57 @@ with tempfile.TemporaryDirectory() as tmp:
     keyed_stack(Path(tmp))
     live_stack(Path(tmp))
     migrate(Path(tmp))
+
+
+def optional(folder):
+    from bl_operators import material_channels, material_channel_paint, material_eval
+    import native_import
+    bpy.ops.wm.read_factory_settings()
+    mat = material()
+    mat.use_fake_user = True
+    stack = mat.paint_stack
+    stack.resolution = 32
+    assert bpy.ops.material.paint_stack_setup(editable=True, paint_rgb=True) == {'FINISHED'}
+    layer = stack.active
+    layer.coverage.pixels[:4] = (.1, .2, .4, .7)
+    layer.coverage.update()
+    layer.coverage.pack()
+    properties = [('ior', 'range_max'), ('emission', 'energy'), ('specular', 'scalar'),
+                  ('coat_tint', 'color'), ('opacity', 'amount')]
+    for role, prop in properties:
+        output = material_channels.add_output(layer, role)
+        if role in {'ior', 'emission'}:
+            image = material_channel_paint.add_canvas(layer, role).image
+            image.pixels[:4] = (.5, .2, .4, .8)
+            image.update()
+            image.pack()
+        if role == 'opacity':
+            output.scalar = .3
+        for frame, value in ((1, .2), (9, .9)):
+            setattr(output, prop, (value, .4, 1-value) if prop == 'color' else value)
+            assert output.keyframe_insert(data_path=prop, frame=frame)
+    expected = {}
+    for frame in (1, 6, 9):
+        bpy.context.scene.frame_set(frame)
+        fields = material_eval.evaluate_all(stack)
+        material_channels.evaluate(stack, 1001, fields)
+        for role, _ in properties:
+            expected[frame, role] = np.concatenate(fields[role], axis=-1)
+    result = native_import.convert_copy(mat)
+    bpy.context.object.active_material = result
+    path = str(folder / 'optional-animation.blend')
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    for role, _ in properties:
+        assert not np.array_equal(expected[1, role], expected[9, role]), role
+        for frame in (9, 1, 6):
+            bpy.context.scene.frame_set(frame)
+            value = evaluate(role)
+            if expected[frame, role].shape[-1] == 2:
+                value = value[..., (0, 3)]
+            np.testing.assert_allclose(value, expected[frame, role], atol=1e-6, rtol=0, err_msg=role)
+    print("PASS animated optional channels, range, energy, scalar, tint, amount and cold frame order")
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    optional(Path(tmp))

@@ -954,6 +954,24 @@ def animation_paths(material):
         add(group, 'opacity', group_id(group))
     for layer in stack.layers:
         add(layer, 'opacity', layer.uid)
+        from bl_operators.material_channels import definition
+        for output in layer.material_outputs:
+            role = 'tangent_normal' if output.name == 'normal' else output.name
+            uid = key(layer.uid, 'output/' + role)
+            add(output, 'amount', uid)
+            size = definition(output).components
+            if output.name in layer.canvases:
+                if size == 1:
+                    add(output, 'range_max', uid, 'value', start=3)
+                elif role == 'emission':
+                    add(output, 'energy', uid, 'value', start=3)
+            elif output.source == 'IMAGE':
+                if role == 'emission':
+                    add(output, 'energy', key(key(uid, 'binding'), 'image'), 'value')
+            elif size == 1:
+                add(output, 'scalar', uid, 'value')
+            elif role not in {'tangent_normal', 'coat_normal', 'emission'}:
+                add(output, 'color', uid, 'value', size)
         for role in paint_stack.CHANNELS:
             settings = getattr(layer, role + '_settings')
             size = 3 if role == 'color' else 1
