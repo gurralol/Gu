@@ -71,7 +71,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.3b Verify Escape cancels a pending fill in the Image Editor and 3D viewport. Check a subsequent completed fill and undo.
 - [x] 16.3c Cancel real brush drags after pixels change in both editors. Verify exact source restoration, the next gesture, undo and redo with the same target.
 - [x] 16.3d Reject incomplete projection gestures before painting if a participating native canvas is unavailable or resized. Preserve every other target and accept a repaired gesture.
-- [ ] 16.3e Capture source tiles and metadata in one undo transaction across materials and channels. Test replay, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
+- [x] 16.3e Verify calibrated color and scalar edits in one material-spanning stroke through tool changes, save, undo and cold replay. Check stable IDs and file switches during refinement.
+- [ ] 16.3f Commit multi-material recorded edits with their histories in a single undo transaction. Refuse all changes when a later target is invalid.
 - [x] 16.4a Store immutable UV dab records on native canvases and rebuild from an independent packed base. Verify edit, toggle, undo, redo, cold reopen and rejection of changed pixels.
 - [x] 16.4b Capture Image Editor brush drags as native UV dab records. Check cancellation, independent later brush changes, replay and ordinary painting when disarmed.
 - [x] 16.4c Use Blender projection to record visible surface coverage, including selection, seam bleed and depth tests. Replay independently of later view, brush and object changes.
@@ -313,6 +314,13 @@ test. native_layer, native_sparse, native_live and native_scalar also passed.
 Projection uses Blender face buckets and stores up to 1,048,576 resolved texels
 on one canvas per gesture. Falloff is circular and projected radius is fixed.
 Cross-material recording, textured stamps and interactive previews remain open.
+
+16.3e — multi_test --mixed verified independent color and raw roughness on
+opposite sides of one stroke. A damaged canvas left both unchanged. Swapping
+Gouache for Speckle before undo preserved IDs, ownership and pixels through
+undo, redo, save and reopen. All four multi_test modes passed. Foreground
+native_jobs passed file switching during a pending job. A separate timed
+autosave recovered hidden pixels and sculpt settings after 60.15 s.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -10,7 +10,8 @@ from assets_test import activate
 from strokes import paint, pixels, samples, set_view3d_context_override
 
 udim = '--udim' in sys.argv
-native = udim or '--native' in sys.argv
+mixed = '--mixed' in sys.argv
+native = udim or mixed or '--native' in sys.argv
 bpy.ops.wm.read_factory_settings(use_empty=True)
 mesh = bpy.data.meshes.new("Two panels")
 mesh.from_pydata([(x, 0, z) for z in (-1, 1) for x in (-1, 0, 1)], [],
@@ -39,8 +40,11 @@ for i in range(2):
         stack.initialize(resolution=128)
         layer = stack.add('LAYER')
         layer.paint_rgb = True
-        channel = stack.add('CHANNEL', role='color', parent_uid=layer.uid)
+        role = 'roughness' if mixed and i else 'color'
+        channel = stack.add('CHANNEL', role=role, parent_uid=layer.uid)
         image = bpy.data.images.new("Native", 128, 128, alpha=True, tiled=udim)
+        if role == 'roughness':
+            image.colorspace_settings.name = 'Non-Color'
         image.generated_color = (0, 0, 0, 0)
         if udim:
             image.filepath_raw = "//Native.<UDIM>.png"
@@ -66,7 +70,18 @@ ctx = bpy.context.copy()
 set_view3d_context_override(ctx)
 brush = activate(ctx, 'Gouache')
 brush.use_alpha = True
+if mixed:
+    brush.use_unified_color = False
+    brush.color = (.2, .5, .8)
+    bpy.context.tool_settings.image_paint.unified_paint_settings.color = brush.color
 region = ctx['region']
+
+
+def selection():
+    return [(stack.active_uid, stack.entries[stack.active_uid].parent_uid,
+             stack.entries[stack.active_uid].image.name,
+             stack.entries[stack.entries[stack.active_uid].parent_uid].role)
+            for stack in (mat.native_paint for mat in bpy.context.object.data.materials)]
 
 
 def read():
@@ -79,6 +94,7 @@ def read():
     return [pixels(mat.paint_stack.active.coverage) for mat in bpy.context.object.data.materials]
 
 
+targets = selection() if native else None
 bpy.ops.ed.undo_push(message="Panels")
 before = read()
 events = samples(lambda x, y: (region.width*x, region.height*y), 'line', 96)
@@ -110,6 +126,14 @@ if native:
     print("PASS partial target refusal", "UDIM" if udim else "material")
 paint(ctx, events)
 after = read()
+if mixed:
+    color, roughness = (values.reshape(-1, 4) for values in after)
+    solid = color[color[:, 3] > .5]
+    assert len(solid) and np.all(solid[:, 2] > solid[:, 0])
+    solid = roughness[roughness[:, 3] > .5]
+    assert len(solid)
+    np.testing.assert_allclose(solid[:, :3], .2, atol=.005)
+    assert selection() == targets
 for orig, result in zip(before, after):
     assert np.count_nonzero(result[3::4] != orig[3::4]) > 50
 
@@ -125,6 +149,8 @@ for painted, result in zip(after, erased):
 paint(ctx, events)
 for orig, result in zip(erased, read()):
     assert np.count_nonzero(result[3::4] > orig[3::4]) > 50
+if mixed:
+    activate(ctx, 'Speckle')
 bpy.ops.ed.undo()
 np.testing.assert_array_equal(erased, read())
 bpy.ops.ed.undo()
@@ -141,9 +167,12 @@ if native:
         assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
         assert bpy.ops.ed.undo() == {'FINISHED'}
         np.testing.assert_array_equal(before, read())
+        assert selection() == targets
         assert bpy.ops.ed.redo() == {'FINISHED'}
         np.testing.assert_array_equal(after, read())
+        assert selection() == targets
         assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
         np.testing.assert_array_equal(after, read())
+        assert selection() == targets
         assert not bpy.ops.ed.undo.poll()
     print("PASS one projected gesture across native targets, undo after save and cold reopen")
