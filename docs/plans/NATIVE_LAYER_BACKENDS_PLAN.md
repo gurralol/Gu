@@ -67,7 +67,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4n Import packed pattern images, audit their shader sampling and invalidate original margins when source pixels change.
 - [x] 15.4o Preserve independent V1 pigment, coverage and exact finished style images with optional native recalculation.
 - [x] 15.4p Retain sculpt relief, tangents, cavity and wear with packed UDIM sources, signatures and full precision native export.
-- [ ] 15.4q Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4q Convert packed raster layers with independent channel weights and clipping, auditing shader links and requiring output parity.
+- [ ] 15.4r Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -839,6 +840,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 16.4aa — native_paths added sparse 1001 to 1003 cross-tile sampling, checked every packed tile and all five outputs after hiding the original and reopening a compressed file. Together 16.4a–z cover all eight surface tools and native recording modes on supported inputs. Limits remain on image formats, projection and stroke sizes, and procedural seed parity as reported per tool. No automatic migration or UI promotion implied.
 
 17.3u — Rebuilt Gu after the new raster test failed against the previous executable. native_eval, native_anchor and native_paths passed. Tested signed height and unequal per-channel opacity, fill and shared clipping across four block layouts. Raster input roles are unique per effect and use float channel data. Byte-only GPU fast path falls back to CPU for these layers.
+
+15.4q — Both native_raster and native_eval passed registered CTests after rebuild. Compared all four legacy channels at unequal clipping and channel alpha with the detached copy and reopened project. Verified source image isolation and refusal of edited weight math. V1 and V2 import corpus passed. Extra material outputs and alternate ORM backdrops remain separate work.
 
 ## Part II — Harden and optimize native sculpt layers
 

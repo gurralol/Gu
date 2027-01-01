@@ -357,6 +357,12 @@ def audit_layer_inputs(stack, managed):
         check(opacity.inputs[0], weight)
         check(opacity.inputs[1], constant=paint_stack.effective_opacity(layer))
         previous = opacity.outputs[0]
+        if layer.raster:
+            signal = require('raster_signal', 'TEX_IMAGE')
+            visible = require('pattern_alpha', 'MATH', 'MULTIPLY')
+            check(visible.inputs[0], previous)
+            check(visible.inputs[1], signal.outputs['Alpha'])
+            previous = visible.outputs[0]
         if whole:
             visible = require('pattern_alpha', 'MATH', 'MULTIPLY')
             check(visible.inputs[0], canvas.outputs['Alpha'])
@@ -398,6 +404,13 @@ def audit_layer_inputs(stack, managed):
                     (rgba and (mix.blend_type != settings.blend or mix.clamp_result))):
                 raise ValueError(f"{layer.name} has an edited {role} blend")
             value = mix.inputs[7 if rgba else 3]
+            if layer.raster:
+                texture = require('raster_' + role, 'TEX_IMAGE')
+                gate = require('weight_' + role, 'MATH', 'MULTIPLY')
+                check(gate.inputs[0], opacity.outputs[0])
+                check(gate.inputs[1], texture.outputs['Alpha'])
+                check(value, texture.outputs['Color'])
+                continue
             if 'filter_gate_' + role in nodes:
                 filtered = require('filtered_' + role, 'TEX_IMAGE')
                 audit_generated_image(stack, layer, filtered, role)
@@ -1038,7 +1051,20 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
             if (not layer.pigment or layer.group or style.seed > 16777215 or
                     style.lighting or style.edge or style.cavity or layer.color_settings.pattern != 'NONE'):
                 yield f"{layer.name} needs advanced stylization bindings"
-        if layer.raster or layer.material_outputs:
+        if layer.raster:
+            from bl_operators.material_flatten import stored
+            images = stored(layer)
+            if (set(images) != {*paint_stack.CHANNELS, 'signal'} or
+                    layer.canvases or layer.paint_rgb or layer.pigment or layer.baked_mask or
+                    layer.pattern.kind != 'NONE' or layer.is_filter or
+                    any(getattr(layer, role + '_settings').pattern != 'NONE' for role in paint_stack.CHANNELS) or
+                    any(e.target != 'MASK' for e in layer.effects)):
+                yield f"{layer.name} needs independent raster fields"
+            for role, image in images.items():
+                if (not image or not image.is_float or image.alpha_mode != 'CHANNEL_PACKED' or
+                        '_gu_history' in image or image.library):
+                    yield f"{layer.name} requires packed straight float raster {role}"
+        if layer.material_outputs:
             yield f"{layer.name} needs procedural layer support"
         for role in paint_stack.CHANNELS:
             settings = getattr(layer, role + '_settings')
@@ -1159,6 +1185,13 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                                         uid=key(layer.uid, 'target/' + role))
                     if layer == legacy.active and image == paint_stack.layer_canvas(layer):
                         native.select(target.uid)
+            if layer.raster:
+                from bl_operators.material_flatten import stored
+                raster = native.add('EFFECT', name='Raster', role='RASTER', parent_uid=item.uid,
+                                    uid=key(item.uid, 'raster'))
+                for role, image in sorted(stored(layer).items()):
+                    native.add('TARGET', role=role, image=duplicate(image), parent_uid=raster.uid,
+                               uid=key(raster.uid, role)).locked = True
             if layer.pigment:
                 pigment = native.add('EFFECT', name='Saved Color', role='PIGMENT', parent_uid=item.uid,
                                      uid=key(item.uid, 'pigment'))
