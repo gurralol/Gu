@@ -271,3 +271,39 @@ def designer_inputs():
 
 
 designer_inputs()
+
+
+def imported_bundle():
+    from bl_operators import material_designer as md, material_graph_paint as gp
+    bpy.ops.wm.read_factory_settings()
+    ctx = bpy.context
+    child = md.new("Bronze")
+    pack = md.add(child, 'BUNDLE')
+    md.link(child, md.add(child, 'COLOR', R=.5, G=.75, B=.25), 0, pack, 'Color')
+    md.link(child, md.add(child, 'CONSTANT', Value=.6), 0, pack, 'Roughness')
+    md.link(child, md.add(child, 'CONSTANT', Value=.7), 0, pack, 'Opacity')
+    md.output(child, pack, 0, 'surface')
+    tree = md.new("Weathering")
+    weather = md.add(tree, 'WEATHER', Roughness=.9)
+    md.link(tree, md.group(tree, child), 0, weather, 'Material')
+    md.output(tree, weather, 0, 'surface')
+    key = md.expose(weather, 'Strength', name="Strength", minimum=0, maximum=1).uid
+    layer = md.apply(ctx, tree, resolution=64)
+    mat = layer.id_data
+    duplicate = md.output(tree, md.add(tree, 'CONSTANT'), 0, 'opacity')
+    assert any('Duplicate Designer' in error for error in native_import.issues(mat))
+    tree.nodes.remove(duplicate)
+    result = native_import.convert_copy(mat)
+    ctx.object.active_material = result
+    stack = result.native_paint
+    owner = gp.native_instance(stack, gp.native_layer(stack))
+    owner[key] = 1.
+    gp.regenerate_native(ctx, stack)
+    compare('roughness', np.array((.9, .9, .9, 1)))
+    compare('opacity', np.array((.7, .7, .7, 1)))
+    md.apply(ctx, tree, kind='fill', channel='roughness', overrides={key: 0.})
+    compare('roughness', np.array((.6, .6, .6, 1)))
+    print("PASS nested bundle migration, duplicate rejection, local weather and single-channel fill")
+
+
+imported_bundle()

@@ -932,6 +932,40 @@ def supported_pattern(settings):
             '_gu_history' not in image and '_gu_native_dabs' not in image)
 
 
+def designer_roles(plan):
+    """Trace sparse bundle membership without running source nodes or baking maps."""
+    from functools import lru_cache
+
+    @lru_cache(None)
+    def members(graph, port):
+        node = port.node
+        if node in graph.groups:
+            child = graph.groups[node]
+            return members(child, child.sinks[port.name])
+        op = getattr(node, 'op', '')
+        if op not in {'BUNDLE', 'HEIGHT_BLEND', 'OVERRIDE', 'WEATHER'}:
+            raise ValueError(f"{node.name} needs a supported material output")
+        roles = set()
+        for socket, source in graph.steps[node].items():
+            if source and source.kind == 'MATERIAL':
+                roles.update(members(graph, source))
+            elif source and op in {'BUNDLE', 'OVERRIDE'}:
+                roles.add(socket.name.lower())
+            elif not source and socket.kind == 'MATERIAL':
+                raise ValueError(f"{node.name} needs its original {socket.name} input")
+        if not roles:
+            raise ValueError(f"{node.name} needs a connected channel")
+        return roles
+
+    result = set()
+    for key, port in plan.sinks.items():
+        roles = members(plan, port) if port.kind == 'MATERIAL' else {key}
+        if result & roles:
+            raise ValueError("Duplicate Designer channel " + min(result & roles))
+        result.update(roles)
+    return result
+
+
 def designer_inputs(layer, *, mask=False):
     from bl_operators import material_channels, material_graph, material_parameters as controls
     tree = layer.get('graph_source')
@@ -940,9 +974,10 @@ def designer_inputs(layer, *, mask=False):
             (not mask and (not layer.raster or layer.get('graph_kind') not in {'material', 'fill', 'filter'}))):
         raise ValueError(f"{layer.name} needs its original material or fill graph")
     plan = material_graph.Plan(tree)
-    if layer['graph_kind'] == 'filter' and (layer.group or 'color' not in plan.sinks):
+    channels = designer_roles(plan)
+    if layer['graph_kind'] == 'filter' and (layer.group or 'color' not in channels):
         raise ValueError(f"{layer.name} needs a top-level color filter")
-    extra = set(plan.sinks) & material_channels.BUILTIN.keys()
+    extra = channels & material_channels.BUILTIN.keys()
     if not mask:
         if layer['graph_kind'] == 'fill':
             extra &= {layer.get('graph_channel')}
@@ -954,9 +989,9 @@ def designer_inputs(layer, *, mask=False):
             raise ValueError(f"{layer.name} needs its original Designer outputs")
     for role in sorted(plan.roles):
         tuple(map_tiles(layer.id_data.paint_stack, role))
-    if layer['graph_kind'] == 'material' and set(plan.sinks) - set(paint_stack.CHANNELS) - extra:
+    if layer['graph_kind'] == 'material' and channels - set(paint_stack.CHANNELS) - extra:
         raise ValueError(f"{layer.name} needs additional graph outputs or mesh maps")
-    if layer.get('graph_channel') and layer['graph_channel'] not in plan.sinks:
+    if layer.get('graph_channel') and layer['graph_channel'] not in channels:
         raise ValueError(f"{layer.name} needs its original fill channel")
     seen = set()
 

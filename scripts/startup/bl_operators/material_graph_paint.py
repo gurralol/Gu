@@ -257,7 +257,10 @@ def install_native(context, tree, stack, kind, overrides, channel, layer=None, e
     numbers = sorted({t.number for e in stack.entries if e.image and e.image.source == 'TILED'
                       for t in e.image.tiles}) or [1001]
     size = stack.resolution
-    inputs = graph.required_maps(tree)
+    plan = graph.Plan(tree)
+    inputs = plan.roles
+    # Channel fills may select a member of an output bundle by its flattened name.
+    selected = channel if kind == 'fill' and channel in plan.sinks else None
     input_bytes = size*size*16*len(inputs)
     if input_bytes + size*size*len(numbers)*(16 if mask else 84) > 1024**3:
         raise ValueError("Generated fields exceed the 1 GiB material budget")
@@ -270,7 +273,7 @@ def install_native(context, tree, stack, kind, overrides, channel, layer=None, e
             source = native_filter_input(layer, tile) if kind == 'filter' else None
             fields = channels(graph.evaluate(tree, size, size, overrides=overrides, source=source,
                                              maps=native_maps(stack, inputs, tile),
-                                             outputs=channel if kind == 'fill' and channel else None))
+                                             outputs=selected))
             extra = (fields.keys() & material_channels.BUILTIN.keys()) if kind in {'fill', 'material'} else set()
             if input_bytes + size*size*len(numbers)*(84 + 16*len(extra)) > 1024**3 and not mask:
                 raise ValueError("Generated fields exceed the 1 GiB material budget")

@@ -77,7 +77,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4x Migrate packed Designer input maps across sparse tiles and regenerate without legacy bakes.
 - [x] 15.4y Preserve V1 lighting, edge, cavity, shadow tint and packed inputs during conversion.
 - [x] 15.4z Migrate weathered steel groups with editable wear controls, independent scratch anchors and local overrides.
-- [ ] 15.4aa Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4aa Verify and preserve sparse Designer bundle channels, including nested groups, before copying their editable definitions.
+- [ ] 15.4ab Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -941,6 +942,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3ae — Built Gu. All 15 designer_test cases passed, including nine blend modes, six mask modes, transparent and HDR pixels, RGBA rearrangement, fused execution and exact preview parity. designer_groups, designer_paint, native_eval and native_raster passed.
 
 17.3af — Rebuilt Gu. All 16 designer_test cases and 14 Designer CTests passed. A single native program evaluated sparse bundles, single-sided emission and roughness, signed heights, overrides, tint, a neutral absent normal and packed ORM. Per-node preview and fused results matched reference within 1e-6.
+
+15.4aa — native_raster copied a nested sparse material bundle, refused duplicate opacity, regenerated local weather strength and used a single bundled roughness channel as a fill. native_designer and the frozen import corpus passed.
 
 ## Part II — Harden and optimize native sculpt layers
 
