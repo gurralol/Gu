@@ -684,13 +684,14 @@ static PyObject *bpy_material_program(PyObject * /*self*/, PyObject *args)
   using namespace bke::material_designer;
   int width, height;
   long long budget;
-  PyObject *code, *sinks;
-  if (!PyArg_ParseTuple(args, "iiLO!O!", &width, &height, &budget,
-                        &PyTuple_Type, &code, &PyTuple_Type, &sinks)) {
+  PyObject *code, *sinks, *inputs = nullptr;
+  if (!PyArg_ParseTuple(args, "iiLO!O!|O!", &width, &height, &budget,
+                        &PyTuple_Type, &code, &PyTuple_Type, &sinks, &PyTuple_Type, &inputs)) {
     return nullptr;
   }
   if (width < 1 || width > 8192 || height < 1 || height > 8192 ||
-      PyTuple_GET_SIZE(code) > 4096 || PyTuple_GET_SIZE(sinks) > 256)
+      PyTuple_GET_SIZE(code) > 4096 || PyTuple_GET_SIZE(sinks) > 256 ||
+      (inputs && PyTuple_GET_SIZE(inputs) > 256))
   {
     PyErr_SetString(PyExc_ValueError, "Invalid material program dimensions");
     return nullptr;
@@ -703,6 +704,40 @@ static PyObject *bpy_material_program(PyObject * /*self*/, PyObject *args)
       return nullptr;
     }
     program.append({Op(op), a, b, c, p});
+  }
+  Vector<Field> fields;
+  if (inputs) {
+    for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(inputs); i++) {
+      Py_buffer buf{};
+      if (PyObject_GetBuffer(PyTuple_GET_ITEM(inputs, i), &buf, PyBUF_ND | PyBUF_FORMAT) < 0) {
+        return nullptr;
+      }
+      if (buf.ndim != 3 || !buf.shape || buf.shape[0] < 1 || buf.shape[0] > 8192 ||
+          buf.shape[1] < 1 || buf.shape[1] > 8192 || buf.shape[2] != 4 ||
+          !buf.format || !STREQ(buf.format, "f") || buf.itemsize != sizeof(float) ||
+          buf.len != int64_t(buf.shape[0] * buf.shape[1]) * int64_t(sizeof(float4)) ||
+          buf.len > budget || !PyBuffer_IsContiguous(&buf, 'C'))
+      {
+        PyBuffer_Release(&buf);
+        PyErr_SetString(PyExc_ValueError, "Expected contiguous float RGBA within the graph budget");
+        return nullptr;
+      }
+      budget -= buf.len;
+      Field field{int(buf.shape[1]), int(buf.shape[0]), Array<float4>(buf.shape[0] * buf.shape[1])};
+      for (const int64_t pixel : field.pixels.index_range()) {
+        float values[4];
+        memcpy(values, static_cast<const char *>(buf.buf) + pixel * sizeof(values), sizeof(values));
+        field.pixels[pixel] = float4(values);
+      }
+      PyBuffer_Release(&buf);
+      for (const float4 &v : field.pixels) {
+        if (!(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::isfinite(v.w))) {
+          PyErr_SetString(PyExc_ValueError, "Expected finite material input pixels");
+          return nullptr;
+        }
+      }
+      fields.append(std::move(field));
+    }
   }
   Vector<Output> outputs;
   PyObject *result = PyTuple_New(PyTuple_GET_SIZE(sinks));
@@ -733,7 +768,7 @@ static PyObject *bpy_material_program(PyObject * /*self*/, PyObject *args)
   }
   const char *error;
   Py_BEGIN_ALLOW_THREADS
-  error = evaluate(program, width, height, outputs);
+  error = evaluate(program, width, height, outputs, fields);
   Py_END_ALLOW_THREADS
   if (error) {
     Py_DECREF(result);

@@ -21,7 +21,7 @@ enum class Op {
   Sin, Cos, Sqrt, Floor, Ceil, Clamp, Remap, Greater, Less, Equal, NotEqual, VectorAdd,
   VectorSubtract, VectorMultiply, Cross, Dot, Normalize, Length, ScalarPort,
   Noise, Directional, Fractal, Clouds, Grunge, Cells, CellEdge, CellID, Pattern,
-  Gray, Ramp, Curve, Gradient, SelectColor, Swatch, Hue, Adjust, Count
+  Gray, Ramp, Curve, Gradient, SelectColor, Swatch, Hue, Adjust, Image, Count
 };
 
 struct Instruction {
@@ -29,6 +29,33 @@ struct Instruction {
   int a, b, c;
   float4 params;
 };
+struct Field {
+  int width, height;
+  Array<float4> pixels;
+
+  float4 sample(const int2 pixel, const int2 extent, const bool repeat, const bool nearest) const
+  {
+    if (extent == int2(width, height)) {
+      return pixels[pixel.y * width + pixel.x];
+    }
+    const double2 coord = (double2(pixel) + .5) * (double2(width, height) / double2(extent));
+    if (nearest) {
+      return pixels[int(coord.y) * width + int(coord.x)];
+    }
+    const int2 base(math::floor(coord - .5));
+    const float2 f(coord - .5 - double2(base));
+    const auto at = [&](int x, int y) {
+      x = repeat ? material_fields::wrap(x, width) : std::clamp(x, 0, width - 1);
+      y = repeat ? material_fields::wrap(y, height) : std::clamp(y, 0, height - 1);
+      return pixels[y * width + x];
+    };
+    const auto row = [&](int y) {
+      return at(base.x, y) * (1 - f.x) + at(base.x + 1, y) * f.x;
+    };
+    return row(base.y) * (1 - f.y) + row(base.y + 1) * f.y;
+  }
+};
+
 struct Output {
   int index, components;
   MutableSpan<float> data;
@@ -195,7 +222,8 @@ inline float4 execute(const Instruction &inst, const float4 a, const float4 b,
 inline const char *evaluate(const Span<Instruction> program,
                             const int width,
                             const int height,
-                            const MutableSpan<Output> outputs)
+                            const MutableSpan<Output> outputs,
+                            const Span<Field> fields = {})
 {
   if (width < 1 || height < 1 || width > 8192 || height > 8192 ||
       program.is_empty() || program.size() > 4096 || outputs.is_empty()) {
@@ -204,6 +232,9 @@ inline const char *evaluate(const Span<Instruction> program,
   for (const int64_t i : program.index_range()) {
     const Instruction &op = program[i];
     const float4 p = op.params;
+    if (op.op == Op::Image && !(p.x >= 0 && p.x < fields.size() && std::floor(p.x) == p.x)) {
+      return "Missing material input field";
+    }
     if ((op.op == Op::Pattern && !(p.x >= 0 && p.x <= 3)) ||
         (op.op >= Op::Noise && op.op <= Op::Cells &&
          !(p.x >= 1 && p.x <= 512 && p.y >= 1 && p.y <= (op.op <= Op::Directional ? 32 : 8) &&
@@ -229,11 +260,13 @@ inline const char *evaluate(const Span<Instruction> program,
     Array<float4, 64> registers(program.size() + 1);
     registers[0] = float4(0);
     for (const int64_t pixel : range) {
-      const float2 uv = (float2(pixel % width, pixel / width) + .5f) / float2(width, height);
+      const int2 xy(pixel % width, pixel / width);
+      const float2 uv = (float2(xy) + .5f) / float2(width, height);
       for (const int64_t i : program.index_range()) {
         const Instruction &op = program[i];
-        const float4 result = execute(op, registers[op.a + 1], registers[op.b + 1],
-                                      registers[op.c + 1], uv);
+        const float4 result = op.op == Op::Image ?
+            fields[int(op.params.x)].sample(xy, int2(width, height), op.params.y != 0, op.params.z != 0) :
+            execute(op, registers[op.a + 1], registers[op.b + 1], registers[op.c + 1], uv);
         if (!(std::isfinite(result.x) && std::isfinite(result.y) &&
               std::isfinite(result.z) && std::isfinite(result.w))) {
           invalid = true;

@@ -126,11 +126,11 @@ _OP = {name: index for index, name in enumerate("""
     CLAMP REMAP GREATER LESS EQUAL NOT_EQUAL VECTOR_ADD VECTOR_SUBTRACT VECTOR_MULTIPLY CROSS DOT
     NORMALIZE LENGTH SCALAR_PORT
     NOISE DIRECTIONAL FRACTAL CLOUDS GRUNGE CELLS CELL_EDGE CELL_ID PATTERN
-    GRAY RAMP CURVE GRADIENT SELECT_COLOR SWATCH HUE ADJUST
+    GRAY RAMP CURVE GRADIENT SELECT_COLOR SWATCH HUE ADJUST IMAGE
 """.split())}
 _NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
 _TONE = {'LEVELS', 'SCAN', 'RANGE_SELECT', 'CURVES', 'GRADIENT_MAP', 'PALETTE', 'COLOR_ADJUST'}
-_NATIVE = _TONE | _NOISE | {'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
+_NATIVE = _TONE | _NOISE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
 
 
@@ -144,6 +144,7 @@ def native_fields(plan, ctx, overrides):
         return None
     from _bpy import _material_program
     code = []
+    inputs = {}
     registers = {}
 
     def emit(op, a=-1, b=-1, c=-1, params=()):
@@ -164,7 +165,27 @@ def native_fields(plan, ctx, overrides):
         p = node_settings(node, overrides)
         op = node.op
         args = [operand(socket, parent) for socket, parent in ports.items()]
-        if op == 'LEVELS':
+        if op in {'IMAGE', 'SOURCE', 'MESH_MAP'}:
+            role = p.get('Role', '')
+            key = (op, node.image if op == 'IMAGE' else role)
+            if key not in inputs:
+                if op == 'IMAGE':
+                    if not node.image:
+                        raise ValueError(f"{node.name} · Choose an image for this node")
+                    field = pixels(node.image)
+                elif op == 'SOURCE':
+                    if ctx.source is None:
+                        raise ValueError(f"{node.name} · Supply a source image for this graph")
+                    field = ctx.source
+                else:
+                    if role not in ctx.maps:
+                        raise ValueError(f"{node.name} · Bake or bind the {role} map for this graph")
+                    field = ctx.maps[role]
+                inputs[key] = (len(inputs), np.ascontiguousarray(field, dtype=np.float32))
+            result = emit('IMAGE', params=(inputs[key][0], ctx.wrap, role.endswith('_ID')))
+            if op == 'MESH_MAP':
+                registers[node.outputs[1]] = result
+        elif op == 'LEVELS':
             if p['InWhite'] <= p['InBlack']:
                 raise ValueError(f"{node.name} · Set In White above In Black")
             result = emit('REMAP', *args, params=(p['InBlack'], p['InWhite']-p['InBlack'], 0, 1))
@@ -246,7 +267,8 @@ def native_fields(plan, ctx, overrides):
     if len(code) > 4096:
         return None
     sinks = tuple((registers[port], COMPONENTS[port.kind]) for port in plan.sinks.values())
-    buffers = _material_program(ctx.width, ctx.height, ctx.budget, tuple(code), sinks)
+    buffers = _material_program(ctx.width, ctx.height, ctx.budget, tuple(code), sinks,
+                                tuple(value for _, value in inputs.values()))
     result = {}
     for name, (_, components), data in zip(plan.sinks, sinks, buffers):
         field = np.frombuffer(data, np.float32).reshape(ctx.height, ctx.width, components)

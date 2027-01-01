@@ -161,6 +161,40 @@ class DesignerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             _bpy._material_program(4, 4, 4096, ((0, 0, 0, 0, 0., 0., 0., 0.),), ((0, 4),))
 
+    def test_native_inputs(self):
+        from unittest.mock import patch
+        import _bpy
+        t = self.tree
+        image = bpy.data.images.new("Reference", 9, 7, alpha=True, float_buffer=True)
+        self.addCleanup(bpy.data.images.remove, image)
+        pixels = np.random.default_rng(815).random((7, 9, 4), dtype='f')
+        image.pixels[:] = pixels.ravel()
+        md.output(t, md.add(t, 'IMAGE', image=image), 0, 'texture')
+        md.output(t, md.add(t, 'SOURCE'), 0, 'source')
+        ids = md.add(t, 'MESH_MAP', Role='OBJECT_ID')
+        md.output(t, ids, 'Value', 'ids')
+        mask = md.add(t, 'MESH_MAP', Role='SCULPT_MASK')
+        md.output(t, mask, 'Color', 'map')
+        levels = md.add(t, 'LEVELS', Gamma=.6)
+        md.link(t, mask, 'Value', levels, 0)
+        md.output(t, levels, 0, 'mask')
+        kwargs = dict(source=pixels[:, ::-1], maps={'OBJECT_ID': pixels, 'SCULPT_MASK': pixels})
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            for wrap in (True, False):
+                native = md.evaluate(t, 35, 23, wrap=wrap, **kwargs)
+                reference = md.evaluate(t, 35, 23, wrap=wrap, cancel=lambda: False, **kwargs)
+                for key in native:
+                    np.testing.assert_allclose(native[key], reference[key], atol=1e-6, rtol=0, err_msg=key)
+                np.testing.assert_array_equal(native['ids'], reference['ids'])
+            self.assertEqual(run.call_count, 2)
+        with self.assertRaises(ValueError):
+            md.evaluate(t, source=pixels)
+        with self.assertRaises(ValueError):
+            md.evaluate(t, source=pixels[..., :3], outputs='source')
+        pixels[0, 0, 0] = np.nan
+        with self.assertRaises(ValueError):
+            md.evaluate(t, source=pixels, outputs='source')
+
     def test_native_tone(self):
         from unittest.mock import patch
         import _bpy
