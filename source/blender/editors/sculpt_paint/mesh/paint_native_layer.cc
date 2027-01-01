@@ -76,6 +76,7 @@ enum LayerAction {
   InstallGraph,
   InstallGraphMask,
   BindGraphMap,
+  AddOutput,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -876,50 +877,51 @@ static const char *bind_graph_map(Main &main, MaterialPaintData &stack, wmOperat
   return nullptr;
 }
 
+/* Same order as material_channels.BUILTIN. Validate each staged role before attaching it. */
+static constexpr struct {
+  const char *role;
+  float defaults[4];
+} material_outputs[] = {
+    {"opacity", {1.0f, 1.0f, 1.0f, 1.0f}},
+    {"emission", {0.0f, 0.0f, 0.0f, 1.0f}},
+    {"tangent_normal", {0.5f, 0.5f, 1.0f, 1.0f}},
+    {"ao", {1.0f, 1.0f, 1.0f, 1.0f}},
+    {"specular", {0.5f, 0.5f, 0.5f, 1.0f}},
+    {"specular_tint", {1.0f, 1.0f, 1.0f, 1.0f}},
+    {"subsurface", {0.0f, 0.0f, 0.0f, 1.0f}},
+    {"subsurface_radius", {1.0f, 0.2f, 0.1f, 1.0f}},
+    {"subsurface_scale", {0.05f, 0.05f, 0.05f, 1.0f}},
+    {"subsurface_ior", {1.4f, 1.4f, 1.4f, 1.0f}},
+    {"subsurface_anisotropy", {0.0f, 0.0f, 0.0f, 1.0f}},
+    {"transmission", {0.0f, 0.0f, 0.0f, 1.0f}},
+    {"dispersion_scale", {0.0f, 0.0f, 0.0f, 1.0f}},
+    {"dispersion_abbe", {20.0f, 20.0f, 20.0f, 1.0f}},
+    {"thin_wall", {0.0f, 0.0f, 0.0f, 1.0f}},
+    {"ior", {1.5f, 1.5f, 1.5f, 1.0f}},
+    {"diffuse_roughness", {0.0f, 0.0f, 0.0f, 1.0f}},
+    {"anisotropic", {0.0f, 0.0f, 0.0f, 1.0f}},
+    {"anisotropic_rotation", {0.0f, 0.0f, 0.0f, 1.0f}},
+    {"tangent", {0.0f, 0.0f, 0.0f, 1.0f}},
+    {"coat", {0.0f, 0.0f, 0.0f, 1.0f}},
+    {"coat_roughness", {0.03f, 0.03f, 0.03f, 1.0f}},
+    {"coat_ior", {1.5f, 1.5f, 1.5f, 1.0f}},
+    {"coat_tint", {1.0f, 1.0f, 1.0f, 1.0f}},
+    {"coat_normal", {0.5f, 0.5f, 1.0f, 1.0f}},
+    {"sheen", {0.0f, 0.0f, 0.0f, 1.0f}},
+    {"sheen_roughness", {0.5f, 0.5f, 0.5f, 1.0f}},
+    {"sheen_tint", {1.0f, 1.0f, 1.0f, 1.0f}},
+    {"emission_strength", {0.0f, 0.0f, 0.0f, 1.0f}},
+    {"thin_film_thickness", {0.0f, 0.0f, 0.0f, 1.0f}},
+    {"thin_film_ior", {1.33f, 1.33f, 1.33f, 1.0f}},
+};
+
 static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperator &op)
 {
   const std::string uid = RNA_string_get(op.ptr, "uid");
   const std::string name = RNA_string_get(op.ptr, "name");
   const char *roles[] = {"color", "roughness", "metallic", "height", "signal"};
   const bool mask = RNA_enum_get(op.ptr, "action") == InstallGraphMask;
-  /* Same order as material_channels.BUILTIN. Validate each staged role before attaching it. */
-  static constexpr struct {
-    const char *role;
-    float defaults[4];
-  } outputs[] = {
-      {"opacity", {1.0f, 1.0f, 1.0f, 1.0f}},
-      {"emission", {0.0f, 0.0f, 0.0f, 1.0f}},
-      {"tangent_normal", {0.5f, 0.5f, 1.0f, 1.0f}},
-      {"ao", {1.0f, 1.0f, 1.0f, 1.0f}},
-      {"specular", {0.5f, 0.5f, 0.5f, 1.0f}},
-      {"specular_tint", {1.0f, 1.0f, 1.0f, 1.0f}},
-      {"subsurface", {0.0f, 0.0f, 0.0f, 1.0f}},
-      {"subsurface_radius", {1.0f, 0.2f, 0.1f, 1.0f}},
-      {"subsurface_scale", {0.05f, 0.05f, 0.05f, 1.0f}},
-      {"subsurface_ior", {1.4f, 1.4f, 1.4f, 1.0f}},
-      {"subsurface_anisotropy", {0.0f, 0.0f, 0.0f, 1.0f}},
-      {"transmission", {0.0f, 0.0f, 0.0f, 1.0f}},
-      {"dispersion_scale", {0.0f, 0.0f, 0.0f, 1.0f}},
-      {"dispersion_abbe", {20.0f, 20.0f, 20.0f, 1.0f}},
-      {"thin_wall", {0.0f, 0.0f, 0.0f, 1.0f}},
-      {"ior", {1.5f, 1.5f, 1.5f, 1.0f}},
-      {"diffuse_roughness", {0.0f, 0.0f, 0.0f, 1.0f}},
-      {"anisotropic", {0.0f, 0.0f, 0.0f, 1.0f}},
-      {"anisotropic_rotation", {0.0f, 0.0f, 0.0f, 1.0f}},
-      {"tangent", {0.0f, 0.0f, 0.0f, 1.0f}},
-      {"coat", {0.0f, 0.0f, 0.0f, 1.0f}},
-      {"coat_roughness", {0.03f, 0.03f, 0.03f, 1.0f}},
-      {"coat_ior", {1.5f, 1.5f, 1.5f, 1.0f}},
-      {"coat_tint", {1.0f, 1.0f, 1.0f, 1.0f}},
-      {"coat_normal", {0.5f, 0.5f, 1.0f, 1.0f}},
-      {"sheen", {0.0f, 0.0f, 0.0f, 1.0f}},
-      {"sheen_roughness", {0.5f, 0.5f, 0.5f, 1.0f}},
-      {"sheen_tint", {1.0f, 1.0f, 1.0f, 1.0f}},
-      {"emission_strength", {0.0f, 0.0f, 0.0f, 1.0f}},
-      {"thin_film_thickness", {0.0f, 0.0f, 0.0f, 1.0f}},
-      {"thin_film_ior", {1.33f, 1.33f, 1.33f, 1.0f}},
-  };
-  constexpr int count = 5 + ARRAY_SIZE(outputs);
+  constexpr int count = 5 + ARRAY_SIZE(material_outputs);
   int ids[count]{};
   RNA_int_get_array(op.ptr, "graph_images", ids);
   if (!mask) {
@@ -940,7 +942,7 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
     }
     if (i >= 5 && (!image->id.properties ||
                    IDP_group_lookup_string(*image->id.properties, "_gu_generated_field") !=
-                       StringRef(outputs[i - 5].role))) {
+                       StringRef(material_outputs[i - 5].role))) {
       return "Unexpected Designer output role";
     }
   }
@@ -1040,7 +1042,7 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
       }
       if (STREQ(item.role, "OUTPUT_IMAGE") && StringRef(owner->role).startswith("OUTPUT.")) {
         for (int i = 5; i < count; i++) {
-          if (STREQ(owner->role + 7, outputs[i - 5].role)) {
+          if (STREQ(owner->role + 7, material_outputs[i - 5].role)) {
             if (targets[i]) {
               return "Duplicate Designer output";
             }
@@ -1118,7 +1120,7 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
       if (!images[i]) {
         continue;
       }
-      const auto &output = outputs[i - 5];
+      const auto &output = material_outputs[i - 5];
       PaintStackItem *channel = nullptr, *binding = nullptr, *target = nullptr;
       if (const char *error = append(stack, PAINT_STACK_CHANNEL, output.role, layer->uid, nullptr,
                                      output.role, nullptr, nullptr, channel)) {
@@ -1753,6 +1755,47 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
       }
       owner = color;
     }
+    if (action == AddOutput) {
+      if (owner->kind != PAINT_STACK_LAYER || STREQ(owner->role, "DESIGNER")) {
+        return "Choose an ordinary paint or fill layer";
+      }
+      for (const PaintStackItem *it = owner; it; it = find(stack, it->parent_uid)) {
+        if (it->flags & Locked) {
+          return "Unlock the layer and its groups first";
+        }
+      }
+      const float *defaults = nullptr;
+      for (const auto &output : material_outputs) {
+        if (role == output.role) {
+          defaults = output.defaults;
+          break;
+        }
+      }
+      if (!defaults) {
+        return "Unknown optional channel";
+      }
+      PaintStackItem *channel = nullptr, *binding = nullptr;
+      if (const char *error = append(stack, PAINT_STACK_CHANNEL, name.c_str(), owner->uid, nullptr,
+                                     role.c_str(), nullptr, nullptr, channel)) {
+        return error;
+      }
+      const std::string key = "OUTPUT." + role;
+      if (const char *error = append(stack, PAINT_STACK_EFFECT, "", owner->uid, nullptr,
+                                     key.c_str(), nullptr, nullptr, binding)) {
+        return error;
+      }
+      std::copy_n(defaults, 4, channel->value);
+      std::copy_n(defaults, 4, binding->value);
+      if (role != "ao") {
+        binding->flags |= ShaderOutput;
+      }
+      if (owner->flags & Fill) {
+        selected = owner;
+        return nullptr;
+      }
+      channel->value[3] = RNA_float_get(op.ptr, "range_max");
+      owner = channel;
+    }
     if (action == AddPaintEffect) {
       if (owner->kind != PAINT_STACK_LAYER) {
         return "Select a layer for the mask effect";
@@ -1795,13 +1838,13 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
     const bool vector = !mask && vector_channel(owner->role);
     const float white[4] = {1, 1, 1, 1};
     const float clear[4] = {};
-    if (const char *error = create_canvas(main, stack, name.c_str(), height || vector,
+    if (const char *error = create_canvas(main, stack, name.c_str(), height || (vector && action != AddOutput),
                                            mask || !color_channel(owner->role),
                                            mask ? white : clear, created))
     {
       return error;
     }
-    if (vector) {
+    if (vector && action != AddOutput) {
       created->alpha_mode = IMA_ALPHA_CHANNEL_PACKED;
     }
     const char *error = append(stack, kind, name.c_str(), owner->uid, nullptr, nullptr,
@@ -1930,6 +1973,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {AddAnchor, "ANCHOR", 0, "Add Anchor", ""},
       {AddNoise, "BREAKUP", 0, "Add Mask Breakup", ""},
       {RemoveEffect, "REMOVE_EFFECT", 0, "Remove Effect", ""},
+      {AddOutput, "OUTPUT", 0, "Add Material Channel", ""},
       {AddCanvas, "CANVAS", 0, "Add Channel Canvas", ""},
       {Select, "SELECT", 0, "Select", ""},
       {ToggleLock, "LOCK", 0, "Toggle Lock", ""},
@@ -1969,6 +2013,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_float(ot->srna, "height", 0, -FLT_MAX, FLT_MAX, "Height", "", -1, 1);
   RNA_def_boolean(ot->srna, "pattern_mask", false, "Use Pattern as Mask", "");
   RNA_def_string(ot->srna, "effect", "LEVELS", 32, "Effect", "Native filter or generator type");
+  RNA_def_float(ot->srna, "range_max", 1, 0.0001f, 1e6f, "White Value", "", 0, 1000);
   RNA_def_string(ot->srna, "channel", "color", 64, "Channel", "Canvas role");
   static const float color[4] = {0.5f, 0.5f, 0.5f, 1};
   RNA_def_float_color(ot->srna, "color", 4, color, 0, 1, "Color", "Fill color", 0, 1);

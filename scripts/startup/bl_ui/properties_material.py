@@ -515,6 +515,25 @@ class MATERIAL_MT_native_pattern_layer(Menu):
                 op.action, op.uid, op.name, op.effect = 'PATTERN_LAYER', parent, label, 'SURFACE.' + key
 
 
+class MATERIAL_MT_native_output(Menu):
+    bl_label = "Add Material Channel"
+
+    def draw(self, context):
+        from bl_operators.material_channels import BUILTIN, RANGES
+        stack = context.object.active_material.native_paint
+        layer = native_selection(stack)
+        if not layer or layer.kind != 'LAYER':
+            return
+        existing = {e.role for e in stack.entries if e.parent_uid == layer.uid and e.kind == 'CHANNEL'}
+        for key, desc in BUILTIN.items():
+            role = 'tangent_normal' if key == 'normal' else key
+            if role in existing:
+                continue
+            op = self.layout.operator('paint.native_layer', text=desc.label)
+            op.action, op.uid, op.name = 'OUTPUT', layer.uid, desc.label
+            op.channel, op.range_max = role, RANGES.get(key, 1.)
+
+
 class MATERIAL_MT_native_pattern(Menu):
     bl_label = "Add Channel Pattern"
 
@@ -970,6 +989,15 @@ def draw_native_paint(layout, context, material):
                     target = next((e for e in stack.entries if e.parent_uid == pigment.uid and e.image), None)
                     if target:
                         command(layout, 'SELECT', "Paint Pigment", target.uid, 'BRUSH_DATA')
+                from bl_operators.material_channels import BUILTIN, SOCKETS
+                bindings = {e.role[7:]: e for e in stack.entries if e.parent_uid == selected.uid and
+                            e.kind == 'EFFECT' and e.role.startswith('OUTPUT.')}
+                if selected.role != 'DESIGNER':
+                    add = layout.row()
+                    add.enabled = not selected.locked
+                    add.menu("MATERIAL_MT_native_output", icon='ADD')
+                if bindings:
+                    layout.label_multiline(text="Choose Live or Publish to connect new shader inputs.")
                 for channel in stack.entries:
                     if channel.kind != 'CHANNEL' or channel.parent_uid != selected.uid:
                         continue
@@ -977,6 +1005,30 @@ def draw_native_paint(layout, context, material):
                     row = layout.row(align=True)
                     enabled = not channel.locked
                     row.prop(channel, 'locked', text="", icon='CHECKBOX_HLT' if enabled else 'CHECKBOX_DEHLT')
+                    binding = bindings.get(channel.role)
+                    if binding:
+                        key = 'normal' if channel.role == 'tangent_normal' else channel.role
+                        desc = BUILTIN.get(key)
+                        label = desc.label if desc else channel.name
+                        if target:
+                            command(row, 'SELECT', label, target.uid, 'BRUSH_DATA')
+                        else:
+                            row.label(text=label)
+                        if key in SOCKETS:
+                            row.prop(binding, "shader_output", text="Shader", toggle=True)
+                        settings = layout.row(align=True)
+                        settings.enabled = enabled and not selected.locked
+                        settings.prop(channel, "opacity", text="Amount", slider=True)
+                        size = desc.components if desc else 1
+                        if target and (size == 1 or key == 'emission'):
+                            settings.prop(channel, "value", index=3,
+                                          text="Strength" if key == 'emission' else "White Value")
+                        elif not target and not any(e.parent_uid == binding.uid for e in stack.entries):
+                            values = layout.row(align=True)
+                            values.enabled = settings.enabled
+                            for index in range(size):
+                                values.prop(channel, "value", index=index, text="RGB"[index] if size == 3 else "Value")
+                        continue
                     if target:
                         command(row, 'SELECT', channel.role.title(), target.uid, 'BRUSH_DATA')
                     elif not selected.fill:
@@ -1615,6 +1667,7 @@ classes = (
     MATERIAL_MT_native_revision,
     MATERIAL_MT_native_pattern_layer,
     MATERIAL_MT_native_pattern,
+    MATERIAL_MT_native_output,
     MATERIAL_MT_native_filter,
     MATERIAL_MT_native_anchor,
     MATERIAL_PT_slot_sets,

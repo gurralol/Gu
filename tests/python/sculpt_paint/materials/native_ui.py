@@ -42,6 +42,7 @@ def exercise():
                 self.layout.menu_contents('MATERIAL_MT_native_pattern')
                 self.layout.menu_contents("MATERIAL_MT_native_pattern_layer")
                 self.layout.menu_contents('MATERIAL_MT_native_generator')
+                self.layout.menu_contents('MATERIAL_MT_native_output')
             drawn.append(stack.active_uid)
 
         for action in ('PAINT', 'MASK', 'PAINT_MASK', 'FILL', 'GROUP', 'STYLE'):
@@ -50,6 +51,7 @@ def exercise():
             elif action == 'FILL':
                 assert bpy.ops.paint.native_layer(action='FILL') == {'FINISHED'}
                 uid = stack.active_uid
+                assert bpy.ops.paint.native_layer(action='OUTPUT', uid=uid, channel='emission') == {'FINISHED'}
                 assert bpy.ops.paint.native_layer(action='GENERATOR', uid=uid, effect='WOOD') == {'FINISHED'}
                 for kind in ('LEVELS', 'COLOR', 'SHARPEN', 'BLUR', 'FILL', 'CURVE'):
                     assert bpy.ops.paint.native_layer(action='FILTER', uid=uid, effect=kind) == {'FINISHED'}
@@ -76,6 +78,8 @@ def exercise():
                         signal.value = pattern.value
                     stack.add('REFERENCE', parent_uid=uid, role=role, source_uid=pattern.uid)
                 stack.select(uid)
+            elif action == 'PAINT':
+                assert bpy.ops.paint.native_layer(action='OUTPUT', uid=layer.uid, channel='ior') == {'FINISHED'}
             elif action != 'PAINT':
                 assert bpy.ops.paint.native_layer(action=action) == {'FINISHED'}
             drawn.clear()

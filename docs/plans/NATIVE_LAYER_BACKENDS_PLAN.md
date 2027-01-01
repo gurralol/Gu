@@ -231,7 +231,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3k Expose native style creation, tone, marks, palette and quarter-resolution preview controls.
 - [x] 18.3l Bind and replace packed mesh maps through native paint commands and expose native shading controls.
 - [x] 18.3m Edit grouped steel recipe controls independently and preserve local mask and channel overrides.
-- [ ] 18.3n Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [x] 18.3n Add native optional channels to paint and fill layers with shader routing, amount, range and canvas selection.
+- [ ] 18.3o Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -974,6 +975,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2t — Normal and coat publication, repeated connect, underlying bump order, geometry fallback and artist link restoration passed across reload. Cycles, EEVEE, live animation, asset and native evaluation suites passed. Layer normals composite in texture space before shader conversion.
 
 15.4ae — Live normal and coat canvases retained coverage and upstream normal wiring, altered strength was rejected and immutable corpus passed. Refuse legacy DirectX textures with conflicting live shader and export conventions.
+
+18.3n — All 31 optional channels passed fill and canvas creation, selection, packed format checks and duplicate refusal. Native Designer, raster, UI menu and both foreground export and inspection dialogs passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

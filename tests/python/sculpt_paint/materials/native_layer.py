@@ -130,3 +130,20 @@ for kind in ('NOISE', 'SCRATCH', 'SKIN', 'PORES', 'VEINS', 'RIDGES', 'WEAVE', 'W
     assert edit('REMOVE_EFFECT', effect.uid) == destination
     assert [e.uid for e in stack.entries] == before
 print("PASS native procedural masks preserve selection and remove all settings")
+
+from bl_operators.material_channels import BUILTIN, RANGES
+base = edit('FILL', name='Channels')
+paint = edit('PAINT', name='Independent')
+owner = stack.entries[stack.entries[paint.parent_uid].parent_uid]
+for key, desc in BUILTIN.items():
+    role = 'tangent_normal' if key == 'normal' else key
+    assert edit('OUTPUT', base.uid, channel=role) == base
+    canvas = edit('OUTPUT', owner.uid, channel=role, range_max=RANGES.get(key, 1))
+    channel = stack.entries[canvas.parent_uid]
+    assert channel.role == role and channel.value[3] == RANGES.get(key, 1)
+    assert canvas.image.packed_file and not canvas.image.is_float
+    assert canvas.image.colorspace_settings.is_data == (desc.encoding != 'SCENE_LINEAR')
+    assert all(e.shader_output == (role != 'ao') for e in stack.entries if e.role == 'OUTPUT.' + role)
+    rejected('OUTPUT', owner.uid, channel=role)
+rejected('OUTPUT', owner.uid, channel='not_registered')
+print("PASS all optional fill and canvas commands, formats, selection and duplicate rollback")
