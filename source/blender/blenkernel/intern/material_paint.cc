@@ -1,5 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
+#include <xxhash.h>
+
+#include "DNA_mesh_types.h"
+#include "DNA_meshdata_types.h"
+#include "BLI_generic_virtual_array.hh"
+#include "BKE_mesh.hh"
+#include "BKE_customdata.hh"
+#include "BKE_attribute.hh"
 #include "BKE_material_paint.hh"
 
 #include "BKE_idprop.hh"
@@ -935,6 +943,45 @@ bool write_with_sources(Main &bmain,
     finish_write(entry, saved && !keep_dirty);
   }
   return saved;
+}
+
+uint64_t surface_hash(const Object &object, const Span<StringRef> attributes)
+{
+  if (object.type != OB_MESH || !object.data) {
+    return 0;
+  }
+  const Mesh &mesh = *id_cast<const Mesh *>(object.data);
+  uint64_t result = mesh.verts_num;
+  const auto add = [&](const void *data, const int64_t size) {
+    if (data && size) {
+      result = XXH3_64bits_withSeed(data, size_t(size), result + 1);
+    }
+  };
+  add(mesh.face_offsets().data(), mesh.face_offsets().size_in_bytes());
+  add(mesh.corner_verts().data(), mesh.corner_verts().size_in_bytes());
+  const AttributeAccessor accessor = mesh.attributes();
+  const auto add_attribute = [&](const StringRef name) {
+    const GVArray values = *accessor.lookup(name);
+    if (values) {
+      const GVArraySpan span(values);
+      add(name.data(), name.size());
+      add(span.data(), span.size_in_bytes());
+    }
+  };
+  for (const StringRef name : {"position", "sharp_face", "sharp_edge", "custom_normal", "material_index"}) {
+    add_attribute(name);
+  }
+  for (const StringRef name : attributes) {
+    add_attribute(name);
+  }
+  if (const auto *grids = static_cast<const MDisps *>(
+          CustomData_get_layer(&mesh.corner_data, CD_MDISPS)))
+  {
+    for (const int i : IndexRange(mesh.corners_num)) {
+      add(grids[i].disps, int64_t(grids[i].totdisp) * sizeof(float[3]));
+    }
+  }
+  return result;
 }
 
 }  // namespace blender::bke::material_paint

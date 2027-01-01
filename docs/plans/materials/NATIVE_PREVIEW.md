@@ -103,7 +103,7 @@ project converter.
 5. The toolbar in Texture Paint has tools that paint on the surface. Settings are
    in the header. **Polygon Fill** fills the clicked face, connected element, UV
    island, material or baked ID color. Ctrl-click erases. Baked ID needs an ID map
-   added with **Bind Mesh Map**. **Ribbon**, **Stitches** and **Trails** follow
+   from **Mesh Maps > Maps > Color by Material** or **Color by Part**. **Ribbon**, **Stitches** and **Trails** follow
    points that you click. **Decal** wraps an image over the surface and
    **Projection** paints an image or stencil from the view. **Material Stamp**
    adds bolts, scars, seams and panels to every channel, and **Aligned Clone**
@@ -116,6 +116,22 @@ project converter.
    paint. It shows the current layer, ready for the brush.
    **Patterns** in the header puts scales, skin, bark and other patterns on the
    brush. Click one to use it, and **Clear Pattern** to go back.
+   **Mesh Maps** at the bottom of Material Painting measures the shape, so that
+   masks can follow edges, crevices and shade. Choose where the detail comes from
+   and click **Bake Mesh Maps**:
+   - **This Mesh:** the mesh as it is shown.
+   - **Sculpted Detail:** the finest Multires level. Lower **Level Viewport** in
+     the modifier first. The bake brings back what the lower level hides.
+   - **High-Poly Object** or **Collection:** other meshes in the same place. They
+     can be hidden. **Match by Name** pairs names such as `arm_low` and `arm_high`.
+
+   Fine detail becomes the locked layer **Baked Detail**. You can keep working
+   while Gu bakes. Progress and a stop button are at the bottom of the window.
+   Masks that already follow the mesh, and **Limit Brush To**, use the new maps.
+   The header says **Out of Date** after the mesh or an option changed. Modifiers
+   count too, but not the objects or textures that a modifier uses. If some of the
+   surface finds no detail, turn on **Set Reach** under **Options**, or use an
+   inflated copy of the mesh as the **Cage**. Collection instances are not read.
    **Change Resolution:** click the size under the layers, such as 2048 × 2048 px,
    and choose a new one. Larger paint does not get sharper, but new strokes do.
    **Transfer Paint** in the **More** menu moves the paint to another UV map of

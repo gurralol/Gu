@@ -1,6 +1,6 @@
 # Native painting — finish the artist workflow first
 
-**Phase A, the B1 check, B2 and B3.1 are complete. Next: B4.1, mesh baking.**
+**Phase A, the B1 check, B2, B3.1 and B4.1 are complete. Next: B4.2, sculpt masks, relief and color as paint inputs.**
 See the [feature check](PAINTING_AUDIT.md) for what works and what is missing.
 See the [artist guide](materials/NATIVE_PREVIEW.md) and [implementation checks](NATIVE_LAYER_BACKENDS_PLAN.md).
 Use the numbered steps and commit rules in Part I. Keep Phase A usable through
@@ -117,7 +117,7 @@ control an artist can reach and a passing check.
 
 **B4 — Procedural authoring**
 
-- [ ] B4.1 Mesh map baking panel with high-poly sources, cages, tiles, progress and stale map warnings.
+- [x] B4.1 Mesh map baking panel with high-poly sources, cages, tiles, progress and stale map warnings.
 - [ ] B4.2 Sculpt masks, relief and color as live paint inputs.
 - [ ] B4.3 Designer editor, node library and previews on the native kernels.
 - [ ] B4.4 Designer templates, groups, exchange and batch tools.

@@ -584,6 +584,7 @@ bool native_resize_records(const MaterialPaintData &stack,
                            int size,
                            int new_size);
 void PAINT_OT_native_resample(wmOperatorType *ot);
+void PAINT_OT_native_bake(wmOperatorType *ot);
 void PAINT_OT_native_record(wmOperatorType *ot);
 void PAINT_OT_native_record_draw(wmOperatorType *ot);
 void PAINT_OT_native_layer(wmOperatorType *ot);

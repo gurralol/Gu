@@ -951,6 +951,22 @@ static const char *bind_graph_map(Main &main, MaterialPaintData &stack, wmOperat
   if (const char *error = check_graph_image(stack, image)) {
     return error;
   }
+  /* Masks keep their own reference to the map that they read. */
+  const auto replaceable = [&](const Image &old) {
+    const IDProperty *props = old.id.properties;
+    return props && (IDP_GetPropertyFromGroup_null(props, "gu_map_signature") ||
+                     IDP_GetPropertyFromGroup_null(props, "gu_bake"));
+  };
+  for (PaintStackItem &item : stack.items) {
+    const auto *parent = find(stack, item.parent_uid);
+    if (item.kind == PAINT_STACK_TARGET && role == item.role && item.image && item.image != image &&
+        parent && parent->kind == PAINT_STACK_EFFECT && replaceable(*item.image))
+    {
+      id_us_plus(&image->id);
+      id_us_min(&item.image->id);
+      item.image = image;
+    }
+  }
   PaintStackItem *group = nullptr;
   for (PaintStackItem &item : stack.items) {
     if (item.kind == PAINT_STACK_GROUP && STREQ(item.role, "GRAPH_MAPS")) {

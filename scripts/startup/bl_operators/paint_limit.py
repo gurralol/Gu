@@ -43,6 +43,11 @@ def mesh_map(context, mat, role):
     from .paint_maps import packed_tiles, rasterize_tiles
     obj, stack = target(context), mat.native_paint
     tiles = stack_tiles(stack)
+    from .paint_bake import baked
+    entry = baked(stack).get(role)
+    if entry and entry.image.size[0] == stack.resolution and len(entry.image.tiles) == len(tiles):
+        # Baked maps also know the detail of a sculpted or high-poly mesh.
+        return entry.image
     slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == mat}
     context.view_layer.update()
     evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())

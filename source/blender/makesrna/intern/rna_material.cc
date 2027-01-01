@@ -132,6 +132,24 @@ static int rna_native_paint_item_editable(const PointerRNA *ptr, const char **r_
   return PROP_EDITABLE;
 }
 
+static void rna_native_paint_surface_hash(MaterialPaintData * /*stack*/,
+                                          Object *object,
+                                          const char *attributes,
+                                          char *result)
+{
+  Vector<StringRef> names;
+  StringRef rest = attributes;
+  while (!rest.is_empty()) {
+    const int64_t end = rest.find(',');
+    names.append(end == StringRef::not_found ? rest : rest.substr(0, end));
+    rest = end == StringRef::not_found ? StringRef() : rest.drop_prefix(end + 1);
+  }
+  BLI_snprintf(result,
+               17,
+               "%016llx",
+               static_cast<unsigned long long>(bke::material_paint::surface_hash(*object, names)));
+}
+
 static void rna_native_paint_init(ID *id, MaterialPaintData * /*stack*/, ReportList *reports, int size)
 {
   if (!rna_native_paint_unlocked(id, reports)) {
@@ -1541,6 +1559,15 @@ static void rna_def_native_paint(BlenderRNA *brna)
       func, "channel", 4, 0, 4, "Channel", "Red, green, blue, alpha or 4 for brightness", 0, 4);
   RNA_def_float(func, "start", 0, 0, 1, "Start", "Value where brushes begin to paint", 0, 1);
   RNA_def_float(func, "end", 1, 0, 1, "End", "Value where brushes paint fully", 0, 1);
+
+  func = RNA_def_function(srna, "surface_hash", "rna_native_paint_surface_hash");
+  RNA_def_function_ui_description(
+      func, "Identify the stored shape of a mesh object, to find out of date mesh maps");
+  prop = RNA_def_pointer(func, "object", "Object", "Object", "Mesh object");
+  RNA_def_parameter_flags(prop, PROP_NEVER_NULL, PARM_REQUIRED);
+  RNA_def_string(func, "attributes", nullptr, 0, "Attributes", "More names, separated by commas");
+  prop = RNA_def_string(func, "result", nullptr, 17, "Hash", "");
+  RNA_def_parameter_flags(prop, PROP_THICK_WRAP, PARM_OUTPUT);
 
   func = RNA_def_function(srna, "remove", "rna_native_paint_remove");
   RNA_def_function_flag(func, FUNC_USE_SELF_ID | FUNC_USE_REPORTS);

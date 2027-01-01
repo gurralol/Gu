@@ -149,7 +149,7 @@ def refresh_maps(context, mat):
     groups = {item.uid for item in stack.entries if item.kind == 'GROUP' and item.role == 'GRAPH_MAPS'}
     maps = {item.image: item.role for item in stack.entries if item.image and item.image.get("gu_map_signature")}
     by_hand = [item.name for item in stack.entries if item.image and item.parent_uid in groups
-               and item.image not in maps]
+               and item.image not in maps and "gu_bake" not in item.image]
     if maps:
         tiles = stack_tiles(stack)
         slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == mat}

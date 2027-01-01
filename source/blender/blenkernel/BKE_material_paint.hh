@@ -100,6 +100,12 @@ const char *move(MaterialPaintData &stack,
                  const PaintStackItem *target,
                  MoveLocation location);
 
+/**
+ * Identify the shape that a mesh map was baked from, without evaluating the object. Covers the
+ * stored mesh, its sculpted Multires detail and the named attributes, not the modifiers.
+ */
+uint64_t surface_hash(const Object &object, Span<StringRef> attributes);
+
 /** Stage a consistent revision across materials. Memfile undo uses a separate path. */
 bool write_with_sources(Main &bmain,
                         ReportList *reports,

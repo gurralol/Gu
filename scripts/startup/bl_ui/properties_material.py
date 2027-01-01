@@ -1235,7 +1235,11 @@ def draw_native_maps(layout, stack):
             if group.role == 'SCULPT_MAPS':
                 layout.label(text=entry.name, icon=icon)
             else:
-                op = layout.operator('material.bind_native_map', text=f"{entry.name} · {entry.image.name}", icon=icon)
+                from bl_operators.paint_bake import LABELS
+                made = ("Baked" if "gu_bake" in entry.image else "Automatic" if "gu_map_signature" in entry.image
+                        else entry.image.name)
+                op = layout.operator('material.bind_native_map', icon=icon,
+                                     text=f"{LABELS.get(entry.role, entry.name.title())} · {made}")
                 op.role, op.image = entry.role, entry.image.name
 
 
@@ -1309,10 +1313,13 @@ def draw_native_paint(layout, context, material, *, compact=False):
     if compact:
         return
 
-    if not stack.locked and any(e.role in {'GRAPH_MAPS', 'SCULPT_MAPS'} for e in stack.entries):
+    if not stack.locked and context.object and context.object.type == 'MESH':
+        from bl_operators.paint_bake import baked, draw_bake, fits
         head, body = native_section(layout, "gu_native_maps")
-        head.label(text="Mesh Maps")
+        stale = baked(stack) and fits(material) is False
+        head.label(text="Mesh Maps: Out of Date" if stale else "Mesh Maps", icon='ERROR' if stale else 'NONE')
         if body:
+            draw_bake(body, context, material)
             draw_native_maps(body.column(align=True), stack)
     baseline = material.get('_gu_native_asset_v1')
     if not stack.locked and hasattr(baseline, 'get') and isinstance(baseline.get('revision'), int):
