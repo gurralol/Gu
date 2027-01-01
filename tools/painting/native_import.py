@@ -462,6 +462,73 @@ def copy_map(stack, role):
         raise
 
 
+def animation_paths(material):
+    """Only remap properties with identical units, bounds and meaning."""
+    adt = material.animation_data
+    if not adt:
+        return {}
+    if adt.drivers or adt.nla_tracks or adt.use_tweak_mode:
+        raise ValueError("Material drivers and NLA require separate path migration")
+    if not adt.action:
+        return {}
+    if not adt.action_slot:
+        raise ValueError("Missing animated material action slot")
+    stack = material.paint_stack
+    destinations = {}
+
+    def add(owner, prop, uid, field='opacity', size=1, start=0):
+        for i in range(size):
+            destinations[owner.path_from_id(prop), i] = uid, field, start + i
+
+    for group in stack.groups:
+        add(group, 'opacity', group_id(group))
+    for layer in stack.layers:
+        add(layer, 'opacity', layer.uid)
+        add(layer, 'color', layer.color_settings.uid or key(layer.uid, 'color'), 'value', 3)
+        for effect in layer.effects:
+            if effect.kind in {'GENERATOR', 'SOURCE'}:
+                add(effect, 'strength', effect.uid)
+            else:
+                add(effect, 'mix', effect.uid)
+    paths = {}
+    for layer in adt.action.layers:
+        for strip in layer.strips:
+            bag = strip.channelbag(adt.action_slot)
+            if not bag:
+                continue
+            for curve in bag.fcurves:
+                path = (curve.data_path, curve.array_index)
+                if path not in destinations:
+                    raise ValueError(f"Unsupported material animation path {curve.data_path}")
+                paths[path] = destinations[path]
+    return paths
+
+
+def copy_animation(material, result):
+    paths = animation_paths(material)
+    if not paths:
+        return
+    original = material.animation_data
+    action = original.action.copy()
+    try:
+        slot = next(slot for slot in action.slots if slot.identifier == original.action_slot.identifier)
+        for layer in action.layers:
+            for strip in layer.strips:
+                bag = strip.channelbag(slot)
+                if not bag:
+                    continue
+                for curve in bag.fcurves:
+                    uid, field, index = paths[curve.data_path, curve.array_index]
+                    target = result.native_paint.entries[uid]
+                    curve.data_path = target.path_from_id(field)
+                    curve.array_index = index
+        result.animation_data.action = action
+        result.animation_data.action_slot = slot
+    except Exception:
+        bpy.data.actions.remove(action)
+        raise
+
+
 def issues(material, *, reference_size=None, bounds=None):
     """Report unsupported features before allocating IDs or changing any source."""
     if material.native_paint.version:
@@ -585,8 +652,12 @@ def issues(material, *, reference_size=None, bounds=None):
                     yield str(error)
             if image and (image.is_dirty or not image.packed_files or image.is_missing):
                 yield f"{image.name} needs a saved, packed source"
-    if material.animation_data or material.node_tree.animation_data:
-        yield "Animated material requires path migration"
+    if material.node_tree.animation_data:
+        yield "Animated shader requires path migration"
+    try:
+        animation_paths(material)
+    except ValueError as error:
+        yield str(error)
 
 
 def key(uid, role):
@@ -812,6 +883,7 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None):
             if node.get('paint_uid') and node.type == 'TEX_IMAGE' and node.image in duplicates:
                 node.image = duplicates[node.image]
         result.use_fake_user = True
+        copy_animation(material, result)
         return result
     except Exception:
         bpy.data.materials.remove(result)

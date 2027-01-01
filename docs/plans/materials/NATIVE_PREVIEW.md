@@ -168,6 +168,9 @@ channels and layer sources before using the candidate. A clean preflight cannot
 guarantee equivalence for hand-edited graphs. Some procedural layers, animated
 materials, custom outputs, nested effects and external references remain outside
 the tested conversion set. Keep those projects on the existing workflow.
+For an active material action, the importer copies the action and remaps
+layer and group opacity, layer color, filter mix and generator strength
+to stable native IDs. Drivers, NLA and unsupported paths block conversion.
 
 The reader can convert ordinary legacy Draw and erase histories. It copies
 the original canvas and resolves each recorded gesture into per-tile coverage.

@@ -93,6 +93,63 @@ def live_stack(folder):
     print("PASS live animated keys, frame changes, background rendering and reload")
 
 
+def migrate(folder):
+    from bl_operators import material_layers
+    from bl_operators.material_stack_v2 import add_effect
+    from bpy_extras.anim_utils import animdata_get_channelbag_for_assigned_slot
+    sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools/painting'))
+    import native_import
+    from backend_corpus import maps
+    bpy.ops.wm.read_factory_settings()
+    mat = material()
+    mat.use_fake_user = True
+    stack = mat.paint_stack
+    stack.resolution = 64
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    layer = stack.active
+    layer.fill = True
+    layer.paint_rgb = False
+    material_layers.folder(stack, [layer.uid], "Ink", "")
+    group = stack.groups['Ink']
+    effect = add_effect(layer, 'Amount', kind='FILL', value=.3)
+    for frame, value in ((1, .2), (7, .8)):
+        layer.opacity = value
+        layer.color = (value, .5, 1-value)
+        effect.mix = value
+        group.opacity = 1-value
+        assert group.keyframe_insert(data_path="opacity", frame=frame)
+        for owner, prop in ((layer, 'color'), (layer, 'opacity'), (effect, 'mix')):
+            assert owner.keyframe_insert(data_path=prop, frame=frame)
+    uid = layer.uid
+    original = mat.animation_data.action
+
+    def paths(m):
+        return [(f.data_path, f.array_index) for f in animdata_get_channelbag_for_assigned_slot(m.animation_data).fcurves]
+
+    before = paths(mat)
+    converted = native_import.convert_copy(mat)
+    assert converted.animation_data.action != original and mat.animation_data.action == original
+    assert len(before) == 6 and len(paths(converted)) == len(before)
+    assert paths(mat) == before and all(p.startswith('native_paint.entries[') for p, _ in paths(converted))
+    expected = {}
+    for frame in (1, 3, 5, 7):
+        bpy.context.scene.frame_set(frame)
+        expected[frame] = dict(maps(mat))['color']
+    assert np.any(expected[1] != expected[7])
+    layer.keyframe_insert(data_path='visible', frame=1)
+    assert any("Unsupported material animation path" in msg for msg in native_import.issues(mat))
+    bpy.context.object.active_material = converted
+    path = str(folder / 'converted.blend')
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    for frame in (7, 3, 1, 5):
+        bpy.context.scene.frame_set(frame)
+        np.testing.assert_allclose(evaluate('color'), expected[frame], atol=1e-5, rtol=0)
+    assert material().native_paint.entries[uid].opacity > .5
+    print("PASS independent migrated action, interpolated keys, unsupported path refusal and reload")
+
+
 with tempfile.TemporaryDirectory() as tmp:
     keyed_stack(Path(tmp))
     live_stack(Path(tmp))
+    migrate(Path(tmp))
