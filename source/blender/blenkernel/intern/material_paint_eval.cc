@@ -27,6 +27,7 @@
 #include "BLI_vector.hh"
 
 #include "DEG_depsgraph.hh"
+#include "DEG_depsgraph_query.hh"
 
 #include "DNA_image_types.h"
 #include "DNA_node_types.h"
@@ -1861,7 +1862,9 @@ static const char *live_images(Material &material, Image *(&outputs)[4])
   return nullptr;
 }
 
-const char *refresh_live(Material &material, const bool pack)
+static const char *refresh_live_stack(Material &material,
+                                      const MaterialPaintData &stack,
+                                      const bool pack)
 {
   Image *outputs[4] = {};
   if (const char *error = live_images(material, outputs)) {
@@ -1870,7 +1873,6 @@ const char *refresh_live(Material &material, const bool pack)
   if (!outputs[0]) {
     return nullptr;
   }
-  const MaterialPaintData &stack = material.native_paint;
   for (int i = 0; i < (outputs[3] ? 4 : 3); i++) {
     Image &image = *outputs[i];
     bool changed = false;
@@ -1902,6 +1904,27 @@ const char *refresh_live(Material &material, const bool pack)
     }
   }
   return nullptr;
+}
+
+const char *refresh_live(Material &material, const bool pack)
+{
+  return refresh_live_stack(material, material.native_paint, pack);
+}
+
+void refresh_animated(Main &main, const Depsgraph &depsgraph)
+{
+  if (!BLI_thread_is_main() || !DEG_id_type_updated(&depsgraph, ID_MA)) {
+    return;
+  }
+  for (Material &material : main.materials) {
+    if (!material.native_paint.version || !material.adt || !marker(material.id.properties, live_tag)) {
+      continue;
+    }
+    const Material *evaluated = DEG_get_evaluated(&depsgraph, &material);
+    if (evaluated && evaluated != &material) {
+      refresh_live_stack(material, evaluated->native_paint, false);
+    }
+  }
 }
 
 void refresh_live(Main &main, const Set<Image *> &changed)

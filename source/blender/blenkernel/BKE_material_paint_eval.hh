@@ -12,6 +12,7 @@
 #include "BLI_vector.hh"
 
 namespace blender {
+struct Depsgraph;
 struct Main;
 struct Material;
 struct MaterialPaintData;
@@ -72,6 +73,8 @@ inline constexpr char output_tag[] = "_gu_native_output_v1";
 const char *refresh_live(Material &material, bool pack = false);
 /** Refresh each live material using one or more changed images once per transaction. */
 void refresh_live(Main &main, const Set<Image *> &changed);
+/** Sample evaluated keys while retaining ownership of the original live images. */
+void refresh_animated(Main &main, const Depsgraph &depsgraph);
 
 struct Snapshot;
 

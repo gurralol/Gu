@@ -77,6 +77,7 @@
 #include "BKE_lib_query.hh"
 #include "BKE_lib_remap.hh"
 #include "BKE_main.hh"
+#include "BKE_material_paint_eval.hh"
 #include "BKE_mesh_types.hh"
 #include "BKE_node_legacy_types.hh"
 #include "BKE_node_runtime.hh"
@@ -3051,6 +3052,9 @@ void BKE_scene_graph_update_for_newframe_ex(Depsgraph *depsgraph, const bool cle
     if (pass == 0) {
       const float frame = BKE_scene_frame_get(scene);
       DEG_evaluate_on_framechange(depsgraph, frame, DEG_EVALUATE_SYNC_WRITEBACK_YES);
+      /* Animated paint properties bypass RNA update callbacks. Publish the
+       * evaluated frame before frame-change handlers and the second pass. */
+      bke::material_paint::refresh_animated(*bmain, *depsgraph);
     }
     else {
       DEG_evaluate_on_refresh(depsgraph, DEG_EVALUATE_SYNC_WRITEBACK_YES);

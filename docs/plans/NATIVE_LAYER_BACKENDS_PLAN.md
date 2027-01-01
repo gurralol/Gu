@@ -128,7 +128,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.1d Protect shader keyframes, NLA and drivers during publish and disconnect while keeping upstream animation working.
 - [x] 18.1e Restore edited shader defaults on disconnect and refuse conflicting edits before changing any output.
 - [x] 18.1f Address animated native entries by escaped stable identity and verify independent keys across reorder and reload.
-- [ ] 18.1g Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
+- [x] 18.1g Synchronize live output textures on animated frame changes and verify keyframed background renders and cold reload.
+- [ ] 18.1h Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
 - [x] 18.2a Export standard and sparse tiled EXR maps from native data to a new directory without a shader.
 - [ ] 18.2b Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
@@ -666,6 +667,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.4f — All 29 native CTests passed. Nine projected edits matched full frames with repeat, mirror and clamp, negative scale, rotation and a wrapped blur. Partial updates touched 128–188 of 256 output blocks. Large region lists fall back to full refresh. Filter inputs still compile in full.
 
 18.1f — Reproduced missing RNA path creation. Native keys use escaped item UIDs. New native_animation passed opacity and color key insertion, interpolation, same-name layer reorder, node-free output and cold reload. native_live, publish and layer passed.
+
+18.1g — Reproduced stale live color after frame_set with 2048 of 4096 values wrong. Main-thread frame updates now use the evaluated stack. Cycles and EEVEE background stills and two-frame sequences passed after reload. Live, publish and recovery CTests passed. Threaded UI renders and motion blur remain unverified.
 
 ## Part II — Harden and optimize native sculpt layers
 

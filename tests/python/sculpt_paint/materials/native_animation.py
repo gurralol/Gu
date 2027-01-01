@@ -56,5 +56,43 @@ def keyed_stack(folder):
     print("PASS escaped animation paths, reordered opacity and color keys, subrange and reload")
 
 
+def live_stack(folder):
+    from native_publish import edit, publish, verify, render
+    bpy.ops.wm.read_factory_settings()
+    stack = material().native_paint
+    stack.initialize(resolution=32)
+    assert edit(action='FILL') == {'FINISHED'}
+    channel = next(e for e in stack.entries if e.role == 'color')
+    for frame, color in ((1, (1, .001, .001)), (3, (.001, .001, 1))):
+        channel.value = (*color, 1)
+        assert channel.keyframe_insert(data_path='value', frame=frame)
+    assert publish(live=True) == {'FINISHED'}
+    scene = bpy.context.scene
+    for frame in (1, 3, 2):
+        scene.frame_set(frame)
+        verify()
+    path = str(folder / 'live.blend')
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    scene = bpy.context.scene
+    for engine in ['CYCLES'] + (['BLENDER_EEVEE'] if '--eevee' in sys.argv else []):
+        for frame, index in ((1, 0), (3, 2)):
+            scene.frame_set(frame)
+            verify()
+            rgb = render(folder, engine, f'{engine}-{frame}')
+            assert rgb[index] > rgb[2-index] + .1, (engine, frame, rgb)
+        # Exercise the renderer's own frame advancement without frame_set.
+        scene.frame_start, scene.frame_end, scene.frame_step = 1, 3, 2
+        scene.render.filepath = str(folder / (engine + '-sequence-####'))
+        assert bpy.ops.render.render(animation=True) == {'FINISHED'}
+        for frame, index in ((1, 0), (3, 2)):
+            image = bpy.data.images.load(scene.render.frame_path(frame=frame))
+            rgb = np.array(image.pixels[:]).reshape(96, 96, 4)[38:58, 38:58, :3].mean(axis=(0, 1))
+            bpy.data.images.remove(image)
+            assert rgb[index] > rgb[2-index] + .1, (engine, frame, rgb)
+    print("PASS live animated keys, frame changes, background rendering and reload")
+
+
 with tempfile.TemporaryDirectory() as tmp:
     keyed_stack(Path(tmp))
+    live_stack(Path(tmp))
