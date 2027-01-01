@@ -49,6 +49,7 @@ enum LayerAction {
   AddFilter,
   AddAnchor,
   RemoveEffect,
+  AddPaintEffect,
 };
 
 static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, bool up)
@@ -405,6 +406,27 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
     {
       return "Select an effect on an unlocked layer";
     }
+    if (owner->kind == PAINT_STACK_EFFECT &&
+        ELEM(StringRef(owner->role), "MASK.PAINT", "MASK.SOURCE"))
+    {
+      PaintStackItem *target = nullptr;
+      for (PaintStackItem &item : stack.items) {
+        if (STREQ(item.source_uid, owner->uid)) {
+          return "Remove dependent paint items first";
+        }
+        if (STREQ(item.parent_uid, owner->uid)) {
+          target = &item;
+        }
+      }
+      if (target) {
+        if (const char *error = remove(stack, *target)) {
+          return error;
+        }
+        if (!stack.active_uid[0]) {
+          STRNCPY_UTF8(stack.active_uid, layer->uid);
+        }
+      }
+    }
     return remove(stack, *owner);
   }
   PaintStackItem *last = stack.items.last();
@@ -444,6 +466,18 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
       }
       owner = color;
     }
+    if (action == AddPaintEffect) {
+      if (owner->kind != PAINT_STACK_LAYER) {
+        return "Select a layer for the mask effect";
+      }
+      PaintStackItem *effect = nullptr;
+      if (const char *error = append(stack, PAINT_STACK_EFFECT, name.c_str(), owner->uid,
+                                     nullptr, "MASK.PAINT", nullptr, nullptr, effect))
+      {
+        return error;
+      }
+      owner = effect;
+    }
     const auto kind = action == AddMask ? PAINT_STACK_MASK : PAINT_STACK_TARGET;
     if (action == AddCanvas && owner->kind == PAINT_STACK_LAYER) {
       PaintStackItem *channel = nullptr;
@@ -469,7 +503,7 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
         return "Paint owner already has this canvas";
       }
     }
-    const bool mask = kind == PAINT_STACK_MASK;
+    const bool mask = kind == PAINT_STACK_MASK || action == AddPaintEffect;
     const bool height = !mask && STREQ(owner->role, "height");
     const bool vector = !mask && vector_channel(owner->role);
     const float white[4] = {1, 1, 1, 1};
@@ -569,6 +603,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {AddFill, "FILL", 0, "Add Fill Layer", ""},
       {AddGroup, "GROUP", 0, "Add Group", ""},
       {AddMask, "MASK", 0, "Add Mask", ""},
+      {AddPaintEffect, "PAINT_MASK", 0, "Add Paint Mask Effect", ""},
       {AddFilter, "FILTER", 0, "Add Filter", ""},
       {AddAnchor, "ANCHOR", 0, "Add Anchor", ""},
       {RemoveEffect, "REMOVE_EFFECT", 0, "Remove Effect", ""},

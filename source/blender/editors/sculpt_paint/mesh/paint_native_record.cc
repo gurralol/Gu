@@ -363,8 +363,9 @@ static const char *stage_record(bContext *C,
   if (!item || !image || !ID_IS_EDITABLE(image) || ID_IS_OVERRIDE_LIBRARY(image)) {
     return "Select an unlocked paint canvas";
   }
-  const bool mask = item->kind == PAINT_STACK_MASK;
   const PaintStackItem *parent = find(stack, item->parent_uid);
+  const bool mask = item->kind == PAINT_STACK_MASK ||
+                    (parent && parent->kind == PAINT_STACK_EFFECT && STREQ(parent->role, "MASK.PAINT"));
   if (!mask && (!parent || parent->kind != PAINT_STACK_CHANNEL || !color_channel(parent->role))) {
     return "Select a color or mask canvas for recorded dabs";
   }

@@ -165,6 +165,12 @@ def issues(material):
         for effect in layer.effects:
             if effect.version == 1 and not effect.mask_group and filter_parameters(effect) is not None:
                 continue
+            if (effect.version == 1 and effect.target == 'MASK' and not effect.mask_group and
+                    effect.frozen and (effect.kind == 'PAINT' or (effect.kind == 'SOURCE' and not effect.noise))):
+                image = effect.frozen
+                if image.is_dirty or not image.packed_files or image.is_missing or '_gu_history' in image:
+                    yield f"{effect.name} requires a packed mask without legacy history"
+                continue
             source = next((e for e in stack.layers if e.uid == effect.anchor_uid), None)
             if (not source or effect.kind != 'SOURCE' or effect.mask_group or effect.frozen or
                     effect.anchor_channel not in ('coverage', *paint_stack.CHANNELS) or
@@ -258,9 +264,23 @@ def convert_copy(material, *, detach=True):
                     op.mask_operation = effect.operation
                     op.hidden = not effect.enabled
                     continue
-                anchor = native.add('REFERENCE', name=effect.name, parent_uid=item.uid,
-                                    role="anchor." + effect.anchor_channel, uid=effect.uid,
-                                    source_uid=effect.anchor_uid)
+                if effect.frozen:
+                    anchor = native.add('EFFECT', name=effect.name, parent_uid=item.uid,
+                                        role='MASK.' + effect.kind, uid=effect.uid)
+                    target = native.add('TARGET', image=duplicate(effect.frozen), parent_uid=anchor.uid,
+                                        uid=key(effect.uid, 'image'))
+                    target.locked = effect.kind == 'SOURCE'
+                    if effect.kind == 'PAINT':
+                        if layer == legacy.active and effect.frozen == paint_stack.layer_canvas(layer):
+                            native.select(target.uid)
+                        anchor.opacity = effect.mix
+                        anchor.mask_operation = effect.operation
+                        anchor.hidden = not effect.enabled
+                        continue
+                else:
+                    anchor = native.add('REFERENCE', name=effect.name, parent_uid=item.uid,
+                                        role="anchor." + effect.anchor_channel, uid=effect.uid,
+                                        source_uid=effect.anchor_uid)
                 anchor.opacity = effect.strength
                 anchor.mask_operation = effect.operation
                 anchor.value = (effect.threshold, effect.width, effect.edge_width, effect.mix)
@@ -294,7 +314,7 @@ def convert_copy(material, *, detach=True):
                                   uid=key(layer.uid, 'mask'))
                 mask.hidden = not layer.use_mask
                 mask.invert = layer.invert_mask
-                if layer == legacy.active and layer.edit_mask:
+                if layer == legacy.active and layer.mask == paint_stack.layer_canvas(layer):
                     native.select(mask.uid)
         if not native.is_valid or not native.active_uid:
             raise ValueError("No matching paint target")

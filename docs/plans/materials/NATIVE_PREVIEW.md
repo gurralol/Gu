@@ -59,6 +59,12 @@ order. Use whole pixels from 1 to 512 for the radius, positive gamma and
 exposures from −16 to 16. The experimental controls expose raw values.
 An invalid setting stops evaluation until corrected.
 
+**Add Paint Mask Effect** creates a white mask at the current position in the
+effect list. Use **Paint Mask** to target its alpha. Set Combine and Mix to
+control how it interacts with earlier effects. A converted frozen reference
+has its own packed mask image. Its threshold, edge width, mix, strength and
+inversion remain editable. Its original pixels start locked.
+
 Choose **Add Anchor** on an upper layer to use a lower layer's coverage or
 channel contribution as a mask. Color uses luminance. Adjust the threshold,
 transition width and strength. Edge is an outer band from 0 to 32 pixels.

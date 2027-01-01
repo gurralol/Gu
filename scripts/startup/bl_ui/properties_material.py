@@ -501,12 +501,19 @@ def draw_native_effects(layout, stack, layer):
     row = col.row(align=True)
     row.menu("MATERIAL_MT_native_filter", text="Add Filter", icon='ADD')
     row.menu("MATERIAL_MT_native_anchor", text="Add Anchor", icon='LINKED')
+    op = col.operator("paint.native_layer", text="Add Paint Mask Effect", icon='BRUSH_DATA')
+    op.action, op.uid, op.name = 'PAINT_MASK', layer.uid, "Paint Mask"
     for item in stack.entries:
         if item.parent_uid != layer.uid:
             continue
         target, _, kind = item.role.partition('.')
         anchor = item.kind == 'REFERENCE' and (target == 'anchor' or item.role == 'coverage')
-        if anchor:
+        mask_image = item.kind == 'EFFECT' and item.role in {'MASK.SOURCE', 'MASK.PAINT'}
+        if mask_image:
+            title = item.name
+            anchor = kind == 'SOURCE'
+            labels = ("Threshold", "Width", "Edge", "Mix") if anchor else ()
+        elif anchor:
             source = stack.entries.get(item.source_uid)
             title = f"{source.name} · {(kind or 'coverage').title()}"
             labels = ("Threshold", "Width", "Edge", "Mix") if kind else ("Threshold", "Width", "Edge")
@@ -528,7 +535,18 @@ def draw_native_effects(layout, stack, layer):
         settings = box.column(align=True)
         settings.active = not item.hidden
         settings.prop(item, 'opacity', text="Strength" if anchor else "Mix", slider=True)
-        if anchor or (target == 'MASK' and kind == 'FILL'):
+        if mask_image:
+            canvas = next((e for e in stack.entries if e.parent_uid == item.uid and e.kind == 'TARGET'), None)
+            if canvas and canvas.image:
+                if anchor:
+                    settings.label(text=canvas.image.name, icon='IMAGE_DATA', translate=False)
+                else:
+                    op = settings.operator("paint.native_layer", text="Paint Mask", icon='BRUSH_DATA',
+                                           depress=canvas.uid == stack.active_uid)
+                    op.action, op.uid = 'SELECT', canvas.uid
+            else:
+                settings.label(text="Missing mask source", icon='ERROR')
+        if anchor or mask_image or (target == 'MASK' and kind == 'FILL'):
             settings.prop(item, 'mask_operation', text="Combine")
         if anchor:
             settings.prop(item, 'invert', text="Invert")
@@ -610,7 +628,7 @@ def draw_native_paint(layout, context, material):
     if active and active.image:
         layout.label(text=active.image.name, icon='IMAGE_DATA', translate=False)
         parent = stack.entries.get(active.parent_uid)
-        if active.kind == 'MASK' or (parent and parent.role == 'color'):
+        if active.kind == 'MASK' or (parent and parent.role in {'color', 'MASK.PAINT'}):
             armed = material.get("_gu_record_canvas") == active.uid
             layout.operator("paint.native_record", text="Record Strokes", icon='REC',
                             depress=armed).action = 'ARM'

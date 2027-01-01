@@ -86,7 +86,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.2c Compile ordered, chained coverage and channel anchors, including clipped sources, edge bands and mixed operations.
 - [ ] 17.2d Finish channel effects, transformed sampling footprints and invalidation for global operations.
 - [x] 17.3a Port uniform fills, levels, color, blur and sharpen on ordered masks and channel values. Compare edge clamping and wrapping against the original evaluator.
-- [ ] 17.3b Port procedural sources, mesh maps, generators, remaining filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3b Read painted and frozen mask sources as independent native canvases. Test raw alpha, threshold, edge, blend and cache invalidation through migration and reopen.
+- [ ] 17.3c Port procedural sources, mesh maps, generators, remaining filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [ ] 17.4c Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
@@ -329,6 +330,14 @@ replay. A disarmed neighbor and a damaged history on either side preserved
 all pixels, IDs, image counts and users. native_record, native_layer and
 native_sparse passed. Recording requires separate images and explicit arming
 for adjacent materials. The pixel budget applies to the whole gesture.
+
+17.3b — native_mask_images matched independent V2 results for all four
+channels at 1e-5 with raw painted alpha, inverted frozen edges and ordered
+mask combinations. Verified source isolation, cache invalidation, recording,
+creation, removal and cold reopen. native_filters, native_anchor, native_layer
+and native_sparse passed. 99 regressions passed on the preceding build.
+The first foreground native_ui run crashed reading the render list during
+GPU cleanup. The repeat passed. Track the preview race separately in 19.1d.
 
 ## Part II — Harden and optimize native sculpt layers
 

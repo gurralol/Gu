@@ -176,6 +176,11 @@ static bool is_anchor(const PaintStackItem &item)
          (STREQ(item.role, "coverage") || StringRef(item.role).startswith("anchor."));
 }
 
+static bool is_image_mask(const PaintStackItem &item)
+{
+  return item.kind == PAINT_STACK_EFFECT && ELEM(StringRef(item.role), "MASK.PAINT", "MASK.SOURCE");
+}
+
 static float combine_mask(const int operation, const float previous, const float value)
 {
   switch (operation) {
@@ -534,6 +539,26 @@ struct EffectCompiler {
     return filter::apply(item, *result, stack.resolution, false, false, remaining);
   }
 
+  const char *mask_image(const PaintStackItem &item, MaskField &field)
+  {
+    const PaintStackItem *target = child(stack, item, PAINT_STACK_TARGET);
+    Plane plane;
+    if (!target || !load_plane(pool, *target->image, tile, stack.resolution, plane)) {
+      return "Missing mask source or tile";
+    }
+    field = allocate();
+    if (!field) {
+      return "Image mask exceeds the memory budget";
+    }
+    /* Legacy paint and frozen reference images store coverage in alpha. */
+    threading::parallel_for(field->index_range(), 4096, [&](const IndexRange range) {
+      for (const int64_t i : range) {
+        (*field)[i] = plane.alpha(i);
+      }
+    });
+    return nullptr;
+  }
+
   const char *mask(const PaintStackItem &layer, MaskField &result)
   {
     if (const MaskField *cached = masks.lookup_ptr(layer.uid)) {
@@ -552,11 +577,13 @@ struct EffectCompiler {
         }
         continue;
       }
-      if (!is_anchor(item)) {
+      const bool image = is_image_mask(item);
+      if (!is_anchor(item) && !image) {
         continue;
       }
       const bool legacy = STREQ(item.role, "coverage");
-      const float mix = legacy ? 1 : item.value[3];
+      const bool raw = STREQ(item.role, "MASK.PAINT");
+      const float mix = raw ? item.opacity : (legacy ? 1 : item.value[3]);
       const float threshold = item.value[0], width = item.value[1];
       if (!std::isfinite(threshold) || !std::isfinite(width) || width < 0 ||
           !std::isfinite(item.value[2]) || item.value[2] < 0 || item.value[2] > 32 ||
@@ -568,11 +595,18 @@ struct EffectCompiler {
         continue;
       }
       MaskField input;
-      const StringRef role = legacy ? StringRef("coverage") : StringRef(item.role).drop_prefix(7);
-      if (const char *error = signal(*find(stack, item.source_uid), role, input)) {
-        return error;
+      if (image) {
+        if (const char *error = mask_image(item, input)) {
+          return error;
+        }
       }
-      if (item.value[2] > 0) {
+      else {
+        const StringRef role = legacy ? StringRef("coverage") : StringRef(item.role).drop_prefix(7);
+        if (const char *error = signal(*find(stack, item.source_uid), role, input)) {
+          return error;
+        }
+      }
+      if (!raw && item.value[2] > 0) {
         if (const char *error = outer_band(input, int(item.value[2]))) {
           return error;
         }
@@ -586,11 +620,14 @@ struct EffectCompiler {
       }
       threading::parallel_for(result->index_range(), 4096, [&](const IndexRange range) {
         for (const int64_t i : range) {
-          const float t = width > 0 ?
-                              std::clamp(((*input)[i] - threshold) / width + 0.5f, 0.0f, 1.0f) :
-                              float((*input)[i] >= threshold);
-          const float smooth = t * t * (3 - 2 * t);
-          const float value = item.opacity * ((item.flags & Invert) ? 1 - smooth : smooth);
+          float value = (*input)[i];
+          if (!raw) {
+            const float t = width > 0 ?
+                                std::clamp((value - threshold) / width + .5f, 0.0f, 1.0f) :
+                                float(value >= threshold);
+            const float smooth = t * t * (3 - 2 * t);
+            value = item.opacity * ((item.flags & Invert) ? 1 - smooth : smooth);
+          }
           const float previous = first ? 1.0f : (*result)[i];
           const float combined = first ? value : combine_mask(item.blend, previous, value);
           (*result)[i] = previous + mix * (combined - previous);
@@ -617,7 +654,7 @@ const char *EffectCompiler::compile(const StringRef role,
     }
   }
   for (const PaintStackItem &item : stack.items) {
-    if (item.kind == PAINT_STACK_EFFECT && !STREQ(item.role, "ADJUST") &&
+    if (item.kind == PAINT_STACK_EFFECT && !STREQ(item.role, "ADJUST") && !is_image_mask(item) &&
         motif_kind(item.role) == Motif::None && filter::kind(item) == filter::Kind::None)
     {
       return "Unsupported paint operation";
@@ -1029,8 +1066,7 @@ static const char *refresh_tile(const MaterialPaintData &stack,
                  size :
                  std::min(size, halo + int(std::clamp(item.value[0], 0.0f, 512.0f)));
     }
-    if (is_anchor(item) && std::isfinite(item.value[2]))
-    {
+    if ((is_anchor(item) || is_image_mask(item)) && std::isfinite(item.value[2])) {
       halo = std::min(size, halo + int(std::clamp(item.value[2], 0.0f, 32.0f)));
     }
   }
