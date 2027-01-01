@@ -85,7 +85,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4g Record image mask tips and anchored stamps on projected surfaces with frozen coverage.
 - [x] 16.4h Share stamp sampling with Image Editor recording and verify coverage across tile boundaries.
 - [x] 16.4i Record fixed-offset Image Editor clone colors from an immutable source snapshot with independent replay.
-- [ ] 16.4j Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4j Commit Paint Curve paths in both texture editors using resolved native dabs and verify independent replay and undo.
+- [ ] 16.4k Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -675,6 +676,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4f — native_animation compared evaluated colors at four frames after cold reload. Six F-curves migrated to an independent action by UID, retaining source paths and interpolation. Unsupported visibility animation blocked conversion. Frozen V1/V2 migration passed. Shader animation, drivers and NLA remain blocked.
 
 15.4g — All 30 native CTests and the V1/V2 corpus passed. The animation fixture now compares 15 curves across color, height, roughness and metallic, including linked pattern strength, scale and adjustments ending at defaults. Native scalar channels replicate the single editable component.
+
+16.4j — Simulated Enter after editing three path points in the Image Editor and 3D Viewport. Both committed one stroke, undid and redid exactly and replayed independently after brush changes. Line gestures, native_record and editor undo passed. Curves use constant pressure and fixed tip rotation.
 
 ## Part II — Harden and optimize native sculpt layers
 

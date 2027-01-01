@@ -46,6 +46,9 @@ drag to paint and release to apply. Ctrl erases. Escape cancels the gesture
 before any pixels change. The recorder uses circular dabs with brush radius,
 spacing, strength and pressure. Choose Line to join the press and release
 positions using the starting pressure. Space and Dots follow the drag.
+For a Paint Curve, edit the path first and press Enter to record it.
+The stored dabs use the current spacing and full pressure. Editing the path
+later leaves the recorded stroke unchanged.
 There is no brush preview during the drag.
 Both editors accept still image mask tips with View Plane mapping,
 fixed rotation and no mask pressure mapping. Choose Anchored and drag to

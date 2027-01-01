@@ -691,6 +691,14 @@ static wmOperatorStatus paintcurve_draw_exec(bContext *C, wmOperator * /*op*/)
   switch (mode) {
     case PaintMode::Texture2D:
     case PaintMode::Texture3D:
+      if (WM_operator_poll(C, WM_operatortype_find("PAINT_OT_native_record_draw", false))) {
+        PointerRNA props = WM_operator_properties_create("PAINT_OT_native_record_draw");
+        RNA_boolean_set(&props, "curve", true);
+        const wmOperatorStatus result = WM_operator_name_call(
+            C, "PAINT_OT_native_record_draw", wm::OpCallContext::InvokeDefault, &props, nullptr);
+        WM_operator_properties_free(&props);
+        return result;
+      }
       name = "PAINT_OT_image_paint";
       break;
     case PaintMode::Weight:

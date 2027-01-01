@@ -9,6 +9,7 @@
 
 #include "BKE_brush.hh"
 #include "BKE_context.hh"
+#include "BKE_curve.hh"
 #include "BKE_paint.hh"
 #include "BKE_paint_types.hh"
 #include "BKE_idprop.hh"
@@ -838,14 +839,13 @@ static void capture_cancel(bContext *C, wmOperator *op)
   ED_workspace_status_text(C, nullptr);
 }
 
-static bool capture_sample(bContext *C, wmOperator &op, const wmEvent &event, const int size)
+static bool capture_point(bContext *C,
+                          wmOperator &op,
+                          const float2 point,
+                          const float pressure,
+                          const int size)
 {
   Capture &capture = *static_cast<Capture *>(op.customdata);
-  /* Pen release may report zero pressure. A line uses the initial pressure
-   * across its full length regardless of intervening motion events. */
-  const float pressure = capture.line && capture.count ? capture.last_pressure :
-                                                         WM_event_tablet_data(&event, nullptr, nullptr);
-  const float2 point(event.mval[0], event.mval[1]);
   if (!capture.count) {
     capture.last = point;
     capture.last_pressure = pressure;
@@ -909,6 +909,39 @@ static bool capture_sample(bContext *C, wmOperator &op, const wmEvent &event, co
   return true;
 }
 
+static bool capture_sample(bContext *C, wmOperator &op, const wmEvent &event, const int size)
+{
+  Capture &capture = *static_cast<Capture *>(op.customdata);
+  /* Pen release may report zero pressure. A line uses the initial pressure
+   * across its full length regardless of intervening motion events. */
+  const float pressure = capture.line && capture.count ? capture.last_pressure :
+                                                         WM_event_tablet_data(&event, nullptr, nullptr);
+  return capture_point(C, op, float2(event.mval[0], event.mval[1]), pressure, size);
+}
+
+static bool capture_curve(bContext *C, wmOperator &op, const PaintCurve &curve, const int size)
+{
+  constexpr int steps = PAINT_CURVE_NUM_SEGMENTS;
+  for (int i = 1; i < curve.tot_points; i++) {
+    const auto &a = curve.points[i - 1].bez;
+    const auto &b = curve.points[i].bez;
+    float samples[steps + 1][2];
+    for (int axis = 0; axis < 2; axis++) {
+      BKE_curve_forward_diff_bezier(a.vec[1][axis], a.vec[2][axis], b.vec[0][axis],
+                                    b.vec[1][axis], &samples[0][axis], steps, sizeof(float[2]));
+    }
+    for (int j = i == 1 ? 0 : 1; j <= steps; j++) {
+      const float2 point(samples[j]);
+      if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+          !capture_point(C, op, point, 1.0f, size))
+      {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 static wmOperatorStatus capture_modal(bContext *C, wmOperator *op, const wmEvent *event)
 {
   Capture &capture = *static_cast<Capture *>(op->customdata);
@@ -943,6 +976,15 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
   Material &material = *capture_material(C);
   Paint *paint = BKE_paint_get_active_from_context(C);
   const Brush *brush = paint ? BKE_paint_brush(paint) : nullptr;
+  const bool path = brush && brush->stroke_method == BRUSH_STROKE_CURVE;
+  if (path && !RNA_boolean_get(op->ptr, "curve")) {
+    /* Keep clicks available for editing the curve. Only Draw Curve commits it. */
+    return OPERATOR_PASS_THROUGH;
+  }
+  if (path && (!brush->paint_curve || brush->paint_curve->tot_points < 2)) {
+    BKE_report(op->reports, RPT_ERROR, "Add at least two points to the paint curve");
+    return OPERATOR_CANCELLED;
+  }
   const bool clone = brush && brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_CLONE &&
                      CTX_wm_space_image(C);
   if (!brush || (!clone && brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW) ||
@@ -952,10 +994,10 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
     return OPERATOR_CANCELLED;
   }
   const bool anchored = brush->stroke_method == BRUSH_STROKE_ANCHORED;
-  if (!anchored &&
+  if (!anchored && !path &&
       !ELEM(brush->stroke_method, BRUSH_STROKE_SPACE, BRUSH_STROKE_DOTS, BRUSH_STROKE_LINE))
   {
-    BKE_report(op->reports, RPT_ERROR, "Choose Space, Dots, Anchored or Line for recorded strokes");
+    BKE_report(op->reports, RPT_ERROR, "Choose Space, Dots, Anchored, Curve or Line for recorded strokes");
     return OPERATOR_CANCELLED;
   }
   /* A fresh gesture must never inherit the previous operator's samples.
@@ -979,6 +1021,15 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
   RNA_float_set_array(op->ptr, "color", BKE_brush_color_get(paint, brush));
   RNA_float_set(op->ptr, "strength", BKE_brush_alpha_get(paint, brush));
   RNA_boolean_set(op->ptr, "erase", (event->modifier & KM_CTRL) || brush->blend == IMB_BLEND_ERASE_ALPHA);
+  if (path) {
+    const bool ok = capture_curve(C, *op, *brush->paint_curve, material.native_paint.resolution);
+    capture_cancel(C, op);
+    if (!ok) {
+      BKE_report(op->reports, RPT_ERROR, "Invalid or oversized paint curve");
+      return OPERATOR_CANCELLED;
+    }
+    return record_exec(C, op);
+  }
   capture_sample(C, *op, *event, material.native_paint.resolution);
   ED_workspace_status_text(C,
                            anchored ? "Recording stamp | Release to apply | Esc to cancel" :
@@ -1025,6 +1076,8 @@ void PAINT_OT_native_record(wmOperatorType *ot)
 void PAINT_OT_native_record_draw(wmOperatorType *ot)
 {
   PAINT_OT_native_record(ot);
+  PropertyRNA *curve = RNA_def_boolean(ot->srna, "curve", false, "Curve", "Resolve the current path");
+  RNA_def_property_flag(curve, PROP_SKIP_SAVE | PROP_HIDDEN);
   ot->name = "Record Stroke";
   ot->idname = "PAINT_OT_native_record_draw";
   ot->invoke = capture_invoke;

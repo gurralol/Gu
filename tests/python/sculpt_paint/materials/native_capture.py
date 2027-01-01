@@ -93,6 +93,39 @@ def exercise():
         assert not any(op.bl_idname == name for op in window.modal_operators)
 
     before = np.array(canvas().pixels[:])
+    if '--curve' in sys.argv:
+        with ctx.temp_override(area=area, region=region):
+            brush = ctx.tool_settings.image_paint.brush
+            brush.stroke_method = 'CURVE'
+            assert bpy.ops.paintcurve.new() == {'FINISHED'}
+            for x, y in ((-32, -10), (0, 25), (32, -10)):
+                location = (region.width // 2 + x, region.height // 2 + y)
+                assert bpy.ops.paintcurve.add_point(location=location) == {'FINISHED'}
+            np.testing.assert_array_equal(canvas().pixels[:], before)
+            assert '_gu_native_dabs' not in canvas()
+            bpy.ops.ed.undo_push(message="Path ready")
+        send('MOUSEMOVE')
+        yield .2
+        send('RET', 'PRESS')
+        send('RET', 'RELEASE')
+        yield .6
+        first = np.array(canvas().pixels[:])
+        assert np.any(first != before)
+        assert canvas()['_gu_native_dabs']['count'] == 1
+        assert bpy.ops.ed.undo() == {'FINISHED'}
+        yield .4
+        np.testing.assert_array_equal(canvas().pixels[:], before)
+        assert bpy.ops.ed.redo() == {'FINISHED'}
+        yield .4
+        np.testing.assert_array_equal(canvas().pixels[:], first)
+        ctx.tool_settings.image_paint.brush.stroke_method = 'SPACE'
+        ctx.tool_settings.image_paint.unified_paint_settings.size = 17
+        assert bpy.ops.paint.native_record(action='TOGGLE', index=0) == {'FINISHED'}
+        np.testing.assert_array_equal(canvas().pixels[:], before)
+        assert bpy.ops.paint.native_record(action='TOGGLE', index=0) == {'FINISHED'}
+        np.testing.assert_array_equal(canvas().pixels[:], first)
+        print("PASS Paint Curve recording, undo, redo and independent replay", flush=True)
+        return
     yield from gesture(cancel=True, detour=line or stamp)
     np.testing.assert_array_equal(canvas().pixels[:], before)
     assert '_gu_native_dabs' not in canvas()
