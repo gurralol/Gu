@@ -153,3 +153,56 @@ def live_copies(folder):
 
 with tempfile.TemporaryDirectory() as directory:
     live_copies(Path(directory))
+
+
+def live_optional(folder):
+    bpy.ops.wm.read_factory_settings()
+    obj = bpy.context.object
+    mat = obj.active_material
+    stack = mat.native_paint
+    stack.initialize(resolution=32)
+    layer = stack.add('LAYER')
+    layer.fill, layer.opacity = True, .5
+    stack.add('CHANNEL', role='color', parent_uid=layer.uid)
+    for role in ('ior', 'emission', 'subsurface_radius'):
+        channel = stack.add('CHANNEL', role=role, parent_uid=layer.uid)
+        channel.value, channel.opacity = (2, .4, .7, 1), .5
+        binding = stack.add('EFFECT', role='OUTPUT.' + role, parent_uid=layer.uid)
+        binding.value = (1, 1, 1, 1)
+        binding.shader_output = True
+    # Export an additional IOR contribution without connecting it to the shader.
+    overlay = stack.add('LAYER')
+    overlay.fill, overlay.opacity = True, .75
+    stack.add('CHANNEL', role='color', parent_uid=overlay.uid)
+    stack.add('CHANNEL', role='ior', parent_uid=overlay.uid).value = (3, 3, 3, 1)
+    stack.add('EFFECT', role='OUTPUT.ior', parent_uid=overlay.uid).value = (1, 1, 1, 1)
+    assert bpy.ops.paint.native_publish(live=True) == {'FINISHED'}
+
+    def outputs(material):
+        return {n.get('_gu_native_output_v1'): np.array(n.image.pixels[:4])
+                for n in material.node_tree.nodes if n.type == 'TEX_IMAGE' and n.get('_gu_native_output_v1')}
+
+    reference = outputs(mat)
+    assert len(reference) == 6 and reference[5][3] == .25
+    fields = {role: evaluate(role) for role in ('ior', 'emission', 'subsurface_radius')}
+    np.testing.assert_allclose(fields['ior'][0, 0], (2.5625, 2.5625, 2.5625, 1))
+    np.testing.assert_allclose(reference[16], (2, 2, 2, .25))
+    for mode in ('MERGE', 'FLATTEN'):
+        assert op(action=mode, name=mode) == {'FINISHED'}
+    for reload_file in (False, True):
+        if reload_file:
+            path = str(folder / 'optional.blend')
+            bpy.ops.wm.save_as_mainfile(filepath=path)
+            bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+        for mode in ('MERGE', 'FLATTEN'):
+            copy = bpy.context.object.active_material = bpy.data.materials[mode]
+            actual = outputs(copy)
+            for key, rgba in reference.items():
+                np.testing.assert_allclose(actual[key], rgba, atol=1e-6, err_msg=mode + str(key))
+            for role, field in fields.items():
+                np.testing.assert_allclose(evaluate(role), field, atol=1e-6)
+    print("PASS independent optional shader coverage and export defaults after merge, flatten and reload")
+
+
+with tempfile.TemporaryDirectory() as directory:
+    live_optional(Path(directory))

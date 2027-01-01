@@ -572,21 +572,62 @@ static const char *flatten_copy(
       {
         return error;
       }
-      Image *image;
-      const char *error = bake_output(main, input, role, role, image);
-      if (image) {
-        created.append(image);
+      /* The renderer receives only opted-in contributions. The exported
+       * channel also includes its default and any export-only layers. */
+      const std::string key = std::string("OUTPUT.") + role;
+      const PaintStackItem *base = nullptr;
+      bool live = false, separate = STREQ(role, "tangent_normal");
+      for (const PaintStackItem &item : input.items) {
+        if (item.kind == PAINT_STACK_EFFECT && item.role == key) {
+          if (!base) {
+            base = &item;
+          }
+          live |= (item.flags & ShaderOutput) != 0;
+          separate |= !(item.flags & ShaderOutput);
+        }
+        if (item.kind == PAINT_STACK_TARGET && STREQ(item.role, "SHADER_BAKE")) {
+          const auto *binding = find(input, item.parent_uid);
+          separate |= binding && binding->role == key;
+        }
       }
-      if (error) {
+      PaintStackItem *binding = nullptr;
+      if (base && live) {
+        if (const char *error = append(stack, PAINT_STACK_EFFECT, "", layer->uid, nullptr,
+                                       key.c_str(), nullptr, nullptr, binding)) {
+          return error;
+        }
+        std::copy_n(base->value, 4, binding->value);
+        binding->flags |= ShaderOutput;
+      }
+      const std::string shader_role = std::string("shader.") + role;
+      const auto plane = [&](const char *evaluation, PaintStackItem &parent, const char *kind,
+                             PaintStackItem *&target) -> const char * {
+        Image *image = nullptr;
+        const char *error = bake_output(main, input, evaluation, role, image);
+        if (image) {
+          created.append(image);
+        }
+        if (error) {
+          return error;
+        }
+        return append(stack, PAINT_STACK_TARGET, role, parent.uid, nullptr, kind, image, nullptr, target);
+      };
+      PaintStackItem *target = nullptr;
+      if (const char *error = plane(binding && !separate ? shader_role.c_str() : role,
+                                    *channel, nullptr, target)) {
         return error;
       }
-      const bool color = STREQ(role, "color");
-      PaintStackItem *target;
-      if (const char *message = append(stack, PAINT_STACK_TARGET, role, channel->uid, nullptr,
-                                       nullptr, image, nullptr, target))
-      {
-        return message;
+      if (binding && separate) {
+        PaintStackItem *baked = nullptr;
+        if (const char *error = plane(shader_role.c_str(), *binding, "SHADER_BAKE", baked)) {
+          return error;
+        }
+        /* An edit to one of these different composites cannot update the other.
+         * Further edits belong on a new layer above the frozen pair. */
+        target->flags |= Locked;
+        baked->flags |= Locked;
       }
+      const bool color = STREQ(role, "color");
       if (color) {
         STRNCPY_UTF8(stack.active_uid, target->uid);
       }

@@ -285,7 +285,7 @@ static const char *validate_item(const PaintStackItem &item,
         }
         break;
       }
-      if (STREQ(item.role, "OUTPUT_IMAGE") !=
+      if (ELEM(StringRef(item.role), "OUTPUT_IMAGE", "SHADER_BAKE") !=
           (parent && parent->kind == PAINT_STACK_EFFECT && StringRef(parent->role).startswith("OUTPUT.")))
       {
         return "Invalid material output image binding";

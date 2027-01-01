@@ -570,9 +570,15 @@ struct EffectCompiler {
   const char *material_output(const PaintStackItem &layer,
                               const PaintStackItem &channel,
                               const PaintStackItem &binding,
+                              const bool shader,
                               Pass &pass)
   {
     if (const auto *canvas = child(stack, channel, PAINT_STACK_TARGET)) {
+      if (shader) {
+        if (const auto *baked = child(stack, binding, PAINT_STACK_TARGET, "SHADER_BAKE")) {
+          canvas = baked;
+        }
+      }
       if (child(stack, binding, PAINT_STACK_TARGET, "OUTPUT_IMAGE")) {
         return "Choose either a painted output or a texture fill";
       }
@@ -1546,7 +1552,7 @@ const char *EffectCompiler::compile(const StringRef requested,
         continue;
       }
       if (binding) {
-        if (const char *error = material_output(layer, *channel, *binding, pass)) {
+        if (const char *error = material_output(layer, *channel, *binding, shader, pass)) {
           return error;
         }
         passes.append(std::move(pass));
