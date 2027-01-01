@@ -174,12 +174,38 @@ def test(folder):
     group.parent_uid = group.uid
     assert any("cyclic" in error for error in native_import.issues(mat))
     group.parent_uid = ""
+    stack.delivery.overrides.add().enabled = False
+    assert any("overrides" in error for error in native_import.issues(mat))
+    stack.delivery.overrides.clear()
+    stack.delivery.enabled = False
+    stack.delivery.locked = True
+    stack.normal_strength = 6.25
+    assert bpy.ops.material.export_preset(preset='UNREAL') == {'FINISHED'}
+    stack.template.padding = 5
+    stack.template.pattern = "{object}_{map}_{udim}"
+    saved = native_import.convert_copy(mat)
+    assert all(item.locked for item in saved.native_paint.entries if item.kind == 'LAYER')
+    stack.template.maps.clear()
+    stack.template.padding = 1
+    stack.delivery.enabled = True
+    saved_name = saved.name
     name, expected = result.name, inspect(result)
     with tempfile.TemporaryDirectory() as tmp:
         path = str(Path(tmp) / 'converted.blend')
         assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
         bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
         assert inspect(bpy.data.materials[name]) == expected
+        saved = bpy.data.materials[saved_name]
+        settings = saved.paint_stack
+        assert not settings.layers and not settings.delivery.enabled and settings.normal_strength == 6.25
+        assert settings.template.pattern == "{object}_{map}_{udim}" and settings.template.padding == 5
+        assert settings.template.convention == 'DIRECTX'
+        assert [r.source for r in settings.template.maps["ORM"].routes] == [
+            "ao", "roughness", "metallic", "constant"]
+        bpy.context.object.active_material = saved
+        assert bpy.ops.material.export_template(directory=tmp) == {'FINISHED'}
+        assert len(list((Path(tmp)/'Textures-v001').glob('*.png'))) == 3
+    print("PASS independent migrated templates, set exclusion, locked layers and delivery after reopen")
     print("PASS isolated V1/V2 conversion, repeatability, artist links, rejection and reopen")
 
 

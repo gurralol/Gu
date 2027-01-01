@@ -59,7 +59,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4f Remap layer and group opacity, color and compatible effect animation on a separate action. Verify interpolation and unchanged originals.
 - [x] 15.4g Migrate animated scalar channels, linked pattern response and adjustment keys. Verify channel replication and interpolation.
 - [x] 15.4h Audit procedural signal wiring, response parameters and channel constants before migration.
-- [ ] 15.4i Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4i Carry output templates and inclusion settings into converted copies. Preserve set locks and reject unresolved export overrides.
+- [ ] 15.4j Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -696,6 +697,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4h — Seven deliberate math, link and endpoint edits failed before allocation. All four periodic patterns, filters, mask images, anchors, animation, mesh maps, painted history and frozen V1/V2 conversion passed. Generated cache pixel edits remain outside structural checks.
 
 18.2c — Six presets, four file formats, custom routes, inversion, premultiplication, padding, signed height and both normal conventions matched reference pixels. Verified decoded hashes, sparse UDIMs, inactive and excluded materials, cancellation and rollback on a missing last tile. Legacy template, preset, set, tile and source tests plus native UI passed. Python still plans batches, writes files and verifies them. Native routing currently takes Paint Only without overrides.
+
+15.4i — Frozen mixed project converted with independent Unreal ORM template, padding, naming, DirectX and normal strength. Exclusion and locks on existing layers survived. Reopened and delivered all three files. Overrides refused before conversion. Pattern, animation, filter and history comparisons passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

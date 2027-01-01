@@ -612,6 +612,8 @@ def issues(material, *, reference_size=None, bounds=None):
     if not stack.active or not material.node_tree:
         yield "No active layer or legacy shader"
         return
+    if stack.delivery.overrides:
+        yield "Resolve and remove texture set overrides before converting"
     if stack.version == 2:
         yield from material_stack_v2.issues(stack)
     else:
@@ -762,6 +764,13 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None):
         if detach:
             detach_outputs(result)
         result.property_unset("paint_stack")
+        # Export settings are independent of the legacy layer graph. Copy the
+        # collection by value so editing a preset cannot change the original.
+        from bl_operators import material_delivery
+        settings = result.paint_stack
+        material_delivery.copy(legacy.template, settings.template)
+        settings.normal_strength = legacy.normal_strength
+        settings.delivery.enabled = legacy.delivery.enabled
         native = result.native_paint
         native.initialize(resolution=legacy.resolution)
         folders = set()
@@ -780,7 +789,7 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None):
             item = native.add('LAYER', name=layer.name, uid=layer.uid, parent_uid=parent)
             item.opacity = layer.opacity
             item.hidden = not layer.visible
-            item.locked = layer.locked
+            item.locked = layer.locked or legacy.delivery.locked
             item.fill = layer.fill
             item.clip = layer.clip
             item.paint_rgb = layer.paint_rgb
