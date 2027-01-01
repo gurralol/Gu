@@ -262,7 +262,13 @@ def regenerate_native(context, stack):
     tree = owner.get('graph_source') if owner else None
     if not tree or tree.bl_idname != 'MaterialDesignerTree':
         raise ValueError("Restore the original Designer graph")
-    overrides = {p.uid: owner[p.uid] for p in controls.parameters(tree) if p.uid in owner}
+    # Match by stable identity. A same-named replacement cannot own the
+    # removed control's saved value. Keep the last generated revision intact.
+    stored = {key: owner[key] for key in owner.keys()
+              if len(key) == 32 and all(c in '0123456789abcdef' for c in key)}
+    overrides, removed = controls.migrate(tree, stored)
+    if removed:
+        raise ValueError("Restore the missing graph controls before regenerating")
     return install_native(context, tree, stack, owner.get('graph_kind'), overrides,
                           owner.get('graph_channel', ''), layer)
 

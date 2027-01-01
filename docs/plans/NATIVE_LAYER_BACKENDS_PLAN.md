@@ -218,7 +218,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1k Verify Save Copy isolation and repeated switching among revisions with identical paint identities.
 - [x] 19.1l Verify making a linked material and its native canvases local, editing one and reopening independently of the library.
 - [x] 19.1m Replay seeded paths, row fills and linked procedural edits across standalone asset moves, offline revisions, malformed inputs and independent backups.
-- [ ] 19.1n Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [x] 19.1n Refuse regeneration when locally overridden Designer controls disappear, preserving the saved source and override values for recovery.
+- [ ] 19.1o Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
 - [x] 19.2c Measure simulated foreground brush events through viewport redraw during live painting at 2K and 4K. Verify all connected outputs.
@@ -872,6 +873,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2k — Rebuilt Gu. native_designer and designer_paint passed. Controls, erasures with replay history, painted masks and signed height survived regeneration, undo, redo and reload. Repeated refresh held image count steady and retained a user-kept signal on sparse tiles 1001 and 1003. A height-only fill initially obscured color, fixed by setting missing channel alpha to zero. This step supports four standard channels and explicit refresh. Graph masks, filters and extended channels are separate. Python still stages the graph output images.
 
 15.4t — native_raster copied a nested Designer definition and exposed control, matched four channels, regenerated a local override and rechecked the original maps exactly. Frozen import corpus passed. Mesh-dependent definitions, filters, masks and optional output graphs still require integration. Conversion refuses to detach unsupported instances.
+
+19.1n — Seed 22491. Four independent offline factory processes created a compressed hidden graph and erasure, replaced a parameter with one of identical label, attempted regeneration, saved uncompressed, checked the new file and regenerated the prior .blend1. Identity, local value, history and all pixels matched. Unresolved controls now block refresh without allocating or overwriting images. native_designer also passed.
 
 ## Part II — Harden and optimize native sculpt layers
 
