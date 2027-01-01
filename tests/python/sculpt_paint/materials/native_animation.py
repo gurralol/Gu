@@ -93,7 +93,7 @@ def live_stack(folder):
     print("PASS live animated keys, frame changes, background rendering and reload")
 
 
-def migrate(folder):
+def migrate(folder, nla=False):
     from bl_operators import material_layers
     from bl_operators.material_stack_v2 import add_effect
     from bpy_extras.anim_utils import animdata_get_channelbag_for_assigned_slot
@@ -144,6 +144,36 @@ def migrate(folder):
         return [(f.data_path, f.array_index) for f in animdata_get_channelbag_for_assigned_slot(m.animation_data).fcurves]
 
     before = paths(mat)
+    if nla:
+        adt = mat.animation_data
+        slot = adt.action_slot
+        adt.action = None
+        track = adt.nla_tracks.new()
+        for start in (1, 15):
+            strip = track.strips.new('Ink', start, original)
+            strip.action_slot = slot
+            strip.scale = 1.5
+        converted = native_import.convert_copy(mat)
+        clips = converted.animation_data.nla_tracks[0].strips
+        assert clips[0].action == clips[1].action != original
+        assert all(strip.action == original for strip in track.strips)
+        assert all(f.data_path.startswith('native_paint.entries[')
+                   for f in native_import.bound_curves(clips[0].action, clips[0].action_slot))
+        assert before == [(f.data_path, f.array_index) for f in native_import.bound_curves(original, slot)]
+        values = {}
+        for frame in (1, 5, 10, 15, 20, 24):
+            bpy.context.scene.frame_set(frame)
+            values[frame] = layer.opacity
+        assert values[1] < values[5] < values[10] and values[15] < values[20] < values[24]
+        bpy.context.object.active_material = converted
+        path = str(folder / 'converted-nla.blend')
+        assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+        assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+        for frame in reversed(values):
+            bpy.context.scene.frame_set(frame)
+            assert material().native_paint.entries[uid].opacity == values[frame], frame
+        print("PASS independent NLA strips, shared action, retiming and reload")
+        return
     converted = native_import.convert_copy(mat)
     assert converted.animation_data.action != original and mat.animation_data.action == original
     assert len(before) == 15 and len(paths(converted)) == len(before)
@@ -177,6 +207,7 @@ with tempfile.TemporaryDirectory() as tmp:
     keyed_stack(Path(tmp))
     live_stack(Path(tmp))
     migrate(Path(tmp))
+    migrate(Path(tmp), nla=True)
 
 
 def optional(folder):

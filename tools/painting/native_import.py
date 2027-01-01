@@ -932,17 +932,35 @@ def copy_map(stack, role):
         raise
 
 
+def action_bindings(adt):
+    """Include muted strips so restoring a track cannot reactivate legacy paths."""
+    def clips(strips):
+        for strip in strips:
+            if strip.type == 'META':
+                yield from clips(strip.strips)
+            elif strip.type == 'CLIP':
+                yield strip
+    if adt.action:
+        yield adt
+    for track in adt.nla_tracks:
+        yield from clips(track.strips)
+
+
+def bound_curves(action, slot):
+    for layer in action.layers:
+        for strip in layer.strips:
+            bag = strip.channelbag(slot)
+            if bag:
+                yield from bag.fcurves
+
+
 def animation_paths(material):
     """Only remap properties with identical units, bounds and meaning."""
     adt = material.animation_data
     if not adt:
         return {}
-    if adt.drivers or adt.nla_tracks or adt.use_tweak_mode:
-        raise ValueError("Material drivers and NLA require separate path migration")
-    if not adt.action:
-        return {}
-    if not adt.action_slot:
-        raise ValueError("Missing animated material action slot")
+    if adt.drivers or adt.use_tweak_mode:
+        raise ValueError("Material drivers or active NLA editing require separate path migration")
     stack = material.paint_stack
     destinations = {}
 
@@ -991,41 +1009,45 @@ def animation_paths(material):
             else:
                 add(effect, 'mix', effect.uid)
     paths = {}
-    for layer in adt.action.layers:
-        for strip in layer.strips:
-            bag = strip.channelbag(adt.action_slot)
-            if not bag:
-                continue
-            for curve in bag.fcurves:
-                path = (curve.data_path, curve.array_index)
-                if path not in destinations:
-                    raise ValueError(f"Unsupported material animation path {curve.data_path}")
-                paths[path] = destinations[path]
+    for binding in action_bindings(adt):
+        if not binding.action or not binding.action_slot:
+            raise ValueError("Missing animated material action slot")
+        for curve in bound_curves(binding.action, binding.action_slot):
+            path = (curve.data_path, curve.array_index)
+            if path not in destinations:
+                raise ValueError(f"Unsupported material animation path {curve.data_path}")
+            paths[path] = destinations[path]
     return paths
 
 
 def copy_animation(material, result):
-    paths = animation_paths(material)
-    if not paths:
+    if not material.animation_data:
         return
-    original = material.animation_data
-    action = original.action.copy()
+    paths = animation_paths(material)
+    copies = {}
+    slots = {}
     try:
-        slot = next(slot for slot in action.slots if slot.identifier == original.action_slot.identifier)
-        for layer in action.layers:
-            for strip in layer.strips:
-                bag = strip.channelbag(slot)
-                if not bag:
-                    continue
-                for curve in bag.fcurves:
+        # One copied action per original, even if several strips use different slots.
+        for original, binding in zip(action_bindings(material.animation_data),
+                                     action_bindings(result.animation_data), strict=True):
+            source = original.action
+            if source not in copies:
+                copies[source] = source.copy()
+            action = copies[source]
+            key = source, original.action_slot.identifier
+            if key not in slots:
+                slot = next(slot for slot in action.slots if slot.identifier == key[1])
+                for curve in bound_curves(action, slot):
                     uid, field, index = paths[curve.data_path, curve.array_index]
                     target = result.native_paint.entries[uid]
                     curve.data_path = target.path_from_id(field)
                     curve.array_index = index
-        result.animation_data.action = action
-        result.animation_data.action_slot = slot
+                slots[key] = slot
+            binding.action = action
+            binding.action_slot = slots[key]
     except Exception:
-        bpy.data.actions.remove(action)
+        for action in copies.values():
+            bpy.data.actions.remove(action)
         raise
 
 
