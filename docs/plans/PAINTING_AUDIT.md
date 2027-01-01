@@ -115,7 +115,7 @@ absent from the installed build. All were removed in 5e55fee3af3 or 5a4ca1641ff.
 | Multi-channel strokes with one brush | P6.3 | Done in 3D and 2D, with erase, fill, undo and recording off. `native_channels` and a window check | B2.2 |
 | Six material brush presets | P6.8 | Done: Material Presets in the panel and palette. `native_channels` | B2.2 |
 | Six style presets and Convert to Paint | P9.11, P9.12 | `paint_style_preset`, `paint_style_convert` | B4.6 |
-| Limit brushes by mesh map | P8.6 | `paint_map_restrict` | B2.10 |
+| Limit brushes by mesh map | P8.6 | Done: Limit Brush To, per material and UV tile, in 3D and 2D, with stripes in the view. `native_limit` and a window check | B2.10 |
 | Flow, scale and density brushes on paint patterns. They remain in Sculpt Mode | S4.2, S4.3 | `paint.pattern_control` refuses outside Sculpt Mode (`surface_patterns.py:386`) | B4.5 |
 | Pattern baking and pattern thumbnails for layers | P12.2, P12.3, S5.2 | `pattern_bake`, `channel_pattern_bake` | B4.5 |
 | Change resolution, UV transfer and reprojection | M11.7–11.9 | `paint_resolution`, `paint_transfer` | B2.11 |
@@ -199,9 +199,9 @@ comparisons used the old backend as the reference.
 
 ## Uncertain
 
-- The Clone brush changed nothing in the quick check, in 3D or 2D. No clone source
-  was set, so this does not show whether it works. The Mask brush also did nothing
-  in 3D, without a stencil. B2.10 covers both.
+- The Clone and Mask brushes work in 3D once a source or stencil is set, and the
+  panel now says so (`native_limit`). Stencils only cover the first UV tile. The
+  Clone brush in the Image Editor needs a separate source image and was not checked.
 - Engine-only tools were run on a small flat mesh at 64 pixels. Curved meshes,
   several tiles and real pointer input were not checked.
 - A removed feature was not run in the old build, so "worked before" comes from

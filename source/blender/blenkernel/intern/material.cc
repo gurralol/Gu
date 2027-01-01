@@ -194,6 +194,7 @@ static void material_foreach_id(ID *id, LibraryForeachIDData *data)
   for (PaintStackItem &item : material->native_paint.items) {
     BKE_LIB_FOREACHID_PROCESS_IDSUPER(data, item.image, IDWALK_CB_USER);
   }
+  BKE_LIB_FOREACHID_PROCESS_IDSUPER(data, material->native_paint.limit_image, IDWALK_CB_USER);
   if (material->texpaintslot != nullptr) {
     BKE_LIB_FOREACHID_PROCESS_IDSUPER(data, material->texpaintslot->ima, IDWALK_CB_NOP);
   }

@@ -503,6 +503,12 @@ static const char *copy_material_images(Main &main,
     ids.append(&copy->id);
   }
   result = id_cast<Material *>(BKE_id_copy(&main, &source.id));
+  /* A brush setting of the artist, not part of the paint. */
+  if (Image *&limit = result->native_paint.limit_image) {
+    id_us_min(&limit->id);
+    limit = nullptr;
+    result->native_paint.limit_kind = MATERIAL_PAINT_LIMIT_NONE;
+  }
   BKE_id_rename(main, result->id, name);
   ids.append(&result->id);
   BKE_libblock_relink_multiple(&main, ids, ID_REMAP_TYPE_REMAP, remapper, ID_REMAP_SKIP_USER_CLEAR);

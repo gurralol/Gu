@@ -95,6 +95,37 @@ CREATE_INFO_VARIANT(overlay_paint_texture_clipped, overlay_paint_texture, drw_cl
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name OVERLAY_shader_paint_limit.
+ *
+ * Used in Texture Paint mode to hatch the part of a material that its brushes skip.
+ * \{ */
+
+GPU_SHADER_CREATE_INFO(overlay_paint_limit)
+DO_STATIC_COMPILATION()
+VERTEX_IN(0, float3, pos)
+VERTEX_IN(1, float2, au) /* Active UV map. */
+VERTEX_OUT(overlay_paint_texture_iface)
+SAMPLER(0, sampler2D, limit_map)
+PUSH_CONSTANT(float2, limit_range)
+PUSH_CONSTANT(float2, tile_offset)
+PUSH_CONSTANT(int, limit_channel)
+PUSH_CONSTANT(bool, limit_invert)
+PUSH_CONSTANT(bool, limit_tiled)
+PUSH_CONSTANT(bool, limit_srgb)
+PUSH_CONSTANT(float, opacity)
+FRAGMENT_OUT(0, float4, frag_color)
+VERTEX_SOURCE("overlay_paint_limit_vert.glsl")
+FRAGMENT_SOURCE("overlay_paint_limit_frag.glsl")
+ADDITIONAL_INFO(draw_view)
+ADDITIONAL_INFO(draw_modelmat)
+ADDITIONAL_INFO(draw_globals)
+GPU_SHADER_CREATE_END()
+
+CREATE_INFO_VARIANT(overlay_paint_limit_clipped, overlay_paint_limit, drw_clipped)
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name OVERLAY_shader_paint_weight.
  *
  * Used to display Vertex Weights.

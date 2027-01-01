@@ -162,6 +162,9 @@ def refresh_maps(context, mat):
                 image["gu_map_signature"] = signature
         finally:
             evaluated.to_mesh_clear()
+    if stack.limit_kind not in {'NONE', 'IMAGE'}:
+        from .paint_limit import limit
+        limit(context, mat, stack.limit_kind, keep=True)
     return by_hand
 
 

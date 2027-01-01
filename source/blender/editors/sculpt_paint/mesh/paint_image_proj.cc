@@ -58,6 +58,7 @@
 #include "DNA_scene_types.h"
 #include "DNA_screen_types.h"
 #include "DNA_space_types.h"
+#include "paint_limit.hh"
 #include "paint_native_tip.hh"
 
 #include "BKE_attribute.h"
@@ -512,6 +513,8 @@ struct ProjPaintState {
   Material **mat_array;
   /** Canvas for each entry of #mat_array. */
   Image **mat_images;
+  /** Where brushes may paint, for each entry of #mat_array. */
+  BrushLimit **mat_limits;
 };
 
 union PixelPointer {
@@ -1839,6 +1842,27 @@ static float project_paint_uvpixel_mask(const ProjPaintState *ps,
 {
   float mask;
 
+  float limit = 1.0f;
+  if (ps->mat_limits && ps->poly_to_loop_uv) {
+    const int face_i = ps->corner_tri_faces_eval[tri_index];
+    if (const Material *ma = tex_get_material(ps, face_i)) {
+      int index = 0;
+      while (ps->mat_array[index] != ma) {
+        index++;
+      }
+      if (const BrushLimit *brush_limit = ps->mat_limits[index]) {
+        const float *tri_uv[3] = {
+            PS_CORNER_TRI_AS_UV_3(ps->poly_to_loop_uv, face_i, ps->corner_tris_eval[tri_index])};
+        float2 uv;
+        interp_v2_v2v2v2(uv, UNPACK3(tri_uv), w);
+        limit = (*brush_limit)(uv);
+        if (limit == 0.0f) {
+          return 0.0f;
+        }
+      }
+    }
+  }
+
   /* Image Mask */
   if (ps->do_layer_stencil) {
     /* another UV maps image is masking this one's */
@@ -1962,7 +1986,7 @@ static float project_paint_uvpixel_mask(const ProjPaintState *ps,
    * this so don't use it. */
   // if (ps->is_airbrush == 0) mask *= BKE_brush_alpha_get(ps->brush);
 
-  return mask;
+  return mask * limit;
 }
 
 static int project_paint_pixel_sizeof(const short brush_type)
@@ -4285,11 +4309,15 @@ static bool proj_paint_state_mesh_eval_init(const bContext *C, ProjPaintState *p
   const int totmat = ob->totcol + 1;
   ps->mat_array = MEM_new_array_uninitialized<Material *>(totmat, __func__);
   ps->mat_images = MEM_new_array_zeroed<Image *>(totmat, __func__);
+  ps->mat_limits = MEM_new_array_zeroed<BrushLimit *>(totmat, __func__);
   /* We leave last material as empty - rationale here is being able to index
    * the materials by using the mf->mat_nr directly and leaving the last
    * material as nullptr in case no materials exist on mesh, so indexing will not fail. */
   for (int i = 0; i < totmat - 1; i++) {
     const Material *ma = ps->mat_array[i] = BKE_object_material_get(ob, i + 1);
+    if (ps->do_material_slots && !ps->do_stencil_brush && ma && ma->native_paint.limit_image) {
+      ps->mat_limits[i] = MEM_new<BrushLimit>(__func__, ma);
+    }
     if (ps->channel_role) {
       ps->mat_images[i] = ma ? bke::material_paint::channel_image(ma->native_paint,
                                                                  ps->channel_role) :
@@ -5068,6 +5096,10 @@ static void project_paint_end(ProjPaintState *ps)
 
   if (ps->is_shared_user == false) {
     if (ps->mat_array != nullptr) {
+      for (const int i : IndexRange(ps->ob->totcol)) {
+        MEM_delete(ps->mat_limits[i]);
+      }
+      MEM_delete(ps->mat_limits);
       MEM_delete(ps->mat_array);
       MEM_delete(ps->mat_images);
     }

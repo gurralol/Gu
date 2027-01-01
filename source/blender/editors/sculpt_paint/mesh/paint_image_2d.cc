@@ -27,6 +27,7 @@
 #include "BKE_colorband.hh"
 #include "BKE_context.hh"
 #include "BKE_image.hh"
+#include "BKE_material.hh"
 #include "BKE_material_paint.hh"
 #include "BKE_image_gpu.hh"
 #include "BKE_paint.hh"
@@ -52,6 +53,7 @@
 #include "../paint_intern.hh"
 #include "BLI_array.hh"
 #include "paint_deposition.hh"
+#include "paint_limit.hh"
 #include "paint_pickup.hh"
 
 namespace blender {
@@ -158,7 +160,38 @@ struct ImagePaintState {
   int num_tiles;
 
   BlurKernel *blurkernel;
+
+  /** Null without a limit. */
+  BrushLimit *limit;
 };
+
+static BrushLimit *paint_2d_limit_new(const bContext *C, const Image *image)
+{
+  Object *ob = CTX_data_active_object(C);
+  const Material *material = ob ? BKE_object_material_get(ob, ob->actcol) : nullptr;
+  if (!material || !material->native_paint.limit_image) {
+    return nullptr;
+  }
+  for (const PaintStackItem &item : material->native_paint.items) {
+    if (item.image == image) {
+      return MEM_new<BrushLimit>(__func__, material);
+    }
+  }
+  return nullptr;
+}
+
+/** Multiply a premultiplied color by the limit at a pixel of a tile. */
+static void paint_2d_limit_color(const BrushLimit *limit,
+                                 const float2 &uv_origin,
+                                 const ImBuf &ibuf,
+                                 const int x,
+                                 const int y,
+                                 float color[4])
+{
+  if (limit) {
+    mul_v4_fl(color, (*limit)(uv_origin + float2(x + 0.5f, y + 0.5f) / float2(ibuf.x, ibuf.y)));
+  }
+}
 
 static BrushPainter *brush_painter_2d_new(Scene *scene,
                                           const Paint *paint,
@@ -1283,7 +1316,8 @@ static void paint_2d_do_making_brush(ImagePaintState *s,
                                      int tilex,
                                      int tiley,
                                      int tilew,
-                                     int tileh)
+                                     int tileh,
+                                     const ushort *texture_mask)
 {
   ImBuf tmpbuf;
   IMB_initImBuf(&tmpbuf, ED_IMAGE_UNDO_TILE_SIZE, ED_IMAGE_UNDO_TILE_SIZE, ImBufFlags::Zero);
@@ -1316,7 +1350,7 @@ static void paint_2d_do_making_brush(ImagePaintState *s,
                     frombuf,
                     mask,
                     tile->cache.curve_mask_cache.curve_mask,
-                    tile->cache.tex_mask,
+                    texture_mask,
                     mask_max,
                     region->destx,
                     region->desty,
@@ -1344,6 +1378,7 @@ struct Paint2DForeachData {
   short blend;
   int tilex;
   int tilew;
+  const ushort *texture_mask;
 };
 
 static void paint_2d_op_foreach_do(void *__restrict data_v,
@@ -1362,7 +1397,8 @@ static void paint_2d_op_foreach_do(void *__restrict data_v,
                            data->tilex,
                            iter,
                            data->tilew,
-                           iter);
+                           iter,
+                           data->texture_mask);
 }
 
 static int paint_2d_op(void *state,
@@ -1463,6 +1499,35 @@ static int paint_2d_op(void *state,
     }
     texture_mask = grain.data();
   }
+  ushort *masking_texture = tile->cache.tex_mask;
+  Array<ushort> limited, masking_limited;
+  if (s->limit) {
+    const auto apply = [&](const ushort *source, Array<ushort> &result) {
+      result.reinitialize(int64_t(frombuf->x) * frombuf->y);
+      for (const int y : IndexRange(frombuf->y)) {
+        for (const int x : IndexRange(frombuf->x)) {
+          int2 texel(bpos[0] + x, bpos[1] + y);
+          if (paint_tile & PAINT_TILE_X) {
+            texel.x = mod_i(texel.x, canvas->x);
+          }
+          if (paint_tile & PAINT_TILE_Y) {
+            texel.y = mod_i(texel.y, canvas->y);
+          }
+          const int64_t i = int64_t(y) * frombuf->x + x;
+          if (texel.x < 0 || texel.y < 0 || texel.x >= canvas->x || texel.y >= canvas->y) {
+            result[i] = 0;
+            continue;
+          }
+          const float2 uv = float2(tile->uv_origin) +
+                            (float2(texel) + 0.5f) / float2(canvas->x, canvas->y);
+          result[i] = ushort((source ? source[i] : 65535) * (*s->limit)(uv));
+        }
+      }
+      return result.data();
+    };
+    texture_mask = apply(texture_mask, limited);
+    masking_texture = apply(masking_texture, masking_limited);
+  }
 
   /* blend into canvas */
   for (a = 0; a < tot; a++) {
@@ -1504,7 +1569,8 @@ static int paint_2d_op(void *state,
                                  tilex,
                                  tiley,
                                  tilew,
-                                 tileh);
+                                 tileh,
+                                 masking_texture);
       }
       else {
         Paint2DForeachData data;
@@ -1518,6 +1584,7 @@ static int paint_2d_op(void *state,
         data.blend = blend;
         data.tilex = tilex;
         data.tilew = tilew;
+        data.texture_mask = masking_texture;
 
         TaskParallelSettings settings;
         BLI_parallel_range_settings_defaults(&settings);
@@ -1816,6 +1883,7 @@ void *paint_2d_new_stroke(bContext *C,
   s->painter->scalar = bke::material_paint::scalar_brush(CTX_data_active_object(C), *s->image);
   s->painter->channel_value = channel.value;
   s->painter->variation.seed = RNA_int_get(op->ptr, "stroke_seed");
+  s->limit = paint_2d_limit_new(C, s->image);
 
   return s;
 }
@@ -1876,6 +1944,7 @@ void paint_2d_stroke_done(void *ps, wmPaintCursor *cursor)
   }
   MEM_delete(s->painter);
   MEM_delete(s->tiles);
+  MEM_delete(s->limit);
   paint_brush_exit_tex(s->brush);
 
   MEM_delete(s);
@@ -2021,6 +2090,22 @@ void paint_2d_bucket_fill(const bContext *C,
     color_f[3] = strength;
   }
 
+  const BrushLimit *limit = s ? s->limit : nullptr;
+  const float2 limit_origin((tile_number - 1001) % 10, (tile_number - 1001) / 10);
+  const auto limited_float = [&](const int x, const int y) {
+    float4 color(color_f);
+    paint_2d_limit_color(limit, limit_origin, *ibuf, x, y, color);
+    return color;
+  };
+  const auto limited_byte = [&](const int x, const int y) {
+    /* Byte colors are straight. */
+    uchar4 color(reinterpret_cast<const uchar *>(&color_b));
+    float4 amount(1.0f);
+    paint_2d_limit_color(limit, limit_origin, *ibuf, x, y, amount);
+    color.w = uchar(color.w * amount.w + 0.5f);
+    return color;
+  };
+
   if (!mouse_final || !br) {
     /* first case, no image UV, fill the whole image */
     ED_imapaint_dirty_region(ima, ibuf, iuser, 0, 0, ibuf->x, ibuf->y);
@@ -2031,7 +2116,7 @@ void paint_2d_bucket_fill(const bContext *C,
         for (y_px = 0; y_px < ibuf->y; y_px++) {
           blend_color_mix_float(float_data + 4 * (size_t(y_px) * ibuf->x + x_px),
                                 float_data + 4 * (size_t(y_px) * ibuf->x + x_px),
-                                color_f);
+                                limited_float(x_px, y_px));
         }
       }
     }
@@ -2041,7 +2126,7 @@ void paint_2d_bucket_fill(const bContext *C,
         for (y_px = 0; y_px < ibuf->y; y_px++) {
           blend_color_mix_byte(byte_data + 4 * (size_t(y_px) * ibuf->x + x_px),
                                byte_data + 4 * (size_t(y_px) * ibuf->x + x_px),
-                               reinterpret_cast<uchar *>(&color_b));
+                               limited_byte(x_px, y_px));
         }
       }
     }
@@ -2092,7 +2177,7 @@ void paint_2d_bucket_fill(const bContext *C,
 
         IMB_blend_color_float(ibuf->float_data_for_write() + 4 * (coordinate),
                               ibuf->float_data_for_write() + 4 * (coordinate),
-                              color_f,
+                              limited_float(coordinate % width, coordinate / width),
                               IMB_BlendMode(br->blend));
 
         /* reconstruct the coordinates here */
@@ -2123,7 +2208,7 @@ void paint_2d_bucket_fill(const bContext *C,
 
         IMB_blend_color_byte(ibuf->byte_data_for_write() + 4 * coordinate,
                              ibuf->byte_data_for_write() + 4 * coordinate,
-                             reinterpret_cast<uchar *>(&color_b),
+                             limited_byte(coordinate % width, coordinate / width),
                              IMB_BlendMode(br->blend));
 
         /* reconstruct the coordinates here */
@@ -2238,6 +2323,7 @@ void paint_2d_gradient_fill(
         /* convert to premultiplied */
         mul_v3_fl(color_f, color_f[3]);
         color_f[3] *= brush_alpha;
+        paint_2d_limit_color(s->limit, float2(uv_origin), *ibuf, x_px, y_px, color_f);
         IMB_blend_color_float(float_data + 4 * (size_t(y_px) * ibuf->x + x_px),
                               float_data + 4 * (size_t(y_px) * ibuf->x + x_px),
                               color_f,
@@ -2267,7 +2353,9 @@ void paint_2d_gradient_fill(
         BKE_colorband_evaluate(br->gradient, f, color_f);
         IMB_colormanagement_scene_linear_to_colorspace_v3(color_f, ibuf->byte_buffer.colorspace);
         rgba_float_to_uchar(reinterpret_cast<uchar *>(&color_b), color_f);
-        (reinterpret_cast<uchar *>(&color_b))[3] *= brush_alpha;
+        float4 amount(brush_alpha);
+        paint_2d_limit_color(s->limit, float2(uv_origin), *ibuf, x_px, y_px, amount);
+        (reinterpret_cast<uchar *>(&color_b))[3] *= amount.w;
         IMB_blend_color_byte(byte_data + 4 * (size_t(y_px) * ibuf->x + x_px),
                              byte_data + 4 * (size_t(y_px) * ibuf->x + x_px),
                              reinterpret_cast<uchar *>(&color_b),

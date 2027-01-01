@@ -1096,6 +1096,10 @@ def draw_native_target(layout, context, stack, layer):
         op.uid, op.channel = layer.uid, 'mask'
     if layer.hidden:
         layout.label(text="This layer is hidden", icon='HIDE_ON')
+    if not layer.fill or masking:
+        from bl_operators.paint_limit import draw_brush_help, draw_limit
+        draw_limit(layout, stack)
+        draw_brush_help(layout, context, stack)
     if masking:
         layout.label(text="Draw to reveal, Ctrl-drag to hide", icon='INFO')
         return

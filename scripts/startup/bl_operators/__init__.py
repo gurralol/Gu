@@ -81,6 +81,7 @@ def register():
         material_workspace,
         paint_strokes,
         paint_sets,
+        paint_limit,
         paint_surface,
         surface_patterns,
     )
@@ -96,6 +97,7 @@ def register():
     paint_surface.register()
     paint_strokes.register()
     paint_sets.register()
+    paint_limit.register()
     material_workspace.listen(True)
 
 
@@ -108,6 +110,7 @@ def unregister():
         material_workspace,
         paint_strokes,
         paint_sets,
+        paint_limit,
         paint_surface,
         surface_patterns,
     )
@@ -117,6 +120,7 @@ def unregister():
     material_workspace.listen(False)
     paint_strokes.unregister()
     paint_sets.unregister()
+    paint_limit.unregister()
     paint_surface.unregister()
     material_native.unregister()
     surface_patterns.unregister()

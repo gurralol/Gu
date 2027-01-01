@@ -417,6 +417,23 @@ struct PaintStackItem {
 enum eMaterialPaintFlag : int {
   /** Nothing in this texture set can be painted or edited. */
   MATERIAL_PAINT_LOCKED = 1 << 0,
+  /** Paint where the limit map is low instead. */
+  MATERIAL_PAINT_LIMIT_INVERT = 1 << 1,
+  /** Do not hatch the area that brushes skip in the viewport. */
+  MATERIAL_PAINT_LIMIT_HIDE = 1 << 2,
+};
+
+/** #MaterialPaintData::limit_kind. */
+enum eMaterialPaintLimit : int {
+  MATERIAL_PAINT_LIMIT_NONE = 0,
+  MATERIAL_PAINT_LIMIT_EDGES = 1,
+  MATERIAL_PAINT_LIMIT_CREVICES = 2,
+  MATERIAL_PAINT_LIMIT_EXPOSED = 3,
+  MATERIAL_PAINT_LIMIT_SHELTERED = 4,
+  MATERIAL_PAINT_LIMIT_UPWARD = 5,
+  MATERIAL_PAINT_LIMIT_DOWNWARD = 6,
+  MATERIAL_PAINT_LIMIT_TOP = 7,
+  MATERIAL_PAINT_LIMIT_IMAGE = 8,
 };
 
 struct MaterialPaintData {
@@ -429,7 +446,14 @@ struct MaterialPaintData {
   ListBaseT<PaintStackItem> items = {nullptr, nullptr};
   /** #eMaterialPaintFlag. */
   int flags = 0;
+  /** #eMaterialPaintLimit, and the channel of #limit_image that it reads. */
+  int limit_kind = 0;
+  int limit_channel = 0;
+  /** Values of the map where brushes start to paint and where they paint fully. */
+  float limit_range[2] = {0.0f, 1.0f};
   char _pad[4] = {};
+  /** Map that limits brushes on this material. Null paints everywhere. */
+  struct Image *limit_image = nullptr;
 };
 
 struct Material {

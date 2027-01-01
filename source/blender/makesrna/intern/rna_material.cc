@@ -384,6 +384,46 @@ static void rna_native_paint_flags_update(Main *bmain, Scene *scene, PointerRNA 
   rna_native_paint_update(bmain, scene, ptr);
 }
 
+static void rna_native_paint_limit_update(Main * /*bmain*/, Scene * /*scene*/, PointerRNA *ptr)
+{
+  DEG_id_tag_update(ptr->owner_id, ID_RECALC_SYNC_TO_EVAL);
+}
+
+static void rna_native_paint_limit_to(ID *id,
+                                      MaterialPaintData *stack,
+                                      ReportList *reports,
+                                      int kind,
+                                      Image *image,
+                                      int channel,
+                                      float start,
+                                      float end)
+{
+  if (!rna_native_paint_editable(id, reports)) {
+    return;
+  }
+  if (kind == MATERIAL_PAINT_LIMIT_NONE) {
+    image = nullptr;
+  }
+  else if (!image) {
+    BKE_report(reports, RPT_ERROR, "Choose an image to limit the brush");
+    return;
+  }
+  if (image) {
+    id_us_plus(&image->id);
+  }
+  if (stack->limit_image) {
+    id_us_min(&stack->limit_image->id);
+  }
+  stack->limit_image = image;
+  stack->limit_kind = kind;
+  stack->limit_channel = channel;
+  stack->limit_range[0] = start;
+  stack->limit_range[1] = end;
+  stack->flags &= ~MATERIAL_PAINT_LIMIT_INVERT;
+  DEG_id_tag_update(id, ID_RECALC_SYNC_TO_EVAL);
+  WM_main_add_notifier(NC_MATERIAL | ND_SHADING, id);
+}
+
 static void rna_native_paint_lock_update(Main * /*bmain*/, Scene *scene, PointerRNA *ptr)
 {
   Material *material = id_cast<Material *>(ptr->owner_id);
@@ -1401,6 +1441,72 @@ static void rna_def_native_paint(BlenderRNA *brna)
       prop, "Lock Material Paint", "Protect all paint and layers of this material from changes");
   RNA_def_property_ui_icon(prop, ICON_UNLOCKED, 1);
   RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_lock_update");
+  static const EnumPropertyItem limits[] = {
+      {MATERIAL_PAINT_LIMIT_NONE, "NONE", 0, "Whole Surface", "Brushes paint everywhere"},
+      {MATERIAL_PAINT_LIMIT_EDGES,
+       "EDGES",
+       0,
+       "Edges",
+       "Only corners and edges that stick out"},
+      {MATERIAL_PAINT_LIMIT_CREVICES, "CREVICES", 0, "Crevices", "Only creases and grooves"},
+      {MATERIAL_PAINT_LIMIT_EXPOSED,
+       "EXPOSED",
+       0,
+       "Open Areas",
+       "Only where nothing is close to the surface"},
+      {MATERIAL_PAINT_LIMIT_SHELTERED,
+       "SHELTERED",
+       0,
+       "Sheltered Areas",
+       "Only where other parts are close by"},
+      {MATERIAL_PAINT_LIMIT_UPWARD, "UPWARD", 0, "Facing Up", "Only surfaces that face up"},
+      {MATERIAL_PAINT_LIMIT_DOWNWARD,
+       "DOWNWARD",
+       0,
+       "Facing Down",
+       "Only surfaces that face down"},
+      {MATERIAL_PAINT_LIMIT_TOP,
+       "TOP",
+       0,
+       "Upper Part",
+       "Fades in from the bottom to the top of the object"},
+      {MATERIAL_PAINT_LIMIT_IMAGE, "IMAGE", 0, "Image", "Only where an image is bright"},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  prop = RNA_def_property(srna, "limit_kind", PROP_ENUM, PROP_NONE);
+  RNA_def_property_enum_items(prop, limits);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  RNA_def_property_ui_text(prop, "Limit Brush To", "Part of the surface that brushes can change");
+  prop = RNA_def_property(srna, "limit_image", PROP_POINTER, PROP_NONE);
+  RNA_def_property_struct_type(prop, "Image");
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  prop = RNA_def_property(srna, "limit_start", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_float_sdna(prop, nullptr, "limit_range[0]");
+  RNA_def_property_range(prop, 0, 1);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_ui_text(
+      prop, "Start", "Map value where brushes begin to paint. Drag to cover more or less");
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_limit_update");
+  prop = RNA_def_property(srna, "limit_end", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_float_sdna(prop, nullptr, "limit_range[1]");
+  RNA_def_property_range(prop, 0, 1);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_ui_text(
+      prop,
+      "Full",
+      "Map value where brushes paint fully. Move it close to Start for a hard border");
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_limit_update");
+  prop = RNA_def_property(srna, "invert_limit", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_sdna(prop, nullptr, "flags", MATERIAL_PAINT_LIMIT_INVERT);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Invert", "Paint everywhere else instead");
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_limit_update");
+  prop = RNA_def_property(srna, "show_limit", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_negative_sdna(prop, nullptr, "flags", MATERIAL_PAINT_LIMIT_HIDE);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_ui_text(
+      prop, "Show Protected Area", "Draw stripes in the 3D view where the brush does not paint");
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_limit_update");
   prop = RNA_def_property(srna, "is_valid", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_boolean_funcs(prop, "rna_native_paint_valid_get", nullptr);
   RNA_def_property_clear_flag(prop, PROP_EDITABLE);
@@ -1424,6 +1530,17 @@ static void rna_def_native_paint(BlenderRNA *brna)
   RNA_def_string(func, "uid", nullptr, 0, "Identifier", "Existing identifier to preserve on import");
   prop = RNA_def_pointer(func, "item", "PaintStackItem", "", "New item");
   RNA_def_function_return(func, prop);
+
+  func = RNA_def_function(srna, "limit_to", "rna_native_paint_limit_to");
+  RNA_def_function_flag(func, FUNC_USE_SELF_ID | FUNC_USE_REPORTS);
+  RNA_def_function_ui_description(func, "Limit brushes to the bright part of an image");
+  prop = RNA_def_enum(func, "kind", limits, 0, "Kind", "Part of the surface");
+  RNA_def_parameter_flags(prop, PropertyFlag(0), PARM_REQUIRED);
+  RNA_def_pointer(func, "image", "Image", "Image", "Map that is read by the brushes");
+  RNA_def_int(
+      func, "channel", 4, 0, 4, "Channel", "Red, green, blue, alpha or 4 for brightness", 0, 4);
+  RNA_def_float(func, "start", 0, 0, 1, "Start", "Value where brushes begin to paint", 0, 1);
+  RNA_def_float(func, "end", 1, 0, 1, "End", "Value where brushes paint fully", 0, 1);
 
   func = RNA_def_function(srna, "remove", "rna_native_paint_remove");
   RNA_def_function_flag(func, FUNC_USE_SELF_ID | FUNC_USE_REPORTS);

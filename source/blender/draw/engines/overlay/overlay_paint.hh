@@ -10,10 +10,14 @@
 
 #include "BKE_image.hh"
 #include "BKE_image_gpu.hh"
+#include "BKE_material.hh"
 #include "BKE_paint.hh"
 #include "BKE_scene.hh"
 
 #include "DEG_depsgraph_query.hh"
+
+#include "IMB_colormanagement.hh"
+#include "IMB_imbuf_types.hh"
 
 #include "draw_cache.hh"
 #include "draw_cache_impl.hh"
@@ -47,6 +51,8 @@ class Paints : Overlay {
   PassSimple::Sub *weight_inside_verts_ps_ = nullptr;
   /* Black and white mask overlayed on top of mesh to preview painting influence. */
   PassSimple paint_mask_ps_ = {"paint_mask_ps_"};
+  /* Stripes on the part of a painted material that its brushes skip. */
+  PassSimple paint_limit_ps_ = {"paint_limit_ps_"};
 
   bool show_weight_ = false;
   bool show_wires_ = false;
@@ -78,6 +84,7 @@ class Paints : Overlay {
     paint_region_ps_.init();
     weight_ps_.init();
     paint_mask_ps_.init();
+    paint_limit_ps_.init();
 
     if (!enabled_) {
       return;
@@ -180,6 +187,15 @@ class Paints : Overlay {
     }
 
     if (state.ctx_mode == CTX_MODE_PAINT_TEXTURE) {
+      auto &limit_pass = paint_limit_ps_;
+      limit_pass.state_set(DRW_STATE_WRITE_COLOR | DRW_STATE_DEPTH_LESS_EQUAL |
+                               DRW_STATE_BLEND_ALPHA,
+                           state.clipping_plane_count);
+      limit_pass.shader_set(res.shaders->paint_limit.get());
+      limit_pass.bind_ubo(OVERLAY_GLOBALS_SLOT, &res.globals_buf);
+      limit_pass.bind_ubo(DRW_CLIPPING_UBO_SLOT, &res.clip_planes_buf);
+      limit_pass.push_constant("opacity", state.overlay.texture_paint_mode_opacity);
+
       const ImagePaintSettings &paint_settings = state.scene->toolsettings->imapaint;
       show_paint_mask_ = paint_settings.stencil &&
                          (paint_settings.flag & IMAGEPAINT_PROJECT_LAYER_STENCIL);
@@ -192,13 +208,14 @@ class Paints : Overlay {
         DRW_manager_get()->hold_texture(mask_texture);
 
         auto &pass = paint_mask_ps_;
-        pass.state_set(DRW_STATE_WRITE_COLOR | DRW_STATE_DEPTH_EQUAL | DRW_STATE_BLEND_ALPHA,
+        /* The depth of EEVEE does not match exactly. */
+        pass.state_set(DRW_STATE_WRITE_COLOR | DRW_STATE_DEPTH_LESS_EQUAL | DRW_STATE_BLEND_ALPHA,
                        state.clipping_plane_count);
         pass.shader_set(res.shaders->paint_texture.get());
         pass.bind_ubo(OVERLAY_GLOBALS_SLOT, &res.globals_buf);
         pass.bind_ubo(DRW_CLIPPING_UBO_SLOT, &res.clip_planes_buf);
         pass.bind_texture("mask_image", mask_texture);
-        pass.push_constant("maskPremult", mask_premult);
+        pass.push_constant("mask_image_premultiplied", mask_premult);
         pass.push_constant("mask_invert_stencil", mask_inverted);
         pass.push_constant("mask_color", float3(paint_settings.stencil_col));
         pass.push_constant("opacity", state.overlay.texture_paint_mode_opacity);
@@ -275,6 +292,9 @@ class Paints : Overlay {
           gpu::Batch *geom = DRW_cache_mesh_surface_texpaint_single_get(ob_ref.object);
           paint_mask_ps_.draw(geom, manager.unique_handle(ob_ref));
         }
+        if (state.scene->toolsettings->imapaint.mode == IMAGEPAINT_MODE_MATERIAL) {
+          limit_sync(manager, ob_ref);
+        }
         break;
       }
       default:
@@ -317,9 +337,67 @@ class Paints : Overlay {
     GPU_framebuffer_bind(framebuffer);
     manager.submit(weight_ps_, view);
     manager.submit(paint_mask_ps_, view);
+    manager.submit(paint_limit_ps_, view);
     /* TODO(fclem): Draw this onto the line frame-buffer to get wide-line and anti-aliasing.
      * Just need to make sure the shaders output line data. */
     manager.submit(paint_region_ps_, view);
+  }
+
+ private:
+  void limit_sync(Manager &manager, const ObjectRef &ob_ref)
+  {
+    Object *ob = ob_ref.object;
+    const Mesh &mesh = DRW_object_get_data_for_drawing<Mesh>(*ob);
+    if (mesh.active_uv_map_name().is_empty()) {
+      return;
+    }
+    Span<gpu::Batch *> batches;
+    for (const int slot : IndexRange(ob->totcol)) {
+      const Material *material = BKE_object_material_get_eval(ob, slot + 1);
+      if (!material || !material->native_paint.version || !material->native_paint.limit_image ||
+          (material->native_paint.flags & MATERIAL_PAINT_LIMIT_HIDE))
+      {
+        continue;
+      }
+      if (batches.is_empty()) {
+        batches = DRW_cache_mesh_surface_texpaint_get(ob);
+      }
+      if (slot >= batches.size() || !batches[slot]) {
+        continue;
+      }
+      const MaterialPaintData &stack = material->native_paint;
+      const bool tiled = stack.limit_image->source == IMA_SRC_TILED;
+      for (const ImageTile &tile : stack.limit_image->tiles) {
+        ImageUser user;
+        BKE_imageuser_default(&user);
+        user.tile = tile.tile_number;
+        gpu::Texture *map = BKE_image_acquire_gpu_texture(stack.limit_image, &user);
+        if (!map) {
+          continue;
+        }
+        DRW_manager_get()->hold_texture(map);
+        /* Brushes compare the stored bytes, but the texture is linear. */
+        ImBuf *ibuf = BKE_image_acquire_ibuf(stack.limit_image, &user, nullptr);
+        const bool srgb = ibuf && !ibuf->float_data() &&
+                          !IMB_colormanagement_space_name_is_data(
+                              stack.limit_image->colorspace_settings.name);
+        BKE_image_release_ibuf(stack.limit_image, ibuf, nullptr);
+
+        auto &sub = paint_limit_ps_.sub("Limit");
+        sub.bind_texture("limit_map", map);
+        sub.push_constant("limit_range", float2(stack.limit_range));
+        sub.push_constant("limit_channel", stack.limit_channel);
+        sub.push_constant("limit_invert", bool(stack.flags & MATERIAL_PAINT_LIMIT_INVERT));
+        sub.push_constant("limit_tiled", tiled);
+        sub.push_constant("limit_srgb", srgb);
+        sub.push_constant("tile_offset",
+                          float2((tile.tile_number - 1001) % 10, (tile.tile_number - 1001) / 10));
+        sub.draw(batches[slot], manager.unique_handle(ob_ref));
+        if (!tiled) {
+          break;
+        }
+      }
+    }
   }
 };
 

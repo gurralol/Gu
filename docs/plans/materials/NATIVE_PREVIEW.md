@@ -41,6 +41,15 @@ project converter.
    can aim it again. Undo works for all of it. Strokes painted without recording
    cannot be changed this way, and brushing by hand on a canvas with recorded
    strokes stops further edits to them.
+   **Limit Brush To**, below the channels, keeps the brush on one part of the
+   shape: edges, crevices, open or sheltered areas, surfaces that face up or
+   down, the upper part, or wherever an image is bright. Stripes show what the
+   brush will skip, and the eye hides them. Drag **Start** and **Full** to cover
+   more or less, and use the arrows to swap the two sides. Each material has its
+   own limit. Click the refresh button after changing the mesh.
+   The **Mask** brush protects areas by hand. Click **Create Stencil**, then draw
+   to protect and Ctrl-drag to release. It covers the first UV tile only. For the
+   **Clone** brush, Ctrl-click the source first.
    **Right-click** in the 3D view or Image Editor for the palette. Click one of
    the 12 favorite brushes, or the large preview for all brushes. The star adds
    the current brush to the favorites or takes it out. Below are the color

@@ -83,6 +83,8 @@ set(SRC
   mesh/paint_deposition.hh
   mesh/paint_pickup.hh
   mesh/paint_image.cc
+  mesh/paint_limit.cc
+  mesh/paint_limit.hh
   mesh/paint_native.cc
   mesh/paint_native_layer.cc
   mesh/paint_native_record.cc
