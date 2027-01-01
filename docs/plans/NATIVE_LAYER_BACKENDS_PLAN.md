@@ -62,7 +62,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4i Carry output templates and inclusion settings into converted copies. Preserve set locks and reject unresolved export overrides.
 - [x] 15.4j Migrate packed baked channel patterns and their source settings, audit shader identity and compare linked channels.
 - [x] 15.4k Preflight editable live channel groups and migrate procedural signals with packed UV, object, triplanar and local controls.
-- [ ] 15.4l Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4l Check authored canvas bindings and recompute linked effect and filter images during conversion preflight.
+- [ ] 15.4m Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -783,6 +784,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 19.1m — Both native asset CTests passed. Seed 17419 compared source and appended asset, 18 operations, hidden pixels, replay originals, records, item metadata and two outputs exactly. Six processes tested compressed and uncompressed saves, offline edits, malformed span refusal in memory and separate current and backup reads.
 
 18.2i — Reproduced false success with an unpacked image in nested custom properties. Both native asset tests passed after auditing ID relationships. A nested unpacked image and an object referenced from an action are refused without writing files. A local action survives append. External sequences and dependencies outside the supported ID types require making the asset self-contained.
+
+15.4l — Filter and frozen import tests passed. Recomputed mask alpha and channel RGB reject changed pixels at tolerance 1e-5. A generated gate over constant roughness now audits the retained original mix value. Preview substitutions for authored canvases are refused.
 
 ## Part II — Harden and optimize native sculpt layers
 

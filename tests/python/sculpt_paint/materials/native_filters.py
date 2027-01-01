@@ -8,6 +8,7 @@ import bpy
 import numpy as np
 from bl_operators.material_stack_v2 import add_effect
 from bl_operators.material_effects import new_curve
+from bl_operators.material_recipe import sync_effects
 
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools/painting'))
@@ -84,6 +85,15 @@ previous = None
 for wrap in (False, True):
     for effect in layer.effects:
         effect.wrap = wrap
+    sync_effects(layer)
+    if not wrap:
+        nodes = {n.get('paint_role'): n for n in mat.node_tree.nodes if n.get('paint_uid') == layer.uid}
+        for role, component in (('effect_texture', 3), ('filtered_color', 1)):
+            image = nodes[role].image
+            old = image.pixels[component]
+            image.pixels[component] = old + .25
+            assert any('edited ' + role in issue for issue in native_import.issues(mat)), role
+            image.pixels[component] = old
     expected = dict(maps(mat))
     copy = native_import.convert_copy(mat, detach=True)
     obj.active_material = copy

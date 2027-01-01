@@ -161,6 +161,36 @@ def bind_surface(native, stack, layer, owner, settings, maps):
         target.locked = True
 
 
+def audit_generated_image(stack, layer, node, channel=None):
+    """Refuse edited or stale shader caches before dropping their nodes."""
+    import numpy as np
+    from bl_operators import material_eval as ev
+    image = node.image
+    numbers = tuple(paint_stack.tile_numbers(stack))
+    if (not image or not image.is_float or image.get('material_draft') or
+            tuple(paint_stack.image_tiles(image)) != numbers):
+        raise ValueError(f"{layer.name} needs a full resolution {node.get('paint_role')} refresh")
+    size = stack.resolution
+    rgba = np.empty((size, size, 4), dtype=np.float32)
+    for tile in numbers:
+        buffer = paint_stack.tile_buffer(image, tile)
+        if tuple(buffer.size) != (size, size):
+            raise ValueError(f"{layer.name} has a resized effect image")
+        buffer.pixels.foreach_get(rgba.ravel())
+        if channel:
+            inputs = ev._Inputs(stack, stack.source_object, tile)
+            _, fields = ev._extract(inputs, channel, 1, [layer])
+            expected = fields[layer.uid, "pigment"]
+            actual = rgba[..., :3]
+        else:
+            single = numbers == (1001,)
+            expected = ev.effective_mask(stack, layer, obj=stack.source_object, tile=tile,
+                                         pad_creases=single, live_shader=single)
+            actual = rgba[..., 3]
+        if not np.allclose(expected, actual, atol=1e-5, rtol=0):
+            raise ValueError(f"{layer.name} has stale or edited {node.get('paint_role')} pixels on {tile}")
+
+
 def audit_layer_inputs(stack, managed):
     """Check links whose meaning would otherwise silently change on conversion."""
     by_uid = {}
@@ -188,9 +218,9 @@ def audit_layer_inputs(stack, managed):
                 raise ValueError(f"{layer.name} has an edited or missing {role} operation")
             return node
 
-        def check(socket, signal=None, constant=None):
+        def check(socket, signal=None, constant=None, *, stored=False):
             if signal is None:
-                if not socket.is_linked:
+                if stored or not socket.is_linked:
                     if constant is None:
                         return
                     actual = socket.default_value
@@ -239,6 +269,8 @@ def audit_layer_inputs(stack, managed):
             return paint_stack.channel_pattern(settings.pattern, *split.outputs[:2], settings.scale, operation)
 
         canvas = require('canvas', 'TEX_IMAGE')
+        if canvas.image != layer.coverage or (layer.mask and require('mask', 'TEX_IMAGE').image != layer.mask):
+            raise ValueError(f"{layer.name} has a preview or substituted paint image")
         fill = require('fill', 'MATH', 'MAXIMUM')
         clip = require('clip', 'MATH', 'MULTIPLY')
         opacity = require('coverage', 'MATH', 'MULTIPLY')
@@ -249,7 +281,9 @@ def audit_layer_inputs(stack, managed):
         if 'effect_weight' in nodes:
             effect = require('effect_weight', 'MATH', 'MULTIPLY')
             check(effect.inputs[0], weight)
-            signal = require('effect_texture', 'TEX_IMAGE').outputs['Alpha']
+            texture = require('effect_texture', 'TEX_IMAGE')
+            audit_generated_image(stack, layer, texture)
+            signal = texture.outputs['Alpha']
             live = material_effects.live_paint(layer)
             for i, record in enumerate(e for e in layer.effects if e.kind == 'PAINT'):
                 texture = require(f'stroke_image_{i}', 'TEX_IMAGE')
@@ -313,13 +347,18 @@ def audit_layer_inputs(stack, managed):
             value = mix.inputs[7 if rgba else 3]
             if 'filter_gate_' + role in nodes:
                 filtered = require('filtered_' + role, 'TEX_IMAGE')
+                audit_generated_image(stack, layer, filtered, role)
                 gate = require('filter_gate_' + role, 'MIX')
                 if gate.data_type != 'RGBA' or gate.blend_type != 'MIX':
                     raise ValueError(f"{layer.name} has an edited {role} filter gate")
                 check(value, gate.outputs[2])
                 check(gate.inputs[0], constant=1)
                 check(gate.inputs[7], filtered.outputs['Color'])
-                value = gate.inputs[6]
+                if gate.inputs[6].is_linked:
+                    value = gate.inputs[6]
+                else:
+                    # Constant pigment stays on the mix socket under the generated link.
+                    value = mix.inputs[7 if rgba else 3]
             owner = paint_stack.pattern_owner(layer, role)
             source_settings = getattr(layer, owner + '_settings')
             prefix = 'uv_' + role + '_'
@@ -369,7 +408,7 @@ def audit_layer_inputs(stack, managed):
             else:
                 if value.type == 'RGBA':
                     high = (*high, 1) if role == 'color' else (high, high, high, 1)
-                check(value, constant=high)
+                check(value, constant=high, stored=('filter_gate_' + role in nodes and value.node == mix))
 
 
 def original_inputs(material):
