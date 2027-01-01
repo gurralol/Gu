@@ -307,3 +307,49 @@ def imported_bundle():
 
 
 imported_bundle()
+
+
+def painted_outputs():
+    from bl_operators import material_channels, material_channel_paint, material_eval
+
+    bpy.ops.wm.read_factory_settings()
+    obj = bpy.context.object
+    mat = obj.active_material
+    mat.use_fake_user = True
+    stack = mat.paint_stack
+    stack.resolution = 32
+    assert bpy.ops.material.paint_stack_setup(editable=True, paint_rgb=True) == {'FINISHED'}
+    layer = stack.active
+    layer.opacity = .73
+    for role in ('ior', 'normal', 'emission'):
+        output = material_channels.add_output(layer, role)
+        output.amount, output.energy = .81, 4
+        image = material_channel_paint.add_canvas(layer, role).image
+        image.pixels[:8] = (.7, .3, .9, .45, .2, .5, .6, .9)
+        image.update()
+        image.pack()
+    layer.paint_target = 'emission'
+    fields = material_eval.evaluate_all(stack)
+    material_channels.evaluate(stack, 1001, fields)
+    expected = {role: np.concatenate((value, alpha), axis=-1) for role, (value, alpha) in fields.items()}
+    node = next(n for n in mat.node_tree.nodes if n.get('paint_role') == 'channel_emission')
+    node.image = layer.coverage
+    assert any('replaced emission' in issue for issue in native_import.issues(mat))
+    node.image = image
+    result = native_import.convert_copy(mat)
+    obj.active_material = result
+    native = result.native_paint
+    selected = next(i for i in native.entries if i.uid == native.active_uid)
+    assert selected.image != image and selected.image.pixels[:8] == image.pixels[:8]
+    for role, value in expected.items():
+        compare(role, value)
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'canvases.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        for role, value in expected.items():
+            compare(role, value)
+    print("PASS painted optional output conversion, selection, shader tampering and reopen")
+
+
+painted_outputs()

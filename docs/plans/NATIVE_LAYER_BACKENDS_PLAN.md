@@ -78,7 +78,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4y Preserve V1 lighting, edge, cavity, shadow tint and packed inputs during conversion.
 - [x] 15.4z Migrate weathered steel groups with editable wear controls, independent scratch anchors and local overrides.
 - [x] 15.4aa Verify and preserve sparse Designer bundle channels, including nested groups, before copying their editable definitions.
-- [ ] 15.4ab Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4ab Convert packed independent optional canvases, retaining active targets and authored range.
+- [ ] 15.4ac Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -950,6 +951,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2q — Native Designer, graph, incremental and foreground workspace tests passed. Repeated dirty tile edits invalidate previews independently, filters sample only preceding layers and map replacements refresh the workspace.
 
 17.3ag — Native evaluation, raster conversion and incremental suites passed with independent alpha, missing lower roles, mask, clipping, HDR scale and normal coverage.
+
+15.4ab — Painted IOR, emission and normals matched reference pixels before and after reload. Independent selection, altered shader input refusal and frozen import suite passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

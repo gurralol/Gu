@@ -404,6 +404,8 @@ def audit_layer_inputs(stack, managed):
                 gate = stage
             for target in layer.canvases:
                 texture = require('channel_' + target.name, 'TEX_IMAGE')
+                if texture.image != target.image:
+                    raise ValueError(f"{layer.name} has a replaced {target.name} canvas")
                 response = require('weight_' + target.name, 'MATH', 'MULTIPLY')
                 check(response.inputs[0], texture.outputs['Alpha'])
                 check(response.inputs[1], gate.outputs[0])
@@ -1043,8 +1045,17 @@ def optional_output(stack, layer, output):
     """Validate before allocating the copy. A live shader needs its own socket audit."""
     from bl_operators import material_channels
     descriptor = material_channels.definition(output)
-    if output.live or output.name in layer.canvases:
-        raise ValueError(f"{layer.name} needs live output or independent canvas conversion")
+    if output.live:
+        raise ValueError(f"{layer.name} needs live output conversion")
+    if output.name in layer.canvases:
+        image = layer.canvases[output.name].image
+        if (output.source == 'IMAGE' or not image or image.library or image.is_float or
+                getattr(image, 'animation_data', None) or image.colorspace_settings.is_data != (descriptor.encoding != 'SCENE_LINEAR') or
+                paint_stack.image_tiles(image) != tuple(paint_stack.tile_numbers(stack)) or
+                len(image.packed_files) != len(paint_stack.image_tiles(image)) or
+                any(paint_stack.tile_buffer(image, tile).size[:] != (stack.resolution, stack.resolution)
+                    for tile in paint_stack.image_tiles(image))):
+            raise ValueError(f"{layer.name} requires a packed byte canvas for {output.label}")
     if output.name == 'ao' and any(m.name.split('.')[0] == 'AO' for m in stack.maps):
         raise ValueError("A baked AO base needs a separate binding")
     if output.source == 'IMAGE':
@@ -1072,7 +1083,15 @@ def add_output(native, stack, layer, output, duplicate):
                          uid=key(channel.uid, 'binding'))
     default = desc.default * 3 if desc.components == 1 else desc.default
     binding.value = (*default, 1)
-    if output.source == 'IMAGE':
+    canvas = layer.canvases.get(output.name)
+    if canvas:
+        scale = output.range_max if desc.components == 1 else output.energy if output.name == 'emission' else 1
+        channel.value = (0, 0, 0, scale)
+        target = native.add('TARGET', image=duplicate(canvas.image), parent_uid=channel.uid,
+                            uid=key(layer.uid, 'target/' + role))
+        if layer == stack.active and canvas.image == paint_stack.layer_canvas(layer):
+            native.select(target.uid)
+    elif output.source == 'IMAGE':
         target = native.add('TARGET', role='OUTPUT_IMAGE', image=duplicate(output.image),
                             parent_uid=binding.uid, uid=key(binding.uid, 'image'))
         target.locked = True
@@ -1261,6 +1280,10 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
                 stamp_recipe(layer)
             except ValueError as error:
                 yield str(error)
+        names = [target.name for target in layer.canvases]
+        if len(set(names)) != len(names) or any(
+                name not in (*paint_stack.CHANNELS, *layer.material_outputs.keys()) for name in names):
+            yield f"{layer.name} has duplicate or unknown canvases"
         seen_outputs = set()
         for output in layer.material_outputs:
             if output.name in seen_outputs:
