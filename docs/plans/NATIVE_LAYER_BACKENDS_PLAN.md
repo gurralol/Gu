@@ -58,7 +58,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4e Audit coverage, clipping, mask math and channel drivers before legacy conversion. Reject edited managed links without changing the source project.
 - [x] 15.4f Remap layer and group opacity, color and compatible effect animation on a separate action. Verify interpolation and unchanged originals.
 - [x] 15.4g Migrate animated scalar channels, linked pattern response and adjustment keys. Verify channel replication and interpolation.
-- [ ] 15.4h Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4h Audit procedural signal wiring, response parameters and channel constants before migration.
+- [ ] 15.4i Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -690,6 +691,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2b — Portable Project now checks stored sources on inactive native materials and rejects partially packed tile sets. The moved offline copy retained hidden dirty edits, recovered an external UV fill by digest, matched the pre-collection output exactly and exported matching EXRs. Native sources, sparse export and foreground UI passed.
 
 18.3g — Foreground Material Properties dialogs passed cancellation and confirmation. Confirmed independent Image Editor output and export on disk. Sparse EXR readback, rollback, transformed dirty blocks and preview protection passed.
+
+15.4h — Seven deliberate math, link and endpoint edits failed before allocation. All four periodic patterns, filters, mask images, anchors, animation, mesh maps, painted history and frozen V1/V2 conversion passed. Generated cache pixel edits remain outside structural checks.
 
 ## Part II — Harden and optimize native sculpt layers
 

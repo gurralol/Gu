@@ -61,6 +61,42 @@ for kind in ('STRIPES', 'WEAVE', 'DOTS', 'CHECKER'):
     pattern.hidden = False
     obj.active_material = mat
 
+nodes = {n.get('paint_role'): n for n in mat.node_tree.nodes if n.get('paint_uid') == layer.uid}
+
+
+def reject_edit():
+    count = len(bpy.data.materials), len(bpy.data.images)
+    try:
+        native_import.convert_copy(mat)
+    except ValueError as error:
+        assert 'edited' in str(error), error
+    else:
+        raise AssertionError("Converted an edited signal")
+    assert count == (len(bpy.data.materials), len(bpy.data.images))
+
+
+for socket in (nodes['uv_color_2'].inputs[1], nodes['uv_roughness_strength'].inputs[2],
+               nodes['uv_height_range'].inputs[3], nodes['metallic'].inputs[3]):
+    old = socket.default_value
+    socket.default_value = .174
+    reject_edit()
+    socket.default_value = old
+low = nodes['uv_color_range'].inputs[6]
+old = tuple(low.default_value)
+low.default_value[2] = .9
+reject_edit()
+low.default_value = old
+nodes['uv_color_3'].operation = 'COSINE'
+reject_edit()
+nodes['uv_color_3'].operation = 'SINE'
+target = nodes['uv_height_strength'].inputs[0]
+signal = target.links[0].from_socket
+mat.node_tree.links.new(nodes['coverage'].outputs[0], target)
+reject_edit()
+mat.node_tree.links.new(signal, target)
+assert not tuple(native_import.issues(mat))
+print("PASS refused seven edited pattern operations, links and constants without allocations")
+
 obj.active_material = copy
 expected = {role: evaluate(role) for role in before}
 with tempfile.TemporaryDirectory() as folder:

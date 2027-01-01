@@ -5,7 +5,7 @@ from math import hypot, isfinite
 from uuid import NAMESPACE_URL, uuid5
 
 import bpy
-from bl_operators import material_layers, material_stack_v2, paint_library, paint_stack, surface_patterns
+from bl_operators import material_effects, material_layers, material_stack_v2, paint_library, paint_stack, surface_patterns
 
 
 def group_id(group):
@@ -51,7 +51,11 @@ def audit_layer_inputs(stack, managed):
             raise ValueError(f"{node.name} is muted")
         uid = node.get('paint_uid')
         if uid:
-            by_uid.setdefault(uid, {})[node.get('paint_role')] = node
+            roles = by_uid.setdefault(uid, {})
+            role = node.get('paint_role')
+            if role in roles:
+                raise ValueError(f"Duplicate managed operation {role}")
+            roles[role] = node
 
     previous = None
     for layer in stack.layers:
@@ -68,14 +72,40 @@ def audit_layer_inputs(stack, managed):
 
         def check(socket, signal=None, constant=None):
             if signal is None:
-                if not socket.is_linked and (constant is None or
-                                             abs(socket.default_value - constant) < 1e-6):
-                    return
+                if not socket.is_linked:
+                    if constant is None:
+                        return
+                    actual = socket.default_value
+                    values = tuple(actual) if socket.type == 'RGBA' else (actual,)
+                    expected = constant if isinstance(constant, tuple) else (constant,)
+                    if len(values) == len(expected) and all(
+                            x == c_float(y).value for x, y in zip(values, expected)):
+                        return
             elif len(socket.links) == 1:
                 link = socket.links[0]
                 if not link.is_muted and link.is_valid and link.from_socket == signal:
                     return
             raise ValueError(f"{layer.name} has an edited {socket.node.get('paint_role')} input")
+
+        def pattern_signal(owner, settings):
+            prefix = 'uv_' + owner + '_'
+            coords = require(prefix + 'coords', 'TEX_COORD')
+            split = require(prefix + 'split', 'SEPXYZ')
+            check(split.inputs[0], coords.outputs['UV'])
+            index = 2
+
+            def operation(kind, *args):
+                nonlocal index
+                node = require(prefix + str(index), 'MATH', kind)
+                index += 1
+                for socket, argument in zip(node.inputs, args):
+                    if isinstance(argument, bpy.types.NodeSocket):
+                        check(socket, argument)
+                    else:
+                        check(socket, constant=argument)
+                return node.outputs[0]
+
+            return paint_stack.channel_pattern(settings.pattern, *split.outputs[:2], settings.scale, operation)
 
         canvas = require('canvas', 'TEX_IMAGE')
         fill = require('fill', 'MATH', 'MAXIMUM')
@@ -89,13 +119,13 @@ def audit_layer_inputs(stack, managed):
             effect = require('effect_weight', 'MATH', 'MULTIPLY')
             check(effect.inputs[0], weight)
             signal = require('effect_texture', 'TEX_IMAGE').outputs['Alpha']
+            live = material_effects.live_paint(layer)
             for i, record in enumerate(e for e in layer.effects if e.kind == 'PAINT'):
                 texture = require(f'stroke_image_{i}', 'TEX_IMAGE')
                 if texture.image != record.frozen:
                     raise ValueError(f"{layer.name} has a different paint effect image")
-                slot = require(f'stroke_slot_{i}', 'MATH')
-                if slot.operation not in {'MULTIPLY', 'MULTIPLY_ADD'} or slot.use_clamp:
-                    raise ValueError(f"{layer.name} has an edited paint effect")
+                operation = 'MULTIPLY' if record.uid in live else 'MULTIPLY_ADD'
+                slot = require(f'stroke_slot_{i}', 'MATH', operation)
                 check(slot.inputs[0], texture.outputs['Alpha'])
                 if slot.operation == 'MULTIPLY_ADD':
                     check(slot.inputs[1], constant=0)
@@ -159,10 +189,34 @@ def audit_layer_inputs(stack, managed):
                 check(gate.inputs[0], constant=1)
                 check(gate.inputs[7], filtered.outputs['Color'])
                 value = gate.inputs[6]
-            if 'uv_' + role + '_range' in nodes:
-                ramp = require('uv_' + role + '_range', 'MIX')
-                check(value, ramp.outputs[2 if role == 'color' else 0])
-                value = ramp.inputs[7 if role == 'color' else 3]
+            owner = paint_stack.pattern_owner(layer, role)
+            source_settings = getattr(layer, owner + '_settings')
+            prefix = 'uv_' + role + '_'
+            if source_settings.pattern in surface_patterns.UV_KEYS:
+                signal = pattern_signal(owner, source_settings)
+                strength = require(prefix + 'strength', 'MATH', 'MULTIPLY_ADD')
+                check(strength.inputs[0], signal)
+                scale, offset = paint_stack.pattern_response(settings)
+                check(strength.inputs[1], constant=scale)
+                check(strength.inputs[2], constant=offset)
+                if settings.use_pattern_as_mask:
+                    weight = require(prefix + 'weight', 'MATH', 'MULTIPLY')
+                    check(weight.inputs[0], (nodes.get('weight_' + role) or opacity).outputs[0])
+                    check(weight.inputs[1], strength.outputs[0])
+                else:
+                    ramp = require(prefix + 'range', 'MIX')
+                    if (ramp.data_type != ('RGBA' if role == 'color' else 'FLOAT') or
+                            ramp.blend_type != 'MIX' or ramp.clamp_result or prefix + 'weight' in nodes):
+                        raise ValueError(f"{layer.name} has an edited {role} range")
+                    check(ramp.inputs[0], strength.outputs[0])
+                    low = paint_stack.adjusted_value(layer, role, low=True)
+                    check(ramp.inputs[6 if role == 'color' else 2],
+                          constant=(*low, 1) if role == 'color' else low)
+                    check(value, ramp.outputs[2 if role == 'color' else 0])
+                    value = ramp.inputs[7 if role == 'color' else 3]
+            elif prefix + 'weight' in nodes or prefix + 'range' in nodes:
+                raise ValueError(f"{layer.name} has an unexpected {role} pattern")
+            high = paint_stack.adjusted_value(layer, role)
             if role == 'color' and layer.paint_rgb:
                 check(value, canvas.outputs['Color'])
             elif role in layer.canvases:
@@ -177,9 +231,14 @@ def audit_layer_inputs(stack, managed):
                     source = signed.outputs[0]
                 check(value, source)
             elif role == 'height' and 'signed_height' in nodes:
-                check(value, require('signed_height', 'VALUE').outputs[0])
+                signed = require('signed_height', 'VALUE').outputs[0]
+                check(value, signed)
+                if signed.default_value != c_float(high).value:
+                    raise ValueError(f"{layer.name} has an edited signed height")
             else:
-                check(value)
+                if value.type == 'RGBA':
+                    high = (*high, 1) if role == 'color' else (high, high, high, 1)
+                check(value, constant=high)
 
 
 def original_inputs(material):
@@ -567,7 +626,8 @@ def issues(material, *, reference_size=None, bounds=None):
             yield f"{node.name} has an ambiguous managed role"
         nodes.add(key)
         if node.type == 'TEX_IMAGE':
-            if node.interpolation != 'Linear' or node.projection != 'FLAT' or node.inputs[0].is_linked:
+            if (node.interpolation != 'Linear' or node.projection != 'FLAT' or
+                    node.extension != 'REPEAT' or node.inputs[0].is_linked):
                 yield f"{node.name} has edited image mapping"
             if not any(output.is_linked for output in node.outputs):
                 yield f"{node.name} is disconnected"
