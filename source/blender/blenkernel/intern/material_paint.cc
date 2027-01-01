@@ -342,6 +342,12 @@ const char *validate(const MaterialPaintData &stack)
     {
       return "Duplicate or misplaced stylization control";
     }
+    if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "RASTER") &&
+        (seen.lookup(item.parent_uid)->kind != PAINT_STACK_LAYER ||
+         !inputs.add({item.parent_uid, item.role})))
+    {
+      return "Duplicate or misplaced raster source";
+    }
     if (item.kind == PAINT_STACK_CHANNEL && !channels.add({item.parent_uid, item.role})) {
       return "Duplicate channel on a paint layer";
     }
@@ -358,7 +364,14 @@ const char *validate(const MaterialPaintData &stack)
         continue;
       }
       const auto kind = generator::kind(owner);
-      if (ELEM(StringRef(item.role), "UV_TEXTURE", "PROJECTION_COORDS", "PROJECTION_NORMALS",
+      if (owner.kind == PAINT_STACK_EFFECT && STREQ(owner.role, "RASTER")) {
+        if (!ELEM(StringRef(item.role), "signal", "color", "height", "metallic", "roughness",
+                  "tangent_normal") || !inputs.add({item.parent_uid, item.role}))
+        {
+          return "Invalid or duplicate raster input";
+        }
+      }
+      else if (ELEM(StringRef(item.role), "UV_TEXTURE", "PROJECTION_COORDS", "PROJECTION_NORMALS",
                "SURFACE_COORDS", "SURFACE_NORMALS", "SURFACE_FLOW", "SURFACE_CONTROLS",
                "SURFACE_ORIGINAL", "LOCAL_MASK", "PATTERN_IMAGE", "PATTERN_REFERENCE")) {
         if (!inputs.add({item.parent_uid, item.role})) {

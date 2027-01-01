@@ -126,9 +126,39 @@ def local_patterns():
     print("PASS local coverage, inversion, intensity and clipping independent of the channel response")
 
 
+def raster_planes():
+    bpy.ops.wm.read_factory_settings()
+    mat = bpy.context.object.active_material
+    mat.node_tree.nodes.clear()
+    stack = mat.native_paint
+    stack.initialize(resolution=32)
+    layer = stack.add('LAYER')
+    raster = stack.add('EFFECT', role='RASTER', parent_uid=layer.uid)
+    for role, value in [('color', (1, .2, .4, .25)), ('signal', (0, 0, 0, .8)),
+                        ('height', (-.25, 0, 0, .4)), ('mask', (0, 0, 0, .5))]:
+        image = bpy.data.images.new(role, 32, 32, alpha=True, float_buffer=True)
+        image.alpha_mode = 'CHANNEL_PACKED'
+        image.pixels[:] = value * 1024
+        if role in {'height', 'color'}:
+            channel = stack.add('CHANNEL', role=role, parent_uid=layer.uid)
+            if role == 'color':
+                base = channel
+        stack.add('TARGET', role=role, image=image, parent_uid=base.uid if role == 'mask' else raster.uid)
+    compare('color', np.array((.125, .025, .05, .125)))
+    compare('height', np.array((-.05, .2)))
+    top = stack.add('LAYER')
+    top.fill = top.clip = True
+    stack.add('CHANNEL', role='color', parent_uid=top.uid).value = (0, 1, 0, 1)
+    compare('color', np.array((.075, .415, .03, .475)))
+    layer.fill = True
+    compare('color', np.array((.05, .81, .02, .85)))
+    print("PASS independent raster channels, signed data, shared clipping signal and fill")
+
+
 if __name__ == '__main__':
     analytic()
     srgb()
     local_patterns()
+    raster_planes()
     if '--' in sys.argv:
         frozen(Path(sys.argv[-1]).resolve())

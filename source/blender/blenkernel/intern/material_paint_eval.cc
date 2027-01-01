@@ -298,6 +298,7 @@ struct Pass {
   int blend;
   bool inverted_mask;
   bool disabled;
+  bool raster, raster_coverage;
   bool independent;
   bool associated;
   bool vector;
@@ -361,6 +362,10 @@ static float3 blend(const int mode, const float3 base, const float3 value)
 
 static float3 pigment(const Pass &pass, const int64_t pixel, const bool color, const bool height)
 {
+  if (pass.raster) {
+    const float3 rgb = pass.source.data_rgb(pixel);
+    return color || pass.vector ? rgb : float3(rgb.x);
+  }
   if (pass.styled) {
     return pass.style_pixel(pixel).xyz();
   }
@@ -430,11 +435,12 @@ static float4 composite_pixel(const Span<Pass> passes,
     }
     previous = std::clamp(weight, 0.0f, 1.0f);
     weight = previous;
-    if (!pass.local_mask.empty()) {
+    if (pass.raster || !pass.local_mask.empty()) {
       /* Clipping follows the raw shape even on a locked or inverted channel. */
       const float signal = pass.coverage.sample(pixel);
       previous *= signal;
-      weight *= pass.amount * (pass.inverse ? 1 - signal : signal);
+      weight *= pass.raster_coverage ? signal : pass.raster ? pass.source.alpha(pixel) :
+                              pass.amount * (pass.inverse ? 1 - signal : signal);
     }
     if (pass.disabled || weight == 0) {
       continue;
@@ -612,6 +618,10 @@ struct EffectCompiler {
     depth--;
     Pass &pass = single.first();
     if (coverage) {
+      if (pass.raster) {
+        /* A coverage anchor reads the shared signal, independent of channel alpha. */
+        pass.raster_coverage = true;
+      }
       pass.disabled = false;
       pass.amount = 1;
       pass.inverse = false;
@@ -1334,6 +1344,7 @@ const char *EffectCompiler::compile(const StringRef role,
               "ADJUST", "BREAKUP", "UV_SETTINGS", "BOUNDS", "MASK.FOLDER", "CURVE_POINT",
               "WORLD_X", "WORLD_Y", "WORLD_Z", "STYLE", "STYLE_PALETTE", "STYLE_SHADOW",
               "STYLE_MIDDLE", "STYLE_LIGHT", "STYLE_BRUSH", "PIGMENT") &&
+        !STREQ(item.role, "RASTER") &&
         !is_image_mask(item) && generator::kind(item) == generator::Kind::None &&
         motif_kind(item.role) == Motif::None && filter::kind(item) == filter::Kind::None)
     {
@@ -1526,6 +1537,27 @@ const char *EffectCompiler::compile(const StringRef role,
           pass.value = adjusted(pass.value, role, *effect);
           pass.pattern.low = adjusted(pass.pattern.low, role, *effect);
         }
+      }
+      if (const auto *raster = child(stack, layer, PAINT_STACK_EFFECT, "RASTER")) {
+        const auto *base = child(stack, layer, PAINT_STACK_CHANNEL, "color");
+        const auto *canvas = base ? child(stack, *base, PAINT_STACK_TARGET) : nullptr;
+        const auto *signal = child(stack, *raster, PAINT_STACK_TARGET, "signal");
+        const auto *texture = child(stack, *raster, PAINT_STACK_TARGET, role);
+        if (!canvas || !signal || !texture || !pass.local_mask.empty() ||
+            pass.pattern.kind != Motif::None || (layer.flags & PaintRGB) ||
+            !load_plane(pool, *canvas->image, tile, size, pass.local_mask) ||
+            !load_plane(pool, *signal->image, tile, size, pass.coverage.baked) ||
+            !load_plane(pool, *texture->image, tile, size, pass.source) || !pass.source.floats)
+        {
+          return "Missing or conflicting raster layer inputs";
+        }
+        if (layer.flags & Fill) {
+          pass.local_mask = {};
+        }
+        pass.raster = true;
+        pass.vector = vector_channel(role);
+        pass.coverage.kind = Motif::Baked;
+        pass.coverage.strength = 1;
       }
       if (!(layer.flags & Fill) && pass.local_mask.empty()) {
         const PaintStackItem *target = child(stack, *channel, PAINT_STACK_TARGET);

@@ -142,7 +142,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3r Sample packed grayscale image patterns with repeat addressing, linear interpolation and object or triplanar projections.
 - [x] 17.3s Evaluate editable stylization layers with tone simplification, detail protection, palette and weave in the native composite.
 - [x] 17.3t Add deterministic brush marks aligned to the local structure tensor and seeded surface grain.
-- [ ] 17.3u Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3u Evaluate rasterized layers with a shared editable coverage plane, independent straight channels and a separate clipping signal.
+- [ ] 17.3v Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -836,6 +837,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 16.4z — Rebuilt Gu. native_paths checked reload of pressure, settings and stable clone binding, and refused a malformed stamp. Four foreground runs in both editors moved the saved handles on new layers, preserved the original pixels and undid the copies. Resampling explicitly requires the current source, while the initial clone remains frozen and works without it.
 
 16.4aa — native_paths added sparse 1001 to 1003 cross-tile sampling, checked every packed tile and all five outputs after hiding the original and reopening a compressed file. Together 16.4a–z cover all eight surface tools and native recording modes on supported inputs. Limits remain on image formats, projection and stroke sizes, and procedural seed parity as reported per tool. No automatic migration or UI promotion implied.
+
+17.3u — Rebuilt Gu after the new raster test failed against the previous executable. native_eval, native_anchor and native_paths passed. Tested signed height and unequal per-channel opacity, fill and shared clipping across four block layouts. Raster input roles are unique per effect and use float channel data. Byte-only GPU fast path falls back to CPU for these layers.
 
 ## Part II — Harden and optimize native sculpt layers
 
