@@ -208,8 +208,21 @@ def exercise():
     yield .55
     verify(height=True)
     stack = bpy.context.object.active_material.native_paint
-    managed = outputs()
     source = stack.entries[stack.active_uid].image
+    owner = stack.entries[stack.entries[stack.active_uid].parent_uid].parent_uid
+    stack.add('CHANNEL', role='ior', parent_uid=owner).value = (2, 2, 2, 1)
+    stack.add('EFFECT', role='OUTPUT.ior', parent_uid=owner).shader_output = True
+    assert publish(live=True) == {'FINISHED'}
+    managed = outputs()
+    before = managed[16].pixels[:8]
+    change(104)
+    assert schedule(live=True) == {'FINISHED'}
+    start = time.monotonic()
+    while managed[16].pixels[:8] == before:
+        assert time.monotonic() - start < 8
+        yield .05
+    np.testing.assert_allclose(managed[16].pixels[:][3::4], evaluate('color')[..., 3].ravel(), atol=1e-6)
+    print("PASS asynchronous optional output with sparse tags", flush=True)
     change(103)
     assert schedule(live=True) == {'FINISHED'}
     managed[4].pixels[0] = .25

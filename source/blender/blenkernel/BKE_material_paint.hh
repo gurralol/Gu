@@ -24,6 +24,8 @@ enum ItemFlag : int {
   PaintRGB = 1 << 5,
   /** A float brush deposits premultiplied samples. Imported data may instead be straight. */
   Associated = 1 << 6,
+  /** Include this optional output binding in the Principled adapter. */
+  ShaderOutput = 1 << 7,
 };
 
 enum class ScalarBrush { None, Data, Height };

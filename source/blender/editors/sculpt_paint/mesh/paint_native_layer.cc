@@ -284,7 +284,7 @@ static bool baseline_settings(const IDProperty &entry,
   const auto params = IDP_group_lookup_float_array(entry, "params", 5);
   const auto blend = IDP_group_lookup_int(entry, "blend");
   const auto flags = IDP_group_lookup_int(entry, "flags");
-  if (!params || !flags || !blend || *blend < 0 || *blend > 5 || *flags < 0 || *flags >= 128 ||
+  if (!params || !flags || !blend || *blend < 0 || *blend > 5 || *flags < 0 || *flags >= 256 ||
       (*params)[4] < 0 || (*params)[4] > 1)
   {
     return false;

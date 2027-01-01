@@ -21,6 +21,46 @@ struct Image;
 struct ImBuf;
 namespace bke::material_paint {
 
+/** One-based positions are persistent node and image tags. Only append new roles.
+ * Adapter-only evaluations omit the export default and retain coverage for the shader. */
+struct ShaderChannel {
+  const char *role;
+  const char *socket;
+  const char *evaluation;
+};
+
+inline constexpr ShaderChannel shader_channels[] = {
+    {"color", "Base Color", "color"},
+    {"roughness", "Roughness", "roughness"},
+    {"metallic", "Metallic", "metallic"},
+    {"height", "Normal", "height"},
+    {"emission", "Emission Color", "shader.emission"},
+    {"opacity", "Alpha", "shader.opacity"},
+    {"specular", "Specular IOR Level", "shader.specular"},
+    {"specular_tint", "Specular Tint", "shader.specular_tint"},
+    {"subsurface", "Subsurface Weight", "shader.subsurface"},
+    {"subsurface_scale", "Subsurface Scale", "shader.subsurface_scale"},
+    {"subsurface_ior", "Subsurface IOR", "shader.subsurface_ior"},
+    {"subsurface_anisotropy", "Subsurface Anisotropy", "shader.subsurface_anisotropy"},
+    {"transmission", "Transmission Weight", "shader.transmission"},
+    {"dispersion_scale", "Transmission Dispersion Scale", "shader.dispersion_scale"},
+    {"dispersion_abbe", "Transmission Dispersion Abbe Number", "shader.dispersion_abbe"},
+    {"ior", "IOR", "shader.ior"},
+    {"diffuse_roughness", "Diffuse Roughness", "shader.diffuse_roughness"},
+    {"anisotropic", "Anisotropic", "shader.anisotropic"},
+    {"anisotropic_rotation", "Anisotropic Rotation", "shader.anisotropic_rotation"},
+    {"coat", "Coat Weight", "shader.coat"},
+    {"coat_roughness", "Coat Roughness", "shader.coat_roughness"},
+    {"coat_ior", "Coat IOR", "shader.coat_ior"},
+    {"coat_tint", "Coat Tint", "shader.coat_tint"},
+    {"sheen", "Sheen Weight", "shader.sheen"},
+    {"sheen_roughness", "Sheen Roughness", "shader.sheen_roughness"},
+    {"sheen_tint", "Sheen Tint", "shader.sheen_tint"},
+    {"emission_strength", "Emission Strength", "shader.emission_strength"},
+    {"thin_film_thickness", "Thin Film Thickness", "shader.thin_film_thickness"},
+    {"thin_film_ior", "Thin Film IOR", "shader.thin_film_ior"},
+};
+
 /** Sample a single layer at selected linear pixel offsets, in associated linear RGBA. */
 const char *sample_layer(const MaterialPaintData &stack,
                          const PaintStackItem &layer,

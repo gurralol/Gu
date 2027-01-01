@@ -73,7 +73,7 @@ static void tag_node(bNode &node, const int role, const char *label)
 
 static bNodeSocket *mix_input(const OutputChannel &channel, const bool painted)
 {
-  if (channel.id == 1) {
+  if (bke::material_paint::color_channel(channel.role)) {
     return bke::node_find_socket(*channel.mix, SOCK_IN, painted ? "B_Color"_ustr : "A_Color"_ustr);
   }
   return bke::node_find_socket(*channel.mix, SOCK_IN, painted ? "B_Float"_ustr : "A_Float"_ustr);
@@ -82,7 +82,7 @@ static bNodeSocket *mix_input(const OutputChannel &channel, const bool painted)
 static bNodeSocket *mix_result(const OutputChannel &channel)
 {
   return bke::node_find_socket(
-      *channel.mix, SOCK_OUT, channel.id == 1 ? "Result_Color"_ustr : "Result_Float"_ustr);
+      *channel.mix, SOCK_OUT, bke::material_paint::color_channel(channel.role) ? "Result_Color"_ustr : "Result_Float"_ustr);
 }
 
 static bNodeSocket *artist_input(const OutputChannel &channel)
@@ -94,7 +94,10 @@ static bNodeSocket *artist_input(const OutputChannel &channel)
 static bool inspect(bNodeTree &tree, bNode &shader, OutputChannel &channel)
 {
   channel.input = bke::node_find_socket(shader, SOCK_IN, UString(channel.socket));
-  if (!channel.input || (channel.input->link && channel.input->link->is_muted())) {
+  if (!channel.input ||
+      (channel.id != 4 && channel.input->type !=
+                              (bke::material_paint::color_channel(channel.role) ? SOCK_RGBA : SOCK_FLOAT)) ||
+      (channel.input->link && channel.input->link->is_muted())) {
     return false;
   }
   for (bNode *node : tree.all_nodes()) {
@@ -125,7 +128,7 @@ static bool inspect(bNodeTree &tree, bNode &shader, OutputChannel &channel)
     return false;
   }
   const auto &settings = *static_cast<const NodeShaderMix *>(channel.mix->storage);
-  if (settings.data_type != (channel.id == 1 ? SOCK_RGBA : SOCK_FLOAT) ||
+  if (settings.data_type != (bke::material_paint::color_channel(channel.role) ? SOCK_RGBA : SOCK_FLOAT) ||
       (channel.id == 4 && (!channel.bump || channel.bump->parent || channel.bump->is_muted())))
   {
     return false;
@@ -245,7 +248,7 @@ static void connect(bContext *C, bNodeTree &tree, bNode &shader, OutputChannel &
   channel.texture->location[0] = shader.location[0] - 580;
   channel.texture->location[1] = y;
   auto &settings = *static_cast<NodeShaderMix *>(channel.mix->storage);
-  settings.data_type = channel.id == 1 ? SOCK_RGBA : SOCK_FLOAT;
+  settings.data_type = bke::material_paint::color_channel(channel.role) ? SOCK_RGBA : SOCK_FLOAT;
   BKE_ntree_update_tag_node_property(&tree, channel.mix);
   if (channel.id == 4) {
     channel.bump = bke::node_add_static_node(C, tree, SH_NODE_BUMP);
@@ -389,24 +392,32 @@ static wmOperatorStatus publish_exec(bContext *C, wmOperator *op)
     return OPERATOR_CANCELLED;
   }
   bNode &shader = *shaders.first();
-  Vector<OutputChannel, 4> channels = {{1, "color", "Base Color"},
-                                       {2, "roughness", "Roughness"},
-                                       {3, "metallic", "Metallic"}};
-  /* Preserve an existing connection if height is temporarily disabled. */
-  bool height = false;
+  using namespace bke::material_paint;
+  Vector<OutputChannel, 4> channels;
+  /* Retain existing sockets when a role is temporarily disabled. This also lets
+   * disconnect restore artist links after the last contributing layer is removed. */
+  Set<int> enabled;
   for (const bNode *node : tree.all_nodes()) {
-    height |= marker(node->prop) == 4;
+    enabled.add(marker(node->prop));
   }
-  for (const PaintStackItem &item : stack.items) {
-    if (!remove && item.kind == PAINT_STACK_CHANNEL && STREQ(item.role, "height") &&
-        !(item.flags & bke::material_paint::Locked))
-    {
-      height = true;
-      break;
+  for (int i = 0; i < int(std::size(shader_channels)); i++) {
+    const auto &entry = shader_channels[i];
+    bool include = i < 3 || enabled.contains(i + 1);
+    if (!remove && !include) {
+      const std::string binding = std::string("OUTPUT.") + entry.role;
+      for (const PaintStackItem &item : stack.items) {
+        if ((i == 3 && item.kind == PAINT_STACK_CHANNEL && STREQ(item.role, "height") &&
+             !(item.flags & Locked)) ||
+            (item.kind == PAINT_STACK_EFFECT && item.role == binding && item.flags & ShaderOutput))
+        {
+          include = true;
+          break;
+        }
+      }
     }
-  }
-  if (height) {
-    channels.append({4, "height", "Normal"});
+    if (include) {
+      channels.append({i + 1, entry.evaluation, entry.socket});
+    }
   }
   for (OutputChannel &channel : channels) {
     if (!inspect(tree, shader, channel)) {
@@ -528,7 +539,7 @@ const char *paint_material_bases(Material &material, PaintMaterialBases &result)
       continue;
     }
     float *scalar = channel.id == 2 ? &result.roughness : &result.metallic;
-    MutableSpan<float> value = channel.id == 1 ? MutableSpan<float>(result.color, 3) :
+    MutableSpan<float> value = bke::material_paint::color_channel(channel.role) ? MutableSpan<float>(result.color, 3) :
                                                 MutableSpan<float>(scalar, 1);
     if (channel.mix && !base->link && !channel.restore_default) {
       /* Ignore the generated mix link when the underlying default wins. */

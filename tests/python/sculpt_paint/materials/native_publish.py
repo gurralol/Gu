@@ -436,6 +436,50 @@ def animation(folder):
     print("PASS shader action, NLA and driver protection and animated upstream link")
 
 
+def optional_outputs(folder):
+    from bl_operators.material_channels import SOCKETS
+
+    bpy.ops.wm.read_factory_settings()
+    mat = material()
+    tree = mat.node_tree
+    original = tree.nodes.new("ShaderNodeValue")
+    original.name = "Artist IOR"
+    tree.links.new(original.outputs[0], shader().inputs['IOR'])
+    shader().inputs['Emission Color'].default_value = (.31, .12, .75, 1)
+    stack = mat.native_paint
+    stack.initialize(resolution=32)
+    layer = stack.add('LAYER')
+    layer.fill, layer.opacity = True, .5
+    stack.add('CHANNEL', role='color', parent_uid=layer.uid)
+    roles = {role: socket for role, socket in SOCKETS.items()
+             if role not in {'normal', 'coat_normal', 'tangent', 'subsurface_radius', 'thin_wall'}}
+    for role, socket in roles.items():
+        channel = stack.add('CHANNEL', role=role, parent_uid=layer.uid)
+        channel.value, channel.opacity = (2, .4, .7, 1), .5
+        binding = stack.add('EFFECT', role='OUTPUT.' + role, parent_uid=layer.uid)
+        binding.value = (1, 1, 1, 1)
+        binding.shader_output = True
+        assert next(s for s in shader().inputs if s.name == socket).type in {'VALUE', 'RGBA'}, socket
+    assert publish(live=True) == {'FINISHED'}
+    assert set(outputs()) == {1, 2, 3} | set(range(5, 5 + len(roles)))
+    for socket in roles.values():
+        mix = next(s for s in shader().inputs if s.name == socket).links[0].from_node
+        image = mix.inputs[0].links[0].from_node.image
+        expected = (.5, .1, .175, .25) if mix.data_type == 'RGBA' else (2, 2, 2, .25)
+        np.testing.assert_allclose(image.pixels[:4], expected, atol=1e-6)
+    np.testing.assert_allclose(evaluate('ior')[0, 0], (1.25, 1.25, 1.25, 1))
+    next(i for i in stack.entries if i.role == 'OUTPUT.ior').shader_output = False
+    assert publish(live=True) == {'FINISHED'}
+    assert outputs()[16].pixels[3] == 0
+    path = str(folder / 'optional.blend')
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+    assert publish(disconnect=True) == {'FINISHED'}
+    assert not outputs() and shader().inputs['IOR'].links[0].from_node.name == "Artist IOR"
+    np.testing.assert_allclose(shader().inputs['Emission Color'].default_value[:], (.31, .12, .75, 1))
+    print("PASS optional shader routing, independent export defaults, sparse tags and artist restoration")
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         test(Path(tmp))
@@ -444,3 +488,4 @@ if __name__ == '__main__':
         animation(Path(tmp))
         defaults(Path(tmp))
         instances(Path(tmp))
+        optional_outputs(Path(tmp))

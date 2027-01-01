@@ -55,8 +55,11 @@
 
 namespace blender::bke::material_paint {
 
-bool color_channel(const StringRef role)
+bool color_channel(StringRef role)
 {
+  if (role.startswith("shader.")) {
+    role = role.drop_prefix(7);
+  }
   return ELEM(role, "color", "emission", "specular_tint", "coat_tint", "sheen_tint");
 }
 
@@ -1406,17 +1409,19 @@ struct EffectCompiler {
   }
 };
 
-const char *EffectCompiler::compile(const StringRef role,
+const char *EffectCompiler::compile(const StringRef requested,
                                     Vector<Pass> &passes,
                                     const PaintStackItem *only)
 {
+  const bool shader = requested.startswith("shader.");
+  const StringRef role = shader ? requested.drop_prefix(7) : requested;
   const int size = stack.resolution;
   if (!ELEM(role, "color", "height", "roughness", "metallic")) {
     bool found = false;
     for (const PaintStackItem &item : stack.items) {
       found |= item.kind == PAINT_STACK_CHANNEL && role == item.role;
     }
-    if (!found || role.is_empty() || ELEM(role, "normal", "normal_dx")) {
+    if ((!found && !shader) || role.is_empty() || ELEM(role, "normal", "normal_dx")) {
       return "Unsupported channel";
     }
   }
@@ -1444,7 +1449,7 @@ const char *EffectCompiler::compile(const StringRef role,
     }
   }
   const std::string binding_role = "OUTPUT." + std::string(role);
-  if (!only) {
+  if (!only && !shader) {
     for (const PaintStackItem &item : stack.items) {
       if (item.kind == PAINT_STACK_EFFECT && item.role == binding_role) {
         Pass base{};
@@ -1497,7 +1502,11 @@ const char *EffectCompiler::compile(const StringRef role,
       if (!channel) {
         continue;
       }
-      if (const auto *binding = child(stack, layer, PAINT_STACK_EFFECT, binding_role)) {
+      const auto *binding = child(stack, layer, PAINT_STACK_EFFECT, binding_role);
+      if (shader && (!binding || !(binding->flags & ShaderOutput))) {
+        continue;
+      }
+      if (binding) {
         if (const char *error = material_output(layer, *channel, *binding, pass)) {
           return error;
         }
@@ -2530,9 +2539,10 @@ static int marker(const IDProperty *props, const char *name)
   return props ? IDP_group_lookup_int(*props, name).value_or(0) : 0;
 }
 
-static constexpr const char *live_roles[] = {"color", "roughness", "metallic", "height"};
+static constexpr int shader_count = int(std::size(shader_channels));
+using LiveImages = std::array<Image *, shader_count>;
 
-static const char *live_images(Material &material, Image *(&outputs)[4])
+static const char *live_images(Material &material, LiveImages &outputs)
 {
   const MaterialPaintData &stack = material.native_paint;
   if (!stack.version || !BLI_thread_is_main() || !material.nodetree || !ID_IS_EDITABLE(&material) ||
@@ -2550,7 +2560,7 @@ static const char *live_images(Material &material, Image *(&outputs)[4])
     if (!role || !node.is_type("ShaderNodeTexImage"_ustr)) {
       continue;
     }
-    if (role < 1 || role > 4 || outputs[role - 1] || !node.id || GS(node.id->name) != ID_IM ||
+    if (role < 1 || role > shader_count || outputs[role - 1] || !node.id || GS(node.id->name) != ID_IM ||
         marker(node.id->properties, output_tag) != role ||
         marker(node.id->properties, live_tag) != token)
     {
@@ -2565,12 +2575,12 @@ static const char *live_images(Material &material, Image *(&outputs)[4])
     outputs[role - 1] = image;
     count++;
   }
-  if (count != (outputs[3] ? 4 : 3)) {
+  if (!outputs[0] || !outputs[1] || !outputs[2]) {
     outputs[0] = nullptr;
     return count ? "Missing live paint output" : nullptr;
   }
   for (const PaintStackItem &item : stack.items) {
-    if (item.image && ELEM(item.image, outputs[0], outputs[1], outputs[2], outputs[3])) {
+    if (item.image && Span<Image *>(outputs).contains(item.image)) {
       return "Live outputs cannot be paint sources";
     }
   }
@@ -2589,7 +2599,7 @@ const char *evaluate_delivery(Material &material,
   const MaterialPaintData &stack = material.native_paint;
   const int size = stack.resolution;
   const int block = std::min(size, 128);
-  Image *outputs[4] = {};
+  LiveImages outputs{};
   if (role != "color" || size < 1 || size > 8192 || output.size() != int64_t(size) * size ||
       validate(stack) || live_images(material, outputs) || !outputs[0])
   {
@@ -2633,14 +2643,17 @@ static const char *refresh_live_stack(Material &material,
                                       const MaterialPaintData &stack,
                                       const bool pack)
 {
-  Image *outputs[4] = {};
+  LiveImages outputs{};
   if (const char *error = live_images(material, outputs)) {
     return error;
   }
   if (!outputs[0]) {
     return nullptr;
   }
-  for (int i = 0; i < (outputs[3] ? 4 : 3); i++) {
+  for (int i = 0; i < shader_count; i++) {
+    if (!outputs[i]) {
+      continue;
+    }
     Image &image = *outputs[i];
     bool changed = false;
     for (const ImageTile &tile : image.tiles) {
@@ -2652,7 +2665,7 @@ static const char *refresh_live_stack(Material &material,
         return "Unavailable live output tile";
       }
       int blocks = 0;
-      const char *error = refresh_tile(stack, live_roles[i], user.tile, std::min(stack.resolution, 128),
+      const char *error = refresh_tile(stack, shader_channels[i].evaluation, user.tile, std::min(stack.resolution, 128),
                                        4, image, *buf, false, blocks, true);
       BKE_image_release_ibuf(&image, buf, nullptr);
       if (error) {
@@ -2809,7 +2822,7 @@ const char *snapshot_live(Material &material,
                           int64_t budget,
                           Vector<std::shared_ptr<Snapshot>> &jobs)
 {
-  Image *outputs[4] = {};
+  LiveImages outputs{};
   if (const char *error = live_images(material, outputs)) {
     return error;
   }
@@ -2837,24 +2850,27 @@ const char *snapshot_live(Material &material,
       return "Decoded sources exceed the job memory budget";
     }
   }
-  for (int i = 0; i < (outputs[3] ? 4 : 3); i++) {
+  for (int i = 0; i < shader_count; i++) {
+    if (!outputs[i]) {
+      continue;
+    }
     Image &image = *outputs[i];
     const ImageTile *target = BKE_image_get_tile(&image, tile);
     if (!target || target->tile_number != tile) {
       return "Missing live output tile";
     }
     std::shared_ptr<Snapshot> snapshot;
-    if (const char *error = snapshot_create(stack, live_roles[i], tile, budget, snapshot)) {
+    if (const char *error = snapshot_create(stack, shader_channels[i].evaluation, tile, budget, snapshot)) {
       return error;
     }
     budget -= snapshot->pixel_bytes;
     snapshot->destination_uid = image.id.session_uid;
     const auto &cache = image.runtime->paint_preview;
     const TilePreview *state = cache && cache->managed ? cache->tiles.lookup_ptr(tile) : nullptr;
-    if (state && state->settings == settings_key(stack, live_roles[i], tile, 4)) {
+    if (state && state->settings == settings_key(stack, shader_channels[i].evaluation, tile, 4)) {
       bool full = false;
       if (const char *error = dirty_blocks(
-              stack, live_roles[i], tile, 128, image, state, full, snapshot->dirty))
+              stack, shader_channels[i].evaluation, tile, 128, image, state, full, snapshot->dirty))
       {
         return error;
       }
@@ -2867,19 +2883,28 @@ const char *snapshot_live(Material &material,
 
 bool publish_live(Material &material, const Span<std::shared_ptr<Snapshot>> jobs)
 {
-  Image *outputs[4] = {};
-  if (live_images(material, outputs) || !outputs[0] || jobs.size() != (outputs[3] ? 4 : 3)) {
+  LiveImages outputs{};
+  if (live_images(material, outputs) || !outputs[0]) {
+    return false;
+  }
+  Vector<int, shader_count> indices;
+  for (int i = 0; i < shader_count; i++) {
+    if (outputs[i]) {
+      indices.append(i);
+    }
+  }
+  if (jobs.size() != indices.size()) {
     return false;
   }
   /* The main thread acquires and validates all buffers before changing any of them. */
   const MaterialPaintData &stack = material.native_paint;
   std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
                                                                   BKE_image_pool_free);
-  ImBuf *buffers[4] = {};
+  ImBuf *buffers[shader_count] = {};
   for (const int64_t i : jobs.index_range()) {
     const Snapshot &job = *jobs[i];
-    Image &image = *outputs[i];
-    if (job.destination_uid != image.id.session_uid || job.role != live_roles[i] ||
+    Image &image = *outputs[indices[i]];
+    if (job.destination_uid != image.id.session_uid || job.role != shader_channels[indices[i]].evaluation ||
         !snapshot_current(job, stack))
     {
       return false;
@@ -2907,7 +2932,7 @@ bool publish_live(Material &material, const Span<std::shared_ptr<Snapshot>> jobs
   }
   for (const int64_t i : jobs.index_range()) {
     const Snapshot &job = *jobs[i];
-    Image &image = *outputs[i];
+    Image &image = *outputs[indices[i]];
     ImBuf &buffer = *buffers[i];
     if (job.dirty.is_empty()) {
       memcpy(buffer.float_data_for_write(), job.output.data(), job.output.as_span().size_in_bytes());
