@@ -127,7 +127,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 19.1g Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
-- [ ] 19.2c Meet 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
+- [x] 19.2c Measure simulated foreground brush events through viewport redraw during live painting at 2K and 4K. Verify all connected outputs.
+- [ ] 19.2d Meet 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [x] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
 - [x] 19.3b Compare sparse edits and dense rewrites across save and reopen, reusing clean packed tiles.
 - [x] 19.3c Compare ordinary painting and I/O to 14.3. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
@@ -451,6 +452,12 @@ mean. The default Bump distance remains 0.001 m. native_jobs passed all four
 outputs including stale edits, memory refusal and file switches. Import,
 live and adapter independence tests passed. Unlocking height after publication
 requires publishing again.
+
+19.2c — [Foreground matrix](materials/NATIVE_BASELINE.md). Six synthetic
+Gouache drags passed output checks. Material Preview median redraw rates were
+142.82/s for 2K color, 111.69/s for 2K four-channel and 130.23/s for 4K
+color. Draw interval p95 stayed under 15 ms in each. This is one layer in
+a 1024 × 768 window. Physical display and pen latency remain unverified.
 
 ## Part II — Harden and optimize native sculpt layers
 

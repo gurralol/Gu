@@ -153,3 +153,30 @@ A separate diagnostic showed that undo can discard generated preview images
 created after the undo checkpoint. Recreating these previews is expensive.
 Do not infer the cost of restoring the packed shader connection from this
 disposable-preview workload.
+
+## Foreground live painting (19.2c)
+
+Append `--native` to the [event benchmark](RUNTIME.md) after the JSON path.
+Add `--material` to measure Material Preview. Each cell ran in a separate
+factory process with four threads, a 1024 × 768 window, Vulkan on the RTX
+4070 and the Release build containing c7adba9179e (binary label 5ba49c5c9a78).
+A 128 px Gouache brush painted the cube. One channel enables only color.
+Four channels also apply roughness 0.32, metallic 0.62 and height −0.5.
+The test checks output coverage against the painted source and checks all
+enabled scalar values after release. The first 26 events warmed the view.
+The next 78 contributed to the figures below.
+
+| Shading | Resolution | Channels | Median redraws/s | Event to draw p95 ms | Event to next timer p95 ms | Draw interval p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Solid | 2K | 1 | 188.90 | 3.38 | 7.95 | 8.12 |
+| Solid | 2K | 4 | 158.50 | 3.19 | 9.24 | 9.29 |
+| Solid | 4K | 1 | 176.23 | 2.95 | 8.36 | 8.50 |
+| Material Preview | 2K | 1 | 142.82 | 6.07 | 10.66 | 10.87 |
+| Material Preview | 2K | 4 | 111.69 | 8.25 | 14.01 | 14.11 |
+| Material Preview | 4K | 1 | 130.23 | 5.94 | 11.19 | 11.50 |
+
+All six passed. These rates count POST_PIXEL callbacks during a single
+simulated drag on one layer. Draw completion precedes presentation. This
+test cannot determine tablet latency, physically displayed FPS or the
+response of a deep stack of procedural layers. Run the separate drag
+cancellation test to check live pixels before release.

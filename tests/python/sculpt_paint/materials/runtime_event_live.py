@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from runtime_benchmark import setup, activate, view, pixels, device
 
 
-size, channels, path = sys.argv[sys.argv.index("--")+1:]
+size, channels, path, *options = sys.argv[sys.argv.index("--")+1:]
+native = '--native' in options
 clock = dict(pending=False)
 samples = []
 returned = []
@@ -63,7 +64,25 @@ def step():
 
 def finish():
     try:
-        changed = np.count_nonzero(pixels(bpy.context.object.active_material.paint_stack.active.coverage)[3::4])
+        mat = bpy.context.object.active_material
+        if native:
+            stack = mat.native_paint
+            source = stack.entries[stack.active_uid].image
+            coverage = pixels(source)[3::4].copy()
+            live = {n.get('_gu_native_output_v1'): n.image for n in mat.node_tree.nodes
+                    if n.type == 'TEX_IMAGE' and n.get('_gu_native_output_v1')}
+            assert set(live) == ({1, 2, 3} if channels == '1' else {1, 2, 3, 4})
+            for role, image in live.items():
+                values = pixels(image)
+                if channels == '1' and role != 1:
+                    assert not np.any(values[3::4])
+                    continue
+                np.testing.assert_allclose(values[3::4], coverage, rtol=0, atol=1e-7)
+                if role != 1:
+                    np.testing.assert_allclose(values[::4][coverage > 0], (.32, .62, -.5)[role-2], atol=1e-6)
+        else:
+            coverage = pixels(mat.paint_stack.active.coverage)[3::4]
+        changed = np.count_nonzero(coverage)
         assert changed > 500, changed
         intervals = 1000*np.diff(frames)
         records = []
@@ -74,6 +93,8 @@ def finish():
             records.append(dict(draw_ms=draw, interval_ms=frame.tolist(),
                                 median_fps=1000/float(np.median(frame)), p95_ms=float(np.percentile(draw, 95))))
         result = dict(resolution=int(size), channels=int(channels), device=device(), painted=int(changed),
+                      native=native, build=bpy.app.build_hash.decode(), shading=clock['area'].spaces.active.shading.type,
+                      p95_interval_ms=float(np.percentile(intervals[25:], 95)),
                       median_fps=1000/float(np.median(intervals[25:])),
                       p95_ms=float(np.percentile(samples[26:], 95)), passes=records,
                       p95_loop_ms=float(np.percentile(returned[26:], 95)), loop_ms=returned[26:])
@@ -88,16 +109,33 @@ def start():
     try:
         for value in ('PRESS', 'RELEASE'):
             bpy.context.window.event_simulate(type='ESC', value=value)
-        stack = setup(int(size))
-        if channels == '1':
-            layer = stack.active
-            layer.lock_height = layer.lock_roughness = layer.lock_metallic = True
+        if native:
+            assert channels in ('1', '4')
+            assert bpy.ops.paint.native_layer(action='START', resolution=int(size)) == {'FINISHED'}
+            stack = bpy.context.object.active_material.native_paint
+            if channels == '4':
+                scalars = dict(roughness=.32, metallic=.62, height=-.5)
+                for channel in stack.entries:
+                    if channel.role in scalars:
+                        channel.locked = False
+                        channel.value = (scalars[channel.role],) * 3 + (1,)
+            assert bpy.ops.paint.native_publish(live=True) == {'FINISHED'}
+        else:
+            stack = setup(int(size))
+            if channels == '1':
+                layer = stack.active
+                layer.lock_height = layer.lock_roughness = layer.lock_metallic = True
         with bpy.context.temp_override(**view()):
             bpy.ops.view3d.view_axis(type='FRONT')
             bpy.ops.view3d.view_selected()
         bpy.ops.paint.texture_paint_toggle()
-        bpy.ops.material.paint_stack_select()
+        if native:
+            stack.select(stack.active_uid)
+        else:
+            bpy.ops.material.paint_stack_select()
         ctx = view()
+        if '--material' in options:
+            ctx['area'].spaces.active.shading.type = 'MATERIAL'
         brush = activate(ctx, 'Gouache')
         brush.use_alpha = True
         settings = bpy.context.tool_settings.image_paint.unified_paint_settings if brush.use_unified_size else brush
