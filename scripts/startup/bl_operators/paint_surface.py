@@ -92,6 +92,8 @@ class PaintSurfaceSettings(bpy.types.PropertyGroup):
     field: FloatVectorProperty(name="Direction", size=3, default=(0, 0, -1), min=-1, max=1)
     travel: FloatProperty(name="Travel", min=.0001, default=.65, subtype='DISTANCE')
     turbulence: FloatProperty(name="Turbulence", subtype='FACTOR', min=0, max=1, default=.46)
+    stroke_page: IntProperty(name="Page", min=1, default=1, options={'SKIP_SAVE'},
+                             description="Recorded strokes to show, newest first")
 
 
 def painted_stack(context):

@@ -5166,6 +5166,9 @@ def km_image_paint(params):
     )
 
     items.extend([
+        # Only while Record Strokes is on, otherwise the brush below paints.
+        ("paint.native_record_draw", {"type": 'LEFTMOUSE', "value": 'PRESS'}, None),
+        ("paint.native_record_draw", {"type": 'LEFTMOUSE', "value": 'PRESS', "ctrl": True}, None),
         ("paint.image_paint", {"type": 'LEFTMOUSE', "value": 'PRESS'}, None),
         ("paint.image_paint", {"type": 'LEFTMOUSE', "value": 'PRESS', "ctrl": True},
          {"properties": [("mode", 'INVERT')]}),

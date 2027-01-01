@@ -25,11 +25,14 @@ def covered(stack, layer, channel):
 
 
 def choices(stack):
-    """Images in the file that are not canvases, generated maps or shader outputs."""
+    """Images in the file that are not canvases, generated maps or shader outputs.
+
+    Without users only pictures on disk are listed, because replaced canvases remain until saving.
+    """
     used = {e.image for e in stack.entries if e.image and e.role not in SOURCES}
     return [image for image in bpy.data.images
             if image not in used and image.source in {'FILE', 'GENERATED'} and image.type != 'RENDER_RESULT'
-            and not image.name.startswith(".") and (image.users or image.use_fake_user)
+            and not image.name.startswith(".") and (image.users or (image.filepath and not image.packed_file))
             and not any(key.startswith(("_gu_", "gu_map", "gu_paint")) for key in image.keys())]
 
 

@@ -29,6 +29,14 @@ project converter.
    paint relief. Missing canvases are added with the first stroke, and one undo
    takes the stroke out of every channel. **Record Strokes** works on one channel
    at a time, and is off while this is on.
+   Open **Strokes and Paths** under the layer and switch on **Record Strokes** to
+   keep each brush stroke editable. The list shows strokes, fills and paths with
+   the newest first. The eye hides one, the percentage changes its strength, and
+   its size for strokes made in the Image Editor, and the cross deletes it. The
+   curve button shows the points of a ribbon, decal or projection, so that you
+   can aim it again. Undo works for all of it. Strokes painted without recording
+   cannot be changed this way, and brushing by hand on a canvas with recorded
+   strokes stops further edits to them.
    **Right-click** in the 3D view or Image Editor for the palette. Click one of
    the 12 favorite brushes, or the large preview for all brushes. The star adds
    the current brush to the favorites or takes it out. Below are the color
@@ -87,8 +95,8 @@ project converter.
    **Projection** paints an image or stencil from the view. **Material Stamp**
    adds bolts, scars, seams and panels to every channel, and **Aligned Clone**
    copies all channels from one place to another. Press Enter to apply or Esc
-   to cancel. Each mark gets its own layer. Select it and click **Edit** in the
-   panel to move the points again. Editing a stamp or clone makes a new layer and
+   to cancel. Each mark gets its own layer. Select it and click the curve button
+   in the panel to move the points again. Editing a stamp or clone makes a new layer and
    hides the previous one. Hide modifiers that change the topology, such as
    Subdivision, while using these tools.
 6. **Merge Visible to New Material** and **Flatten to New Material** create separate materials. Assign

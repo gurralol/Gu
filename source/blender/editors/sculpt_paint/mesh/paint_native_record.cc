@@ -22,6 +22,7 @@
 #include "BKE_report.hh"
 #include "BLI_array.hh"
 #include "BLI_listbase.hh"
+#include "BLI_string.hh"
 #include "BLI_string_utf8.hh"
 #include "BLI_set.hh"
 #include "BLI_math_color_c.hh"
@@ -61,7 +62,7 @@ constexpr int max_dabs = 32768;
  * Unlike UV dabs these can change strength, but cannot change radius. */
 constexpr int max_projected_pixels = 1048576;
 
-enum Action { Draw, Toggle, Edit, Arm, Verify, Repath };
+enum Action { Draw, Toggle, Edit, Arm, Verify, Repath, Delete };
 constexpr char arm_key[] = "_gu_record_canvas";
 
 static bool armed(const Material &material)
@@ -275,6 +276,23 @@ static const char *change_record(wmOperator &op,
   }
   if (index < 0 || index >= count) {
     return "Select a recorded stroke";
+  }
+  if (action == Delete) {
+    /* Later strokes and their handles move down by one. */
+    for (const std::string prefix : {"", "path_"}) {
+      if (IDProperty *old = IDP_GetPropertyFromGroup(&history, prefix + std::to_string(index))) {
+        IDP_FreeFromGroup(&history, old);
+      }
+      for (int i = index + 1; i < count; i++) {
+        if (IDProperty *later = IDP_GetPropertyFromGroup(&history, prefix + std::to_string(i))) {
+          IDP_RemoveFromGroup(&history, later);
+          STRNCPY(later->name, (prefix + std::to_string(i - 1)).c_str());
+          IDP_AddToGroup(&history, later);
+        }
+      }
+    }
+    IDP_int_set(IDP_GetPropertyFromGroup(&history, "count"), count - 1);
+    return nullptr;
   }
   IDProperty *item = IDP_GetPropertyFromGroup(&history, std::to_string(index));
   float *record = IDP_array_float_get(item);
@@ -518,6 +536,8 @@ struct PendingRecord {
   Image *candidate;
   Image *new_base;
   bool restarted;
+  /** The original of a history that lost its last record. */
+  Image *unused_base = nullptr;
 };
 
 static const char *stage_record(bContext *C,
@@ -647,7 +667,16 @@ static const char *stage_record(bContext *C,
     if (const char *error = read_records(*history, after)) {
       return error;
     }
-    return rebuild_tiles(*base, *image, candidate, stack.resolution, ink_type, before, after);
+    if (const char *error = rebuild_tiles(
+            *base, *image, candidate, stack.resolution, ink_type, before, after))
+    {
+      return error;
+    }
+    if (after.is_empty()) {
+      /* Without records this is an ordinary canvas again, which can be painted by hand. */
+      IDP_FreeFromGroup(props, history);
+    }
+    return nullptr;
   };
   if (const char *error = stage()) {
     BKE_id_free(&main, candidate);
@@ -657,7 +686,8 @@ static const char *stage_record(bContext *C,
     return error;
   }
 
-  pending.append({&material, item, image, candidate, prior ? nullptr : base, restart});
+  const bool emptied = !IDP_GetPropertyFromGroup(props, history_key);
+  pending.append({&material, item, image, candidate, prior ? nullptr : base, restart, emptied ? base : nullptr});
   return nullptr;
 }
 
@@ -1088,6 +1118,9 @@ static const char *record(bContext *C, wmOperator &op, Material &material, Objec
     if ((!change.new_base || change.restarted) && !change.source->id.us) {
       BKE_id_delete(&main, change.source);
     }
+    if (change.unused_base && !change.unused_base->id.us) {
+      BKE_id_delete(&main, change.unused_base);
+    }
     DEG_id_tag_update(&change.material->id, ID_RECALC_SHADING);
     WM_event_add_notifier(C, NC_MATERIAL | ND_SHADING, change.material);
   }
@@ -1461,6 +1494,7 @@ void PAINT_OT_native_record(wmOperatorType *ot)
       {Arm, "ARM", 0, "Record Strokes", "Toggle recording for this canvas"},
       {Draw, "DRAW", 0, "Record", "Commit resolved UV stamps on the active canvas"},
       {Toggle, "TOGGLE", 0, "Toggle", "Mute or enable a recorded stroke"},
+      {Delete, "DELETE", 0, "Delete", "Remove a recorded stroke and keep the others"},
       {Edit, "EDIT", 0, "Edit", "Set recorded stroke strength and radius scale"},
       {0, nullptr, 0, nullptr, nullptr},
   };

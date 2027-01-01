@@ -1201,29 +1201,14 @@ def draw_native_recording(layout, context, material, active):
         layout.label_multiline(text="Recording works on one channel. Switch off Paint Several Channels to record.")
     elif armed:
         layout.label_multiline(text="Draw in the viewport or Image Editor. Release to apply. Ctrl erases.")
-    history = active.image.get("_gu_native_dabs")
-    if not hasattr(history, 'get') or history.get("version") not in (1, 2, 3):
-        return
-    count = history.get('count', 0)
-    if not isinstance(count, int) or not 0 < count <= 2048:
-        return
-    for index in reversed(range(count)):
-        record = history.get(str(index))
-        if not hasattr(record, '__len__') or len(record) < 7:
-            layout.label(text="Damaged record", icon='ERROR')
-            continue
-        label = "Sampled Color" if record[6] == -1 else "Erase" if record[4] else "Draw"
-        op = layout.operator('paint.native_record', text=f"{index + 1} · {label}",
-                             icon='HIDE_OFF' if record[5] else 'HIDE_ON')
-        op.action, op.index = 'TOGGLE', index
 
 
 def draw_native_marks(layout, stack):
-    """Ribbons, decals and stamps on the active canvas that can be moved again."""
+    """Stamps and clones are layers of their own. Paths are listed with the strokes."""
     from bl_operators.paint_surface import editable
     for label, index in editable(stack):
-        op = layout.operator("paint.surface_edit", text=f"Edit {label}", icon='CURVE_BEZCURVE')
-        op.index = index
+        if index < 0:
+            layout.operator("paint.surface_edit", text=f"Edit {label}", icon='CURVE_BEZCURVE').index = index
 
 
 def draw_native_maps(layout, stack):
@@ -1378,11 +1363,19 @@ def draw_native_layer(layout, context, stack, layer, compact):
             draw_native_channels(body, stack, layer)
     active = stack.entries.get(stack.active_uid)
     parent = stack.entries.get(active.parent_uid) if active else None
-    if active and active.image and (active.kind == 'MASK' or (parent and parent.role in {'color', 'MASK.PAINT'})):
-        head, body = native_section(layout, "gu_native_history")
-        head.label(text="Stroke Recording")
-        if body:
-            draw_native_recording(body, context, context.object.active_material, active)
+    if active and active.image and (active.kind == 'MASK' or parent):
+        from bl_operators.paint_strokes import draw_strokes, records
+        recordable = active.kind == 'MASK' or parent.role in {'color', 'MASK.PAINT'}
+        count = sum(1 for _ in records(active.image))
+        if recordable or count:
+            head, body = native_section(layout, "gu_native_history", closed=False)
+            head.label(text=f"Strokes and Paths ({count})" if count else "Strokes and Paths")
+            if body:
+                if recordable:
+                    draw_native_recording(body, context, context.object.active_material, active)
+                sub = body.column()
+                sub.enabled = not layer.locked
+                draw_strokes(sub, context, stack)
 
 
 def draw_material_layers(layout, context, material, *, viewport=False):

@@ -99,7 +99,7 @@ day. "Ran" means a one-off check for this audit.
 | --- | --- | --- | --- |
 | Right-click palette | Requested | Done: favorites, recent and saved colors, values and the sliders of the brush. `native_palette` and a window check | B2.1 |
 | Layer management | P7.3, M5.3 | Done: duplicate groups, select several, group, isolate and thumbnails. `native_select` and a window check. Mask buttons have no thumbnail | B2.7 |
-| Stroke recording | M11.1–11.5, 16.4 | Record and mute work. Editing strength and size works in `native_record` but has no control | B2.8 |
+| Stroke recording | M11.1–11.5, 16.4 | Done: strength, size, hide, delete and handles in the panel. `native_strokes` and a window check. **Correction:** this row said that recording worked. Record Strokes did nothing, because its mouse shortcut was in a file of the old layer system. Only direct calls had been checked | B2.8 |
 | Several texture sets at once | M13.2, B2 | Checked materials can be started together (`native_default`). No per-set status, lock or later edits | B2.9 |
 | Mesh maps | P8.1–8.4, M6 | A map can be bound by hand. Steel makes curvature, cavity and AO itself. The bake panel, cages, high-poly sources and queue are gone | B4.1 |
 | Channel inspection | P6.6, M5.9 | Inspect Channel writes one image. Viewport solo, mask overlay, checker and neutral light are gone | B5.1 |

@@ -79,6 +79,7 @@ def register():
         copy_global_transform,
         material_native,
         material_workspace,
+        paint_strokes,
         paint_surface,
         surface_patterns,
     )
@@ -92,6 +93,7 @@ def register():
     surface_patterns.register()
     material_native.register()
     paint_surface.register()
+    paint_strokes.register()
     material_workspace.listen(True)
 
 
@@ -102,6 +104,7 @@ def unregister():
         copy_global_transform,
         material_native,
         material_workspace,
+        paint_strokes,
         paint_surface,
         surface_patterns,
     )
@@ -109,6 +112,7 @@ def unregister():
     bone_selection_sets.unregister()
     copy_global_transform.unregister()
     material_workspace.listen(False)
+    paint_strokes.unregister()
     paint_surface.unregister()
     material_native.unregister()
     surface_patterns.unregister()

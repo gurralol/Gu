@@ -402,9 +402,25 @@ class PaintLayerViewItem : public AbstractTreeViewItem {
       is_style |= StringRef(child.role).startswith("STYLE");
     }
 
+    int picture = ICON_NONE;
+    if (color && !is_style) {
+      for (const PaintStackItem &child : stack.items) {
+        const PaintStackItem *owner = find(stack, child.parent_uid);
+        if (child.kind == PAINT_STACK_TARGET && child.image &&
+            (owner == color || (owner && STREQ(owner->parent_uid, item->uid) &&
+                                STREQ(owner->role, "color.UV_FILL") && STREQ(child.role, "UV_TEXTURE"))))
+        {
+          picture = thumbnail(*child.image);
+        }
+      }
+    }
+
     int icon = ICON_BRUSH_DATA;
     if (is_group_) {
       icon = ICON_FILE_FOLDER;
+    }
+    else if (picture) {
+      icon = picture;
     }
     else if (item->flags & Fill) {
       icon = ICON_SHADERFX;
@@ -416,19 +432,6 @@ class PaintLayerViewItem : public AbstractTreeViewItem {
         swatch.emboss_set(EmbossType::Emboss);
         swatch.prop(&color_ptr, "color", UI_ITEM_NONE, "", ICON_NONE);
         icon = ICON_NONE;
-      }
-    }
-    if (color && !is_style) {
-      for (const PaintStackItem &child : stack.items) {
-        const PaintStackItem *owner = find(stack, child.parent_uid);
-        if (child.kind == PAINT_STACK_TARGET && child.image &&
-            (owner == color || (owner && STREQ(owner->parent_uid, item->uid) &&
-                                STREQ(owner->role, "color.UV_FILL") && STREQ(child.role, "UV_TEXTURE"))))
-        {
-          if (const int picture = thumbnail(*child.image)) {
-            icon = picture;
-          }
-        }
       }
     }
     body.label(this->label_, icon);
