@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Native Image references preserve canvas precision and external ownership across a cold read."""
 from pathlib import Path
+import sys
 import tempfile
 
 import bpy
@@ -136,4 +137,5 @@ def verify_stored(folder):
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         test(Path(tmp))
-        verify_stored(Path(tmp))
+        if '--round-trip-only' not in sys.argv:
+            verify_stored(Path(tmp))

@@ -2409,6 +2409,13 @@ if(TEST_SRC_DIR_EXISTS)
   add_blender_test(
     bl_material_paint_native_sources
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/native_sources.py
+    -- --round-trip-only
+  )
+
+  # The intentionally invalid PNG signature logs a decoder error before operator refusal.
+  add_blender_test_allow_error(
+    bl_material_paint_native_corrupt_source
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/native_sources.py
   )
 
   add_blender_test(
