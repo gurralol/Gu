@@ -87,18 +87,24 @@ def evaluated(stack, tile):
     return fields
 
 
-def bake(context, stack, tile):
+def bake(context, stack, tile, *, owner=None, pack=None):
     """Use a separate UV layer as destination. The source shader still reads the original UVs."""
     import bmesh
     from .material_graph import pixels
 
     preflight(stack)
-    obj = stack.source_object
+    native = stack.id_data.native_paint
+    obj = owner if native.version else stack.source_object
+    if not obj or not obj.data.uv_layers.active:
+        raise ValueError("Select the source UV map for baking")
+    uv_map = obj.data.uv_layers.active.name if native.version else stack.uv_map
+    size = native.resolution if native.version else stack.resolution
+    outputs = []
     scene = bpy.data.scenes.new("Texture Export")
     mesh = obj.data.copy()
     copy = bpy.data.objects.new("Texture Export", mesh)
     mat = stack.id_data.copy()
-    image = bpy.data.images.new("Texture Export", stack.resolution, stack.resolution, alpha=True, float_buffer=True)
+    image = bpy.data.images.new("Texture Export", size, size, alpha=True, float_buffer=True)
     world = bpy.data.worlds.new("Texture Export")
     try:
         scene.render.engine = 'CYCLES'
@@ -122,7 +128,7 @@ def bake(context, stack, tile):
             bm.free()
         mesh.materials.clear()
         mesh.materials.append(mat)
-        src = mesh.uv_layers[stack.uv_map]
+        src = mesh.uv_layers[uv_map]
         coords = np.empty((len(mesh.loops), 2), np.float32)
         src.uv.foreach_get('vector', coords.ravel())
         coords -= ((tile-1001) % 10, (tile-1001) // 10)
@@ -130,11 +136,21 @@ def bake(context, stack, tile):
         if not dest:
             raise ValueError("Leave a free UV layer for isolated shader baking")
         dest.uv.foreach_set('vector', coords.ravel())
-        mesh.uv_layers[stack.uv_map].active_render = True
+        mesh.uv_layers[uv_map].active_render = True
         view = scene.view_layers[0]
         view.objects.active = copy
         copy.select_set(True, view_layer=view)
         tree = mat.node_tree
+        if native.version:
+            if not pack:
+                raise ValueError("Use native map packing for a painted material")
+            previous = set(bpy.data.images)
+            copy.active_material_index = 0
+            with context.temp_override(scene=scene, view_layer=view, object=copy, active_object=copy):
+                if bpy.ops.paint.native_publish('EXEC_DEFAULT', False, live=False) != {'FINISHED'}:
+                    raise ValueError("Could not publish native channels for the bake")
+            outputs = [node.image for node in tree.nodes if node.type == 'TEX_IMAGE'
+                       and node.image and node.image not in previous and node.get("_gu_native_output_v1")]
         target = tree.nodes.new("ShaderNodeTexImage")
         target.image = image
         tree.nodes.active = target
@@ -144,6 +160,8 @@ def bake(context, stack, tile):
                                          margin=0, use_clear=True, uv_layer=dest.name)
             if result != {'FINISHED'}:
                 raise RuntimeError("Cycles could not bake the selected UV map")
+        if pack:
+            return pack(image)
         rgba = pixels(image)
         alpha = rgba[..., 3:]
         return {'color': rgba[..., :3], 'alpha': alpha, 'coverage': alpha}
@@ -151,6 +169,9 @@ def bake(context, stack, tile):
         bpy.data.objects.remove(copy, do_unlink=True)
         bpy.data.meshes.remove(mesh)
         bpy.data.materials.remove(mat)
+        for output in outputs:
+            if not output.users:
+                bpy.data.images.remove(output)
         bpy.data.images.remove(image)
         bpy.data.scenes.remove(scene)
         bpy.data.worlds.remove(world)

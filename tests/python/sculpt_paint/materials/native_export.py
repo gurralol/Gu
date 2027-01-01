@@ -36,6 +36,45 @@ def verify(path, tiles=None, directx=False):
     assert {file.name for file in path.iterdir()} == expected
 
 
+def bake_test(folder):
+    from bl_operators import material_delivery_batch as batch
+    from bl_operators.material_graph import pixels
+    obj = bpy.context.object
+    mat = obj.active_material
+    assert bpy.ops.paint.native_layer(action='START', resolution=32) == {'FINISHED'}
+    canvas = mat.native_paint.entries[mat.native_paint.active_uid].image
+    canvas.pixels[:] = (1., 0., 0., 1.) * 1024
+    canvas.update()
+    assert bpy.ops.material.export_preset(preset='UNLIT') == {'FINISHED'}
+    template = mat.paint_stack.template
+    template.source = 'BAKE'
+    item = template.maps[0]
+    item.format, item.encoding = 'EXR', 'LINEAR'
+    for connected in (False, True):
+        if connected:
+            assert bpy.ops.paint.native_publish(live=False) == {'FINISHED'}
+            canvas.pixels[:] = (0., 0., 1., 1.) * 1024
+            canvas.update()
+        db = (bpy.data.images, bpy.data.materials, bpy.data.meshes, bpy.data.scenes, bpy.data.worlds)
+        before = [set(items) for items in db]
+        graph = [(node.name, getattr(node, 'image', None)) for node in mat.node_tree.nodes]
+        for mode in ('COMBINED', 'EMIT'):
+            template.pass_type = mode
+            path, _ = batch.publish(bpy.context, folder)
+            image = bpy.data.images.load(str(next(path.glob("*.exr"))))
+            color = pixels(image)[..., :3].mean((0, 1))
+            bpy.data.images.remove(image)
+            if mode == 'EMIT':
+                np.testing.assert_allclose(color, 0, atol=1e-6)
+            else:
+                channel = 2 if connected else 0
+                assert color[channel] > color[2-channel] + .02, color
+            assert before == [set(items) for items in db]
+            assert graph == [(node.name, getattr(node, 'image', None)) for node in mat.node_tree.nodes]
+            assert obj.active_material == mat and canvas.is_dirty
+    print("PASS isolated native Combined and Emit, current paint over stale published color and cleanup")
+
+
 def delivery_test(folder):
     import json
     from bl_operators import material_delivery as delivery, material_delivery_batch as batch
@@ -177,6 +216,8 @@ def test(folder):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
+        bake_test(Path(tmp))
+        bpy.ops.wm.read_factory_settings(use_empty=False)
         delivery_test(Path(tmp))
         bpy.ops.wm.read_factory_settings(use_empty=False)
         test(Path(tmp))

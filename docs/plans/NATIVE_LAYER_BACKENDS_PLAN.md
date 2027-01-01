@@ -140,7 +140,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2a Export standard and sparse tiled EXR maps from native data to a new directory without a shader.
 - [x] 18.2b Collect native stacks into portable projects with hidden edits, offline texture recovery and matching native EXR export.
 - [x] 18.2c Evaluate paint-only export templates and pack RGBA in native code for versioned deliveries across materials and sparse tiles.
-- [ ] 18.2d Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [x] 18.2d Bake the current native revision in an isolated Cycles scene and route the resulting pixels through native template packing.
+- [ ] 18.2e Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -699,6 +700,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2c — Six presets, four file formats, custom routes, inversion, premultiplication, padding, signed height and both normal conventions matched reference pixels. Verified decoded hashes, sparse UDIMs, inactive and excluded materials, cancellation and rollback on a missing last tile. Legacy template, preset, set, tile and source tests plus native UI passed. Python still plans batches, writes files and verifies them. Native routing currently takes Paint Only without overrides.
 
 15.4i — Frozen mixed project converted with independent Unreal ORM template, padding, naming, DirectX and normal strength. Exclusion and locks on existing layers survived. Reopened and delivered all three files. Overrides refused before conversion. Pattern, animation, filter and history comparisons passed.
+
+18.2d — Isolated Cycles Combined and Emit deliveries passed with the adapter disconnected and with stale published red over newly painted blue. Confirmed current color, preserved original graph, dirty canvas and unchanged scene, world, object data, material and image counts. Legacy source and native publish tests passed. Requires one Principled shader and the active UV map. Bakes per output file.
 
 ## Part II — Harden and optimize native sculpt layers
 

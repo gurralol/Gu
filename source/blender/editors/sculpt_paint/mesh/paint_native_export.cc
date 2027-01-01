@@ -33,6 +33,7 @@ namespace {
 /* Each file is packed from one immutable evaluation per referenced channel.
  * Keep just one channel plane resident alongside the result, even at 8K. */
 static const char *pack_map(const MaterialPaintData &stack,
+                            Image *bake,
                             PointerRNA *props,
                             MutableSpan<float4> output)
 {
@@ -88,9 +89,26 @@ static const char *pack_map(const MaterialPaintData &stack,
   for (const std::string &role : inputs) {
     const bool present = std::any_of(
         roles.begin(), roles.end(), [&](const char *name) { return name == role; });
-    if (present || role == "normal") {
+    if (bake && role == "color") {
+      ImBuf *buf = BKE_image_acquire_ibuf(bake, nullptr, nullptr);
+      if (!buf || !buf->float_data() || buf->x != size || buf->y != size || buf->channels != 4) {
+        BKE_image_release_ibuf(bake, buf, nullptr);
+        return "Invalid Cycles bake buffer";
+      }
+      memcpy(plane.data(), buf->float_data(), plane.size() * sizeof(float4));
+      BKE_image_release_ibuf(bake, buf, nullptr);
+    }
+    else if (bake && role == "opacity") {
+      plane.fill(float4(1));
+    }
+    else if (bake) {
+      return "Cycles bake exports support only color and coverage";
+    }
+    else if (present || role == "normal") {
       const std::string channel = directx && role == "normal" ? "normal_dx" : role;
-      if (const char *error = bke::material_paint::evaluate(stack, channel, tile, std::min(size, 128), plane, strength)) {
+      if (const char *error = bke::material_paint::evaluate(
+              stack, channel, tile, std::min(size, 128), plane, strength))
+      {
         return error;
       }
     }
@@ -126,7 +144,9 @@ static const char *pack_map(const MaterialPaintData &stack,
       }
       for (const int64_t p : output.index_range()) {
         const float4 value = plane[p];
-        const float straight = value.w > 0 ? value[components[c]] / value.w : 0;
+        /* Cycles supplies the baked RGB separately from UV occupancy. */
+        const float straight = bake ? value[components[c]] :
+                                      (value.w > 0 ? value[components[c]] / value.w : 0);
         output[p][c] = bias ? straight * 0.5f + 0.5f : straight;
       }
     }
@@ -197,6 +217,12 @@ static wmOperatorStatus pack_exec(bContext *C, wmOperator *op)
   {
     return OPERATOR_CANCELLED;
   }
+  const int bake_uid = RNA_int_get(op->ptr, "bake_uid");
+  Image *bake = bake_uid ? id_cast<Image *>(BKE_libblock_find_session_uid(main, ID_IM, bake_uid)) :
+                           nullptr;
+  if (bake_uid && !bake) {
+    return OPERATOR_CANCELLED;
+  }
   const int size = material->native_paint.resolution;
   if (size <= 0 || size > 8192) {
     return OPERATOR_CANCELLED;
@@ -212,7 +238,7 @@ static wmOperatorStatus pack_exec(bContext *C, wmOperator *op)
   if (buf && buf->float_data()) {
     MutableSpan<float4> pixels(reinterpret_cast<float4 *>(buf->float_data_for_write()),
                                int64_t(size) * size);
-    error = pack_map(material->native_paint, op->ptr, pixels);
+    error = pack_map(material->native_paint, bake, op->ptr, pixels);
   }
   BKE_image_release_ibuf(image, buf, nullptr);
   if (error) {
@@ -326,6 +352,7 @@ void PAINT_OT_native_pack_map(wmOperatorType *ot)
   ot->exec = pack_exec;
   ot->flag = OPTYPE_INTERNAL;
   RNA_def_int(ot->srna, "material_uid", 0, 0, INT_MAX, "Material", "", 0, INT_MAX);
+  RNA_def_int(ot->srna, "bake_uid", 0, 0, INT_MAX, "Bake", "Optional Cycles result", 0, INT_MAX);
   RNA_def_string(ot->srna, "output", nullptr, 63, "Output", "New image name");
   RNA_def_int(ot->srna, "tile", 1001, 1001, 2000, "Tile", "", 1001, 2000);
   for (const char *name : {"red", "green", "blue", "alpha"}) {

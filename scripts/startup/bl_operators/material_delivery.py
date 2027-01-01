@@ -242,11 +242,9 @@ class MATERIAL_UL_export_maps(bpy.types.UIList):
 
 def draw(layout, stack):
     template = stack.template
+    layout.prop(template, 'source')
     if stack.id_data.native_paint.version and template.source == 'PAINT':
-        layout.label(text="Paint Only")
         layout.prop(stack, 'normal_strength')
-    else:
-        layout.prop(template, 'source')
     if template.source == 'BAKE':
         layout.prop(template, 'pass_type')
         layout.label(text="RGB only · use the Unlit preset", icon='INFO')
