@@ -7,7 +7,7 @@ from math import ceil, sqrt
 
 import bpy
 
-from . import paint_stack
+from .material_workspace import standard_shader
 
 
 def flat_uv(coords, pattern, index, count, preserve):
@@ -169,7 +169,7 @@ def material(name, color):
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = (*color, 1)
     mat.use_nodes = True
-    shader = paint_stack.principled(mat)
+    shader = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
     shader.inputs['Base Color'].default_value = (*color, 1)
     shader.inputs['Roughness'].default_value = .78
     return mat
@@ -215,14 +215,17 @@ def setup_paint(context, g):
     if not obj.data.materials:
         obj.data.materials.append(mat)
     obj.active_material_index = 0
-    if obj.active_material != mat or not paint_stack.principled(mat):
+    if obj.active_material != mat:
         raise ValueError("Use the garment's Principled fabric material")
     obj.data.uv_layers.active = obj.data.uv_layers["Pattern"]
-    if not mat.paint_stack.version:
-        mat.paint_stack.resolution = g.resolution
-        if not bpy.ops.material.paint_stack_setup.poll() or bpy.ops.material.paint_stack_setup() != {'FINISHED'}:
+    if not mat.native_paint.version:
+        if bpy.ops.paint.native_layer(action='START', resolution=g.resolution) != {'FINISHED'}:
             raise ValueError("Material painting setup failed")
-    paint_stack.select_canvas(mat)
+        if standard_shader(mat):
+            bpy.ops.paint.native_publish(live=True)
+    context.tool_settings.image_paint.mode = 'MATERIAL'
+    if mat.native_paint.active_uid:
+        mat.native_paint.select(mat.native_paint.active_uid)
 
 
 def strand_poll(_settings, obj):

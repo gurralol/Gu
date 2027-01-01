@@ -1,0 +1,282 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Native painting UI settings, mesh inputs and stock weathered steel."""
+from typing import NamedTuple
+
+import bpy
+from bpy.props import EnumProperty, StringProperty
+
+class Channel(NamedTuple):
+    label: str
+    components: int
+    default: tuple
+    encoding: str
+    export_role: str
+    precision: str = 'float32'
+    blends: tuple = ('MIX', 'MULTIPLY', 'SCREEN', 'OVERLAY', 'ADD', 'SUBTRACT')
+
+
+BUILTIN = {
+    'opacity': Channel("Material Opacity", 1, (1.,), 'DATA', 'opacity', blends=('MIX',)),
+    'emission': Channel("Emission", 3, (0., 0., 0.), 'SCENE_LINEAR', 'emission', blends=('MIX',)),
+    'normal': Channel("Tangent Normal", 3, (.5, .5, 1.), 'DATA', 'normal', blends=('MIX',)),
+    'ao': Channel("Ambient Occlusion", 1, (1.,), 'DATA', 'ao', blends=('MIX',)),
+}
+
+
+
+# Socket names and defaults from this build's Principled BSDF. The internal Weight
+# input is unavailable to artists. Height continues to feed the bump node.
+PRINCIPLED = {
+    'specular': ('Specular IOR Level', .5),
+    'specular_tint': ('Specular Tint', (1., 1., 1.)),
+    'subsurface': ('Subsurface Weight', 0.),
+    'subsurface_radius': ('Subsurface Radius', (1., .2, .1)),
+    'subsurface_scale': ('Subsurface Scale', .05),
+    'subsurface_ior': ('Subsurface IOR', 1.4),
+    'subsurface_anisotropy': ('Subsurface Anisotropy', 0.),
+    'transmission': ('Transmission Weight', 0.),
+    'dispersion_scale': ('Transmission Dispersion Scale', 0.),
+    'dispersion_abbe': ('Transmission Dispersion Abbe Number', 20.),
+    'thin_wall': ('Thin Wall', 0.),
+    'ior': ('IOR', 1.5),
+    'diffuse_roughness': ('Diffuse Roughness', 0.),
+    'anisotropic': ('Anisotropic', 0.),
+    'anisotropic_rotation': ('Anisotropic Rotation', 0.),
+    'tangent': ('Tangent', (0., 0., 0.)),
+    'coat': ('Coat Weight', 0.),
+    'coat_roughness': ('Coat Roughness', .03),
+    'coat_ior': ('Coat IOR', 1.5),
+    'coat_tint': ('Coat Tint', (1., 1., 1.)),
+    'coat_normal': ('Coat Normal', (.5, .5, 1.)),
+    'sheen': ('Sheen Weight', 0.),
+    'sheen_roughness': ('Sheen Roughness', .5),
+    'sheen_tint': ('Sheen Tint', (1., 1., 1.)),
+    'emission_strength': ('Emission Strength', 0.),
+    'thin_film_thickness': ('Thin Film Thickness', 0.),
+    'thin_film_ior': ('Thin Film IOR', 1.33),
+}
+SOCKETS = {'emission': 'Emission Color', 'opacity': 'Alpha', 'normal': 'Normal'}
+for key, (socket, default) in PRINCIPLED.items():
+    SOCKETS[key] = socket
+    values = default if isinstance(default, tuple) else (default,)
+    encoding = 'SCENE_LINEAR' if key.endswith('_tint') else 'DATA'
+    BUILTIN[key] = Channel(socket, len(values), values, encoding, key, blends=('MIX',))
+
+RANGES = {'ior': 3., 'coat_ior': 3., 'subsurface_ior': 3., 'thin_film_ior': 3.,
+          'dispersion_abbe': 100., 'thin_film_thickness': 1000., 'emission_strength': 10.}
+
+
+_MAPS = ('AO', 'CURVATURE', 'CAVITY', 'COVERAGE', 'POSITION', 'NORMAL', 'WORLD_NORMAL',
+         'BENT_NORMAL', 'THICKNESS', 'HEIGHT', 'DISPLACEMENT', 'MATERIAL_ID', 'OBJECT_ID',
+         'ATTRIBUTE', 'SCULPT_MASK', 'SCULPT_RELIEF', 'SCULPT_COLOR', 'LIGHT')
+
+
+def native_layer(stack):
+    entry = stack.entries.get(stack.active_uid)
+    while entry and entry.kind != 'LAYER':
+        entry = stack.entries.get(entry.parent_uid)
+    return entry
+
+
+class MATERIAL_OT_bind_native_map(bpy.types.Operator):
+    """Use a packed float image for shading"""
+    bl_idname = "material.bind_native_map"
+    bl_label = "Bind Mesh Map"
+    bl_options = {'UNDO'}
+
+    role: EnumProperty(name="Map", items=[(name, name.replace('_', ' ').title(), "") for name in _MAPS])
+    image: StringProperty(name="Image")
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def draw(self, context):
+        self.layout.prop(self, "role")
+        self.layout.prop_search(self, "image", bpy.data, "images")
+        self.layout.label(text="Use a packed float image with Channel Packed alpha.")
+
+    def execute(self, context):
+        image = bpy.data.images.get(self.image)
+        if not image:
+            self.report({'WARNING'}, "Choose a mesh map image")
+            return {'CANCELLED'}
+        try:
+            return bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='BIND_MAP',
+                                              channel=self.role, map_image_uid=image.session_uid)
+        except RuntimeError as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+
+
+MAPS = ('CURVATURE', 'CAVITY', 'AO')
+DEFAULT_COLOR = (.035, .23, .24)
+
+
+def target(context):
+    obj = context.object
+    if not obj or obj.type != 'MESH' or not obj.is_editable:
+        raise ValueError("Select an editable mesh")
+    if not obj.data.uv_layers.active:
+        raise ValueError("Unwrap the mesh before applying the material")
+    return obj
+
+
+def native_recipe(context, mat, action, *, required=None, **settings):
+    """Stage destination bakes before installing the group or wear mask."""
+    from .paint_maps import packed_map, rasterize
+    obj = target(context)
+    stack = mat.native_paint
+    layer = native_layer(stack)
+    if not layer:
+        raise ValueError("Select a native paint layer")
+    numbers = {tile.number for item in stack.entries if item.image and item.image.source == 'TILED'
+               for tile in item.image.tiles}
+    groups = {item.uid for item in stack.entries if item.kind == 'GROUP' and item.role == 'GRAPH_MAPS'}
+    bound = {item.role: item for item in stack.entries if item.parent_uid in groups}
+    slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == mat}
+    context.view_layer.update()
+    evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
+    mesh = None
+    created = []
+    roles = MAPS if required is None else (*MAPS, 'NORMAL', 'POSITION')
+    ids = [0]*len(roles)
+    if required is None:
+        required = MAPS if action == 'STEEL' else MAPS[:1]
+        settings['recipe_maps'] = ids
+    else:
+        settings.update(shelf_maps=ids, reference_size=max(obj.dimensions),
+                        extent=tuple(abs(x-y) for x, y in zip(obj.bound_box[6], obj.bound_box[0])))
+    try:
+        for index, role in enumerate(roles):
+            if role not in required:
+                continue
+            if role in bound:
+                entry = bound[role]
+                if not entry.image or entry.hidden:
+                    raise ValueError(f"Bind a current {role} map")
+                image = entry.image
+            else:
+                if numbers and numbers != {1001}:
+                    raise ValueError(f"Bind a packed {role} map for all tiles")
+                if mesh is None:
+                    mesh = evaluated.to_mesh()
+                rgba = rasterize(mesh, slots, stack.resolution, role)
+                image = packed_map(role, rgba, channel_packed=True)
+                created.append(image)
+            ids[index] = image.session_uid
+        if bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action=action,
+                                      uid=layer.uid, **settings) != {'FINISHED'}:
+            raise ValueError("Cannot install the native recipe")
+        return mat
+    finally:
+        if mesh is not None:
+            evaluated.to_mesh_clear()
+        for image in created:
+            if not image.users:
+                bpy.data.images.remove(image)
+
+
+class MATERIAL_OT_apply_steel(bpy.types.Operator):
+    """Add weathered steel above the selected layer using the current UVs"""
+    bl_idname = "material.apply_steel"
+    bl_label = "Weathered Painted Steel"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        mat = getattr(context.object, "active_material", None)
+        return bool(mat and mat.is_editable and native_layer(mat.native_paint))
+
+    def execute(self, context):
+        try:
+            native_recipe(context, context.object.active_material, 'STEEL',
+                          color=(*DEFAULT_COLOR, 1), wear=.39, dirt=.35, scale=48., seed=7)
+        except (RuntimeError, ValueError, MemoryError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class MATERIAL_OT_native_steel_controls(bpy.types.Operator):
+    """Update only the changed weathering controls and keep independent edits"""
+    bl_idname = "material.native_steel_controls"
+    bl_label = "Weathered Painted Steel"
+    bl_options = {'UNDO'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN'})
+    wear: bpy.props.FloatProperty(name="Edge Wear", min=0, max=1)
+    dirt: bpy.props.FloatProperty(name="Dirt", min=0, max=1)
+    scale: bpy.props.FloatProperty(name="Scale", min=.01, soft_max=100)
+    seed: bpy.props.IntProperty(name="Seed", min=0, max=16777215)
+
+    def invoke(self, context, event):
+        folder = context.object.active_material.native_paint.entries.get(self.uid)
+        if not folder or folder.role != 'STEEL':
+            return {'CANCELLED'}
+        self.wear, self.dirt, self.scale, seed = folder.value
+        self.seed = int(seed)
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, context):
+        try:
+            settings = {name: getattr(self, name) for name in ('wear', 'dirt', 'scale', 'seed')
+                        if self.properties.is_property_set(name)}
+            return bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='UPDATE_STEEL',
+                                              uid=self.uid, **settings)
+        except RuntimeError as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+
+
+class MATERIAL_OT_set_batch(bpy.types.Operator):
+    """Initialize new checked materials once, preserving existing stacks and active slot"""
+    bl_idname = "material.set_batch"
+    bl_label = "Start Checked Materials"
+    bl_options = {'UNDO'}
+    action: EnumProperty(items=[('SETUP', "Start Painting", "")])
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.object
+        return bool(obj and obj.type == 'MESH' and obj.is_editable and obj.data.uv_layers.active)
+
+    def execute(self, context):
+        obj = context.object
+        original = obj.active_material_index
+        try:
+            for index, slot in enumerate(obj.material_slots):
+                mat = slot.material
+                if not mat or mat.native_paint.version or not mat.paint_checked:
+                    continue
+                if not mat.is_editable or mat.override_library:
+                    self.report({'WARNING'}, f"Skipped linked material {mat.name}")
+                    continue
+                obj.active_material_index = index
+                if bpy.ops.paint.native_layer(action='START', resolution=mat.paint_resolution) != {'FINISHED'}:
+                    self.report({'WARNING'}, f"Could not initialize {mat.name}")
+                    break
+                from .material_workspace import standard_shader
+                if standard_shader(mat):
+                    bpy.ops.paint.native_publish(live=True)
+        except RuntimeError as error:
+            self.report({'WARNING'}, str(error))
+        finally:
+            obj.active_material_index = original
+            mat = obj.active_material
+            if mat and mat.native_paint.active_uid:
+                mat.native_paint.select(mat.native_paint.active_uid)
+        return {'FINISHED'}
+
+
+classes = (MATERIAL_OT_set_batch, MATERIAL_OT_apply_steel, MATERIAL_OT_native_steel_controls, MATERIAL_OT_bind_native_map)
+
+
+def register():
+    bpy.types.Material.paint_checked = bpy.props.BoolProperty(name="Include in Setup", default=True)
+    bpy.types.Material.paint_resolution = bpy.props.IntProperty(
+        name="Resolution", default=2048, min=32, max=8192, description="Width and height of each paint canvas")
+
+
+def unregister():
+    del bpy.types.Material.paint_checked
+    del bpy.types.Material.paint_resolution

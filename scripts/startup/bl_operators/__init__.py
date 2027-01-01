@@ -36,17 +36,9 @@ _modules = [
     "object_align",
     "object_quick_effects",
     "object_randomize_transform",
-    "paint_stack",
-    "material_channels",
-    "material_surface_tools",
-    "material_flatten",
-    "material_shelf",
-    "material_browser",
-    "material_bake",
+    "surface_patterns",
+    "material_native",
     "material_workspace",
-    "material_designer",
-    "material_publish",
-    "material_exchange",
     "presets",
     "references",
     "render",
@@ -81,14 +73,9 @@ def register():
     from . import (
         bone_selection_sets,
         copy_global_transform,
-        material_browser,
-        material_shelf,
-        material_bake,
+        material_native,
         material_workspace,
-        material_designer,
-        material_channels,
-        material_surface_tools,
-        paint_stack,
+        surface_patterns,
     )
 
     for mod in _modules_loaded:
@@ -97,13 +84,8 @@ def register():
 
     bone_selection_sets.register()
     copy_global_transform.register()
-    paint_stack.register()
-    material_channels.register(True)
-    material_surface_tools.register(True)
-    material_shelf.register(True)
-    material_browser.register(True)
-    material_bake.register()
-    material_designer.register(True)
+    surface_patterns.register()
+    material_native.register()
     material_workspace.listen(True)
 
 
@@ -112,26 +94,16 @@ def unregister():
     from . import (
         bone_selection_sets,
         copy_global_transform,
-        material_browser,
-        material_shelf,
-        material_bake,
+        material_native,
         material_workspace,
-        material_designer,
-        material_channels,
-        material_surface_tools,
-        paint_stack,
+        surface_patterns,
     )
 
     bone_selection_sets.unregister()
     copy_global_transform.unregister()
-    material_designer.register(False)
     material_workspace.listen(False)
-    material_bake.unregister()
-    material_browser.register(False)
-    material_shelf.register(False)
-    material_surface_tools.register(False)
-    material_channels.register(False)
-    paint_stack.unregister()
+    material_native.unregister()
+    surface_patterns.unregister()
 
     for mod in reversed(_modules_loaded):
         for cls in reversed(mod.classes):

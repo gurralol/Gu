@@ -2,7 +2,6 @@
 """Optional workspace, using Blender workspace copies and native area maximization."""
 import bpy
 from bpy.props import EnumProperty
-from . import material_view, material_history, material_integrations
 
 
 def active(context):
@@ -87,11 +86,6 @@ def setup_window(window, workspace_id, configure):
                     if canvas:
                         mat.native_paint.select(mat.native_paint.active_uid)
                         follow(mat, canvas)
-                elif obj.active_material and obj.active_material.paint_stack.active:
-                    from .paint_stack import select_canvas, layer_canvas
-                    select_canvas(obj.active_material)
-                    if image:
-                        image.spaces.active.image = layer_canvas(obj.active_material.paint_stack.active)
             props = area_of(screen, 'PROPERTIES')
             if props:
                 with bpy.context.temp_override(area=props):
@@ -290,8 +284,6 @@ def draw_header(self, context):
     else:
         row.operator("material.paint_layout", text="3D", icon='VIEW3D').view = 'VIEW_3D'
         row.operator("material.paint_layout", text="UV", icon='UV').view = 'IMAGE_EDITOR'
-    if context.area.type == 'VIEW_3D':
-        material_view.header(row, context.space_data)
     mat, image, target = current_target(context)
     obj = context.object
     signature = (obj.session_uid if obj else None, mat.session_uid if mat else None, image.session_uid if image else None)
@@ -318,15 +310,12 @@ class MATERIAL_PT_workspace(bpy.types.Panel):
 
     def draw(self, context):
         from bl_ui.properties_material import draw_material_layers
-        from .material_shelf import draw_material_shelf
         obj = context.object
         layout = self.layout
         if not obj.active_material:
             layout.label(text="Select or create a material", icon='INFO')
             layout.operator("material.new")
             return
-        if context.image_paint_object and (obj.active_material.paint_stack.version or obj.active_material.native_paint.version):
-            draw_material_shelf(layout, context)
         draw_material_layers(layout, context, obj.active_material)
 
 
@@ -334,8 +323,6 @@ classes = (MATERIAL_OT_native_canvas, MATERIAL_OT_native_name, MATERIAL_OT_nativ
 
 
 def current_target(context):
-    from .paint_stack import layer_canvas
-    from .material_stack_v2 import binding_error
     obj = context.object
     if not obj or obj.type != 'MESH':
         return None, None, "Select a mesh"
@@ -355,26 +342,7 @@ def current_target(context):
         while layer and layer.kind != 'LAYER':
             layer = stack.entries.get(layer.parent_uid)
         return mat, target.image, f"{mat.name} · {layer.name if layer else target.name} · {role}"
-    if not mat.paint_stack.version:
-        return None, None, mat.name
-    if not mat.paint_stack.active:
-        return None, None, "Select a paint layer"
-    stack = mat.paint_stack
-    problem = binding_error(stack, obj) if stack.version == 2 else None
-    if problem:
-        return None, None, problem
-    layer = stack.active
-    image = layer_canvas(layer)
-    if not image:
-        return mat, None, layer.name + " · Procedural"
-    kind = "Mask" if image == layer.mask else "Color" if layer.paint_rgb or image == layer.pigment else "Coverage"
-    if layer.paint_rgb and image != layer.mask:
-        from .material_channel_paint import label
-        kind = label(layer, layer.paint_target)
-    if layer.edit_effect:
-        kind = next((e.name for e in layer.effects if e.uid == layer.edit_effect), "Paint Mask")
-    number = f" · {image.tiles.active.number}" if image.source == 'TILED' else ""
-    return mat, image, f"{layer.name} · {kind}{number}"
+    return None, None, mat.name
 
 
 def follow(mat, image):
@@ -395,7 +363,6 @@ def follow(mat, image):
 
 
 def sync():
-    from .paint_stack import select_canvas
     ctx = bpy.context
     for window in ctx.window_manager.windows:
         if not window.workspace.get("gu_material_paint"):
@@ -404,8 +371,6 @@ def sync():
             mat, image, _ = current_target(ctx)
             if mat and mat.native_paint.version:
                 follow(mat, image)
-            elif mat and image and mat.is_editable:
-                select_canvas(mat)
             else:
                 follow(getattr(ctx.object, 'active_material', None), None)
 
@@ -429,9 +394,6 @@ def subscribe(_unused):
 
 
 def listen(enable):
-    material_view.listen(enable)
-    material_history.listen(enable)
-    material_integrations.listen(enable)
     if enable:
         subscribe(None)
         bpy.app.handlers.load_post.append(subscribe)
@@ -440,41 +402,3 @@ def listen(enable):
         bpy.app.handlers.load_post.remove(subscribe)
         if bpy.app.timers.is_registered(sync):
             bpy.app.timers.unregister(sync)
-
-
-_tiles = [(str(n), str(n), "", n) for n in range(1001, 2001)]
-
-
-def tile_items(self, context):
-    mat = getattr(context.object, 'active_material', None)
-    if not mat:
-        return []
-    return [_tiles[t.number - 1001] for t in mat.paint_stack.tiles if 1001 <= t.number <= 2000]
-
-
-class MATERIAL_OT_paint_udim(bpy.types.Operator):
-    """Select the same active tile in this set's canvas and mask images"""
-    bl_idname = "material.paint_udim"
-    bl_label = "Select Paint Tile"
-
-    tile: EnumProperty(items=tile_items, options={'SKIP_SAVE'})
-
-    def execute(self, context):
-        mat, image, label = current_target(context)
-        if not mat or not image or not self.tile:
-            self.report({'WARNING'}, label)
-            return {'CANCELLED'}
-        from .paint_stack import layer_images, image_issues
-        issue = next(image_issues(mat.paint_stack), None)
-        if issue:
-            self.report({'WARNING'}, issue)
-            return {'CANCELLED'}
-        for layer in mat.paint_stack.layers:
-            for data in layer_images(layer):
-                if data and data.source == 'TILED':
-                    data.tiles.active_index = next(i for i, t in enumerate(data.tiles) if str(t.number) == self.tile)
-        follow(mat, image)
-        return {'FINISHED'}
-
-
-classes += (MATERIAL_OT_paint_udim,) + material_view.classes + material_history.classes + material_integrations.classes

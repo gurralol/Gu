@@ -519,7 +519,7 @@ class MATERIAL_MT_native_output(Menu):
     bl_label = "Add Material Channel"
 
     def draw(self, context):
-        from bl_operators.material_channels import BUILTIN, RANGES
+        from bl_operators.material_native import BUILTIN, RANGES
         stack = context.object.active_material.native_paint
         layer = native_selection(stack)
         if not layer or layer.kind != 'LAYER':
@@ -813,10 +813,7 @@ def draw_native_effect_list(col, stack, layer):
             sources = [e for e in stack.entries if e.parent_uid == item.uid and e.kind == 'TARGET']
             canvas = next((e for e in sources if not accumulation or e.role == 'NORMAL'), None)
             if canvas and canvas.image:
-                if kind == 'GRAPH':
-                    from bl_operators import material_graph_paint
-                    material_graph_paint.draw_instance(settings, canvas.image, item.uid)
-                elif kind != 'PAINT':
+                if kind != 'PAINT':
                     for source in sources:
                         if source.image:
                             settings.label(text=source.image.name, icon='IMAGE_DATA', translate=False)
@@ -1022,13 +1019,6 @@ def draw_native_paint(layout, context, material):
                         if e.parent_uid == selected.uid and e.kind == 'EFFECT' and e.role.startswith('STYLE')}
             pigment = next((e for e in stack.entries
                             if e.kind == 'EFFECT' and e.parent_uid == selected.uid and e.role == 'PIGMENT'), None)
-            if selected.role == 'DESIGNER':
-                from bl_operators import material_graph_paint
-                instance = material_graph_paint.native_instance(stack, selected)
-                if instance and instance.get('graph_source'):
-                    material_graph_paint.draw_instance(layout, instance)
-                else:
-                    layout.label(text="Restore the graph to regenerate", icon='ERROR')
             if 'STYLE' in controls:
                 if pigment:
                     layout.prop(pigment, 'hidden', text="Recalculate Style", toggle=True)
@@ -1040,7 +1030,7 @@ def draw_native_paint(layout, context, material):
                     target = next((e for e in stack.entries if e.parent_uid == pigment.uid and e.image), None)
                     if target:
                         command(layout, 'SELECT', "Paint Pigment", target.uid, 'BRUSH_DATA')
-                from bl_operators.material_channels import BUILTIN, SOCKETS
+                from bl_operators.material_native import BUILTIN, SOCKETS
                 bindings = {e.role[7:]: e for e in stack.entries if e.parent_uid == selected.uid and
                             e.kind == 'EFFECT' and e.role.startswith('OUTPUT.')}
                 if selected.role != 'DESIGNER':
@@ -1151,12 +1141,6 @@ def draw_native_paint(layout, context, material):
     op.reuse = False
     op.block = min(128, material.native_paint.resolution)
     row.operator("paint.native_export", text="Export EXR", icon='EXPORT')
-    row = layout.row(align=True)
-    row.operator("wm.call_panel", text="Output Template", icon='PRESET').name = "MATERIAL_PT_export_template"
-    row.operator("material.export_template", text="Export Textures", icon='EXPORT')
-    layout.prop(material.paint_stack.delivery, "enabled", text="Include in Batch")
-    layout.operator("material.portable_project", icon='PACKAGE')
-    layout.operator("material.paint_write_asset", icon='ASSET_MANAGER')
     baseline = material.get('_gu_native_asset_v1')
     if hasattr(baseline, 'get') and isinstance(baseline.get('revision'), int):
         box = layout.box()
@@ -1168,536 +1152,35 @@ def draw_native_paint(layout, context, material):
         row.operator("paint.native_layer", text="Disconnect Asset").action = 'LOCAL_ASSET'
 
 
-def draw_paint_setup(layout, context, stack):
-    """Keep the first canvas decision separate from choosing a workspace."""
-    from bl_operators.material_stack_v2 import tile_ids
+def draw_material_layers(layout, context, material, *, viewport=False):
     obj = context.object
-    if not obj.is_editable or not stack.id_data.is_editable:
+    materials = {slot.material for slot in obj.material_slots if slot.material}
+    if len(materials) > 1 and any(not mat.native_paint.version for mat in materials):
+        head, body = layout.panel("native_setup_sets", default_closed=True)
+        head.label(text="Set Up Materials")
+        if body:
+            for mat in sorted(materials, key=lambda mat: mat.name):
+                if not mat.native_paint.version:
+                    row = body.row(align=True)
+                    row.prop(mat, 'paint_checked', text=mat.name, translate=False)
+                    row.prop(mat, 'paint_resolution', text="")
+            body.operator("material.set_batch")
+    if material.native_paint.version:
+        draw_native_paint(layout, context, material)
+        return
+    if not obj.is_editable or not material.is_editable or material.override_library:
         layout.label_multiline(text="Make the object and material local to paint", icon='INFO')
         return
     if not obj.data.uv_layers.active:
         layout.label_multiline(text="Unwrap the mesh before painting", icon='INFO')
         layout.operator("material.paint_unwrap", icon='UV')
         return
-    if stack.layers or stack.id_data.override_library:
-        layout.label_multiline(text="Start painting on a new local material", icon='INFO')
-        return
-    mat = stack.id_data
-    shared_mesh = obj.data.users > 1 and obj.material_slots[obj.active_material_index].link == 'DATA'
-    if mat.users - int(mat.use_fake_user) > 1 or shared_mesh:
+    shared = obj.data.users > 1 and obj.material_slots[obj.active_material_index].link == 'DATA'
+    if material.users - int(material.use_fake_user) > 1 or shared:
         layout.label_multiline(text="Painting affects all users of this material", icon='INFO')
-    layout.prop(stack, "resolution")
-    row = layout.split(factor=0.66, align=True)
-    if stack.custom_tiles:
-        row.label(text="UDIM Tiles")
-    else:
-        row.prop(stack, "tile_count")
-    row.prop(stack, "custom_tiles", toggle=True)
-    if stack.custom_tiles:
-        layout.prop(stack, "tile_list", text="", placeholder="1001, 1002, 1011")
-    if not stack.custom_tiles and stack.tile_count == 1:
-        op = layout.operator("material.native_start", text="Start Painting (Beta)", icon='TPAINT_HLT')
-        op.resolution = stack.resolution
-        return
-    if not bpy.ops.material.paint_stack_setup.poll():
-        layout.label_multiline(text="Legacy UDIM setup requires a Principled BSDF", icon='INFO')
-        return
-    try:
-        tile_ids(stack)
-    except ValueError as error:
-        layout.label_multiline(text=str(error), icon='ERROR', translate=False)
-    else:
-        op = layout.operator("material.paint_stack_setup", text="Start UDIM Painting (Legacy)", icon='TPAINT_HLT')
-        op.editable = True
-        op.paint_rgb = True
-
-
-def draw_paint_canvas(layout, context, stack):
-    from bl_operators.paint_stack import layer_canvas
-
-    layer = stack.active
-    paint = context.tool_settings.image_paint
-    brush = paint.brush
-    target = layer_canvas(layer)
-    material = stack.id_data
-    stencil = context.image_paint_object and brush and brush.image_brush_type == 'MASK'
-    canvas = layer.name
-    if stencil:
-        canvas = paint.stencil_image.name if paint.stencil_image else "No stencil"
-        painting = "Brush Stencil"
-    elif paint.mode != 'MATERIAL':
-        canvas = paint.canvas.name if paint.canvas else "No image"
-        painting = "Single Image"
-    elif not target:
-        painting = "Missing Image"
-    elif layer.edit_effect:
-        painting = next((e.name for e in layer.effects if e.uid == layer.edit_effect), "Paint Mask")
-        canvas = target.name
-    elif target == layer.mask:
-        painting = "Layer Mask"
-    elif layer.paint_rgb:
-        from bl_operators.material_channel_paint import label
-        painting = label(layer, layer.paint_target)
-    elif target == layer.pigment:
-        painting = "Image Color"
-    else:
-        painting = "Layer Coverage"
-
-    if context.image_paint_object and paint.mode == 'MATERIAL' and not stencil:
-        images = material.texture_paint_images
-        index = material.paint_active_slot
-        active = images[index] if images and 0 <= index < len(images) else None
-        if active != target:
-            canvas = active.name if active else "No image"
-            painting = "Other Image" if active else "Missing Image"
-
-    split = layout.split(factor=0.4)
-    title = split.row()
-    title.alignment = 'RIGHT'
-    title.label(text="Canvas")
-    row = split.row(align=True)
-    row.label(text=canvas, translate=False)
-    if not stencil and paint.mode == 'MATERIAL':
-        row.operator("material.paint_stack_select", text="", icon='BRUSH_DATA')
-    split = layout.split(factor=0.4)
-    title = split.row()
-    title.alignment = 'RIGHT'
-    title.label(text="Painting")
-    split.label(text=painting)
-    if paint.mode != 'MATERIAL':
-        layout.prop(paint, "mode", text="Painting Mode")
-    elif painting in {"Other Image", "Missing Image"}:
-        layout.label(text="Select the layer canvas", icon='INFO')
-    elif painting == "Layer Coverage" and layer.fill:
-        layout.label(text="Fill overrides painted coverage", icon='INFO')
-    elif painting == "Layer Coverage" and layer.recipe_role == 'scratch' and layer.visible and (
-            layer.group not in stack.groups or stack.groups[layer.group].visible):
-        layout.label(text="Paint scratches · Ctrl to erase" if context.image_paint_object else
-                     "Paint scratches in Texture Paint", icon='BRUSH_DATA')
-    if not layer.visible or (layer.group in stack.groups and not stack.groups[layer.group].visible):
-        layout.label(text="Active layer hidden", icon='HIDE_ON')
-    if stack.inspection != 'MATERIAL':
-        layout.prop(stack, "inspection")
-        layout.label(text="Return to Material to edit the stack", icon='INFO')
-
-
-def draw_paint_settings(layout, stack, context):
-    from bl_operators import surface_patterns
-    from bl_operators.paint_stack import CHANNELS, SURFACE_KINDS, pattern_owner, targets
-
-    layer = stack.active
-    if layer.raster:
-        layout.label(text="Packed Images · Paint Coverage", icon='IMAGE_DATA')
-        for prop, label in CHANNELS.items():
-            row = layout.row(align=True)
-            row.label(text=label)
-            row.prop(getattr(layer, prop + "_settings"), "blend", text="")
-            locked = getattr(layer, "lock_" + prop)
-            row.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
-        return
-    layout.operator_menu_enum("material.paint_stack_preset", "preset", text="Material Presets")
-    if layer.paint_rgb:
-        layout.label(text="Select a brush icon to paint one channel", icon='BRUSH_DATA')
-    if not layer.paint_rgb and layer.pattern.kind == 'NONE' and not layer.baked_mask:
-        layout.prop(layer, "fill")
-    for prop, label in CHANNELS.items():
-        box = layout.box()
-        settings = getattr(layer, prop + "_settings")
-        locked = getattr(layer, "lock_" + prop)
-        owner = pattern_owner(layer, prop)
-        source = getattr(layer, owner + "_settings")
-        icon = surface_patterns.channel_icon(source) if not locked else 0
-        region = getattr(context, "region", None)
-        width = region.width / bpy.context.preferences.system.ui_scale if region else 0
-        wide = width >= (446 if icon else 386)
-        header = box.row()
-        if icon and width >= 342:
-            header.template_icon(icon_value=icon, scale=1.15 if wide else 2.1)
-        # Keep distinct row bounds for color picker, blend and pattern controls.
-        controls = header.column()
-        top = controls.row()
-        name = top.row()
-        name.ui_units_x = 5.0 if not wide else 4.2
-        name.label(text=label)
-        if layer.paint_rgb:
-            targets.draw_target(top, layer, prop)
-        interpolate = source.pattern != 'NONE' and not settings.use_pattern_as_mask
-        if not interpolate:
-            value = top.row()
-            if wide:
-                value.ui_units_x = 4.2
-            value.enabled = not locked and not (prop == "color" and layer.pigment)
-            if layer.paint_rgb and (prop == "color" or prop in layer.canvases):
-                targets.draw_value(value, context, layer, prop)
-            else:
-                value.prop(layer, prop, text="", slider=prop != "color")
-        if not locked:
-            row = top if wide else controls.row()
-            blend = row.row()
-            if wide:
-                blend.ui_units_x = 4.1
-            blend.prop(settings, "blend", text="")
-            picker = row.row(align=True)
-            if owner == prop:
-                surface_patterns.draw_channel_picker(picker, settings, prop)
-            else:
-                picker.label(text=surface_patterns.CHANNEL_LABELS[source.pattern], icon='LINKED')
-            if source.pattern != 'NONE':
-                top.prop(settings, "invert_pattern", text="", icon='ARROW_LEFTRIGHT', toggle=True)
-        top.prop(layer, "lock_" + prop, text="", icon='LOCKED' if locked else 'UNLOCKED')
-        if locked:
-            continue
-        link = box.split(factor=.44)
-        link.label(text="Link Pattern From")
-        link.prop(settings, "pattern_source", text="")
-        if interpolate:
-            endpoints = box.row(align=True)
-            endpoints.prop(layer, "low_" + prop, text="Low")
-            if prop in layer.canvases or (prop == "color" and (layer.paint_rgb or layer.pigment)):
-                if layer.paint_rgb:
-                    targets.draw_value(endpoints, context, layer, prop)
-                else:
-                    endpoints.label(text="High: Image", icon='IMAGE_DATA')
-            else:
-                endpoints.prop(layer, prop, text="High")
-        if source.pattern != 'NONE':
-            box.prop(settings, "use_pattern_as_mask")
-        if owner != prop:
-            if source.pattern != 'NONE':
-                box.prop(settings, "strength", slider=True)
-            else:
-                box.label(text="Choose a pattern on " + CHANNELS[owner], icon='INFO')
-        elif settings.pattern in SURFACE_KINDS:
-            if not settings.baked:
-                box.prop(settings, "mapping")
-                if settings.mapping == 'UV':
-                    box.prop_search(settings, "uv_map", context.object.data, "uv_layers")
-                if settings.pattern == 'IMAGE':
-                    box.template_ID(settings, "image", open="image.open")
-                surface_patterns.draw_material_parameters(box, settings)
-            box.prop(settings, "strength", slider=True)
-            op = box.operator("material.channel_pattern_bake",
-                              text="Return to Live Pattern" if settings.baked else "Bake for Export")
-            op.channel = prop
-            op.restore = bool(settings.baked)
-        elif settings.pattern != 'NONE':
-            row = box.row(align=True)
-            row.prop(settings, "scale")
-            row.prop(settings, "strength", slider=True)
-        if layer.pattern.kind != 'NONE' or layer.baked_mask:
-            value = box.row(align=True)
-            value.prop(layer, "amount_" + prop, text="Intensity", slider=True)
-            value.prop(layer, "invert_" + prop, text="", icon='ARROW_LEFTRIGHT')
-    if layer.pigment and not layer.is_filter:
-        layout.prop(layer, "edit_color", toggle=True)
-
-
-def draw_layer_settings(layout, stack):
-    layer = stack.active
-    layout.prop(layer, "clip")
-    layout.prop(layer, "group")
-    if layer.group and layer.group in stack.groups:
-        group = stack.groups[layer.group]
-        layout.prop(group, "opacity", text="Group Opacity")
-
-
-def preview_layers(stack):
-    # A cached preview may remain after refinement. Only report images still in use.
-    previews = {layer.uid: layer.preview for layer in stack.layers if layer.is_filter and layer.preview}
-    if not previews or not stack.id_data.node_tree:
-        return set()
-    return {node.get("paint_uid") for node in stack.id_data.node_tree.nodes
-            if node.type == 'TEX_IMAGE' and node.get("paint_role") == "pigment" and
-            node.image and node.image == previews.get(node.get("paint_uid"))}
-
-
-def draw_paint_style(layout, stack):
-    if stack.tile_count != 1:
-        layout.label(text="Styles require a single tile", icon='INFO')
-        return
-    layer = stack.active
-    layout.operator("material.paint_style", text="New Style Layer").create = True
-    if layer.is_filter:
-        layout.operator_menu_enum("material.paint_style_preset", "preset", text="Style Presets")
-        sections = (
-            ("Tones", ("contrast", "simplify", "levels", "protect")),
-            ("Brushwork", ("strokes", "direction", "size", "seed", "use_gpu")),
-            ("Palette", ("palette", "shadow", "middle", "light")),
-            ("Lighting", ("edge", "cavity", "lighting", "shade_tint")),
-            ("Surface", ("finish", "weave")),
-        )
-        for title, props in sections:
-            header, panel = layout.panel("paint_style_" + title, default_closed=True)
-            header.label(text=title)
-            if panel:
-                for prop in props:
-                    panel.prop(layer.style, prop)
-                if title == "Lighting":
-                    panel.label(text="Bake Curvature for edges and cavities")
-                    panel.label(text="Bake Lighting for tinted shadows")
-        if layer.uid in preview_layers(stack):
-            layout.label(text="Preview only. Refine before export", icon='INFO')
-        row = layout.row()
-        row.operator("material.paint_style", text="Preview 25%").preview = True
-        row.operator("material.paint_refine", text="Refine Full Size")
-        layout.operator("material.paint_style_convert")
-
-
-def draw_mesh_maps(panel, context, stack):
-    if stack.tile_count != 1:
-        panel.label(text="Mesh maps require a single tile", icon='INFO')
-        return
-    panel.prop(stack, "map_type")
-    if stack.map_type == 'LIGHT':
-        panel.label(text="Bake Object Normal and Ambient Occlusion first")
-        panel.prop(stack, "light_direction")
-        panel.prop(stack, "light_fill")
-        panel.prop(stack, "light_wrap")
-    panel.operator("material.paint_map_bake")
-    entry = stack.maps.get(stack.map_type)
-    if entry and entry.image:
-        panel.label(text=entry.image.name, icon='IMAGE_DATA')
-        panel.operator("material.paint_map_check")
-        if stack.map_type in {'POSITION', 'NORMAL'}:
-            panel.prop(stack, "map_axis", expand=True)
-        panel.prop(stack, "map_threshold")
-        panel.prop(stack, "map_width")
-        panel.prop(stack, "map_inverse")
-        panel.operator("material.paint_map_mask")
-        if not context.scene.paint_stencil.generated:
-            panel.operator("material.paint_map_restrict")
-        if entry.stale:
-            panel.label(text="Rebake after mesh changes", icon='ERROR')
-
-
-def draw_paint_output(layout, stack, *, style_open):
-    previews = preview_layers(stack)
-    if style_open:
-        previews.discard(stack.active.uid)
-    if previews:
-        layout.label(text="Refine previews before export", icon='INFO')
-        for layer in stack.layers:
-            if layer.uid in previews:
-                layout.label(text=iface_("Layer: %s") % layer.name, icon='BLANK1', translate=False)
-    if stack.version == 2:
-        if not stack.template.maps:
-            layout.operator_menu_enum("material.export_preset", "preset", text="Apply Preset", icon='PRESET')
-        draw_texture_sets(layout)
-        layout.operator("wm.call_panel", text="Output Template", icon='PRESET').name = "MATERIAL_PT_export_template"
-        layout.operator("material.export_template", text="Export Textures", icon='EXPORT')
-    header, panel = layout.panel("paint_stack_export", default_closed=True)
-    header.label(text="Export")
-    if panel:
-        panel.prop(stack, "export_preset")
-        panel.prop(stack, "export_format")
-        if stack.export_preset != 'UNLIT':
-            panel.prop(stack, "normal_convention")
-            panel.prop(stack, "normal_strength")
-        if stack.version == 2:
-            panel.operator_menu_enum("material.paint_proof", "channel", text="Preview Export")
-        panel.operator("material.paint_export", icon='EXPORT')
-        if stack.version == 1:
-            panel.operator("material.paint_write_asset")
-    if stack.version == 2:
-        from bl_operators.material_flatten import draw_flatten
-        header, panel = layout.panel("paint_stack_results", default_closed=True)
-        header.label(text="Merge & Flatten")
-        if panel:
-            draw_flatten(panel, stack)
-        layout.operator("material.paint_stack_pack", icon='PACKAGE')
-        return
-    header, panel = layout.panel("paint_stack_results", default_closed=True)
-    header.label(text="Merge & Flatten")
-    if panel:
-        row = panel.row()
-        row.enabled = stack.active_index > 0
-        row.operator("material.paint_stack_merge", text="Merge with Below").pair = True
-        panel.operator("material.paint_stack_merge", text="Flatten All Paint").pair = False
-        if stack.results:
-            panel.label(text=stack.results[-1].name, icon='IMAGE_DATA')
-    layout.operator("material.paint_stack_pack", icon='PACKAGE')
-
-
-def draw_steel_controls(layout, group):
-    header, panel = layout.panel("paint_steel", default_closed=False)
-    header.label(text="Steel Settings")
-    if panel:
-        panel.use_property_split = True
-        panel.use_property_decorate = False
-        for key in ("color", "wear", "dirt", "scale", "seed"):
-            panel.prop(group, key)
-        panel.operator("material.recipe_rebake", icon='FILE_REFRESH')
-        if hasattr(bpy.types, "MATERIAL_OT_paint_save_recipe"):
-            panel.operator("material.paint_save_recipe", icon='ASSET_MANAGER')
-
-
-def draw_material_layers(layout, context, material, *, viewport=False):
-    from .space_view3d_toolbar import draw_brush_stencil, draw_layer_mask, draw_layer_stack, layer_section
-
-    obj = context.object
-    stack = material.paint_stack
-    if getattr(getattr(material, "native_paint", None), "version", 0):
-        draw_native_paint(layout, context, material)
-        return
-    if context.scene.paint_stencil.generated:
-        layout.operator("material.paint_map_restrict", text="Restore Previous Stencil")
-    if not stack.version:
-        draw_paint_setup(layout, context, stack)
-        if viewport:
-            draw_brush_stencil(layout, context)
-        return
-    if not viewport and context.mode != 'SCULPT':
-        from bl_operators.surface_patterns import draw_picker
-        draw_picker(layout, context, layer=True)
-    if stack.version == 2 and stack.delivery.locked:
-        layout.prop(stack.delivery, 'locked', text="Set Paint Locked", icon='LOCKED')
-    if stack.version == 1 and obj.is_editable:
-        layout.operator("material.paint_convert_copy", icon='COPY_ID')
-    if stack.version == 2:
-        from bl_operators.material_stack_v2 import binding_error, issues
-        problem = binding_error(stack, obj)
-        if problem or not material.is_editable:
-            layout.label(text=problem or "Linked material", icon='ERROR')
-            if not obj.data.uv_layers.active:
-                layout.label(text="Add a UV map first", icon='INFO')
-            else:
-                layout.operator("material.paint_local_copy", icon='DUPLICATE')
-            return
-        output = material.node_tree.get_output_node('ALL') if material.node_tree else None
-        if output and output.get("material_preview"):
-            layout.label(text="Export preview · static snapshot", icon='INFO')
-            layout.operator("material.paint_proof", text="Return to Live Material").channel = 'CLOSE'
-            layout.operator_menu_enum("material.paint_proof", "channel", text="Inspect Export")
-            layout.operator("material.paint_export", icon='EXPORT')
-            return
-        issue = next(issues(stack), None)
-        if issue:
-            layout.label(text=issue, icon='ERROR', translate=False)
-        tiles = "1 tile" if len(stack.tiles) == 1 else f"{len(stack.tiles)} tiles"
-        row = layout.row(align=True)
-        row.label(text=f"{stack.uv_map} · {tiles}", icon='GROUP_UVS', translate=False)
-        row.operator("material.paint_resolution", text=f"{stack.resolution} px", icon='IMAGE_DATA')
-        if len(stack.tiles) > 1 or stack.tiles[0].number != 1001:
-            from bl_operators.material_graph_paint import active_tile
-            layout.operator_menu_enum("material.paint_udim", "tile", text=f"UDIM {active_tile(stack)}")
-    layout.enabled = material.is_editable
-    if stack.version not in {1, 2} or not stack.active:
-        layout.label(text="Unsupported or empty paint stack", icon='ERROR')
-        return
-
-    layer = stack.active
-    if stack.version == 2:
-        from bl_operators.material_layers import draw
-        draw(layout, stack)
-    else:
-        draw_layer_stack(layout, stack, sculpt=False)
-    if layer.pattern.kind != 'NONE':
-        layout.label(text="Live Surface Pattern", icon='TEXTURE')
-        layout.operator("material.pattern_bake")
-        if context.mode == 'SCULPT':
-            from bl_operators.surface_patterns import draw_material_parameters
-            draw_material_parameters(layout, layer.pattern)
-    else:
-        draw_paint_canvas(layout, context, stack)
-
-    if stack.version == 2:
-        from bl_operators import material_history
-        material_history.draw(layout, layer)
-    from bl_operators.material_graph_paint import draw_instance
-    draw_instance(layout, layer)
-    group = stack.groups.get(layer.group)
-    steel = group and group.recipe == 'STEEL'
-    if steel:
-        draw_steel_controls(layout, group)
-    if stack.version == 2:
-        from bl_operators.material_smart import draw_instances
-        draw_instances(layout, stack)
-    header, channels = layout.panel("paint_layer_channels", default_closed=bool(steel))
-    header.label(text="Material Channels")
-    if channels:
-        draw_paint_settings(channels, stack, context)
-        if stack.version == 2:
-            from bl_operators.material_channels import draw_channels
-            draw_channels(channels, context, stack)
-    panel = layer_section(layout, "settings", "Layer Settings")
-    if panel:
-        panel.prop(layer, "name", text="Name")
-        draw_layer_settings(panel, stack)
-        if stack.inspection == 'MATERIAL':
-            panel.prop(stack, "inspection")
-    title = "Mask & Effects" if stack.version == 2 and stack.tile_count == 1 else "Mask"
-    if stack.inspection == 'mask':
-        title += " (Preview)"
-    panel = layer_section(layout, "mask", title)
-    if panel:
-        draw_layer_mask(panel, context, stack)
-        if stack.version == 2 and stack.tile_count == 1:
-            from bl_operators.material_effects import draw as draw_effects
-            draw_effects(panel, stack)
-    panel = layer_section(layout, "operations", "Layer Operations")
-    if panel:
-        if stack.version == 2 and group:
-            panel.operator("material.paint_create_smart", text="Create Smart Material",
-                           icon='ASSET_MANAGER').kind = 'smart'
-        if len(obj.material_slots) > 1:
-            panel.operator("material.paint_all_slots")
-        for prop in (("roughness_offset",) if layer.pigment or layer.paint_rgb else ("exposure", "saturation", "roughness_offset")):
-            panel.prop(layer, prop)
-    if viewport:
-        panel = layer_section(layout, "transfer", "Transfer")
-        if panel:
-            if obj.data.uv_layers.active:
-                panel.label(text="Use Layers > Transfer in Sculpt Mode")
-                panel.operator("object.mode_set", text="Switch to Sculpt Mode", icon='SCULPTMODE_HLT').mode = 'SCULPT'
-            else:
-                panel.label(text="Transfer requires a UV map", icon='INFO')
-
-    style = layer_section(layout, "stylization", "Stylization") if stack.version == 1 else None
-    if style:
-        draw_paint_style(style, stack)
-    panel = layer_section(layout, "mesh_maps", "Mesh Maps")
-    if panel:
-        if stack.version == 2:
-            from bl_operators.material_bake import draw_bake
-            draw_bake(panel, context)
-        if stack.version == 2 and stack.tile_count == 1:
-            panel.operator("material.recipe_rebake")
-        draw_mesh_maps(panel, context, stack)
-    panel = layer_section(layout, "output", "Output")
-    if panel:
-        draw_paint_output(panel, stack, style_open=bool(style))
-    panel = layer_section(layout, "maintenance", "Maintenance") if stack.version == 1 else None
-    if panel:
-        panel.prop(stack, "cache_mib")
-        panel.operator("material.paint_audit")
-        panel.operator("material.paint_refresh")
-
-
-def draw_texture_sets(layout):
-    button = layout.operator("wm.call_panel", text="Texture Sets", icon='MATERIAL')
-    button.name = "MATERIAL_PT_texture_sets"
-    button.keep_open = True
-
-
-class MATERIAL_PT_slot_sets(MaterialButtonsPanel, Panel):
-    """Offer batch setup beside the slots when there is a second material."""
-    bl_label = "Texture Sets"
-    bl_options = {'HIDE_HEADER'}
-    bl_order = 1
-
-    @classmethod
-    def poll(cls, context):
-        from bl_operators.material_workspace import active
-        obj = context.object
-        if not obj or obj.type != 'MESH' or len(obj.material_slots) < 2:
-            return False
-        mat = obj.active_material
-        return (mat and mat == context.material and
-                (active(context) or context.image_paint_object or mat.paint_stack.version or mat.native_paint.version) and
-                any(slot.material and slot.material != mat for slot in obj.material_slots))
-
-    def draw(self, context):
-        draw_texture_sets(self.layout)
+    layout.prop(material, "paint_resolution")
+    op = layout.operator("material.native_start", text="Start Painting (Beta)", icon='TPAINT_HLT')
+    op.resolution = material.paint_resolution
 
 
 class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
@@ -1712,7 +1195,6 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
 
     def draw(self, context):
         self.layout.operator("material.paint_workspace", icon='TPAINT_HLT')
-        self.layout.operator("material.designer_workspace", icon='NODETREE')
         draw_material_layers(self.layout, context, context.material)
 
 
@@ -1725,7 +1207,6 @@ classes = (
     MATERIAL_MT_native_filter,
     MATERIAL_MT_native_parent,
     MATERIAL_MT_native_anchor,
-    MATERIAL_PT_slot_sets,
     MATERIAL_PT_paint_stack,
     MATERIAL_MT_context_menu,
     MATERIAL_UL_matslots,

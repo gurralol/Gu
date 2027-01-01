@@ -651,15 +651,13 @@ def draw_garment(layout, context, tool):
                 layout.label(text="Pattern UVs are generated during fitting.", icon='UV')
                 return
             mat = settings.material
-            if not mat or not mat.paint_stack.version:
+            if not mat or not mat.native_paint.version:
                 col.prop(settings, "resolution")
             else:
                 layout.label(text=mat.name, translate=False, icon='MATERIAL')
             button(layout, 'PAINT', "Paint Fabric", 'TPAINT_HLT')
-            if mat and mat.paint_stack.version and context.object == settings.result:
-                col.prop(mat.paint_stack, "export_preset")
-                col.prop(mat.paint_stack, "export_format")
-                layout.operator("material.paint_export", icon='EXPORT')
+            if mat and mat.native_paint.version and context.object == settings.result:
+                layout.operator("paint.native_export", icon='EXPORT')
 
     def fasteners():
         closures = [(i, s) for i, s in enumerate(settings.seams) if s.closure != 'SEWN']

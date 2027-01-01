@@ -5,290 +5,9 @@ from bpy.props import (CollectionProperty, EnumProperty, FloatProperty, IntPrope
                        PointerProperty, StringProperty)
 
 
-def connect(tree, socket, value):
-    if isinstance(value, bpy.types.NodeSocket):
-        tree.links.new(value, socket)
-    else:
-        socket.default_value = value
-
-
-def operation(tree, kind, op, *args, output=0):
-    node = tree.nodes.new("ShaderNode" + kind)
-    node.operation = op
-    for socket, value in zip(node.inputs, args):
-        connect(tree, socket, value)
-    return node.outputs[output]
-
-
-def material_signal(tree, pattern):
-    coord = tree.nodes.new("ShaderNodeTexCoord").outputs['Object']
-    size = tree.nodes.new("ShaderNodeValue")
-    size.name = 'Size'
-    size.outputs[0].default_value = pattern.size
-    seed = tree.nodes.new("ShaderNodeValue")
-    seed.name = 'Seed'
-    seed.outputs[0].default_value = pattern.seed
-    if pattern.mapping == 'UV':
-        uv = tree.nodes.new("ShaderNodeUVMap")
-        uv.uv_map = pattern.uv_map
-        coord = uv.outputs[0]
-    if pattern.mapping != 'TRIPLANAR':
-        return project(tree, pattern, coord, size.outputs[0], seed.outputs[0])
-
-    # Project in object axes and blend using squared normal components.
-    geometry = tree.nodes.new("ShaderNodeNewGeometry")
-    transform = tree.nodes.new("ShaderNodeVectorTransform")
-    transform.vector_type = 'NORMAL'
-    transform.convert_from, transform.convert_to = 'WORLD', 'OBJECT'
-    connect(tree, transform.inputs[0], geometry.outputs['Normal'])
-    normal = tree.nodes.new("ShaderNodeSeparateXYZ")
-    connect(tree, normal.inputs[0], transform.outputs[0])
-    xyz = tree.nodes.new("ShaderNodeSeparateXYZ")
-    connect(tree, xyz.inputs[0], coord)
-    total = 0
-    for axis, (u, v) in enumerate(((1, 2), (0, 2), (0, 1))):
-        plane = tree.nodes.new("ShaderNodeCombineXYZ")
-        connect(tree, plane.inputs[0], xyz.outputs[u])
-        connect(tree, plane.inputs[1], xyz.outputs[v])
-        value = project(tree, pattern, plane.outputs[0], size.outputs[0], seed.outputs[0])
-        weight = operation(tree, 'Math', 'MULTIPLY', normal.outputs[axis], normal.outputs[axis])
-        total = operation(tree, 'Math', 'MULTIPLY_ADD', weight, value, total)
-    return total
-
-
-def cell_controls(tree, cell, seed, delta, base_density):
-    if 'pattern_uid' not in tree:
-        return delta, 1
-
-    def attribute(name):
-        attr = tree.nodes.new("ShaderNodeAttribute")
-        attr.attribute_name = "gu_" + name + "_" + tree["pattern_uid"]
-        return attr.outputs['Fac']
-
-    def math(op, *args):
-        return operation(tree, 'Math', op, *args)
-
-    scale = math('MINIMUM', 1.25, math('MAXIMUM', .25, math('ADD', 1, attribute("scale"))))
-    random = tree.nodes.new("ShaderNodeTexWhiteNoise")
-    random.noise_dimensions = '4D'
-    connect(tree, random.inputs['Vector'], cell)
-    connect(tree, random.inputs['W'], math('ADD', seed, 17))
-    density = math('ADD', base_density, attribute("density"))
-    keep = math('LESS_THAN', random.outputs['Value'], density)
-    return operation(tree, 'VectorMath', 'DIVIDE', delta, scale), keep
-
-
-def flow_direction(tree, angle):
-    def vec(op, *args, output=0):
-        return operation(tree, 'VectorMath', op, *args, output=output)
-
-    def math(op, *args):
-        return operation(tree, 'Math', op, *args)
-
-    field = tree.nodes.new("ShaderNodeAttribute")
-    field.attribute_name = "gu_flow_" + tree["pattern_uid"]
-    flow = field.outputs['Vector']
-    default = tree.nodes.new('ShaderNodeCombineXYZ')
-    connect(tree, default.inputs[0], math('COSINE', angle))
-    connect(tree, default.inputs[1], math('SINE', angle))
-    empty = math('LESS_THAN', vec('LENGTH', flow, output=1), .00001)
-    return vec('NORMALIZE', vec('ADD', flow, vec('MULTIPLY', default.outputs[0], empty)))
-
-
 FUR = {'FUR', 'STRANDS', 'CLUMPS'}
 
-
-def fur_nodes(tree, point, seed, angle, kind):
-    def vec(op, *args, output=0):
-        return operation(tree, 'VectorMath', op, *args, output=output)
-
-    def math(op, *args):
-        return operation(tree, 'Math', op, *args)
-
-    p = vec('ADD', point, (.5,) * 3)
-    cell = vec('FLOOR', p)
-    noise = tree.nodes.new("ShaderNodeTexWhiteNoise")
-    noise.noise_dimensions = '4D'
-    connect(tree, noise.inputs['Vector'], cell)
-    connect(tree, noise.inputs['W'], seed)
-    center = vec('ADD', vec('MULTIPLY', noise.outputs['Color'], (.2, .2, .04)), (.4, .4, .48))
-    d = vec('SUBTRACT', vec('SUBTRACT', p, cell), center)
-    d, keep = cell_controls(tree, cell, seed, d, .65)
-    direction = flow_direction(tree, angle)
-    along = vec('DOT_PRODUCT', d, direction, output=1)
-    radial = vec('SUBTRACT', d, vec('MULTIPLY', direction, along))
-    width = {'FUR': 65, 'STRANDS': 220, 'CLUMPS': 28}[kind]
-    dist = math('MULTIPLY_ADD', 6.25, math('MULTIPLY', along, along),
-                math('MULTIPLY', width, vec('DOT_PRODUCT', radial, radial, output=1)))
-    f = math('MAXIMUM', 0, math('SUBTRACT', 1, dist))
-    if kind == 'CLUMPS':
-        ridges = wave(tree, math('MULTIPLY', 9, vec('LENGTH', radial, output=1)), 1)
-        keep = math('MULTIPLY', keep, math('MULTIPLY_ADD', .7, ridges, .3))
-    return math('MULTIPLY', keep, math('MULTIPLY', f, f))
-
-
-def project(tree, pattern, coord, size, seed):
-    if pattern.kind == 'PORES':
-        return pore_nodes(tree, coord, size, seed)
-    point = operation(tree, 'VectorMath', 'DIVIDE', coord, size)
-    if pattern.kind in FUR:
-        return fur_nodes(tree, point, seed, tree.nodes['Angle'].outputs[0], pattern.kind)
-    if pattern.kind == 'IMAGE':
-        node = tree.nodes.new('ShaderNodeTexImage')
-        node.image = pattern.image
-        connect(tree, node.inputs['Vector'], point)
-        mono = tree.nodes.new("ShaderNodeRGBToBW")
-        connect(tree, mono.inputs[0], node.outputs['Color'])
-        return mono.outputs[0]
-    if pattern.kind in {'WRINKLE', 'GRAIN'}:
-        fine = pattern.kind == 'GRAIN'
-        freq = (5,) * 3 if fine else (.45, .8, .45)
-        warp = noise_signal(tree, operation(tree, 'VectorMath', 'MULTIPLY', point, freq), seed)
-        if fine:
-            return warp
-        y = component(tree, point, 1)
-        return wave(tree, operation(tree, 'Math', 'MULTIPLY_ADD', warp, .7, y), 4)
-    if pattern.kind in SCALES:
-        direction = flow_direction(tree, tree.nodes['Angle'].outputs[0])
-        rotate = tree.nodes.new('ShaderNodeVectorRotate')
-        rotate.rotation_type = 'Z_AXIS'
-        rotate.invert = True
-        connect(tree, rotate.inputs['Vector'], point)
-        angle = operation(tree, 'Math', 'ARCTAN2', component(tree, direction, 1), component(tree, direction, 0))
-        connect(tree, rotate.inputs['Angle'], angle)
-        local = tree.nodes.new('ShaderNodeAttribute')
-        local.attribute_name = 'gu_scale_' + tree["pattern_uid"]
-        scale = operation(tree, 'Math', 'MAXIMUM', .25, operation(tree, 'Math', 'ADD', 1, local.outputs['Fac']))
-        point = operation(tree, 'VectorMath', 'DIVIDE', rotate.outputs[0], scale)
-        return scale_nodes(tree, point, seed, pattern.kind)
-    if pattern.kind in {'VEINS', 'CRACKS', 'CELLS'}:
-        def m(op, *args):
-            return operation(tree, 'Math', op, *args)
-
-        if pattern.kind != 'CELLS':
-            strength, frequency = (1.4, .65) if pattern.kind == 'VEINS' else (.09, 6)
-            freq = operation(tree, 'VectorMath', 'MULTIPLY', point, (frequency,) * 3)
-            warp = m('MULTIPLY', strength, noise_signal(tree, freq, seed))
-            point = operation(tree, 'VectorMath', 'ADD', point, warp)
-        width = {'VEINS': 14, 'CRACKS': 42, 'CELLS': 6}[pattern.kind]
-        rim = m('MAXIMUM', 0, m('MULTIPLY_ADD', -width, edge_distance(tree, point, seed), 1))
-        value = m('MULTIPLY', rim, rim)
-        return m('SUBTRACT', 1, value) if pattern.kind == 'CELLS' else value
-    if pattern.kind in {'BARK', 'ROCK', 'WOOD'}:
-        def scalar(op, *args):
-            return operation(tree, 'Math', op, *args)
-
-        def vector(op, *args, output=0):
-            return operation(tree, 'VectorMath', op, *args, output=output)
-
-        if pattern.kind == 'WOOD':
-            radial = vector('LENGTH', vector('MULTIPLY', point, (1, 0, 1)), output=1)
-            return wave(tree, scalar('MULTIPLY_ADD', .65, noise_signal(tree, point, seed), radial), 3)
-        if pattern.kind == 'ROCK':
-            value = noise_signal(tree, point, seed, 4)
-            return scalar('ABSOLUTE', scalar('MULTIPLY_ADD', 2, value, -1))
-        warp = noise_signal(tree, vector('MULTIPLY', point, (.6,) * 3), seed)
-        stretched = vector('ADD', vector('MULTIPLY', point, (2, .28, 2)), scalar('MULTIPLY', .55, warp))
-        edge = scalar('MINIMUM', 1, scalar('MULTIPLY', 8, edge_distance(tree, stretched, seed)))
-        grain = noise_signal(tree, vector('MULTIPLY', point, (4,) * 3), seed)
-        return scalar('MULTIPLY', edge, scalar('MULTIPLY_ADD', .55, grain, .45))
-    if pattern.kind == 'WHITE':
-        white = tree.nodes.new("ShaderNodeTexWhiteNoise")
-        white.noise_dimensions = '4D'
-        connect(tree, white.inputs['Vector'], operation(tree, 'VectorMath', 'FLOOR', point))
-        connect(tree, white.inputs['W'], seed)
-        return white.outputs['Value']
-    if pattern.kind == 'VORONOI':
-        cells = tree.nodes.new("ShaderNodeTexVoronoi")
-        cells.voronoi_dimensions = '4D'
-        cells.inputs['Scale'].default_value = 1
-        cells.inputs['Detail'].default_value = 0
-        connect(tree, cells.inputs['Vector'], point)
-        connect(tree, cells.inputs['W'], seed)
-        return operation(tree, 'Math', 'MINIMUM', 1, cells.outputs['Distance'])
-    value = noise_signal(tree, point, seed, 4 if pattern.kind == 'FBM' else 0)
-    if pattern.kind == 'RIDGED':
-        signed = operation(tree, 'Math', 'MULTIPLY_ADD', value, 2, -1)
-        return operation(tree, 'Math', 'SUBTRACT', 1, operation(tree, 'Math', 'ABSOLUTE', signed))
-    return value
-
-
 SCALES = {'FISH', 'REPTILE', 'HEX', 'IRREGULAR'}
-
-
-def edge_distance(tree, point, seed):
-    cells = tree.nodes.new("ShaderNodeTexVoronoi")
-    cells.voronoi_dimensions = '4D'
-    cells.feature = 'DISTANCE_TO_EDGE'
-    cells.inputs['Scale'].default_value = 1
-    cells.inputs['Detail'].default_value = 0
-    connect(tree, cells.inputs['Vector'], point)
-    connect(tree, cells.inputs['W'], seed)
-    return cells.outputs['Distance']
-
-
-def scale_nodes(tree, point, seed, kind):
-    def m(op, *args):
-        return operation(tree, 'Math', op, *args)
-
-    if kind == 'IRREGULAR':
-        return m('MINIMUM', 1, m('MULTIPLY', 7, edge_distance(tree, point, seed)))
-    warp = m('SUBTRACT', noise_signal(tree, point, seed), .5)
-    y = m('MULTIPLY_ADD', component(tree, point, 1), 1.6 if kind == 'FISH' else 1.1547,
-          m('MULTIPLY', .18, warp))
-    u = m('MULTIPLY_ADD', .5, m('FLOOR', y), component(tree, point, 0))
-    x = m('ABSOLUTE', m('SUBTRACT', m('FRACT', m('MULTIPLY_ADD', warp, .12, u)), .5))
-    v = m('SUBTRACT', m('FRACT', y), .5)
-    if kind == 'FISH':
-        arc = m('FRACT', m('MULTIPLY_ADD', 1.4, m('MULTIPLY', x, x), m('FRACT', y)))
-        return m('MULTIPLY', m('MINIMUM', 1, m('MULTIPLY', 16, arc)), m('MULTIPLY_ADD', -.7, arc, 1))
-    if kind == 'REPTILE':
-        dist = m('SQRT', m('ADD', m('MULTIPLY', x, x), m('MULTIPLY', v, v)))
-    else:
-        dist = m('MAXIMUM', x, m('MULTIPLY_ADD', .5, x, m('MULTIPLY', .85, m('ABSOLUTE', v))))
-    rim = m('MINIMUM', 1, m('MAXIMUM', 0, m('MULTIPLY_ADD', -9, dist, 4.5)))
-    return m('MULTIPLY', rim, m('MULTIPLY_ADD', -.55, dist, 1))
-
-
-def component(tree, point, axis):
-    split = tree.nodes.new("ShaderNodeSeparateXYZ")
-    connect(tree, split.inputs[0], point)
-    return split.outputs[axis]
-
-
-def wave(tree, cycles, power):
-    phase = operation(tree, 'Math', 'MULTIPLY', cycles, 6.2831853)
-    cosine = operation(tree, 'Math', 'COSINE', phase)
-    value = operation(tree, 'Math', 'MULTIPLY_ADD', cosine, .5, .5)
-    return operation(tree, 'Math', 'POWER', value, power)
-
-
-def noise_signal(tree, point, seed, detail=0):
-    noise = tree.nodes.new("ShaderNodeTexNoise")
-    noise.noise_dimensions = '4D'
-    noise.inputs['Scale'].default_value = 1
-    noise.inputs['Detail'].default_value = detail
-    connect(tree, noise.inputs['Vector'], point)
-    connect(tree, noise.inputs['W'], seed)
-    return noise.outputs['Fac']
-
-
-def pattern_group(layer, pattern=None):
-    pattern = pattern if pattern is not None else layer.pattern
-    tree = bpy.data.node_groups.new(layer.name, 'ShaderNodeTree')
-    tree.interface.new_socket(name="Alpha", in_out='OUTPUT', socket_type='NodeSocketFloat')
-    result = tree.nodes.new('NodeGroupOutput')
-    tree["pattern_uid"] = layer.uid
-    angle = tree.nodes.new("ShaderNodeValue")
-    angle.name = "Angle"
-    angle.outputs[0].default_value = pattern.angle
-    signal = material_signal(tree, pattern)
-    connect(tree, result.inputs['Alpha'], signal)
-    for index, node in enumerate(tree.nodes):
-        node.location = (index // 4 * 230, -(index % 4) * 350)
-    result.location = (len(tree.nodes) * 60, 0)
-    return tree
-
 
 def update_brush(pattern, context):
     brush = pattern.id_data
@@ -316,213 +35,6 @@ def update_brush(pattern, context):
         brush['gu_scatter_seed'] = pattern.seed
         brush['gu_scatter_size'] = pattern.variation
     brush.update_tag()
-
-
-def sync_group_parameters(nodes, pattern):
-    nodes["Size"].outputs[0].default_value = pattern.size
-    nodes["Seed"].outputs[0].default_value = pattern.seed
-    if "Angle" in nodes:
-        nodes["Angle"].outputs[0].default_value = pattern.angle
-
-
-def update_pattern(pattern, context):
-    if isinstance(pattern.id_data, bpy.types.Brush):
-        update_brush(pattern, context)
-        return
-    mat = pattern.id_data
-    if not isinstance(mat, bpy.types.Material) or not mat.node_tree:
-        return
-    uid = next((layer.uid for layer in mat.paint_stack.layers if layer.pattern == pattern), None)
-    if uid:
-        for node in mat.node_tree.nodes:
-            if node.get("paint_uid") == uid and node.get("paint_role") == "pattern":
-                if node.node_tree.users > 1:
-                    node.node_tree = node.node_tree.copy()
-                sync_group_parameters(node.node_tree.nodes, pattern)
-
-
-def bake_signals(context, obj, layer, group, image, *, binding=None):
-    """Emit the pattern and local coverage into separate linear channels in a scratch scene."""
-    scene = bpy.data.scenes.new("Pattern Bake")
-    mesh = obj.data.copy()
-    copy = bpy.data.objects.new("Pattern Bake", mesh)
-    mat = bpy.data.materials.new("Pattern Bake")
-    try:
-        scene.render.engine = 'CYCLES'
-        scene.cycles.samples = 1
-        scene.collection.objects.link(copy)
-        copy.matrix_world = obj.matrix_world
-        mesh.materials.clear()
-        mesh.materials.append(mat)
-        view = scene.view_layers[0]
-        view.objects.active = copy
-        copy.select_set(True, view_layer=view)
-        tree = mat.node_tree
-        if binding:
-            signal = binding(tree)
-        else:
-            sample = tree.nodes.new("ShaderNodeGroup")
-            sample.node_tree = group
-            mask = tree.nodes.new("ShaderNodeAttribute")
-            mask.attribute_name = "gu_mask_" + layer.uid
-            color = tree.nodes.new("ShaderNodeCombineXYZ")
-            connect(tree, color.inputs[0], sample.outputs['Alpha'])
-            connect(tree, color.inputs[1], operation(tree, 'Math', 'SUBTRACT', 1, mask.outputs['Fac']))
-            signal = color.outputs[0]
-        emit = tree.nodes.new("ShaderNodeEmission")
-        connect(tree, emit.inputs[0], signal)
-        connect(tree, tree.get_output_node('ALL').inputs['Surface'], emit.outputs[0])
-        target = tree.nodes.new("ShaderNodeTexImage")
-        target.image = image
-        tree.nodes.active = target
-        with context.temp_override(scene=scene, view_layer=view, object=copy, active_object=copy,
-                                   selected_objects=[copy], selected_editable_objects=[copy]):
-            result = bpy.ops.object.bake(type='EMIT', margin=4, use_clear=True,
-                                         uv_layer=mesh.uv_layers.active.name)
-            if result != {'FINISHED'}:
-                raise RuntimeError("Could not bake the selected UV map")
-    finally:
-        bpy.data.objects.remove(copy, do_unlink=True)
-        bpy.data.meshes.remove(mesh)
-        bpy.data.materials.remove(mat)
-        bpy.data.scenes.remove(scene)
-
-
-class MATERIAL_OT_pattern_bake(bpy.types.Operator):
-    bl_idname = "material.pattern_bake"
-    bl_label = "Bake Pattern to Paint Layer"
-    bl_description = "Bake enabled channels to editable coverage images using the active UV map"
-    bl_options = {'UNDO'}
-
-    @classmethod
-    def poll(cls, context):
-        mat = getattr(context.object, "active_material", None)
-        return bool(mat and mat.is_editable and mat.paint_stack.active and
-                    mat.paint_stack.active.pattern.kind != 'NONE' and mat.paint_stack.inspection == 'MATERIAL')
-
-    def execute(self, context):
-        from .paint_stack import (new_canvas, tile_buffer, tile_numbers,
-                                  select_canvas, sync_layer, layer_node)
-        import numpy as np
-
-        obj = context.object
-        mat = obj.active_material
-        stack = mat.paint_stack
-        layer = stack.active
-        if not obj.data.uv_layers.active:
-            self.report({'WARNING'}, "Unwrap the mesh before baking to a texture")
-            return {'CANCELLED'}
-        tree = mat.node_tree
-        nodes = {n.get("paint_role"): n for n in tree.nodes if n.get("paint_uid") == layer.uid}
-        if layer.pattern.missing() or not all(k in nodes for k in ("pattern", "surface_keep", "surface_mask")):
-            self.report({'WARNING'}, "Repair the source image or layer graph before baking")
-            return {'CANCELLED'}
-        source = nodes['pattern']
-        temp = new_canvas(stack, "Pattern Signals", floating=True)
-        outputs = []
-        try:
-            bake_signals(context, obj, layer, source.node_tree, temp)
-            outputs.append(new_canvas(stack, layer.name + " Coverage", floating=True))
-            outputs.append(new_canvas(stack, layer.name + " Local Mask", floating=True))
-            data = np.empty((stack.resolution ** 2, 4), dtype=np.float32)
-            rgba = np.ones_like(data)
-            for tile in tile_numbers(stack):
-                tile_buffer(temp, tile).pixels.foreach_get(data.ravel())
-                if not np.isfinite(data).all():
-                    raise ValueError("Non-finite samples in baked texture")
-                for channel, image in enumerate(outputs):
-                    rgba[:, 3] = np.clip(data[:, channel], 0, 1)
-                    tile_buffer(image, tile).pixels.foreach_set(rgba.ravel())
-            for image in outputs:
-                image.update()
-                image.pack()
-        except (RuntimeError, ValueError) as error:
-            for image in outputs:
-                bpy.data.images.remove(image)
-            self.report({'WARNING'}, str(error))
-            return {'CANCELLED'}
-        finally:
-            bpy.data.images.remove(temp)
-
-        for role, old, output, image in (("canvas", source, "Alpha", outputs[0]),
-                                         ("baked_mask", nodes["surface_keep"], 0, outputs[1])):
-            tex = layer_node(tree, layer, "ShaderNodeTexImage", role, old.location)
-            tex.image = image
-            for link in list(old.outputs[output].links):
-                tree.links.new(tex.outputs['Alpha'], link.to_socket)
-            tree.nodes.remove(old)
-        tree.nodes.remove(nodes['surface_mask'])
-        layer.coverage, layer.baked_mask = outputs
-        layer.pattern.kind = 'NONE'
-        layer.pattern.image = None
-        sync_layer(layer, context)
-        context.view_layer.update()
-        select_canvas(mat)
-        return {'FINISHED'}
-
-
-class MATERIAL_OT_pattern_layer(bpy.types.Operator):
-    bl_idname = "material.pattern_layer"
-    bl_label = "Add Pattern Layer"
-    bl_options = {'UNDO'}
-
-    @classmethod
-    def poll(cls, context):
-        from .paint_stack import principled
-        mat = getattr(context.object, 'active_material', None)
-        if mat and mat.paint_stack.version == 2:
-            from .paint_stack import MATERIAL_OT_paint_layer_add
-            return MATERIAL_OT_paint_layer_add.poll(context)
-        return bool(mat and mat.is_editable and mat.paint_stack.version in {0, 1} and
-                    mat.paint_stack.inspection == 'MATERIAL' and principled(mat))
-
-    def execute(self, context):
-        from .paint_stack import append_layer, principled
-        source = context.scene.surface_pattern
-        if source.kind == 'NONE' or source.missing():
-            self.report({'WARNING'}, "Choose a pattern or relink the source image")
-            return {'CANCELLED'}
-        mat = context.object.active_material
-        if source.mapping == 'UV' and source.uv_map not in context.object.data.uv_layers:
-            self.report({'WARNING'}, "Select a UV map or use surface mapping")
-            return {'CANCELLED'}
-        stack = mat.paint_stack
-        index = stack.active_index + 1
-        append_layer(mat, principled(mat), source)
-        if stack.version == 2:
-            from .paint_stack import reorder_layers
-            if index < stack.active_index:
-                reorder_layers(mat, stack.active_index, index)
-        else:
-            stack.version = 1
-        context.view_layer.update()
-        return {'FINISHED'}
-
-
-def pore_nodes(tree, position, size, seed):
-    """Match bke::surface_pattern::pores, including the 4D cell hash."""
-    def vector(op, *args, output=0):
-        return operation(tree, 'VectorMath', op, *args, output=output)
-
-    def scalar(op, *args):
-        return operation(tree, 'Math', op, *args)
-
-    q = vector('DIVIDE', position, size if isinstance(size, bpy.types.NodeSocket) else (size,) * 3)
-    rotated = tree.nodes.new('ShaderNodeCombineXYZ')
-    for axis, row in enumerate(((2, -2, 1), (2, 1, -2), (1, 2, 2))):
-        connect(tree, rotated.inputs[axis], vector('DOT_PRODUCT', q, row, output=1))
-    p = vector('ADD', vector('DIVIDE', rotated.outputs[0], (3,) * 3), (.5,) * 3)
-    cell = vector('FLOOR', p)
-    noise = tree.nodes.new('ShaderNodeTexWhiteNoise')
-    noise.noise_dimensions = '4D'
-    connect(tree, noise.inputs['Vector'], cell)
-    connect(tree, noise.inputs['W'], seed)
-    center = vector('ADD', vector('MULTIPLY', noise.outputs['Color'], (.5,) * 3), (.25,) * 3)
-    d = vector('SUBTRACT', vector('SUBTRACT', p, cell), center)
-    d, keep = cell_controls(tree, cell, seed, d, 1)
-    radius = vector('DOT_PRODUCT', d, d, output=1)
-    f = scalar('MAXIMUM', 0, scalar('SUBTRACT', 1, scalar('MULTIPLY', 16, radius)))
-    return scalar('MULTIPLY', keep, scalar('MULTIPLY', f, f))
 
 
 KINDS = [('NONE', 'None', ''), ('PORES', 'Skin Pores', 'Seeded surface pores'),
@@ -565,10 +77,10 @@ class SurfacePattern(bpy.types.PropertyGroup):
     uv_map: StringProperty(name="UV Map")
     version: IntProperty(default=1)
     kind: EnumProperty(items=KINDS, default='NONE')
-    seed: IntProperty(name="Seed", min=0, max=16777215, default=7, update=update_pattern)
-    size: FloatProperty(name="Size", min=.0001, soft_max=2, default=.12, precision=4, update=update_pattern)
+    seed: IntProperty(name="Seed", min=0, max=16777215, default=7, update=update_brush)
+    size: FloatProperty(name="Size", min=.0001, soft_max=2, default=.12, precision=4, update=update_brush)
     image: PointerProperty(type=bpy.types.Image)
-    angle: FloatProperty(name="Rotation", subtype='ANGLE', min=0, max=6.283185, update=update_pattern)
+    angle: FloatProperty(name="Rotation", subtype='ANGLE', min=0, max=6.283185, update=update_brush)
     spacing: IntProperty(name="Spacing", default=50, min=1, max=1000, subtype='PERCENTAGE', update=update_brush)
     scatter: FloatProperty(name="Scatter", min=0, max=2, default=.35, update=update_brush)
     variation: FloatProperty(name="Size Variation", min=0, max=.95, default=.4, update=update_brush)
@@ -660,15 +172,7 @@ def thumbnail(pattern, stamp=None):
     if key not in _previews:
         preview = _previews.new(key)
         preview.image_size = (48, 48)
-        if key in UV_KEYS:
-            import numpy as np
-            from .paint_stack import pattern_pixels
-            signal = pattern_pixels(pattern, np.s_[0:48, 0:48], 48, 1, 1001)
-            rgba = np.ones((48, 48, 4), dtype=np.float32)
-            rgba[:, :, :3] = signal
-            preview.image_pixels_float = rgba.ravel()
-        else:
-            preview.image_pixels_float = sample_pixels(pattern, 48, stamp)
+        preview.image_pixels_float = sample_pixels(pattern, 48, stamp)
     return _previews[key].icon_id
 
 
@@ -681,45 +185,6 @@ def catalog_icon(kind):
     if kind in STAMPS:
         return thumbnail(stamp_pattern(kind), kind)
     return thumbnail(SimpleNamespace(kind=kind, seed=7, size=.12, pattern=kind, scale=4, strength=1))
-
-
-# Sampling creates temporary textures, which Blender disallows during panel drawing.
-_pending_icons = set()
-
-
-def load_channel_icons():
-    while _pending_icons:
-        catalog_icon(_pending_icons.pop())
-    for window in bpy.context.window_manager.windows:
-        for area in window.screen.areas:
-            if area.type in {'PROPERTIES', 'VIEW_3D', 'IMAGE_EDITOR'}:
-                area.tag_redraw()
-
-
-def channel_icon(settings):
-    kind = settings.pattern
-    icon = 0
-    if kind == 'IMAGE' and settings.image:
-        icon = bpy.types.UILayout.icon(settings.image)
-    elif kind not in {'NONE', 'IMAGE'}:
-        if _previews and kind in _previews:
-            icon = _previews[kind].icon_id
-        else:
-            _pending_icons.add(kind)
-            if not bpy.app.timers.is_registered(load_channel_icons):
-                bpy.app.timers.register(load_channel_icons)
-    return icon
-
-
-def draw_channel_picker(row, settings, channel):
-    kind = settings.pattern
-    label = "Pattern" if kind == 'NONE' else CHANNEL_LABELS[kind]
-    button = row.operator("paint.pattern_browser", text=label, icon='TEXTURE' if kind == 'NONE' else 'NONE')
-    button.channel = channel
-    if kind != 'NONE':
-        clear = row.operator("paint.pattern_choose", text="", icon='X')
-        clear.selection = 'NONE'
-        clear.channel = channel
 
 
 def active_brush(context):
@@ -834,21 +299,18 @@ class PAINT_OT_pattern_browser(bpy.types.Operator):
     bl_label = "Surface Patterns"
     bl_options = {'INTERNAL'}
 
-    channel: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     family: EnumProperty(name="Category", items=[('ALL', 'All', '')] +
                          [(name, name, '') for name in FAMILIES])
     search: StringProperty(name="Search", options={'TEXTEDIT_UPDATE'})
 
     def invoke(self, context, event):
-        entries = KINDS + UV_KINDS if self.channel else KINDS
+        entries = KINDS
         self.icons = {kind: catalog_icon(kind) for kind, _, _ in entries if kind not in {'NONE', 'IMAGE'}}
         self.icons.update({key: catalog_icon(key) for key in STAMPS})
         return context.window_manager.invoke_popup(self, width=520)
 
     def draw(self, context):
-        from .paint_stack import CHANNELS
-        title = CHANNELS[self.channel] + " Patterns" if self.channel else "Surface Patterns"
-        self.layout.label(text=title, icon='TEXTURE')
+        self.layout.label(text="Surface Patterns", icon='TEXTURE')
         self.layout.prop(self, "search", icon='VIEWZOOM')
         self.layout.prop(self, "family")
         grid = self.layout.grid_flow(row_major=True, columns=5, even_columns=True, even_rows=True)
@@ -863,11 +325,6 @@ class PAINT_OT_pattern_browser(bpy.types.Operator):
                 col.label(text="Import", icon='IMAGE_DATA')
             choose = col.operator('paint.pattern_choose', text=label)
             choose.selection = kind
-            choose.channel = self.channel
-
-        if self.channel and self.family == 'ALL':
-            for key, label, _ in UV_KINDS:
-                entry(key, label)
         for family, kinds in FAMILIES.items():
             if self.family in {'ALL', family}:
                 for key, label, _ in KINDS:
@@ -886,18 +343,11 @@ class PAINT_OT_pattern_choose(bpy.types.Operator):
     bl_label = "Choose Surface Pattern"
     bl_options = {'UNDO'}
 
-    channel: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     selection: EnumProperty(items=KINDS + [(k, v[0], "Packed grayscale stamp") for k, v in STAMPS.items()] + UV_KINDS)
 
     def execute(self, context):
-        from .paint_stack import CHANNELS
         target = context.scene.surface_pattern
-        if self.channel:
-            mat = getattr(context.object, "active_material", None)
-            if self.channel not in CHANNELS or not mat or not mat.is_editable or not mat.paint_stack.active:
-                return {'CANCELLED'}
-            target = getattr(mat.paint_stack.active, self.channel + "_settings")
-        elif self.selection in UV_KEYS:
+        if self.selection in UV_KEYS:
             return {'CANCELLED'}
         if self.selection in STAMPS:
             key = self.selection
@@ -913,10 +363,6 @@ class PAINT_OT_pattern_choose(bpy.types.Operator):
                 image['gu_stamp_v1'] = key
             target.image = image
         kind = 'IMAGE' if self.selection in STAMPS else self.selection
-        if self.channel:
-            if target.pattern != kind:
-                target.pattern = kind
-            return {'FINISHED'}
         context.scene.surface_pattern.kind = kind
         context.scene.surface_pattern.mode = ('STAMP' if kind == 'IMAGE' else
                                               'STROKE' if kind in FUR else 'SURFACE')
@@ -938,7 +384,7 @@ class PAINT_OT_pattern_control(bpy.types.Operator):
                                  ('SCALE', 'Scale', ''), ('DENSITY', 'Density', '')])
 
     def invoke(self, context, event):
-        self.area = context.area if context.area.type == 'VIEW_3D' else None
+        self.area = context.area if context.mode == 'SCULPT' and context.area.type == 'VIEW_3D' else None
         if not self.area:
             self.report({'WARNING'}, "Start this brush in the 3D View")
             return {'CANCELLED'}
@@ -973,10 +419,7 @@ class PAINT_OT_pattern_control(bpy.types.Operator):
             if not self.dabs:
                 return {'CANCELLED'}
             args = dict(control=self.control, stroke=self.dabs, radius=pattern.radius, weight=self.weight)
-            if context.mode == 'SCULPT':
-                return bpy.ops.sculpt.layer_edit('EXEC_DEFAULT', True, action='CONTROL', **args)
-            layer = self.obj.active_material.paint_stack.active
-            return bpy.ops.paint.pattern_field('EXEC_DEFAULT', True, uid=layer.uid, **args)
+            return bpy.ops.sculpt.layer_edit('EXEC_DEFAULT', True, action='CONTROL', **args)
         if event.type in {'LEFTMOUSE', 'MOUSEMOVE'}:
             xy = (event.mouse_x - region.x, event.mouse_y - region.y)
             view = self.area.spaces.active.region_3d
@@ -1019,29 +462,6 @@ class SCULPT_OT_pattern_settings(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class MATERIAL_OT_review_pattern_uv(bpy.types.Operator):
-    bl_idname = "material.review_pattern_uv"
-    bl_label = "Review Pattern Mapping"
-    bl_options = {'UNDO'}
-
-    choice: EnumProperty(items=[('KEEP', 'Keep UVs', ''), ('PROJECT', 'Use Triplanar', '')])
-
-    def execute(self, context):
-        mat = context.object.active_material
-        layer = mat.paint_stack.active
-        if not layer or layer.pattern.mapping != 'UV':
-            return {'CANCELLED'}
-        if self.choice == 'PROJECT':
-            group = next((node for node in mat.node_tree.nodes if node.get("paint_uid") == layer.uid
-                          and node.get("paint_role") == "pattern"), None)
-            if not group:
-                return {'CANCELLED'}
-            layer.pattern.mapping = 'TRIPLANAR'
-            group.node_tree = pattern_group(layer)
-        layer.pattern['uv_reviewed'] = True
-        return {'FINISHED'}
-
-
 def draw_uv_review(layout, obj, uv_map, sculpt=False):
     stack = obj.data.get("_bp_sculpt_layers", {})
     if uv_map in obj.data.uv_layers and uv_map not in stack.get('uv_risk', '').splitlines():
@@ -1053,10 +473,6 @@ def draw_uv_review(layout, obj, uv_map, sculpt=False):
     if sculpt:
         row.operator("sculpt.layer_edit", text="Keep UVs").action = 'KEEP_UV'
         row.operator("sculpt.layer_edit", text="Use Triplanar").action = 'TRIPLANAR'
-    else:
-        row.operator("material.review_pattern_uv", text="Keep UVs").choice = 'KEEP'
-        row.operator("material.review_pattern_uv", text="Use Triplanar").choice = 'PROJECT'
-
 
 def draw_live_relief(layout, context):
     if context.object.use_dynamic_topology_sculpting:
@@ -1098,14 +514,6 @@ def draw_relief(box, context, source, live):
         op.pattern_seed, op.pattern_size, op.height_scale = source.seed, source.size, source.depth
 
 
-def draw_material_parameters(layout, settings):
-    layout.prop(settings, 'size')
-    if settings.kind in SCALES | FUR:
-        layout.prop(settings, 'angle')
-    if settings.kind != 'IMAGE':
-        layout.prop(settings, 'seed')
-
-
 def draw_picker(layout, context, *, layer=False):
     source = context.scene.surface_pattern
     brush = active_brush(context)
@@ -1114,19 +522,6 @@ def draw_picker(layout, context, *, layer=False):
         live = draw_live_relief(layout, context)
         if live is None:
             return
-    elif layer:
-        mat = context.object.active_material
-        active = mat and mat.paint_stack.active
-        live = active and active.pattern.kind != 'NONE'
-        if live:
-            box = layout.box()
-            box.label(text="Live · " + active.name, icon='TEXTURE')
-            settings = active.pattern
-            draw_material_parameters(box, settings)
-            if settings.mapping == 'UV' and not settings.get('uv_reviewed'):
-                draw_uv_review(box, context.object, settings.uv_map)
-            if context.area.type == 'VIEW_3D':
-                draw_controls(box, context, settings.kind)
     elif brush and brush.surface_pattern.kind != 'NONE':
         live = True
         settings = brush.surface_pattern
@@ -1190,18 +585,13 @@ def draw_picker(layout, context, *, layer=False):
                 if source.kind == 'IMAGE':
                     box.prop(source, 'seed')
             box.operator('paint.surface_pattern', text="Use on Brush").action = 'APPLY'
-    if layer and context.mode != 'SCULPT' and source.kind != 'NONE':
-        box.operator('material.pattern_layer', icon='ADD')
     if layer and context.mode == 'SCULPT':
         draw_relief(box, context, source, live)
 
 
 classes = (
     SurfacePattern,
-    MATERIAL_OT_review_pattern_uv,
-    MATERIAL_OT_pattern_bake,
     PAINT_OT_pattern_control,
-    MATERIAL_OT_pattern_layer,
     SCULPT_OT_pattern_settings,
     PAINT_OT_surface_pattern,
     PAINT_OT_pattern_browser,
@@ -1218,9 +608,6 @@ def register():
 
 def unregister():
     global _previews
-    if bpy.app.timers.is_registered(load_channel_icons):
-        bpy.app.timers.unregister(load_channel_icons)
-    _pending_icons.clear()
     if _previews is not None:
         from bpy.utils import previews
         previews.remove(_previews)

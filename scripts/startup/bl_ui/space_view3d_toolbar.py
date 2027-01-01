@@ -1032,40 +1032,28 @@ def sculpt_layer_button(layout, action, text="", icon='NONE', index=0, selected=
     return op
 
 
-def draw_layer_stack(layout, stack, *, sculpt):
-    # Sculpt uses stable IDs in a mesh dictionary. Paint uses collection indices.
-    order = list(stack["order"]) if sculpt else range(len(stack.layers))
-    active = stack["active"] if sculpt else stack.active_index
+def draw_layer_stack(layout, stack):
+    order = list(stack["order"])
+    active = stack["active"]
     position = order.index(active)
     row = layout.row()
     rows = row.box().column(align=True)
     previous_group = ""
     for index in reversed(order):
-        layer = stack["layer_%d" % index] if sculpt else stack.layers[index]
-        group = layer.get("group", "") if sculpt else layer.group
+        layer = stack["layer_%d" % index]
+        group = layer.get("group", "")
         if group and group != previous_group:
-            if sculpt:
-                icon = 'HIDE_ON' if layer.get("group_hidden") else 'FILE_FOLDER'
-                sculpt_layer_button(rows, 'GROUP', group, icon, index)
-            elif group in stack.groups:
-                entry = stack.groups[group]
-                rows.prop(entry, "visible", text=group, icon='FILE_FOLDER', toggle=True)
+            icon = 'HIDE_ON' if layer.get("group_hidden") else 'FILE_FOLDER'
+            sculpt_layer_button(rows, 'GROUP', group, icon, index)
         previous_group = group
         split = rows.split(factor=0.68, align=True)
         line = split.row(align=True)
-        if sculpt:
-            icon = 'HIDE_ON' if layer.get("hidden") else 'HIDE_OFF'
-            sculpt_layer_button(line, 'VISIBILITY', icon=icon, index=index)
-            sculpt_layer_button(line, 'SELECT', layer.get("name", "Layer"), index=index, selected=index == active)
-            split.row().template_sculpt_layer_influence(index)
-        else:
-            line.prop(layer, "visible", text="", icon='HIDE_OFF' if layer.visible else 'HIDE_ON', emboss=False)
-            select = line.operator("wm.context_set_int", text=layer.name, translate=False, depress=index == active)
-            select.data_path = "object.active_material.paint_stack.active_index"
-            select.value = index
-            split.row().prop(layer, "opacity", text="")
+        icon = 'HIDE_ON' if layer.get("hidden") else 'HIDE_OFF'
+        sculpt_layer_button(line, 'VISIBILITY', icon=icon, index=index)
+        sculpt_layer_button(line, 'SELECT', layer.get("name", "Layer"), index=index, selected=index == active)
+        split.row().template_sculpt_layer_influence(index)
 
-    can_remove = not stack["layer_%d" % active].get("locked") if sculpt else len(order) > 1
+    can_remove = not stack["layer_%d" % active].get("locked")
     actions = row.column(align=True)
     for action, icon, enabled in (
         ('ADD', 'ADD', True),
@@ -1076,27 +1064,7 @@ def draw_layer_stack(layout, stack, *, sculpt):
     ):
         button = actions.row(align=True)
         button.enabled = enabled
-        if sculpt:
-            sculpt_layer_button(button, action, icon=icon)
-        elif action == 'ADD':
-            from bl_operators.material_layers import draw_add
-            draw_add(button)
-        else:
-            op = button.operator("material.paint_layer_edit", text="", icon=icon)
-            op.action = 'COPY' if action == 'DUPLICATE' else action
-
-
-def draw_sculpt_transfer(layout, obj):
-    material = obj.active_material
-    layer = material.paint_stack.active if material else None
-    if not layer:
-        layout.label(text="Set up a paint layer first", icon='INFO')
-    elif not obj.data.uv_layers.active:
-        layout.label(text="Transfer requires a UV map", icon='INFO')
-    else:
-        layout.operator("material.paint_sculpt_transfer", text="Paint Transfer", icon='BRUSH_DATA')
-        if not layer.fill and not any(mod.type == 'MULTIRES' for mod in obj.modifiers):
-            layout.prop(layer, "sculpt_flow", text="Paint " + layer.name, slider=True)
+        sculpt_layer_button(button, action, icon=icon)
 
 
 def mask_summary(layout, target, effect):
@@ -1158,55 +1126,6 @@ def draw_brush_stencil(layout, context):
         panel.label(text="Brush tip stencil in Texture Mask", icon='INFO')
 
 
-def draw_layer_mask(layout, context, stack):
-    layer = stack.active
-    if stack.version == 2 and stack.tile_count == 1:
-        from bl_operators.material_view import crease_view
-        row = layout.row(align=True)
-        row.menu("MATERIAL_MT_add_mask", text="Add Layer Mask", icon='ADD')
-        area, current = crease_view(context)
-        if area and (layer.mask or any(e.target == 'MASK' for e in layer.effects)):
-            row.operator("material.inspect_mask", text="", icon='HIDE_OFF', depress=current == 'MASK')
-        if not layer.mask:
-            draw_brush_stencil(layout, context)
-            return
-    if not layer.mask:
-        if stack.version == 2:
-            layout.operator("material.paint_layer_mask", text="Add Layer Mask", icon='ADD')
-        else:
-            mask_summary(layout, "Layer", "No mask")
-            layout.operator("material.paint_layer_mask", icon='ADD')
-    else:
-        effect = "Hide" if layer.invert_mask else "Reveal"
-        mask_summary(layout, "Layer", effect if layer.use_mask else "Disabled")
-        preview = stack.inspection == 'mask'
-        row = layout.row()
-        row.enabled = stack.inspection in {'mask', 'MATERIAL'} and (preview or layer.use_mask)
-        toggle = row.operator("wm.context_set_enum", text="Show Mask", icon='HIDE_OFF', depress=preview)
-        toggle.data_path = "object.active_material.paint_stack.inspection"
-        toggle.value = 'MATERIAL' if preview else 'mask'
-        row = layout.row(align=True)
-        if stack.version == 2 and layer.edit_effect:
-            op = row.operator("wm.context_set_boolean", text="Paint Mask", depress=False)
-            op.data_path = "object.active_material.paint_stack.active.edit_mask"
-            op.value = True
-        else:
-            row.prop(layer, "edit_mask", text="Paint Mask", toggle=True)
-        row.prop(layer, "invert_mask", text="Invert", toggle=True)
-        row.operator("material.paint_layer_mask_clear", text="Clear")
-        if preview:
-            layout.label(text="Mask preview affects material output", icon='INFO')
-            shading = getattr(context.space_data, "shading", None)
-            if shading and shading.type not in {'MATERIAL', 'RENDERED'}:
-                layout.prop_enum(shading, "type", 'MATERIAL', text="Switch to Material Preview")
-        settings = layer_section(layout, "layer_options", "Mask Settings")
-        if settings:
-            settings.prop(layer, "use_mask")
-            if layer.edit_mask and not layer.edit_effect:
-                settings.label(text="Erase Alpha reveals" if layer.invert_mask else "Erase Alpha hides")
-    draw_brush_stencil(layout, context)
-
-
 class VIEW3D_PT_sculpt_layers(Panel, View3DPaintPanel):
     bl_context = ".sculpt_mode"
     bl_label = "Layers"
@@ -1230,13 +1149,11 @@ class VIEW3D_PT_sculpt_layers(Panel, View3DPaintPanel):
                 layout.label(text="Make mesh single-user first", icon='INFO')
             else:
                 sculpt_layer_button(layout, 'ADD', "New Layer", 'ADD')
-                if obj.active_material and obj.active_material.paint_stack.active:
-                    draw_sculpt_transfer(layout, obj)
             panel = layer_section(layout, "mask", "Mask")
             if panel:
                 draw_surface_mask(panel, context)
             return
-        draw_layer_stack(layout, stack, sculpt=True)
+        draw_layer_stack(layout, stack)
         active = stack["active"]
         item = stack["layer_%d" % active]
         if item.get("locked"):
@@ -1271,7 +1188,6 @@ class VIEW3D_PT_sculpt_layers(Panel, View3DPaintPanel):
 
         panel = layer_section(layout, "transfer", "Transfer")
         if panel:
-            draw_sculpt_transfer(panel, obj)
             if not stack.get("grid_area"):
                 sculpt_layer_button(panel, 'KEYS', "Create Shape Key Copy")
 
@@ -1312,18 +1228,12 @@ class VIEW3D_PT_paint_layers(Panel, View3DPaintPanel):
         from . import properties_material as material_ui
 
         layout = self.layout
-        from bl_operators.material_shelf import draw_material_shelf
-        from bl_operators.surface_patterns import draw_picker
         obj = context.image_paint_object
         material = obj.active_material
         if not material:
             layout.label(text="Select a material to paint layers", icon='INFO')
             draw_brush_stencil(layout, context)
             return
-        if material.paint_stack.version or material.native_paint.version:
-            draw_material_shelf(layout, context)
-        if material.paint_stack.version:
-            draw_picker(layout, context, layer=True)
         if len(obj.material_slots) > 1:
             layout.label(text=material.name, translate=False, icon='MATERIAL')
         material_ui.draw_material_layers(layout, context, material, viewport=True)

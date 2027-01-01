@@ -18,7 +18,7 @@ def exercise():
     stack = mat.native_paint
     assert bpy.ops.paint.native_layer(action='START', resolution=64) == {'FINISHED'}
     assert stack.resolution == 64 and stack.version == 1
-    assert not bpy.ops.material.paint_stack_setup.poll()
+    assert not hasattr(bpy.types, 'MATERIAL_OT_paint_stack_setup')
     target = stack.entries[stack.active_uid]
     layer = stack.entries[stack.entries[target.parent_uid].parent_uid]
     from bl_ui.properties_material import draw_native_paint

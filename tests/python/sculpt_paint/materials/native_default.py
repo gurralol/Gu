@@ -25,7 +25,7 @@ ctx = bpy.context
 ctx.preferences.view.show_developer_ui = False
 obj = ctx.object
 mat = obj.active_material
-mat.paint_stack.resolution = 64
+mat.paint_resolution = 64
 for clear in (False, True):
     if clear:
         mat.node_tree.nodes.clear()
@@ -41,14 +41,14 @@ bpy.ops.paint.texture_paint_toggle()
 native = mat.native_paint
 target = native.entries[native.active_uid]
 assert current_target(ctx)[:2] == (mat, target.image)
-assert target.image and not mat.paint_stack.version
+assert target.image and not hasattr(mat, "paint_stack")
 for size in (32, 128):
     other = bpy.data.materials.new(str(size))
-    other.paint_stack.resolution = size
+    other.paint_resolution = size
     obj.data.materials.append(other)
 ctx.view_layer.update()
 assert bpy.ops.material.set_batch(action='SETUP') == {'FINISHED'}
 assert [m.native_paint.resolution for m in obj.data.materials] == [64, 32, 128]
-assert all(m.native_paint.is_valid and not m.paint_stack.version for m in obj.data.materials)
+assert all(m.native_paint.is_valid and not hasattr(m, "paint_stack") for m in obj.data.materials)
 assert obj.active_material == mat and native.active_uid == target.uid
 print('PASS native default setup, active canvas and checked sets')

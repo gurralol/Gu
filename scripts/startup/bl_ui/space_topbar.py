@@ -127,13 +127,6 @@ class TOPBAR_MT_editor_menus(Menu):
         layout.menu("TOPBAR_MT_window")
         layout.menu("TOPBAR_MT_help")
 
-        # Keep the legacy setup searchable without adding another canvas choice.
-        if getattr(context, "is_menu_search", False):
-            obj = context.object
-            if (obj and obj.type == 'MESH' and obj.is_editable and obj.data.uv_layers.active and
-                    bpy.ops.material.paint_stack_setup.poll() and not obj.active_material.paint_stack.custom_tiles):
-                layout.operator("material.paint_stack_setup", text="Set Up Classic Stack").editable = False
-
 
 class TOPBAR_MT_blender(Menu):
     bl_label = "Gu"
@@ -777,7 +770,6 @@ class TOPBAR_MT_workspace_menu(Menu):
         layout = self.layout
 
         layout.operator("material.paint_workspace", icon='TPAINT_HLT')
-        layout.operator("material.designer_workspace", icon='NODETREE')
         layout.operator("workspace.duplicate", text="Duplicate", icon='DUPLICATE')
         if len(bpy.data.workspaces) <= 1:
             return

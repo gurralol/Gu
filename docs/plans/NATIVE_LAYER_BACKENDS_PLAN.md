@@ -319,7 +319,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.3c Compare ordinary painting and I/O to 14.3. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
 - [x] 19.3d Repeat each ordinary painting control in fresh processes. Report and flag individual run medians over the 5% regression limit.
 - [x] 19.3e Resolve the remaining variation at 2K and verify ordinary painting consistently stays within 5% of baseline.
-- [ ] 19.4a Phase A. Remove legacy setup, operators, menus, shortcuts and fallback routes. Verify supported actions use native commands and excluded features are absent.
+- [x] 19.4a Phase A. Remove legacy setup, operators, menus, shortcuts and fallback routes. Verify supported actions use native commands and excluded features are absent.
 - [ ] 19.4b Phase A. Delete the old Gu painting backend, generated per-layer shader construction, Python compositing and duplicate runtime state. Verify clean startup, ordinary Blender painting and the native artist walkthrough including save and reopen.
 - [ ] 19.4c Phase C. Repeat the full applicable suite on the native-only build. Document backups, native recovery and release measurements.
 
@@ -1106,6 +1106,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.3p2 — Built Gu. native_organize and native_layer passed including cycle and reference rejection. Foreground native_ui and native_artist_live passed pinned editor, mask, reselection, shader-free controls and export dialogs. Deletion refuses animated paint stacks.
 
 18.3p3 — native_finish passed two resolutions, live height connection, fill, filter, stock steel, Cycles render and exact EXR comparison for five maps.
+
+19.4a — Fresh startup, native_default, native_finish, native_ui and native_artist_live passed without registering the old modules. Native batch, steel and shader channel controls are independent. Designer authoring, library panels, sculpt paint transfer, custom tile setup and delivery templates deferred to B.
 
 ## Part II — Harden and optimize native sculpt layers
 

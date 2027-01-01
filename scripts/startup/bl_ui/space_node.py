@@ -227,11 +227,7 @@ class NODE_HT_header(Header):
 
             layout.separator_spacer()
 
-            if snode.tree_type == 'MaterialDesignerTree':
-                from bl_operators.material_templates import draw_templates
-                draw_templates(layout, snode.edit_tree)
-            layout.template_ID(snode, "node_tree", new=(
-                "material.designer_new" if snode.tree_type == 'MaterialDesignerTree' else "node.new_node_tree"))
+            layout.template_ID(snode, "node_tree", new="node.new_node_tree")
 
         # Put pin next to ID block
         if display_pin:
@@ -337,9 +333,6 @@ class NODE_MT_add(node_add_menu.AddNodeMenu):
             layout.menu_contents("NODE_MT_shader_node_add_all")
         elif snode.tree_type == 'TextureNodeTree':
             layout.menu_contents("NODE_MT_texture_node_add_all")
-        elif snode.tree_type == 'MaterialDesignerTree':
-            from bl_operators.material_designer import draw_add
-            draw_add(self)
         elif nodeitems_utils.has_node_categories(context):
             # Actual node sub-menus are defined by draw functions from node categories.
             nodeitems_utils.draw_node_categories_menu(self, context)
@@ -487,12 +480,7 @@ class NODE_MT_node(Menu):
         layout.operator("node.links_detach")
         layout.operator("node.links_mute")
 
-        if snode.tree_type == 'MaterialDesignerTree':
-            layout.separator()
-            layout.operator("material.graph_extract", icon='NODETREE')
-            if group and group.nodes.active and getattr(group.nodes.active, 'child', None):
-                layout.operator("material.graph_group", text="Edit Group").node = group.nodes.active.name
-        elif not group or group.bl_use_group_interface:
+        if not group or group.bl_use_group_interface:
             layout.separator()
             layout.operator("node.group_make", icon='NODETREE')
             layout.operator("node.group_insert", text="Insert Into Group")
@@ -785,12 +773,7 @@ class NODE_MT_context_menu(Menu):
 
         layout.separator()
 
-        if snode.tree_type == 'MaterialDesignerTree':
-            layout.operator("material.graph_extract", icon='NODETREE')
-            if active_node and getattr(active_node, 'child', None):
-                layout.operator("material.graph_group", text="Edit Group").node = active_node.name
-            layout.separator()
-        elif group and group.bl_use_group_interface:
+        if group and group.bl_use_group_interface:
             layout.operator("node.group_make", text="Make Group", icon='NODETREE')
             layout.operator("node.group_insert", text="Insert Into Group")
 
