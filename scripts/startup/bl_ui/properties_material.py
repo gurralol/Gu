@@ -918,6 +918,14 @@ def draw_native_paint(layout, context, material):
         layout.label(text="Make the material local before editing", icon='INFO')
         return
     layout.label(text=f"Native Paint (Beta) · {stack.resolution} px", icon='TPAINT_HLT')
+    if len(context.object.material_slots) > 1:
+        layout.template_list("MATERIAL_UL_matslots", "native_slots", context.object, "material_slots",
+                             context.object, "active_material_index", rows=2)
+    if context.mode == 'OBJECT':
+        layout.operator("paint.texture_paint_toggle", text="Enter Texture Paint", icon='BRUSH_DATA')
+    elif context.image_paint_object and context.tool_settings.image_paint.mode != 'MATERIAL':
+        op = layout.operator("wm.context_set_enum", text="Use Layer Canvas")
+        op.data_path, op.value = "tool_settings.image_paint.mode", 'MATERIAL'
 
     def command(row, action, text, uid="", icon='NONE', **settings):
         op = row.operator('paint.native_layer', text=text, icon=icon,
@@ -1078,8 +1086,8 @@ def draw_native_paint(layout, context, material):
                     if target:
                         command(row, 'SELECT', channel.role.title(), target.uid, 'BRUSH_DATA')
                     elif not selected.fill:
-                        command(row, 'CANVAS', channel.role.title(), selected.uid, 'ADD',
-                                channel=channel.role, name=channel.role.title())
+                        op = row.operator('material.native_canvas', text=channel.role.title(), icon='ADD')
+                        op.uid, op.channel = selected.uid, channel.role
                     else:
                         row.label(text=channel.role.title())
                     row.prop(channel, 'blend', text="")

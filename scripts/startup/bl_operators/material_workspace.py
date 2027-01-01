@@ -176,6 +176,26 @@ class MATERIAL_OT_native_start(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class MATERIAL_OT_native_canvas(bpy.types.Operator):
+    """Add a channel canvas and refresh an existing live shader connection"""
+    bl_idname = "material.native_canvas"
+    bl_label = "Add Paint Canvas"
+    bl_options = {'UNDO'}
+    uid: bpy.props.StringProperty(options={'SKIP_SAVE'})
+    channel: bpy.props.StringProperty(options={'SKIP_SAVE'})
+
+    def execute(self, context):
+        mat = context.object.active_material
+        status = bpy.ops.paint.native_layer(action='CANVAS', uid=self.uid, channel=self.channel,
+                                            name=self.channel.title())
+        if status == {'FINISHED'} and self.channel == 'height' and mat.get("_gu_native_live_v1"):
+            try:
+                bpy.ops.paint.native_publish(live=True)
+            except RuntimeError as error:
+                self.report({'WARNING'}, f"Height canvas created. Check Live output. {error}")
+        return status
+
+
 class MATERIAL_OT_native_name(bpy.types.Operator):
     """Rename a paint layer or group without changing its identity"""
     bl_idname = "material.native_name"
@@ -310,7 +330,7 @@ class MATERIAL_PT_workspace(bpy.types.Panel):
         draw_material_layers(layout, context, obj.active_material)
 
 
-classes = (MATERIAL_OT_native_name, MATERIAL_OT_native_delete, MATERIAL_OT_paint_unwrap, MATERIAL_OT_native_start, MATERIAL_OT_workspace, MATERIAL_OT_layout, MATERIAL_PT_workspace)
+classes = (MATERIAL_OT_native_canvas, MATERIAL_OT_native_name, MATERIAL_OT_native_delete, MATERIAL_OT_paint_unwrap, MATERIAL_OT_native_start, MATERIAL_OT_workspace, MATERIAL_OT_layout, MATERIAL_PT_workspace)
 
 
 def current_target(context):

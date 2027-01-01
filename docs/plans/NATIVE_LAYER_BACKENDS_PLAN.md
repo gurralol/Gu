@@ -278,7 +278,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3beta Default to native painting in new single-tile material and texture set setup without Developer Extras. Follow the active native canvas in the workspace.
 - [x] 18.3p1 A1. Create a canvas, enter paint mode, connect standard preview and synchronize the split workspace.
 - [x] 18.3p2 A2. Add native rename, safe removal and group editing, and expose the active target in both editors.
-- [ ] 18.3p3 A3. Complete native channel, stock material, inspection and export controls.
+- [x] 18.3p3 A3. Complete native channel, stock material, inspection and export controls.
 - [ ] 18.3p Route supported UI and scripting actions to native commands. Remove unsupported actions and shortcuts. Replace tests that inspect generated per-layer nodes with observable output checks.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
@@ -1104,6 +1104,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.3p1 — native_default passed with no shader. native_artist_live passed automatic UV creation and simulated 3D and 2D strokes with matching live coverage on a fresh profile. Split remaining work and record the paused 18.2z recipe scope.
 
 18.3p2 — Built Gu. native_organize and native_layer passed including cycle and reference rejection. Foreground native_ui and native_artist_live passed pinned editor, mask, reselection, shader-free controls and export dialogs. Deletion refuses animated paint stacks.
+
+18.3p3 — native_finish passed two resolutions, live height connection, fill, filter, stock steel, Cycles render and exact EXR comparison for five maps.
 
 ## Part II — Harden and optimize native sculpt layers
 
