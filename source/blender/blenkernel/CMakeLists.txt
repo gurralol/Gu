@@ -469,6 +469,7 @@ set(SRC
   BKE_mask.hh
   BKE_material.hh
   BKE_material_designer.hh
+  BKE_material_fields.hh
   BKE_material_paint.hh
   BKE_material_paint_eval.hh
   BKE_mball.hh

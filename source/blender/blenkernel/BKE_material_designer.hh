@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cmath>
 
+#include "BKE_material_fields.hh"
 #include "BLI_array.hh"
 #include "BLI_math_vector.hh"
 #include "BLI_span.hh"
@@ -18,7 +19,8 @@ namespace blender::bke::material_designer {
 enum class Op {
   Constant, UV, Add, Subtract, Multiply, Divide, Power, Min, Max, Modulo, Fract, Abs,
   Sin, Cos, Sqrt, Floor, Ceil, Clamp, Remap, Greater, Less, Equal, NotEqual, VectorAdd,
-  VectorSubtract, VectorMultiply, Cross, Dot, Normalize, Length, ScalarPort, Count
+  VectorSubtract, VectorMultiply, Cross, Dot, Normalize, Length, ScalarPort,
+  Noise, Directional, Fractal, Clouds, Grunge, Cells, CellEdge, CellID, Pattern, Count
 };
 
 struct Instruction {
@@ -36,6 +38,59 @@ inline float4 execute(const Instruction &inst, const float4 a, const float4 b, c
   const float4 p = inst.params;
   const float x = a.x, y = b.x;
   switch (inst.op) {
+    case Op::Pattern:
+      return float4(material_fields::periodic(material_fields::Periodic(int(p.x)),
+                                              uv + float2(p.z, p.w), p.y));
+    case Op::CellEdge: return float4(a.y);
+    case Op::CellID: return float4(a.z);
+    case Op::Noise:
+    case Op::Directional:
+    case Op::Fractal:
+    case Op::Clouds:
+    case Op::Grunge:
+    case Op::Cells: {
+      if (!(a.x >= 0 && a.x <= 65535 && a.y >= 0 && a.y <= 65535)) {
+        return float4(NAN);
+      }
+      const uint32_t seed = uint32_t(a.x) | (uint32_t(a.y) << 16);
+      const int n = int(p.x);
+      using material_fields::gradient;
+      if (inst.op == Op::Cells) {
+        return material_fields::cells(uv, n, seed, p.w);
+      }
+      float2 coord = uv;
+      float value;
+      if (inst.op == Op::Directional || inst.op == Op::Noise) {
+        if (p.z == 1) {
+          std::swap(coord.x, coord.y);
+        }
+        else if (p.z >= 2) {
+          coord.y += p.z == 2 ? -coord.x : coord.x;
+        }
+        value = (inst.op == Op::Noise ? .7f : .8f) * gradient(coord, n, n * int(p.y), seed);
+      }
+      else {
+        if (inst.op == Op::Clouds) {
+          coord += p.w / n * float2(gradient(uv, n, n, seed + 79), gradient(uv, n, n, seed + 42));
+        }
+        float detail = 0;
+        double weight = 1, total = 0;
+        for (int i = 0; i < int(p.y); i++) {
+          const int scale = n << i;
+          detail += float(weight) * gradient(coord, scale, scale, seed + i * 101);
+          total += weight;
+          weight *= p.z;
+        }
+        value = detail / float(total);
+        if (inst.op == Op::Clouds) {
+          value *= 1.3f;
+        }
+        else if (inst.op == Op::Grunge) {
+          value = p.w * (.14f - std::abs(value) + .23f * gradient(uv, n * 6, n * 23, seed + 171));
+        }
+      }
+      return float4(std::clamp(.5f + value, 0.0f, 1.0f));
+    }
     case Op::Constant: return p;
     case Op::UV: return float4(uv.x * p.x + p.z, uv.y * p.y + p.w, 0, 0);
     case Op::Add: return float4(x + y);
@@ -93,6 +148,14 @@ inline const char *evaluate(const Span<Instruction> program,
   }
   for (const int64_t i : program.index_range()) {
     const Instruction &op = program[i];
+    const float4 p = op.params;
+    if ((op.op == Op::Pattern && !(p.x >= 0 && p.x <= 3)) ||
+        (op.op >= Op::Noise && op.op <= Op::Cells &&
+         !(p.x >= 1 && p.x <= 512 && p.y >= 1 && p.y <= (op.op <= Op::Directional ? 32 : 8) &&
+           p.z >= 0 && p.z <= (op.op <= Op::Directional ? 3 : 1) && p.w >= 0 && p.w <= 8)))
+    {
+      return "Invalid material noise parameters";
+    }
     if (int(op.op) < 0 || op.op >= Op::Count || op.a < -1 || op.b < -1 || op.a >= i ||
         op.b >= i || (op.op == Op::Remap && op.params.y == 0)) {
       return "Invalid material instruction or operand";

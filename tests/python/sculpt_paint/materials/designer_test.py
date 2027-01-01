@@ -161,6 +161,30 @@ class DesignerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             _bpy._material_program(4, 4, 4096, ((0, 0, 0, 0., 0., 0., 0.),), ((0, 4),))
 
+    def test_native_noise(self):
+        from unittest.mock import patch
+        import _bpy
+        t = self.tree
+        for op in ('NOISE', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN', 'DIRECTIONAL'):
+            node = md.add(t, op, Scale=7, Seed=815)
+            md.output(t, node, 0, op)
+            if op == 'CELLS':
+                md.output(t, node, 1, 'edge')
+                md.output(t, node, 2, 'id')
+            if op == 'PATTERN':
+                pattern = node
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            for index, direction in enumerate(('HORIZONTAL', 'VERTICAL', 'RISING', 'FALLING')):
+                node.p_Direction = direction
+                pattern.p_Pattern = ('STRIPES', 'DOTS', 'CHECKER', 'WEAVE')[index]
+                seed = 2147483640 + index
+                native = md.evaluate(t, 137, 79, seed=seed)
+                reference = md.evaluate(t, 137, 79, seed=seed, cancel=lambda: False)
+                for key in native:
+                    self.assertEqual(native[key].dtype, reference[key].dtype)
+                    np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
+            self.assertEqual(run.call_count, 4)
+
     def test_seed_inheritance(self):
         from unittest.mock import patch
         from dataclasses import replace

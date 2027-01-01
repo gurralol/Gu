@@ -149,7 +149,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3v Reorient height detail onto authored tangent normals for both exported normal conventions.
 - [x] 17.3w Composite optional material outputs from shared layer coverage with typed defaults, constant values and independent sampled images.
 - [x] 17.3x Compile Material Designer coordinates, scalar and vector math, constants and comparisons into a bounded native pixel program.
-- [ ] 17.3y Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3y Evaluate the Designer noise family in the native program with periodic sampling, seed inheritance and multi-output cells.
+- [ ] 17.3z Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -857,6 +858,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4s — native_raster and native_paths passed. A legacy stamp with 37.5% pressure kept identical vertex indices, double-precision weights, pressure, profile, width and adjusted layer opacity on reload. Damaged JSON refused before allocation. The original and native layers remain independent.
 
 17.3x — Rebuilt Gu. All 10 designer_test cases passed, including 15 math modes on shared 51×37 branches versus reference, invalid arithmetic, working memory refusal and forward reference rejection. designer_groups and designer_paint passed file roundtrips. Only complete eligible pointwise plans use the fused evaluator so far. Custom callbacks, profiling, cancellation and unsupported nodes retain the prior execution path.
+
+17.3y — Rebuilt Gu. designer_test matched seven noise families, all four periodic patterns and directions, cell edges and integer IDs on 137×79 grids with four large seeds. designer_groups, designer_paint, native_patterns and native_surface_patterns passed. Native paint and Designer share the periodic signal function.
 
 ## Part II — Harden and optimize native sculpt layers
 

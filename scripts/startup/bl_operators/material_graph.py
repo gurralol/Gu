@@ -124,15 +124,18 @@ _OP = {name: index for index, name in enumerate("""
     CONSTANT UV ADD SUBTRACT MULTIPLY DIVIDE POWER MIN MAX MODULO FRACT ABS SIN COS SQRT FLOOR CEIL
     CLAMP REMAP GREATER LESS EQUAL NOT_EQUAL VECTOR_ADD VECTOR_SUBTRACT VECTOR_MULTIPLY CROSS DOT
     NORMALIZE LENGTH SCALAR_PORT
+    NOISE DIRECTIONAL FRACTAL CLOUDS GRUNGE CELLS CELL_EDGE CELL_ID PATTERN
 """.split())}
-_NATIVE = {'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
+_NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
+_NATIVE = _NOISE | {'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
 
 
 def native_fields(plan, ctx, overrides):
     if (len(plan.sinks) > 256 or len(plan.steps) > 1024 or
             any(getattr(node, 'op', '') not in _NATIVE or
-                OPERATIONS[node.op].fn.__module__ != __package__ + '.material_sources'
+                OPERATIONS[node.op].fn.__module__ not in {__package__ + '.material_sources',
+                                                          __package__ + '.material_noise'}
                 for node in plan.steps)):
         return None
     from _bpy import _material_program
@@ -155,7 +158,23 @@ def native_fields(plan, ctx, overrides):
         p = node_settings(node, overrides)
         op = node.op
         args = [operand(socket, parent) for socket, parent in ports.items()]
-        if op == 'CONSTANT':
+        if op in _NOISE:
+            import math
+            seed = int(ctx.seed) + p['Seed']
+            n = p['Scale']
+            if op == 'PATTERN':
+                mode = ('STRIPES', 'DOTS', 'CHECKER', 'WEAVE').index(p['Pattern'])
+                result = emit(op, params=(mode, n*math.tau, (seed*31 % 1009)/1009, (seed*71 % 1013)/1013))
+            else:
+                key = emit('CONSTANT', params=(seed & 65535, (seed >> 16) & 65535))
+                mode = ('HORIZONTAL', 'VERTICAL', 'RISING', 'FALLING').index(p.get('Direction', 'HORIZONTAL'))
+                result = emit(op, key, params=(n, p.get('Octaves', p.get('Stretch', 1)),
+                                              p.get('Persistence', mode),
+                                              p.get('Jitter', p.get('Distortion', p.get('Contrast', 0)))))
+                if op == 'CELLS':
+                    registers[node.outputs[1]] = emit('CELL_EDGE', result)
+                    registers[node.outputs[2]] = emit('CELL_ID', result)
+        elif op == 'CONSTANT':
             result = emit(op, params=(p['Value'],))
         elif op == 'COLOR':
             result = emit('CONSTANT', params=tuple(p[k] for k in 'RGBA'))
@@ -189,8 +208,11 @@ def native_fields(plan, ctx, overrides):
         return None
     sinks = tuple((registers[port], COMPONENTS[port.kind]) for port in plan.sinks.values())
     buffers = _material_program(ctx.width, ctx.height, ctx.budget, tuple(code), sinks)
-    return {name: np.frombuffer(data, np.float32).reshape(ctx.height, ctx.width, components)
-            for name, (_, components), data in zip(plan.sinks, sinks, buffers)}
+    result = {}
+    for name, (_, components), data in zip(plan.sinks, sinks, buffers):
+        field = np.frombuffer(data, np.float32).reshape(ctx.height, ctx.width, components)
+        result[name] = field.astype(np.uint32) if plan.sinks[name].kind == 'ID' else field
+    return result
 
 
 class Plan:
@@ -263,7 +285,7 @@ class Plan:
                 if stats is not None:
                     for node in self.steps:
                         stats[node.name] = stats.get(node.name, 0) + 1
-                return {name: resize(value, parent.width, parent.height, ctx.wrap)
+                return {name: resize(value, parent.width, parent.height, ctx.wrap, self.sinks[name].kind == 'ID')
                         for name, value in native.items()}
         ctx = replace(ctx, maps={k: resize(v, w, h, ctx.wrap, k.endswith('_ID'))
                                  for k, v in ctx.maps.items() if k in self.roles},

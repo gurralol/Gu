@@ -10,6 +10,7 @@
 #include "BKE_image.hh"
 #include "BKE_library.hh"
 #include "BKE_main.hh"
+#include "BKE_material_fields.hh"
 #include "BKE_material_paint.hh"
 #include "BKE_material_paint_eval.hh"
 #include "BKE_node.hh"
@@ -212,27 +213,11 @@ struct Pattern {
       }
       return invert ? 1 - strength * signal : (1 - strength) + strength * signal;
     }
-    const float x = std::sin(u * frequency);
-    const float y = std::sin(v * frequency);
-    float signal = 0;
-    switch (kind) {
-      case Motif::Dots:
-        signal = x + y > 1;
-        break;
-      case Motif::Checker:
-        signal = x * y > 0;
-        break;
-      case Motif::Weave:
-        signal = 0.5f + 0.5f * x * y;
-        break;
-      case Motif::Stripes:
-        signal = 0.5f + 0.5f * x;
-        break;
-      case Motif::Surface:
-      case Motif::Baked:
-      case Motif::None:
-        break;
-    }
+    using material_fields::Periodic;
+    const Periodic shape = kind == Motif::Dots ? Periodic::Dots :
+                           kind == Motif::Checker ? Periodic::Checker :
+                           kind == Motif::Weave ? Periodic::Weave : Periodic::Stripes;
+    const float signal = material_fields::periodic(shape, float2(u, v), frequency);
     return invert ? 1 - strength * signal : (1 - strength) + strength * signal;
   }
 };
