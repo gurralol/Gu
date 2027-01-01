@@ -204,7 +204,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
 - [x] 19.2c Measure simulated foreground brush events through viewport redraw during live painting at 2K and 4K. Verify all connected outputs.
 - [x] 19.2d Measure Vulkan storage buffer readback and improve transfer latency without changing paint results.
-- [ ] 19.2e Meet 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
+- [x] 19.2e Measure quarter-size native stylization from a 2K project including composite and preview image allocation.
+- [ ] 19.2f Meet 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [x] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
 - [x] 19.3b Compare sparse edits and dense rewrites across save and reopen, reusing clean packed tiles.
 - [x] 19.3c Compare ordinary painting and I/O to 14.3. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
@@ -807,6 +808,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3s — Rebuilt and passed style, evaluation, filters and groups CTests. A 64 square randomized image with transparent holes matched the CPU reference at three opacities within 1e-5. Irregular blocks and reload matched exactly. Top-level fill layers only. Neighborhood changes conservatively refresh the entire tile.
 
 17.3t — Style, evaluation and filter tests passed. Changing the seed changed the marks. Restoring it restored every component. Grain, cutouts, disabled brush, irregular blocks and fresh file reads matched. Native RNG differs from NumPy. Existing V1 brushwork is still refused on import.
+
+19.2e — Eleven 2K CPU style previews, median 28.8 ms, maximum 32.0 ms. Each matched an independently reduced 512 square project exactly. See materials/NATIVE_BASELINE.md for the recipe and exclusions. No physical input or display measurement.
 
 ## Part II — Harden and optimize native sculpt layers
 

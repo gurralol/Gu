@@ -114,3 +114,46 @@ def brushwork():
 
 
 brushwork()
+
+
+def quarter(size, repeats):
+    from time import perf_counter
+    layer, _, _ = setup(size)
+    stack = bpy.context.object.active_material.native_paint
+    brush = stack.add('EFFECT', parent_uid=layer.uid, role='STYLE_BRUSH')
+    brush.value = (13, 17, .45, .35)
+    brush.opacity = .65
+    source = next(e.image for e in stack.entries if e.image)
+    width = (size + 3)//4
+    samples = []
+    preview = None
+    for _ in range(repeats):
+        start = perf_counter()
+        assert bpy.ops.paint.native_evaluate(quarter=True, output='Quarter') == {'FINISHED'}
+        samples.append((perf_counter() - start)*1000)
+        image = bpy.data.images['Quarter']
+        assert tuple(image.size) == (width, width)
+        result = np.empty((width, width, 4), dtype=np.float32)
+        image.pixels.foreach_get(result.ravel())
+        if preview is not None:
+            np.testing.assert_array_equal(result, preview)
+        preview = result
+        bpy.data.images.remove(image)
+    pixels = np.empty((size, size, 4), dtype=np.float32)
+    source.pixels.foreach_get(pixels.ravel())
+    layer, _, _ = setup(width)
+    stack = bpy.context.object.active_material.native_paint
+    source = next(e.image for e in stack.entries if e.image)
+    source.pixels.foreach_set(pixels[::4, ::4].ravel())
+    source.update()
+    brush = stack.add('EFFECT', parent_uid=layer.uid, role='STYLE_BRUSH')
+    brush.value = (3, 17, .45, .35)
+    brush.opacity = .65
+    np.testing.assert_array_equal(evaluate('color'), preview)
+    print("PASS quarter style against reduced stack", size, "median ms", float(np.median(samples)),
+          "samples", samples)
+
+
+quarter(128, 2)
+if '--benchmark' in sys.argv:
+    quarter(2048, 11)

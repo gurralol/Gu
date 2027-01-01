@@ -157,6 +157,12 @@ static wmOperatorStatus native_evaluate_exec(bContext *C, wmOperator *op)
     return OPERATOR_CANCELLED;
   }
 
+  const bool quarter = RNA_boolean_get(op->ptr, "quarter");
+  if (quarter && (reuse || role != "color" || RNA_boolean_get(op->ptr, "use_gpu"))) {
+    BKE_report(op->reports, RPT_ERROR, "Quarter previews require a new CPU color output");
+    return OPERATOR_CANCELLED;
+  }
+  const int resolution = quarter ? (size + 3) / 4 : size;
   Image *image = existing ? id_cast<Image *>(existing) : nullptr;
   if (image && !image->runtime->paint_preview) {
     BKE_report(op->reports, RPT_ERROR, "Cannot overwrite an authored image");
@@ -165,8 +171,8 @@ static wmOperatorStatus native_evaluate_exec(bContext *C, wmOperator *op)
   if (!image) {
     const float clear[4] = {};
     image = BKE_image_add_generated(main,
-                                    size,
-                                    size,
+                                    resolution,
+                                    resolution,
                                     name.c_str(),
                                     32,
                                     true,
@@ -194,10 +200,13 @@ static wmOperatorStatus native_evaluate_exec(bContext *C, wmOperator *op)
     }
     else {
       MutableSpan<float4> output(reinterpret_cast<float4 *>(buf->float_data_for_write()),
-                                 int64_t(size) * size);
+                                 int64_t(resolution) * resolution);
       const bool request = RNA_boolean_get(op->ptr, "use_gpu");
       int uploads;
-      if (request && bke::material_paint::evaluate_gpu(stack, role, tile, output, uploads)) {
+      if (quarter) {
+        error = bke::material_paint::style_preview(stack, tile, output);
+      }
+      else if (request && bke::material_paint::evaluate_gpu(stack, role, tile, output, uploads)) {
         error = nullptr;
         BKE_reportf(op->reports, RPT_INFO, "Native GPU composite, %d source uploads", uploads);
       }
@@ -238,6 +247,7 @@ void PAINT_OT_native_evaluate(wmOperatorType *ot)
   ot->flag = OPTYPE_INTERNAL;
   RNA_def_string(ot->srna, "output", "Composite", 63, "Output", "New image name");
   RNA_def_string(ot->srna, "channel", "color", 32, "Channel", "Channel role");
+  RNA_def_boolean(ot->srna, "quarter", false, "Quarter Size", "Preview paint and style at quarter resolution");
   RNA_def_boolean(ot->srna, "use_gpu", false, "GPU", "Try GPU evaluation for dense color stacks");
   RNA_def_boolean(ot->srna, "reuse", false, "Reuse", "Update an unused transient preview");
   RNA_def_boolean(ot->srna, "report_blocks", false, "Report", "Report changed blocks");

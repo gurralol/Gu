@@ -57,6 +57,9 @@ const char *evaluate_delivery(Material &material,
                               MutableSpan<float4> output,
                               float strength);
 
+/** Sample every fourth source pixel and run style kernels on that reduced grid. */
+const char *style_preview(const MaterialPaintData &stack, int tile, MutableSpan<float4> output);
+
 /** Return false without touching any source if the CPU reference is required. */
 bool evaluate_gpu(const MaterialPaintData &stack,
                   StringRef role,

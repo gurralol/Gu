@@ -283,3 +283,17 @@ transactions and across the 512 px builds, before and after bounds culling.
 
 These are synthetic background measurements on a single plane in the local
 Gu Release build. They exclude input and viewport presentation time.
+
+### Quarter-size stylization
+
+Run `../build_gu/bin/blender -b --factory-startup --offline-mode --disable-autoexec -t 4 -noaudio --python-exit-code 1 -P tests/python/sculpt_paint/materials/native_style.py -- --benchmark`.
+
+With one randomized 2048² RGBA paint layer and one stylization layer, 11 calls
+to `paint.native_evaluate(quarter=True)` took 28.8 ms median, 28.2–32.0 ms
+range. The timer includes allocation, source sampling, compositing, tone bands,
+oriented marks, protection, palette, weave and grain. It ends before reading
+the image into Python. All previews were byte-identical as float arrays to an
+independent 512² stack using every fourth source pixel and 3 px marks instead
+of 13 px. This measures a headless CPU preview. Viewport redraw, tablet input,
+mesh effects, projected textures and general layer filters were outside this
+case. Additional effects may still prepare full-resolution fields.

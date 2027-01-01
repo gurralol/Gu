@@ -274,6 +274,17 @@ struct Pass {
   Pattern pattern;
   Pattern coverage;
   std::shared_ptr<Array<float4>> styled;
+  int style_stride, source_width;
+
+  const float4 &style_pixel(const int64_t pixel) const
+  {
+    if (style_stride == 1) {
+      return (*styled)[pixel];
+    }
+    const int width = (source_width + style_stride - 1) / style_stride;
+    return (*styled)[pixel / source_width / style_stride * width + (pixel % source_width) / style_stride];
+  }
+
   Plane local_mask;
   float amount;
   bool inverse;
@@ -351,7 +362,7 @@ static float3 blend(const int mode, const float3 base, const float3 value)
 static float3 pigment(const Pass &pass, const int64_t pixel, const bool color, const bool height)
 {
   if (pass.styled) {
-    return (*pass.styled)[pixel].xyz();
+    return pass.style_pixel(pixel).xyz();
   }
   float3 value = pass.value;
   if (!(pass.flags & Fill)) {
@@ -390,7 +401,7 @@ static float4 composite_pixel(const Span<Pass> passes,
     const Pass &pass = passes[index];
     float weight = pass.opacity;
     if (pass.styled) {
-      weight *= (*pass.styled)[pixel].w;
+      weight *= pass.style_pixel(pixel).w;
     }
     else if (!pass.local_mask.empty()) {
       weight *= pass.local_mask.alpha(pixel);
@@ -554,6 +565,7 @@ struct EffectCompiler {
   Map<std::pair<StringRef, StringRef>, MaskField> signals;
   Map<StringRef, MaskField> masks;
   int depth = 0;
+  int style_stride = 1;
 
   MaskField allocate()
   {
@@ -1587,8 +1599,12 @@ const char *EffectCompiler::compile(const StringRef role,
           settings.direction = brush->value[2];
           settings.grain = brush->flags & Hidden ? 0 : brush->value[3];
         }
-        const int64_t count = int64_t(size) * size;
-        const int64_t marks = int64_t(style::mark_count(settings, size)) * sizeof(style::Mark);
+        pass.source_width = size;
+        pass.style_stride = style_stride;
+        const int width = (size + style_stride - 1) / style_stride;
+        settings.size = std::max(2, settings.size / style_stride);
+        const int64_t count = int64_t(width) * width;
+        const int64_t marks = int64_t(style::mark_count(settings, width)) * sizeof(style::Mark);
         if (remaining < count * 2 * int64_t(sizeof(float4)) + marks) {
           return "Stylization exceeds the paint memory budget";
         }
@@ -1596,12 +1612,13 @@ const char *EffectCompiler::compile(const StringRef role,
         Array<float4> input(count);
         threading::parallel_for(IndexRange(count), 2048, [&](IndexRange range) {
           for (int64_t i : range) {
-            const float4 c = composite_pixel(passes, i, true, false);
+            const int64_t source = ((i / width) * size + i % width) * style_stride;
+            const float4 c = composite_pixel(passes, source, true, false);
             input[i] = c.w > 0 ? float4(c.xyz() / c.w, c.w) : float4(0);
           }
         });
         pass.styled = std::make_shared<Array<float4>>(count);
-        style::apply(input, size, settings, *pass.styled);
+        style::apply(input, width, settings, *pass.styled);
       }
       if (const char *error = channel_filters(layer, role, pass)) {
         return error;
@@ -1623,6 +1640,34 @@ static const char *compile_passes(const MaterialPaintData &stack,
   int64_t limit = 2LL << 30;
   EffectCompiler compiler{stack, tile, pool, budget ? *budget : limit, {}, {}};
   return compiler.compile(role, passes, nullptr);
+}
+
+const char *style_preview(const MaterialPaintData &stack, int tile, MutableSpan<float4> output)
+{
+  if (const char *error = validate(stack)) {
+    return error;
+  }
+  constexpr int stride = 4;
+  const int width = (stack.resolution + stride - 1) / stride;
+  if (width <= 0 || output.size() != int64_t(width) * width) {
+    return "Invalid style preview dimensions";
+  }
+  int64_t limit = 2LL << 30;
+  std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
+                                                                  BKE_image_pool_free);
+  Vector<Pass> passes;
+  EffectCompiler compiler{stack, tile, pool.get(), limit, {}, {}};
+  compiler.style_stride = stride;
+  if (const char *error = compiler.compile("color", passes, nullptr)) {
+    return error;
+  }
+  threading::parallel_for(output.index_range(), 2048, [&](IndexRange range) {
+    for (const int64_t i : range) {
+      const int64_t pixel = ((i / width) * stack.resolution + i % width) * stride;
+      output[i] = composite_pixel(passes, pixel, true, false);
+    }
+  });
+  return nullptr;
 }
 
 /* Diagnostic GPU composite. Exact byte mirrors avoid relying on ID lifetimes,
