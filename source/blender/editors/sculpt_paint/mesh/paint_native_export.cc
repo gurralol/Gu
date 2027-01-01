@@ -97,12 +97,13 @@ static const char *read_override(Image &image,
 /* Each file is packed from one immutable evaluation per referenced channel.
  * Keep just one channel plane resident alongside the result, even at 8K. */
 static const char *pack_map(Main &main,
-                            const MaterialPaintData &stack,
+                            Material &material,
                             const PaintMaterialBases *bases,
                             Image *bake,
                             PointerRNA *props,
                             MutableSpan<float4> output)
 {
+  const MaterialPaintData &stack = material.native_paint;
   Vector<const char *> roles;
   if (const char *error = bke::material_paint::output_roles(stack, roles)) {
     return error;
@@ -189,8 +190,8 @@ static const char *pack_map(Main &main,
     }
     else if (present || role == "normal") {
       const std::string channel = directx && role == "normal" ? "normal_dx" : role;
-      if (const char *error = bke::material_paint::evaluate(
-              stack, channel, tile, std::min(size, 128), plane, strength))
+      if (const char *error = bke::material_paint::evaluate_delivery(
+              material, channel, tile, plane, strength))
       {
         return error;
       }
@@ -357,7 +358,7 @@ static wmOperatorStatus pack_exec(bContext *C, wmOperator *op)
   if (buf && buf->float_data()) {
     MutableSpan<float4> pixels(reinterpret_cast<float4 *>(buf->float_data_for_write()),
                                int64_t(size) * size);
-    error = pack_map(*main, material->native_paint, use_bases ? &bases : nullptr, bake, op->ptr, pixels);
+    error = pack_map(*main, *material, use_bases ? &bases : nullptr, bake, op->ptr, pixels);
   }
   BKE_image_release_ibuf(image, buf, nullptr);
   if (error) {
@@ -369,11 +370,12 @@ static wmOperatorStatus pack_exec(bContext *C, wmOperator *op)
   return OPERATOR_FINISHED;
 }
 
-static const char *export_tiles(const MaterialPaintData &stack,
+static const char *export_tiles(Material &material,
                                 const char *folder,
                                 const bool directx,
                                 const float strength)
 {
+  const MaterialPaintData &stack = material.native_paint;
   Vector<const char *> roles;
   if (const char *error = bke::material_paint::output_roles(stack, roles)) {
     return error;
@@ -403,8 +405,8 @@ static const char *export_tiles(const MaterialPaintData &stack,
       MutableSpan<float4> pixels(reinterpret_cast<float4 *>(buffer->float_data_for_write()),
                                  int64_t(size) * size);
       const char *channel = directx && STREQ(role, "normal") ? "normal_dx" : role;
-      if (const char *error = bke::material_paint::evaluate(
-              stack, channel, tile, std::min(size, 128), pixels, strength))
+      if (const char *error = bke::material_paint::evaluate_delivery(
+              material, channel, tile, pixels, strength))
       {
         return error;
       }
@@ -448,7 +450,7 @@ static wmOperatorStatus export_exec(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, "Cannot create temporary output directory");
     return OPERATOR_CANCELLED;
   }
-  const char *error = export_tiles(material->native_paint,
+  const char *error = export_tiles(*material,
                                    stage.c_str(),
                                    RNA_boolean_get(op->ptr, "directx"),
                                    RNA_float_get(op->ptr, "normal_strength"));

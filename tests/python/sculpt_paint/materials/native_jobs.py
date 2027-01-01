@@ -10,6 +10,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from native_eval import evaluate
+from native_export import export, verify as verify_maps
+from steel_test import view, samples, activate, paint, pixels
 from native_publish import publish, outputs, verify
 
 folder = Path(sys.argv[-1]).resolve()
@@ -103,6 +105,52 @@ def exercise():
         yield .05
     assert all(a != b for a, b in zip(sample(), original))
     verify(height=True)
+    # Introduce a pending localized edit while continuous publication is paused.
+    # This leaves the actual ImBuf brush rectangles for both export and the worker.
+    mat = bpy.context.object.active_material
+    layer = stack.entries[stack.entries[stack.active_uid].parent_uid].parent_uid
+    effect = stack.add('EFFECT', parent_uid=layer, role='color.UV_FILL')
+    effect.value = (1.3, -.75, .2, -.12)
+    target = stack.add('TARGET', image=source, role='UV_TEXTURE', parent_uid=effect.uid)
+    target.value = (.25, 1, 0, 0)
+    blur = stack.add('EFFECT', parent_uid=layer, role='color.BLUR')
+    blur.value = (3, 0, 1, 0)
+    with bpy.context.temp_override(**view()):
+        bpy.ops.view3d.view_axis(type='FRONT')
+        bpy.ops.view3d.view_selected()
+    bpy.ops.paint.texture_paint_toggle()
+    stack.select(stack.active_uid)
+    ctx = view()
+    activate(ctx, 'Gouache').use_alpha = True
+    region = ctx['region']
+    events = samples(lambda u, v: (region.width*(.42+.08*u), region.height*.5), 'line', 20)
+    live_key = "_gu_native_live_v1"
+    token = mat[live_key]
+    mat[live_key] = 0
+    before = pixels(managed[1])
+    try:
+        paint(view(), events)
+    finally:
+        mat[live_key] = token
+    expected = evaluate('color').ravel()
+    assert np.any(before != expected)
+    np.testing.assert_array_equal(pixels(managed[1]), before)
+    export(folder/'pending')
+    verify_maps(folder/'pending')
+    np.testing.assert_array_equal(pixels(managed[1]), before)
+    assert schedule(live=True) == {'FINISHED'}
+    start = time.monotonic()
+    while np.array_equal(pixels(managed[1]), before):
+        assert time.monotonic() - start < 8
+        yield .05
+    verify(height=True)
+    assert schedule(live=True) == {'FINISHED'}
+    yield .45
+    verify(height=True)
+    export(folder/'current')
+    verify_maps(folder/'current')
+    bpy.ops.paint.texture_paint_toggle()
+    print("PASS pending transformed stroke, immutable export, partial and unchanged live jobs", flush=True)
     if sys.platform.startswith("linux"):
         import resource
         print("PEAK RSS MiB", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, flush=True)

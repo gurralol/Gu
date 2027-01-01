@@ -120,7 +120,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.4d Limit brush and undo refresh to materials referencing touched images. Check shared sources and unrelated edits.
 - [x] 17.4e Refresh live outputs while dragging in both paint editors and restore previews on Escape. Verify committed and undone pixels.
 - [x] 17.4f Propagate texture edits through transformed bilinear UV fills with filter halos and address modes.
-- [ ] 17.4g Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
+- [x] 17.4g Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
 - [x] 17.5a Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
 - [x] 17.5b Connect job publication to visible production outputs. Measure end-to-end memory, including decoded image buffers and all active channels.
 - [x] 17.6a Measure a bounded GPU compositor on dense sRGB layers and verify full-frame CPU parity with explicit CPU-only fallback.
@@ -718,6 +718,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3l — Tested all 21 baked generator masks on two tiles including mirrored nonuniform scale and rotation against legacy CPU output, then saved and reopened. Singular transforms refused at import and evaluation. Group, storage, filter, anchor and corpus tests passed. World coordinates bind to the explicitly supplied matrix. Later object movement does not rebind the material automatically.
 
 17.2f — All five mask and channel filters plus uniform, alternate UV, object and triplanar fills matched CPU references. Coordinates and corner normals are packed once per binding, with editable projection and texture values. Three scattered brush edits with wrapped blur matched full results after conservative global invalidation. Regular UV edits retained partial updates. Mesh maps, export, storage, UI and foreground jobs passed. Mesh binding is fixed at import.
+
+17.4g — Foreground scheduled partial and unchanged jobs matched full results after a brush edit through a rotated mirrored fill and wrapped blur. Pending and current EXR deliveries matched exact independent evaluation without changing live outputs. Live, incremental, export and five-process recovery passed. Dirty masks now limit final compositing and publication. Snapshot compilation still stages full input planes. Only premultiplied color can reuse live pixels for exact delivery, so scalar channels recompute.
 
 ## Part II — Harden and optimize native sculpt layers
 

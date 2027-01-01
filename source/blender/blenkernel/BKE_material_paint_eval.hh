@@ -49,6 +49,13 @@ const char *evaluate(const MaterialPaintData &stack,
                      MutableSpan<float4> output,
                      float normal_strength = 4.0f);
 
+/** Export using a validated live color cache when possible, without updating it. */
+const char *evaluate_delivery(Material &material,
+                              StringRef role,
+                              int tile,
+                              MutableSpan<float4> output,
+                              float strength);
+
 /** Return false without touching any source if the CPU reference is required. */
 bool evaluate_gpu(const MaterialPaintData &stack,
                   StringRef role,

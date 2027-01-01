@@ -1696,46 +1696,18 @@ static std::string settings_key(const MaterialPaintData &stack,
   return key;
 }
 
-static const char *refresh_tile(const MaterialPaintData &stack,
-                            const StringRef role,
-                            const int tile,
-                            const int block,
-                            const float strength,
-                            Image &image,
-                            ImBuf &buffer,
-                            const bool create,
-                            int &r_changed_blocks,
-                            const bool managed)
+/* Keep one dependency footprint for live updates, asynchronous jobs and delivery. */
+static const char *dirty_blocks(const MaterialPaintData &stack,
+                                const StringRef role,
+                                const int tile,
+                                const int block,
+                                Image &image,
+                                const TilePreview *state,
+                                bool &full,
+                                Array<uint8_t> &dirty)
 {
   using Kind = imbuf::partial_update::Changes::Kind;
   const int size = stack.resolution;
-  r_changed_blocks = 0;
-  if (block < 1 || block > size || size > 8192 || buffer.x != size || buffer.y != size ||
-      !buffer.float_data() || buffer.channels != 4)
-  {
-    return "Invalid preview dimensions";
-  }
-  if (const char *error = validate(stack)) {
-    return error;
-  }
-  auto &cache = image.runtime->paint_preview;
-  if (cache && managed != cache->managed) {
-    return "Cannot change ownership of a paint preview";
-  }
-  if (!managed && !create && (!cache || image.id.us || BKE_image_is_dirty(&image) ||
-                              image.source != IMA_SRC_GENERATED))
-  {
-    return "Only unused, unedited native previews can be refreshed";
-  }
-  IMB_partial_update_flush(&buffer);
-  /* A diagnostic image holds one tile at a time. Live UDIMs have one buffer per tile. */
-  const int slot = managed ? tile : 0;
-  TilePreview *state = cache ? cache->tiles.lookup_ptr(slot) : nullptr;
-  if (!create && state && IMB_partial_update_collect(&buffer, state->revision).kind != Kind::None) {
-    return "Preview was edited or replaced";
-  }
-  std::string key = settings_key(stack, role, tile, strength);
-  bool full = create || !state || state->settings != key;
   int halo = ELEM(role, "normal", "normal_dx") ? 1 : 0;
   bool periodic = false;
   for (const PaintStackItem &item : stack.items) {
@@ -1750,7 +1722,7 @@ static const char *refresh_tile(const MaterialPaintData &stack,
     }
   }
   const int side = (size + block - 1) / block;
-  Array<uint8_t> dirty(int64_t(side) * side, 0);
+  dirty = Array<uint8_t>(int64_t(side) * side, 0);
   ImageUser user{};
   BKE_imageuser_default(&user);
   user.tile = tile;
@@ -1845,6 +1817,54 @@ static const char *refresh_tile(const MaterialPaintData &stack,
   }
   if (full) {
     dirty.fill(1);
+  }
+  return nullptr;
+}
+
+static const char *refresh_tile(const MaterialPaintData &stack,
+                            const StringRef role,
+                            const int tile,
+                            const int block,
+                            const float strength,
+                            Image &image,
+                            ImBuf &buffer,
+                            const bool create,
+                            int &r_changed_blocks,
+                            const bool managed)
+{
+  using Kind = imbuf::partial_update::Changes::Kind;
+  const int size = stack.resolution;
+  r_changed_blocks = 0;
+  if (block < 1 || block > size || size > 8192 || buffer.x != size || buffer.y != size ||
+      !buffer.float_data() || buffer.channels != 4)
+  {
+    return "Invalid preview dimensions";
+  }
+  if (const char *error = validate(stack)) {
+    return error;
+  }
+  auto &cache = image.runtime->paint_preview;
+  if (cache && managed != cache->managed) {
+    return "Cannot change ownership of a paint preview";
+  }
+  if (!managed && !create && (!cache || image.id.us || BKE_image_is_dirty(&image) ||
+                              image.source != IMA_SRC_GENERATED))
+  {
+    return "Only unused, unedited native previews can be refreshed";
+  }
+  IMB_partial_update_flush(&buffer);
+  /* A diagnostic image holds one tile at a time. Live UDIMs have one buffer per tile. */
+  const int slot = managed ? tile : 0;
+  TilePreview *state = cache ? cache->tiles.lookup_ptr(slot) : nullptr;
+  if (!create && state && IMB_partial_update_collect(&buffer, state->revision).kind != Kind::None) {
+    return "Preview was edited or replaced";
+  }
+  std::string key = settings_key(stack, role, tile, strength);
+  bool full = create || !state || state->settings != key;
+  const int side = (size + block - 1) / block;
+  Array<uint8_t> dirty;
+  if (const char *error = dirty_blocks(stack, role, tile, block, image, state, full, dirty)) {
+    return error;
   }
   r_changed_blocks = std::count(dirty.begin(), dirty.end(), uint8_t(1));
   if (r_changed_blocks == 0) {
@@ -1946,6 +1966,58 @@ static const char *live_images(Material &material, Image *(&outputs)[4])
   return nullptr;
 }
 
+/* Live color has the same premultiplied representation as the reference evaluator.
+ * Scalar live images are straight and must be recomputed to avoid rounding changes.
+ * Never modify the published image when exporting an uncommitted source edit. */
+const char *evaluate_delivery(Material &material,
+                              const StringRef role,
+                              const int tile,
+                              MutableSpan<float4> output,
+                              const float strength)
+{
+  const MaterialPaintData &stack = material.native_paint;
+  const int size = stack.resolution;
+  const int block = std::min(size, 128);
+  Image *outputs[4] = {};
+  if (role != "color" || size < 1 || size > 8192 || output.size() != int64_t(size) * size ||
+      validate(stack) || live_images(material, outputs) || !outputs[0])
+  {
+    return evaluate(stack, role, tile, block, output, strength);
+  }
+  Image &image = *outputs[0];
+  const auto &cache = image.runtime->paint_preview;
+  const TilePreview *state = cache && cache->managed ? cache->tiles.lookup_ptr(tile) : nullptr;
+  if (!state || state->settings != settings_key(stack, role, tile, 4)) {
+    return evaluate(stack, role, tile, block, output, strength);
+  }
+  ImageUser user{};
+  BKE_imageuser_default(&user);
+  user.tile = tile;
+  ImBuf *buf = BKE_image_acquire_ibuf(&image, &user, nullptr);
+  bool full = true;
+  if (buf && buf->float_data() && buf->x == size && buf->y == size && buf->channels == 4) {
+    IMB_partial_update_flush(buf);
+    if (IMB_partial_update_collect(buf, state->revision).kind ==
+        imbuf::partial_update::Changes::Kind::None)
+    {
+      output.copy_from({reinterpret_cast<const float4 *>(buf->float_data()), output.size()});
+      full = false;
+    }
+  }
+  BKE_image_release_ibuf(&image, buf, nullptr);
+  if (full) {
+    return evaluate(stack, role, tile, block, output, strength);
+  }
+  Array<uint8_t> dirty;
+  if (const char *error = dirty_blocks(stack, role, tile, block, image, state, full, dirty)) {
+    return error;
+  }
+  if (!dirty.as_span().contains(1)) {
+    return nullptr;
+  }
+  return evaluate_impl(stack, role, tile, block, output, strength, dirty);
+}
+
 static const char *refresh_live_stack(Material &material,
                                       const MaterialPaintData &stack,
                                       const bool pack)
@@ -2039,6 +2111,8 @@ struct Snapshot {
   Vector<Array<float, 0>> floats;
   Vector<Array<uint8_t, 0>> bytes;
   Array<float4> output;
+  Array<uint8_t> dirty;
+  imbuf::ChangesetID destination_revision = -1;
   uint32_t destination_uid = 0;
   int64_t pixel_bytes = 0;
 };
@@ -2155,6 +2229,17 @@ const char *snapshot_live(Material &material,
     }
     budget -= snapshot->pixel_bytes;
     snapshot->destination_uid = image.id.session_uid;
+    const auto &cache = image.runtime->paint_preview;
+    const TilePreview *state = cache && cache->managed ? cache->tiles.lookup_ptr(tile) : nullptr;
+    if (state && state->settings == settings_key(stack, live_roles[i], tile, 4)) {
+      bool full = false;
+      if (const char *error = dirty_blocks(
+              stack, live_roles[i], tile, 128, image, state, full, snapshot->dirty))
+      {
+        return error;
+      }
+      snapshot->destination_revision = state->revision;
+    }
     jobs.append(std::move(snapshot));
   }
   return nullptr;
@@ -2192,6 +2277,7 @@ bool publish_live(Material &material, const Span<std::shared_ptr<Snapshot>> jobs
     const auto &cache = image.runtime->paint_preview;
     const TilePreview *state = cache ? cache->tiles.lookup_ptr(job.tile) : nullptr;
     if ((cache && !cache->managed) ||
+        (!job.dirty.is_empty() && (!state || state->revision != job.destination_revision)) ||
         IMB_partial_update_collect(buffer, state ? state->revision : job.revision).kind !=
             imbuf::partial_update::Changes::Kind::None)
     {
@@ -2203,8 +2289,32 @@ bool publish_live(Material &material, const Span<std::shared_ptr<Snapshot>> jobs
     const Snapshot &job = *jobs[i];
     Image &image = *outputs[i];
     ImBuf &buffer = *buffers[i];
-    memcpy(buffer.float_data_for_write(), job.output.data(), job.output.as_span().size_in_bytes());
-    IMB_partial_update_mark_full(&buffer);
+    if (job.dirty.is_empty()) {
+      memcpy(buffer.float_data_for_write(), job.output.data(), job.output.as_span().size_in_bytes());
+      IMB_partial_update_mark_full(&buffer);
+    }
+    else {
+      if (!job.dirty.as_span().contains(1)) {
+        continue;
+      }
+      constexpr int block = 128;
+      const int side = (job.size + block - 1) / block;
+      float *dst = buffer.float_data_for_write();
+      for (const int64_t index : job.dirty.index_range()) {
+        if (!job.dirty[index]) {
+          continue;
+        }
+        const int x = index % side * block;
+        const int y = index / side * block;
+        const int xmax = std::min(x + block, job.size);
+        const int ymax = std::min(y + block, job.size);
+        for (int row = y; row < ymax; row++) {
+          const int offset = row * job.size + x;
+          memcpy(dst + 4 * offset, job.output.data() + offset, (xmax - x) * sizeof(float4));
+        }
+        IMB_partial_update_mark_region(&buffer, {x, xmax, y, ymax});
+      }
+    }
     IMB_partial_update_flush(&buffer);
     auto &cache = image.runtime->paint_preview;
     if (!cache) {
@@ -2228,7 +2338,9 @@ bool render_snapshot(Snapshot &snapshot, const int2 focus, const FunctionRef<boo
   Vector<int2> order;
   for (int y = 0; y < side; y++) {
     for (int x = 0; x < side; x++) {
-      order.append(int2(x, y) * block);
+      if (snapshot.dirty.is_empty() || snapshot.dirty[y * side + x]) {
+        order.append(int2(x, y) * block);
+      }
     }
   }
   std::stable_sort(order.begin(), order.end(), [&](const int2 a, const int2 b) {
