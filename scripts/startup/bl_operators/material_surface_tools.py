@@ -83,7 +83,7 @@ class MaterialSurfaceSettings(PropertyGroup):
     travel: FloatProperty(name="Travel", min=.0001, default=.65, subtype='DISTANCE')
     turbulence: FloatProperty(name="Turbulence", subtype='FACTOR', min=0., max=1., default=.46)
     mode: EnumProperty(name="Region", items=MODES)
-    native_tool: EnumProperty(name="Tool", items=TOOLS[:3] + TOOLS[-1:] + TOOLS[3:5] + TOOLS[6:7], update=_refresh_tools)
+    native_tool: EnumProperty(name="Tool", items=TOOLS[:3] + TOOLS[-1:] + TOOLS[3:5] + TOOLS[6:7] + TOOLS[5:6], update=_refresh_tools)
     native_mode: EnumProperty(name="Region", items=MODES)
     action: EnumProperty(name="Coverage", items=[
         ('ADD', "Add", "Reveal the chosen area"), ('SUBTRACT', "Subtract", "Erase the chosen area"),
@@ -116,7 +116,7 @@ def stack_for(context):
 
 
 NATIVE_FIELDS = {tool: tuple(key for key in source.FIELDS[tool] if key != 'opacity')
-                 for tool in ('RIBBON', 'STITCHES', 'TRAILS', 'PROJECTION', 'STAMP')}
+                 for tool in ('RIBBON', 'STITCHES', 'TRAILS', 'PROJECTION', 'STAMP', 'CLONE')}
 NATIVE_FIELDS['DECAL'] = ('width', 'scale', 'rotation', 'depth', 'angle', 'wrap')
 
 

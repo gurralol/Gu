@@ -908,6 +908,7 @@ static const char *material_mark(bContext *C, wmOperator &op, Material &material
     return "Place a material stamp on this texture set";
   }
   const PaintRegion &region = regions.first();
+  const bool clone = RNA_enum_get(op.ptr, "path_tool") == 7;
   const int size = stack.resolution;
   const char *roles[] = {"color", "roughness", "metallic", "height", "tangent_normal"};
   Image *images[5] = {};
@@ -941,7 +942,7 @@ static const char *material_mark(bContext *C, wmOperator &op, Material &material
                              channel == 1 ? float3(sample.roughness) :
                              channel == 2 ? float3(sample.metallic) :
                              channel == 3 ? float3(sample.height) : sample.normal;
-          pixels[int(xy.y) * size + int(xy.x)] = float4(rgb, sample.alpha);
+          pixels[int(xy.y) * size + int(xy.x)] = float4(rgb, clone && channel ? sample.data_alpha[channel - 1] : sample.alpha);
         }
         BKE_image_release_ibuf(image, buf, nullptr);
       }
@@ -949,11 +950,11 @@ static const char *material_mark(bContext *C, wmOperator &op, Material &material
     IDPropertyTemplate value{};
     value.array.type = IDP_DOUBLE;
     value.array.len = region.recipe.size();
-    IDProperty *recipe = IDP_New(IDP_ARRAY, &value, "_gu_native_stamp");
+    IDProperty *recipe = IDP_New(IDP_ARRAY, &value, clone ? "_gu_native_clone" : "_gu_native_stamp");
     memcpy(IDP_array_double_get(recipe), region.recipe.data(), region.recipe.as_span().size_in_bytes());
     IDP_AddToGroup(IDP_EnsureProperties(&images[0]->id), recipe);
     PaintStackItem *layer = nullptr;
-    if (const char *error = append(stack, PAINT_STACK_LAYER, "Material Stamp", nullptr, nullptr,
+    if (const char *error = append(stack, PAINT_STACK_LAYER, clone ? "Aligned Clone" : "Material Stamp", nullptr, nullptr,
                                    nullptr, nullptr, nullptr, layer)) {
       return error;
     }
@@ -1003,7 +1004,7 @@ static const char *material_mark(bContext *C, wmOperator &op, Material &material
 
 static const char *record(bContext *C, wmOperator &op, Material &material, Object &object)
 {
-  if (RNA_enum_get(op.ptr, "path_tool") == 6) {
+  if (ELEM(RNA_enum_get(op.ptr, "path_tool"), 6, 7)) {
     return material_mark(C, op, material, object);
   }
   Main &main = *CTX_data_main(C);

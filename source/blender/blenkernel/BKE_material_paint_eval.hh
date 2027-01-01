@@ -16,9 +16,18 @@ struct Depsgraph;
 struct Main;
 struct Material;
 struct MaterialPaintData;
+struct PaintStackItem;
 struct Image;
 struct ImBuf;
 namespace bke::material_paint {
+
+/** Sample a single layer at selected linear pixel offsets, in associated linear RGBA. */
+const char *sample_layer(const MaterialPaintData &stack,
+                         const PaintStackItem &layer,
+                         StringRef role,
+                         int tile,
+                         Span<int> indices,
+                         MutableSpan<float4> output);
 
 /** Native channel formats. Unregistered user channels are linear scalar data. */
 bool color_channel(StringRef role);

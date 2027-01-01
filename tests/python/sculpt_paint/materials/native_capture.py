@@ -127,8 +127,14 @@ def exercise():
         yield .45
         assert not any(op.bl_idname == name for op in window.modal_operators)
 
+    aligned = '--aligned' in sys.argv
+    if aligned:
+        canvas().pixels[:] = (.8, .2, .4, 1) * (128 * 128)
+        canvas().update()
+        canvas().pack()
+        bpy.ops.ed.undo_push(message="Clone source")
     before = np.array(canvas().pixels[:])
-    mark = '--material-stamp' in sys.argv
+    mark = aligned or '--material-stamp' in sys.argv
     if mark or set(sys.argv) & {'--region', '--ribbon', '--stitches', '--trails', '--decal', '--projector'}:
         path = '--region' not in sys.argv
         if path:
@@ -145,7 +151,7 @@ def exercise():
                 ctx.scene.material_surface.trail = 'IMPACT'
                 ctx.scene.material_surface.travel = .24
             if mark:
-                ctx.scene.material_surface.native_tool = 'STAMP'
+                ctx.scene.material_surface.native_tool = 'CLONE' if aligned else 'STAMP'
             ctx.scene.material_surface.width = .24
             ctx.scene.material_surface.spacing = .26
         with ctx.temp_override(area=area, region=region):
@@ -174,7 +180,7 @@ def exercise():
         painted = np.array(canvas().pixels[:])
         assert np.any(painted != before)
         if mark:
-            assert '_gu_native_stamp' in canvas()
+            assert ('_gu_native_clone' if aligned else '_gu_native_stamp') in canvas()
         else:
             assert canvas()['_gu_native_dabs']['count'] == 1
         assert bpy.ops.ed.undo() == {'FINISHED'}

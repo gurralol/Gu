@@ -1650,6 +1650,42 @@ static const char *compile_passes(const MaterialPaintData &stack,
   return compiler.compile(role, passes, nullptr);
 }
 
+const char *sample_layer(const MaterialPaintData &stack,
+                         const PaintStackItem &layer,
+                         const StringRef role,
+                         const int tile,
+                         const Span<int> indices,
+                         MutableSpan<float4> output)
+{
+  const int64_t count = int64_t(stack.resolution) * stack.resolution;
+  if (indices.size() != output.size() || layer.kind != PAINT_STACK_LAYER || (layer.flags & Clip)) {
+    return "Select an independent source layer";
+  }
+  for (const int index : indices) {
+    if (index < 0 || index >= count) {
+      return "Invalid source pixel";
+    }
+  }
+  if (!child(stack, layer, PAINT_STACK_CHANNEL, role)) {
+    output.fill(float4(0));
+    return nullptr;
+  }
+  int64_t limit = 2LL << 30;
+  std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
+                                                                  BKE_image_pool_free);
+  Vector<Pass> passes;
+  EffectCompiler compiler{stack, tile, pool.get(), limit, {}, {}};
+  if (const char *error = compiler.compile(role, passes, &layer)) {
+    return error;
+  }
+  threading::parallel_for(indices.index_range(), 2048, [&](IndexRange range) {
+    for (const int64_t i : range) {
+      output[i] = composite_pixel(passes, indices[i], color_channel(role), role == "height");
+    }
+  });
+  return nullptr;
+}
+
 const char *style_preview(const MaterialPaintData &stack, int tile, MutableSpan<float4> output)
 {
   if (const char *error = validate(stack)) {

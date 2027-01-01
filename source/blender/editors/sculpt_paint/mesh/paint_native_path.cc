@@ -11,6 +11,7 @@
 #include "BLI_rand.hh"
 #include "BLI_index_mask.hh"
 #include "BLI_math_matrix.hh"
+#include "BLI_math_rotation_c.hh"
 #include "BLI_math_geom_c.hh"
 #include "BLI_math_vector.hh"
 #include "DNA_object_types.h"
@@ -186,7 +187,7 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
     }
   }
   RNA_END;
-  const int count = handles.size();
+  int count = handles.size();
   if (!valid || (!projection && count < (trails || decal || stamping ? 1 : 2 + int(closed))) || count > 256) {
     return "Place two to 256 valid handles, at least three for a loop";
   }
@@ -247,6 +248,23 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
     recipe.append(weights.z);
     return true;
   };
+  clone = RNA_enum_get(op.ptr, "path_tool") == 7;
+  if (clone) {
+    RNA_string_get(op.ptr, "path_source_layer", source_layer);
+    float3 source_normal;
+    if (handles.first().manual || !bind(handles.first().point, false) ||
+        !closest(handles.first().point, source_origin, source_normal) ||
+        !closest(handles[1].point, center, normal))
+    {
+      return "Pick source and destination on visible surfaces";
+    }
+    rotation_between_vecs_to_mat3(to_source.ptr(), normal, source_normal);
+    handles.remove(0);
+    if (--count == 1) {
+      low = high = center;
+      return bind(center, false) ? nullptr : "Cannot bind clone destination";
+    }
+  }
   if (stamping) {
     stamp.kind = RNA_enum_get(op.ptr, "path_mark");
     stamp.radius = width * .5f;
@@ -580,6 +598,10 @@ float NativeSurfacePath::coverage(const float3 point, const float3 normal, const
     return 0;
   }
   const float radius = width * 0.5f;
+  if (clone && segments.is_empty()) {
+    return math::dot(this->normal, normal) > .05f ?
+               std::clamp((1 - math::distance(point, center) / radius) * 10, 0.0f, 1.0f) : 0;
+  }
   float best = 1, value = 0;
   for (int i = 0; i < bounds.size();) {
     const Bounds &node = bounds[i];
@@ -668,11 +690,13 @@ void native_path_properties(wmOperatorType *ot)
       {4, "DECAL", 0, "Decal", ""},
       {5, "PROJECTION", 0, "Projection", ""},
       {6, "STAMP", 0, "Material Stamp", ""},
+      {7, "CLONE", 0, "Aligned Clone", ""},
       {0, nullptr, 0, nullptr, nullptr}};
   static const EnumPropertyItem kinds[] = {
       {0, "RAIN", 0, "Rain", ""}, {1, "DRIP", 0, "Drips", ""}, {2, "CRACK", 0, "Cracks", ""},
       {3, "IMPACT", 0, "Impact Scatter", ""}, {0, nullptr, 0, nullptr, nullptr}};
   static const float field[] = {0, 0, -1};
+  RNA_def_string(ot->srna, "path_source_layer", nullptr, 128, "Source Layer", "");
   RNA_def_enum(ot->srna, "path_trail", kinds, 0, "Pattern", "");
   RNA_def_float_vector(ot->srna, "path_field", 3, field, -1, 1, "Field", "", -1, 1);
   RNA_def_int(ot->srna, "path_steps", 18, 2, 128, "Steps", "", 2, 128);

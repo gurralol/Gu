@@ -9,7 +9,10 @@
 #include "BKE_lib_id.hh"
 #include "BKE_material.hh"
 #include "BKE_material_paint.hh"
+#include "BKE_material_paint_eval.hh"
 #include "BKE_mesh.hh"
+#include "BLI_math_geom_c.hh"
+#include "BLI_math_matrix.hh"
 #include "BKE_object.hh"
 #include "BLI_array.hh"
 #include "BLI_listbase.hh"
@@ -129,6 +132,122 @@ static Array<bool> select_faces(const Mesh &mesh,
   return selected;
 }
 
+struct CloneBatch {
+  Vector<int> indices, destinations;
+  Vector<float3x3> transforms;
+
+  const char *resolve(PaintRegion &region, const NativeSurfacePath &path, const int tile) const
+  {
+    using namespace bke::material_paint;
+    const MaterialPaintData &stack = region.material->native_paint;
+    const PaintStackItem *source = nullptr;
+    if (*path.source_layer) {
+      for (const PaintStackItem &item : stack.items) {
+        if (item.kind == PAINT_STACK_LAYER && STREQ(item.name, path.source_layer)) {
+          if (source) {
+            return "Choose a unique source layer name";
+          }
+          source = &item;
+        }
+      }
+    }
+    else {
+      source = find(stack, stack.active_uid);
+      for (int i = 0; source && source->kind != PAINT_STACK_LAYER && i < 32; i++) {
+        source = find(stack, source->parent_uid);
+      }
+    }
+    if (!source || source->kind != PAINT_STACK_LAYER) {
+      return "Choose an aligned clone source layer";
+    }
+    const char *roles[] = {"color", "roughness", "metallic", "height", "tangent_normal"};
+    Array<float4> values(indices.size());
+    for (int channel = 0; channel < 5; channel++) {
+      if (const char *error = sample_layer(stack, *source, roles[channel], tile, indices, values)) {
+        return error;
+      }
+      for (const int64_t i : indices.index_range()) {
+        const float4 value = values[i];
+        if (!(value.w > 0)) {
+          continue;
+        }
+        const int dest = destinations[i];
+        MaterialSample &sample = region.samples[dest];
+        const float3 rgb = value.xyz() / value.w;
+        const float alpha = value.w * region.fill[dest].w;
+        if (!channel) {
+          sample.alpha = alpha;
+          sample.color = rgb;
+          continue;
+        }
+        sample.data_alpha[channel - 1] = alpha;
+        switch (channel) {
+          case 1: sample.roughness = rgb.x; break;
+          case 2: sample.metallic = rgb.x; break;
+          case 3: sample.height = rgb.x; break;
+          case 4: sample.normal = transforms[i] * (rgb - .5f) + .5f; break;
+        }
+      }
+    }
+    return nullptr;
+  }
+};
+
+static const char *clone_hit(const Mesh &mesh,
+                             const Span<float2> uv,
+                             const NativeSurfacePath &path,
+                             const float3 point,
+                             const float3x3 &destination,
+                             const Set<int> &tiles,
+                             const float4 pixel,
+                             Map<int, CloneBatch> &batches,
+                             int64_t &limit,
+                             PaintRegion &region)
+{
+  const float3 p = path.source_origin + path.to_source * (point - path.center);
+  BVHTreeNearest hit{};
+  hit.index = -1;
+  hit.dist_sq = path.width * path.width * .25f;
+  if (BLI_bvhtree_find_nearest(path.tree.tree, p, &hit, path.tree.nearest_callback, &path.tree) < 0) {
+    return nullptr;
+  }
+  const int3 tri = mesh.corner_tris()[hit.index];
+  const Span<int> verts = mesh.corner_verts();
+  const float3 a = path.positions[verts[tri.x]], b = path.positions[verts[tri.y]],
+               c = path.positions[verts[tri.z]];
+  float3 weights;
+  interp_weights_tri_v3(weights, a, b, c, hit.co);
+  const float2 tex = weights.x * uv[tri.x] + weights.y * uv[tri.y] + weights.z * uv[tri.z];
+  if (!(tex.x >= 0 && tex.x < 10 && tex.y >= 0 && tex.y < 100)) {
+    return nullptr;
+  }
+  const int tile = 1001 + int(tex.x) + 10 * int(tex.y);
+  if (!tiles.contains(tile)) {
+    return nullptr;
+  }
+  const float2 u = uv[tri.y] - uv[tri.x], v = uv[tri.z] - uv[tri.x];
+  const float det = u.x * v.y - u.y * v.x;
+  if (!(std::abs(det) > 1e-10f)) {
+    return "Restore nondegenerate UVs on the clone source";
+  }
+  const float3 tangent = math::normalize((v.y * (b - a) - u.y * (c - a)) / det);
+  const float3 normal = math::normalize(math::cross(b - a, c - a));
+  const float3 bitangent = math::cross(normal, tangent) * (det < 0 ? -1.0f : 1.0f);
+  if (--limit < 0) {
+    return "Split aligned clones into smaller marks";
+  }
+  const int size = region.material->native_paint.resolution;
+  const int2 xy = math::min(int2((tex - math::floor(tex)) * size), int2(size - 1));
+  CloneBatch &batch = batches.lookup_or_add_default(tile);
+  batch.indices.append(xy.y * size + xy.x);
+  batch.destinations.append(region.samples.size());
+  batch.transforms.append(math::transpose(path.to_source * destination) *
+                          float3x3(tangent, bitangent, normal));
+  region.samples.append(MaterialSample{});
+  region.fill.append(pixel);
+  return nullptr;
+}
+
 static const char *rasterize(const Mesh &mesh,
                              const Span<float2> uv,
                              const Span<Material *> materials,
@@ -142,23 +261,42 @@ static const char *rasterize(const Mesh &mesh,
   const MaterialPaintData &stack = region.material->native_paint;
   Image *image = bke::material_paint::active_image(stack);
   const int size = stack.resolution;
-  if (!image || size <= 0 || size > 8192) {
+  const bool stamping = path && (path->clone || !path->stamp.placements.is_empty());
+  if ((!image && !stamping) || size <= 0 || size > 8192) {
     return "Select an unlocked paint canvas on each texture set";
   }
   const Span<int3> tris = mesh.corner_tris();
   const Span<int> faces = mesh.corner_tri_faces();
   Array<uint8_t> seen(path ? 0 : int64_t(size) * size);
-  const bool stamping = path && !path->stamp.placements.is_empty();
+  Map<int, CloneBatch> batches;
   const bool decal = path && path->decal && !path->stencil;
   if (decal && (size > 4096 || !STREQ(image->colorspace_settings.name, "sRGB"))) {
     return "Choose an sRGB paint canvas up to 4096 for decals";
   }
   Array<float3> colors(decal ? int64_t(size) * size : 0);
   Array<float> coverage(path && !stamping ? int64_t(size) * size : 0);
-  for (const ImageTile &tile : image->tiles) {
+  Set<int> tiles;
+  if (stamping) {
+    for (const PaintStackItem &item : stack.items) {
+      if (item.image && item.image->source == IMA_SRC_TILED) {
+        for (const ImageTile &tile : item.image->tiles) {
+          tiles.add(tile.tile_number);
+        }
+      }
+    }
+    if (tiles.is_empty()) {
+      tiles.add(1001);
+    }
+  }
+  else {
+    for (const ImageTile &tile : image->tiles) {
+      tiles.add(tile.tile_number);
+    }
+  }
+  for (const int number : tiles) {
     seen.fill(0);
     coverage.fill(0);
-    const int number = tile.tile_number;
+
     const float4 *map = ids.role ? ids.pixels(stack, number) : nullptr;
     if (ids.role && !map) {
       return "Each texture set needs one packed float ID map covering every tile";
@@ -214,7 +352,18 @@ static const char *rasterize(const Mesh &mesh,
           const int index = y * size + x;
           if (path) {
             const float3 world = base + float(p) * edge_u + float(q) * edge_v;
-            if (stamping) {
+            if (path->clone) {
+              const float weight = path->coverage(world, normal, face);
+              if (weight > 0) {
+                if (const char *error = clone_hit(mesh, uv, *path, world,
+                                                  float3x3(tangent, bitangent, normal), tiles,
+                                                  float4(x, y, number, weight), batches, limit, region))
+                {
+                  return error;
+                }
+              }
+            }
+            else if (stamping) {
               const double3 position = double3(base) + p * double3(edge_u) + q * double3(edge_v);
               const auto sample = path->stamp.sample(position, normal, tangent, bitangent);
               if (sample.alpha > 0) {
@@ -283,6 +432,20 @@ static const char *rasterize(const Mesh &mesh,
           runs.append(float4(start, y, number, x - start));
         }
       }
+    }
+  }
+  if (path && path->clone) {
+    for (const auto &batch : batches.items()) {
+      if (const char *error = batch.value.resolve(region, *path, batch.key)) {
+        return error;
+      }
+    }
+    bool covered = false;
+    for (const MaterialSample &sample : region.samples) {
+      covered |= sample.alpha > 0 || math::reduce_max(sample.data_alpha) > 0;
+    }
+    if (!covered) {
+      return "No visible source pixels under the aligned clone";
     }
   }
   return !ids.role && region.fill.is_empty() ? "Selected region has no covered paint texels" : nullptr;
@@ -357,7 +520,7 @@ const char *native_region_resolve(bContext *C,
         return error;
       }
     }
-    else if (path.stamp.placements.is_empty()) {
+    else if (!path.segments.is_empty()) {
       path.build_bounds(0, path.segments.size());
     }
   }
@@ -391,7 +554,7 @@ const char *native_region_resolve(bContext *C,
       continue;
     }
     Image *canvas = bke::material_paint::active_image(mat->native_paint);
-    if (!canvas) {
+    if (!canvas && !path.clone && path.stamp.placements.is_empty()) {
       return "Select an unlocked paint canvas on each texture set";
     }
     if (!mat->native_paint.version || !ID_IS_EDITABLE(mat) || ID_IS_OVERRIDE_LIBRARY(mat) ||

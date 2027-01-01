@@ -354,3 +354,61 @@ def material_marks():
 
 
 material_marks()
+
+
+def aligned_clone():
+    from native_eval import evaluate
+    obj = setup()
+    for loop in list(obj.data.loops)[8:]:
+        uv = obj.data.uv_layers.active.uv[loop.index].vector
+        uv.x = 1.5 - uv.x
+    surface = surf.Surface(obj, obj.data)
+    points = [handle(surface, x, .5) for x in (.5, 2.5, 3.5)]
+    obj.data.materials[0] = bpy.data.materials.new("Native")
+    stack = obj.active_material.native_paint
+    stack.initialize(resolution=64)
+    layer = stack.add('LAYER', name="Engraving")
+    layer.fill = True
+    values = dict(color=(.14, .3, .7), roughness=(.2,)*3, metallic=(.8,)*3,
+                  height=(-.35,)*3, tangent_normal=(.8, .5, .9))
+    for role, rgb in values.items():
+        channel = stack.add('CHANNEL', role=role, parent_uid=layer.uid)
+        channel.value = (*rgb, 1)
+        if role == 'metallic':
+            channel.opacity = .4
+    opt = bpy.context.scene.material_surface
+    opt.native_tool, opt.width, opt.source_layer, opt.strength = 'CLONE', .4, 'Engraving', 1
+    bpy.context.view_layer.update()
+    layer.hidden = True
+    count = len(stack.entries)
+    try:
+        tools.paint_path(bpy.context, 'CLONE', points)
+    except RuntimeError as error:
+        assert 'No visible source' in str(error), error
+    else:
+        raise AssertionError('Empty clone accepted')
+    assert len(stack.entries) == count
+    layer.hidden = False
+    tools.paint_path(bpy.context, 'CLONE', points)
+    layer.hidden = True
+    for channel in stack.entries:
+        if channel.parent_uid == layer.uid:
+            channel.value = (0, 0, 0, 1)
+    results = {}
+    values['tangent_normal'] = (.2, .5, .9)
+    for role, rgb in values.items():
+        result = results[role] = evaluate(role)
+        alpha = .4 if role == 'metallic' else 1
+        for x in (42, 54):
+            np.testing.assert_allclose(result[32, x], np.array((*rgb, 1))*alpha, atol=1e-5, err_msg=role)
+        assert result[32, 20, 3] == 0
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'clone.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        for role, expected in results.items():
+            np.testing.assert_array_equal(evaluate(role), expected)
+    print("PASS aligned clone, mirrored UV, independent alpha, empty rollback, source edit and reload")
+
+
+aligned_clone()

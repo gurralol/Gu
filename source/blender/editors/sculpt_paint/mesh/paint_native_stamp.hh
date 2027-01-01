@@ -10,6 +10,7 @@ namespace blender {
 struct MaterialSample {
   float3 color, normal;
   float roughness, metallic, height, alpha;
+  float4 data_alpha{};
 };
 
 struct MaterialStamp {

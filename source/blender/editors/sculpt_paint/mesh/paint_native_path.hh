@@ -39,6 +39,10 @@ struct NativeSurfacePath {
   int profile, cap, trail;
   bool trails;
   MaterialStamp stamp;
+  bool clone = false;
+  char source_layer[128] = {};
+  float3 source_origin;
+  float3x3 to_source;
   bool decal = false, wrap;
   bool projection = false, stencil = false, invert = false;
   float4x4 matrix, inverse;
