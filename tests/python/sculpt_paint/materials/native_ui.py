@@ -40,6 +40,7 @@ def exercise():
                                and e.parent_uid == stack.active_uid)
                 self.layout.context_pointer_set("native_pattern_channel", channel)
                 self.layout.menu_contents('MATERIAL_MT_native_pattern')
+                self.layout.menu_contents("MATERIAL_MT_native_pattern_layer")
                 self.layout.menu_contents('MATERIAL_MT_native_generator')
             drawn.append(stack.active_uid)
 

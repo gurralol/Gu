@@ -502,6 +502,19 @@ class MATERIAL_MT_native_revision(Menu):
             self.layout.label(text="Append a newer asset revision first")
 
 
+class MATERIAL_MT_native_pattern_layer(Menu):
+    bl_label = "Add Pattern Layer"
+
+    def draw(self, context):
+        from bl_operators.surface_patterns import KINDS
+        selected = native_selection(context.object.active_material.native_paint)
+        parent = selected.uid if selected and selected.kind == 'GROUP' else ""
+        for key, label, _ in KINDS:
+            if key not in {'IMAGE', 'NONE'}:
+                op = self.layout.operator('paint.native_layer', text=label)
+                op.action, op.uid, op.name, op.effect = 'PATTERN_LAYER', parent, label, 'SURFACE.' + key
+
+
 class MATERIAL_MT_native_pattern(Menu):
     bl_label = "Add Channel Pattern"
 
@@ -640,7 +653,8 @@ def draw_native_pattern(col, stack, item):
         role, _, mask = ref.role.partition('.')
         row = settings.row(align=True)
         row.prop(ref, 'hidden', text="", icon='HIDE_ON' if ref.hidden else 'HIDE_OFF', emboss=False)
-        row.label(text=role.title() + (" Mask" if mask else " Range"))
+        row.label(text=mask.title() + " Intensity" if role == 'local' else
+                  role.title() + (" Mask" if mask else " Range"))
         op = row.operator('paint.native_layer', text="", icon='X', emboss=False)
         op.action, op.uid = 'REMOVE_EFFECT', ref.uid
         response = settings.column(align=True)
@@ -823,6 +837,7 @@ def draw_native_paint(layout, context, material):
     row = layout.row(align=True)
     command(row, 'PAINT', "Paint", parent, 'ADD', name="Paint")
     command(row, 'FILL', "Fill", parent, name="Fill")
+    row.menu("MATERIAL_MT_native_pattern_layer", text="Pattern", icon='TEXTURE')
     command(row, 'GROUP', "Group", parent, 'FILE_FOLDER', name="Group")
     for item in reversed(list(stack.entries)):
         if item.kind not in {'LAYER', 'GROUP'}:
@@ -1493,6 +1508,7 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
 classes = (
     MATERIAL_MT_native_generator,
     MATERIAL_MT_native_revision,
+    MATERIAL_MT_native_pattern_layer,
     MATERIAL_MT_native_pattern,
     MATERIAL_MT_native_filter,
     MATERIAL_MT_native_anchor,

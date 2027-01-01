@@ -253,3 +253,44 @@ def commands():
 
 
 commands()
+
+
+def layer_commands():
+    bpy.ops.wm.read_factory_settings()
+    mat = bpy.context.object.active_material
+    mat.node_tree.nodes.clear()
+    op = bpy.ops.paint.native_layer
+    assert op(action='START', resolution=32) == {'FINISHED'}
+    stack = mat.native_paint
+    assert op(action='GROUP') == {'FINISHED'}
+    group = stack.active_uid
+    before = len(stack.entries), len(bpy.data.images)
+    try:
+        op(action='PATTERN_LAYER', uid=group, effect='SURFACE.UNKNOWN')
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Invalid source accepted")
+    assert before == (len(stack.entries), len(bpy.data.images)) and group == stack.active_uid
+    assert op(action='PATTERN_LAYER', uid=group, effect='SURFACE.WOOD') == {'FINISHED'}
+    layer = stack.entries[stack.active_uid]
+    assert layer.parent_uid == group and layer.fill
+    refs = {e.role: e for e in stack.entries if e.kind == 'REFERENCE'}
+    assert len(refs) == 4 and len({e.source_uid for e in refs.values()}) == 1
+    original = evaluate('color')[..., 3]
+    assert np.ptp(original) > .1
+    refs['local.color'].opacity = .4
+    refs['local.color'].invert = True
+    np.testing.assert_allclose(evaluate('color')[..., 3], (1-original)*.4, atol=1e-6)
+    next(e for e in stack.entries if e.role == 'roughness' and e.parent_uid == layer.uid).locked = False
+    np.testing.assert_array_equal(evaluate('roughness')[..., 3], original)
+    refs['local.color'].hidden = True
+    assert np.all(evaluate('color')[..., 3] == 1)
+    refs['local.color'].hidden = False
+    assert op(action='DUPLICATE', uid=layer.uid) == {'FINISHED'}
+    controls = [e.image for e in stack.entries if e.role == 'LOCAL_MASK']
+    assert len(set(controls)) == 2 and all(im.packed_file for im in controls)
+    print("PASS pattern layer commands, group, invalid rollback, per-channel controls and duplication")
+
+
+layer_commands()

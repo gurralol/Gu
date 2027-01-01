@@ -1099,7 +1099,7 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
             item.opacity = layer.opacity
             item.hidden = not layer.visible
             item.locked = layer.locked or legacy.delivery.locked
-            item.fill = layer.fill
+            item.fill = layer.fill or layer.pattern.kind != 'NONE'
             item.clip = layer.clip
             item.paint_rgb = layer.paint_rgb
             for role in paint_stack.CHANNELS:

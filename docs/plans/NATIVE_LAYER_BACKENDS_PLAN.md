@@ -131,7 +131,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3o Use the shared native surface pattern kernels for all procedural channel families including pores, fur and scale rotation.
 - [x] 17.3p Evaluate bound UV, object and triplanar patterns with packed flow, scale and density controls.
 - [x] 17.3q Evaluate layer patterns with a local control mask, independent channel responses and raw clipping coverage.
-- [ ] 17.3r Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [ ] 17.3r Sample packed grayscale image patterns with repeat addressing, linear interpolation and object or triplanar projections.
+- [ ] 17.3s Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -176,7 +177,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3g Expose full-resolution native EXR export and tile inspection in Material Properties with explicit output names.
 - [x] 18.3h Expose native channel pattern parameters, response controls and imported signal selection in Material Properties.
 - [x] 18.3i Create and link channel patterns with native commands, preserving brush selection, locks and undo.
-- [ ] 18.3j Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [x] 18.3j Create procedural layer patterns from the native layer menu and expose independent channel controls.
+- [ ] 18.3k Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -792,6 +794,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3q — Rebuilt Blender passed native_eval and native_surface_patterns. Analytic local weight, inverted response, zero intensity preserving raw clip coverage and irregular blocks matched. Verified original and edited pattern signals against Cycles and packed controls. The first wide run used the old binary for native_eval and refused the new LOCAL_MASK slot.
 
 15.4m — Native surface patterns, filters and frozen corpus conversion passed. Whole-layer object wood with a varying mesh control mask, signed height, inversion and intensity matched all four maps before and after Bake Pattern. Edited both the native size and the baked coverage. Mesh attributes are captured at conversion and require rebinding after geometry changes.
+
+18.3j — Pattern command, surface migration and foreground popup tests passed. Created a grouped wood layer, refused unsupported sources atomically, changed independent responses, hid one response and duplicated the mask. Live layers use a fill base when their pattern is disabled. Prior wide rerun passed 152 of 152.
 
 ## Part II — Harden and optimize native sculpt layers
 

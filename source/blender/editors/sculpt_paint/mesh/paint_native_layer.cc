@@ -65,6 +65,7 @@ enum LayerAction {
   UpdateAsset,
   ResetAsset,
   DisconnectAsset,
+  AddPatternLayer,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -761,7 +762,7 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
   const std::string name = RNA_string_get(op.ptr, "name");
   const std::string role = RNA_string_get(op.ptr, "channel");
   PaintStackItem *owner = uid.empty() ? nullptr : find(stack, uid.c_str());
-  if (!owner && (!uid.empty() || !ELEM(action, AddPaint, AddFill, AddGroup))) {
+  if (!owner && (!uid.empty() || !ELEM(action, AddPaint, AddFill, AddGroup, AddPatternLayer))) {
     return "Missing paint owner";
   }
   if (action == Duplicate) {
@@ -956,7 +957,7 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
   PaintStackItem *selected = nullptr;
   Image *created = nullptr;
   const auto create = [&]() -> const char * {
-    if (ELEM(action, AddPaint, AddFill, AddGroup)) {
+    if (ELEM(action, AddPaint, AddFill, AddGroup, AddPatternLayer)) {
       const auto kind = action == AddGroup ? PAINT_STACK_GROUP : PAINT_STACK_LAYER;
       if (const char *error = append(stack, kind, name.c_str(), uid.c_str(), nullptr, nullptr,
                                      nullptr, nullptr, selected))
@@ -967,7 +968,7 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
         return nullptr;
       }
       owner = selected;
-      owner->flags = action == AddFill ? Fill : PaintRGB;
+      owner->flags = action == AddPaint ? PaintRGB : Fill;
       PaintStackItem *color = nullptr;
       for (const char *channel : {"color", "roughness", "metallic", "height"}) {
         PaintStackItem *item;
@@ -983,6 +984,41 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
         else {
           item->flags |= Locked;
         }
+      }
+      if (action == AddPatternLayer) {
+        const std::string effect = RNA_string_get(op.ptr, "effect");
+        if (!StringRef(effect).startswith("SURFACE.") || !channel_pattern(effect)) {
+          return "Choose a supported surface pattern";
+        }
+        PaintStackItem *source = nullptr;
+        if (const char *error = append(stack, PAINT_STACK_EFFECT, effect.c_str() + 8,
+                                       owner->uid, nullptr, effect.c_str(), nullptr, nullptr, source))
+        {
+          return error;
+        }
+        source->value[0] = .12f;
+        source->value[1] = 7;
+        source->value[3] = 0;
+        const float white[4] = {1, 1, 1, 1};
+        if (const char *error = create_canvas(main, stack, "Local Mask", false, true, white, created)) {
+          return error;
+        }
+        PaintStackItem *local = nullptr;
+        if (const char *error = append(stack, PAINT_STACK_TARGET, "Local Mask", source->uid,
+                                       nullptr, "LOCAL_MASK", created, nullptr, local))
+        {
+          return error;
+        }
+        local->flags |= Locked;
+        for (const char *key : {"local.color", "local.roughness", "local.metallic", "local.height"}) {
+          PaintStackItem *link = nullptr;
+          if (const char *error = append(stack, PAINT_STACK_REFERENCE, "Response", owner->uid,
+                                         source->uid, key, nullptr, nullptr, link))
+          {
+            return error;
+          }
+        }
+        return nullptr;
       }
       if (action == AddFill) {
         return nullptr;
@@ -1149,6 +1185,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {ResetAsset, "RESET_ASSET", 0, "Reset Asset Settings", "Restore the last revision's settings"},
       {DisconnectAsset, "LOCAL_ASSET", 0, "Make Local", "Forget the library settings baseline"},
       {SnapshotCopy, "SNAPSHOT", 0, "Snapshot to Copy", ""},
+      {AddPatternLayer, "PATTERN_LAYER", 0, "Add Pattern Layer", ""},
       {AddPattern, "PATTERN", 0, "Add Channel Pattern", ""},
       {AddGenerator, "GENERATOR", 0, "Add Procedural Mask", ""},
       {AddFilter, "FILTER", 0, "Add Filter", ""},
