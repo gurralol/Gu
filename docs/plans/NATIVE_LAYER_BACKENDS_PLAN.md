@@ -82,7 +82,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4f Record straight lines in Image Editor and projected paint with brush-independent replay and cancellation.
 - [x] 16.4g Record image mask tips and anchored stamps on projected surfaces with frozen coverage.
 - [x] 16.4h Share stamp sampling with Image Editor recording and verify coverage across tile boundaries.
-- [ ] 16.4i Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4i Record fixed-offset Image Editor clone colors from an immutable source snapshot with independent replay.
+- [ ] 16.4j Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -605,6 +606,14 @@ on transparent 1002 by half. An empty stamp left both unchanged. Removing
 the tip and toggling restored both tiles exactly. Foreground stamps passed
 in both editors, including undo, detour and cancellation. All 29 native
 CTests passed. Textured records keep fixed radius.
+
+16.4i — Fixed-offset Image Editor clone passed exact stripe transfer,
+source alpha, overlapping self-clone, source deletion, mixed Draw and
+clone reload, strength edits, refusal of erase and projection, and
+foreground cancellation and undo/redo. History version 2 stores resolved
+colors. Version 1 Draw history remains readable. Limited to matching
+single-tile byte color images, whole-pixel offsets and fixed radius.
+Multi-channel and topology-aware surface cloning remain open.
 
 ## Part II — Harden and optimize native sculpt layers
 

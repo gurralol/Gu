@@ -683,7 +683,7 @@ def draw_native_paint(layout, context, material):
             if armed:
                 layout.label_multiline(text="Draw in the viewport or Image Editor. Release to apply. Ctrl erases.")
             history = active.image.get("_gu_native_dabs")
-            if hasattr(history, 'get') and history.get("version") == 1:
+            if hasattr(history, 'get') and history.get("version") in (1, 2):
                 count = history.get('count', 0)
                 if isinstance(count, int) and 0 < count <= 2048:
                     head, body = layout.panel("gu_native_history", default_closed=True)
@@ -695,7 +695,7 @@ def draw_native_paint(layout, context, material):
                                 body.label(text="Damaged record", icon='ERROR')
                                 continue
                             row = body.row(align=True)
-                            label = "Erase" if record[4] else "Draw"
+                            label = "Clone" if record[6] == -1 else "Erase" if record[4] else "Draw"
                             op = row.operator('paint.native_record', text=f"{index + 1} · {label}",
                                               icon='HIDE_OFF' if record[5] else 'HIDE_ON')
                             op.action, op.index = 'TOGGLE', index

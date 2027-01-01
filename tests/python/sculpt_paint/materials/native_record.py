@@ -255,3 +255,60 @@ with tempfile.TemporaryDirectory() as folder:
     record(action='TOGGLE')
     np.testing.assert_array_equal(pixels(), before)
 print("PASS projected face selection, strength, fixed radius, toggle and independent cold replay")
+
+# Clone snapshots store sampled colors with the resolved coverage, including
+# self-overlap. Removing the source must not break later history edits.
+bpy.ops.wm.read_factory_settings()
+bpy.context.preferences.experimental.use_3d_texture_paint = False
+assert bpy.ops.paint.native_layer(action='START', resolution=64) == {'FINISHED'}
+bpy.ops.paint.texture_paint_toggle()
+with bpy.context.temp_override(**view()):
+    assert bpy.ops.brush.asset_activate(
+        asset_library_type='ESSENTIALS',
+        relative_asset_identifier='brushes/essentials_brushes-mesh_texture.blend/Brush/Clone'
+    ) == {'FINISHED'}
+settings = bpy.context.tool_settings.image_paint
+dabs = [dict(mouse=(.5, .5), size=12, pressure=1)]
+record(stroke=[dict(mouse=(.05, .05), size=2, pressure=1)])
+original = pixels()
+rejected(clone=True, stroke=dabs)
+source = bpy.data.images.new("Clone stripes", width=64, height=64, alpha=True)
+pattern = np.ones((64, 64, 4), dtype=np.float32)
+pattern[..., :3] = 0
+pattern[:, 0::2, 0] = 1
+pattern[:, 1::2, 1] = 1
+pattern[:32, :, 3] = .5
+source.pixels.foreach_set(pattern.ravel())
+source.update()
+settings.clone_image = source
+settings.clone_offset = (1/64, 0)
+rejected(clone=True, erase=True, stroke=dabs)
+rejected(clone=True, project=True, stroke=dabs)
+record(clone=True, stroke=dabs)
+assert active()['_gu_native_dabs']['version'] == 2
+cloned = pixels()
+grid = cloned.reshape(64, 64, 4)
+np.testing.assert_allclose(grid[28:36, 28:36], pattern[28:36, 27:35], atol=1/255)
+settings.clone_image = active()
+record(clone=True, stroke=[dict(mouse=(.5, .55), size=5, pressure=1)])
+overlap = pixels()
+np.testing.assert_array_equal(overlap.reshape(64, 64, 4)[34:37, 30:35], grid[34:37, 29:34])
+settings.clone_image = None
+bpy.data.images.remove(source)
+bpy.ops.paint.texture_paint_toggle()
+with tempfile.TemporaryDirectory() as folder:
+    path = str(Path(folder) / "clone.blend")
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    np.testing.assert_array_equal(pixels(), overlap)
+    record(action='TOGGLE', index=2)
+    np.testing.assert_array_equal(pixels(), cloned)
+    record(action='TOGGLE', index=1)
+    np.testing.assert_array_equal(pixels(), original)
+    record(action='TOGGLE', index=1)
+    record(action='EDIT', index=1, strength=.25)
+    assert pixels()[:, 3::4].sum() < cloned[:, 3::4].sum()
+    record(action='EDIT', index=1, strength=1)
+    np.testing.assert_array_equal(pixels(), cloned)
+    rejected(action='EDIT', index=1, scale=2)
+print("PASS clone offset, alpha, overlap, independent replay and mixed history reload")

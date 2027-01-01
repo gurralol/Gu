@@ -24,6 +24,7 @@ def exercise():
     project = '--3d' in sys.argv
     line = '--line' in sys.argv
     stamp = '--stamp' in sys.argv
+    clone = '--clone' in sys.argv
     if project:
         region = next(r for r in area.regions if r.type == 'WINDOW')
         with ctx.temp_override(area=area, region=region):
@@ -42,6 +43,18 @@ def exercise():
             relative_asset_identifier='brushes/essentials_brushes-mesh_texture.blend/Brush/Paint Hard'
         ) == {'FINISHED'}
         assert bpy.ops.paint.native_record_draw.poll()
+        if clone:
+            assert not project
+            assert bpy.ops.brush.asset_activate(
+                asset_library_type='ESSENTIALS',
+                relative_asset_identifier='brushes/essentials_brushes-mesh_texture.blend/Brush/Clone'
+            ) == {'FINISHED'}
+            source = bpy.data.images.new("Clone", width=128, height=128)
+            values = np.ones((128, 128, 4), dtype=np.float32)
+            values[..., 0] = 0
+            source.pixels.foreach_set(values.ravel())
+            source.update()
+            ctx.tool_settings.image_paint.clone_image = source
         if line:
             ctx.tool_settings.image_paint.brush.stroke_method = 'LINE'
         if stamp:
@@ -99,6 +112,19 @@ def exercise():
         assert area.spaces.active.image == canvas()
     else:
         assert canvas()['_gu_native_dabs']['0'][6] == 0
+    if clone:
+        assert canvas()['_gu_native_dabs']['0'][6] == -1
+        assert np.any(first[1::4] > .9) and not np.any(first[0::4])
+        assert bpy.ops.ed.undo() == {'FINISHED'}
+        yield .45
+        np.testing.assert_array_equal(canvas().pixels[:], before)
+        assert area.spaces.active.image == canvas()
+        assert bpy.ops.ed.redo() == {'FINISHED'}
+        yield .45
+        np.testing.assert_array_equal(canvas().pixels[:], first)
+        assert area.spaces.active.image == canvas()
+        print("PASS Image Editor clone cancel, recording, undo and redo", flush=True)
+        return
     yield from gesture(erase=True)
     erased = np.array(canvas().pixels[:])
     assert np.any(erased[3::4] < first[3::4])

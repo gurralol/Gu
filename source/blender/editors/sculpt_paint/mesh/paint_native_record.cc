@@ -70,10 +70,17 @@ static bool armed(const Material &material)
  * Store the resolved color and stamp parameters, never pointers into a mutable brush. */
 enum Field { Red, Green, Blue, Strength, Erase, Enabled, Scale, HeaderSize };
 
-static bool valid_stroke(const Span<float> record)
+/* Version two adds a frozen color per texel after x, y, tile and coverage.
+ * Older readers reject the history instead of interpreting colors as dabs. */
+constexpr float clone_scale = -1;
+constexpr int clone_stride = 7;
+
+static bool valid_stroke(const Span<float> record, const int version)
 {
   const int64_t length = record.size() - HeaderSize;
-  if (length <= 0 || length % 4 || length > max_projected_pixels * 4 ||
+  const bool clone = version == 2 && record[Scale] == clone_scale;
+  const int stride = clone ? clone_stride : 4;
+  if (length <= 0 || length % stride || length > max_projected_pixels * stride ||
       !std::all_of(record.begin(), record.end(), [](const float x) { return std::isfinite(x); }))
   {
     return false;
@@ -83,8 +90,13 @@ static bool valid_stroke(const Span<float> record)
       return false;
     }
   }
-  if (record[Scale] == 0) {
-    for (int i = HeaderSize; i < record.size(); i += 4) {
+  if (record[Scale] == 0 || clone) {
+    for (int i = HeaderSize; i < record.size(); i += stride) {
+      if (clone && (record[Erase] || math::reduce_min(float3(record.data() + i + 4)) < 0 ||
+                    math::reduce_max(float3(record.data() + i + 4)) > 1))
+      {
+        return false;
+      }
       if (record[i] < 0 || record[i] >= 8192 || std::floor(record[i]) != record[i] ||
           record[i + 1] < 0 || record[i + 1] >= 8192 || std::floor(record[i + 1]) != record[i + 1] ||
           record[i + 2] < 1001 || record[i + 2] > IMA_UDIM_MAX ||
@@ -111,7 +123,10 @@ static bool valid_stroke(const Span<float> record)
 
 static const char *read_records(const IDProperty &history, Vector<Span<float>> &records)
 {
-  if (history.type != IDP_GROUP || IDP_group_lookup_int(history, "version") != 1) {
+  const int version = history.type == IDP_GROUP ?
+                          IDP_group_lookup_int(history, "version").value_or(0) :
+                          0;
+  if (!ELEM(version, 1, 2)) {
     return "Unknown recorded stroke format";
   }
   const int count = IDP_group_lookup_int(history, "count").value_or(-1);
@@ -129,7 +144,7 @@ static const char *read_records(const IDProperty &history, Vector<Span<float>> &
       return "Stroke records exceed the 256 MiB budget";
     }
     const Span<float> record(IDP_array_float_get(item), item->len);
-    if (!valid_stroke(record)) {
+    if (!valid_stroke(record, version)) {
       return "Invalid stroke data";
     }
     records.append(record);
@@ -139,7 +154,8 @@ static const char *read_records(const IDProperty &history, Vector<Span<float>> &
 
 static const char *change_record(wmOperator &op,
                                  IDProperty &history,
-                                 const Span<float4> projected)
+                                 const Span<float4> projected,
+                                 const Span<float3> colors)
 {
   const int count = *IDP_group_lookup_int(history, "count");
   const Action action = Action(RNA_enum_get(op.ptr, "action"));
@@ -154,7 +170,7 @@ static const char *change_record(wmOperator &op,
     }
     IDPropertyTemplate value{};
     value.array.type = IDP_FLOAT;
-    value.array.len = HeaderSize + 4 * length;
+    value.array.len = HeaderSize + (colors.is_empty() ? 4 : clone_stride) * length;
     IDProperty *item = IDP_New(IDP_ARRAY, &value, std::to_string(count));
     if (!IDP_AddToGroup(&history, item)) {
       IDP_FreeProperty(item);
@@ -166,7 +182,17 @@ static const char *change_record(wmOperator &op,
     record[Erase] = RNA_boolean_get(op.ptr, "erase");
     record[Enabled] = 1;
     record[Scale] = RNA_float_get(op.ptr, "scale");
-    if (!projected.is_empty()) {
+    if (!colors.is_empty()) {
+      BLI_assert(colors.size() == projected.size());
+      IDP_int_set(IDP_GetPropertyFromGroup(&history, "version"), 2);
+      record[Scale] = clone_scale;
+      for (const int64_t i : colors.index_range()) {
+        float *dst = record + HeaderSize + clone_stride * i;
+        std::copy_n(&projected[i].x, 4, dst);
+        std::copy_n(&colors[i].x, 3, dst + 4);
+      }
+    }
+    else if (!projected.is_empty()) {
       record[Scale] = 0;
       memcpy(record + HeaderSize, projected.data(), projected.size_in_bytes());
     }
@@ -193,7 +219,7 @@ static const char *change_record(wmOperator &op,
   }
   else {
     record[Strength] = RNA_float_get(op.ptr, "strength");
-    if (record[Scale] != 0) {
+    if (record[Scale] > 0) {
       record[Scale] = RNA_float_get(op.ptr, "scale");
     }
     else if (RNA_float_get(op.ptr, "scale") != 1) {
@@ -215,6 +241,40 @@ static void replay(MutableSpan<T> pixels,
   constexpr bool floating = std::is_same_v<T, float>;
   for (const Span<float> record : strokes) {
     if (!record[Enabled] || !record[Strength]) {
+      continue;
+    }
+    const auto blend = [&](const int64_t i, const float3 color, const float amount) {
+      T *p = pixels.data() + i * 4;
+      float4 value = float4(p[0], p[1], p[2], p[3]) / (floating ? 1 : 255);
+      const float remaining = 1.0f - amount;
+      if (record[Erase]) {
+        value.w *= remaining;
+        if constexpr (floating) {
+          value = float4(value.xyz() * remaining, value.w);
+        }
+      }
+      else {
+        const float contribution = remaining * value.w;
+        const float alpha = amount + contribution;
+        const float3 rgb = value.xyz() * (floating ? remaining : contribution) + color * amount;
+        value = float4(floating ? rgb : rgb / alpha, alpha);
+      }
+      for (int c = 0; c < 4; c++) {
+        if constexpr (floating) {
+          p[c] = value[c];
+        }
+        else {
+          p[c] = T(std::nearbyint(std::clamp(value[c], 0.0f, 1.0f) * 255));
+        }
+      }
+    };
+    if (record[Scale] == clone_scale) {
+      for (int i = HeaderSize; i < record.size(); i += clone_stride) {
+        const float amount = record[i + 3] * record[Strength];
+        if (amount > 0 && int(record[i + 2]) == tile && record[i] < size && record[i + 1] < size) {
+          blend(int(record[i + 1]) * size + int(record[i]), float3(record.data() + i + 4), amount);
+        }
+      }
       continue;
     }
     ink.fill(0);
@@ -244,29 +304,7 @@ static void replay(MutableSpan<T> pixels,
       if (!ink[i]) {
         continue;
       }
-      T *p = pixels.data() + i * 4;
-      float4 value = float4(p[0], p[1], p[2], p[3]) / (floating ? 1 : 255);
-      const float remaining = 1.0f - ink[i];
-      if (record[Erase]) {
-        value.w *= remaining;
-        if constexpr (floating) {
-          value = float4(value.xyz() * remaining, value.w);
-        }
-      }
-      else {
-        const float contribution = remaining * value.w;
-        const float alpha = ink[i] + contribution;
-        const float3 rgb = value.xyz() * (floating ? remaining : contribution) + color * ink[i];
-        value = float4(floating ? rgb : rgb / alpha, alpha);
-      }
-      for (int c = 0; c < 4; c++) {
-        if constexpr (floating) {
-          p[c] = value[c];
-        }
-        else {
-          p[c] = T(std::nearbyint(std::clamp(value[c], 0.0f, 1.0f) * 255));
-        }
-      }
+      blend(i, color, ink[i]);
     }
   }
 }
@@ -366,7 +404,8 @@ static const char *stage_record(bContext *C,
                                 Material &material,
                                 const Span<float4> projection,
                                 int64_t &remaining_pixels,
-                                Vector<PendingRecord> &pending)
+                                Vector<PendingRecord> &pending,
+                                const Span<float3> colors = {})
 {
   using namespace bke::material_paint;
   MaterialPaintData &stack = material.native_paint;
@@ -383,6 +422,9 @@ static const char *stage_record(bContext *C,
   const PaintStackItem *parent = find(stack, item->parent_uid);
   const bool mask = item->kind == PAINT_STACK_MASK ||
                     (parent && parent->kind == PAINT_STACK_EFFECT && STREQ(parent->role, "MASK.PAINT"));
+  if (mask && !colors.is_empty()) {
+    return "Select a color canvas for cloning";
+  }
   if (!mask && (!parent || parent->kind != PAINT_STACK_CHANNEL || !color_channel(parent->role))) {
     return "Select a color or mask canvas for recorded dabs";
   }
@@ -444,7 +486,7 @@ static const char *stage_record(bContext *C,
     id_us_min(&base->id);
   }
   const auto stage = [&]() -> const char * {
-    if (const char *error = change_record(op, *history, projection)) {
+    if (const char *error = change_record(op, *history, projection, colors)) {
       return error;
     }
     Vector<Span<float>> after;
@@ -465,9 +507,59 @@ static const char *stage_record(bContext *C,
   return nullptr;
 }
 
+/* Capture all source colors before staging the destination. Overlap, later
+ * changes to the source and removal of the clone image cannot affect replay. */
+static const char *clone_uv(const ImagePaintSettings &settings,
+                            Image &canvas,
+                            const int size,
+                            Vector<float4> &texels,
+                            Vector<float3> &colors)
+{
+  Image *source = settings.clone;
+  if (!source || !ELEM(source->source, IMA_SRC_FILE, IMA_SRC_GENERATED) ||
+      canvas.source == IMA_SRC_TILED)
+  {
+    return "Select a single-tile clone image and canvas";
+  }
+  const float2 offset(settings.clone_offset);
+  if (!std::isfinite(offset.x) || !std::isfinite(offset.y) || math::reduce_max(math::abs(offset)) > 1)
+  {
+    return "Choose a clone offset within one tile";
+  }
+  const int2 shift = int2(math::round(offset * size));
+  std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
+                                                                  BKE_image_pool_free);
+  ImageUser user{};
+  BKE_imageuser_default(&user);
+  const ImBuf *from = BKE_image_pool_acquire_ibuf(source, &user, pool.get());
+  const ImBuf *to = BKE_image_pool_acquire_ibuf(&canvas, &user, pool.get());
+  if (!from || !to || from->x != size || from->y != size || from->channels != 4 ||
+      !from->byte_data() || from->float_data() || to->float_data() ||
+      from->colorspace_is_data() || to->colorspace_is_data() ||
+      from->byte_buffer.colorspace != to->byte_buffer.colorspace)
+  {
+    return "Use matching byte color images at the canvas resolution for cloning";
+  }
+  for (const float4 texel : texels) {
+    const int2 xy = int2(texel.x, texel.y) - shift;
+    if (xy.x < 0 || xy.y < 0 || xy.x >= size || xy.y >= size) {
+      continue;
+    }
+    const uchar *pixel = from->byte_data() + 4 * (xy.y * size + xy.x);
+    if (!pixel[3]) {
+      continue;
+    }
+    texels[colors.size()] = float4(texel.x, texel.y, texel.z, texel.w * (pixel[3] / 255.0f));
+    colors.append(float3(pixel) / 255.0f);
+  }
+  texels.resize(colors.size());
+  return colors.is_empty() ? "No clone source pixels under this stroke" : nullptr;
+}
+
 static const char *stamp_uv(bContext *C,
                             Material &material,
                             const Span<float4> dabs,
+                            const bool clone,
                             Vector<float4> &texels)
 {
   const auto &stack = material.native_paint;
@@ -476,12 +568,13 @@ static const char *stamp_uv(bContext *C,
   }
   Image *image = bke::material_paint::active_image(stack);
   const Brush *brush = BKE_paint_brush(&CTX_data_scene(C)->toolsettings->imapaint.paint);
-  if (!image || !brush || brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW || brush->mtex.tex)
+  if (!image || !brush || brush->mtex.tex ||
+      (!clone && brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW))
   {
     return "Select a paint canvas and a Draw brush without a color texture";
   }
   const RecordedPaintTip tip(*brush);
-  if (!tip.valid()) {
+  if (!tip.valid() && (!clone || brush->mask_mtex.tex)) {
     return "Use a still image mask with View Plane mapping and fixed rotation and pressure";
   }
   const int size = stack.resolution;
@@ -501,7 +594,7 @@ static const char *stamp_uv(bContext *C,
           if (d >= 1) {
             continue;
           }
-          const float intensity = tip.sample(delta);
+          const float intensity = tip.valid() ? tip.sample(delta) : 1.0f;
           if (!std::isfinite(intensity)) {
             return "Invalid brush mask intensity";
           }
@@ -532,10 +625,14 @@ static const char *stage_gesture(bContext *C,
 {
   int64_t remaining_pixels = (1LL << 30) / 52;
   const bool project = RNA_boolean_get(op.ptr, "project");
+  const bool clone = RNA_boolean_get(op.ptr, "clone");
   if (RNA_enum_get(op.ptr, "action") != Draw ||
-      (!project && !RNA_boolean_get(op.ptr, "mask_tip")))
+      (!project && !clone && !RNA_boolean_get(op.ptr, "mask_tip")))
   {
     return stage_record(C, op, material, {}, remaining_pixels, pending);
+  }
+  if (clone && (project || RNA_boolean_get(op.ptr, "erase"))) {
+    return "Clone recording requires an Image Editor stroke without erase";
   }
   if (RNA_collection_length(op.ptr, "stroke") > max_dabs) {
     return "Too many recorded dabs";
@@ -559,10 +656,20 @@ static const char *stage_gesture(bContext *C,
   }
   if (!project) {
     Vector<float4> texels;
-    if (const char *error = stamp_uv(C, material, dabs, texels)) {
+    if (const char *error = stamp_uv(C, material, dabs, clone, texels)) {
       return error;
     }
-    return stage_record(C, op, material, texels, remaining_pixels, pending);
+    Vector<float3> colors;
+    if (clone) {
+      auto &stack = material.native_paint;
+      Image &canvas = *bke::material_paint::active_image(stack);
+      if (const char *error = clone_uv(
+              CTX_data_scene(C)->toolsettings->imapaint, canvas, stack.resolution, texels, colors))
+      {
+        return error;
+      }
+    }
+    return stage_record(C, op, material, texels, remaining_pixels, pending, colors);
   }
   Map<Image *, Vector<float4>> coverage;
   if (const char *error = paint_proj_record(C, op.reports, object, dabs, coverage)) {
@@ -836,7 +943,9 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
   Material &material = *capture_material(C);
   Paint *paint = BKE_paint_get_active_from_context(C);
   const Brush *brush = paint ? BKE_paint_brush(paint) : nullptr;
-  if (!brush || brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW ||
+  const bool clone = brush && brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_CLONE &&
+                     CTX_wm_space_image(C);
+  if (!brush || (!clone && brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW) ||
       !ELEM(brush->blend, IMB_BLEND_MIX, IMB_BLEND_ERASE_ALPHA) || brush->mtex.tex)
   {
     BKE_report(op->reports, RPT_ERROR, "Select a Draw brush without a color texture or pause recording");
@@ -859,6 +968,7 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
   op->customdata = capture;
   capture->project = CTX_wm_view3d(C) != nullptr;
   RNA_boolean_set(op->ptr, "project", capture->project);
+  RNA_boolean_set(op->ptr, "clone", clone);
   RNA_boolean_set(op->ptr, "mask_tip", brush->mask_mtex.tex != nullptr);
   capture->image_uid = bke::material_paint::active_image(material.native_paint)->id.session_uid;
   capture->material_uid = material.id.session_uid;
@@ -904,6 +1014,7 @@ void PAINT_OT_native_record(wmOperatorType *ot)
   RNA_def_int(ot->srna, "index", 0, 0, max_records - 1, "Index", "Stroke index", 0, max_records - 1);
   RNA_def_float(ot->srna, "strength", 1, 0, 1, "Strength", "Stroke strength", 0, 1);
   RNA_def_float(ot->srna, "scale", 1, 0.001f, 16, "Scale", "Radius multiplier", 0.1f, 4);
+  RNA_def_boolean(ot->srna, "clone", false, "Clone", "Snapshot offset source colors");
   RNA_def_boolean(ot->srna, "mask_tip", false, "Mask Tip", "Resolve UV dabs with the active image mask");
   RNA_def_boolean(ot->srna, "project", false, "Project", "Resolve screen dabs against visible faces");
   RNA_def_boolean(ot->srna, "erase", false, "Erase", "Remove coverage");

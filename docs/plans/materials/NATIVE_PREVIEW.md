@@ -50,13 +50,20 @@ Both editors accept still image mask tips with View Plane mapping,
 fixed rotation and no mask pressure mapping. Choose Anchored and drag to
 set the stamp radius. Color textures still require ordinary painting.
 
+In the Image Editor, select Clone and choose a clone image and offset.
+Use single-tile byte color images with matching size and color space.
+The offset rounds to a whole pixel. Cloning captures the sampled color
+and opacity at release, so later changes to the source cannot alter replay.
+Clone records use history version 2. Earlier builds cannot edit that history.
+Clone strokes do not support Ctrl erase, projected cloning or mask canvases.
+
 Viewport strokes and textured UV strokes store coverage per texel at release. Changing
 the view, object or brush afterward does not move the stroke. For a gesture
 across materials, turn on recording for each participating canvas first.
 Each material needs a separate image. One undo restores every canvas. After
 reopening, the histories can also be edited separately. Stay within 1,048,576
 affected texels per gesture across all participating materials. Strength edits
-are available on either type of stroke. Radius edits require untextured Image Editor dabs.
+are available on either type of stroke. Radius edits require untextured Image Editor Draw dabs.
 
 Expand **Recorded Strokes** to toggle individual gestures. The replay check
 compares the canvas against the packed original with its prior strokes applied.
