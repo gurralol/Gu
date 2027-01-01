@@ -108,7 +108,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4u Bound path coverage queries spatially and compare dense stroke timings and exact outputs.
 - [x] 16.4v Project editable physical decals into native color history with depth, facing, curvature wrap and independent replay.
 - [x] 16.4w Project camera images and luminance stencils with native visibility checks, saved view parameters and source-independent replay.
-- [ ] 16.4x Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4x Create pressure-sensitive native material stamp layers with coordinated color, roughness, metallic, signed height and tangent-space normals.
+- [ ] 16.4y Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -825,6 +826,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 16.4v — Headless paths and both foreground editors passed. Coverage matched within a byte and linear pigment within .005. A gradient confirmed rotated edge edits on a small projected footprint. Fixed the overlay using the legacy tool selection. Esc, undo, redo, later fill and source-free replay after reopening passed. Placement edits resample the current image. Supports normalized still images up to 16 megapixels and sRGB color canvases up to 4096.
 
 16.4w — Native paths, six-process asset recovery and 3D foreground projector passed. Verified flips, rotation, inverted luminance, settings edits with saved view, source deletion, cancellation, undo and redo. Overlapping planes rejected occluded texels. Hiding the front plane revealed the rear. Singular and back-facing views refused without changing prior pixels.
+
+16.4x — All four profiles matched the reference on five channels within 1e-5, including quarter pressure. Corrected slope precision after finding a single scar normal outside tolerance. Undo, redo, reload and both editor gestures passed. Stamps create separate native layers, up to 1 GiB of new canvases. Gesture pressure was simulated.
 
 ## Part II — Harden and optimize native sculpt layers
 

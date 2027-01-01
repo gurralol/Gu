@@ -144,6 +144,7 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
                                        const Mesh &mesh,
                                        const Span<bool> visible)
 {
+  const bool stamping = RNA_enum_get(op.ptr, "path_tool") == 6;
   projection = RNA_enum_get(op.ptr, "path_tool") == 5;
   decal = projection || RNA_enum_get(op.ptr, "path_tool") == 4;
   trails = RNA_enum_get(op.ptr, "path_tool") == 3;
@@ -165,6 +166,7 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
   struct Handle {
     float3 point, tangent;
     bool manual;
+    float pressure;
   };
   Vector<Handle> handles;
   bool valid = true;
@@ -173,7 +175,7 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
     RNA_float_get_array(&sample, "location", point);
     valid &= finite_point(point);
     if (RNA_boolean_get(&sample, "is_start")) {
-      handles.append({point, {}, false});
+      handles.append({point, {}, false, RNA_float_get(&sample, "pressure")});
     }
     else if (!handles.is_empty() && !handles.last().manual) {
       handles.last().manual = true;
@@ -185,7 +187,7 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
   }
   RNA_END;
   const int count = handles.size();
-  if (!valid || (!projection && count < (trails || decal ? 1 : 2 + int(closed))) || count > 256) {
+  if (!valid || (!projection && count < (trails || decal || stamping ? 1 : 2 + int(closed))) || count > 256) {
     return "Place two to 256 valid handles, at least three for a loop";
   }
   positions.reinitialize(mesh.verts_num);
@@ -245,6 +247,35 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
     recipe.append(weights.z);
     return true;
   };
+  if (stamping) {
+    stamp.kind = RNA_enum_get(op.ptr, "path_mark");
+    stamp.radius = width * .5f;
+    RNA_float_get_array(op.ptr, "path_tint", stamp.tint);
+    const float rotation = RNA_float_get(op.ptr, "path_rotation");
+    const float relief = RNA_float_get(op.ptr, "path_relief");
+    const bool pressure = RNA_boolean_get(op.ptr, "path_pressure_height");
+    if (!finite_point(stamp.tint) || !std::isfinite(rotation + relief)) {
+      return "Invalid material stamp";
+    }
+    recipe[1] = 5;
+    recipe.extend(Vector<double>{double(stamp.kind), rotation, relief, double(pressure),
+                                 stamp.tint.x, stamp.tint.y, stamp.tint.z, double(count)});
+    for (const Handle &h : handles) {
+      float3 point, facing;
+      if (h.manual || !bind(h.point, false) || !closest(h.point, point, facing) ||
+          !(h.pressure >= 0 && h.pressure <= 1)) {
+        return "Choose a stamp point on the visible surface";
+      }
+      const float3 right = math::normalize(math::cross(
+          std::abs(facing.z) < .99f ? float3(0, 0, 1) : float3(0, 1, 0), facing));
+      const double3 u = std::cos(double(rotation)) * double3(right) +
+                        std::sin(double(rotation)) * double3(math::cross(facing, right));
+      stamp.placements.append({point, facing, u, math::cross(double3(facing), u),
+                               relief * (pressure ? h.pressure : 1)});
+      recipe.append(h.pressure);
+    }
+    return nullptr;
+  }
   if (projection) {
     float values[16];
     RNA_float_get_array(op.ptr, "path_matrix", values);
@@ -636,6 +667,7 @@ void native_path_properties(wmOperatorType *ot)
       {3, "TRAILS", 0, "Particle Trails", ""},
       {4, "DECAL", 0, "Decal", ""},
       {5, "PROJECTION", 0, "Projection", ""},
+      {6, "STAMP", 0, "Material Stamp", ""},
       {0, nullptr, 0, nullptr, nullptr}};
   static const EnumPropertyItem kinds[] = {
       {0, "RAIN", 0, "Rain", ""}, {1, "DRIP", 0, "Drips", ""}, {2, "CRACK", 0, "Cracks", ""},
@@ -669,6 +701,14 @@ void native_path_properties(wmOperatorType *ot)
   RNA_def_float(ot->srna, "path_depth", .1f, .00001f, FLT_MAX, "Depth", "", .00001f, 10);
   RNA_def_float(ot->srna, "path_angle", 1.396263f, 0, M_PI, "Facing Limit", "", 0, M_PI);
   RNA_def_boolean(ot->srna, "path_wrap", true, "Wrap over Curves", "");
+  static const EnumPropertyItem stamps[] = {
+      {0, "BOLT", 0, "Bolt", ""}, {1, "SCAR", 0, "Scar", ""},
+      {2, "SEAM", 0, "Seam", ""}, {3, "PANEL", 0, "Panel", ""}, {0, nullptr, 0, nullptr, nullptr}};
+  static const float tint[] = {.61f, .65f, .71f};
+  RNA_def_enum(ot->srna, "path_mark", stamps, 0, "Mark", "");
+  RNA_def_float_vector(ot->srna, "path_tint", 3, tint, 0, 1, "Tint", "", 0, 1);
+  RNA_def_float(ot->srna, "path_relief", .12f, -1, 1, "Relief", "", -1, 1);
+  RNA_def_boolean(ot->srna, "path_pressure_height", true, "Pressure for Height", "");
   RNA_def_enum(ot->srna, "path_tool", tools, 0, "Surface Path", "");
   RNA_def_enum(ot->srna, "path_profile", profiles, 0, "Width Profile", "");
   RNA_def_enum(ot->srna, "path_cap", caps, 0, "End Caps", "");

@@ -128,7 +128,8 @@ def exercise():
         assert not any(op.bl_idname == name for op in window.modal_operators)
 
     before = np.array(canvas().pixels[:])
-    if '--region' in sys.argv or '--ribbon' in sys.argv or '--stitches' in sys.argv or '--trails' in sys.argv or '--decal' in sys.argv or '--projector' in sys.argv:
+    mark = '--material-stamp' in sys.argv
+    if mark or set(sys.argv) & {'--region', '--ribbon', '--stitches', '--trails', '--decal', '--projector'}:
         path = '--region' not in sys.argv
         if path:
             ctx.scene.material_surface.native_tool = 'RIBBON' if '--ribbon' in sys.argv else 'STITCHES'
@@ -143,6 +144,8 @@ def exercise():
                 ctx.scene.material_surface.native_tool = 'TRAILS'
                 ctx.scene.material_surface.trail = 'IMPACT'
                 ctx.scene.material_surface.travel = .24
+            if mark:
+                ctx.scene.material_surface.native_tool = 'STAMP'
             ctx.scene.material_surface.width = .24
             ctx.scene.material_surface.spacing = .26
         with ctx.temp_override(area=area, region=region):
@@ -170,14 +173,17 @@ def exercise():
         yield .6
         painted = np.array(canvas().pixels[:])
         assert np.any(painted != before)
-        assert canvas()['_gu_native_dabs']['count'] == 1
+        if mark:
+            assert '_gu_native_stamp' in canvas()
+        else:
+            assert canvas()['_gu_native_dabs']['count'] == 1
         assert bpy.ops.ed.undo() == {'FINISHED'}
         yield .4
         np.testing.assert_array_equal(canvas().pixels[:], before)
         assert bpy.ops.ed.redo() == {'FINISHED'}
         yield .4
         np.testing.assert_array_equal(canvas().pixels[:], painted)
-        if path:
+        if path and not mark:
             with ctx.temp_override(area=area, region=region):
                 assert bpy.ops.material.surface_draw('INVOKE_DEFAULT', path_index=0) == {'RUNNING_MODAL'}
             yield .3

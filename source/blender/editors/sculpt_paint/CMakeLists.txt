@@ -90,6 +90,7 @@ set(SRC
   mesh/paint_native_region.hh
   mesh/paint_native_path.cc
   mesh/paint_native_path.hh
+  mesh/paint_native_stamp.hh
   mesh/paint_native_publish.hh
   mesh/paint_native_tip.hh
   mesh/paint_native_job.cc

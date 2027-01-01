@@ -148,12 +148,13 @@ static const char *rasterize(const Mesh &mesh,
   const Span<int3> tris = mesh.corner_tris();
   const Span<int> faces = mesh.corner_tri_faces();
   Array<uint8_t> seen(path ? 0 : int64_t(size) * size);
+  const bool stamping = path && !path->stamp.placements.is_empty();
   const bool decal = path && path->decal && !path->stencil;
   if (decal && (size > 4096 || !STREQ(image->colorspace_settings.name, "sRGB"))) {
     return "Choose an sRGB paint canvas up to 4096 for decals";
   }
   Array<float3> colors(decal ? int64_t(size) * size : 0);
-  Array<float> coverage(path ? int64_t(size) * size : 0);
+  Array<float> coverage(path && !stamping ? int64_t(size) * size : 0);
   for (const ImageTile &tile : image->tiles) {
     seen.fill(0);
     coverage.fill(0);
@@ -180,7 +181,7 @@ static const char *rasterize(const Mesh &mesh,
       if (std::abs(det) < 1e-10) {
         continue;
       }
-      float3 base{}, edge_u{}, edge_v{}, normal{};
+      float3 base{}, edge_u{}, edge_v{}, normal{}, tangent{}, bitangent{};
       if (path) {
         const int3 tri = tris[i];
         const Span<int> verts = mesh.corner_verts();
@@ -188,6 +189,15 @@ static const char *rasterize(const Mesh &mesh,
         edge_u = path->positions[verts[tri.y]] - base;
         edge_v = path->positions[verts[tri.z]] - base;
         normal = math::normalize(math::cross(edge_u, edge_v));
+        if (stamping) {
+          const float3 du = (float(v.y) * edge_u - float(u.y) * edge_v) / float(det);
+          const float3 dv = (float(u.x) * edge_v - float(v.x) * edge_u) / float(det);
+          tangent = math::normalize(du);
+          bitangent = math::cross(normal, tangent);
+          if (math::dot(dv, bitangent) < 0) {
+            bitangent = -bitangent;
+          }
+        }
       }
       const double2 lo = math::min(a, math::min(b, c));
       const double2 hi = math::max(a, math::max(b, c));
@@ -204,7 +214,18 @@ static const char *rasterize(const Mesh &mesh,
           const int index = y * size + x;
           if (path) {
             const float3 world = base + float(p) * edge_u + float(q) * edge_v;
-            if (path->decal) {
+            if (stamping) {
+              const double3 position = double3(base) + p * double3(edge_u) + q * double3(edge_v);
+              const auto sample = path->stamp.sample(position, normal, tangent, bitangent);
+              if (sample.alpha > 0) {
+                if (--limit < 0) {
+                  return "Split material stamps into smaller layers";
+                }
+                region.fill.append(float4(x, y, number, sample.alpha));
+                region.samples.append(sample);
+              }
+            }
+            else if (path->decal) {
               const float4 value = path->projection ? path->sample_projection(world, normal) :
                                                       path->sample_decal(world, normal);
               if (value.w > coverage[index]) {
@@ -336,7 +357,7 @@ const char *native_region_resolve(bContext *C,
         return error;
       }
     }
-    else {
+    else if (path.stamp.placements.is_empty()) {
       path.build_bounds(0, path.segments.size());
     }
   }
@@ -378,7 +399,7 @@ const char *native_region_resolve(bContext *C,
     {
       return "Choose independent editable native paint sets";
     }
-    regions.append(PaintRegion{mat, {}, {}, {}, {}});
+    regions.append(PaintRegion{mat, {}, {}, {}, {}, {}});
     PaintRegion &region = regions.last();
     if (const char *error = rasterize(*mesh, coords, materials, selected, ids, is_path ? &path : nullptr,
                                       RNA_boolean_get(op.ptr, "region_replace"), limit, region))

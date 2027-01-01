@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "paint_native_stamp.hh"
+
 #include "BKE_bvhutils.hh"
 #include "BLI_math_matrix_types.hh"
 #include "BLI_array.hh"
@@ -36,6 +38,7 @@ struct NativeSurfacePath {
   bool closed, stripe, stitches;
   int profile, cap, trail;
   bool trails;
+  MaterialStamp stamp;
   bool decal = false, wrap;
   bool projection = false, stencil = false, invert = false;
   float4x4 matrix, inverse;

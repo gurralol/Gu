@@ -22,6 +22,8 @@
 #include "BKE_report.hh"
 #include "BLI_array.hh"
 #include "BLI_listbase.hh"
+#include "BLI_string_utf8.hh"
+#include "BLI_set.hh"
 #include "BLI_math_vector.hh"
 #include "DEG_depsgraph.hh"
 #include "DEG_depsgraph_build.hh"
@@ -876,8 +878,134 @@ static const char *stage_gesture(bContext *C,
   return nullptr;
 }
 
+/* Each placement creates a separate editable layer. Attach the packed planes only after
+ * all maps are ready, so a failed allocation cannot partially stamp the material. */
+static const char *material_mark(bContext *C, wmOperator &op, Material &material, Object &object)
+{
+  using namespace bke::material_paint;
+  Main &main = *CTX_data_main(C);
+  MaterialPaintData &stack = material.native_paint;
+  if (RNA_enum_get(op.ptr, "action") != Draw || !stack.version || validate(stack)) {
+    return "Choose a native material to add a stamp layer";
+  }
+  Set<int> numbers;
+  for (const PaintStackItem &item : stack.items) {
+    if (item.image && item.image->source == IMA_SRC_TILED) {
+      for (const ImageTile &tile : item.image->tiles) {
+        numbers.add(tile.tile_number);
+      }
+    }
+  }
+  if (int64_t(stack.resolution) * stack.resolution * std::max<int64_t>(1, numbers.size()) >
+      (1LL << 30) / (5 * sizeof(float4))) {
+    return "Material stamp exceeds the 1 GiB canvas budget";
+  }
+  Vector<PaintRegion> regions;
+  if (const char *error = native_region_resolve(C, op, object, max_projected_pixels, regions)) {
+    return error;
+  }
+  if (regions.size() != 1 || regions.first().material != &material || regions.first().samples.is_empty()) {
+    return "Place a material stamp on this texture set";
+  }
+  const PaintRegion &region = regions.first();
+  const int size = stack.resolution;
+  const char *roles[] = {"color", "roughness", "metallic", "height", "tangent_normal"};
+  Image *images[5] = {};
+  PaintStackItem *previous = stack.items.last();
+  PaintStackItem *selected = nullptr;
+  const auto create = [&]() -> const char * {
+    const float clear[4] = {};
+    for (int channel = 0; channel < 5; channel++) {
+      Image *&image = images[channel];
+      if (const char *error = create_canvas(main, stack, roles[channel], true, channel != 0, clear, image)) {
+        return error;
+      }
+      image->alpha_mode = channel == 0 ? IMA_ALPHA_PREMUL : IMA_ALPHA_CHANNEL_PACKED;
+      ImageUser user{};
+      BKE_imageuser_default(&user);
+      for (const ImageTile &tile : image->tiles) {
+        user.tile = tile.tile_number;
+        ImBuf *buf = BKE_image_acquire_ibuf(image, &user, nullptr);
+        if (!buf || !buf->float_data() || buf->x != size || buf->y != size) {
+          BKE_image_release_ibuf(image, buf, nullptr);
+          return "Cannot allocate material stamp";
+        }
+        float4 *pixels = reinterpret_cast<float4 *>(buf->float_data_for_write());
+        for (const int64_t i : region.samples.index_range()) {
+          const float4 xy = region.fill[i];
+          if (int(xy.z) != user.tile) {
+            continue;
+          }
+          const MaterialSample &sample = region.samples[i];
+          const float3 rgb = channel == 0 ? sample.color * sample.alpha :
+                             channel == 1 ? float3(sample.roughness) :
+                             channel == 2 ? float3(sample.metallic) :
+                             channel == 3 ? float3(sample.height) : sample.normal;
+          pixels[int(xy.y) * size + int(xy.x)] = float4(rgb, sample.alpha);
+        }
+        BKE_image_release_ibuf(image, buf, nullptr);
+      }
+    }
+    IDPropertyTemplate value{};
+    value.array.type = IDP_DOUBLE;
+    value.array.len = region.recipe.size();
+    IDProperty *recipe = IDP_New(IDP_ARRAY, &value, "_gu_native_stamp");
+    memcpy(IDP_array_double_get(recipe), region.recipe.data(), region.recipe.as_span().size_in_bytes());
+    IDP_AddToGroup(IDP_EnsureProperties(&images[0]->id), recipe);
+    PaintStackItem *layer = nullptr;
+    if (const char *error = append(stack, PAINT_STACK_LAYER, "Material Stamp", nullptr, nullptr,
+                                   nullptr, nullptr, nullptr, layer)) {
+      return error;
+    }
+    layer->flags = PaintRGB;
+    layer->opacity = RNA_float_get(op.ptr, "strength");
+    for (int i = 0; i < 5; i++) {
+      PaintStackItem *channel = nullptr, *target = nullptr;
+      if (const char *error = append(stack, PAINT_STACK_CHANNEL, "", layer->uid, nullptr, roles[i],
+                                     nullptr, nullptr, channel)) {
+        return error;
+      }
+      if (const char *error = append(stack, PAINT_STACK_TARGET, roles[i], channel->uid, nullptr,
+                                     nullptr, images[i], nullptr, target)) {
+        return error;
+      }
+      if (!i) {
+        selected = target;
+      }
+    }
+    return nullptr;
+  };
+  if (const char *error = create()) {
+    while (stack.items.last() != previous) {
+      remove(stack, *stack.items.last());
+    }
+    for (Image *image : images) {
+      if (image) {
+        BKE_id_free(&main, image);
+      }
+    }
+    return error;
+  }
+  for (Image *image : images) {
+    id_us_min(&image->id);
+  }
+  STRNCPY_UTF8(stack.active_uid, selected->uid);
+  BKE_texpaint_slot_refresh_cache(CTX_data_scene(C), &material, &object);
+  ED_space_image_sync(&main, selected->image, true);
+  if (const char *warning = refresh_live(material)) {
+    BKE_report(op.reports, RPT_WARNING, warning);
+  }
+  DEG_relations_tag_update(&main);
+  DEG_id_tag_update(&material.id, ID_RECALC_SHADING);
+  WM_event_add_notifier(C, NC_MATERIAL | ND_SHADING, &material);
+  return nullptr;
+}
+
 static const char *record(bContext *C, wmOperator &op, Material &material, Object &object)
 {
+  if (RNA_enum_get(op.ptr, "path_tool") == 6) {
+    return material_mark(C, op, material, object);
+  }
   Main &main = *CTX_data_main(C);
   Vector<PendingRecord> pending;
   if (const char *error = stage_gesture(C, op, material, object, pending)) {

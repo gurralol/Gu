@@ -299,3 +299,58 @@ def projector_visibility():
 
 
 projector_visibility()
+
+
+def material_marks():
+    import tempfile
+    from native_eval import evaluate
+    from bl_operators import material_surface_stamps as stamps
+    obj = setup()
+    surface = surf.Surface(obj, obj.data)
+    legacy = obj.active_material.paint_stack
+    points = [dict(handle(surface, 24.5/16, 32.5/64), pressure=.25),
+              dict(handle(surface, 2.64, .54), pressure=1)]
+    opt = bpy.context.scene.material_surface
+    opt.tool = opt.native_tool = 'STAMP'
+    opt.width, opt.rotation = .91, .27
+    obj.data.materials[0] = bpy.data.materials.new("Native")
+    assert bpy.ops.paint.native_layer(action='START', resolution=64) == {'FINISHED'}
+    bpy.context.view_layer.update()
+    stack = obj.active_material.native_paint
+    for kind, *_ in stamps.STAMPS:
+        opt.mark = kind
+        expected = stamps.paint(surface, legacy, 1001, points, source.settings(opt))
+        bpy.ops.ed.undo_push(message="Before stamp")
+        tools.paint_path(bpy.context, 'STAMP', points)
+        bpy.ops.ed.undo_push(message="After stamp")
+        layer = next(e for e in reversed(list(stack.entries)) if e.kind == 'LAYER')
+        targets = [e for e in stack.entries if e.image and stack.entries[e.parent_uid].parent_uid == layer.uid]
+        assert len(targets) == 5 and all(e.image.packed_file for e in targets)
+        first = {}
+        for role in ('color', 'metallic', 'roughness', 'height', 'tangent_normal'):
+            value = expected['normal' if role == 'tangent_normal' else role]
+            result = evaluate(role)
+            first[role] = result
+            np.testing.assert_allclose(result[..., 3], expected['coverage'], atol=1e-5, rtol=0)
+            if value.ndim == 2:
+                np.testing.assert_allclose(result[..., 0], value*expected['coverage'], atol=1e-5, rtol=0)
+            else:
+                np.testing.assert_allclose(result[..., :3], value*expected['coverage'][..., None],
+                                           atol=1e-5, rtol=0, err_msg=kind + role)
+        layer.hidden = True
+    layer.hidden = False
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    assert not evaluate('color').any()
+    assert bpy.ops.ed.redo() == {'FINISHED'}
+    for role, expected in first.items():
+        np.testing.assert_array_equal(evaluate(role), expected)
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'stamp.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        for role, expected in first.items():
+            np.testing.assert_array_equal(evaluate(role), expected)
+    print("PASS bolt, scar, seam, panel, pressure, five channels, undo, redo and reload")
+
+
+material_marks()

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "paint_native_stamp.hh"
+
 #include "BLI_math_vector_types.hh"
 #include "BLI_vector.hh"
 
@@ -18,6 +20,7 @@ struct PaintRegion {
   Vector<float4> fill;
   Vector<double> recipe;
   Vector<float3> colors;
+  Vector<MaterialSample> samples;
 };
 
 void native_region_properties(wmOperatorType *ot);

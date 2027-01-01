@@ -83,7 +83,7 @@ class MaterialSurfaceSettings(PropertyGroup):
     travel: FloatProperty(name="Travel", min=.0001, default=.65, subtype='DISTANCE')
     turbulence: FloatProperty(name="Turbulence", subtype='FACTOR', min=0., max=1., default=.46)
     mode: EnumProperty(name="Region", items=MODES)
-    native_tool: EnumProperty(name="Tool", items=TOOLS[:3] + TOOLS[-1:] + TOOLS[3:5], update=_refresh_tools)
+    native_tool: EnumProperty(name="Tool", items=TOOLS[:3] + TOOLS[-1:] + TOOLS[3:5] + TOOLS[6:7], update=_refresh_tools)
     native_mode: EnumProperty(name="Region", items=MODES)
     action: EnumProperty(name="Coverage", items=[
         ('ADD', "Add", "Reveal the chosen area"), ('SUBTRACT', "Subtract", "Erase the chosen area"),
@@ -116,7 +116,7 @@ def stack_for(context):
 
 
 NATIVE_FIELDS = {tool: tuple(key for key in source.FIELDS[tool] if key != 'opacity')
-                 for tool in ('RIBBON', 'STITCHES', 'TRAILS', 'PROJECTION')}
+                 for tool in ('RIBBON', 'STITCHES', 'TRAILS', 'PROJECTION', 'STAMP')}
 NATIVE_FIELDS['DECAL'] = ('width', 'scale', 'rotation', 'depth', 'angle', 'wrap')
 
 
@@ -188,7 +188,7 @@ def paint_path(context, tool, points, index=-1):
         for handle in (point, point.get('tangent')):
             if handle:
                 stroke.append(dict(name="Handle", location=handle['point'], is_start=handle is point,
-                                   mouse=(0, 0), mouse_event=(0, 0), pressure=1, size=1,
+                                   mouse=(0, 0), mouse_event=(0, 0), pressure=handle.get('pressure', 1), size=1,
                                    x_tilt=0, y_tilt=0, time=0))
     paint = context.tool_settings.image_paint
     brush = paint.brush
