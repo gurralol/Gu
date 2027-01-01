@@ -106,7 +106,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 
 - [x] 18.1a Publish packed single-tile color, roughness and metallic outputs with a reversible Principled connection. Verify constant node count, Cycles and EEVEE.
 - [x] 18.1b Share sparse output generation with flatten. Verify UDIM publication, missing-tile rollback and cold reload.
-- [ ] 18.1c Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
+- [x] 18.1c Connect enabled signed height to a reversible Bump input. Keep live scheduling, coverage and existing normals consistent across file reloads.
+- [ ] 18.1d Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
 - [x] 18.2a Export standard and sparse tiled EXR maps from native data to a new directory without a shader.
 - [ ] 18.2b Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
@@ -439,6 +440,17 @@ refresh touched sources on stroke redraw. Drag coverage agreed within 1e-7.
 Escape, commit, undo and redo reproduced the exact source and preview states.
 Background live, scalar and incremental tests passed. Delivery to the physical
 display and the alternative experimental 3D tool remain unmeasured.
+
+18.1c — Publish now adds a coverage mix and Bump node for signed height
+when a height channel is enabled. Repeated publication held the node count
+at nine and Disconnect restored the original normal link. native_publish
+verified signed values and partial coverage across reopen, refusal on a
+muted Bump, and changed renders in Cycles and EEVEE using broad ridges and
+a 0.5 m test distance. Four-texel ridges at 96 px gave an inconclusive EEVEE
+mean. The default Bump distance remains 0.001 m. native_jobs passed all four
+outputs including stale edits, memory refusal and file switches. Import,
+live and adapter independence tests passed. Unlocking height after publication
+requires publishing again.
 
 ## Part II — Harden and optimize native sculpt layers
 

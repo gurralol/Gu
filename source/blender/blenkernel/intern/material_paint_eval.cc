@@ -1235,9 +1235,9 @@ static int marker(const IDProperty *props, const char *name)
   return props ? IDP_group_lookup_int(*props, name).value_or(0) : 0;
 }
 
-static constexpr const char *live_roles[] = {"color", "roughness", "metallic"};
+static constexpr const char *live_roles[] = {"color", "roughness", "metallic", "height"};
 
-static const char *live_images(Material &material, Image *(&outputs)[3])
+static const char *live_images(Material &material, Image *(&outputs)[4])
 {
   const MaterialPaintData &stack = material.native_paint;
   if (!stack.version || !BLI_thread_is_main() || !material.nodetree || !ID_IS_EDITABLE(&material) ||
@@ -1255,7 +1255,7 @@ static const char *live_images(Material &material, Image *(&outputs)[3])
     if (!role || !node.is_type("ShaderNodeTexImage"_ustr)) {
       continue;
     }
-    if (role < 1 || role > 3 || outputs[role - 1] || !node.id || GS(node.id->name) != ID_IM ||
+    if (role < 1 || role > 4 || outputs[role - 1] || !node.id || GS(node.id->name) != ID_IM ||
         marker(node.id->properties, output_tag) != role ||
         marker(node.id->properties, live_tag) != token)
     {
@@ -1270,12 +1270,12 @@ static const char *live_images(Material &material, Image *(&outputs)[3])
     outputs[role - 1] = image;
     count++;
   }
-  if (count != 3) {
+  if (count != (outputs[3] ? 4 : 3)) {
     outputs[0] = nullptr;
     return count ? "Missing live paint output" : nullptr;
   }
   for (const PaintStackItem &item : stack.items) {
-    if (item.image && ELEM(item.image, outputs[0], outputs[1], outputs[2])) {
+    if (item.image && ELEM(item.image, outputs[0], outputs[1], outputs[2], outputs[3])) {
       return "Live outputs cannot be paint sources";
     }
   }
@@ -1284,7 +1284,7 @@ static const char *live_images(Material &material, Image *(&outputs)[3])
 
 const char *refresh_live(Material &material, const bool pack)
 {
-  Image *outputs[3] = {};
+  Image *outputs[4] = {};
   if (const char *error = live_images(material, outputs)) {
     return error;
   }
@@ -1292,7 +1292,7 @@ const char *refresh_live(Material &material, const bool pack)
     return nullptr;
   }
   const MaterialPaintData &stack = material.native_paint;
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < (outputs[3] ? 4 : 3); i++) {
     Image &image = *outputs[i];
     bool changed = false;
     for (const ImageTile &tile : image.tiles) {
@@ -1429,7 +1429,7 @@ const char *snapshot_live(Material &material,
                           int64_t budget,
                           Vector<std::shared_ptr<Snapshot>> &jobs)
 {
-  Image *outputs[3] = {};
+  Image *outputs[4] = {};
   if (const char *error = live_images(material, outputs)) {
     return error;
   }
@@ -1458,7 +1458,7 @@ const char *snapshot_live(Material &material,
       return "Decoded sources exceed the job memory budget";
     }
   }
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < (outputs[3] ? 4 : 3); i++) {
     Image &image = *outputs[i];
     const ImageTile *target = BKE_image_get_tile(&image, tile);
     if (!target || target->tile_number != tile) {
@@ -1477,15 +1477,15 @@ const char *snapshot_live(Material &material,
 
 bool publish_live(Material &material, const Span<std::shared_ptr<Snapshot>> jobs)
 {
-  Image *outputs[3] = {};
-  if (jobs.size() != 3 || live_images(material, outputs) || !outputs[0]) {
+  Image *outputs[4] = {};
+  if (live_images(material, outputs) || !outputs[0] || jobs.size() != (outputs[3] ? 4 : 3)) {
     return false;
   }
   /* The main thread acquires and validates all buffers before changing any of them. */
   const MaterialPaintData &stack = material.native_paint;
   std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
                                                                   BKE_image_pool_free);
-  ImBuf *buffers[3] = {};
+  ImBuf *buffers[4] = {};
   for (const int64_t i : jobs.index_range()) {
     const Snapshot &job = *jobs[i];
     Image &image = *outputs[i];

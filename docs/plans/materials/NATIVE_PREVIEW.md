@@ -17,7 +17,10 @@ existing painting workflow available.
    reveal the hidden layer, inspect its mask, and try a fresh stroke and undo.
    Undo history starts over when the file opens.
 4. On a material with a single Principled shader, use **Live** for incremental
-   color, roughness and metallic updates after a stroke or layer edit. Use
+   color, roughness and metallic updates while brushing or editing layers.
+   Unlock a height channel before connecting to include signed height. A Bump
+   node applies the painted height over your existing normal input. Click
+   **Live** again if you unlock height after the first connection. Use
    **Publish** for a fixed snapshot. **Disconnect** restores the original links
    on an intact adapter. Edited or shared output images suspend live refresh.
    Check the output after scripting direct pixel edits or changing dependencies.
@@ -82,7 +85,7 @@ removes it. Each command keeps the current brush target selected.
 
 For scripted changes to source pixels, update the image and run
 `bpy.ops.paint.native_schedule(live=True, tile=1001)` in a window with Live
-enabled. This refreshes all three shader outputs for that tile. A later source
+enabled. This refreshes all connected shader outputs for that tile. A later source
 edit, a shared output or a disconnected adapter can discard the pending job.
 Use a synchronous export for a standalone deliverable.
 

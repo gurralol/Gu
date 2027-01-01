@@ -28,10 +28,11 @@ def outputs():
             if node.type == 'TEX_IMAGE' and node.get(tag)}
 
 
-def verify():
+def verify(height=False):
     images = outputs()
-    assert set(images) == {1, 2, 3}
-    for key, role in enumerate(('color', 'roughness', 'metallic'), 1):
+    roles = ('color', 'roughness', 'metallic') + (('height',) if height else ())
+    assert set(images) == set(range(1, len(roles) + 1))
+    for key, role in enumerate(roles, 1):
         image = images[key]
         assert image.packed_file and image.get(tag) == key and image.users == 1
         pixels = np.array(image.pixels[:], dtype=np.float32).reshape((*image.size, 4))
@@ -158,7 +159,66 @@ def tiled(folder):
     print("PASS packed UDIM publication, missing tile rollback and reload")
 
 
+def height_output(folder):
+    mat = bpy.context.object.active_material = bpy.data.materials.new('Bump')
+    tree = mat.node_tree
+    artist = tree.nodes.new('ShaderNodeNewGeometry')
+    artist.name = 'Base Normal'
+    tree.links.new(artist.outputs['Normal'], shader().inputs['Normal'])
+    initial = len(tree.nodes)
+    assert edit(action='START', resolution=64) == {'FINISHED'}
+    stack = mat.native_paint
+    height = next(item for item in stack.entries if item.role == 'height')
+    height.locked = False
+    height.value = (-.6, -.6, -.6, 1)
+    source = stack.entries[stack.active_uid].image
+    data = np.full((64, 64, 4), .5, np.float32)
+    data[:, :, 3] = .5 + .5 * np.sin(np.arange(64) * (np.pi / 8))
+    source.pixels.foreach_set(data.ravel())
+    source.update()
+    assert publish(live=True) == {'FINISHED'}
+    assert len(tree.nodes) == initial + 9
+    assert publish(live=True) == {'FINISHED'}
+    assert len(tree.nodes) == initial + 9
+    verify(height=True)
+    assert min(outputs()[4].pixels[:]) < -.59
+    path = str(folder / 'bump.blend')
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    verify(height=True)
+    tree = material().node_tree
+    bump = shader().inputs['Normal'].links[0].from_node
+    assert bump.type == 'BUMP' and bump.inputs['Normal'].links[0].from_node.name == 'Base Normal'
+    # Use a visible distance on the two-meter cube at 96 px render resolution.
+    bump.inputs['Distance'].default_value = .5
+    height = next(item for item in material().native_paint.entries if item.role == 'height')
+    engines = ['CYCLES', 'BLENDER_EEVEE'] if '--eevee' in sys.argv else ['CYCLES']
+    for engine in engines:
+        height.locked = False
+        raised = render(folder, engine, engine + '-relief')
+        height.locked = True
+        verify(height=True)
+        flat = render(folder, engine, engine + '-flat')
+        print("Height test", engine, raised, flat)
+        assert np.any(abs(raised - flat) > .001), (raised, flat)
+    height.locked = False
+    verify(height=True)
+    bump.mute = True
+    try:
+        publish(disconnect=True)
+    except RuntimeError:
+        assert len(tree.nodes) == initial + 9
+    else:
+        raise AssertionError("Removed an edited Bump input")
+    bump.mute = False
+    assert publish(disconnect=True) == {'FINISHED'}
+    assert len(tree.nodes) == initial
+    assert shader().inputs['Normal'].links[0].from_node.name == 'Base Normal'
+    print("PASS signed height, coverage, existing normal, live reload and render", engines)
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         test(Path(tmp))
         tiled(Path(tmp))
+        height_output(Path(tmp))

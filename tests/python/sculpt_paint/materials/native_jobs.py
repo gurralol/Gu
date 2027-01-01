@@ -68,11 +68,11 @@ def exercise():
 
     stack = bpy.context.object.active_material.native_paint
     for channel in stack.entries:
-        if channel.role in ('roughness', 'metallic'):
+        if channel.role in ('roughness', 'metallic', 'height'):
             channel.locked = False
             channel.value = (.68, .68, .68, 1)
     assert publish(live=True) == {'FINISHED'}
-    verify()
+    verify(height=True)
     managed = outputs()
     source = stack.entries[stack.active_uid].image
 
@@ -81,12 +81,12 @@ def exercise():
         source.update()
 
     def sample():
-        return [tuple(managed[index].pixels[:8]) for index in (1, 2, 3)]
+        return [tuple(managed[index].pixels[:8]) for index in (1, 2, 3, 4)]
 
     original = sample()
     change(101)
     try:
-        # Fits a single 512px preview but cannot stage three outputs together.
+        # Fits a single 512px preview but cannot stage four outputs together.
         schedule(live=True, budget=16)
     except RuntimeError as err:
         assert 'budget' in str(err)
@@ -102,7 +102,7 @@ def exercise():
         assert time.monotonic() - start < 8
         yield .05
     assert all(a != b for a, b in zip(sample(), original))
-    verify()
+    verify(height=True)
     if sys.platform.startswith("linux"):
         import resource
         print("PEAK RSS MiB", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, flush=True)
@@ -110,18 +110,18 @@ def exercise():
     assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
     assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
     yield .55
-    verify()
+    verify(height=True)
     stack = bpy.context.object.active_material.native_paint
     managed = outputs()
     source = stack.entries[stack.active_uid].image
     change(103)
     assert schedule(live=True) == {'FINISHED'}
-    managed[3].pixels[0] = .25
-    managed[3].update()
+    managed[4].pixels[0] = .25
+    managed[4].update()
     edited = sample()
     yield .65
     assert sample() == edited
-    print("PASS three live shader outputs, budget, stale source, reload and edited destination", flush=True)
+    print("PASS four live shader outputs, budget, stale source, reload and edited destination", flush=True)
 
 
 def poll():
