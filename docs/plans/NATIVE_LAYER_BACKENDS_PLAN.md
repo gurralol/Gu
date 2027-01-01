@@ -69,7 +69,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4p Retain sculpt relief, tangents, cavity and wear with packed UDIM sources, signatures and full precision native export.
 - [x] 15.4q Convert packed raster layers with independent channel weights and clipping, auditing shader links and requiring output parity.
 - [x] 15.4r Convert optional material constants and packed images, including normals on legacy raster stamps, to native channel bindings.
-- [ ] 15.4s Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4s Translate legacy material stamp handles, pressure and settings to the native placement recipe, with validation before conversion.
+- [ ] 15.4t Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -851,6 +852,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3w — Rebuilt Gu. native_eval, native_raster, native_export and native_paths passed. Compared masked constant opacity, independent 7×5 emission with energy, partially blended DirectX normal input, ignored image alpha, hidden sources and typed defaults at four block sizes. Explicit OUTPUT bindings use layer coverage. Existing painted channels retain their own alpha.
 
 15.4r — 36/36 native CTests and the frozen import corpus passed. native_raster matched ten maps before and after reload for a legacy stamp, including reoriented height and normal, rectangular emission image with strength, opacity, IOR, coat tint and a custom scalar. Unpacked emission refused. Live shader output chains, independent extra painted canvases and baked AO backdrops still require support.
+
+15.4s — native_raster and native_paths passed. A legacy stamp with 37.5% pressure kept identical vertex indices, double-precision weights, pressure, profile, width and adjusted layer opacity on reload. Damaged JSON refused before allocation. The original and native layers remain independent.
 
 ## Part II — Harden and optimize native sculpt layers
 

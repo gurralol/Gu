@@ -63,7 +63,7 @@ raster()
 
 def stamp_outputs():
     from bl_operators import material_channels, material_eval, material_surface_mesh as surf
-    from bl_operators import material_surface_source as source
+    from bl_operators import material_surface_source as source, material_surface_tools as tools
     from surface_tools_test import handle
 
     obj = setup()
@@ -73,7 +73,12 @@ def stamp_outputs():
     stack = mat.paint_stack
     opt = bpy.context.scene.material_surface
     opt.tool, opt.width = 'STAMP', .91
-    layer = source.create(obj, surface, [handle(surface, 24.5/16, 32.5/64)], source.settings(opt), 'STAMP')
+    point = dict(handle(surface, 24.5/16, 32.5/64), pressure=.375)
+    layer = source.create(obj, surface, [point], source.settings(opt), 'STAMP')
+    saved = layer['gu_surface_data']
+    layer['gu_surface_data'] = '{}'
+    assert any('valid stamp placement' in issue for issue in native_import.issues(mat))
+    layer['gu_surface_data'] = saved
     layer.opacity = .7
     material_channels.add_output(layer, 'opacity').scalar = .25
     material_channels.add_output(layer, 'user', 'Snow').scalar = .75
@@ -101,6 +106,11 @@ def stamp_outputs():
         bpy.ops.wm.open_mainfile(filepath=path)
         for role, value in expected.items():
             compare(role, value)
+    kind, handles, options = tools.mark_data(bpy.context.object.active_material.native_paint)
+    assert kind == 'STAMP' and handles[0]['pressure'] == .375 and options['mark'] == 'BOLT'
+    assert handles[0]['vertices'] == point['vertices']
+    np.testing.assert_array_equal(handles[0]['weights'], point['weights'])
+    np.testing.assert_allclose([options['width'], options['strength']], [.91, .7])
     print("PASS stamp normal, emission image, HDR scalar, tint, opacity and user output migration")
 
 

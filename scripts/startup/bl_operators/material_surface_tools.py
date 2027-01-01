@@ -150,14 +150,18 @@ def mark_data(stack):
             raise ValueError("Invalid aligned clone placement")
         return 'CLONE', points, dict(width=values['width'], source_layer=original.name,
                                      strength=layer.opacity, source_uid=uid)
-    data = image.get('_gu_native_stamp')
+    return decode_stamp(image.get('_gu_native_stamp'), layer.opacity)
+
+
+def decode_stamp(data, opacity):
     if (getattr(data, 'typecode', None) != 'd' or not 29 <= len(data) <= 2324 or
             not all(map(math.isfinite, data)) or (data[0], data[1]) != (1, 5) or data[7] <= 0 or
             data[12] not in range(len(source.stamps.STAMPS)) or data[15] not in (0, 1) or
+            not -1 <= data[14] <= 1 or any(not 0 <= t <= 1 for t in data[16:19]) or
             data[19] not in range(1, 257) or len(data) != 20 + 9 * data[19]):
         raise ValueError("Missing or damaged stamp placement")
     values = dict(mark=source.stamps.STAMPS[int(data[12])][0], width=data[7], rotation=data[13],
-                  relief=data[14], pressure_height=bool(data[15]), tint=data[16:19], strength=layer.opacity)
+                  relief=data[14], pressure_height=bool(data[15]), tint=data[16:19], strength=opacity)
     points = []
     for i in range(20, len(data), 9):
         if data[i] or not 0 <= data[i+8] <= 1:

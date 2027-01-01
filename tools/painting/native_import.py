@@ -910,6 +910,29 @@ def supported_pattern(settings):
             '_gu_history' not in image and '_gu_native_dabs' not in image)
 
 
+def stamp_recipe(layer):
+    from array import array
+    from bl_operators import material_surface_tools as tools
+    try:
+        saved = tools.source.description(layer)
+        settings, points = saved['options'], saved['handles']
+        if (not layer.raster or saved['tool'] != 'STAMP' or not 1 <= len(points) <= 256 or
+                len(settings['tint']) != 3 or '_gu_native_stamp' in layer.coverage):
+            raise ValueError
+        index = [item[0] for item in tools.source.stamps.STAMPS].index(settings['mark'])
+        recipe = array('d', [1, 5, 0, 0, 0, 0, 0, settings['width'], 1, 0, 0, 0,
+                            index, settings['rotation'], settings['relief'], settings['pressure_height'],
+                            *settings['tint'], len(points)])
+        for point in points:
+            if len(point['vertices']) != 3 or len(point['weights']) != 3:
+                raise ValueError
+            recipe.extend([0, point['face'], *point['vertices'], *point['weights'], point.get('pressure', 1)])
+        tools.decode_stamp(recipe, layer.opacity)
+        return recipe
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
+        raise ValueError(f"{layer.name} needs a valid stamp placement") from error
+
+
 def optional_output(stack, layer, output):
     """Validate before allocating the copy. A live shader needs its own socket audit."""
     from bl_operators import material_channels
@@ -1112,6 +1135,11 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
                 if (not image or not image.is_float or image.alpha_mode != 'CHANNEL_PACKED' or
                         '_gu_history' in image or image.library):
                     yield f"{layer.name} requires packed straight float raster {role}"
+        if layer.get('gu_surface_tool') == 'STAMP':
+            try:
+                stamp_recipe(layer)
+            except ValueError as error:
+                yield str(error)
         seen_outputs = set()
         for output in layer.material_outputs:
             if output.name in seen_outputs:
@@ -1240,6 +1268,8 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                                         uid=key(layer.uid, 'target/' + role))
                     if layer == legacy.active and image == paint_stack.layer_canvas(layer):
                         native.select(target.uid)
+            if layer.get('gu_surface_tool') == 'STAMP':
+                duplicate(layer.coverage)['_gu_native_stamp'] = stamp_recipe(layer)
             for output in layer.material_outputs:
                 add_output(native, legacy, layer, output, duplicate)
             if layer.raster:
