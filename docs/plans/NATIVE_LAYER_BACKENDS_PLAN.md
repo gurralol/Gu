@@ -145,7 +145,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3t Add deterministic brush marks aligned to the local structure tensor and seeded surface grain.
 - [x] 17.3u Evaluate rasterized layers with a shared editable coverage plane, independent straight channels and a separate clipping signal.
 - [x] 17.3v Reorient height detail onto authored tangent normals for both exported normal conventions.
-- [ ] 17.3w Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3w Composite optional material outputs from shared layer coverage with typed defaults, constant values and independent sampled images.
+- [ ] 17.3x Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -845,6 +846,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4q — Both native_raster and native_eval passed registered CTests after rebuild. Compared all four legacy channels at unequal clipping and channel alpha with the detached copy and reopened project. Verified source image isolation and refusal of edited weight math. V1 and V2 import corpus passed. Extra material outputs and alternate ORM backdrops remain separate work.
 
 17.3v — Rebuilt Gu. native_eval matched the legacy normal combination on a seeded height field with two partial authored normals and a full opposite-pole normal. Compared both conventions over four block sizes. native_export and native_paths passed. The separate tangent_normal channel still exposes uncombined authored data with alpha.
+
+17.3w — Rebuilt Gu. native_eval, native_raster, native_export and native_paths passed. Compared masked constant opacity, independent 7×5 emission with energy, partially blended DirectX normal input, ignored image alpha, hidden sources and typed defaults at four block sizes. Explicit OUTPUT bindings use layer coverage. Existing painted channels retain their own alpha.
 
 ## Part II — Harden and optimize native sculpt layers
 

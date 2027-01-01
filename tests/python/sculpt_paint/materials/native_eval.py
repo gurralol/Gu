@@ -152,6 +152,53 @@ def reoriented_normals():
     print("PASS reoriented authored normals, partial opacity, opposite pole, OpenGL and DirectX")
 
 
+def optional_outputs():
+    from bl_operators.material_channels import read_texture
+    bpy.ops.wm.read_factory_settings()
+    stack = bpy.context.object.active_material.native_paint
+    stack.initialize(resolution=32)
+    layer = stack.add('LAYER')
+    layer.fill = True
+    layer.opacity = .8
+    stack.add('CHANNEL', role='color', parent_uid=layer.uid)
+    mask = bpy.data.images.new("Local mask", 32, 32, alpha=True, float_buffer=True)
+    mask.pixels[:] = (0, 0, 0, .5) * 1024
+    stack.add('MASK', image=mask, parent_uid=layer.uid)
+
+    def bind(role, default):
+        channel = stack.add('CHANNEL', role=role, parent_uid=layer.uid)
+        channel.opacity = .5
+        binding = stack.add('EFFECT', role='OUTPUT.' + role, parent_uid=layer.uid)
+        binding.value = (*default, 1)
+        return channel, binding
+
+    opacity, _ = bind('opacity', (1, 1, 1))
+    opacity.value = (.25, 0, 0, 1)
+    compare('opacity', np.array((.85, 1)))
+    _, emission = bind('emission', (0, 0, 0))
+    image = bpy.data.images.new("Emission", 7, 5, alpha=True, float_buffer=True)
+    image.alpha_mode = 'CHANNEL_PACKED'
+    image.pixels.foreach_set(np.random.default_rng(815).random(7*5*4, dtype='f'))
+    target = stack.add('TARGET', role='OUTPUT_IMAGE', image=image, parent_uid=emission.uid)
+    target.value = (3, 0, 0, 0)
+    expected = read_texture(image, 32, 1001)
+    expected[..., :3] *= .6
+    expected[..., 3] = 1
+    compare('emission', expected)
+    _, normal = bind('tangent_normal', (.5, .5, 1))
+    image = bpy.data.images.new("Normal", 8, 8, alpha=True, float_buffer=True)
+    image.alpha_mode = 'CHANNEL_PACKED'
+    image.pixels[:] = (.5, .8, .9, .1) * 64
+    target = stack.add('TARGET', role='OUTPUT_IMAGE', image=image, parent_uid=normal.uid)
+    target.invert = True
+    n = np.array((0, -.12, .96))
+    compare('tangent_normal', np.array((*(n / np.linalg.norm(n)*.5+.5), 1)))
+    layer.hidden = True
+    compare('opacity', np.ones(4))
+    compare('emission', np.array((0, 0, 0, 1)))
+    print("PASS optional output defaults, independent texture size and alpha, energy and normal convention")
+
+
 def raster_planes():
     bpy.ops.wm.read_factory_settings()
     mat = bpy.context.object.active_material
@@ -187,5 +234,6 @@ if __name__ == '__main__':
     local_patterns()
     raster_planes()
     reoriented_normals()
+    optional_outputs()
     if '--' in sys.argv:
         frozen(Path(sys.argv[-1]).resolve())

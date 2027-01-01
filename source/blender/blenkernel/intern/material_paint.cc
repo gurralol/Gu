@@ -275,6 +275,11 @@ static const char *validate_item(const PaintStackItem &item,
         }
         break;
       }
+      if (STREQ(item.role, "OUTPUT_IMAGE") !=
+          (parent && parent->kind == PAINT_STACK_EFFECT && StringRef(parent->role).startswith("OUTPUT.")))
+      {
+        return "Invalid material output image binding";
+      }
       if (ELEM(StringRef(item.role), "PATTERN_IMAGE", "PATTERN_REFERENCE") &&
           (!parent || parent->kind != PAINT_STACK_EFFECT || !STREQ(parent->role, "SURFACE.IMAGE")))
       {
@@ -341,6 +346,15 @@ const char *validate(const MaterialPaintData &stack)
          !inputs.add({item.parent_uid, item.role})))
     {
       return "Duplicate or misplaced stylization control";
+    }
+    if (item.kind == PAINT_STACK_EFFECT && StringRef(item.role).startswith("OUTPUT.")) {
+      const StringRef role = StringRef(item.role).drop_prefix(7);
+      if (role.is_empty() || ELEM(role, "color", "height", "metallic", "roughness", "normal", "normal_dx") ||
+          seen.lookup(item.parent_uid)->kind != PAINT_STACK_LAYER ||
+          !channels.contains({item.parent_uid, role}) || !inputs.add({item.parent_uid, item.role}))
+      {
+        return "Invalid or duplicate material output binding";
+      }
     }
     if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "RASTER") &&
         (seen.lookup(item.parent_uid)->kind != PAINT_STACK_LAYER ||
@@ -465,7 +479,7 @@ const char *append(MaterialPaintData &stack,
       void *lock;
       ImBuf *buffer = BKE_image_acquire_ibuf(image, &user, &lock);
       float_canvas |= buffer && buffer->float_data();
-      const bool mapped = kind == PAINT_STACK_TARGET && ELEM(StringRef(role), "UV_TEXTURE", "PATTERN_IMAGE", "PATTERN_REFERENCE");
+      const bool mapped = kind == PAINT_STACK_TARGET && ELEM(StringRef(role), "UV_TEXTURE", "PATTERN_IMAGE", "PATTERN_REFERENCE", "OUTPUT_IMAGE");
       const bool valid = buffer && (mapped ? image->source != IMA_SRC_TILED &&
                                                 !BKE_image_is_multiview(image) && buffer->channels == 4 :
                                             buffer->x == stack.resolution && buffer->y == stack.resolution);

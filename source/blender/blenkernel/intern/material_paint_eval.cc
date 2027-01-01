@@ -298,7 +298,7 @@ struct Pass {
   int blend;
   bool inverted_mask;
   bool disabled;
-  bool raster, raster_coverage;
+  bool raster, raster_coverage, output_normal;
   bool independent;
   bool associated;
   bool vector;
@@ -463,7 +463,7 @@ static float4 composite_pixel(const Span<Pass> passes,
     }
     rgb = rgb * (1 - weight) + value * weight;
     alpha += (1 - alpha) * weight;
-    if (tangent) {
+    if (tangent || pass.output_normal) {
       normalize_tangent();
     }
   }
@@ -593,6 +593,80 @@ struct EffectCompiler {
     }
     remaining -= count * int64_t(sizeof(float));
     return std::make_shared<Array<float>>(count);
+  }
+
+  /* Legacy Material Outputs share the layer's clipping shape, even when the
+   * layer uses independent channel canvases. Texture alpha is not coverage. */
+  const char *material_output(const PaintStackItem &layer,
+                              const PaintStackItem &channel,
+                              const PaintStackItem &binding,
+                              Pass &pass)
+  {
+    pass = {};
+    pass.flags = Fill;
+    pass.opacity = channel.opacity;
+    pass.disabled = channel.flags & Locked;
+    const StringRef role(channel.role);
+    pass.output_normal = role == "tangent_normal";
+    const bool scalar = !vector_channel(role) && !color_channel(role);
+    pass.value = scalar ? float3(channel.value[0]) : float3(channel.value);
+    if (pass.disabled || !pass.opacity) {
+      return nullptr;
+    }
+    if (const char *error = signal(layer, "coverage", pass.effects)) {
+      return error;
+    }
+    const auto *image = child(stack, binding, PAINT_STACK_TARGET, "OUTPUT_IMAGE");
+    if (!image) {
+      return nullptr;
+    }
+    ImageUser user{};
+    BKE_imageuser_default(&user);
+    user.tile = image->image->source == IMA_SRC_TILED ? tile : 1001;
+    const ImBuf *buf = BKE_image_pool_acquire_ibuf(image->image, &user, pool);
+    if (!buf || buf->x < 1 || buf->y < 1 || buf->channels != 4 ||
+        !(buf->float_data() || buf->byte_data())) {
+      return "Missing material output texture or tile";
+    }
+    const int size = stack.resolution;
+    const int64_t count = int64_t(size) * size;
+    remaining -= count * int64_t(sizeof(float3));
+    if (remaining < 0) {
+      return "Material output exceeds the memory budget";
+    }
+    const UVFill field{{buf->float_data(), buf->byte_data()}, buf->x, buf->y,
+                       2, false, float2(0), float2(1), 1, 0};
+    const bool srgb = color_channel(role) && !buf->float_data() &&
+                      STREQ(image->image->colorspace_settings.name, "sRGB");
+    pass.filtered = std::make_shared<Array<float3>>(count);
+    threading::parallel_for(IndexRange(count), 2048, [&](IndexRange range) {
+      for (const int64_t i : range) {
+        float3 rgb = field.sample((float2(i % size, i / size) + .5f) / float(size));
+        if (pass.output_normal) {
+          float3 axis = rgb * 2 - 1;
+          if (image->flags & Invert) {
+            axis.y = -axis.y;
+          }
+          rgb = math::normalize(axis) * .5f + .5f;
+        }
+        else if (scalar) {
+          rgb = float3(std::clamp(rgb.x, 0.0f, 1.0f));
+        }
+        else if (srgb) {
+          for (int j = 0; j < 3; j++) {
+            rgb[j] = srgb_to_linearrgb(std::nearbyint(rgb[j] * 255) / 255);
+          }
+        }
+        (*pass.filtered)[i] = role == "emission" ? rgb * image->value[0] : rgb;
+      }
+    });
+    for (const float3 &rgb : *pass.filtered) {
+      if (!(std::isfinite(rgb.x) && std::isfinite(rgb.y) && std::isfinite(rgb.z)) ||
+          (pass.output_normal && math::is_zero(rgb - .5f))) {
+        return "Invalid material output texture values";
+      }
+    }
+    return nullptr;
   }
 
   const char *compile(StringRef role, Vector<Pass> &passes, const PaintStackItem *only);
@@ -1356,7 +1430,7 @@ const char *EffectCompiler::compile(const StringRef role,
               "ADJUST", "BREAKUP", "UV_SETTINGS", "BOUNDS", "MASK.FOLDER", "CURVE_POINT",
               "WORLD_X", "WORLD_Y", "WORLD_Z", "STYLE", "STYLE_PALETTE", "STYLE_SHADOW",
               "STYLE_MIDDLE", "STYLE_LIGHT", "STYLE_BRUSH", "PIGMENT") &&
-        !STREQ(item.role, "RASTER") &&
+        !STREQ(item.role, "RASTER") && !StringRef(item.role).startswith("OUTPUT.") &&
         !is_image_mask(item) && generator::kind(item) == generator::Kind::None &&
         motif_kind(item.role) == Motif::None && filter::kind(item) == filter::Kind::None)
     {
@@ -1369,6 +1443,19 @@ const char *EffectCompiler::compile(const StringRef role,
       }
       if (!source || source->kind != PAINT_STACK_EFFECT || motif_kind(source->role) == Motif::None) {
         return "Unsupported paint reference";
+      }
+    }
+  }
+  const std::string binding_role = "OUTPUT." + std::string(role);
+  if (!only) {
+    for (const PaintStackItem &item : stack.items) {
+      if (item.kind == PAINT_STACK_EFFECT && item.role == binding_role) {
+        Pass base{};
+        base.flags = Fill;
+        base.opacity = 1;
+        base.value = float3(item.value);
+        passes.append(base);
+        break;
       }
     }
   }
@@ -1408,6 +1495,13 @@ const char *EffectCompiler::compile(const StringRef role,
       }
       const PaintStackItem *channel = child(stack, layer, PAINT_STACK_CHANNEL, role);
       if (!channel) {
+        continue;
+      }
+      if (const auto *binding = child(stack, layer, PAINT_STACK_EFFECT, binding_role)) {
+        if (const char *error = material_output(layer, *channel, *binding, pass)) {
+          return error;
+        }
+        passes.append(std::move(pass));
         continue;
       }
       pass.disabled = channel->flags & Locked;
@@ -2173,7 +2267,7 @@ static const char *dirty_blocks(const MaterialPaintData &stack,
       return "Paint output cannot be its own input";
     }
     ImBuf *source = BKE_image_pool_acquire_ibuf(item.image, &user, pool.get());
-    const bool repeated = ELEM(StringRef(item.role), "PATTERN_IMAGE", "PATTERN_REFERENCE");
+    const bool repeated = ELEM(StringRef(item.role), "PATTERN_IMAGE", "PATTERN_REFERENCE", "OUTPUT_IMAGE");
     const bool mapped = repeated || STREQ(item.role, "UV_TEXTURE");
     if (!source || (!mapped && (source->x != size || source->y != size))) {
       full = true;
