@@ -92,7 +92,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4l Record projected clone colors from a fixed cursor source, with undo and independent replay.
 - [x] 16.4m Cancel modal recording when brush, texture, clone source or target changes between press and release.
 - [x] 16.4n Support source-image cloning on a separate UV layer with native projection, undo and brush-independent replay.
-- [ ] 16.4o Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4o Resolve face, connected element, UV island and material fills into native recorded transactions across texture sets.
+- [ ] 16.4p Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -726,6 +727,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 16.4m — Removing a color tip mid-drag changed 80 components in the projected canvas before the fix. Both editors now cancel tip removal and image replacement with exact source pixels and no history entry. Changing the Image Editor clone source also cancelled. Subsequent valid clone and decal gestures, independent replay and undo passed. A changed image identity is detected, same-ID pixel edits are sampled at release.
 
 16.4n — Foreground layer cloning sampled the green patch on a separate UV layer and ignored the red surrounding pixels. Verified cancellation, exact undo and redo, then toggled the result after deleting the source, changing UVs, cursor and object. Cursor and UV clone, native_record, editor pin and five-process recovery passed. Separate source images must be single-tile sRGB bytes. The stable rerun after 16.4m passed all 148 CTests.
+
+16.4o — Native record and editor runs passed face, slot, island, hidden boundaries, overlapping texels, half-strength Replace, locked-set refusal, joint undo/redo and erase. Foreground region picks and Escape passed in both editors, legacy surface tools passed 15 checks and native recovery passed in five processes.
 
 ## Part II — Harden and optimize native sculpt layers
 

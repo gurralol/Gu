@@ -128,6 +128,33 @@ def exercise():
         assert not any(op.bl_idname == name for op in window.modal_operators)
 
     before = np.array(canvas().pixels[:])
+    if '--region' in sys.argv:
+        with ctx.temp_override(area=area, region=region):
+            ctx.scene.material_surface.native_mode = 'FACE'
+            assert bpy.ops.material.surface_draw('INVOKE_DEFAULT') == {'RUNNING_MODAL'}
+        yield .2
+        send('ESC', 'PRESS')
+        send('ESC', 'RELEASE')
+        yield .3
+        np.testing.assert_array_equal(canvas().pixels[:], before)
+        with ctx.temp_override(area=area, region=region):
+            assert bpy.ops.material.surface_draw('INVOKE_DEFAULT') == {'RUNNING_MODAL'}
+        yield .2
+        send('MOUSEMOVE', dx=-12, dy=12)
+        send('LEFTMOUSE', 'PRESS', dx=-12, dy=12)
+        send('LEFTMOUSE', 'RELEASE', dx=-12, dy=12)
+        yield .6
+        painted = np.array(canvas().pixels[:])
+        assert np.any(painted != before)
+        assert canvas()['_gu_native_dabs']['count'] == 1
+        assert bpy.ops.ed.undo() == {'FINISHED'}
+        yield .4
+        np.testing.assert_array_equal(canvas().pixels[:], before)
+        assert bpy.ops.ed.redo() == {'FINISHED'}
+        yield .4
+        np.testing.assert_array_equal(canvas().pixels[:], painted)
+        print("PASS native polygon pick, cancel and joint undo", project, flush=True)
+        return
     if clone and not project and '--change' in sys.argv:
         settings = ctx.tool_settings.image_paint
         yield from gesture(change=lambda: setattr(settings, 'clone_image', None))

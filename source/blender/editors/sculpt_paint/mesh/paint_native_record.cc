@@ -45,6 +45,7 @@
 #include "WM_types.hh"
 
 #include "../paint_intern.hh"
+#include "paint_native_region.hh"
 #include "paint_native_tip.hh"
 
 namespace blender {
@@ -156,7 +157,8 @@ static const char *read_records(const IDProperty &history, Vector<Span<float>> &
 static const char *change_record(wmOperator &op,
                                  IDProperty &history,
                                  const Span<float4> projected,
-                                 const Span<float3> colors)
+                                 const Span<float3> colors,
+                                 const bool clear = false)
 {
   const int count = *IDP_group_lookup_int(history, "count");
   const Action action = Action(RNA_enum_get(op.ptr, "action"));
@@ -179,8 +181,8 @@ static const char *change_record(wmOperator &op,
     }
     float *record = IDP_array_float_get(item);
     RNA_float_get_array(op.ptr, "color", record);
-    record[Strength] = RNA_float_get(op.ptr, "strength");
-    record[Erase] = RNA_boolean_get(op.ptr, "erase");
+    record[Strength] = clear ? 1 : RNA_float_get(op.ptr, "strength");
+    record[Erase] = clear || RNA_boolean_get(op.ptr, "erase");
     record[Enabled] = 1;
     record[Scale] = RNA_float_get(op.ptr, "scale");
     if (!colors.is_empty()) {
@@ -408,7 +410,8 @@ static const char *stage_record(bContext *C,
                                 const Span<float4> projection,
                                 int64_t &remaining_pixels,
                                 Vector<PendingRecord> &pending,
-                                const Span<float3> colors = {})
+                                const Span<float3> colors = {},
+                                const Span<float4> clear = {})
 {
   using namespace bke::material_paint;
   MaterialPaintData &stack = material.native_paint;
@@ -489,6 +492,11 @@ static const char *stage_record(bContext *C,
     id_us_min(&base->id);
   }
   const auto stage = [&]() -> const char * {
+    if (!clear.is_empty()) {
+      if (const char *error = change_record(op, *history, clear, {}, true)) {
+        return error;
+      }
+    }
     if (const char *error = change_record(op, *history, projection, colors)) {
       return error;
     }
@@ -652,6 +660,20 @@ static const char *stage_gesture(bContext *C,
                                  Vector<PendingRecord> &pending)
 {
   int64_t remaining_pixels = (1LL << 30) / 52;
+  if (RNA_enum_get(op.ptr, "action") == Draw && RNA_int_get(op.ptr, "region_face") >= 0) {
+    Vector<PaintRegion> regions;
+    if (const char *error = native_region_resolve(C, op, object, max_projected_pixels, regions)) {
+      return error;
+    }
+    for (const PaintRegion &region : regions) {
+      if (const char *error = stage_record(
+              C, op, *region.material, region.fill, remaining_pixels, pending, {}, region.clear))
+      {
+        return error;
+      }
+    }
+    return nullptr;
+  }
   const bool project = RNA_boolean_get(op.ptr, "project");
   const bool clone = RNA_boolean_get(op.ptr, "clone");
   if (RNA_enum_get(op.ptr, "action") != Draw ||
@@ -1152,6 +1174,7 @@ void PAINT_OT_native_record(wmOperatorType *ot)
   ot->idname = "PAINT_OT_native_record";
   ot->exec = record_exec;
   ot->flag = OPTYPE_UNDO | OPTYPE_INTERNAL;
+  native_region_properties(ot);
   RNA_def_enum(ot->srna, "action", actions, Draw, "Action", "Recorded stroke command");
   RNA_def_string(ot->srna, "material", nullptr, MAX_ID_NAME, "Material", "Local material to verify");
   RNA_def_string(ot->srna, "uid", nullptr, 64, "Target", "Identifier of the canvas to verify");

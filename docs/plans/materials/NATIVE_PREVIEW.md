@@ -81,6 +81,12 @@ reopening, the histories can also be edited separately. Stay within 1,048,576
 affected texels per gesture across all participating materials. Strength edits
 are available on either type of stroke. Radius edits require untextured Image Editor Draw dabs.
 
+Use **Surface Tools → Polygon Fill** to pick a face, connected element, UV
+island or material slot. Hidden faces stop the flood. Across Texture Sets
+requires independent, unlocked canvases. Replace clears visible coverage
+on affected sets before applying the fill. The clear and fill are separate
+recordings and undo together. Shared UV texels receive strength once.
+
 Expand **Recorded Strokes** to toggle individual gestures. The replay check
 compares the canvas against the packed original with its prior strokes applied.
 If other edits changed those pixels, further replay is refused. Use a separate

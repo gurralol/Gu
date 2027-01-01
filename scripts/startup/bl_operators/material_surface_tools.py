@@ -81,6 +81,7 @@ class MaterialSurfaceSettings(PropertyGroup):
     travel: FloatProperty(name="Travel", min=.0001, default=.65, subtype='DISTANCE')
     turbulence: FloatProperty(name="Turbulence", subtype='FACTOR', min=0., max=1., default=.46)
     mode: EnumProperty(name="Region", items=MODES)
+    native_mode: EnumProperty(name="Region", items=MODES[:-1])
     action: EnumProperty(name="Coverage", items=[
         ('ADD', "Add", "Reveal the chosen area"), ('SUBTRACT', "Subtract", "Erase the chosen area"),
         ('REPLACE', "Replace", "Clear the visible surface of each affected set before filling")])
@@ -95,6 +96,14 @@ def settings(context):
     return context.scene.material_surface
 
 
+def native_for(context):
+    obj = getattr(context, 'object', None)
+    if obj and obj.type == 'MESH' and obj.active_material:
+        stack = obj.active_material.native_paint
+        if stack.version and stack.active_uid:
+            return stack
+
+
 def stack_for(context):
     obj = getattr(context, 'object', None)
     if obj and obj.type == 'MESH' and obj.active_material:
@@ -106,6 +115,17 @@ def stack_for(context):
 def paint_region(context, mesh, point, erase=False):
     opt = settings(context)
     obj = context.object
+    if native_for(context):
+        paint = context.tool_settings.image_paint
+        brush = paint.brush
+        color = (paint.unified_paint_settings if not brush or brush.use_unified_color else brush).color
+        status = bpy.ops.paint.native_record(
+            'EXEC_DEFAULT', False, region_face=point['face'], region_mode=opt.native_mode,
+            region_sets=opt.sets, region_replace=not erase and opt.action == 'REPLACE',
+            color=color, strength=opt.strength, erase=erase or opt.action == 'SUBTRACT')
+        if status != {'FINISHED'}:
+            raise ValueError("Could not fill the selected region")
+        return None
     count = surf.fill(obj, mesh, point['face'], point['uv'], mode=opt.mode,
                       action='SUBTRACT' if erase else opt.action, sets=opt.sets,
                       role=opt.role, strength=opt.strength)
@@ -127,7 +147,7 @@ class MATERIAL_OT_surface_draw(Operator):
     @classmethod
     def poll(cls, context):
         return bool(context.area and context.area.type in {'IMAGE_EDITOR', 'VIEW_3D'} and
-                    context.mode in {'OBJECT', 'PAINT_TEXTURE'} and stack_for(context))
+                    context.mode in {'OBJECT', 'PAINT_TEXTURE'} and (native_for(context) or stack_for(context)))
 
     def _finish(self, context):
         if self._handles:
@@ -143,13 +163,15 @@ class MATERIAL_OT_surface_draw(Operator):
     def invoke(self, context, event):
         try:
             obj = context.object
-            stack = surf.target(obj, obj.active_material)
-            self._tool = settings(context).tool
+            native = native_for(context)
+            stack = native or surf.target(obj, obj.active_material)
+            self._native_uid = (obj.session_uid, obj.active_material.session_uid, native.active_uid) if native else None
+            self._tool = 'FILL' if native else settings(context).tool
             self._handles = None
             if self._tool in source.IMAGE_TOOLS and not settings(context).image:
                 raise ValueError("Choose an image first")
-            self._edit = stack.active.uid if self.edit else ""
-            if self._tool == 'FILL':
+            self._edit = stack.active.uid if self.edit and not native else ""
+            if self._tool == 'FILL' and not native:
                 surf.region_image(stack)
             self._region = next(r for r in context.area.regions if r.type == 'WINDOW')
             self._geometry = surf.geometry(obj, context.evaluated_depsgraph_get())
@@ -228,8 +250,13 @@ class MATERIAL_OT_surface_draw(Operator):
             try:
                 region = self._region
                 point = self._surface.pick(context, region, (event.mouse_x-region.x, event.mouse_y-region.y))
+                native = native_for(context)
+                if self._native_uid and (not native or self._native_uid != (
+                        context.object.session_uid, context.object.active_material.session_uid, native.active_uid)):
+                    raise ValueError("Restore the selected native paint canvas")
                 count = paint_region(context, self._mesh, point, event.ctrl)
-                self.report({'INFO'}, f"Filled {count:,} texels")
+                if count is not None:
+                    self.report({'INFO'}, f"Filled {count:,} texels")
             except (RuntimeError, ValueError) as error:
                 self.report({'WARNING'}, str(error))
                 return {'CANCELLED'}
@@ -274,6 +301,15 @@ class MATERIAL_OT_surface_settings(Operator):
 
 def draw_tools(layout, context):
     opt = settings(context)
+    if native_for(context):
+        layout.label(text="Polygon Fill")
+        layout.prop(opt, 'native_mode')
+        layout.prop(opt, 'action', expand=True)
+        layout.prop(opt, 'strength')
+        if len(context.object.material_slots) > 1:
+            layout.prop(opt, 'sets')
+        layout.operator("material.surface_draw", text="Pick Region to Fill", icon='BRUSH_DATA')
+        return
     layer = stack_for(context).active
     layout.use_property_decorate = False
     if len(TOOLS) > 1:
@@ -344,7 +380,7 @@ class _SurfacePanel:
 
     @classmethod
     def poll(cls, context):
-        return context.mode in {'OBJECT', 'PAINT_TEXTURE'} and stack_for(context) is not None
+        return context.mode in {'OBJECT', 'PAINT_TEXTURE'} and (native_for(context) or stack_for(context)) is not None
 
     def draw(self, context):
         draw_tools(self.layout, context)

@@ -1,0 +1,252 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+
+/** Resolve a visible mesh region to immutable paint texels before touching any canvas. */
+
+#include "BKE_attribute.hh"
+#include "BKE_context.hh"
+#include "BKE_library.hh"
+#include "BKE_material.hh"
+#include "BKE_material_paint.hh"
+#include "BKE_mesh.hh"
+#include "BKE_object.hh"
+#include "BLI_array.hh"
+#include "BLI_listbase.hh"
+#include "BLI_map.hh"
+#include "BLI_math_vector.hh"
+#include "BLI_set.hh"
+#include "DEG_depsgraph_query.hh"
+#include "DNA_image_types.h"
+#include "DNA_material_types.h"
+#include "DNA_object_types.h"
+#include "RNA_access.hh"
+#include "RNA_define.hh"
+#include "WM_types.hh"
+
+#include "paint_native_region.hh"
+
+namespace blender {
+namespace {
+
+enum RegionMode { Face, Element, Island, Slot };
+
+/* Match the original island tool's six decimal places, independent of edge winding. */
+static bool shared_uv(const int2 a, const int2 b, const Span<int> verts, const Span<float2> uv)
+{
+  const auto same = [&](const int i, const int j) {
+    return std::round(double(uv[i].x) * 1e6) == std::round(double(uv[j].x) * 1e6) &&
+           std::round(double(uv[i].y) * 1e6) == std::round(double(uv[j].y) * 1e6);
+  };
+  return verts[a.x] == verts[b.x] ? same(a.x, b.x) && same(a.y, b.y) :
+                                    same(a.x, b.y) && same(a.y, b.x);
+}
+
+static Array<bool> select_faces(const Mesh &mesh,
+                                const Span<float2> uv,
+                                const Span<bool> visible,
+                                const VArray<int> &slots,
+                                const int seed,
+                                const RegionMode mode)
+{
+  Array<bool> selected(mesh.faces_num, false);
+  selected[seed] = true;
+  if (mode == Face) {
+    return selected;
+  }
+  if (mode == Slot) {
+    for (const int face : mesh.faces().index_range()) {
+      selected[face] = visible[face] && slots[face] == slots[seed];
+    }
+    return selected;
+  }
+  const OffsetIndices faces = mesh.faces();
+  const Span<int> edges = mesh.corner_edges();
+  const Span<int> verts = mesh.corner_verts();
+  Array<Vector<int, 2>> adjacent(mesh.edges_num);
+  for (const int face : faces.index_range()) {
+    if (visible[face]) {
+      for (const int corner : faces[face]) {
+        adjacent[edges[corner]].append(corner);
+      }
+    }
+  }
+  const Span<int> owners = mesh.corner_to_face_map();
+  const auto ends = [&](const int corner) {
+    const IndexRange face = faces[owners[corner]];
+    return int2(corner, corner == face.last() ? face.first() : corner + 1);
+  };
+  Vector<int> visit = {seed};
+  while (!visit.is_empty()) {
+    for (const int corner : faces[visit.pop_last()]) {
+      for (const int other : adjacent[edges[corner]]) {
+        const int next = owners[other];
+        if (!selected[next] && (mode == Element || shared_uv(ends(corner), ends(other), verts, uv))) {
+          selected[next] = true;
+          visit.append(next);
+        }
+      }
+    }
+  }
+  return selected;
+}
+
+static const char *rasterize(const Mesh &mesh,
+                             const Span<float2> uv,
+                             const Span<Material *> materials,
+                             const Span<bool> selected,
+                             const bool replace,
+                             int64_t &limit,
+                             PaintRegion &region)
+{
+  const MaterialPaintData &stack = region.material->native_paint;
+  Image *image = bke::material_paint::active_image(stack);
+  const int size = stack.resolution;
+  if (!image || size <= 0 || size > 8192) {
+    return "Select an unlocked paint canvas on each texture set";
+  }
+  const Span<int3> tris = mesh.corner_tris();
+  const Span<int> faces = mesh.corner_tri_faces();
+  Array<uint8_t> seen(int64_t(size) * size);
+  for (const ImageTile &tile : image->tiles) {
+    seen.fill(0);
+    const int number = tile.tile_number;
+    const double2 origin((number - 1001) % 10, (number - 1001) / 10);
+    for (const int i : tris.index_range()) {
+      const int face = faces[i];
+      if (materials[face] != region.material || (!replace && !selected[face])) {
+        continue;
+      }
+      const auto point = [&](const int corner) {
+        return (double2(uv[corner]) - origin) * size - 0.5;
+      };
+      const double2 a = point(tris[i].x), b = point(tris[i].y), c = point(tris[i].z);
+      const double2 u = b - a, v = c - a;
+      const double det = u.x * v.y - u.y * v.x;
+      if (!std::isfinite(det)) {
+        return "Invalid region UV coordinates";
+      }
+      if (std::abs(det) < 1e-10) {
+        continue;
+      }
+      const double2 lo = math::min(a, math::min(b, c));
+      const double2 hi = math::max(a, math::max(b, c));
+      const int2 start(math::clamp(math::ceil(lo), double2(0), double2(size)));
+      const int2 end(math::clamp(math::floor(hi) + 1.0, double2(0), double2(size)));
+      for (int y = start.y; y < end.y; y++) {
+        for (int x = start.x; x < end.x; x++) {
+          const double2 d = double2(x, y) - a;
+          const double p = (d.x * v.y - d.y * v.x) / det;
+          const double q = (u.x * d.y - u.y * d.x) / det;
+          if (std::min({p, q, 1 - p - q}) < -1e-7) {
+            continue;
+          }
+          uint8_t &flags = seen[y * size + x];
+          const float4 texel(x, y, number, 1);
+          if (replace && !(flags & 1)) {
+            region.clear.append(texel);
+            flags |= 1;
+            limit--;
+          }
+          if (selected[face] && !(flags & 2)) {
+            region.fill.append(texel);
+            flags |= 2;
+            limit--;
+          }
+          if (limit < 0) {
+            return "Split the fill into smaller regions";
+          }
+        }
+      }
+    }
+  }
+  return region.fill.is_empty() ? "Selected region has no covered paint texels" : nullptr;
+}
+}  // namespace
+
+const char *native_region_resolve(bContext *C,
+                                  wmOperator &op,
+                                  Object &object,
+                                  int64_t limit,
+                                  Vector<PaintRegion> &regions)
+{
+  if (object.type != OB_MESH) {
+    return "Select a UV mesh";
+  }
+  const Mesh &original = *id_cast<Mesh *>(object.data);
+  const Object *evaluated = DEG_get_evaluated(CTX_data_ensure_evaluated_depsgraph(C), &object);
+  const Mesh *mesh = evaluated ? BKE_object_get_evaluated_mesh(evaluated) : nullptr;
+  const int seed = RNA_int_get(op.ptr, "region_face");
+  if (!mesh || mesh->faces_num != original.faces_num || mesh->verts_num != original.verts_num ||
+      seed < 0 || seed >= mesh->faces_num)
+  {
+    return "Pick a face on a mesh with unchanged topology";
+  }
+  const auto attributes = mesh->attributes();
+  const auto uv = attributes.lookup<float2>(mesh->active_uv_map_name(), bke::AttrDomain::Corner);
+  if (!uv || !uv.varray.is_span()) {
+    return "Select the paint UV map";
+  }
+  const auto slots = *attributes.lookup_or_default<int>("material_index", bke::AttrDomain::Face, 0);
+  const auto hidden = *original.attributes().lookup_or_default<bool>(".hide_poly", bke::AttrDomain::Face, false);
+  const bool sets = RNA_boolean_get(op.ptr, "region_sets");
+  const Material *active = BKE_object_material_get(&object, object.actcol);
+  Array<Material *> materials(mesh->faces_num, nullptr);
+  Array<bool> visible(mesh->faces_num, false);
+  for (const int face : mesh->faces().index_range()) {
+    const int slot = slots[face];
+    if (hidden[face] || slot < 0 || slot >= object.totcol) {
+      continue;
+    }
+    Material *mat = BKE_object_material_get(&object, slot + 1);
+    if (mat && (sets || mat == active)) {
+      visible[face] = true;
+      materials[face] = mat;
+    }
+  }
+  if (!visible[seed]) {
+    return "Pick a visible face of the current texture set";
+  }
+  const Span<float2> coords = uv.varray.get_internal_span();
+  const RegionMode mode = RegionMode(RNA_enum_get(op.ptr, "region_mode"));
+  const Array<bool> selected = select_faces(*mesh, coords, visible, slots, seed, mode);
+  Set<Material *> owners;
+  Set<Image *> images;
+  for (const int face : selected.index_range()) {
+    Material *mat = materials[face];
+    if (!selected[face] || !owners.add(mat)) {
+      continue;
+    }
+    Image *canvas = bke::material_paint::active_image(mat->native_paint);
+    if (!canvas) {
+      return "Select an unlocked paint canvas on each texture set";
+    }
+    if (!mat->native_paint.version || !ID_IS_EDITABLE(mat) || ID_IS_OVERRIDE_LIBRARY(mat) ||
+        !images.add(canvas))
+    {
+      return "Choose independent editable native paint sets";
+    }
+    regions.append(PaintRegion{mat, {}, {}});
+    PaintRegion &region = regions.last();
+    if (const char *error = rasterize(*mesh, coords, materials, selected,
+                                      RNA_boolean_get(op.ptr, "region_replace"), limit, region))
+    {
+      return error;
+    }
+  }
+  return nullptr;
+}
+
+void native_region_properties(wmOperatorType *ot)
+{
+  static const EnumPropertyItem modes[] = {
+      {Face, "FACE", 0, "Face", "Picked polygon"},
+      {Element, "ELEMENT", 0, "Connected Element", "Visible edge-connected polygons"},
+      {Island, "ISLAND", 0, "UV Island", "Stop at UV splits"},
+      {Slot, "MATERIAL", 0, "Material", "Visible polygons in the picked material slot"},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  RNA_def_enum(ot->srna, "region_mode", modes, Face, "Region", "");
+  RNA_def_int(ot->srna, "region_face", -1, -1, INT_MAX, "Seed Face", "", -1, INT_MAX);
+  RNA_def_boolean(ot->srna, "region_sets", false, "Across Texture Sets", "");
+  RNA_def_boolean(ot->srna, "region_replace", false, "Replace Visible Coverage", "");
+}
+}  // namespace blender

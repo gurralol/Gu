@@ -340,3 +340,67 @@ with tempfile.TemporaryDirectory() as folder:
     np.testing.assert_array_equal(pixels(), cloned)
     rejected(action='EDIT', index=1, scale=2)
 print("PASS clone offset, alpha, overlap, independent replay and mixed history reload")
+
+
+def regions():
+    bpy.ops.wm.read_factory_settings(use_empty=False)
+    obj = bpy.context.object
+    mesh = bpy.data.meshes.new("Strip")
+    mesh.from_pydata([(x, y, 0) for y in range(2) for x in range(5)], [],
+                     [(x, x+1, x+6, x+5) for x in range(4)])
+    obj.data = mesh
+    uv = mesh.uv_layers.new()
+    for i, face in enumerate(mesh.polygons):
+        # Split the last two polygons from the first two in UV space.
+        for j in face.loop_indices:
+            x, y, _ = mesh.vertices[mesh.loops[j].vertex_index].co
+            uv.uv[j].vector = (x*.1875 + (.25 if i >= 2 else 0), y)
+    for i in range(2):
+        mesh.materials.append(bpy.data.materials.new(f"Strip {i}"))
+        obj.active_material_index = i
+        assert bpy.ops.paint.native_layer(action='START', resolution=32) == {'FINISHED'}
+    mesh.polygons[3].material_index = 1
+    obj.active_material_index = 0
+    bpy.context.view_layer.update()
+    record(region_face=0, region_mode='FACE', color=(1, 0, 0))
+    assert np.count_nonzero(pixels()[:, 3::4]) == 6*32
+    record(region_face=0, region_mode='ISLAND')
+    assert np.count_nonzero(pixels()[:, 3::4]) == 12*32
+    record(region_face=0, region_mode='MATERIAL')
+    assert np.count_nonzero(pixels()[:, 3::4]) == 18*32
+    record(region_face=2, region_mode='FACE', region_replace=True, strength=.5)
+    assert .49 < pixels()[:, 3::4].max() < .51
+    assert np.count_nonzero(pixels()[:, 3::4]) == 6*32
+    mesh.polygons[1].hide = True
+    bpy.context.view_layer.update()
+    rejected(region_face=1)
+    record(region_face=0, region_mode='ELEMENT', region_replace=True)
+    assert np.count_nonzero(pixels()[:, 3::4]) == 6*32
+    mesh.polygons[1].hide = False
+    bpy.context.view_layer.update()
+    second = mesh.materials[1].native_paint
+    second.entries[second.active_uid].locked = True
+    rejected(region_face=0, region_mode='ELEMENT', region_sets=True)
+    second.entries[second.active_uid].locked = False
+    first = pixels()
+    bpy.ops.ed.undo_push(message="Before sets")
+    record(region_face=0, region_mode='ELEMENT', region_sets=True)
+    assert np.count_nonzero(pixels()[:, 3::4]) == 18*32
+    bpy.ops.ed.undo_push(message="Both sets")
+
+    def second_count():
+        other = bpy.context.object.data.materials[1].native_paint
+        return np.count_nonzero(other.entries[other.active_uid].image.pixels[3::4])
+
+    assert second_count() == 6*32
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    np.testing.assert_array_equal(pixels(), first)
+    assert second_count() == 0
+    assert bpy.ops.ed.redo() == {'FINISHED'}
+    assert second_count() == 6*32
+    record(region_face=0, region_mode='ELEMENT', region_sets=True, erase=True)
+    assert not np.any(pixels()[:, 3::4]) and not second_count()
+    print("PASS polygon, material, UV split, hidden boundary, replacement, locked set and joint undo")
+
+
+regions()
