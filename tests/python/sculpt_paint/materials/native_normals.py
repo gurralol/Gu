@@ -10,7 +10,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 from native_eval import evaluate
 from native_scalar import editor
-from steel_test import activate, paint, pixels, samples
+from native_brush import activate, paint, pixels, samples
 
 
 def stack():

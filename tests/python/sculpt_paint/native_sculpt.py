@@ -480,29 +480,7 @@ def test_masks_and_paint():
     np.testing.assert_array_equal(mask(), ridges)
     op(source='DELETE', name="Upper")
     assert "Sculpt Mask Upper" not in mesh.attributes
-    mesh, basis, _, ctx = clay_compare.setup('Clay', 'flat', 17)
-    mat = bpy.data.materials.new("Transfer Test")
-    mat.use_nodes = True
-    mesh.materials.append(mat)
-    stack = mat.paint_stack
-    stack.resolution = 64
-    assert bpy.ops.material.paint_stack_setup() == {'FINISHED'}
-    layer = stack.active
-    layer.height = .5
-    layer.fill = True
-    transfer = bpy.ops.material.paint_sculpt_transfer
-    assert transfer(mode='HEIGHT', scale=.2) == {'FINISHED'}
-    np.testing.assert_allclose(positions(mesh)[:, 2], .1, atol=1e-5)
-    assert transfer(mode='COVERAGE') == {'FINISHED'}
-    np.testing.assert_allclose(mask(), 1)
-    assert transfer(mode='MASK') == {'FINISHED'}
-    assert layer.mask and layer.mask.pixels[3] > .99
-    assert transfer(mode='RELIEF') == {'FINISHED'}
-    image = bpy.data.images[mat.name + " Sculpt Relief"]
-    assert abs(image.pixels[0] - .1) < 1e-5 and image.packed_file
-    bpy.ops.sculpt.layer_edit(action='VISIBILITY')
-    np.testing.assert_allclose(positions(mesh), basis.reshape(-1, 3), atol=1e-6)
-    print("Surface masks and paint round trip passed", flush=True)
+    print("Surface masks passed", flush=True)
 
 
 def test_copies():

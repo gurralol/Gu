@@ -242,9 +242,6 @@ def test(folder):
     export(output, success=False)
     assert {p.name: p.read_bytes() for p in output.iterdir()} == before
     obj = bpy.context.object
-    from bl_operators import material_delivery_batch as batch
-    assert bpy.ops.material.export_preset(preset='UNLIT') == {'FINISHED'}
-    first = obj.active_material
     obj.active_material = bpy.data.materials.new("Tiled")
     mat = obj.active_material
     mat.node_tree.nodes.clear()
@@ -266,26 +263,7 @@ def test(folder):
     verify(folder / 'sparse', (1001, 1011))
     packed = [entry.packed_file.data for entry in image.packed_files]
     assert len(packed) == 2
-    obj.data.materials.append(first)
-    assert bpy.ops.material.export_preset(preset='UNLIT') == {'FINISHED'}
-    path, _ = batch.publish(bpy.context, folder, scope='OBJECT')
-    assert {p.name for p in path.glob('*.png')} == {
-        f"{first.name}_BaseColor.1001.png", "Tiled_BaseColor.1001.png", "Tiled_BaseColor.1011.png"}
-    assert obj.active_material == mat
-    first.paint_stack.delivery.enabled = False
-    assert len(batch.plan(bpy.context, folder, 'OBJECT').files) == 2
     image.tiles.new(1012)
-    jobs = batch.plan(bpy.context, folder, 'OBJECT')
-    try:
-        list(batch.stage(bpy.context, jobs))
-    except RuntimeError as error:
-        assert 'tile' in str(error), error
-    else:
-        raise AssertionError("Published an incomplete native batch")
-    assert not jobs.destination.exists() and not list(folder.glob('.textures-*'))
-    print("PASS sparse native delivery, inactive material, set exclusion and late tile rollback")
-    from bl_operators import material_portable
-    assert any("pack every UV tile" in error for error in material_portable.audit()[1])
     export(folder / 'incomplete', success=False)
     assert not (folder / 'incomplete').exists()
     assert [entry.packed_file.data for entry in image.packed_files] == packed
@@ -301,12 +279,4 @@ def test(folder):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
-        override_test(Path(tmp))
-        bpy.ops.wm.read_factory_settings(use_empty=False)
-        bases_test(Path(tmp))
-        bpy.ops.wm.read_factory_settings(use_empty=False)
-        bake_test(Path(tmp))
-        bpy.ops.wm.read_factory_settings(use_empty=False)
-        delivery_test(Path(tmp))
-        bpy.ops.wm.read_factory_settings(use_empty=False)
         test(Path(tmp))

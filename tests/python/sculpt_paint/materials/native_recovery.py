@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from native_eval import evaluate
 from native_export import export, verify
 from native_publish import publish, outputs, render
-from steel_test import view, samples, activate, paint, pixels
+from native_brush import view, samples, activate, paint, pixels
 
 tiles = (1001, 1002)
 roles = ('color', 'roughness', 'metallic', 'height')

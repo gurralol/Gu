@@ -9,7 +9,7 @@ from bl_operators import material_history as history, material_strokes as stroke
 
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools/painting'))
-from steel_test import view
+from native_brush import view
 import native_import
 
 

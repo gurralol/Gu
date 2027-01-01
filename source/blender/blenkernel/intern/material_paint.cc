@@ -62,7 +62,7 @@ const char *initialize(Material &material, const int size)
   if (legacy && legacy->type == IDP_GROUP) {
     const IDProperty *layers = IDP_GetPropertyFromGroup(legacy, "layers");
     if (IDP_group_lookup_int(*legacy, "version").value_or(0) || (layers && layers->len)) {
-      return "Import existing paint layers onto a separate material";
+      return "This material contains unsupported paint data. Start with a new material";
     }
   }
   stack.version = format_version;
@@ -593,27 +593,6 @@ bool write_with_sources(Main &bmain,
   for (Material &material : bmain.materials) {
     MaterialPaintData &stack = material.native_paint;
     if (ID_IS_LINKED(&material) || material.id.us == 0) {
-      continue;
-    }
-    if (stack.version == 0) {
-      /* A Python save_pre callback cannot veto a file write. Catch dirty packed
-       * images left behind by a failed legacy callback, including V1 canvases. */
-      IDProperty *props = IDP_ID_system_properties_get(&material.id);
-      IDProperty *legacy = IDP_GetPropertyFromGroup_null(props, "paint_stack");
-      if (legacy && legacy->type == IDP_GROUP) {
-        IDProperty *layers = IDP_GetPropertyFromGroup(legacy, "layers");
-        if (layers) {
-          IDP_foreach_property(layers, IDP_TYPE_FILTER_ID, [&](IDProperty *prop) {
-            ID *id = IDP_ID_get(prop);
-            if (id && GS(id->name) == ID_IM && !ID_IS_LINKED(id) && !ID_IS_OVERRIDE_LIBRARY(id)) {
-              Image *image = id_cast<Image *>(id);
-              if (BKE_image_has_packedfile(image)) {
-                sources.add(image);
-              }
-            }
-          });
-        }
-      }
       continue;
     }
     if (stack.version != format_version) {

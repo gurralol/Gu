@@ -3,7 +3,7 @@
 import bpy
 import numpy as np
 from bl_operators import surface_patterns as sp
-from bl_operators.paint_stack import coverage_alpha
+
 
 
 def check(kind, label):
@@ -13,8 +13,8 @@ def check(kind, label):
     obj = bpy.context.object
     mat = bpy.data.materials.new(label)
     obj.data.materials.append(mat)
-    stack = mat.paint_stack
-    stack.resolution = 64
+    stack = mat.native_paint
+    stack.initialize(resolution=128)
     source = bpy.context.scene.surface_pattern
     source.kind = kind
     source.size = .27
@@ -28,9 +28,9 @@ def check(kind, label):
     other = sp.make_texture(source)
     assert any(other.evaluate(v.co)[3] != expected[v.index] for v in obj.data.vertices)
     source.seed -= 1
-    assert bpy.ops.material.pattern_layer() == {'FINISHED'}
-    assert bpy.ops.material.pattern_bake() == {'FINISHED'}
-    pixels = coverage_alpha(stack.active.coverage, 64)
+    assert bpy.ops.paint.native_layer(action='PATTERN_LAYER', effect='SURFACE.' + kind) == {'FINISHED'}
+    assert bpy.ops.paint.native_evaluate(channel='color', output='Catalog') == {'FINISHED'}
+    pixels = np.array(bpy.data.images['Catalog'].pixels[:])[3::4]
     assert np.isfinite(pixels).all() and np.ptp(pixels) > .05, kind
     bpy.ops.object.mode_set(mode='SCULPT')
     index = next(i for i, item in enumerate(sp.KINDS) if item[0] == kind)

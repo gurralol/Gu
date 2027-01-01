@@ -5,7 +5,25 @@ import sys
 
 import bpy
 import numpy as np
-from bl_operators.paint_stack import blend_value
+
+def blend_value(mode, values, alpha, value):
+    """Blend against straight color only where a lower layer contributes."""
+    import numpy as np
+    base = np.divide(values, alpha, out=np.zeros_like(values), where=alpha > 0)
+    if mode == 'MULTIPLY':
+        result = base * value
+    elif mode == 'SCREEN':
+        result = 1 - (1 - base) * (1 - value)
+    elif mode == 'OVERLAY':
+        result = np.where(base < .5, 2 * base * value, 1 - 2 * (1 - base) * (1 - value))
+    elif mode == 'ADD':
+        result = base + value
+    elif mode == 'SUBTRACT':
+        result = base - value
+    else:
+        raise ValueError("Unsupported channel blend mode")
+    return value * (1 - alpha) + result * alpha
+
 
 sys.path.insert(0, str(Path(__file__).parent))
 from native_eval import compare

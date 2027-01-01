@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Portable, typed recipe data. Never adopt the asset's shader graph or original scene."""
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 import hashlib
@@ -392,6 +393,27 @@ def load(path, item):
         except Exception:
             bpy.data.materials.remove(local)
             raise
+
+
+@contextmanager
+def native_template(context, path, item):
+    """Own only the detached recipe, staged fields and temporary native copy."""
+    from .material_legacy_import import compile_recipe
+    dest = recipe.target(context).active_material
+    before = set(bpy.data.user_map())
+    try:
+        base = load(path, item)
+        compiled = compile_recipe(context, base, dest.native_paint.resolution)
+    except Exception:
+        created = set(bpy.data.user_map()) - before
+        if created:
+            bpy.data.batch_remove(ids=created)
+        raise
+    created = set(bpy.data.user_map()) - before
+    try:
+        yield compiled
+    finally:
+        bpy.data.batch_remove(ids=created)
 
 
 def bind(context, stack, base):

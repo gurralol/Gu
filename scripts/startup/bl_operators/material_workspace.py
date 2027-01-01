@@ -106,6 +106,28 @@ def standard_shader(mat):
             and link.to_socket.name == "Surface")
 
 
+class MATERIAL_OT_new_paint_material(bpy.types.Operator):
+    """Assign a new local material to the empty active slot"""
+    bl_idname = "material.new_paint_material"
+    bl_label = "New Paint Material"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.object
+        return bool(obj and obj.type == 'MESH' and obj.is_editable and obj.data.is_editable
+                    and not obj.active_material)
+
+    def execute(self, context):
+        obj = context.object
+        mat = bpy.data.materials.new("Paint Material")
+        if obj.material_slots:
+            obj.active_material = mat
+        else:
+            obj.data.materials.append(mat)
+        return {'FINISHED'}
+
+
 class MATERIAL_OT_paint_unwrap(bpy.types.Operator):
     """Create UVs for the active mesh without changing other selected meshes"""
     bl_idname = "material.paint_unwrap"
@@ -314,12 +336,22 @@ class MATERIAL_PT_workspace(bpy.types.Panel):
         layout = self.layout
         if not obj.active_material:
             layout.label(text="Select or create a material", icon='INFO')
-            layout.operator("material.new")
+            layout.operator("material.new_paint_material")
             return
         draw_material_layers(layout, context, obj.active_material)
 
 
-classes = (MATERIAL_OT_native_canvas, MATERIAL_OT_native_name, MATERIAL_OT_native_delete, MATERIAL_OT_paint_unwrap, MATERIAL_OT_native_start, MATERIAL_OT_workspace, MATERIAL_OT_layout, MATERIAL_PT_workspace)
+classes = (
+    MATERIAL_OT_new_paint_material,
+    MATERIAL_OT_native_canvas,
+    MATERIAL_OT_native_name,
+    MATERIAL_OT_native_delete,
+    MATERIAL_OT_paint_unwrap,
+    MATERIAL_OT_native_start,
+    MATERIAL_OT_workspace,
+    MATERIAL_OT_layout,
+    MATERIAL_PT_workspace,
+)
 
 
 def current_target(context):
@@ -334,12 +366,16 @@ def current_target(context):
     if mat.native_paint.version:
         stack = mat.native_paint
         target = stack.entries.get(stack.active_uid)
-        if not target or target.kind != 'TARGET' or not target.image:
+        if not target or target.kind not in {'MASK', 'TARGET'} or not target.image:
             return mat, None, target.name if target else "Select a paint canvas"
         parent = stack.entries.get(target.parent_uid)
         role = "Mask" if target.kind == 'MASK' else (parent.role.title() if parent else target.name)
         layer = parent
+        seen = set()
         while layer and layer.kind != 'LAYER':
+            if layer.uid in seen:
+                return mat, None, "Invalid paint hierarchy"
+            seen.add(layer.uid)
             layer = stack.entries.get(layer.parent_uid)
         return mat, target.image, f"{mat.name} · {layer.name if layer else target.name} · {role}"
     return None, None, mat.name

@@ -38,6 +38,7 @@ _modules = [
     "object_randomize_transform",
     "surface_patterns",
     "material_native",
+    "paint_library",
     "material_workspace",
     "presets",
     "references",

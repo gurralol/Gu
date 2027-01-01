@@ -7,6 +7,60 @@ import bpy
 import numpy as np
 
 
+def tangent_normal(height, convention, strength):
+    """UV height derivatives in Blender bottom-up image order. Encode unit vectors."""
+    import numpy as np
+    dy, dx = np.gradient(height[:, :, 0])
+    normal = np.stack((-dx*strength, dy*strength if convention == 'DIRECTX' else -dy*strength,
+                       np.ones_like(dx)), axis=2)
+    normal /= np.linalg.norm(normal, axis=2, keepdims=True)
+    return normal*.5 + .5
+
+
+def normalize(vectors):
+    norm = np.linalg.norm(vectors, axis=-1, keepdims=True)
+    if np.any(norm < 1e-8):
+        raise ValueError("Tangent normals need a nonzero direction")
+    return vectors / norm
+
+
+def combine_normal(authored, height, convention, strength):
+    """Apply reoriented height detail to normalized OpenGL tangent vectors, then encode once."""
+    detail = tangent_normal(height, 'OPENGL', strength)*2 - 1
+    # Shortest rotation from +Z to the painted normal. Use a half-turn at the pole.
+    axis = normalize(authored)
+    t = axis.copy()
+    t[..., 2] += 1
+    u = detail.copy()
+    u[..., :2] *= -1
+    combined = t * (np.sum(t*u, axis=-1, keepdims=True) / np.maximum(t[..., 2:], 1e-7)) - u
+    pole = t[..., 2] < 1e-7
+    if np.any(pole):
+        combined[pole] = detail[pole] * (1., -1., -1.)
+    combined = normalize(combined)
+    if convention == 'DIRECTX':
+        combined[..., 1] *= -1
+    return combined*.5+.5
+
+
+def read_texture(image, size, tile):
+    """Independent pixel-center bilinear reference for the non-tiled test image."""
+    assert tile == 1001
+    width, height = image.size
+    data = np.array(image.pixels[:], dtype=np.float32).reshape(height, width, 4)
+    values = np.empty((size, size, 4), dtype=np.float32)
+    for y in range(size):
+        for x in range(size):
+            u = np.clip((x + .5) * width / size - .5, 0, width - 1)
+            v = np.clip((y + .5) * height / size - .5, 0, height - 1)
+            left, top = int(u), int(v)
+            right, bottom = min(left + 1, width - 1), min(top + 1, height - 1)
+            u, v = u - left, v - top
+            values[y, x] = ((1-v) * ((1-u)*data[top, left] + u*data[top, right]) +
+                            v * ((1-u)*data[bottom, left] + u*data[bottom, right]))
+    return values
+
+
 def evaluate(role, block=0, tile=1001):
     output = "Scratch Evaluation"
     assert bpy.ops.paint.native_evaluate(channel=role, output=output, block=block, tile=tile) == {'FINISHED'}
@@ -42,7 +96,6 @@ def analytic():
     layer.opacity = .5
     compare('color', np.array((1.5, .0625, 0, .25)))
     compare('height', np.array((-1, -1, -1, .5)))
-    from bl_operators.paint_export import tangent_normal
     image.pixels.foreach_set(np.random.default_rng(42).random(32 * 32 * 4, dtype=np.float32))
     height = evaluate("height")
     for role, convention in (("normal", "OPENGL"), ("normal_dx", "DIRECTX")):
@@ -127,7 +180,6 @@ def local_patterns():
 
 
 def reoriented_normals():
-    from bl_operators.material_channels import combine_normal, normalize
     bpy.ops.wm.read_factory_settings()
     stack = bpy.context.object.active_material.native_paint
     stack.initialize(resolution=32)
@@ -193,7 +245,6 @@ def optional_canvases():
 
 
 def optional_outputs():
-    from bl_operators.material_channels import read_texture
     bpy.ops.wm.read_factory_settings()
     stack = bpy.context.object.active_material.native_paint
     stack.initialize(resolution=32)

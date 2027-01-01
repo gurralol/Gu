@@ -11,7 +11,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 from native_eval import evaluate
 from native_export import export, verify as verify_maps
-from steel_test import view, samples, activate, paint, pixels
+from native_brush import view, samples, activate, paint, pixels
 from native_publish import publish, outputs, verify
 
 folder = Path(sys.argv[-1]).resolve()

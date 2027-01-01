@@ -19,10 +19,6 @@ def check(folder):
     image.pack()
     item = mesh.surface_patterns.add()
     item.assign(pat)
-    mat = bpy.data.materials.new("Pattern material")
-    mesh.materials.append(mat)
-    layer = mat.paint_stack.layers.add()
-    layer.pattern.assign(pat)
     brush = bpy.data.brushes.new("Independent", mode='SCULPT')
     brush.use_fake_user = True
     brush.surface_pattern.assign(pat)
@@ -30,7 +26,7 @@ def check(folder):
     copy.surface_patterns[0].size = .4
     assert item.size != copy.surface_patterns[0].size
     pat.seed = 9
-    assert item.seed == layer.pattern.seed == brush.surface_pattern.seed == 33
+    assert item.seed == brush.surface_pattern.seed == 33
     bpy.ops.ed.undo_push(message="Original")
     item.seed = 44
     bpy.ops.ed.undo_push(message="Edit")
@@ -41,7 +37,6 @@ def check(folder):
     (folder / "source.png").unlink()
     bpy.ops.wm.open_mainfile(filepath=path)
     for saved in (bpy.context.object.data.surface_patterns[0],
-                  bpy.data.materials["Pattern material"].paint_stack.layers[0].pattern,
                   bpy.data.brushes["Independent"].surface_pattern):
         assert saved.seed == 33 and saved.version == 1
         assert saved.image.packed_file and not saved.missing()

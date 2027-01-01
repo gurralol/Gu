@@ -1323,6 +1323,11 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
         original_inputs(material)
     except ValueError as error:
         yield str(error)
+    yield from _data_issues(material, reference_size, bounds, world_matrix)
+
+
+def _data_issues(material, reference_size, bounds, world_matrix):
+    stack = material.paint_stack
     seen_sculpt = set()
     for entry in stack.sculpt_maps:
         image = entry.image
@@ -1519,6 +1524,10 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
     errors = tuple(issues(material, reference_size=reference_size, bounds=bounds, world_matrix=world_matrix))
     if errors:
         raise ValueError('\n'.join(errors))
+    return _convert_validated(material, detach, reference_size, bounds, world_matrix)
+
+
+def _convert_validated(material, detach, reference_size, bounds, world_matrix, *, recipe=False):
     result = material.copy()
     duplicates = {}
     definitions = {}
@@ -1883,6 +1892,8 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                                     uid=key(group.uid, role), parent_uid=group.uid)
                 target.hidden = entry.stale
                 target.locked = True
+        if recipe and not native.active_uid:
+            native.select(legacy.active.uid)
         if not native.is_valid or not native.active_uid:
             raise ValueError("No matching paint target")
         for entry in native.entries:
@@ -1908,3 +1919,78 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
         for image in (*duplicates.values(), *originals.values(), *maps.values()):
             bpy.data.images.remove(image)
         raise
+
+
+def compile_recipe(context, template, resolution):
+    """Compile a disposable, validated material_smart.load result without shader reconstruction."""
+    from bl_operators import material_smart, paint_maps
+    obj = context.object
+    dest = obj.active_material
+    legacy = template.paint_stack
+    if (template.get('recipe_format') != 1 or template.get('recipe_kind') not in {'mask', 'smart'}
+            or template.users or legacy.version or legacy.maps or legacy.source_object
+            or not legacy.layers or not 32 <= resolution <= 8192):
+        raise ValueError("Expected a detached single-tile paint recipe")
+    if any(entry.image and entry.image.source == 'TILED' for entry in dest.native_paint.entries):
+        raise ValueError("Choose a single-tile destination for this recipe")
+    template.node_tree.nodes.clear()
+    legacy.resolution = resolution
+    material_stack_v2.bind(legacy, obj)
+    legacy.active_index = len(legacy.layers)-1
+    for layer in legacy.layers:
+        # A detached recipe has no shader caches. Frozen paint is resized only
+        # on these disposable images, never on a library or destination ID.
+        if not layer.coverage:
+            layer.coverage = paint_stack.new_canvas(legacy, layer.name, color=layer.paint_rgb)
+            layer.coverage.pack()
+        for field in ('coverage', 'mask', 'pigment'):
+            image = getattr(layer, field)
+            if image and image.size[:] != (resolution, resolution):
+                setattr(layer, field, material_smart.image_copy(image, resolution))
+        for canvas in layer.canvases:
+            if canvas.image.size[:] != (resolution, resolution):
+                canvas.image = material_smart.image_copy(canvas.image, resolution)
+        for role in paint_stack.CHANNELS:
+            settings = getattr(layer, role + '_settings')
+            if settings.baked and settings.baked.size[:] != (resolution, resolution):
+                settings.baked = material_smart.image_copy(settings.baked, resolution)
+            if not settings.baked and settings.pattern in paint_stack.SURFACE_KINDS:
+                raise ValueError("Bake object-dependent patterns before saving this recipe")
+        for index, effect in enumerate(layer.effects):
+            effect.uid = key(layer.uid, f'custom/{index}')
+            if effect.frozen and effect.frozen.size[:] != (resolution, resolution):
+                effect.frozen = material_smart.image_copy(effect.frozen, resolution)
+    context.view_layer.update()
+    slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == dest}
+    required = set(filter(None, template['recipe_maps'].split(',')))
+    groups = {entry.uid for entry in dest.native_paint.entries if entry.role == 'GRAPH_MAPS'}
+    bound = {entry.role: entry for entry in dest.native_paint.entries if entry.parent_uid in groups}
+    evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
+    mesh = None
+    try:
+        for role in sorted(required):
+            entry = legacy.maps.add()
+            entry.name = role
+            if role in bound:
+                if bound[role].hidden or not bound[role].image:
+                    raise ValueError(f"Bind a current {role} map")
+                entry.image = bound[role].image
+            elif role in {'CURVATURE', 'CAVITY', 'NORMAL', 'POSITION', 'AO', 'COVERAGE'}:
+                if mesh is None:
+                    mesh = evaluated.to_mesh()
+                data = paint_maps.rasterize(mesh, slots, resolution, role)
+                entry.image = paint_maps.packed_map(role, data, channel_packed=True)
+            else:
+                raise ValueError(f"Bind a packed {role} map before applying the recipe")
+            entry.signature = paint_maps.CREASE_SIGNATURES.get(role, '') + 'recipe'
+            entry.stale = False
+    finally:
+        if mesh is not None:
+            evaluated.to_mesh_clear()
+    reference_size = max(obj.dimensions)
+    bounds = tuple(abs(x-y) for x, y in zip(obj.bound_box[6], obj.bound_box[0]))
+    world = obj.matrix_world.copy()
+    errors = tuple(_data_issues(template, reference_size, bounds, world))
+    if errors:
+        raise ValueError('\n'.join(errors))
+    return _convert_validated(template, False, reference_size, bounds, world, recipe=True)

@@ -330,7 +330,7 @@ class TestTools(unittest.TestCase):
         self.assertEqual(other.seams[0].closure, 'SNAPS')
 
     def test_garment_finish(self):
-        from bl_operators import garment_finish, pattern_design, paint_stack
+        from bl_operators import garment_finish, pattern_design
 
         bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=12, radius=.16, location=(0, 0, .8))
         body = bpy.context.object
@@ -365,11 +365,13 @@ class TestTools(unittest.TestCase):
         self.assertEqual(count, len(g.result.evaluated_get(graph).data.vertices))
         garment_finish.setup_paint(bpy.context, g)
         mat = g.material
-        paint_stack.add_mask(mat.paint_stack.active)
-        mat.paint_stack.export_format = 'PNG'
+        stack = mat.native_paint
+        layer = next(e for e in stack.entries if e.kind == 'LAYER')
+        self.assertEqual(bpy.ops.paint.native_layer(action='MASK', uid=layer.uid), {'FINISHED'})
         with TemporaryDirectory() as temp:
-            self.assertEqual(bpy.ops.material.paint_export(directory=temp), {'FINISHED'})
-            self.assertTrue(list(Path(temp).rglob("normal.png")))
+            path = Path(temp) / "maps"
+            self.assertEqual(bpy.ops.paint.native_export(directory=str(path)), {'FINISHED'})
+            self.assertTrue((path / "normal.exr").exists())
         self.garment_action(t, 'RESET')
         self.assertEqual(len(bpy.data.node_groups), groups)
         piece = g.patterns[0].obj

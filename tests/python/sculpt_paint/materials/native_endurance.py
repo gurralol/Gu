@@ -10,7 +10,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from steel_test import view, samples, activate, paint, pixels
+from native_brush import view, samples, activate, paint, pixels
 from native_eval import evaluate
 
 

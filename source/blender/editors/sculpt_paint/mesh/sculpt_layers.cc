@@ -1134,26 +1134,6 @@ static wmOperatorStatus copy_result(bContext *C,
         regenerate_pattern(*result, new_basis, item);
       }
     }
-    for (const StringRefNull key : transferred.all_names()) {
-      if (StringRef(key).startswith("gu_flow_")) {
-        auto field = transferred.lookup_for_write_span<float3>(key);
-        if (field) {
-          const Span<float3> normals = result->vert_normals();
-          for (const int i : field.span.index_range()) {
-            float3 &v = field.span[i];
-            v -= math::dot(v, normals[i]) * normals[i];
-          }
-          field.finish();
-        }
-      }
-    }
-    for (int i = 0; i < result->totcol; i++) {
-      Material *mat = result->mat[i];
-      if (mat && IDP_GetPropertyFromGroup_null(mat->id.system_properties, "paint_stack")) {
-        result->mat[i] = id_cast<Material *>(BKE_id_copy(bmain, &mat->id));
-        id_us_min(&mat->id);
-      }
-    }
     /* Remesh interpolation samples one value per vertex. A seam has more than one. */
     std::string risk;
     mesh.attributes().foreach_attribute([&](const bke::AttributeIter &attr) {
@@ -1523,35 +1503,6 @@ static void paint_control(const Mesh &mesh,
       }
     }
   });
-}
-
-static wmOperatorStatus paint_material_field(bContext *C, wmOperator *op)
-{
-  Object *ob = CTX_data_active_object(C);
-  if (!ob || ob->type != OB_MESH || !ELEM(ob->mode, OB_MODE_OBJECT, OB_MODE_TEXTURE_PAINT)) {
-    return OPERATOR_CANCELLED;
-  }
-  Mesh &mesh = *id_cast<Mesh *>(ob->data);
-  const std::string uid = RNA_string_get(op->ptr, "uid");
-  if (uid.empty() || ID_IS_LINKED(&mesh.id) || mesh.id.us > 1) {
-    BKE_report(op->reports, RPT_WARNING, "Use a local single-user mesh for pattern controls");
-    return OPERATOR_CANCELLED;
-  }
-  auto attributes = mesh.attributes_for_write();
-  const bool comb = RNA_enum_get(op->ptr, "control") == 1;
-  const char *names[] = {"gu_mask_", "gu_flow_", "gu_scale_", "gu_density_"};
-  auto field = attributes.lookup_or_add_for_write_span(
-      names[RNA_enum_get(op->ptr, "control")] + uid,
-      bke::AttrDomain::Point,
-      comb ? bke::AttrType::Float3 : bke::AttrType::Float);
-  if (!field) {
-    return OPERATOR_CANCELLED;
-  }
-  paint_control(mesh, mesh.vert_positions(), op, comb ? field.span.typed<float3>().cast<float>() : field.span.typed<float>());
-  field.finish();
-  DEG_id_tag_update(&mesh.id, ID_RECALC_GEOMETRY);
-  WM_event_add_notifier(C, NC_GEOM | ND_DATA, &mesh.id);
-  return OPERATOR_FINISHED;
 }
 
 static wmOperatorStatus execute(bContext *C, wmOperator *op)
@@ -2144,17 +2095,6 @@ bool sculpt_layer_writable(const Object &object, ReportList *reports)
     return false;
   }
   return true;
-}
-
-void PAINT_OT_pattern_field(wmOperatorType *ot)
-{
-  ot->name = "Paint Pattern Control";
-  ot->idname = "PAINT_OT_pattern_field";
-  ot->description = "Paint a layer control directly on the mesh";
-  ot->exec = layers::paint_material_field;
-  ot->flag = OPTYPE_UNDO;
-  RNA_def_string(ot->srna, "uid", nullptr, 40, "Layer", "");
-  layers::control_properties(ot);
 }
 
 void SCULPT_OT_layer_edit(wmOperatorType *ot)

@@ -141,73 +141,6 @@ def test_surface():
     print("Surface masks passed",flush=True)
 
 
-def test_maps():
-    from bl_operators.paint_export import export_maps
-    from bl_operators.paint_maps import pad_sculpt_map
-    from bl_operators.paint_stack import tile_buffer
-    import tempfile
-    mesh, basis, _, ctx = clay_compare.setup("Clay", "flat", 17)
-    mat = bpy.data.materials.new("Tile test")
-    mesh.materials.append(mat)
-    mesh.materials.append(bpy.data.materials.new("Other"))
-    for face in mesh.polygons:
-        if face.center.y < 0:
-            face.material_index = 1
-        if face.center.x > 0:
-            for loop in face.loop_indices:
-                mesh.uv_layers.active.uv[loop].vector.x += 1
-    mesh.update()
-    stack = mat.paint_stack
-    stack.resolution = 64
-    stack.tile_count = 2
-    assert bpy.ops.material.paint_stack_setup() == {'FINISHED'}
-    stack.active.height = .5
-    for i, tile in enumerate(stack.active.coverage.tiles):
-        rgba = np.ones((64,64,4), np.float32)
-        rgba[:,:,3] = i
-        tile.pixels.foreach_set(rgba.ravel())
-    stack.active.coverage.update()
-    transfer = bpy.ops.material.paint_sculpt_transfer
-    assert transfer(mode='HEIGHT', scale=.2) == {'FINISHED'}
-    xyz = positions(mesh)
-    assert np.max(xyz[xyz[:,0] < -.25,2]) == 0
-    assert np.max(xyz[xyz[:,1] < -.25,2]) == 0
-    assert abs(xyz[:,2].max()-.1) < 1e-5
-    for mode in ('RELIEF','TANGENT','CAVITY','WEAR'):
-        assert transfer(mode=mode) == {'FINISHED'}
-    assert len(stack.sculpt_maps) == 4
-    for entry in stack.sculpt_maps:
-        assert len(entry.image.packed_files) == 2
-    normal = stack.sculpt_maps["Sculpt Tangent"].image
-    rgba = np.empty((64,64,4),np.float32)
-    tile_buffer(normal,1002).pixels.foreach_get(rgba.ravel())
-    vectors = rgba[rgba[:,:,3] > 0,:3]*2-1
-    np.testing.assert_allclose(np.linalg.norm(vectors,axis=1),1,atol=1e-4)
-    assert np.any(abs(vectors[:,0]) > .01)
-    assert transfer(mode='CHECK') == {'FINISHED'}
-    assert not any(e.stale for e in stack.sculpt_maps)
-    bpy.ops.sculpt.layer_edit(action='VISIBILITY')
-    with tempfile.TemporaryDirectory() as folder:
-        try:
-            export_maps(mat,folder)
-            raise AssertionError("export accepted stale maps")
-        except ValueError as ex:
-            assert "Refresh" in str(ex)
-        assert all(e.stale for e in stack.sculpt_maps)
-        bpy.ops.sculpt.layer_edit(action='VISIBILITY')
-        stack.sculpt_padding = 2
-        assert transfer(mode='REFRESH') == {'FINISHED'}
-        assert stack.sculpt_maps["Sculpt Tangent"].image == normal
-        assert not any(e.stale for e in stack.sculpt_maps)
-        path = export_maps(mat, folder)
-        assert len(list(path.glob('sculpt_*.exr'))) == 8
-    test = np.zeros((8,8,4),np.float32)
-    test[0,0] = 1
-    pad_sculpt_map(test,2)
-    assert test[2,0,3] == 1 and test[-1,0,3] == 0
-    print("Sculpt paint maps, UDIM, slots, padding and export passed",flush=True)
-
-
 def test_grid_refine():
     from native_sculpt import generate_monkey, BackendType, AttributeType, get_attribute_data
     import tempfile
@@ -515,59 +448,6 @@ def test_thin():
     print("Thin surface rays, edge density, vertex weights and isolated pinch passed",flush=True)
 
 
-def test_combined():
-    mesh, basis, _, ctx = clay_compare.setup("Clay","flat",65)
-    mat = bpy.data.materials.new("Sculpt gradient")
-    mesh.materials.append(mat)
-    mesh.materials.append(bpy.data.materials.new("Isolated"))
-    for face in mesh.polygons:
-        if face.center.y < 0:
-            face.material_index = 1
-        if face.center.x >= 0:
-            for loop in face.loop_indices:
-                mesh.uv_layers.active.uv[loop].vector.x += 1
-    stack = mat.paint_stack
-    stack.resolution = 128
-    stack.tile_count = 2
-    assert bpy.ops.material.paint_stack_setup() == {'FINISHED'}
-    layer = stack.active
-
-    def coverage(tile):
-        rgba = np.empty((128,128,4),np.float32)
-        tile.pixels.foreach_get(rgba.ravel())
-        return rgba[:,:,3].copy()
-
-    brush = activate("Ribbon")
-    line(brush,ctx,y=.75)
-    for tile in layer.coverage.tiles:
-        assert not coverage(tile).any()
-    layer.sculpt_flow = .85
-    line(brush,ctx)
-    for i,tile in enumerate(layer.coverage.tiles):
-        alpha = coverage(tile)
-        print("Stroke paint",i,np.count_nonzero(alpha),alpha.max(),flush=True)
-        assert np.any(alpha[64:])
-        assert not np.any(alpha[:64])
-        assert not np.any(alpha[:,:64] if i else alpha[:,64:])
-    import tempfile
-    expected=[coverage(tile) for tile in layer.coverage.tiles]
-    expected_xyz=positions(mesh)
-    assert bpy.ops.material.paint_stack_pack()=={'FINISHED'}
-    with tempfile.TemporaryDirectory() as folder:
-        path=str(Path(folder)/"combined.blend")
-        bpy.ops.wm.save_as_mainfile(filepath=path)
-        bpy.ops.wm.open_mainfile(filepath=path)
-        bpy.ops.ed.undo_push()
-        obj=bpy.context.object
-        np.testing.assert_array_equal(expected_xyz,positions(obj.data))
-        active=obj.active_material.paint_stack.active
-        assert abs(active.sculpt_flow-.85)<1e-5
-        assert len(active.coverage.tiles)==2
-        for i,tile in enumerate(active.coverage.tiles):
-            np.testing.assert_allclose(coverage(tile),expected[i],atol=1/255)
-    print("Combined paint slots and tiles passed", flush=True)
-
-
 def test_adaptive():
     mesh, basis, _, ctx = clay_compare.setup("Clay","flat",17)
     obj = bpy.context.object
@@ -770,14 +650,12 @@ if __name__ == '__main__':
     test_dynamics()
     test_forms()
     test_surface()
-    test_maps()
     test_grid_refine()
     test_topology()
     test_closed()
     test_repeat()
     test_stack_controls()
     test_thin()
-    test_combined()
     test_adaptive()
     test_frames()
     test_transport()

@@ -477,7 +477,7 @@ def normal_outputs(folder):
 
 
 def optional_outputs(folder):
-    from bl_operators.material_channels import SOCKETS
+    from bl_operators.material_native import SOCKETS
 
     bpy.ops.wm.read_factory_settings()
     mat = material()

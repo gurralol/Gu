@@ -1427,7 +1427,6 @@ void operatortypes_sculpt()
   WM_operatortype_append(SCULPT_OT_sculptmode_toggle);
   WM_operatortype_append(SCULPT_OT_set_persistent_base);
   WM_operatortype_append(SCULPT_OT_layer_edit);
-  WM_operatortype_append(PAINT_OT_pattern_field);
   WM_operatortype_append(SCULPT_OT_surface_mask);
   WM_operatortype_append(dyntopo::SCULPT_OT_dynamic_topology_toggle);
   WM_operatortype_append(SCULPT_OT_optimize);

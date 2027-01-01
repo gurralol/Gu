@@ -320,7 +320,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.3d Repeat each ordinary painting control in fresh processes. Report and flag individual run medians over the 5% regression limit.
 - [x] 19.3e Resolve the remaining variation at 2K and verify ordinary painting consistently stays within 5% of baseline.
 - [x] 19.4a Phase A. Remove legacy setup, operators, menus, shortcuts and fallback routes. Verify supported actions use native commands and excluded features are absent.
-- [ ] 19.4b Phase A. Delete the old Gu painting backend, generated per-layer shader construction, Python compositing and duplicate runtime state. Verify clean startup, ordinary Blender painting and the native artist walkthrough including save and reopen.
+- [x] 19.4b Phase A. Delete the old Gu painting backend, generated per-layer shader construction, Python compositing and duplicate runtime state. Verify clean startup, ordinary Blender painting and the native artist walkthrough including save and reopen.
 - [ ] 19.4c Phase C. Repeat the full applicable suite on the native-only build. Document backups, native recovery and release measurements.
 
 18.3beta — Local Gu background tests native_default.py and delivery_sets.py passed. Verified default setup with Developer Extras off, with and without shader nodes, native canvas lookup, independent resolutions, existing stack preservation and explicit legacy projection. No foreground or full-suite rerun. Multi-tile setup still uses the labeled legacy command.
@@ -1108,6 +1108,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.3p3 — native_finish passed two resolutions, live height connection, fill, filter, stock steel, Cycles render and exact EXR comparison for five maps.
 
 19.4a — Fresh startup, native_default, native_finish, native_ui and native_artist_live passed without registering the old modules. Native batch, steel and shader channel controls are independent. Designer authoring, library panels, sculpt paint transfer, custom tile setup and delivery templates deferred to B.
+
+19.4b — Removed the legacy stack, compositor, shader construction, registrations, obsolete sculpt callbacks and installed modules. 54/54 Phase A CTests passed, plus foreground native_ui and native_artist_live. Five-process full native_recovery passed. Native-only startup rejects old stack creation on existing legacy data. Phase B source references and 92 previous test registrations are tracked outside the runtime in tools/painting/phase_b. These are excluded from the Phase A count.
 
 ## Part II — Harden and optimize native sculpt layers
 

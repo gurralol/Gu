@@ -26,6 +26,9 @@ def exercise():
     ctx = bpy.context
     assert not ctx.preferences.view.show_developer_ui
     obj = ctx.object
+    obj.data.materials.clear()
+    assert bpy.ops.material.new_paint_material() == {'FINISHED'}
+    assert obj.active_material
     obj.data.uv_layers.remove(obj.data.uv_layers.active)
     assert bpy.ops.material.paint_unwrap() == {'FINISHED'}
     assert obj.data.uv_layers.active
@@ -58,7 +61,8 @@ def exercise():
     space.use_image_pin = False
     assert bpy.ops.paint.native_layer(action='SELECT', uid=mask) == {'FINISHED'}
     yield .3
-    assert space.image == stack.entries[mask].image
+    assert current_target(ctx)[1] == space.image == stack.entries[mask].image
+    assert current_target(ctx)[2].endswith("Mask")
     before = np.array(space.image.pixels[:])
     yield from stroke(ctx, image)
     assert np.any(before != space.image.pixels[:])

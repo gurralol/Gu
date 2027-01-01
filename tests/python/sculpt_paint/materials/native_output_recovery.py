@@ -10,7 +10,7 @@ import tempfile
 
 import bpy
 import numpy as np
-from bl_operators.material_channels import BUILTIN, RANGES, SOCKETS
+from bl_operators.material_native import BUILTIN, RANGES, SOCKETS
 
 sys.path.insert(0, str(Path(__file__).parent))
 from native_eval import evaluate

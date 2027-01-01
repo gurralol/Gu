@@ -9,7 +9,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from steel_test import pixels
+from native_brush import pixels
 
 
 def read(use_gpu, times):

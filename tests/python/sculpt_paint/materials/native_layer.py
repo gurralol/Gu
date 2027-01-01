@@ -131,7 +131,7 @@ for kind in ('NOISE', 'SCRATCH', 'SKIN', 'PORES', 'VEINS', 'RIDGES', 'WEAVE', 'W
     assert [e.uid for e in stack.entries] == before
 print("PASS native procedural masks preserve selection and remove all settings")
 
-from bl_operators.material_channels import BUILTIN, RANGES
+from bl_operators.material_native import BUILTIN, RANGES
 base = edit('FILL', name='Channels')
 paint = edit('PAINT', name='Independent')
 owner = stack.entries[stack.entries[paint.parent_uid].parent_uid]

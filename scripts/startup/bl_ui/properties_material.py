@@ -1141,6 +1141,7 @@ def draw_native_paint(layout, context, material):
     op.reuse = False
     op.block = min(128, material.native_paint.resolution)
     row.operator("paint.native_export", text="Export EXR", icon='EXPORT')
+    layout.operator('material.paint_write_asset', icon='ASSET_MANAGER')
     baseline = material.get('_gu_native_asset_v1')
     if hasattr(baseline, 'get') and isinstance(baseline.get('revision'), int):
         box = layout.box()

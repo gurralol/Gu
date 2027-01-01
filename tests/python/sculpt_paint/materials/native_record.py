@@ -8,7 +8,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from steel_test import view
+from native_brush import view
 
 
 def data():
@@ -142,7 +142,7 @@ with bpy.context.temp_override(**view()):
         asset_library_type='ESSENTIALS',
         relative_asset_identifier='brushes/essentials_brushes-mesh_texture.blend/Brush/Paint Hard'
     ) == {'FINISHED'}
-    from bl_operators.material_shelf_io import equip_image
+    from native_brush import equip_image
     pattern = bpy.data.images.new("Border", width=64, height=64)
     values = np.ones((64, 64, 4), dtype=np.float32)
     values[:32, :, :3] = 0
@@ -240,7 +240,7 @@ with bpy.context.temp_override(**ctx):
     values[:, :32, :3] = 0
     pattern.pixels.foreach_set(values.ravel())
     pattern.update()
-    from bl_operators.material_shelf_io import equip_image
+    from native_brush import equip_image
     equip_image(bpy.context, pattern, dict(kind='stamp', title="Half Stamp"))
     brush = bpy.context.tool_settings.image_paint.brush
     tip = brush.mask_texture

@@ -59,13 +59,6 @@ def check_dependencies(material):
                                                        uid=entry.uid) != {'FINISHED'}:
                             raise ValueError("Check recorded stroke history")
                         todo.append(entry.image['_gu_native_dabs']['base'])
-                todo.extend(o.image for o in datablock.paint_stack.delivery.overrides if o.image)
-            stack = datablock.paint_stack
-            for layer in stack.layers:
-                todo.extend(image for image in (layer.mask, layer.coverage, layer.pigment, layer.preview) if image)
-            todo.extend(entry.image for entry in stack.maps if entry.image)
-            for result in stack.results:
-                todo.extend(image for image in (result.color, result.roughness, result.metallic, result.height) if image)
 
 
 def write_native_asset(material, parent, revision=1):
@@ -115,22 +108,7 @@ def write_native_asset(material, parent, revision=1):
                     bpy.data.images.remove(image)
 
 
-def write_asset(material, parent, revision=1):
-    if material.native_paint.version:
-        return write_native_asset(material, parent, revision)
-    check_dependencies(material)
-    folder = Path(tempfile.mkdtemp(prefix="paint_asset_", dir=parent))
-    path = folder / (bpy.path.clean_name(material.name) + ".blend")
-    copy = material.copy()
-    try:
-        if not copy.asset_data:
-            copy.asset_mark()
-        copy.asset_data.description = "Editable material paint stack from " + material.name
-        copy.asset_data.tags.new("Stylized Painting")
-        bpy.data.libraries.write(str(path), {copy}, fake_user=True, compress=True)
-    finally:
-        bpy.data.materials.remove(copy)
-    return path
+write_asset = write_native_asset
 
 
 class MATERIAL_OT_paint_write_asset(bpy.types.Operator):
@@ -148,8 +126,7 @@ class MATERIAL_OT_paint_write_asset(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         mat = getattr(context.object, "active_material", None)
-        return bool(mat and (mat.native_paint.version or
-                             (mat.paint_stack.version == 1 and mat.paint_stack.inspection == 'MATERIAL')))
+        return bool(mat and mat.native_paint.version)
 
     def invoke(self, context, _event):
         context.window_manager.fileselect_add(self)
@@ -167,71 +144,4 @@ class MATERIAL_OT_paint_write_asset(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def audit(material):
-    from .paint_stack import tile_numbers
-    stack = material.paint_stack
-    problems = []
-    nodes = {(n.get("paint_uid"), n.get("paint_role")): n for n in material.node_tree.nodes if n.get("paint_uid")}
-    for layer in stack.layers:
-        for role, image in (("canvas", layer.coverage), ("mask", layer.mask), ("pigment", layer.pigment)):
-            node = nodes.get((layer.uid, role))
-            if role != "canvas" and not image and not node:
-                continue
-            prefix = layer.name + " " + role + " "
-            if not image or not node:
-                problems.append(prefix + "missing")
-                continue
-            if node.image != image and not (role == "pigment" and node.image == layer.preview):
-                problems.append(prefix + "source mismatch")
-            if image.size[:] != (stack.resolution,)*2:
-                problems.append(prefix + "resolution mismatch")
-            if image.source == 'TILED' and {t.number for t in image.tiles} != set(tile_numbers(stack)):
-                problems.append(prefix + "tile mismatch")
-            if image.is_dirty or not image.packed_files:
-                problems.append(prefix + "needs packing")
-    return problems
-
-
-class MATERIAL_OT_paint_audit(bpy.types.Operator):
-    bl_idname = "material.paint_audit"
-    bl_label = "Check Paint Sources"
-
-    @classmethod
-    def poll(cls, context):
-        return MATERIAL_OT_paint_write_asset.poll(context) and not context.object.active_material.native_paint.version
-
-    def execute(self, context):
-        mat = context.object.active_material
-        issues = audit(mat)
-        if issues:
-            for issue in issues:
-                self.report({'WARNING'}, issue)
-        else:
-            self.report({'INFO'}, "All layer images are connected and packed")
-        return {'FINISHED'}
-
-
-class MATERIAL_OT_paint_refresh(bpy.types.Operator):
-    bl_idname = "material.paint_refresh"
-    bl_label = "Refresh Paint Nodes"
-    bl_description = "Sync node labels, values, clip connections and the active canvas"
-    bl_options = {'UNDO'}
-
-    @classmethod
-    def poll(cls, context):
-        return MATERIAL_OT_paint_write_asset.poll(context) and not context.object.active_material.native_paint.version and context.object.active_material.is_editable
-
-    def execute(self, context):
-        from .paint_stack import sync_layer, sync_clips, select_canvas
-        mat = context.object.active_material
-        stack = mat.paint_stack
-        names = {layer.uid: layer.name for layer in stack.layers}
-        for node in mat.node_tree.nodes:
-            if node.get("paint_uid") in names:
-                node.label = names[node["paint_uid"]] + " · " + node.get("paint_role", "Paint").title()
-        for layer in stack.layers:
-            sync_layer(layer, context)
-        sync_clips(stack)
-        if stack.active:
-            select_canvas(mat)
-        return {'FINISHED'}
+classes = (MATERIAL_OT_paint_write_asset,)
