@@ -124,8 +124,10 @@ class Trial:
                           ) if not bpy.app.background and context.screen else None
         self.shading = self.space.shading.type if self.space else None
         self.candidate = None
-        self.label = material_shelf.target_label(context, entry.item['kind'], False)
-        self.resolution = self.old.paint_stack.resolution if self.old else 1024
+        self.label = material_shelf.target_label(context, entry.item['kind'], False, entry.item['type'])
+        self.native = bool(self.old and self.old.native_paint.version)
+        self.resolution = (self.old.native_paint.resolution if self.native else
+                           self.old.paint_stack.resolution if self.old else 1024)
         self.closed = False
 
     def begin(self, context):
@@ -141,6 +143,19 @@ class Trial:
         attributes = set(mesh.attributes.keys())
         try:
             try:
+                if self.native:
+                    from uuid import uuid4
+                    from .material_stack_v2 import assign_material
+                    # Native commands edit in place. Stage on independent canvases and
+                    # output images before running any browser operation.
+                    name = "Preview " + uuid4().hex
+                    if bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='SNAPSHOT',
+                                                  name=name) != {'FINISHED'}:
+                        raise ValueError("Cannot stage a native paint preview")
+                    candidate = bpy.data.materials[name]
+                    candidate.use_fake_user = False
+                    assign_material(self.obj, candidate)
+                    context.view_layer.update()
                 material_shelf.apply_material(context, self.entry.root / item['path'], item,
                                               insert=bool(material_shelf.stack_target(context)),
                                               resolution=self.resolution)
@@ -190,10 +205,19 @@ class Trial:
         for name in self.attributes:
             if name in obj.data.attributes:
                 obj.data.attributes.remove(obj.data.attributes[name])
-        for group, blocks in self.created:
-            for block in blocks:
-                if not block.users:
+        # Releasing an image may drop the last user of its recorded original or
+        # Designer graph. Revisit only the IDs allocated by this trial.
+        pending = [(group, block) for group, blocks in self.created for block in blocks]
+        while pending:
+            retained = []
+            for group, block in pending:
+                if block.users:
+                    retained.append((group, block))
+                else:
                     group.remove(block)
+            if len(retained) == len(pending):
+                break
+            pending = retained
         context.view_layer.update()
 
 

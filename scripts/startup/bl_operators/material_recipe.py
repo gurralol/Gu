@@ -27,6 +27,8 @@ def destination(context, name, insert, resolution, *, tiled=False):
     old = obj.active_material
     count = len(obj.material_slots)
     old_link = obj.material_slots[obj.active_material_index].link if count else None
+    if insert and old and old.native_paint.version:
+        raise ValueError("This legacy recipe cannot be inserted into a native paint stack")
     existing = insert and old and old.paint_stack.version
     if existing and not tiled and v2.tile_ids(old.paint_stack) != (1001,):
         raise ValueError("Mesh-aware materials currently require a single UV tile")
@@ -284,6 +286,18 @@ def control(key):
 
 def apply_base(context, *, color=(.36, .42, .48), roughness=.26, metallic=.95, height=0.,
                resolution=1024, insert=False):
+    mat = target(context).active_material
+    if insert and mat and mat.native_paint.version:
+        from .material_graph_paint import native_layer
+        layer = native_layer(mat.native_paint)
+        if not layer:
+            raise ValueError("Select a native paint layer before inserting")
+        if bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='FILL', name="Steel",
+                                      uid=layer.parent_uid, source_uid=layer.uid, material_fill=True,
+                                      color=(*color, 1), roughness=roughness, metallic=metallic,
+                                      height=height) != {'FINISHED'}:
+            raise ValueError("Cannot insert the base material")
+        return mat
     with destination(context, "Steel", insert, resolution) as mat:
         layer = insert_layer(mat, "Steel")
         layer.color, layer.roughness, layer.metallic, layer.height = color, roughness, metallic, height

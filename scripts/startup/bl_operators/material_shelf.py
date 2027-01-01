@@ -203,6 +203,9 @@ def resolve_asset(context, ref):
 
 def stack_target(context):
     mat = context.object.active_material
+    if mat and mat.native_paint.version:
+        from .material_graph_paint import native_layer
+        return native_layer(mat.native_paint)
     return mat.paint_stack.active if mat else None
 
 
@@ -227,6 +230,15 @@ def target_label(context, kind, replace, id_type=None):
         return "Set export options on " + obj.active_material.name
     if not obj.data.uv_layers.active:
         raise ValueError("Create a UV map on " + obj.name + " before painting")
+    if obj.active_material and obj.active_material.native_paint.version and not replace:
+        if not layer:
+            raise ValueError("Select a native paint layer before inserting")
+        if kind in {'mask', 'generator'}:
+            if layer.locked or layer.hidden:
+                raise ValueError("Show and unlock the selected native layer")
+            return "Attach to " + layer.name
+        if id_type == 'NODETREE' or kind == 'filter':
+            return "Add above the native stack"
     if kind == 'filter':
         if not layer or obj.active_material.paint_stack.active_index != len(obj.active_material.paint_stack.layers)-1:
             raise ValueError("Select the top paint layer before filtering the visible color")
@@ -338,7 +350,8 @@ class MATERIAL_OT_paint_asset(AssetReference, bpy.types.Operator):
             target_label(context, kind, self.action == 'REPLACE', item['type'])
             insert = bool(stack_target(context))
             mat = context.object.active_material
-            resolution = mat.paint_stack.resolution if mat else 1024
+            resolution = (mat.native_paint.resolution if mat and mat.native_paint.version else
+                          mat.paint_stack.resolution if mat else 1024)
             if kind in {'brush', 'grunge', 'stamp', 'decal'}:
                 previous = brush_ref(context)
                 if item['type'] == 'NODETREE':

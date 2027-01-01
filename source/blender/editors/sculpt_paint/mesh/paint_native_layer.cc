@@ -1377,6 +1377,7 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
       owner = selected;
       owner->flags = action == AddPaint ? PaintRGB : Fill;
       PaintStackItem *color = nullptr;
+      const bool material_fill = action == AddFill && RNA_boolean_get(op.ptr, "material_fill");
       for (const char *channel : {"color", "roughness", "metallic", "height"}) {
         PaintStackItem *item;
         if (const char *error = append(stack, PAINT_STACK_CHANNEL, "", owner->uid, nullptr,
@@ -1387,6 +1388,11 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
         if (STREQ(channel, "color")) {
           color = item;
           RNA_float_get_array(op.ptr, "color", item->value);
+        }
+        else if (material_fill) {
+          const float value = RNA_float_get(op.ptr, channel);
+          std::fill_n(item->value, 3, value);
+          item->value[3] = 1;
         }
         else {
           item->flags |= Locked;
@@ -1456,6 +1462,15 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
         return nullptr;
       }
       if (action == AddFill) {
+        const std::string above = RNA_string_get(op.ptr, "source_uid");
+        if (!above.empty()) {
+          PaintStackItem *sibling = find(stack, above.c_str());
+          if (!sibling || sibling->kind != PAINT_STACK_LAYER || sibling == owner ||
+              !STREQ(sibling->parent_uid, owner->parent_uid)) {
+            return "Choose a paint layer in the same group";
+          }
+          return move_subtree(stack, *owner, sibling, true);
+        }
         return nullptr;
       }
       owner = color;
@@ -1661,6 +1676,10 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_int(ot->srna, "map_image_uid", 0, 0, INT_MAX, "Mesh Map Image", "", 0, INT_MAX);
   RNA_def_int(ot->srna, "asset_revision", 0, 0, INT_MAX, "Revision", "", 0, INT_MAX);
   RNA_def_int(ot->srna, "asset_material_uid", 0, 0, INT_MAX, "Asset Material", "", 0, INT_MAX);
+  RNA_def_boolean(ot->srna, "material_fill", false, "Fill Material Channels", "");
+  RNA_def_float(ot->srna, "roughness", 0.5f, 0, 1, "Roughness", "", 0, 1);
+  RNA_def_float(ot->srna, "metallic", 0, 0, 1, "Metallic", "", 0, 1);
+  RNA_def_float(ot->srna, "height", 0, -FLT_MAX, FLT_MAX, "Height", "", -1, 1);
   RNA_def_boolean(ot->srna, "pattern_mask", false, "Use Pattern as Mask", "");
   RNA_def_string(ot->srna, "effect", "LEVELS", 32, "Effect", "Native filter or generator type");
   RNA_def_string(ot->srna, "channel", "color", 64, "Channel", "Canvas role");

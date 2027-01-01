@@ -250,6 +250,37 @@ def test_preview(folder):
                                                                 [(im.name, im.users) for im in bpy.data.images])
     print("PASS material previews, cancel rollback, asset details, apply and isolated mask")
 
+    mat = bpy.data.materials.new("Native Shelf")
+    obj.data.materials.append(mat)
+    ctx.view_layer.update()
+    op = bpy.ops.paint.native_layer
+    assert op(action='START', resolution=64) == {'FINISHED'}
+    assert bpy.ops.paint.native_record(region_face=0) == {'FINISHED'}
+    uid = mat.native_paint.active_uid
+    assert op(action='FILL', name="Upper") == {'FINISHED'}
+    assert op(action='SELECT', uid=uid) == {'FINISHED'}
+    assert bpy.ops.paint.native_publish(live=True) == {'FINISHED'}
+    before = snapshot()
+    image = mat.native_paint.entries[uid].image
+    original = image.pixels[:]
+    for commit in (False, False, True):
+        trial = browser.preview.Trial(ctx, selected)
+        trial.begin(ctx)
+        candidate = obj.active_material
+        assert candidate != mat and candidate.native_paint.entries[uid].image != image
+        layers = [e for e in candidate.native_paint.entries if e.kind == 'LAYER']
+        assert len(layers) == 3 and layers[1].name == "Steel" and layers[2].name == "Upper"
+        channels = {e.role: e.value[0] for e in candidate.native_paint.entries if e.parent_uid == layers[1].uid}
+        assert channels['roughness'] == .25 and channels['metallic'] == 1
+        trial.finish(ctx, commit)
+        if not commit:
+            assert obj.active_material == mat and snapshot() == before, (snapshot(), before)
+        else:
+            assert obj.active_material == candidate
+        assert mat.native_paint.active_uid == uid and original == image.pixels[:]
+        assert image['_gu_native_dabs']['count'] == 1
+    print("PASS native browser insertion, published material isolation, repeated cancellation and apply")
+
 
 def test_sources(folder):
     ctx = bpy.context
