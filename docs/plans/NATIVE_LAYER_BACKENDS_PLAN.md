@@ -188,7 +188,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3ar Compile the 58 periodic motif profiles, warp controls, stagger and directions into native fields.
 - [x] 17.3as Execute Designer tone, detail, palette, grain, fibers, lighting and bristles in C++ with deterministic source seeds.
 - [x] 17.3at Route cancellable evaluation through native Designer kernels and isolate the test reference.
-- [ ] 17.3au Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3au Resolve Oil preset drift against the existing integration tolerance for native bristle marks.
+- [ ] 17.3av Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -1031,6 +1032,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4ai — Factory native_animation passed active actions plus two retimed NLA clips sharing one independent action. The original 15 curves stayed unchanged and opacity matched at six frames in reverse order after reload. Frozen import corpus passed. Active tweak mode remains refused.
 
 15.4aj — A paint property driving another on the same material produced a dependency cycle. Refuse that case, implicit self expressions and unresolved targets. Simple keyed-frame expressions with a local custom property retained independent input and output paths and exactly tracked three frame changes after reload within 1e-6. native_animation and frozen import passed.
+
+17.3au — The broad run passed 157/158. Four Oil components exceeded the existing 2e-6 threshold with peak 9.45e-6. Restored two-pass tensor rounding and matching axis trigonometry in Designer. integrations_style, 28 Designer tests and native_style then passed with unchanged tolerances.
 
 ## Part II — Harden and optimize native sculpt layers
 

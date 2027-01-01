@@ -1194,9 +1194,9 @@ inline const char *paint_stage(Span<Instruction> program,
       const int x = int(cell.x), y = int(cell.y);
       const float4 color = fields[0].read(y * w + x);
       if (color.w > 0) {
-        const float angle = orientation(guide, w, h, x, y, p.w) + cell.z;
+        const float angle = orientation<true>(guide, w, h, x, y, p.w) + cell.z;
         mark.center = float2(x, y);
-        mark.axis = float2(std::cos(angle), std::sin(angle));
+        mark.axis = float2(grid_wave(angle, true), grid_wave(angle, false));
         mark.tint = cell.w;
         mark.pigment = color.xyz() * cell.w;
       }

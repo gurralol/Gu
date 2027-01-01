@@ -22,7 +22,7 @@ struct Mark {
   float3 pigment;
 };
 
-template<typename Read>
+template<bool Separable = false, typename Read>
 inline float orientation(Read input, int width, int height, int x, int y, float fallback)
 {
   if (width == 1 || height == 1) {
@@ -32,21 +32,36 @@ inline float orientation(Read input, int width, int height, int x, int y, float 
     const float4 value = input(py * width + px);
     return luminance(value.xyz()) * value.w;
   };
-  float xx = 0, yy = 0, xy = 0;
-  for (int j = -2; j <= 2; j++) {
-    const int py = std::clamp(y + j, 0, height - 1);
-    const int bottom = std::max(py - 1, 0), top = std::min(py + 1, height - 1);
-    for (int i = -2; i <= 2; i++) {
-      const int px = std::clamp(x + i, 0, width - 1);
+  /* Designer saved a two-pass tensor blur with float rounding between axes.
+   * Keep the original accumulation order for existing stack style layers. */
+  double3 total(0);
+  float3 sum(0);
+  for (int outer = -2; outer <= 2; outer++) {
+    double3 column(0);
+    for (int inner = -2; inner <= 2; inner++) {
+      const int px = std::clamp(x + (Separable ? outer : inner), 0, width - 1);
+      const int py = std::clamp(y + (Separable ? inner : outer), 0, height - 1);
+      const int bottom = std::max(py - 1, 0), top = std::min(py + 1, height - 1);
       const int left = std::max(px - 1, 0), right = std::min(px + 1, width - 1);
       const float dx = (light(right, py) - light(left, py)) / (right - left);
       const float dy = (light(px, top) - light(px, bottom)) / (top - bottom);
-      xx += dx * dx;
-      yy += dy * dy;
-      xy += dx * dy;
+      const float3 product(dx * dx, dy * dy, dx * dy);
+      if constexpr (Separable) {
+        column += double3(product);
+      }
+      else {
+        sum += product;
+      }
+    }
+    if constexpr (Separable) {
+      total += double3(float3(column / 5.0));
     }
   }
-  return std::hypot(xx - yy, 2 * xy) > 25e-6f ?
+  if constexpr (Separable) {
+    sum = float3(total / 5.0);
+  }
+  const float xx = sum.x, yy = sum.y, xy = sum.z;
+  return std::hypot(xx - yy, 2 * xy) > (Separable ? 1e-6f : 25e-6f) ?
              .5f * std::atan2(2 * xy, xx - yy) + float(M_PI_2) : fallback;
 }
 
