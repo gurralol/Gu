@@ -868,10 +868,6 @@ class IMAGE_HT_header(Header):
         show_maskedit = sima.show_maskedit
 
         layout.template_header()
-        from bl_operators.material_workspace import draw_header
-        draw_header(self, context)
-        if IMAGE_PT_native_layers.poll(context):
-            layout.popover(panel="IMAGE_PT_native_layers", text="Layers")
 
         if sima.mode != 'UV':
             layout.prop(sima, "ui_mode", text="")
@@ -1845,26 +1841,7 @@ class IMAGE_AST_brush_paint(ImageAssetShelf, AssetShelf):
         return context.space_data and context.space_data.mode == 'PAINT'
 
 
-class IMAGE_PT_native_layers(Panel):
-    bl_space_type = 'IMAGE_EDITOR'
-    bl_region_type = 'HEADER'
-    bl_label = "Paint Layers"
-    bl_ui_units_x = 20
-
-    @classmethod
-    def poll(cls, context):
-        mat = getattr(context.object, "active_material", None)
-        return bool(context.space_data.mode == 'PAINT' and mat and mat.native_paint.version)
-
-    def draw(self, context):
-        from .properties_material import draw_native_paint
-        if context.space_data.use_image_pin:
-            self.layout.label(text="Pinned image stays fixed", icon='PINNED')
-        draw_native_paint(self.layout, context, context.object.active_material)
-
-
 classes = (
-    IMAGE_PT_native_layers,
     IMAGE_MT_view,
     IMAGE_MT_view_zoom,
     IMAGE_MT_select,

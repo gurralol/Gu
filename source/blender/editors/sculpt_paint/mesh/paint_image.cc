@@ -288,6 +288,16 @@ static bool image_paint_poll_ex(bContext *C, bool check_tool)
       if (mat && bke::material_paint::image_locked(mat->native_paint, *sima->image)) {
         return false;
       }
+      /* The last canvas stays visible while a fill or group is selected. Never brush it then. */
+      if (mat && mat->native_paint.version && !bke::material_paint::active_image(mat->native_paint))
+      {
+        for (const PaintStackItem &item : mat->native_paint.items) {
+          if (item.image == sima->image) {
+            CTX_wm_operator_poll_msg_set(C, "Select a paint layer or a mask to brush");
+            return false;
+          }
+        }
+      }
     }
     if (sima->mode == SI_MODE_PAINT) {
       const ARegion *region = CTX_wm_region(C);

@@ -196,6 +196,58 @@ static void rna_native_paint_select(ID *id,
   WM_main_add_notifier(NC_MATERIAL | ND_SHADING, material);
 }
 
+static int rna_native_paint_active_index_get(PointerRNA *ptr)
+{
+  /* Selecting a canvas, mask or channel keeps its owning layer highlighted. */
+  const auto &stack = *static_cast<const MaterialPaintData *>(ptr->data);
+  const PaintStackItem *item = bke::material_paint::find(stack, stack.active_uid);
+  while (item && !ELEM(item->kind, PAINT_STACK_LAYER, PAINT_STACK_GROUP)) {
+    item = bke::material_paint::find(stack, item->parent_uid);
+  }
+  return item ? BLI_findindex(&stack.items, item) : -1;
+}
+
+static void rna_native_paint_active_index_set(PointerRNA *ptr, int index)
+{
+  auto &stack = *static_cast<MaterialPaintData *>(ptr->data);
+  PaintStackItem *layer = static_cast<PaintStackItem *>(BLI_findlink(&stack.items, index));
+  if (!layer || !ELEM(layer->kind, PAINT_STACK_LAYER, PAINT_STACK_GROUP)) {
+    return;
+  }
+  /* A paint layer is ready to brush: its color canvas first, then any other channel. */
+  const PaintStackItem *selected = nullptr;
+  if (layer->kind == PAINT_STACK_LAYER && !(layer->flags & bke::material_paint::Fill)) {
+    for (const PaintStackItem &item : stack.items) {
+      const PaintStackItem *channel = item.kind == PAINT_STACK_TARGET && item.image ?
+                                          bke::material_paint::find(stack, item.parent_uid) :
+                                          nullptr;
+      if (!channel || channel->kind != PAINT_STACK_CHANNEL ||
+          !STREQ(channel->parent_uid, layer->uid))
+      {
+        continue;
+      }
+      if (!selected || STREQ(channel->role, "color")) {
+        selected = &item;
+      }
+    }
+  }
+  STRNCPY_UTF8(stack.active_uid, selected ? selected->uid : layer->uid);
+}
+
+static void rna_native_paint_active_index_update(bContext *C, PointerRNA *ptr)
+{
+  Material *material = id_cast<Material *>(ptr->owner_id);
+  Object *ob = CTX_data_active_object(C);
+  BKE_texpaint_slot_refresh_cache(CTX_data_scene(C), material, ob);
+  if (ob && BKE_object_material_get(ob, ob->actcol) == material) {
+    if (Image *image = bke::material_paint::active_image(material->native_paint)) {
+      ED_space_image_sync(CTX_data_main(C), image, true);
+    }
+  }
+  DEG_id_tag_update(&material->id, ID_RECALC_SHADING);
+  WM_main_add_notifier(NC_MATERIAL | ND_SHADING, material);
+}
+
 static bool rna_native_paint_valid_get(PointerRNA *ptr)
 {
   return !bke::material_paint::validate(*static_cast<MaterialPaintData *>(ptr->data));
@@ -264,6 +316,19 @@ static std::optional<std::string> rna_native_paint_entry_path(const PointerRNA *
 {
   const auto *item = static_cast<const PaintStackItem *>(ptr->data);
   return "native_paint.entries[\"" + BLI_str_escape(item->uid) + "\"]";
+}
+
+static int rna_native_paint_name_editable(const PointerRNA *ptr, const char **r_info)
+{
+  /* Effects and sources can use their name as an identifier. */
+  const auto *item = static_cast<const PaintStackItem *>(ptr->data);
+  if (ELEM(item->kind, PAINT_STACK_LAYER, PAINT_STACK_GROUP) &&
+      !(item->flags & bke::material_paint::Locked))
+  {
+    return PROP_EDITABLE;
+  }
+  *r_info = N_("Only unlocked layers and groups can be renamed");
+  return 0;
 }
 
 static void rna_native_paint_update(Main *bmain, Scene *scene, PointerRNA *ptr)
@@ -1153,7 +1218,13 @@ static void rna_def_native_paint(BlenderRNA *brna)
   PropertyRNA *prop;
   for (const char *field : {"uid", "parent_uid", "source_uid", "name", "role"}) {
     prop = RNA_def_property(srna, field, PROP_STRING, PROP_NONE);
-    RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+    if (STREQ(field, "name")) {
+      RNA_def_property_editable_func(prop, "rna_native_paint_name_editable");
+      RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, nullptr);
+    }
+    else {
+      RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+    }
     if (STREQ(field, "uid")) {
       RNA_def_struct_name_property(srna, prop);
     }
@@ -1170,6 +1241,19 @@ static void rna_def_native_paint(BlenderRNA *brna)
 
   prop = RNA_def_property(srna, "value", PROP_FLOAT, PROP_NONE);
   RNA_def_property_array(prop, 4);
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
+
+  /* Typed views of the same value for color and scalar fills. */
+  prop = RNA_def_property(srna, "color", PROP_FLOAT, PROP_COLOR);
+  RNA_def_property_float_sdna(prop, nullptr, "value");
+  RNA_def_property_array(prop, 3);
+  RNA_def_property_range(prop, 0, 1);
+  RNA_def_property_ui_text(prop, "Color", "Uniform color of this layer");
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
+  prop = RNA_def_property(srna, "factor", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_float_sdna(prop, nullptr, "value[0]");
+  RNA_def_property_range(prop, 0, 1);
+  RNA_def_property_ui_text(prop, "Value", "Uniform value of this channel");
   RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
 
   static const EnumPropertyItem blends[] = {
@@ -1222,6 +1306,15 @@ static void rna_def_native_paint(BlenderRNA *brna)
   }
   prop = RNA_def_property(srna, "active_uid", PROP_STRING, PROP_NONE);
   RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  prop = RNA_def_property(srna, "active_index", PROP_INT, PROP_UNSIGNED);
+  RNA_def_property_int_funcs(prop,
+                             "rna_native_paint_active_index_get",
+                             "rna_native_paint_active_index_set",
+                             nullptr);
+  RNA_def_property_ui_text(prop, "Active Layer", "Layer that receives brush strokes and edits");
+  RNA_def_property_flag(prop, PROP_CONTEXT_UPDATE);
+  RNA_def_property_update(
+      prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_active_index_update");
   prop = RNA_def_property(srna, "is_valid", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_boolean_funcs(prop, "rna_native_paint_valid_get", nullptr);
   RNA_def_property_clear_flag(prop, PROP_EDITABLE);

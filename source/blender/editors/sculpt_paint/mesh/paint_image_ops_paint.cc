@@ -8,6 +8,8 @@
  */
 
 #include "DNA_brush_types.h"
+#include "DNA_material_types.h"
+#include "DNA_object_types.h"
 #include "DNA_scene_types.h"
 #include "DNA_space_types.h"
 #include "DNA_windowmanager_types.h"
@@ -23,6 +25,8 @@
 #include "BKE_context.hh"
 #include "BKE_global.hh"
 #include "BKE_layer.hh"
+#include "BKE_material.hh"
+#include "BKE_material_paint.hh"
 #include "BKE_object_types.hh"
 #include "BKE_paint.hh"
 #include "BKE_paint_types.hh"
@@ -832,8 +836,37 @@ static bool check_preconditions(bContext *C, wmOperator *op)
   return true;
 }
 
+/** Offer a paintable target when the selected native layer has no canvas, such as a fill. */
+static bool offer_native_target(bContext *C)
+{
+  if (G.background || !CTX_wm_region_view3d(C)) {
+    return false;
+  }
+  Object *ob = CTX_data_active_object(C);
+  const Material *mat = ob ? BKE_object_material_get(ob, ob->actcol) : nullptr;
+  if (!mat || !mat->native_paint.version ||
+      CTX_data_tool_settings(C)->imapaint.mode != IMAGEPAINT_MODE_MATERIAL ||
+      bke::material_paint::active_image(mat->native_paint))
+  {
+    return false;
+  }
+  bool uvs, has_mat, tex, stencil;
+  if (ED_paint_proj_mesh_data_check(*CTX_data_scene(C), *ob, &uvs, &has_mat, &tex, &stencil) ||
+      tex || !uvs || !has_mat)
+  {
+    return false;
+  }
+  /* Opens the menu on release, so dragging across it cannot choose an item. */
+  WM_operator_name_call(
+      C, "MATERIAL_OT_native_offer_target", wm::OpCallContext::InvokeDefault, nullptr, nullptr);
+  return true;
+}
+
 static wmOperatorStatus paint_invoke(bContext *C, wmOperator *op, const wmEvent *event)
 {
+  if (offer_native_target(C)) {
+    return OPERATOR_CANCELLED;
+  }
   if (should_check_before_stroke_creation(C, op)) {
     if (!check_preconditions(C, op)) {
       return OPERATOR_CANCELLED;

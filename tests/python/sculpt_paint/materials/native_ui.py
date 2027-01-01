@@ -6,6 +6,7 @@ import tempfile
 import time
 import traceback
 import bpy
+from bl_ui import properties_material
 
 
 def exercise():
@@ -21,18 +22,20 @@ def exercise():
     assert not hasattr(bpy.types, 'MATERIAL_OT_paint_stack_setup')
     target = stack.entries[stack.active_uid]
     layer = stack.entries[stack.entries[target.parent_uid].parent_uid]
-    from bl_ui.properties_material import draw_native_paint
     drawn = []
+    bpy.types.WindowManager.test_open = bpy.props.BoolProperty(default=True)
 
-    def draw(self, context):
-        draw_native_paint(self.layout, context, mat)
-        drawn.append(stack.active_uid)
+    opened = set()
+    section = properties_material.native_section
 
-    bpy.types.MATERIAL_PT_preview.prepend(draw)
+    def panel(layout, idname, closed=True):
+        opened.add(idname.split('fx_')[0])
+        return layout.panel_prop(ctx.window_manager, 'test_open')
+
+    # Lists and sections need a real editor region, so draw the actual Properties panel with all sections open.
+    properties_material.native_section = panel
     try:
-        # Force the panel content through actual UILayout instances, independent of panel collapse.
-        def popup(self, context):
-            draw_native_paint(self.layout, context, mat)
+        def draw(self, context):
             if stack.entries[stack.active_uid].kind == 'LAYER':
                 self.layout.menu_contents('MATERIAL_MT_native_anchor')
                 self.layout.menu_contents('MATERIAL_MT_native_filter')
@@ -45,6 +48,7 @@ def exercise():
                 self.layout.menu_contents('MATERIAL_MT_native_output')
             drawn.append(stack.active_uid)
 
+        bpy.types.MATERIAL_PT_paint_stack.append(draw)
         for action in ('PAINT', 'MASK', 'PAINT_MASK', 'FILL', 'GROUP', 'STYLE'):
             if action in {'MASK', 'PAINT_MASK'}:
                 assert bpy.ops.paint.native_layer(action=action, uid=layer.uid) == {'FINISHED'}
@@ -83,12 +87,11 @@ def exercise():
             elif action != 'PAINT':
                 assert bpy.ops.paint.native_layer(action=action) == {'FINISHED'}
             drawn.clear()
-            ctx.window_manager.popup_menu(popup, title="Native Paint")
+            area.tag_redraw()
             yield .3
-            assert stack.active_uid in drawn
-            for value in ('PRESS', 'RELEASE'):
-                ctx.window.event_simulate(type='ESC', value=value)
-            yield .2
+            # Appended draws only run after the panel itself was drawn without an exception.
+            assert stack.active_uid in drawn, action
+        assert {'gu_native_', 'gu_native_effects', 'gu_native_channels', 'gu_native_history'} <= opened, opened
         assert bpy.ops.paint.native_layer(action='SELECT', uid=layer.uid) == {'FINISHED'}
         assert stack.active_uid == target.uid
         assert not mat.node_tree.nodes
@@ -129,7 +132,9 @@ def exercise():
             print("PASS", len(copies), "concurrent preview requests with redraw", flush=True)
         print("PASS native setup without a shader and drawing paint, mask, fill and group controls", flush=True)
     finally:
-        bpy.types.MATERIAL_PT_preview.remove(draw)
+        bpy.types.MATERIAL_PT_paint_stack.remove(draw)
+        properties_material.native_section = section
+        del bpy.types.WindowManager.test_open
 
 
 def poll():

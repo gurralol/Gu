@@ -2098,6 +2098,10 @@ static const char *edit_layer(bContext *C, Object &object, Material &material, w
         }
         else {
           item->flags |= Locked;
+          if (action == AddFill && STREQ(channel, "roughness")) {
+            /* Zero would turn the surface into a mirror as soon as the channel is enabled. */
+            std::fill_n(item->value, 3, 0.5f);
+          }
         }
       }
       if (action == AddStyle) {

@@ -437,6 +437,11 @@ class MATERIAL_PT_animation(MaterialButtonsPanel, Panel, PropertiesAnimationMixi
             self.draw_action_and_slot_selector(context, col, node_tree)
 
 
+def native_section(layout, idname, closed=True):
+    """Collapsible header and body. The body is None while closed."""
+    return layout.panel(idname, default_closed=closed)
+
+
 def native_selection(stack):
     selected = stack.entries.get(stack.active_uid)
     while selected and selected.kind not in {'LAYER', 'GROUP'}:
@@ -634,24 +639,6 @@ class MATERIAL_MT_native_anchor(Menu):
             self.layout.label(text="Add a layer below this one first")
 
 
-def draw_native_effects(layout, stack, layer):
-    col = layout.column()
-    col.enabled = not layer.locked
-    row = col.row(align=True)
-    row.menu("MATERIAL_MT_native_filter", text="Add Filter", icon='ADD')
-    row.menu("MATERIAL_MT_native_anchor", text="Add Anchor", icon='LINKED')
-    col.menu("MATERIAL_MT_native_generator", icon='TEXTURE')
-    op = col.operator("paint.native_layer", text="Add Paint Mask Effect", icon='BRUSH_DATA')
-    op.action, op.uid, op.name = 'PAINT_MASK', layer.uid, "Paint Mask"
-    op = col.operator("paint.native_layer", text="Add Mask Folder", icon='NEWFOLDER')
-    names = {e.name for e in stack.entries if e.parent_uid == layer.uid}
-    index = 1
-    while f"Mask Folder {index}" in names:
-        index += 1
-    op.action, op.uid, op.name = 'MASK_FOLDER', layer.uid, f"Mask Folder {index}"
-    draw_native_effect_list(col, stack, layer)
-
-
 def draw_native_pattern(col, stack, item):
     from bl_operators.surface_patterns import CHANNEL_LABELS, FUR, SCALES
     live = item.role.startswith("SURFACE.")
@@ -757,13 +744,14 @@ def draw_native_effect_list(col, stack, layer):
                 labels = labels[:2]
         else:
             continue
-        box = col.box()
-        row = box.row(align=True)
+        row, body = native_section(col, "gu_native_fx_" + item.uid)
         row.prop(item, 'hidden', text="", icon='HIDE_ON' if item.hidden else 'HIDE_OFF', emboss=False)
         row.label(text=title, translate=False)
         op = row.operator('paint.native_layer', text="", icon='X', emboss=False)
         op.action, op.uid = 'REMOVE_EFFECT', item.uid
-        settings = box.column(align=True)
+        if not body:
+            continue
+        settings = body.column(align=True)
         settings.active = not item.hidden
         settings.prop(item, 'opacity', text="Strength" if anchor else "Mix", slider=True)
         if kind == 'UV_FILL':
@@ -877,10 +865,7 @@ def draw_native_style(layout, layer, controls):
     if shade and 'LIGHT' in maps:
         box.prop(shade, 'opacity', text="Baked Light", slider=True)
         if shade.opacity:
-            box.label(text="Shadow Tint")
-            row = box.row(align=True)
-            for index, text in enumerate("RGB"):
-                row.prop(shade, 'value', index=index, text=text)
+            box.prop(shade, 'color', text="Shadow Tint")
     palette = controls.get('STYLE_PALETTE')
     if palette:
         box.prop(palette, 'value', index=0, text="Canvas Weave")
@@ -889,10 +874,7 @@ def draw_native_style(layout, layer, controls):
             for role, name in (('SHADOW', "Shadows"), ('MIDDLE', "Midtones"), ('LIGHT', "Highlights")):
                 entry = controls.get('STYLE_' + role)
                 if entry:
-                    box.label(text=name)
-                    row = box.row(align=True)
-                    for index, text in enumerate("RGB"):
-                        row.prop(entry, 'value', index=index, text=text)
+                    box.prop(entry, 'color', text=name)
     row = layout.row()
     row.operator_context = 'INVOKE_DEFAULT'
     op = row.operator('paint.native_evaluate', text="Quarter Size Preview", icon='IMAGE_DATA')
@@ -905,8 +887,365 @@ def draw_native_style(layout, layer, controls):
     op.output = name
 
 
-def draw_native_paint(layout, context, material):
-    """Thin panel for native stacks. All edits, evaluation and publication run in C++."""
+_CHANNELS = ('color', 'roughness', 'metallic', 'height')
+
+
+def native_rows(stack):
+    """Layers and groups from top to bottom with their depth. Mesh map groups are listed separately."""
+    children = {}
+    for entry in stack.entries:
+        if entry.kind in {'LAYER', 'GROUP'} and entry.role not in {'GRAPH_MAPS', 'SCULPT_MAPS'}:
+            children.setdefault(entry.parent_uid, []).append(entry)
+    rows = []
+    pending = [(entry, 0) for entry in children.get("", [])]
+    while pending:
+        item, depth = pending.pop()
+        rows.append((item, depth))
+        pending.extend((child, depth + 1) for child in children.get(item.uid, []))
+    return rows
+
+
+def native_channels(stack, layer):
+    """Channels owned by a layer, each with its canvas when it has one."""
+    targets = {e.parent_uid: e for e in stack.entries if e.kind == 'TARGET' and e.image}
+    return [(e, targets.get(e.uid)) for e in stack.entries if e.kind == 'CHANNEL' and e.parent_uid == layer.uid]
+
+
+def native_mask(stack, layer):
+    return next((e for e in stack.entries if e.kind == 'MASK' and e.parent_uid == layer.uid), None)
+
+
+def native_label(channel):
+    from bl_operators.material_native import BUILTIN
+    desc = BUILTIN.get('normal' if channel.role == 'tangent_normal' else channel.role)
+    return desc.label if desc else channel.name or channel.role.title()
+
+
+def native_name(stack, base):
+    names = {e.name for e in stack.entries}
+    index = 1
+    name = base
+    while name in names:
+        index += 1
+        name = f"{base} {index}"
+    return name
+
+
+def native_command(layout, action, text, uid="", icon='NONE', **settings):
+    op = layout.operator('paint.native_layer', text=text, icon=icon)
+    op.action, op.uid = action, uid
+    for key, value in settings.items():
+        setattr(op, key, value)
+    return op
+
+
+class MATERIAL_UL_native_layers(UIList):
+    def draw_item(self, _context, layout, stack, item, _icon, _active_data, _active_propname, _index):
+        row = layout.row(align=True)
+        parent = stack.entries.get(item.parent_uid)
+        depth = 0
+        while parent and depth < 6:
+            depth += 1
+            parent = stack.entries.get(parent.parent_uid)
+        if depth:
+            row.separator(factor=depth * 1.5)
+        row.prop(item, 'hidden', text="", icon='HIDE_ON' if item.hidden else 'HIDE_OFF', emboss=False)
+        body = row.row(align=True)
+        body.active = not item.hidden
+        color = next((e for e in stack.entries if e.kind == 'CHANNEL' and e.parent_uid == item.uid
+                      and e.role == 'color' and not e.locked), None) if item.fill else None
+        if item.kind == 'GROUP':
+            body.label(text="", icon='FILE_FOLDER')
+        elif color and not any(e.role.startswith('STYLE') for e in stack.entries if e.parent_uid == item.uid):
+            swatch = body.row(align=True)
+            swatch.scale_x = .35
+            swatch.prop(color, 'color', text="")
+        else:
+            body.label(text="", icon='SHADERFX' if item.fill else 'BRUSH_DATA')
+        body.prop(item, 'name', text="", emboss=False, translate=False)
+        if item.locked:
+            body.label(text="", icon='LOCKED')
+        mask = native_mask(stack, item) if item.kind == 'LAYER' else None
+        if mask:
+            op = body.operator('material.native_target', text="", icon='MOD_MASK',
+                               emboss=mask.uid == stack.active_uid, depress=mask.uid == stack.active_uid)
+            op.uid, op.channel = item.uid, 'mask'
+        value = body.row(align=True)
+        value.scale_x = .55
+        value.prop(item, 'opacity', text="", emboss=False)
+
+    def filter_items(self, _context, stack, propname):
+        entries = getattr(stack, propname)
+        index = {entry.uid: i for i, entry in enumerate(entries)}
+        shown = [index[item.uid] for item, _ in native_rows(stack)
+                 if self.filter_name.lower() in item.name.lower()]
+        flags = [0] * len(entries)
+        for i in shown:
+            flags[i] = self.bitflag_filter_item
+        order = [0] * len(entries)
+        for position, i in enumerate(shown + [i for i in range(len(entries)) if not flags[i]]):
+            order[i] = position
+        return flags, order
+
+
+class MATERIAL_MT_native_add(Menu):
+    bl_label = "Add Layer"
+
+    def draw(self, context):
+        layout = self.layout
+        stack = context.object.active_material.native_paint
+        selected = native_selection(stack)
+        parent = selected.uid if selected and selected.kind == 'GROUP' else ""
+        native_command(layout, 'PAINT', "Paint Layer", parent, 'BRUSH_DATA', name=native_name(stack, "Paint"))
+        native_command(layout, 'FILL', "Fill Layer", parent, 'SNAP_FACE', name=native_name(stack, "Fill"))
+        native_command(layout, 'GROUP', "Group", parent, 'FILE_FOLDER', name=native_name(stack, "Group"))
+        layout.separator()
+        layout.menu("MATERIAL_MT_native_pattern_layer", text="Pattern", icon='TEXTURE')
+        native_command(layout, 'STYLE', "Stylization", icon='SHADERFX', name=native_name(stack, "Stylization"))
+        layout.operator('material.apply_steel', icon='MATERIAL')
+
+
+class MATERIAL_MT_native_layer(Menu):
+    bl_label = "Layer Options"
+
+    def draw(self, context):
+        layout = self.layout
+        stack = context.object.active_material.native_paint
+        item = native_selection(stack)
+        if item:
+            if item.kind == 'LAYER':
+                native_command(layout, 'DUPLICATE', "Duplicate", item.uid, 'DUPLICATE')
+            layout.menu("MATERIAL_MT_native_parent", text="Move to Group", icon='FILE_FOLDER')
+            layout.separator()
+            layout.prop(item, 'locked', text="Lock")
+            if item.kind == 'LAYER':
+                layout.prop(item, 'clip', text="Clip to Layer Below")
+            layout.separator()
+        native_command(layout, 'MERGE', "Merge Visible to New Material", name="Merged")
+        native_command(layout, 'FLATTEN', "Flatten to New Material", name="Flattened")
+
+
+class MATERIAL_MT_native_effects(Menu):
+    bl_label = "Add Effect"
+
+    def draw(self, context):
+        layout = self.layout
+        stack = context.object.active_material.native_paint
+        layer = native_selection(stack)
+        if not layer or layer.kind != 'LAYER':
+            return
+        layout.menu("MATERIAL_MT_native_generator", text="Procedural Mask", icon='TEXTURE')
+        layout.menu("MATERIAL_MT_native_filter", text="Filter", icon='SHADERFX')
+        layout.menu("MATERIAL_MT_native_anchor", text="Follow Another Layer", icon='LINKED')
+        layout.separator()
+        native_command(layout, 'PAINT_MASK', "Extra Painted Mask", layer.uid, 'BRUSH_DATA',
+                       name=native_name(stack, "Paint Mask"))
+        native_command(layout, 'MASK_FOLDER', "Mask Folder", layer.uid, 'NEWFOLDER',
+                       name=native_name(stack, "Mask Folder"))
+
+
+class MATERIAL_MT_native_more(Menu):
+    bl_label = "More"
+
+    def draw(self, context):
+        layout = self.layout
+        material = context.object.active_material
+        stack = material.native_paint
+        layout.operator_context = 'INVOKE_DEFAULT'
+        op = layout.operator("paint.native_evaluate", text="Inspect Channel...", icon='IMAGE_DATA')
+        op.output = next(name for name in (f"Paint Preview {i}" if i else "Paint Preview" for i in range(10000))
+                         if name not in bpy.data.images)
+        op.reuse = False
+        op.block = min(128, stack.resolution)
+        layout.operator('material.paint_write_asset', icon='ASSET_MANAGER')
+        layout.operator('material.bind_native_map', text="Bind Mesh Map...", icon='MESH_DATA')
+        layout.separator()
+        layout.operator_context = 'EXEC_DEFAULT'
+        layout.operator("paint.native_publish", text="Reconnect Live Preview", icon='FILE_REFRESH').live = True
+        layout.operator("paint.native_publish", text="Use Fixed Snapshot")
+        layout.operator("paint.native_publish", text="Disconnect from Shader").disconnect = True
+        layout.separator()
+        layout.operator("paint.native_check_sources")
+
+
+class MATERIAL_MT_native_no_canvas(Menu):
+    """Offered when a stroke starts on a layer without a canvas"""
+    bl_label = "Nothing to Brush Here"
+
+    def draw(self, context):
+        layout = self.layout
+        layout.operator_context = 'EXEC_DEFAULT'
+        stack = context.object.active_material.native_paint
+        item = native_selection(stack)
+        owner = item
+        while owner and not owner.locked:
+            owner = stack.entries.get(owner.parent_uid)
+        if owner:
+            layout.label(text=f"{owner.name or 'This layer'} is locked", icon='LOCKED')
+            layout.prop(owner, 'locked', text="Locked")
+            return
+        if item and item.kind == 'LAYER':
+            if item.fill:
+                layout.label(text="A fill covers the whole surface")
+            op = layout.operator('material.native_target', text="Paint a Mask", icon='MOD_MASK')
+            op.uid, op.channel = item.uid, 'mask'
+        parent = item.uid if item and item.kind == 'GROUP' else item.parent_uid if item else ""
+        native_command(layout, 'PAINT', "Add Paint Layer", parent, 'BRUSH_DATA', name=native_name(stack, "Paint"))
+
+
+def draw_native_target(layout, context, stack, layer):
+    """One row decides what the next stroke changes."""
+    active = stack.entries.get(stack.active_uid)
+    mask = native_mask(stack, layer)
+    masking = bool(active and active.uid == (mask.uid if mask else None))
+    if not layer.fill:
+        layout.label(text="Brush Paints On")
+        channels = [(c, t) for c, t in native_channels(stack, layer) if t or c.role in _CHANNELS]
+        grid = layout.grid_flow(row_major=True, columns=3, even_columns=True, align=True)
+        grid.enabled = not layer.locked
+        for channel, target in channels:
+            op = grid.operator('material.native_target', text=native_label(channel), icon='NONE' if target else 'ADD',
+                               depress=bool(target and target == active))
+            op.uid, op.channel = layer.uid, channel.role
+        op = grid.operator('material.native_target', text="Mask", icon='MOD_MASK' if mask else 'ADD', depress=masking)
+        op.uid, op.channel = layer.uid, 'mask'
+    if layer.hidden:
+        layout.label(text="This layer is hidden", icon='HIDE_ON')
+    if masking:
+        layout.label(text="Draw to reveal, Ctrl-drag to hide", icon='INFO')
+        return
+    parent = stack.entries.get(active.parent_uid) if active and active.kind == 'TARGET' else None
+    settings = context.tool_settings.image_paint
+    if layer.fill or not parent or parent.kind != 'CHANNEL' or not context.image_paint_object or not settings.brush:
+        return
+    if parent.role in _CHANNELS[1:]:
+        layout.prop(context.object.active_material, 'paint_value', slider=True,
+                    text="Height (0.5 is flat)" if parent.role == 'height' else native_label(parent))
+    else:
+        head, body = native_section(layout, "gu_native_brush_color", closed=False)
+        head.label(text="Brush Color")
+        owner = settings.unified_paint_settings if settings.brush.use_unified_color else settings.brush
+        head.prop(owner, 'color', text="")
+        if body:
+            body.template_color_picker(owner, 'color', value_slider=True)
+
+
+def draw_native_fill(layout, stack, layer):
+    col = layout.column(align=True)
+    col.enabled = not layer.locked
+    for channel, target in native_channels(stack, layer):
+        if target:
+            continue
+        row = col.row(align=True).split(factor=.45, align=True)
+        name = row.row(align=True)
+        name.alignment = 'LEFT'
+        name.operator('material.native_use_channel', text=native_label(channel), emboss=False,
+                      icon='CHECKBOX_DEHLT' if channel.locked else 'CHECKBOX_HLT').uid = channel.uid
+        if channel.locked:
+            row.label(text="")
+        elif channel.role == 'color' or channel.role.endswith('_tint') or channel.role == 'emission':
+            row.prop(channel, 'color', text="")
+        elif channel.role in {'roughness', 'metallic'}:
+            row.prop(channel, 'factor', text="", slider=True)
+        elif channel.role in {'normal', 'tangent_normal', 'tangent', 'coat_normal', 'subsurface_radius'}:
+            values = row.row(align=True)
+            for index in range(3):
+                values.prop(channel, 'value', index=index, text="")
+        else:
+            row.prop(channel, 'value', index=0, text="")
+
+
+def draw_native_channels(layout, stack, layer):
+    """Blend modes, patterns and optional shader channels. Rarely needed while painting."""
+    from bl_operators.material_native import BUILTIN, SOCKETS
+    bindings = {e.role[7:]: e for e in stack.entries if e.parent_uid == layer.uid and
+                e.kind == 'EFFECT' and e.role.startswith('OUTPUT.')}
+    col = layout.column()
+    col.enabled = not layer.locked
+    for channel, target in native_channels(stack, layer):
+        binding = bindings.get(channel.role)
+        if channel.locked or not (target or layer.fill or binding):
+            continue
+        row = col.row(align=True)
+        if not layer.fill:
+            row.operator('material.native_use_channel', text="", emboss=False, icon='CHECKBOX_HLT').uid = channel.uid
+        row.label(text=native_label(channel))
+        if not binding:
+            row.prop(channel, 'blend', text="")
+            if channel.role in _CHANNELS:
+                button = row.row(align=True)
+                button.context_pointer_set("native_pattern_channel", channel)
+                button.menu("MATERIAL_MT_native_pattern", text="", icon='TEXTURE')
+            continue
+        key = 'normal' if channel.role == 'tangent_normal' else channel.role
+        if key in SOCKETS:
+            row.prop(binding, "shader_output", text="Shader", toggle=True)
+        row.prop(channel, 'opacity', text="", slider=True)
+        desc = BUILTIN.get(key)
+        if key == 'emission' or (target and desc and desc.components == 1):
+            col.prop(channel, 'value', index=3, text="Strength" if key == 'emission' else "White Value")
+    unused = [c for c, t in native_channels(stack, layer) if c.locked and t]
+    for channel in unused:
+        col.operator('material.native_use_channel', text=f"{native_label(channel)} (off)", emboss=False,
+                     icon='CHECKBOX_DEHLT').uid = channel.uid
+    if layer.role != 'DESIGNER':
+        col.menu("MATERIAL_MT_native_output", icon='ADD')
+
+
+def draw_native_recording(layout, material, active):
+    """Strokes stored as editable records."""
+    armed = material.get("_gu_record_canvas") == active.uid
+    layout.operator("paint.native_record", text="Record Strokes", icon='REC', depress=armed).action = 'ARM'
+    if armed:
+        layout.label_multiline(text="Draw in the viewport or Image Editor. Release to apply. Ctrl erases.")
+    history = active.image.get("_gu_native_dabs")
+    if not hasattr(history, 'get') or history.get("version") not in (1, 2, 3):
+        return
+    count = history.get('count', 0)
+    if not isinstance(count, int) or not 0 < count <= 2048:
+        return
+    for index in reversed(range(count)):
+        record = history.get(str(index))
+        if not hasattr(record, '__len__') or len(record) < 7:
+            layout.label(text="Damaged record", icon='ERROR')
+            continue
+        label = "Sampled Color" if record[6] == -1 else "Erase" if record[4] else "Draw"
+        op = layout.operator('paint.native_record', text=f"{index + 1} · {label}",
+                             icon='HIDE_OFF' if record[5] else 'HIDE_ON')
+        op.action, op.index = 'TOGGLE', index
+
+
+def draw_native_maps(layout, stack):
+    for group in stack.entries:
+        if group.role not in {'GRAPH_MAPS', 'SCULPT_MAPS'}:
+            continue
+        for entry in stack.entries:
+            if entry.parent_uid != group.uid or not entry.image:
+                continue
+            icon = 'ERROR' if entry.hidden else 'IMAGE_DATA'
+            if group.role == 'SCULPT_MAPS':
+                layout.label(text=entry.name, icon=icon)
+            else:
+                op = layout.operator('material.bind_native_map', text=f"{entry.name} · {entry.image.name}", icon=icon)
+                op.role, op.image = entry.role, entry.image.name
+
+
+def draw_native_steel(layout, stack, group):
+    box = layout.box()
+    box.enabled = not group.locked
+    row = box.row()
+    row.operator_context = 'INVOKE_DEFAULT'
+    row.operator('material.native_steel_controls', text="Edit Weathering").uid = group.uid
+    coats = {e.uid for e in stack.entries if e.parent_uid == group.uid and e.role == 'coat'}
+    for entry in stack.entries:
+        if entry.parent_uid in coats and entry.kind == 'CHANNEL' and entry.role == 'color':
+            row = box.row()
+            row.enabled = not stack.entries[entry.parent_uid].locked
+            row.prop(entry, 'color', text="Paint Color")
+
+
+def draw_native_paint(layout, context, material, *, compact=False):
+    """Layers first, then only what the selected layer needs. All edits and evaluation run in C++."""
     stack = material.native_paint
     if stack.version != 1 or not stack.is_valid:
         layout.label(text="Unrecognized paint data. Keep the original file.", icon='ERROR')
@@ -914,246 +1253,118 @@ def draw_native_paint(layout, context, material):
     if not material.is_editable or material.override_library:
         layout.label(text="Make the material local before editing", icon='INFO')
         return
-    layout.label(text=f"Native Paint (Beta) · {stack.resolution} px", icon='TPAINT_HLT')
-    if len(context.object.material_slots) > 1:
-        layout.template_list("MATERIAL_UL_matslots", "native_slots", context.object, "material_slots",
-                             context.object, "active_material_index", rows=2)
     if context.mode == 'OBJECT':
-        layout.operator("paint.texture_paint_toggle", text="Enter Texture Paint", icon='BRUSH_DATA')
+        layout.operator("paint.texture_paint_toggle", text="Continue Painting", icon='TPAINT_HLT')
     elif context.image_paint_object and context.tool_settings.image_paint.mode != 'MATERIAL':
-        op = layout.operator("wm.context_set_enum", text="Use Layer Canvas")
+        op = layout.operator("wm.context_set_enum", text="Paint on Layers", icon='TPAINT_HLT')
         op.data_path, op.value = "tool_settings.image_paint.mode", 'MATERIAL'
 
-    def command(row, action, text, uid="", icon='NONE', **settings):
-        op = row.operator('paint.native_layer', text=text, icon=icon,
-                          depress=bool(action == 'SELECT' and uid == stack.active_uid))
-        op.action = action
-        op.uid = uid
-        for key, value in settings.items():
-            setattr(op, key, value)
-
-    active = stack.entries.get(stack.active_uid)
     selected = native_selection(stack)
-    if active and active.image:
-        from bl_operators.material_workspace import current_target
-        layout.label(text=current_target(context)[2], icon='BRUSH_DATA', translate=False)
-        if active.kind == 'MASK':
-            layout.label_multiline(text="Ctrl-drag to hide paint. Draw to reveal it.")
-    elif selected:
-        layout.label(text="Select a canvas to brush", icon='INFO')
-    parent = selected.uid if selected and selected.kind == 'GROUP' else ""
-    row = layout.row(align=True)
-    command(row, 'PAINT', "Paint", parent, 'ADD', name="Paint")
-    command(row, 'FILL', "Fill", parent, name="Fill")
-    command(row, 'GROUP', "Group", parent, 'FILE_FOLDER', name="Group")
-    row = layout.row(align=True)
-    row.menu("MATERIAL_MT_native_pattern_layer", text="Pattern", icon='TEXTURE')
-    row.operator('material.bind_native_map', text="Bind Map", icon='IMAGE_DATA')
-    if selected and selected.kind == 'LAYER':
-        layout.operator('material.apply_steel', icon='MATERIAL')
-    command(layout, 'STYLE', "Add Stylization Layer", name="Stylization", icon='BRUSH_DATA')
-    children = {}
-    for entry in stack.entries:
-        if entry.kind in {'LAYER', 'GROUP'}:
-            children.setdefault(entry.parent_uid, []).append(entry)
-    pending = [(entry, 0) for entry in children.get("", [])]
-    while pending:
-        item, depth = pending.pop()
-        pending.extend((child, depth + 1) for child in children.get(item.uid, []))
-        if item.role == 'GRAPH_MAPS':
-            box = layout.box()
-            box.label(text="Mesh Maps", icon='MESH_DATA')
-            for entry in stack.entries:
-                if entry.parent_uid == item.uid and entry.image:
-                    op = box.operator('material.bind_native_map', text=f"{entry.name} · {entry.image.name}",
-                                      icon='ERROR' if entry.hidden else 'IMAGE_DATA')
-                    op.role, op.image = entry.role, entry.image.name
-            continue
-        if item.role == 'SCULPT_MAPS':
-            box = layout.box()
-            box.label(text="Saved Sculpt Maps", icon='SCULPTMODE_HLT')
-            for entry in stack.entries:
-                if entry.parent_uid == item.uid and entry.image:
-                    box.label(text=entry.name, icon='ERROR' if entry.hidden else 'IMAGE_DATA')
-            continue
-        row = layout.row(align=True)
-        if depth:
-            row.separator(factor=min(depth, 4))
-        row.prop(item, "hidden", text="", icon='HIDE_ON' if item.hidden else 'HIDE_OFF', emboss=False)
-        row.prop(item, "locked", text="", icon='LOCKED' if item.locked else 'UNLOCKED', emboss=False)
-        op = row.operator('paint.native_layer', text=item.name or "Layer", depress=item == selected,
-                          icon='FILE_FOLDER' if item.kind == 'GROUP' else 'IMAGE_DATA')
-        op.action = 'SELECT'
-        op.uid = item.uid
-    if selected:
-        row = layout.row(align=True)
-        command(row, "DOWN", "", selected.uid, 'TRIA_DOWN')
-        command(row, "UP", "", selected.uid, 'TRIA_UP')
-        row.menu("MATERIAL_MT_native_parent", text="", icon='FILE_FOLDER')
-        row.operator_context = 'INVOKE_DEFAULT'
-        rename = row.operator("material.native_name", text="", icon='GREASEPENCIL')
-        rename.uid, rename.name = selected.uid, selected.name
-        if selected.kind == 'LAYER':
-            command(row, "DUPLICATE", "", selected.uid, 'DUPLICATE')
-        row.operator("material.native_delete", text="", icon='TRASH').uid = selected.uid
-        layout.prop(selected, 'opacity', text="Opacity", slider=True)
-        if selected.kind == 'GROUP' and selected.role == 'STEEL':
-            box = layout.box()
-            box.enabled = not selected.locked
-            box.operator('material.native_steel_controls', text="Edit Weathering").uid = selected.uid
-            coats = {e.uid for e in stack.entries if e.parent_uid == selected.uid and e.role == 'coat'}
-            for entry in stack.entries:
-                if entry.parent_uid in coats and entry.kind == 'CHANNEL' and entry.role == 'color':
-                    box.label(text="Paint Color")
-                    row = box.row(align=True)
-                    row.enabled = not stack.entries[entry.parent_uid].locked
-                    for index, label in enumerate('RGB'):
-                        row.prop(entry, 'value', index=index, text=label)
-        if selected.kind == 'LAYER':
-            row = layout.row(align=True)
-            row.prop(selected, 'clip', text="Clip", toggle=True)
-            mask = next((e for e in stack.entries if e.kind == 'MASK' and e.parent_uid == selected.uid), None)
-            if mask:
-                command(row, 'SELECT', "Mask", mask.uid)
-                row.prop(mask, "invert", text="Invert", toggle=True)
-            else:
-                command(row, 'MASK', "Mask", selected.uid, 'ADD', name="Layer Mask")
-            controls = {e.role: e for e in stack.entries
-                        if e.parent_uid == selected.uid and e.kind == 'EFFECT' and e.role.startswith('STYLE')}
-            pigment = next((e for e in stack.entries
-                            if e.kind == 'EFFECT' and e.parent_uid == selected.uid and e.role == 'PIGMENT'), None)
-            if 'STYLE' in controls:
-                if pigment:
-                    layout.prop(pigment, 'hidden', text="Recalculate Style", toggle=True)
-                    layout.label_multiline(text="Recalculation may change brush marks. Turn off to restore saved color.")
-                if not pigment or pigment.hidden:
-                    draw_native_style(layout, selected, controls)
-            else:
-                if pigment:
-                    target = next((e for e in stack.entries if e.parent_uid == pigment.uid and e.image), None)
-                    if target:
-                        command(layout, 'SELECT', "Paint Pigment", target.uid, 'BRUSH_DATA')
-                from bl_operators.material_native import BUILTIN, SOCKETS
-                bindings = {e.role[7:]: e for e in stack.entries if e.parent_uid == selected.uid and
-                            e.kind == 'EFFECT' and e.role.startswith('OUTPUT.')}
-                if selected.role != 'DESIGNER':
-                    add = layout.row()
-                    add.enabled = not selected.locked
-                    add.menu("MATERIAL_MT_native_output", icon='ADD')
-                if bindings:
-                    layout.label_multiline(text="Choose Live or Publish to connect new shader inputs.")
-                for channel in stack.entries:
-                    if channel.kind != 'CHANNEL' or channel.parent_uid != selected.uid:
-                        continue
-                    target = next((e for e in stack.entries if e.kind == 'TARGET' and e.parent_uid == channel.uid), None)
-                    row = layout.row(align=True)
-                    enabled = not channel.locked
-                    row.prop(channel, 'locked', text="", icon='CHECKBOX_HLT' if enabled else 'CHECKBOX_DEHLT')
-                    binding = bindings.get(channel.role)
-                    if binding:
-                        key = 'normal' if channel.role == 'tangent_normal' else channel.role
-                        desc = BUILTIN.get(key)
-                        label = desc.label if desc else channel.name
-                        if target:
-                            command(row, 'SELECT', label, target.uid, 'BRUSH_DATA')
-                        else:
-                            row.label(text=label)
-                        if key in SOCKETS:
-                            row.prop(binding, "shader_output", text="Shader", toggle=True)
-                        settings = layout.row(align=True)
-                        settings.enabled = enabled and not selected.locked
-                        settings.prop(channel, "opacity", text="Amount", slider=True)
-                        size = desc.components if desc else 1
-                        if target and (size == 1 or key == 'emission'):
-                            settings.prop(channel, "value", index=3,
-                                          text="Strength" if key == 'emission' else "White Value")
-                        elif not target and not any(e.parent_uid == binding.uid for e in stack.entries):
-                            if key == 'emission':
-                                settings.prop(channel, "value", index=3, text="Strength")
-                            values = layout.row(align=True)
-                            values.enabled = settings.enabled
-                            labels = "XYZ" if channel.signed_normal else "RGB"
-                            for index in range(size):
-                                values.prop(channel, "value", index=index, text=labels[index] if size == 3 else "Value")
-                        continue
-                    if target:
-                        command(row, 'SELECT', channel.role.title(), target.uid, 'BRUSH_DATA')
-                    elif not selected.fill:
-                        op = row.operator('material.native_canvas', text=channel.role.title(), icon='ADD')
-                        op.uid, op.channel = selected.uid, channel.role
-                    else:
-                        row.label(text=channel.role.title())
-                    row.prop(channel, 'blend', text="")
-                    if channel.role in {'color', 'roughness', 'metallic', 'height'}:
-                        button = row.row(align=True)
-                        button.enabled = not selected.locked
-                        button.context_pointer_set("native_pattern_channel", channel)
-                        button.menu("MATERIAL_MT_native_pattern", text="", icon='TEXTURE')
-                    if selected.fill or not target:
-                        row = layout.row(align=True)
-                        for index in range(3 if channel.role == 'color' else 1):
-                            row.prop(channel, 'value', index=index, text="" if channel.role == 'color' else "Value")
-                draw_native_effects(layout, stack, selected)
-    if active and active.image:
-        layout.label(text=active.image.name, icon='IMAGE_DATA', translate=False)
-        parent = stack.entries.get(active.parent_uid)
-        if active.kind == 'MASK' or (parent and parent.role in {'color', 'MASK.PAINT'}):
-            armed = material.get("_gu_record_canvas") == active.uid
-            layout.operator("paint.native_record", text="Record Strokes", icon='REC',
-                            depress=armed).action = 'ARM'
-            if armed:
-                layout.label_multiline(text="Draw in the viewport or Image Editor. Release to apply. Ctrl erases.")
-            history = active.image.get("_gu_native_dabs")
-            if hasattr(history, 'get') and history.get("version") in (1, 2, 3):
-                count = history.get('count', 0)
-                if isinstance(count, int) and 0 < count <= 2048:
-                    head, body = layout.panel("gu_native_history", default_closed=True)
-                    head.label(text=f"Recorded Strokes ({count})")
-                    if body:
-                        for index in reversed(range(count)):
-                            record = history.get(str(index))
-                            if not hasattr(record, '__len__') or len(record) < 7:
-                                body.label(text="Damaged record", icon='ERROR')
-                                continue
-                            row = body.row(align=True)
-                            label = "Sampled Color" if record[6] == -1 else "Erase" if record[4] else "Draw"
-                            op = row.operator('paint.native_record', text=f"{index + 1} · {label}",
-                                              icon='HIDE_OFF' if record[5] else 'HIDE_ON')
-                            op.action, op.index = 'TOGGLE', index
-    if material.get("_gu_native_live_v1"):
-        layout.label_multiline(text="Live output refreshes while brushing and after layer edits.", icon='INFO')
+    row = layout.row()
+    row.template_list("MATERIAL_UL_native_layers", "popover" if compact else "", stack, "entries",
+                      stack, "active_index", rows=5)
+    col = row.column(align=True)
+    col.menu("MATERIAL_MT_native_add", text="", icon='ADD')
+    sub = col.column(align=True)
+    sub.enabled = bool(selected)
+    sub.operator_context = 'INVOKE_DEFAULT'
+    sub.operator("material.native_delete", text="", icon='REMOVE').uid = selected.uid if selected else ""
+    col.menu("MATERIAL_MT_native_layer", text="", icon='DOWNARROW_HLT')
+    col.separator()
+    sub = col.column(align=True)
+    sub.enabled = bool(selected)
+    native_command(sub, 'UP', "", selected.uid if selected else "", 'TRIA_UP')
+    native_command(sub, 'DOWN', "", selected.uid if selected else "", 'TRIA_DOWN')
+
+    if not material.get("_gu_native_live_v1"):
+        row = layout.row()
+        row.label(text="Live preview is off", icon='INFO')
+        row.operator("paint.native_publish", text="Show on Model").live = True
+    if not selected:
+        layout.label(text="Add a layer to start", icon='INFO')
     else:
-        layout.label_multiline(text="Publish a snapshot or enable live shader updates.", icon='INFO')
-    row = layout.row(align=True)
-    row.operator("paint.native_publish", text="Live").live = True
-    row.operator("paint.native_publish", text="Publish")
-    row.operator("paint.native_publish", text="Disconnect").disconnect = True
-    row = layout.row(align=True)
-    command(row, 'MERGE', "Merge to Copy", name="Merged")
-    command(row, 'FLATTEN', "Flatten to Copy", name="Flattened")
-    layout.operator("paint.native_check_sources", icon='FILE_REFRESH')
-    row = layout.row(align=True)
-    row.operator_context = 'INVOKE_DEFAULT'
-    op = row.operator("paint.native_evaluate", text="Inspect Channel", icon='IMAGE_DATA')
-    name = "Paint Preview"
-    index = 1
-    while name in bpy.data.images:
-        name = f"Paint Preview {index}"
-        index += 1
-    op.output = name
-    op.reuse = False
-    op.block = min(128, material.native_paint.resolution)
-    row.operator("paint.native_export", text="Export EXR", icon='EXPORT')
-    layout.operator('material.paint_write_asset', icon='ASSET_MANAGER')
+        layout.prop(selected, 'opacity', text="Opacity", slider=True)
+    if selected and selected.kind == 'GROUP':
+        if selected.role == 'STEEL':
+            draw_native_steel(layout, stack, selected)
+    elif selected:
+        draw_native_layer(layout, context, stack, selected, compact)
+    if compact:
+        return
+
+    if any(e.role in {'GRAPH_MAPS', 'SCULPT_MAPS'} for e in stack.entries):
+        head, body = native_section(layout, "gu_native_maps")
+        head.label(text="Mesh Maps")
+        if body:
+            draw_native_maps(body.column(align=True), stack)
     baseline = material.get('_gu_native_asset_v1')
     if hasattr(baseline, 'get') and isinstance(baseline.get('revision'), int):
-        box = layout.box()
-        box.label(text=f"Asset revision {baseline['revision']}")
-        box.menu("MATERIAL_MT_native_revision", icon='FILE_REFRESH')
-        box.label(text="Updates keep local pixels and overrides")
-        row = box.row(align=True)
-        row.operator("paint.native_layer", text="Reset Settings").action = 'RESET_ASSET'
-        row.operator("paint.native_layer", text="Disconnect Asset").action = 'LOCAL_ASSET'
+        head, body = native_section(layout, "gu_native_asset")
+        head.label(text=f"Asset Revision {baseline['revision']}")
+        if body:
+            body.menu("MATERIAL_MT_native_revision", icon='FILE_REFRESH')
+            body.label(text="Updates keep local pixels and overrides")
+            row = body.row(align=True)
+            native_command(row, 'RESET_ASSET', "Reset Settings")
+            native_command(row, 'LOCAL_ASSET', "Disconnect Asset")
+    layout.separator()
+    row = layout.row(align=True)
+    row.operator_context = 'INVOKE_DEFAULT'
+    row.operator("paint.native_export", text="Export Textures", icon='EXPORT')
+    row.menu("MATERIAL_MT_native_more")
+    layout.label(text=f"{stack.resolution} × {stack.resolution} px")
+
+
+def draw_native_layer(layout, context, stack, layer, compact):
+    controls = {e.role: e for e in stack.entries
+                if e.parent_uid == layer.uid and e.kind == 'EFFECT' and e.role.startswith('STYLE')}
+    pigment = next((e for e in stack.entries
+                    if e.kind == 'EFFECT' and e.parent_uid == layer.uid and e.role == 'PIGMENT'), None)
+    if 'STYLE' in controls:
+        if pigment:
+            layout.prop(pigment, 'hidden', text="Recalculate Style", toggle=True)
+            layout.label_multiline(text="Recalculation may change brush marks. Turn off to restore saved color.")
+        if not pigment or pigment.hidden:
+            draw_native_style(layout, layer, controls)
+    else:
+        if pigment:
+            target = next((e for e in stack.entries if e.parent_uid == pigment.uid and e.image), None)
+            if target:
+                native_command(layout, 'SELECT', "Paint Pigment", target.uid, 'BRUSH_DATA')
+        if layer.fill:
+            draw_native_fill(layout, stack, layer)
+    mask = native_mask(stack, layer)
+    if layer.fill:
+        row = layout.row()
+        row.enabled = not layer.locked
+        op = row.operator('material.native_target', text="Paint Mask" if mask else "Add Mask", icon='MOD_MASK',
+                          depress=bool(mask and mask.uid == stack.active_uid))
+        op.uid, op.channel = layer.uid, 'mask'
+    draw_native_target(layout, context, stack, layer)
+    if mask:
+        layout.prop(mask, 'invert', text="Invert Mask")
+    if compact:
+        return
+    if 'STYLE' not in controls:
+        head, body = native_section(layout, "gu_native_effects")
+        head.label(text="Effects")
+        sub = head.row()
+        sub.enabled = not layer.locked
+        sub.menu("MATERIAL_MT_native_effects", text="", icon='ADD')
+        if body:
+            body.enabled = not layer.locked
+            draw_native_effect_list(body, stack, layer)
+        head, body = native_section(layout, "gu_native_channels")
+        head.label(text="Channel Settings")
+        if body:
+            draw_native_channels(body, stack, layer)
+    active = stack.entries.get(stack.active_uid)
+    parent = stack.entries.get(active.parent_uid) if active else None
+    if active and active.image and (active.kind == 'MASK' or (parent and parent.role in {'color', 'MASK.PAINT'})):
+        head, body = native_section(layout, "gu_native_history")
+        head.label(text="Stroke Recording")
+        if body:
+            draw_native_recording(body, context.object.active_material, active)
 
 
 def draw_material_layers(layout, context, material, *, viewport=False):
@@ -1170,7 +1381,7 @@ def draw_material_layers(layout, context, material, *, viewport=False):
                     row.prop(mat, 'paint_resolution', text="")
             body.operator("material.set_batch")
     if material.native_paint.version:
-        draw_native_paint(layout, context, material)
+        draw_native_paint(layout, context, material, compact=viewport)
         return
     if not obj.is_editable or not material.is_editable or material.override_library:
         layout.label_multiline(text="Make the object and material local to paint", icon='INFO')
@@ -1183,26 +1394,29 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     if material.users - int(material.use_fake_user) > 1 or shared:
         layout.label_multiline(text="Painting affects all users of this material", icon='INFO')
     layout.prop(material, "paint_resolution")
-    op = layout.operator("material.native_start", text="Start Painting (Beta)", icon='TPAINT_HLT')
+    op = layout.operator("material.native_start", text="Start Painting", icon='TPAINT_HLT')
     op.resolution = material.paint_resolution
 
 
 class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
     bl_label = "Material Painting"
-    bl_options = {'DEFAULT_CLOSED'}
 
     @classmethod
     def poll(cls, context):
         obj = context.object
-        from bl_operators.material_workspace import active
-        return obj and obj.type == 'MESH' and context.material and context.material == obj.active_material and not active(context)
+        return obj and obj.type == 'MESH' and context.material and context.material == obj.active_material
 
     def draw(self, context):
-        self.layout.operator("material.paint_workspace", icon='TPAINT_HLT')
         draw_material_layers(self.layout, context, context.material)
 
 
 classes = (
+    MATERIAL_UL_native_layers,
+    MATERIAL_MT_native_add,
+    MATERIAL_MT_native_layer,
+    MATERIAL_MT_native_effects,
+    MATERIAL_MT_native_more,
+    MATERIAL_MT_native_no_canvas,
     MATERIAL_MT_native_generator,
     MATERIAL_MT_native_revision,
     MATERIAL_MT_native_pattern_layer,

@@ -1,100 +1,20 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Optional workspace, using Blender workspace copies and native area maximization."""
+"""Start painting in the current workspace and keep the brush target in sync."""
 import bpy
-from bpy.props import EnumProperty
-
-
-def active(context):
-    return bool(context.workspace and context.workspace.get("gu_material_paint"))
 
 
 def area_of(screen, kind):
     return max((a for a in screen.areas if a.type == kind), key=lambda a: a.width*a.height, default=None)
 
 
-def frame_target(space, obj):
-    """Fit the active mesh to the new pane without moving a camera or animating a stale layout."""
-    from mathutils import Vector
-    view = space.region_3d
-    if not view or view.view_perspective == 'CAMERA' or not obj.data.vertices:
+def show_paint(context):
+    """Show materials in the current 3D view. Leave editors, areas and overlays alone."""
+    screen = context.screen
+    if not screen:
         return
-    corners = [obj.matrix_world @ Vector(p) for p in obj.bound_box]
-    center = sum(corners, Vector()) / len(corners)
-    rotation = view.view_rotation.inverted()
-    view.update()
-    projection = view.window_matrix
-    x_scale, y_scale = abs(projection[0][0]), abs(projection[1][1])
-    points = [rotation @ (p-center) for p in corners]
-    if view.view_perspective == 'PERSP':
-        distance = max(max(p.z + max(abs(p.x)*x_scale, abs(p.y)*y_scale)/.82,
-                           p.z + 2*space.clip_start) for p in points)
-    else:
-        distance = view.view_distance * max(max(abs(p.x)*x_scale, abs(p.y)*y_scale) for p in points)/.82
-    if distance > 0 and x_scale and y_scale:
-        view.view_location = center
-        view.view_distance = distance
-
-
-def setup_window(window, workspace_id, configure):
-    if window not in bpy.context.window_manager.windows[:]:
-        return
-    if window.workspace.session_uid != workspace_id:
-        return
-    with bpy.context.temp_override(window=window):
-        screen = window.screen
-        view = area_of(screen, 'VIEW_3D')
-        if not view:
-            return
-        if configure:
-            props = area_of(screen, 'PROPERTIES')
-            # The area-edge operator is unavailable while an editor owns the cursor.
-            if props and props.x > window.width*.5 and bpy.ops.screen.area_move.poll():
-                width = int(min(window.width*.32, 326*bpy.context.preferences.system.ui_scale))
-                if props.width < width:
-                    with bpy.context.temp_override(area=props):
-                        bpy.ops.screen.area_move(x=props.x-1, y=props.y+props.height//2,
-                                                 delta=props.width-width, snap=False)
-            view.spaces.active.shading.type = 'MATERIAL'
-            view.spaces.active.overlay.show_overlays = False
-            left = area_of(screen, 'IMAGE_EDITOR')
-            if left and left.x < view.x and left.width > window.width*.34 and bpy.ops.screen.area_move.poll():
-                with bpy.context.temp_override(area=left):
-                    bpy.ops.screen.area_move(x=view.x-1, y=left.y+left.height//2,
-                                             delta=int(window.width*.34)-left.width, snap=False)
-        if not area_of(screen, 'IMAGE_EDITOR'):
-            previous = set(screen.areas)
-            with bpy.context.temp_override(area=view):
-                bpy.ops.screen.area_split(direction='VERTICAL', factor=.38)
-            added = next((a for a in screen.areas if a not in previous), None)
-            if added:
-                added.type = 'IMAGE_EDITOR'
-        image = area_of(screen, 'IMAGE_EDITOR')
-        if image:
-            image.spaces.active.mode = 'PAINT'
-            if configure:
-                image.spaces.active.show_region_asset_shelf = False
-        obj = bpy.context.object
-        if obj and obj.type == 'MESH' and obj.is_editable:
-            with bpy.context.temp_override(area=view):
-                if configure:
-                    with bpy.context.temp_override(region=next(r for r in view.regions if r.type == 'WINDOW')):
-                        frame_target(view.spaces.active, obj)
-                if obj.mode == 'OBJECT' and obj.data.uv_layers.active and bpy.ops.paint.texture_paint_toggle.poll():
-                    bpy.ops.paint.texture_paint_toggle()
-                if obj.active_material and obj.active_material.native_paint.version:
-                    mat, canvas, _ = current_target(bpy.context)
-                    if canvas:
-                        mat.native_paint.select(mat.native_paint.active_uid)
-                        follow(mat, canvas)
-            props = area_of(screen, 'PROPERTIES')
-            if props:
-                with bpy.context.temp_override(area=props):
-                    props.spaces.active.context = 'MATERIAL'
-        if configure and image and image.spaces.active.image:
-            with bpy.context.temp_override(area=image, region=next(r for r in image.regions if r.type == 'WINDOW')):
-                bpy.ops.image.view_all(fit_view=True)
-        for area in screen.areas:
-            area.tag_redraw()
+    area = context.area if context.area and context.area.type == 'VIEW_3D' else area_of(screen, 'VIEW_3D')
+    if area and area.spaces.active.shading.type in {'WIREFRAME', 'SOLID'}:
+        area.spaces.active.shading.type = 'MATERIAL'
 
 
 def standard_shader(mat):
@@ -157,7 +77,7 @@ class MATERIAL_OT_paint_unwrap(bpy.types.Operator):
 
 
 class MATERIAL_OT_native_start(bpy.types.Operator):
-    """Create a native color canvas and open the split painting workspace"""
+    """Create the first paint layer and start brushing in the current workspace"""
     bl_idname = "material.native_start"
     bl_label = "Start Painting"
     bl_options = {'UNDO'}
@@ -181,14 +101,12 @@ class MATERIAL_OT_native_start(bpy.types.Operator):
             except RuntimeError as error:
                 self.report({'WARNING'}, str(error))
         else:
-            self.report({'INFO'}, "Custom shader unchanged. Use Live to connect paint outputs")
+            self.report({'INFO'}, "Custom shader unchanged. Use Show on Model to connect the paint")
         if context.object.mode == 'OBJECT' and bpy.ops.paint.texture_paint_toggle.poll():
             bpy.ops.paint.texture_paint_toggle()
         mat.native_paint.select(mat.native_paint.active_uid)
-        if not bpy.app.background and not active(context):
-            bpy.ops.material.paint_workspace()
-        else:
-            sync()
+        show_paint(context)
+        sync()
         return {'FINISHED'}
 
 
@@ -210,6 +128,76 @@ class MATERIAL_OT_native_canvas(bpy.types.Operator):
             except RuntimeError as error:
                 self.report({'WARNING'}, f"Height canvas created. Check Live output. {error}")
         return status
+
+
+class MATERIAL_OT_native_target(bpy.types.Operator):
+    """Choose what the brush changes, adding the canvas or mask the first time"""
+    bl_idname = "material.native_target"
+    bl_label = "Paint This"
+    bl_options = {'UNDO'}
+    uid: bpy.props.StringProperty(options={'SKIP_SAVE'})
+    channel: bpy.props.StringProperty(options={'SKIP_SAVE'})
+
+    def execute(self, context):
+        stack = context.object.active_material.native_paint
+        if self.channel == 'mask':
+            target = next((e for e in stack.entries if e.kind == 'MASK' and e.parent_uid == self.uid), None)
+        else:
+            owner = next((e for e in stack.entries if e.kind == 'CHANNEL' and e.parent_uid == self.uid
+                          and e.role == self.channel), None)
+            target = owner and next((e for e in stack.entries if e.kind == 'TARGET' and e.parent_uid == owner.uid), None)
+        try:
+            if target:
+                status = bpy.ops.paint.native_layer(action='SELECT', uid=target.uid)
+            elif self.channel == 'mask':
+                status = bpy.ops.paint.native_layer(action='MASK', uid=self.uid, name="Layer Mask")
+            else:
+                status = bpy.ops.material.native_canvas(uid=self.uid, channel=self.channel)
+        except RuntimeError as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        changed()
+        return status
+
+
+class MATERIAL_OT_native_offer_target(bpy.types.Operator):
+    """Offer a mask or a paint layer after trying to brush a layer without a canvas"""
+    bl_idname = "material.native_offer_target"
+    bl_label = "Choose What to Paint"
+    bl_options = {'INTERNAL'}
+
+    def invoke(self, context, event):
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event):
+        if event.type in {'ESC', 'RIGHTMOUSE', 'WINDOW_DEACTIVATE'}:
+            return {'CANCELLED'}
+        if event.type == 'LEFTMOUSE' and event.value == 'RELEASE':
+            bpy.ops.wm.call_menu(name="MATERIAL_MT_native_no_canvas")
+            return {'FINISHED'}
+        return {'RUNNING_MODAL'}
+
+
+class MATERIAL_OT_native_use_channel(bpy.types.Operator):
+    """Let this layer change the channel, or leave the layers below visible"""
+    bl_idname = "material.native_use_channel"
+    bl_label = "Use Channel"
+    bl_options = {'UNDO'}
+    uid: bpy.props.StringProperty(options={'SKIP_SAVE'})
+
+    def execute(self, context):
+        mat = context.object.active_material
+        channel = mat.native_paint.entries.get(self.uid)
+        if not channel or channel.kind != 'CHANNEL':
+            return {'CANCELLED'}
+        channel.locked = not channel.locked
+        if channel.role == 'height' and not channel.locked and mat.get("_gu_native_live_v1"):
+            try:
+                bpy.ops.paint.native_publish(live=True)
+            except RuntimeError as error:
+                self.report({'WARNING'}, str(error))
+        return {'FINISHED'}
 
 
 class MATERIAL_OT_native_name(bpy.types.Operator):
@@ -244,113 +232,16 @@ class MATERIAL_OT_native_delete(bpy.types.Operator):
         return bpy.ops.paint.native_layer(action='DELETE', uid=self.uid)
 
 
-class MATERIAL_OT_workspace(bpy.types.Operator):
-    """Open the optional Material Paint workspace, keeping original editor layouts intact"""
-    bl_idname = "material.paint_workspace"
-    bl_label = "Material Paint Workspace"
-
-    def execute(self, context):
-        win = context.window
-        space = next((w for w in bpy.data.workspaces if w.get("gu_material_paint")), None)
-        configure = not space
-        if not space:
-            source = bpy.data.workspaces.get("Texture Paint")
-            if not source or not any(area_of(s, 'VIEW_3D') for s in source.screens):
-                source = next((w for w in bpy.data.workspaces if any(area_of(s, 'VIEW_3D') and
-                               area_of(s, 'PROPERTIES') for s in w.screens)), None)
-            if not source:
-                self.report({'WARNING'}, "Open a workspace containing a 3D Viewport and Properties")
-                return {'CANCELLED'}
-            space = source.copy()
-            # RNA copies start with zero users. A window's active workspace is a weak link.
-            space.use_fake_user = True
-            space.name = "Material Paint"
-            space["gu_material_paint"] = True
-        uid = space.session_uid
-        win.workspace = space
-        bpy.app.timers.register(lambda: setup_window(win, uid, configure), first_interval=.12)
-        return {'FINISHED'}
-
-
-class MATERIAL_OT_layout(bpy.types.Operator):
-    """Maximize the paint view or return to both editors"""
-    bl_idname = "material.paint_layout"
-    bl_label = "Paint View"
-    view: EnumProperty(items=[('VIEW_3D', "3D", ""), ('IMAGE_EDITOR', "UV", ""), ('SPLIT', "Split", "")])
-
-    @classmethod
-    def poll(cls, context):
-        return active(context)
-
-    def execute(self, context):
-        screen = context.screen
-        if screen.show_fullscreen:
-            return bpy.ops.screen.screen_full_area(use_hide_panels=False)
-        if self.view == 'SPLIT':
-            return {'FINISHED'}
-        area = area_of(screen, self.view)
-        if not area:
-            self.report({'WARNING'}, "Restore the missing editor in this workspace")
-            return {'CANCELLED'}
-        region = next(r for r in area.regions if r.type == 'WINDOW')
-        with context.temp_override(area=area, region=region):
-            return bpy.ops.screen.screen_full_area(use_hide_panels=False)
-
-
-def draw_header(self, context):
-    if not active(context):
-        return
-    row = self.layout.row(align=True)
-    if context.screen.show_fullscreen:
-        row.operator("material.paint_layout", text="Split", icon='SCREEN_BACK').view = 'SPLIT'
-    else:
-        row.operator("material.paint_layout", text="3D", icon='VIEW3D').view = 'VIEW_3D'
-        row.operator("material.paint_layout", text="UV", icon='UV').view = 'IMAGE_EDITOR'
-    mat, image, target = current_target(context)
-    obj = context.object
-    signature = (obj.session_uid if obj else None, mat.session_uid if mat else None, image.session_uid if image else None)
-    if _observed.get(context.window.as_pointer()) != signature:
-        _observed[context.window.as_pointer()] = signature
-        changed()
-    if context.area.type == 'IMAGE_EDITOR' and context.space_data.image != image and context.space_data.image:
-        target = context.space_data.image.name
-        if context.space_data.mode != 'VIEW':
-            target += " · Other image"
-    row.label(text=target, translate=False)
-
-
-class MATERIAL_PT_workspace(bpy.types.Panel):
-    bl_space_type = 'PROPERTIES'
-    bl_region_type = 'WINDOW'
-    bl_context = 'material'
-    bl_label = "Material Paint"
-    bl_order = 0
-
-    @classmethod
-    def poll(cls, context):
-        return active(context) and context.object and context.object.type == 'MESH'
-
-    def draw(self, context):
-        from bl_ui.properties_material import draw_material_layers
-        obj = context.object
-        layout = self.layout
-        if not obj.active_material:
-            layout.label(text="Select or create a material", icon='INFO')
-            layout.operator("material.new_paint_material")
-            return
-        draw_material_layers(layout, context, obj.active_material)
-
-
 classes = (
     MATERIAL_OT_new_paint_material,
     MATERIAL_OT_native_canvas,
+    MATERIAL_OT_native_target,
+    MATERIAL_OT_native_use_channel,
+    MATERIAL_OT_native_offer_target,
     MATERIAL_OT_native_name,
     MATERIAL_OT_native_delete,
     MATERIAL_OT_paint_unwrap,
     MATERIAL_OT_native_start,
-    MATERIAL_OT_workspace,
-    MATERIAL_OT_layout,
-    MATERIAL_PT_workspace,
 )
 
 
@@ -381,19 +272,59 @@ def current_target(context):
     return None, None, mat.name
 
 
+def brush_color(context):
+    settings = context.tool_settings.image_paint
+    if not settings.brush:
+        return None
+    return settings.unified_paint_settings if settings.brush.use_unified_color else settings.brush
+
+
+_picked = None
+
+
+def get_value(_material):
+    owner = brush_color(bpy.context)
+    return owner.color[0] if owner else 0.
+
+
+def set_value(_material, value):
+    """Scalar canvases read the red brush component. Keep the artist's color for later."""
+    global _picked
+    owner = brush_color(bpy.context)
+    if not owner:
+        return
+    if _picked is None or tuple(owner.color) != _picked[1]:
+        _picked = (tuple(owner.color), None)
+    owner.color = (value, value, value)
+    _picked = (_picked[0], tuple(owner.color))
+
+
+def restore_color(context, mat):
+    """Return to the picked color after painting values, unless a new one was chosen."""
+    global _picked
+    stack = mat.native_paint
+    target = stack.entries.get(stack.active_uid)
+    channel = stack.entries.get(target.parent_uid) if target and target.kind == 'TARGET' else None
+    owner = brush_color(context)
+    if _picked and owner and channel and channel.role == 'color':
+        if tuple(owner.color) == _picked[1]:
+            owner.color = _picked[0]
+        _picked = None
+
+
 def follow(mat, image):
+    """Show the active canvas in unpinned Image Editors that are in Paint mode."""
     ctx = bpy.context
-    if not getattr(ctx, 'window', None) or not active(ctx) or getattr(ctx.object, 'active_material', None) != mat:
+    if not image or not getattr(ctx, 'window', None) or getattr(ctx.object, 'active_material', None) != mat:
         return
     for area in ctx.screen.areas:
         if area.type == 'IMAGE_EDITOR':
             space = area.spaces.active
             if space.mode == 'PAINT' and not space.use_image_pin and space.image != image:
-                _observed.pop(ctx.window.as_pointer(), None)
                 previous = space.image
                 tile = previous.tiles.active.number if previous and previous.source == 'TILED' else None
                 space.image = image
-                if image and image.source == 'TILED' and tile:
+                if image.source == 'TILED' and tile:
                     image.tiles.active_index = next((i for i, t in enumerate(image.tiles) if t.number == tile), 0)
                 area.tag_redraw()
 
@@ -401,18 +332,15 @@ def follow(mat, image):
 def sync():
     ctx = bpy.context
     for window in ctx.window_manager.windows:
-        if not window.workspace.get("gu_material_paint"):
-            continue
         with ctx.temp_override(window=window):
             mat, image, _ = current_target(ctx)
             if mat and mat.native_paint.version:
                 follow(mat, image)
-            else:
-                follow(getattr(ctx.object, 'active_material', None), None)
+                if window == ctx.window_manager.windows[0]:
+                    restore_color(ctx, mat)
 
 
 _owner = object()
-_observed = {}
 
 
 def changed():
@@ -422,18 +350,21 @@ def changed():
 
 @bpy.app.handlers.persistent
 def subscribe(_unused):
-    _observed.clear()
     bpy.msgbus.clear_by_owner(_owner)
     for cls, prop in ((bpy.types.Object, 'active_material_index'), (bpy.types.LayerObjects, 'active'),
-                      (bpy.types.UVLoopLayers, 'active_index')):
+                      (bpy.types.UVLoopLayers, 'active_index'), (bpy.types.MaterialPaintData, 'active_index')):
         bpy.msgbus.subscribe_rna(key=(cls, prop), owner=_owner, args=(), notify=changed)
 
 
 def listen(enable):
     if enable:
+        bpy.types.Material.paint_value = bpy.props.FloatProperty(
+            name="Value", min=0, max=1, subtype='FACTOR', get=get_value, set=set_value,
+            description="Value painted into this channel")
         subscribe(None)
         bpy.app.handlers.load_post.append(subscribe)
     else:
+        del bpy.types.Material.paint_value
         bpy.msgbus.clear_by_owner(_owner)
         bpy.app.handlers.load_post.remove(subscribe)
         if bpy.app.timers.is_registered(sync):
