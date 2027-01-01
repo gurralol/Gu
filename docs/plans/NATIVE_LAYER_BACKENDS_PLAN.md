@@ -90,7 +90,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4j Commit Paint Curve paths in both texture editors using resolved native dabs and verify independent replay and undo.
 - [x] 16.4k Capture View Plane color textures and alpha in UV and projected recordings with independent replay after removing the brush texture.
 - [x] 16.4l Record projected clone colors from a fixed cursor source, with undo and independent replay.
-- [ ] 16.4m Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4m Cancel modal recording when brush, texture, clone source or target changes between press and release.
+- [ ] 16.4n Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -720,6 +721,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.2f — All five mask and channel filters plus uniform, alternate UV, object and triplanar fills matched CPU references. Coordinates and corner normals are packed once per binding, with editable projection and texture values. Three scattered brush edits with wrapped blur matched full results after conservative global invalidation. Regular UV edits retained partial updates. Mesh maps, export, storage, UI and foreground jobs passed. Mesh binding is fixed at import.
 
 17.4g — Foreground scheduled partial and unchanged jobs matched full results after a brush edit through a rotated mirrored fill and wrapped blur. Pending and current EXR deliveries matched exact independent evaluation without changing live outputs. Live, incremental, export and five-process recovery passed. Dirty masks now limit final compositing and publication. Snapshot compilation still stages full input planes. Only premultiplied color can reuse live pixels for exact delivery, so scalar channels recompute.
+
+16.4m — Removing a color tip mid-drag changed 80 components in the projected canvas before the fix. Both editors now cancel tip removal and image replacement with exact source pixels and no history entry. Changing the Image Editor clone source also cancelled. Subsequent valid clone and decal gestures, independent replay and undo passed. A changed image identity is detected, same-ID pixel edits are sampled at release.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -92,7 +92,7 @@ def exercise():
         window.event_simulate(type=kind, value=value, x=region.x + region.width // 2 + dx,
                               y=region.y + region.height // 2 + dy, ctrl=ctrl)
 
-    def gesture(*, cancel=False, erase=False, ordinary=False, detour=False):
+    def gesture(*, cancel=False, erase=False, ordinary=False, detour=False, change=None):
         send('MOUSEMOVE', dx=-25)
         yield .2
         send('LEFTMOUSE', 'PRESS', -25, erase)
@@ -103,6 +103,8 @@ def exercise():
         for dx in range(-20, 26, 5):
             send('MOUSEMOVE', dx=dx, ctrl=erase, dy=70 if detour and abs(dx) < 15 else 0)
         yield .3
+        if change:
+            change()
         if cancel:
             send('ESC', 'PRESS')
             send('ESC', 'RELEASE')
@@ -112,6 +114,27 @@ def exercise():
         assert not any(op.bl_idname == name for op in window.modal_operators)
 
     before = np.array(canvas().pixels[:])
+    if clone and not project and '--change' in sys.argv:
+        settings = ctx.tool_settings.image_paint
+        yield from gesture(change=lambda: setattr(settings, 'clone_image', None))
+        np.testing.assert_array_equal(canvas().pixels[:], before)
+        assert '_gu_native_dabs' not in canvas()
+        settings.clone_image = source
+        print("PASS cancelled changed clone source", flush=True)
+    if colored and '--change' in sys.argv:
+        brush = ctx.tool_settings.image_paint.brush
+        yield from gesture(change=lambda: setattr(brush, 'texture', None))
+        np.testing.assert_array_equal(canvas().pixels[:], before)
+        assert '_gu_native_dabs' not in canvas()
+        brush.texture = tip
+        replacement = bpy.data.images.new("Replacement", 64, 64, alpha=True)
+        replacement.pixels[:] = (1., 1., 1., 1.) * 4096
+        replacement.update()
+        yield from gesture(change=lambda: setattr(tip, 'image', replacement))
+        np.testing.assert_array_equal(canvas().pixels[:], before)
+        assert '_gu_native_dabs' not in canvas()
+        tip.image = pattern
+        print("PASS cancelled changed texture and image during capture", project, flush=True)
     if '--curve' in sys.argv:
         with ctx.temp_override(area=area, region=region):
             brush = ctx.tool_settings.image_paint.brush

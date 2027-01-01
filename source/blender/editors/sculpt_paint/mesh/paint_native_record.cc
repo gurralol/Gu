@@ -823,9 +823,54 @@ static wmOperatorStatus record_exec(bContext *C, wmOperator *op)
   return OPERATOR_FINISHED;
 }
 
+/* Operators can outlive a brush or its images. Compare session identities, never
+ * dereference pointers captured at press time. The final sampling happens on release. */
+struct CaptureInputs {
+  struct Tip {
+    uint32_t texture;
+    uint32_t image;
+    float rotation;
+    int mapping;
+    bool operator==(const Tip &) const = default;
+  };
+
+  uint32_t object;
+  uint32_t brush;
+  int type;
+  Tip color;
+  Tip mask;
+  uint32_t clone;
+  float2 offset;
+  std::string target;
+
+  bool operator==(const CaptureInputs &) const = default;
+
+  static CaptureInputs get(bContext *C, const Material &material, const Brush &brush)
+  {
+    const auto tip = [](const MTex &slot) -> Tip {
+      const Tex *tex = slot.tex;
+      return {tex ? tex->id.session_uid : 0,
+              tex && tex->ima ? tex->ima->id.session_uid : 0,
+              slot.rot,
+              slot.brush_map_mode};
+    };
+    const ImagePaintSettings &settings = CTX_data_scene(C)->toolsettings->imapaint;
+    const bool clone = brush.image_brush_type == IMAGE_PAINT_BRUSH_TYPE_CLONE;
+    return {CTX_data_active_object(C)->id.session_uid,
+            brush.id.session_uid,
+            brush.image_brush_type,
+            tip(brush.mtex),
+            tip(brush.mask_mtex),
+            clone && settings.clone ? settings.clone->id.session_uid : 0,
+            clone ? float2(settings.clone_offset) : float2(0),
+            material.native_paint.active_uid};
+  }
+};
+
 /* Keep all samples private to the modal operator. Escape, a file switch or a
  * changed target can discard the drag without writing to an image. */
 struct Capture {
+  CaptureInputs inputs;
   uint32_t material_uid;
   uint32_t image_uid;
   float radius;
@@ -1004,6 +1049,13 @@ static wmOperatorStatus capture_modal(bContext *C, wmOperator *op, const wmEvent
     return OPERATOR_CANCELLED;
   }
   if (release) {
+    Paint *paint = BKE_paint_get_active_from_context(C);
+    const Brush *brush = paint ? BKE_paint_brush(paint) : nullptr;
+    if (!brush || CaptureInputs::get(C, *material, *brush) != capture.inputs) {
+      BKE_report(op->reports, RPT_WARNING, "Paint target or brush source changed, stroke cancelled");
+      capture_cancel(C, op);
+      return OPERATOR_CANCELLED;
+    }
     capture_cancel(C, op);
     return record_exec(C, op);
   }
@@ -1046,6 +1098,7 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
    * Otherwise an erase after drawing also erases along the old stroke. */
   RNA_collection_clear(op->ptr, "stroke");
   Capture *capture = MEM_new<Capture>(__func__);
+  capture->inputs = CaptureInputs::get(C, material, *brush);
   capture->line = brush->stroke_method == BRUSH_STROKE_LINE;
   capture->anchored = anchored;
   capture->edge_to_edge = brush->flag & BRUSH_EDGE_TO_EDGE;
