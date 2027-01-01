@@ -39,6 +39,7 @@
 
 #include "GPU_immediate.hh"
 #include "GPU_state.hh"
+
 #include "IMB_colormanagement.hh"
 #include "IMB_imbuf.hh"
 
@@ -113,6 +114,106 @@ static void gradient_draw_line(bContext *C,
   }
 }
 
+}  // namespace ed::sculpt_paint::image::ops::paint
+
+static bool use_channels(const ImagePaintSettings &settings)
+{
+  const Brush *brush = BKE_paint_brush_for_read(&settings.paint);
+  return settings.channels.flag & PAINT_CHANNEL_USE && brush &&
+         !ELEM(brush->image_brush_type, IMAGE_PAINT_BRUSH_TYPE_CLONE, IMAGE_PAINT_BRUSH_TYPE_MASK);
+}
+
+const Material *paint_channels_material(bContext *C)
+{
+  const ImagePaintSettings &settings = CTX_data_tool_settings(C)->imapaint;
+  Object *ob = CTX_data_active_object(C);
+  const Material *mat = ob && use_channels(settings) ? BKE_object_material_get(ob, ob->actcol) :
+                                                       nullptr;
+  if (!mat || !mat->native_paint.version) {
+    return nullptr;
+  }
+  const PaintStackItem *target = bke::material_paint::find(mat->native_paint,
+                                                           mat->native_paint.active_uid);
+  if (!target || target->kind != PAINT_STACK_TARGET || !target->image) {
+    return nullptr;
+  }
+  if (const SpaceImage *sima = CTX_wm_space_image(C)) {
+    /* A pinned image that belongs elsewhere is painted on its own. */
+    return sima->image == target->image ? mat : nullptr;
+  }
+  return settings.mode == IMAGEPAINT_MODE_MATERIAL ? mat : nullptr;
+}
+
+namespace ed::sculpt_paint::image::ops::paint {
+
+struct PaintChannel {
+  ePaintChannel_Flag flag;
+  const char *role;
+};
+static constexpr PaintChannel paint_channels[] = {
+    {PAINT_CHANNEL_COLOR, "color"},
+    {PAINT_CHANNEL_ROUGHNESS, "roughness"},
+    {PAINT_CHANNEL_METALLIC, "metallic"},
+    {PAINT_CHANNEL_HEIGHT, "height"},
+};
+
+/** Canvases for one stroke. Empty when every channel is switched off. */
+static Vector<PaintChannelStroke> channel_strokes(bContext *C)
+{
+  const Material *mat = paint_channels_material(C);
+  if (!mat) {
+    return {PaintChannelStroke{}};
+  }
+  const PaintChannelSettings &channels = CTX_data_tool_settings(C)->imapaint.channels;
+  Vector<PaintChannelStroke> result;
+  for (const PaintChannel &channel : paint_channels) {
+    Image *image = channels.flag & channel.flag ?
+                       bke::material_paint::channel_image(mat->native_paint, channel.role) :
+                       nullptr;
+    if (!image) {
+      continue;
+    }
+    PaintChannelStroke stroke{channel.role, image, std::nullopt};
+    switch (channel.flag) {
+      case PAINT_CHANNEL_ROUGHNESS:
+        stroke.value = channels.roughness;
+        break;
+      case PAINT_CHANNEL_METALLIC:
+        stroke.value = channels.metallic;
+        break;
+      case PAINT_CHANNEL_HEIGHT:
+        stroke.value = channels.height;
+        break;
+      default:
+        break;
+    }
+    result.append(stroke);
+  }
+  return result;
+}
+
+/** Add the canvases that the first stroke on a layer needs. */
+static void ensure_channel_canvases(bContext *C)
+{
+  const Material *mat = paint_channels_material(C);
+  if (!mat) {
+    return;
+  }
+  const PaintChannelSettings &channels = CTX_data_tool_settings(C)->imapaint.channels;
+  for (const PaintChannel &channel : paint_channels) {
+    if (channels.flag & channel.flag &&
+        !bke::material_paint::channel_image(mat->native_paint, channel.role))
+    {
+      WM_operator_name_call(C,
+                            "MATERIAL_OT_native_stroke_canvases",
+                            wm::OpCallContext::ExecDefault,
+                            nullptr,
+                            nullptr);
+      return;
+    }
+  }
+}
+
 /** Remember the color of a finished stroke. Masks and value channels do not use colors. */
 static void remember_color(bContext *C, const bool inverted)
 {
@@ -124,6 +225,13 @@ static void remember_color(bContext *C, const bool inverted)
       ELEM(brush->blend, IMB_BLEND_ERASE_ALPHA, IMB_BLEND_ADD_ALPHA) ||
       !ELEM(brush->image_brush_type, IMAGE_PAINT_BRUSH_TYPE_DRAW, IMAGE_PAINT_BRUSH_TYPE_FILL))
   {
+    return;
+  }
+
+  if (paint_channels_material(C)) {
+    if (settings.channels.flag & PAINT_CHANNEL_COLOR) {
+      BKE_paint_recent_color_add(settings, float3(BKE_brush_color_get(&settings.paint, brush)));
+    }
     return;
   }
 
@@ -151,7 +259,8 @@ struct ImagePaintStroke final : public PaintStroke {
   PaintGradientData gradient_data = {};
 
  private:
-  void *stroke_handle_ = nullptr;
+  /** One for each painted channel. */
+  Vector<void *> strokes_;
   wmPaintCursor *cursor_ = nullptr;
 
  public:
@@ -206,8 +315,10 @@ void ImagePaintStroke::update_step(wmOperator *op, const StrokeStep &stroke_step
     ED_image_undo_restore(ustack->step_init);
   }
 
-  paint_2d_stroke(
-      stroke_handle_, this->gradient_data.prev_mouse, mouse, eraser, pressure, distance, size);
+  for (void *stroke : strokes_) {
+    paint_2d_stroke(
+        stroke, this->gradient_data.prev_mouse, mouse, eraser, pressure, distance, size);
+  }
 
   copy_v2_v2(this->gradient_data.prev_mouse, mouse);
 
@@ -217,7 +328,9 @@ void ImagePaintStroke::update_step(wmOperator *op, const StrokeStep &stroke_step
 
 void ImagePaintStroke::redraw(bool final)
 {
-  paint_2d_redraw(evil_C, stroke_handle_, final);
+  for (void *stroke : strokes_) {
+    paint_2d_redraw(evil_C, stroke, final);
+  }
   if (!final) {
     ED_image_undo_refresh_live(*CTX_data_main(evil_C));
   }
@@ -231,7 +344,7 @@ void ImagePaintStroke::done(const bool is_cancel, const bool /*stroke_started*/)
   const Paint *paint = BKE_paint_get_active_from_context(this->evil_C);
   Brush *brush = BKE_paint_brush(&toolsettings->imapaint.paint);
 
-  if (stroke_handle_ == nullptr) {
+  if (strokes_.is_empty()) {
     paint_brush_exit_tex(brush);
     return;
   }
@@ -241,11 +354,13 @@ void ImagePaintStroke::done(const bool is_cancel, const bool /*stroke_started*/)
   /* A fill is deferred until release. Cancellation has already restored the undo tiles. */
   if (!is_cancel && brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_FILL) {
     if (brush->flag & BRUSH_USE_GRADIENT) {
-      paint_2d_gradient_fill(evil_C,
-                             brush,
-                             this->gradient_data.start_mouse,
-                             this->gradient_data.prev_mouse,
-                             stroke_handle_);
+      for (void *stroke : strokes_) {
+        paint_2d_gradient_fill(evil_C,
+                               brush,
+                               this->gradient_data.start_mouse,
+                               this->gradient_data.prev_mouse,
+                               stroke);
+      }
     }
     else {
       float color[3];
@@ -255,15 +370,20 @@ void ImagePaintStroke::done(const bool is_cancel, const bool /*stroke_started*/)
       else {
         copy_v3_v3(color, BKE_brush_color_get(paint, brush));
       }
-      paint_2d_bucket_fill(evil_C,
-                           color,
-                           brush,
-                           this->gradient_data.start_mouse,
-                           this->gradient_data.prev_mouse,
-                           stroke_handle_);
+      for (void *stroke : strokes_) {
+        paint_2d_bucket_fill(evil_C,
+                             color,
+                             brush,
+                             this->gradient_data.start_mouse,
+                             this->gradient_data.prev_mouse,
+                             stroke);
+      }
     }
   }
-  paint_2d_stroke_done(stroke_handle_, cursor_);
+  for (void *stroke : strokes_) {
+    paint_2d_stroke_done(stroke, stroke == strokes_.last() ? cursor_ : nullptr);
+  }
+  strokes_.clear();
 
   if (!is_cancel) {
     remember_color(evil_C, this->stroke_inverted() || this->stroke_flipped());
@@ -300,8 +420,18 @@ bool ImagePaintStroke::test_start(wmOperator *op, const float2 mouse)
   copy_v2_v2(this->gradient_data.prev_mouse, mouse);
   copy_v2_v2(this->gradient_data.start_mouse, mouse);
 
-  stroke_handle_ = paint_2d_new_stroke(evil_C, op, mode);
-  if (stroke_handle_ == nullptr) {
+  for (const PaintChannelStroke &channel : channel_strokes(evil_C)) {
+    void *stroke = paint_2d_new_stroke(evil_C, op, mode, channel);
+    if (!stroke) {
+      for (void *other : strokes_) {
+        paint_2d_stroke_done(other, nullptr);
+      }
+      strokes_.clear();
+      return false;
+    }
+    strokes_.append(stroke);
+  }
+  if (strokes_.is_empty()) {
     return false;
   }
 
@@ -330,7 +460,8 @@ struct TexturePaintStroke final : public PaintStroke {
   PaintGradientData gradient_data = {};
 
  private:
-  void *stroke_handle_ = nullptr;
+  /** One for each painted channel. */
+  Vector<void *> strokes_;
   wmPaintCursor *cursor_ = nullptr;
 
  public:
@@ -385,14 +516,16 @@ void TexturePaintStroke::update_step(wmOperator *op, const StrokeStep &stroke_st
     ED_image_undo_restore(ustack->step_init);
   }
 
-  paint_proj_stroke(evil_C,
-                    stroke_handle_,
-                    this->gradient_data.prev_mouse,
-                    mouse,
-                    eraser,
-                    pressure,
-                    distance,
-                    size);
+  for (void *stroke : strokes_) {
+    paint_proj_stroke(evil_C,
+                      stroke,
+                      this->gradient_data.prev_mouse,
+                      mouse,
+                      eraser,
+                      pressure,
+                      distance,
+                      size);
+  }
 
   copy_v2_v2(this->gradient_data.prev_mouse, mouse);
 
@@ -402,7 +535,9 @@ void TexturePaintStroke::update_step(wmOperator *op, const StrokeStep &stroke_st
 
 void TexturePaintStroke::redraw(bool final)
 {
-  paint_proj_redraw(evil_C, stroke_handle_, final);
+  for (void *stroke : strokes_) {
+    paint_proj_redraw(evil_C, stroke, final);
+  }
   if (!final) {
     ED_image_undo_refresh_live(*CTX_data_main(evil_C));
   }
@@ -416,7 +551,7 @@ void TexturePaintStroke::done(const bool is_cancel, const bool /*stroke_started*
   const Paint *paint = BKE_paint_get_active_from_context(this->evil_C);
   Brush *brush = BKE_paint_brush(&toolsettings->imapaint.paint);
 
-  if (stroke_handle_ == nullptr) {
+  if (strokes_.is_empty()) {
     paint_brush_exit_tex(brush);
     return;
   }
@@ -425,19 +560,24 @@ void TexturePaintStroke::done(const bool is_cancel, const bool /*stroke_started*
 
   /* A fill is deferred until release. Cancellation has already restored the undo tiles. */
   if (!is_cancel && brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_FILL) {
-    paint_proj_stroke(evil_C,
-                      stroke_handle_,
-                      gradient_data.start_mouse,
-                      gradient_data.prev_mouse,
-                      this->stroke_flipped(),
-                      1.0,
-                      0.0,
-                      BKE_brush_radius_get(paint, brush));
-    /* two redraws, one for GPU update, one for notification */
-    paint_proj_redraw(evil_C, stroke_handle_, false);
-    paint_proj_redraw(evil_C, stroke_handle_, true);
+    for (void *stroke : strokes_) {
+      paint_proj_stroke(evil_C,
+                        stroke,
+                        gradient_data.start_mouse,
+                        gradient_data.prev_mouse,
+                        this->stroke_flipped(),
+                        1.0,
+                        0.0,
+                        BKE_brush_radius_get(paint, brush));
+      /* two redraws, one for GPU update, one for notification */
+      paint_proj_redraw(evil_C, stroke, false);
+      paint_proj_redraw(evil_C, stroke, true);
+    }
   }
-  paint_proj_stroke_done(stroke_handle_, cursor_);
+  for (void *stroke : strokes_) {
+    paint_proj_stroke_done(stroke, stroke == strokes_.last() ? cursor_ : nullptr);
+  }
+  strokes_.clear();
 
   if (!is_cancel) {
     remember_color(evil_C, this->stroke_inverted() || this->stroke_flipped());
@@ -492,9 +632,25 @@ bool TexturePaintStroke::test_start(wmOperator *op, const float2 mouse)
 
   /* initialize from context */
 
-  stroke_handle_ = paint_proj_new_stroke(
-      evil_C, ob, mouse, mode, brush_switch_mode, RNA_int_get(op->ptr, "stroke_seed"), op->reports);
-  if (stroke_handle_ == nullptr) {
+  for (const PaintChannelStroke &channel : channel_strokes(evil_C)) {
+    void *stroke = paint_proj_new_stroke(evil_C,
+                                         ob,
+                                         mouse,
+                                         mode,
+                                         brush_switch_mode,
+                                         RNA_int_get(op->ptr, "stroke_seed"),
+                                         channel,
+                                         op->reports);
+    if (!stroke) {
+      for (void *other : strokes_) {
+        paint_proj_stroke_done(other, nullptr);
+      }
+      strokes_.clear();
+      return false;
+    }
+    strokes_.append(stroke);
+  }
+  if (strokes_.is_empty()) {
     return false;
   }
 
@@ -820,7 +976,7 @@ void ExperimentalTexturePaintStroke::done(bool is_cancel, bool stroke_started)
 static bool use_experimental_painter(bContext *C, wmOperator *op)
 {
   const Brush &brush = *BKE_paint_brush_for_read(BKE_paint_get_active_from_context(C));
-  return USER_EXPERIMENTAL_TEST(&U, use_3d_texture_paint) &&
+  return USER_EXPERIMENTAL_TEST(&U, use_3d_texture_paint) && !paint_channels_material(C) &&
          !paint_deposition_enabled(brush) && bke::brush::implements_3d_texture_paint(brush) &&
          BrushSwitchMode(RNA_enum_get(op->ptr, "brush_toggle")) == BrushSwitchMode::None;
 }
@@ -900,9 +1056,23 @@ static bool offer_native_target(bContext *C)
   return true;
 }
 
+/** Checked before the stroke, which would otherwise retry and report for every sample. */
+static bool check_channels(bContext *C, wmOperator *op)
+{
+  if (channel_strokes(C).is_empty()) {
+    BKE_report(op->reports, RPT_ERROR, "Switch on at least one channel to paint");
+    return false;
+  }
+  return true;
+}
+
 static wmOperatorStatus paint_invoke(bContext *C, wmOperator *op, const wmEvent *event)
 {
   if (offer_native_target(C)) {
+    return OPERATOR_CANCELLED;
+  }
+  ensure_channel_canvases(C);
+  if (!check_channels(C, op)) {
     return OPERATOR_CANCELLED;
   }
   if (should_check_before_stroke_creation(C, op)) {
@@ -935,6 +1105,10 @@ static wmOperatorStatus paint_invoke(bContext *C, wmOperator *op, const wmEvent 
 
 static wmOperatorStatus paint_exec(bContext *C, wmOperator *op)
 {
+  ensure_channel_canvases(C);
+  if (!check_channels(C, op)) {
+    return OPERATOR_CANCELLED;
+  }
   if (should_check_before_stroke_creation(C, op)) {
     if (!check_preconditions(C, op)) {
       return OPERATOR_CANCELLED;

@@ -479,7 +479,20 @@ void set_imapaintpartial(ImagePaintPartialRedraw *ippr);
 void imapaint_region_tiles(
     ImBuf *ibuf, int x, int y, int w, int h, int *tx, int *ty, int *tw, int *th);
 bool get_imapaint_zoom(bContext *C, float *zoomx, float *zoomy);
-void *paint_2d_new_stroke(bContext *, wmOperator *, BrushStrokeMode mode);
+/** Material whose layer receives strokes on several channels, null to paint only one canvas. */
+const Material *paint_channels_material(bContext *C);
+/** One canvas of a stroke that paints several channels of a native paint layer. */
+struct PaintChannelStroke {
+  /** Channel role, or null for the active canvas. */
+  const char *role = nullptr;
+  Image *image = nullptr;
+  /** Painted into value channels instead of the brush color. */
+  std::optional<float> value;
+};
+void *paint_2d_new_stroke(bContext *,
+                          wmOperator *,
+                          BrushStrokeMode mode,
+                          const PaintChannelStroke &channel);
 void paint_2d_redraw(const bContext *C, void *ps, bool final);
 void paint_2d_stroke_done(void *ps, wmPaintCursor *cursor);
 void paint_2d_stroke(void *ps,
@@ -506,6 +519,7 @@ void *paint_proj_new_stroke(bContext *C,
                             BrushStrokeMode mode,
                             BrushSwitchMode brush_switch_mode,
                             int stroke_seed,
+                            const PaintChannelStroke &channel,
                             ReportList *reports);
 void paint_proj_stroke(const bContext *C,
                        void *ps_handle_p,

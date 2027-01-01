@@ -16,6 +16,7 @@ from bl_ui.properties_paint_common import (
     brush_basic_grease_pencil_vertex_settings,
     BrushAssetShelf,
     draw_mesh_automasking_settings,
+    draw_paint_channels,
     draw_paint_deposition,
     show_experimental_texture_paint,
     uses_paint_deposition,
@@ -9241,6 +9242,11 @@ class VIEW3D_PT_paint_texture_context_menu(Panel):
             layout.label(text=name, icon='MOD_MASK' if target == 'MASK' else 'TEXTURE')
         if target == 'MASK':
             layout.label(text="Draw to reveal, Ctrl-drag to hide")
+        elif target == 'CHANNELS':
+            if capabilities.has_color:
+                if paint.channels.use_color:
+                    self.draw_colors(layout, context, paint, brush)
+                draw_paint_channels(layout, paint, color=False)
         elif capabilities.has_color and target in {'VALUE', 'HEIGHT'}:
             col = layout.column(align=True)
             col.prop(context.object.active_material, "paint_value", slider=True,

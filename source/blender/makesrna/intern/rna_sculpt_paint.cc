@@ -337,6 +337,22 @@ static std::optional<std::string> rna_VertexPaint_path(const PointerRNA *ptr)
   return "tool_settings.weight_paint";
 }
 
+static std::optional<std::string> rna_PaintChannelSettings_path(const PointerRNA * /*ptr*/)
+{
+  return "tool_settings.image_paint.channels";
+}
+
+static void rna_PaintChannelSettings_use_set(PointerRNA *ptr, const bool value)
+{
+  PaintChannelSettings *channels = static_cast<PaintChannelSettings *>(ptr->data);
+  if (!(channels->flag & PAINT_CHANNEL_READY)) {
+    *channels = {};
+    channels->flag = PAINT_CHANNEL_READY | PAINT_CHANNEL_COLOR | PAINT_CHANNEL_ROUGHNESS |
+                     PAINT_CHANNEL_METALLIC;
+  }
+  SET_FLAG_FROM_TEST(channels->flag, value, PAINT_CHANNEL_USE);
+}
+
 static std::optional<std::string> rna_ImagePaintSettings_path(const PointerRNA * /*ptr*/)
 {
   return "tool_settings.image_paint";
@@ -1508,6 +1524,39 @@ static void rna_def_image_paint(BlenderRNA *brna)
   RNA_def_property_array(prop, 3);
   RNA_def_property_ui_text(prop, "Color", "");
 
+  srna = RNA_def_struct(brna, "PaintChannelSettings", nullptr);
+  RNA_def_struct_path_func(srna, "rna_PaintChannelSettings_path");
+  RNA_def_struct_ui_text(
+      srna, "Paint Channels", "What one stroke paints into the channels of a layer");
+  RNA_def_struct_clear_flag(srna, STRUCT_UNDO);
+  prop = RNA_def_property(srna, "use_channels", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_sdna(prop, nullptr, "flag", PAINT_CHANNEL_USE);
+  RNA_def_property_boolean_funcs(prop, nullptr, "rna_PaintChannelSettings_use_set");
+  RNA_def_property_ui_text(
+      prop, "Paint Several Channels", "Paint every enabled channel of the layer with one stroke");
+  RNA_def_property_update(prop, NC_SCENE | ND_TOOLSETTINGS, nullptr);
+  struct {
+    const char *flag, *value, *name, *description;
+    int bit;
+  } channels[] = {
+      {"use_color", nullptr, "Color", "Paint the brush color", PAINT_CHANNEL_COLOR},
+      {"use_roughness", "roughness", "Roughness", "0 is glossy, 1 is matte", PAINT_CHANNEL_ROUGHNESS},
+      {"use_metallic", "metallic", "Metallic", "0 is plastic or wood, 1 is metal", PAINT_CHANNEL_METALLIC},
+      {"use_height", "height", "Height", "0.5 is flat", PAINT_CHANNEL_HEIGHT},
+  };
+  for (const auto &channel : channels) {
+    prop = RNA_def_property(srna, channel.flag, PROP_BOOLEAN, PROP_NONE);
+    RNA_def_property_boolean_sdna(prop, nullptr, "flag", channel.bit);
+    RNA_def_property_ui_text(prop, channel.name, "Include this channel in the stroke");
+    RNA_def_property_update(prop, NC_SCENE | ND_TOOLSETTINGS, nullptr);
+    if (channel.value) {
+      prop = RNA_def_property(srna, channel.value, PROP_FLOAT, PROP_FACTOR);
+      RNA_def_property_range(prop, 0.0, 1.0);
+      RNA_def_property_ui_text(prop, channel.name, channel.description);
+      RNA_def_property_update(prop, NC_SCENE | ND_TOOLSETTINGS, nullptr);
+    }
+  }
+
   srna = RNA_def_struct(brna, "ImagePaint", "Paint");
   RNA_def_struct_sdna(srna, "ImagePaintSettings");
   RNA_def_struct_path_func(srna, "rna_ImagePaintSettings_path");
@@ -1562,6 +1611,11 @@ static void rna_def_image_paint(BlenderRNA *brna)
   RNA_def_property_update(prop, NC_SCENE | ND_TOOLSETTINGS, "rna_ImaPaint_canvas_update");
   RNA_def_property_pointer_funcs(
       prop, nullptr, nullptr, nullptr, "rna_Image_no_renderresult_or_viewer_poll");
+
+  prop = RNA_def_property(srna, "channels", PROP_POINTER, PROP_NONE);
+  RNA_def_property_flag(prop, PROP_NEVER_NULL);
+  RNA_def_property_struct_type(prop, "PaintChannelSettings");
+  RNA_def_property_ui_text(prop, "Channels", "Channels painted by one stroke");
 
   prop = RNA_def_property(srna, "recent_colors", PROP_COLLECTION, PROP_NONE);
   RNA_def_property_collection_sdna(prop, nullptr, "recent_colors", "recent_colors_num");

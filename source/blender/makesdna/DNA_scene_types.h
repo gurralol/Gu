@@ -1322,6 +1322,28 @@ struct PaintRecentColor {
   char _pad[4] = {};
 };
 
+/** #PaintChannelSettings::flag */
+enum ePaintChannel_Flag : int {
+  PAINT_CHANNEL_COLOR = 1 << 0,
+  PAINT_CHANNEL_ROUGHNESS = 1 << 1,
+  PAINT_CHANNEL_METALLIC = 1 << 2,
+  PAINT_CHANNEL_HEIGHT = 1 << 3,
+  /** One stroke paints every enabled channel. Otherwise only the active canvas. */
+  PAINT_CHANNEL_USE = 1 << 8,
+  /** The values have been set. Unset in files saved before the values existed. */
+  PAINT_CHANNEL_READY = 1 << 9,
+};
+ENUM_OPERATORS(ePaintChannel_Flag)
+
+/** What one stroke paints into the channels of a native paint layer. Color uses the brush. */
+struct PaintChannelSettings {
+  ePaintChannel_Flag flag = {};
+  float roughness = 0.5f;
+  float metallic = 0.0f;
+  /** Flat at 0.5. */
+  float height = 0.5f;
+};
+
 /** Texture/Image Editor. */
 struct ImagePaintSettings {
   Paint paint;
@@ -1357,6 +1379,7 @@ struct ImagePaintSettings {
   int recent_colors_num = 0;
   /** Colors of the latest strokes, newest first. */
   PaintRecentColor recent_colors[/*PAINT_RECENT_COLORS_MAX*/ 12];
+  PaintChannelSettings channels;
 };
 
 /** \} */

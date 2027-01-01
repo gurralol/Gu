@@ -115,6 +115,33 @@ Image *active_image(const MaterialPaintData &stack)
   return locked(item) ? nullptr : item->image;
 }
 
+Image *channel_image(const MaterialPaintData &stack, const StringRef role)
+{
+  if (stack.version != format_version || !stack.active_uid[0]) {
+    return nullptr;
+  }
+  const PaintStackItem *target = find(stack, stack.active_uid);
+  const PaintStackItem *active = target && target->kind == PAINT_STACK_TARGET ?
+                                     find(stack, target->parent_uid) :
+                                     nullptr;
+  if (!active || active->kind != PAINT_STACK_CHANNEL) {
+    return nullptr;
+  }
+  for (const PaintStackItem &channel : stack.items) {
+    if (channel.kind != PAINT_STACK_CHANNEL || role != channel.role ||
+        !STREQ(channel.parent_uid, active->parent_uid))
+    {
+      continue;
+    }
+    for (const PaintStackItem &item : stack.items) {
+      if (item.kind == PAINT_STACK_TARGET && STREQ(item.parent_uid, channel.uid)) {
+        return locked(&item) ? nullptr : item.image;
+      }
+    }
+  }
+  return nullptr;
+}
+
 bool image_locked(const MaterialPaintData &stack, const Image &image)
 {
   for (const PaintStackItem &item : stack.items) {
@@ -133,15 +160,16 @@ ScalarBrush scalar_brush(Object *object, const Image &image)
       continue;
     }
     const MaterialPaintData &stack = mat->native_paint;
-    const PaintStackItem *item = find(stack, stack.active_uid);
-    if (!item || item->image != &image || item->kind != PAINT_STACK_TARGET) {
-      continue;
-    }
-    const PaintStackItem *channel = find(stack, item->parent_uid);
-    if (channel && channel->kind == PAINT_STACK_CHANNEL && !color_channel(channel->role) &&
-        !vector_channel(channel->role))
-    {
-      return STREQ(channel->role, "height") ? ScalarBrush::Height : ScalarBrush::Data;
+    for (const PaintStackItem &item : stack.items) {
+      if (item.image != &image || item.kind != PAINT_STACK_TARGET) {
+        continue;
+      }
+      const PaintStackItem *channel = find(stack, item.parent_uid);
+      if (channel && channel->kind == PAINT_STACK_CHANNEL && !color_channel(channel->role) &&
+          !vector_channel(channel->role))
+      {
+        return STREQ(channel->role, "height") ? ScalarBrush::Height : ScalarBrush::Data;
+      }
     }
   }
   return ScalarBrush::None;

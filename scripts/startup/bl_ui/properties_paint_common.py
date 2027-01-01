@@ -231,6 +231,25 @@ def draw_paint_deposition(layout, brush):
         row.prop(settings, "use_" + name + "_pressure", text="", icon='STYLUS_PRESSURE')
 
 
+def draw_paint_channels(layout, paint, *, color=True):
+    """Value of each channel for strokes that paint several channels together."""
+    channels = paint.channels
+    owner = paint.unified_paint_settings if paint.brush.use_unified_color else paint.brush
+    col = layout.column(align=True)
+    for role in ('color', 'roughness', 'metallic', 'height'):
+        row = col.row(align=True).split(factor=.45, align=True)
+        row.prop(channels, "use_" + role)
+        value = row.row(align=True)
+        value.active = getattr(channels, "use_" + role)
+        if role != 'color':
+            value.prop(channels, role, text="", slider=True)
+        elif color:
+            value.prop(owner, "color", text="")
+    if channels.use_height:
+        col.label(text="Height 0.5 is flat", icon='INFO')
+    layout.operator_menu_enum("paint.channel_preset", "preset", text="Material Presets", icon='MATERIAL')
+
+
 def has_paint_tip(brush):
     return brush.mask_texture is not None and brush.mask_texture_slot.mask_map_mode == 'VIEW_PLANE'
 

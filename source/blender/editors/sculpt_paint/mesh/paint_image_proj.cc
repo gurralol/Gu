@@ -268,6 +268,8 @@ struct ProjStrokeHandle {
   int orig_brush_size;
 
   bool need_redraw;
+  /** See #PaintChannelStroke::value. */
+  std::optional<float> channel_value;
 
   /* trick to bypass regular paint and allow clone picking */
   bool is_clone_cursor_pick;
@@ -295,6 +297,8 @@ struct ProjPaintState {
   Scene *scene;
   /* PROJ_SRC_**** */
   int source;
+  /** See #PaintChannelStroke::role. */
+  const char *channel_role = nullptr;
 
   /* Scene linear paint color. It can change depending on inverted mode or not. */
   float paint_color_linear[3];
@@ -503,6 +507,8 @@ struct ProjPaintState {
 
   /* Actual material for each index, either from object or Mesh datablock... */
   Material **mat_array;
+  /** Canvas for each entry of #mat_array. */
+  Image **mat_images;
 };
 
 union PixelPointer {
@@ -638,9 +644,15 @@ static Image *project_paint_face_paint_image(const ProjPaintState *ps, int tri_i
   }
 
   const int face_i = ps->corner_tri_faces_eval[tri_index];
-  Material *ma = tex_get_material(ps, face_i);
-  TexPaintSlot *slot = ma && ma->texpaintslot ? ma->texpaintslot + ma->paint_active_slot : nullptr;
-  return slot ? slot->ima : ps->canvas_ima;
+  const Material *ma = tex_get_material(ps, face_i);
+  if (!ma || !ma->texpaintslot) {
+    return ps->canvas_ima;
+  }
+  int index = 0;
+  while (ps->mat_array[index] != ma) {
+    index++;
+  }
+  return ps->mat_images[index];
 }
 
 static TexPaintSlot *project_paint_face_clone_slot(const ProjPaintState *ps, int tri_index)
@@ -4258,11 +4270,20 @@ static bool proj_paint_state_mesh_eval_init(const bContext *C, ProjPaintState *p
   /* materials start from 1, default material is 0 */
   const int totmat = ob->totcol + 1;
   ps->mat_array = MEM_new_array_uninitialized<Material *>(totmat, __func__);
+  ps->mat_images = MEM_new_array_zeroed<Image *>(totmat, __func__);
   /* We leave last material as empty - rationale here is being able to index
    * the materials by using the mf->mat_nr directly and leaving the last
    * material as nullptr in case no materials exist on mesh, so indexing will not fail. */
   for (int i = 0; i < totmat - 1; i++) {
-    ps->mat_array[i] = BKE_object_material_get(ob, i + 1);
+    const Material *ma = ps->mat_array[i] = BKE_object_material_get(ob, i + 1);
+    if (ps->channel_role) {
+      ps->mat_images[i] = ma ? bke::material_paint::channel_image(ma->native_paint,
+                                                                 ps->channel_role) :
+                               nullptr;
+    }
+    else if (ma && ma->texpaintslot) {
+      ps->mat_images[i] = ma->texpaintslot[ma->paint_active_slot].ima;
+    }
   }
   ps->mat_array[totmat - 1] = nullptr;
 
@@ -4623,7 +4644,7 @@ static int project_paint_prepare_image_index(ProjPaintState *ps,
       for (int i = 0; i < ps->ob->totcol; i++) {
         const Material *material = ps->mat_array[i];
         if (material && material->native_paint.version &&
-            bke::material_paint::active_image(material->native_paint) == tpage)
+            ps->mat_images[i] == tpage)
         {
           native_size = material->native_paint.resolution;
           if (tpage->source == IMA_SRC_TILED) {
@@ -4735,16 +4756,16 @@ static void project_paint_prepare_all_faces(ProjPaintState *ps,
           slot_last = slot;
         }
 
+        Image *ima = project_paint_face_paint_image(ps, tri_index);
         /* Don't allow painting on linked images. */
-        if (slot->ima != nullptr &&
-            (!ID_IS_EDITABLE(slot->ima) || ID_IS_OVERRIDE_LIBRARY(slot->ima)))
+        if (ima != nullptr && (!ID_IS_EDITABLE(ima) || ID_IS_OVERRIDE_LIBRARY(ima)))
         {
           skip_tri = true;
           tpage = nullptr;
         }
 
         /* Don't allow using the same image for painting and stenciling. */
-        if (slot->ima == ps->stencil_ima) {
+        if (ELEM(ima, nullptr, ps->stencil_ima)) {
           /* Delay continuing the loop until after loop_uvs and bleed faces are initialized.
            * While this shouldn't be used, face-winding reads all faces.
            * It's less trouble to set all faces to valid UVs,
@@ -4753,7 +4774,7 @@ static void project_paint_prepare_all_faces(ProjPaintState *ps,
           tpage = nullptr;
         }
         else {
-          tpage = slot->ima;
+          tpage = ima;
         }
       }
     }
@@ -5023,6 +5044,7 @@ static void project_paint_end(ProjPaintState *ps)
   if (ps->is_shared_user == false) {
     if (ps->mat_array != nullptr) {
       MEM_delete(ps->mat_array);
+      MEM_delete(ps->mat_images);
     }
 
     /* must be set for non-shared */
@@ -6278,7 +6300,7 @@ static void paint_proj_stroke_ps(const bContext * /*C*/,
 
       if (img->scalar != bke::material_paint::ScalarBrush::None) {
         img->is_data = true;
-        const float red = BKE_brush_color_get(paint, brush)[0];
+        const float red = ps_handle->channel_value.value_or(BKE_brush_color_get(paint, brush)[0]);
         copy_v3_fl(img->paint_color_byte,
                    bke::material_paint::brush_value(img->scalar, red, ibuf->float_data() != nullptr));
       }
@@ -6489,6 +6511,7 @@ void *paint_proj_new_stroke(bContext *C,
                             const BrushStrokeMode mode,
                             const BrushSwitchMode brush_switch_mode,
                             const int stroke_seed,
+                            const PaintChannelStroke &channel,
                             ReportList *reports)
 {
   ProjStrokeHandle *ps_handle;
@@ -6498,6 +6521,7 @@ void *paint_proj_new_stroke(bContext *C,
 
   ps_handle = MEM_new<ProjStrokeHandle>("ProjStrokeHandle");
   ps_handle->variation.seed = stroke_seed;
+  ps_handle->channel_value = channel.value;
   ps_handle->scene = scene;
   ps_handle->paint = BKE_paint_get_active_from_context(C);
   ps_handle->brush = BKE_paint_brush(&settings->imapaint.paint);
@@ -6549,6 +6573,7 @@ void *paint_proj_new_stroke(bContext *C,
     ProjPaintState *ps = ps_handle->ps_views[i];
 
     project_state_init(C, ob, ps, mode, brush_switch_mode);
+    ps->channel_role = channel.role;
 
     if (ps->ob == nullptr) {
       ps_handle->ps_views_tot = i + 1;
@@ -6699,7 +6724,7 @@ const char *paint_proj_record(bContext *C,
   }
   CTX_data_ensure_evaluated_depsgraph(C);
   auto *handle = static_cast<ProjStrokeHandle *>(paint_proj_new_stroke(
-      C, &object, dabs.first(), BrushStrokeMode::Normal, BrushSwitchMode::None, 0, reports));
+      C, &object, dabs.first(), BrushStrokeMode::Normal, BrushSwitchMode::None, 0, {}, reports));
   if (!handle) {
     return "Cannot initialize recorded projection";
   }

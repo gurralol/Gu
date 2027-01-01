@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 import bpy
-from bpy.props import FloatProperty
+from bpy.props import EnumProperty, FloatProperty
 
 MAX_BRUSHES = 12
 _STYLIZED = "brushes/blendphys_stylized.blend/Brush/"
@@ -127,10 +127,49 @@ class PAINT_OT_pick_value(bpy.types.Operator):
         return {'FINISHED'}
 
 
+# Scene linear color, roughness, metallic and height, where 0.5 is flat.
+PRESETS = {
+    'WOOD': ("Warm Wood", (.34, .135, .046), .62, 0, .54),
+    'LEATHER': ("Worn Leather", (.16, .052, .022), .48, 0, .52),
+    'BRASS': ("Brushed Brass", (.87, .55, .19), .32, 1, .56),
+    'STEEL': ("Cool Steel", (.5, .56, .65), .23, 1, .51),
+    'CERAMIC': ("Glazed Ceramic", (.08, .42, .37), .16, 0, .57),
+    'STONE': ("Chipped Stone", (.31, .29, .26), .89, 0, .4),
+}
+
+
+class PAINT_OT_channel_preset(bpy.types.Operator):
+    """Load a color, roughness, metallic and height to paint together"""
+    bl_idname = "paint.channel_preset"
+    bl_label = "Material Preset"
+    bl_options = {'INTERNAL'}
+    preset: EnumProperty(name="Preset", items=[(key, values[0], "") for key, values in PRESETS.items()])
+
+    @classmethod
+    def poll(cls, context):
+        return context.tool_settings.image_paint.brush
+
+    def execute(self, context):
+        settings = context.tool_settings.image_paint
+        owner = settings.unified_paint_settings if settings.brush.use_unified_color else settings.brush
+        channels = settings.channels
+        channels.use_channels = True
+        _, owner.color, channels.roughness, channels.metallic, channels.height = PRESETS[self.preset]
+        channels.use_color = channels.use_roughness = channels.use_metallic = True
+        return {'FINISHED'}
+
+
+def paints_channels(context):
+    """True when one stroke covers several channels instead of the active canvas alone."""
+    settings = context.tool_settings.image_paint
+    return (settings.channels.use_channels and settings.brush
+            and settings.brush.image_brush_type not in {'CLONE', 'MASK'})
+
+
 def brush_target(context):
     """Return what the next stroke changes as (kind, name).
 
-    The kind is COLOR, VALUE, HEIGHT, MASK or NONE. The name is empty outside native paint layers.
+    The kind is COLOR, VALUE, HEIGHT, CHANNELS, MASK or NONE. The name is empty outside native paint layers.
     """
     from .material_native import BUILTIN
     obj = context.object
@@ -155,6 +194,8 @@ def brush_target(context):
     prefix = f"{layer.name} · " if layer else ""
     if entry.kind == 'MASK':
         return 'MASK', prefix + "Mask"
+    if paints_channels(context) and entry == stack.entries.get(stack.active_uid):
+        return 'CHANNELS', prefix + "Several Channels"
     role = parent.role if parent else 'color'
     desc = BUILTIN.get('normal' if role == 'tangent_normal' else role)
     kind = ('HEIGHT' if role == 'height' else
@@ -166,4 +207,5 @@ classes = (
     PAINT_OT_favorite_brush,
     PAINT_OT_save_color,
     PAINT_OT_pick_value,
+    PAINT_OT_channel_preset,
 )

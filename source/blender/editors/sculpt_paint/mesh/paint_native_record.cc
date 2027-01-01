@@ -1158,6 +1158,10 @@ static Material *capture_material(bContext *C)
   if (!material || !armed(*material)) {
     return nullptr;
   }
+  if (paint_channels_material(C)) {
+    /* A record belongs to one canvas, so these strokes are painted without one. */
+    return nullptr;
+  }
   Image *image = bke::material_paint::active_image(material->native_paint);
   if (!image) {
     return nullptr;

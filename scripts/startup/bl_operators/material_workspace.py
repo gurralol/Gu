@@ -130,6 +130,47 @@ class MATERIAL_OT_native_canvas(bpy.types.Operator):
         return status
 
 
+PAINT_CHANNELS = ('color', 'roughness', 'metallic', 'height')
+
+
+def paint_layer(stack):
+    """Return the layer that owns the active canvas or mask."""
+    entry = stack.entries.get(stack.active_uid)
+    while entry and entry.kind != 'LAYER':
+        entry = stack.entries.get(entry.parent_uid)
+    return entry
+
+
+class MATERIAL_OT_native_stroke_canvases(bpy.types.Operator):
+    """Add the canvases needed to paint the chosen channels together"""
+    bl_idname = "material.native_stroke_canvases"
+    bl_label = "Add Channel Canvases"
+    bl_options = {'UNDO', 'INTERNAL'}
+
+    def execute(self, context):
+        stack = context.object.active_material.native_paint
+        channels = context.tool_settings.image_paint.channels
+        layer, active = paint_layer(stack), stack.active_uid
+        if not layer or layer.locked or layer.fill or stack.entries[active].kind != 'TARGET':
+            return {'CANCELLED'}
+        uid = layer.uid
+        try:
+            for role in PAINT_CHANNELS:
+                if not getattr(channels, "use_" + role):
+                    continue
+                owner = next((e for e in stack.entries if e.kind == 'CHANNEL' and e.parent_uid == uid
+                              and e.role == role), None)
+                if not owner or not any(e.kind == 'TARGET' and e.parent_uid == owner.uid for e in stack.entries):
+                    bpy.ops.material.native_canvas(uid=uid, channel=role)
+                elif owner.locked:
+                    bpy.ops.material.native_use_channel(uid=owner.uid)
+        except RuntimeError as error:
+            self.report({'WARNING'}, str(error))
+        if stack.active_uid != active:
+            bpy.ops.paint.native_layer(action='SELECT', uid=active)
+        return {'FINISHED'}
+
+
 class MATERIAL_OT_native_target(bpy.types.Operator):
     """Choose what the brush changes, adding the canvas or mask the first time"""
     bl_idname = "material.native_target"
@@ -235,6 +276,7 @@ class MATERIAL_OT_native_delete(bpy.types.Operator):
 classes = (
     MATERIAL_OT_new_paint_material,
     MATERIAL_OT_native_canvas,
+    MATERIAL_OT_native_stroke_canvases,
     MATERIAL_OT_native_target,
     MATERIAL_OT_native_use_channel,
     MATERIAL_OT_native_offer_target,
@@ -306,7 +348,8 @@ def restore_color(context, mat):
     target = stack.entries.get(stack.active_uid)
     channel = stack.entries.get(target.parent_uid) if target and target.kind == 'TARGET' else None
     owner = brush_color(context)
-    if _picked and owner and channel and channel.role == 'color':
+    several = context.tool_settings.image_paint.channels.use_channels
+    if _picked and owner and channel and (channel.role == 'color' or several):
         if tuple(owner.color) == _picked[1]:
             owner.color = _picked[0]
         _picked = None
@@ -352,7 +395,8 @@ def changed():
 def subscribe(_unused):
     bpy.msgbus.clear_by_owner(_owner)
     for cls, prop in ((bpy.types.Object, 'active_material_index'), (bpy.types.LayerObjects, 'active'),
-                      (bpy.types.UVLoopLayers, 'active_index'), (bpy.types.MaterialPaintData, 'active_index')):
+                      (bpy.types.UVLoopLayers, 'active_index'), (bpy.types.MaterialPaintData, 'active_index'),
+                      (bpy.types.PaintChannelSettings, 'use_channels')):
         bpy.msgbus.subscribe_rna(key=(cls, prop), owner=_owner, args=(), notify=changed)
 
 

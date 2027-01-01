@@ -1039,9 +1039,19 @@ def draw_native_target(layout, context, stack, layer):
     if not layer.fill:
         layout.label(text="Brush Paints On")
         channels = [(c, t) for c, t in native_channels(stack, layer) if t or c.role in _CHANNELS]
-        grid = layout.grid_flow(row_major=True, columns=3, even_columns=True, align=True)
+        several = context.tool_settings.image_paint.channels
+        row = layout.row()
+        row.enabled = not layer.locked
+        row.prop(several, "use_channels")
+        grid = layout.grid_flow(row_major=True, columns=2 if several.use_channels else 3, even_columns=True,
+                                align=True)
         grid.enabled = not layer.locked
-        for channel, target in channels:
+        if several.use_channels:
+            # The stroke finds the other channels of the layer.
+            op = grid.operator('material.native_target', text="Channels",
+                               depress=any(t and t == active for _, t in channels))
+            op.uid, op.channel = layer.uid, 'color'
+        for channel, target in () if several.use_channels else channels:
             op = grid.operator('material.native_target', text=native_label(channel), icon='NONE' if target else 'ADD',
                                depress=bool(target and target == active))
             op.uid, op.channel = layer.uid, channel.role
@@ -1056,10 +1066,13 @@ def draw_native_target(layout, context, stack, layer):
     settings = context.tool_settings.image_paint
     if layer.fill or not parent or parent.kind != 'CHANNEL' or not context.image_paint_object or not settings.brush:
         return
-    if parent.role in _CHANNELS[1:]:
+    if settings.channels.use_channels:
+        from bl_ui.properties_paint_common import draw_paint_channels
+        draw_paint_channels(layout, settings, color=False)
+    elif parent.role in _CHANNELS[1:]:
         layout.prop(context.object.active_material, 'paint_value', slider=True,
                     text="Height (0.5 is flat)" if parent.role == 'height' else native_label(parent))
-    else:
+    if settings.channels.use_color if settings.channels.use_channels else parent.role not in _CHANNELS[1:]:
         head, body = native_section(layout, "gu_native_brush_color", closed=False)
         head.label(text="Brush Color")
         owner = settings.unified_paint_settings if settings.brush.use_unified_color else settings.brush
@@ -1130,11 +1143,17 @@ def draw_native_channels(layout, stack, layer):
         col.menu("MATERIAL_MT_native_output", icon='ADD')
 
 
-def draw_native_recording(layout, material, active):
+def draw_native_recording(layout, context, material, active):
     """Strokes stored as editable records."""
-    armed = material.get("_gu_record_canvas") == active.uid
-    layout.operator("paint.native_record", text="Record Strokes", icon='REC', depress=armed).action = 'ARM'
-    if armed:
+    from bl_operators.paint_palette import brush_target
+    several = brush_target(context)[0] == 'CHANNELS'
+    armed = material.get("_gu_record_canvas") == active.uid and not several
+    row = layout.row()
+    row.enabled = not several
+    row.operator("paint.native_record", text="Record Strokes", icon='REC', depress=armed).action = 'ARM'
+    if several:
+        layout.label_multiline(text="Recording works on one channel. Switch off Paint Several Channels to record.")
+    elif armed:
         layout.label_multiline(text="Draw in the viewport or Image Editor. Release to apply. Ctrl erases.")
     history = active.image.get("_gu_native_dabs")
     if not hasattr(history, 'get') or history.get("version") not in (1, 2, 3):
@@ -1301,7 +1320,7 @@ def draw_native_layer(layout, context, stack, layer, compact):
         head, body = native_section(layout, "gu_native_history")
         head.label(text="Stroke Recording")
         if body:
-            draw_native_recording(body, context.object.active_material, active)
+            draw_native_recording(body, context, context.object.active_material, active)
 
 
 def draw_material_layers(layout, context, material, *, viewport=False):

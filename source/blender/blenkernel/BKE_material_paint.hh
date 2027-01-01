@@ -3,6 +3,7 @@
 #pragma once
 
 #include "BLI_function_ref.hh"
+#include "BLI_string_ref.hh"
 #include "DNA_material_types.h"
 
 namespace blender {
@@ -43,6 +44,8 @@ const char *initialize(Material &material, int size);
 /** After a successful single-view source transaction, clear resident dirty flags. */
 void mark_sources_saved(Image &image);
 Image *active_image(const MaterialPaintData &stack);
+/** Unlocked canvas with this role on the layer of the active canvas, when a canvas is active. */
+Image *channel_image(const MaterialPaintData &stack, StringRef role);
 bool image_locked(const MaterialPaintData &stack, const Image &image);
 
 /** All links point backwards. Parents and referenced sources must precede their consumers. */

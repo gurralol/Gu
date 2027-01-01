@@ -17,6 +17,12 @@ project converter.
    created when you click it. Value channels show a slider. The brush color
    returns when you go back to Color. To paint in 2D, open an Image Editor in
    Paint mode. It follows the selected canvas unless its image is pinned.
+   Switch on **Paint Several Channels** to paint color, roughness, metallic and
+   height with one stroke. Tick the channels and set their values, or pick one of
+   the six **Material Presets**. Presets leave Height as it was, so tick it to
+   paint relief. Missing canvases are added with the first stroke, and one undo
+   takes the stroke out of every channel. **Record Strokes** works on one channel
+   at a time, and is off while this is on.
    **Right-click** in the 3D view or Image Editor for the palette. Click one of
    the 12 favorite brushes, or the large preview for all brushes. The star adds
    the current brush to the favorites or takes it out. Below are the color

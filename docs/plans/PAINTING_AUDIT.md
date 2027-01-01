@@ -117,8 +117,8 @@ absent from the installed build. All were removed in 5e55fee3af3 or 5a4ca1641ff.
 
 | Feature | Plan | Evidence | Task |
 | --- | --- | --- | --- |
-| Multi-channel strokes with one brush | P6.3 | Ran with four canvases in 3D and 2D: only the selected one changed. Workaround that works: paint the mask of a fill with several channels (`native_reach`) | B2.2 |
-| Six material brush presets | P6.8 | `paint_stack_preset` | B2.2 |
+| Multi-channel strokes with one brush | P6.3 | Done in 3D and 2D, with erase, fill, undo and recording off. `native_channels` and a window check | B2.2 |
+| Six material brush presets | P6.8 | Done: Material Presets in the panel and palette. `native_channels` | B2.2 |
 | Six style presets and Convert to Paint | P9.11, P9.12 | `paint_style_preset`, `paint_style_convert` | B4.6 |
 | Limit brushes by mesh map | P8.6 | `paint_map_restrict` | B2.10 |
 | Flow, scale and density brushes on paint patterns. They remain in Sculpt Mode | S4.2, S4.3 | `paint.pattern_control` refuses outside Sculpt Mode (`surface_patterns.py:386`) | B4.5 |

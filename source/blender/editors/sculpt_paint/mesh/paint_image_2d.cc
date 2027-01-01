@@ -89,6 +89,8 @@ struct BrushPainterCache {
 
 struct BrushPainter {
   bke::material_paint::ScalarBrush scalar;
+  /** See #PaintChannelStroke::value. */
+  std::optional<float> channel_value;
   Scene *scene;
   const Paint *paint;
   Brush *brush;
@@ -426,7 +428,7 @@ static ImBuf *brush_painter_imbuf_new(
         paint, brush, painter->initial_hsv_jitter, cache->invert, distance, pressure, brush_rgb);
 
     if (painter->scalar != bke::material_paint::ScalarBrush::None) {
-      const float red = BKE_brush_color_get(paint, brush)[0];
+      const float red = painter->channel_value.value_or(BKE_brush_color_get(paint, brush)[0]);
       copy_v3_fl(brush_rgb, bke::material_paint::brush_value(painter->scalar, red, cache->is_float));
     }
     else if (cache->is_data && !cache->invert && paint_deposition_enabled(*brush)) {
@@ -526,7 +528,7 @@ static void brush_painter_imbuf_update(BrushPainter *painter,
         paint, brush, painter->initial_hsv_jitter, cache->invert, 0.0f, 1.0f, brush_rgb);
 
     if (painter->scalar != bke::material_paint::ScalarBrush::None) {
-      const float red = BKE_brush_color_get(paint, brush)[0];
+      const float red = painter->channel_value.value_or(BKE_brush_color_get(paint, brush)[0]);
       copy_v3_fl(brush_rgb, bke::material_paint::brush_value(painter->scalar, red, cache->is_float));
     }
     else if (cache->is_srgb) {
@@ -1722,7 +1724,10 @@ void paint_2d_stroke(void *ps,
   painter->firsttouch = false;
 }
 
-void *paint_2d_new_stroke(bContext *C, wmOperator *op, const BrushStrokeMode mode)
+void *paint_2d_new_stroke(bContext *C,
+                          wmOperator *op,
+                          const BrushStrokeMode mode,
+                          const PaintChannelStroke &channel)
 {
   Scene *scene = CTX_data_scene(C);
   SpaceImage *sima = CTX_wm_space_image(C);
@@ -1741,7 +1746,7 @@ void *paint_2d_new_stroke(bContext *C, wmOperator *op, const BrushStrokeMode mod
   s->brush_type = brush->image_brush_type;
   s->blend = brush->blend;
 
-  s->image = s->sima->image;
+  s->image = channel.image ? channel.image : s->sima->image;
   s->symmetry = settings->imapaint.paint.symmetry_flags;
 
   if (s->image == nullptr) {
@@ -1809,6 +1814,7 @@ void *paint_2d_new_stroke(bContext *C, wmOperator *op, const BrushStrokeMode mod
   /* create painter */
   s->painter = brush_painter_2d_new(scene, paint, s->brush, mode == BrushStrokeMode::Invert);
   s->painter->scalar = bke::material_paint::scalar_brush(CTX_data_active_object(C), *s->image);
+  s->painter->channel_value = channel.value;
   s->painter->variation.seed = RNA_int_get(op->ptr, "stroke_seed");
 
   return s;
@@ -1954,9 +1960,8 @@ void paint_2d_bucket_fill(const bContext *C,
 {
   SpaceImage *sima = CTX_wm_space_image(C);
   Paint *paint = BKE_paint_get_active_from_context(C);
-  Image *ima = sima->image;
-
   ImagePaintState *s = static_cast<ImagePaintState *>(ps);
+  Image *ima = s ? s->image : sima->image;
 
   ImBuf *ibuf;
   int x_px, y_px;
@@ -1999,14 +2004,16 @@ void paint_2d_bucket_fill(const bContext *C,
   /* First check if our image is float. If it is we should correct the color to be in linear space.
    */
   if (!do_float) {
-    float3 ibuf_color = color;
+    float3 ibuf_color = s && s->painter->channel_value ? float3(*s->painter->channel_value) :
+                                                         float3(color);
     IMB_colormanagement_scene_linear_to_colorspace_v3(ibuf_color, ibuf->byte_buffer.colorspace);
     rgb_float_to_uchar(reinterpret_cast<uchar *>(&color_b), ibuf_color);
     *((reinterpret_cast<char *>(&color_b)) + 3) = strength * 255;
   }
   else {
     if (s && s->painter->scalar != bke::material_paint::ScalarBrush::None) {
-      copy_v3_fl(color_f, bke::material_paint::brush_value(s->painter->scalar, color[0], true) * strength);
+      const float red = s->painter->channel_value.value_or(color[0]);
+      copy_v3_fl(color_f, bke::material_paint::brush_value(s->painter->scalar, red, true) * strength);
     }
     else {
       copy_v3_v3(color_f, color);
@@ -2157,9 +2164,8 @@ void paint_2d_bucket_fill(const bContext *C,
 void paint_2d_gradient_fill(
     const bContext *C, Brush *br, const float mouse_init[2], const float mouse_final[2], void *ps)
 {
-  SpaceImage *sima = CTX_wm_space_image(C);
-  Image *ima = sima->image;
   ImagePaintState *s = static_cast<ImagePaintState *>(ps);
+  Image *ima = s->image;
 
   ImBuf *ibuf;
   int x_px, y_px;
