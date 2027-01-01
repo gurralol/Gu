@@ -1768,7 +1768,11 @@ static const char *edit_layer(bContext *C, Object &object, Material &material, w
   if (ELEM(action, InstallGraph, InstallGraphMask)) {
     return install_graph(main, stack, op);
   }
+  Vector<int> tiles;
   if (action == Start) {
+    if (const char *error = native_parse_tiles(RNA_string_get(op.ptr, "tiles"), tiles)) {
+      return error;
+    }
     action = AddPaint;
   }
   const std::string uid = RNA_string_get(op.ptr, "uid");
@@ -2277,7 +2281,7 @@ static const char *edit_layer(bContext *C, Object &object, Material &material, w
     const float clear[4] = {};
     if (const char *error = create_canvas(main, stack, name.c_str(), height || (vector && action != AddOutput),
                                            mask || !color_channel(owner->role),
-                                           mask ? white : clear, created))
+                                           mask ? white : clear, created, tiles))
     {
       return error;
     }
@@ -2455,6 +2459,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_enum(ot->srna, "location", locations, 0, "Location", "Destination next to the source item");
   RNA_def_enum(ot->srna, "action", actions, AddPaint, "Action", "Layer command");
   RNA_def_int(ot->srna, "resolution", 2048, 32, 8192, "Resolution", "Canvas size", 32, 8192);
+  RNA_def_string(ot->srna, "tiles", nullptr, 1024, "Tiles", "UDIM numbers for a new stack, 1001 when empty");
   RNA_def_string(ot->srna, "uid", nullptr, 64, "Item", "Edited item or parent identifier");
   RNA_def_string(ot->srna, "name", "Paint", 64, "Name", "New item name");
   RNA_def_string(ot->srna, "source_uid", nullptr, 64, "Source", "Lower layer for an anchor");

@@ -80,14 +80,18 @@ bool vector_channel(StringRef role);
 bool channel_pattern(StringRef role);
 const char *output_roles(const MaterialPaintData &stack, Vector<const char *> &roles);
 
-/** Allocate a source or output with the same tile layout as the material. */
+/** Allocate a source or output with the same tile layout as the material, unless it is given. */
 const char *create_canvas(Main &main,
                           const MaterialPaintData &stack,
                           const char *name,
                           bool floating,
                           bool data,
                           const float initial[4],
-                          Image *&image);
+                          Image *&image,
+                          Span<int> tiles = {});
+
+/** UDIM numbers of the material. A material without tiled images has 1001. */
+Vector<int> tile_numbers(const MaterialPaintData &stack);
 
 /** Bake all tiles of one channel. Caller owns any allocated image, even on failure. */
 const char *bake_output(Main &main,

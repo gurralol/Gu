@@ -1,6 +1,7 @@
 # Native texture paint in Gu (Beta)
 
-**Start a new project in the local Gu beta.** Use one UV tile per material.
+**Start a new project in the local Gu beta.** A material can use
+one or several UV tiles.
 Keep an untouched master and its external files. Saving a native project in an
 older build can lose the layers. This build has no legacy layer backend or
 project converter.
@@ -12,6 +13,11 @@ project converter.
    The workspace and editors stay as they are. If the mesh has no UVs, use
    **Create Paint UVs** first. Solid and wireframe 3D views switch to Material
    Preview so the paint is visible.
+   Leave **UV Tiles** empty to use every UDIM tile of the material's UVs, or
+   type the ones you want, such as `1001, 1003`. UVs that cross tile borders
+   start with 1001. Faces on a tile you left out show pink, and brushes skip
+   them. To add tiles later, click the plus beside the resolution below the
+   layers. Your paint stays as it is, and undo removes the new tiles.
 2. Paint in the 3D view. **Brush Paints On** decides what a stroke changes:
    Color, Roughness, Metallic, Height or the Mask. A plus means the canvas is
    created when you click it. Value channels show a slider. The brush color
@@ -46,8 +52,8 @@ project converter.
    leather, stone, pottery, wood or weathered steel. **Smart Mask** in the plus
    beside Effects limits the selected layer to edges, cavities, upward faces,
    scratches and more, 18 in all. Both read the shape of the mesh. The maps
-   are made the first time and reused until the mesh changes. With UDIM tiles,
-   bind the maps by hand first.
+   are made the first time, for all UV tiles, and reused until the mesh changes.
+   Adding tiles makes them again. Maps you bound by hand need binding again.
 4. Standard Principled materials show the paint automatically. For a custom
    shader, choose **Show on Model**. The **More** menu holds Inspect Channel,
    Save Material Asset, Bind Mesh Map, **Reconnect Live Preview**, **Use Fixed
@@ -85,7 +91,7 @@ project converter.
 
 - Use local meshes and materials. Group or layer deletion requires unlocked
   layers, no incoming anchors and no animated paint channels on the material.
-- Custom UDIM setup, the full shelf and Designer, sculpt-to-paint transfer,
+- The full shelf and Designer, sculpt-to-paint transfer,
   packaging and template exports are pending in
   [Phase B](../PAINTING_RESUME.md). Weathered Painted Steel and EXR export
   are available now. Painting in a standard Blender image remains available.

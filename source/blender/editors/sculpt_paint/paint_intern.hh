@@ -563,6 +563,9 @@ void PAINT_OT_image_paint(wmOperatorType *ot);
 void PAINT_OT_native_check_sources(wmOperatorType *ot);
 void PAINT_OT_native_evaluate(wmOperatorType *ot);
 Image *native_copy_canvas(Main &main, Image &image);
+/** Read UDIM numbers separated by spaces or commas, sorted and without duplicates. */
+const char *native_parse_tiles(StringRef text, Vector<int> &tiles);
+void PAINT_OT_native_tiles(wmOperatorType *ot);
 void PAINT_OT_native_record(wmOperatorType *ot);
 void PAINT_OT_native_record_draw(wmOperatorType *ot);
 void PAINT_OT_native_layer(wmOperatorType *ot);

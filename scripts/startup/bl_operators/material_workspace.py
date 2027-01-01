@@ -76,12 +76,93 @@ class MATERIAL_OT_paint_unwrap(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def stack_tiles(stack):
+    """UDIM numbers of the canvases, 1001 without tiles."""
+    return sorted({tile.number for item in stack.entries if item.image and item.image.source == 'TILED'
+                   for tile in item.image.tiles}) or [1001]
+
+
+def uv_tiles(obj, mat):
+    """UDIM tiles that the faces of a material use, or 1001 when its UVs repeat across tiles."""
+    import numpy as np
+    mesh = obj.data
+    slots = [i for i, slot in enumerate(obj.material_slots) if slot.material == mat]
+    layer = mesh.uv_layers.active
+    if not layer or not mesh.polygons:
+        return [1001]
+    starts = np.empty(len(mesh.polygons), np.int32)
+    materials = np.empty(len(mesh.polygons), np.int32)
+    mesh.polygons.foreach_get('loop_start', starts)
+    mesh.polygons.foreach_get('material_index', materials)
+    uv = np.empty(len(layer.uv)*2, np.float32)
+    layer.uv.foreach_get('vector', uv)
+    uv = uv.reshape(-1, 2)
+    used = np.isin(np.clip(materials, 0, max(0, len(obj.material_slots)-1)), slots)
+    # A corner on the border of a tile belongs to the tile of its face.
+    low = np.floor(np.minimum.reduceat(uv, starts)[used] + 1e-4).astype(int)
+    high = np.ceil(np.maximum.reduceat(uv, starts)[used] - 1e-4).astype(int) - 1
+    high = np.maximum(high, low)
+    if not len(low) or (low != high).any() or (low < 0).any() or (low[:, 0] > 9).any() or (low[:, 1] > 99).any():
+        return [1001]
+    return np.unique(1001 + low[:, 0] + 10*low[:, 1]).tolist()
+
+
+def publish_live(operator, mat):
+    """Connect new output images after the tiles or channels changed."""
+    if mat.get("_gu_native_live_v1"):
+        try:
+            bpy.ops.paint.native_publish(live=True)
+        except RuntimeError as error:
+            operator.report({'WARNING'}, f"Use Reconnect Live Preview. {error}")
+
+
+class MATERIAL_OT_native_tiles(bpy.types.Operator):
+    """Add empty UV tiles to every canvas of this material. Existing paint stays as it is"""
+    bl_idname = "material.native_tiles"
+    bl_label = "Add UV Tiles"
+    bl_options = {'UNDO'}
+    tiles: bpy.props.StringProperty(name="Tiles", description="UDIM numbers to add, such as 1002, 1011")
+
+    @classmethod
+    def poll(cls, context):
+        mat = getattr(context.object, 'active_material', None)
+        return bool(mat and mat.is_editable and mat.native_paint.version and context.object.type == 'MESH')
+
+    def invoke(self, context, event):
+        mat = context.object.active_material
+        existing = stack_tiles(mat.native_paint)
+        missing = [t for t in uv_tiles(context.object, mat) if t not in existing]
+        self.tiles = ", ".join(map(str, missing or [max(existing)+1]))
+        return context.window_manager.invoke_props_dialog(self, confirm_text="Add Tiles")
+
+    def draw(self, context):
+        existing = stack_tiles(context.object.active_material.native_paint)
+        self.layout.label(text="Now: " + ", ".join(map(str, existing)))
+        self.layout.prop(self, "tiles")
+
+    def execute(self, context):
+        from .material_native import refresh_maps
+        mat = context.object.active_material
+        try:
+            bpy.ops.paint.native_tiles('EXEC_DEFAULT', False, tiles=self.tiles)
+        except RuntimeError as error:
+            self.report({'WARNING'}, str(error).removeprefix("Error: ").strip())
+            return {'CANCELLED'}
+        by_hand = refresh_maps(context, mat)
+        if by_hand:
+            self.report({'WARNING'}, "Bind these mesh maps again to cover the new tiles: " + ", ".join(by_hand))
+        publish_live(self, mat)
+        sync()
+        return {'FINISHED'}
+
+
 class MATERIAL_OT_native_start(bpy.types.Operator):
     """Create the first paint layer and start brushing in the current workspace"""
     bl_idname = "material.native_start"
     bl_label = "Start Painting"
     bl_options = {'UNDO'}
     resolution: bpy.props.IntProperty(default=2048, min=32, max=8192)
+    tiles: bpy.props.StringProperty(description="UDIM numbers such as 1001, 1003. Empty to use the tiles of the UVs")
 
     @classmethod
     def poll(cls, context):
@@ -92,8 +173,15 @@ class MATERIAL_OT_native_start(bpy.types.Operator):
 
     def execute(self, context):
         mat = context.object.active_material
-        if bpy.ops.paint.native_layer(action='START', name="Paint", resolution=self.resolution) != {'FINISHED'}:
+        tiles = self.tiles.strip() or " ".join(map(str, uv_tiles(context.object, mat)))
+        try:
+            bpy.ops.paint.native_layer(action='START', name="Paint", resolution=self.resolution, tiles=tiles)
+        except RuntimeError as error:
+            self.report({'WARNING'}, str(error).removeprefix("Error: ").strip())
             return {'CANCELLED'}
+        numbers = stack_tiles(mat.native_paint)
+        if len(numbers) > 1:
+            self.report({'INFO'}, "Started with UV tiles " + ", ".join(map(str, numbers)))
         context.tool_settings.image_paint.mode = 'MATERIAL'
         if standard_shader(mat):
             try:
@@ -275,6 +363,7 @@ class MATERIAL_OT_native_delete(bpy.types.Operator):
 
 classes = (
     MATERIAL_OT_new_paint_material,
+    MATERIAL_OT_native_tiles,
     MATERIAL_OT_native_canvas,
     MATERIAL_OT_native_stroke_canvases,
     MATERIAL_OT_native_target,

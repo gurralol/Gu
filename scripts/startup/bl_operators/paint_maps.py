@@ -83,11 +83,11 @@ def vertex_ao(mesh, count=24):
     return values
 
 
-def rasterize(mesh, slots, size, mode, *, classic=False):
+def rasterize(mesh, slots, size, mode, *, classic=False, tile=1001):
     import numpy as np
     if mode in CREASE_ROLES and not classic:
         from .material_bake_surface import geometry_map
-        return geometry_map(mesh, slots, size, mode, radius=CREASE_RADIUS)
+        return geometry_map(mesh, slots, size, mode, radius=CREASE_RADIUS, tile=tile)
     rgba = np.zeros((size, size, 4), dtype=np.float32)
     if mode in {'CURVATURE', 'CAVITY'}:
         bend = vertex_curvature(mesh)
@@ -96,7 +96,7 @@ def rasterize(mesh, slots, size, mode, *, classic=False):
         points = (points - points.min(axis=0)) / np.maximum(np.ptp(points, axis=0), 1e-9)
     elif mode == 'AO':
         visibility = vertex_ao(mesh)
-    for y, x, tri, weights in fragments(mesh, slots, size):
+    for y, x, tri, weights in fragments(mesh, slots, size, tile):
         if mode in {'CURVATURE', 'CAVITY'}:
             signed = weights @ bend[list(tri.vertices)]
             value = .5 + .5*signed if mode == 'CURVATURE' else np.maximum(-signed, 0)
@@ -113,8 +113,54 @@ def rasterize(mesh, slots, size, mode, *, classic=False):
             rgba[y, x, :3] = 1
         rgba[y, x, 3] = 1
     if not rgba[:, :, 3].any():
-        raise ValueError("No UV area for this material in tile 1001")
+        raise ValueError(f"No UV area for this material in tile {tile}")
     return rgba
+
+
+def rasterize_tiles(mesh, slots, size, mode, tiles):
+    """Maps by tile number. Tiles without faces stay empty, as long as one has some."""
+    import numpy as np
+    result, error = {}, None
+    for tile in tiles:
+        try:
+            result[tile] = rasterize(mesh, slots, size, mode, tile=tile)
+        except ValueError as problem:
+            error = problem
+    if not result:
+        raise error
+    return {tile: result.get(tile, np.zeros((size, size, 4), np.float32)) for tile in tiles}
+
+
+def store_tiles(image, maps):
+    """Replace the pixels of an image that has the same tiles."""
+    for tile in image.tiles:
+        tile.pixels.foreach_set(maps[tile.number if image.source == 'TILED' else 1001].ravel())
+    image.update()
+    image.pack()
+
+
+def packed_tiles(name, maps):
+    """Packed map with Channel Packed alpha for one or several UDIM tiles."""
+    if list(maps) == [1001]:
+        return packed_map(name, maps[1001], channel_packed=True)
+    size = len(next(iter(maps.values())))
+    image = bpy.data.images.new(name, size, size, alpha=True, float_buffer=True, tiled=True)
+    try:
+        image.colorspace_settings.name = 'Non-Color'
+        image.alpha_mode = 'CHANNEL_PACKED'
+        image.filepath_raw = f"//paint/{image.session_uid}_{name}.<UDIM>.exr"
+        with bpy.context.temp_override(edit_image=image):
+            for number in maps:
+                if number != 1001:
+                    bpy.ops.image.tile_add(number=number, count=1, width=size, height=size, float=True,
+                                           alpha=True, color=(0, 0, 0, 0), fill=True)
+        if 1001 not in maps:
+            image.tiles.remove(next(tile for tile in image.tiles if tile.number == 1001))
+        store_tiles(image, maps)
+        return image
+    except Exception:
+        bpy.data.images.remove(image)
+        raise
 
 
 def packed_map(name, rgba, *, channel_packed=False):

@@ -1298,7 +1298,12 @@ def draw_native_paint(layout, context, material, *, compact=False):
     row.operator_context = 'INVOKE_DEFAULT'
     row.operator("paint.native_export", text="Export Textures", icon='EXPORT')
     row.menu("MATERIAL_MT_native_more")
-    layout.label(text=f"{stack.resolution} × {stack.resolution} px")
+    from bl_operators.material_workspace import stack_tiles
+    tiles = stack_tiles(stack)
+    row = layout.row()
+    row.label(text=f"{stack.resolution} × {stack.resolution} px"
+              + (f", UV tiles {', '.join(map(str, tiles[:4]))}{'…' if len(tiles) > 4 else ''}" if tiles != [1001] else ""))
+    row.operator("material.native_tiles", text="", icon='ADD')
 
 
 def draw_native_layer(layout, context, stack, layer, compact):
@@ -1381,8 +1386,10 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     if material.users - int(material.use_fake_user) > 1 or shared:
         layout.label_multiline(text="Painting affects all users of this material", icon='INFO')
     layout.prop(material, "paint_resolution")
+    layout.prop(material, "paint_tiles", placeholder="From UVs")
     op = layout.operator("material.native_start", text="Start Painting", icon='TPAINT_HLT')
     op.resolution = material.paint_resolution
+    op.tiles = material.paint_tiles
 
 
 class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):

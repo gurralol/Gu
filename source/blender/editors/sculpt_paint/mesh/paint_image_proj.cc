@@ -79,6 +79,7 @@
 #include "BKE_main_invariants.hh"
 #include "BKE_material.hh"
 #include "BKE_material_paint.hh"
+#include "BKE_material_paint_eval.hh"
 #include "BKE_mesh.hh"
 #include "BKE_mesh_mapping.hh"
 #include "BKE_node.hh"
@@ -352,6 +353,8 @@ struct ProjPaintState {
   int image_tot;
   /** Fail before the first dab if a participating native canvas cannot be used. */
   bool invalid_native_target;
+  /** Some faces are on UDIM tiles that their native material does not have. */
+  bool skipped_native_tile;
   bool record_only;
   /** Borrowed for the duration of a read-only layer clone transaction. */
   ImBuf *record_clone;
@@ -614,6 +617,16 @@ static int project_paint_face_paint_tile(Image *ima, const float *uv)
   return 1001 + 10 * ty + tx;
 }
 
+/** The first corner may lie on the border of the next tile, so use the center. */
+static int project_paint_tri_paint_tile(Image *ima,
+                                        const float *uv1,
+                                        const float *uv2,
+                                        const float *uv3)
+{
+  const float center[2] = {(uv1[0] + uv2[0] + uv3[0]) / 3.0f, (uv1[1] + uv2[1] + uv3[1]) / 3.0f};
+  return project_paint_face_paint_tile(ima, center);
+}
+
 static Material *tex_get_material(const ProjPaintState *ps, int face_i)
 {
   int mat_nr = 0;
@@ -828,7 +841,7 @@ static bool project_paint_PickColor(
     tile_number = project_paint_face_paint_tile(ima, ps->poly_to_loop_uv_single.value());
   }
   else {
-    tile_number = project_paint_face_paint_tile(ima, tri_uv[0]);
+    tile_number = project_paint_tri_paint_tile(ima, tri_uv[0], tri_uv[1], tri_uv[2]);
   }
   /* XXX get appropriate ImageUser instead */
   ImageUser iuser;
@@ -1305,8 +1318,9 @@ static bool check_seam(const ProjPaintState *ps,
                                                     ps->poly_to_loop_uv_single.value());
         }
         else {
-          tile = project_paint_face_paint_tile(tpage, tri_uv[0]);
-          orig_tile = project_paint_face_paint_tile(orig_tpage, orig_tri_uv[0]);
+          tile = project_paint_tri_paint_tile(tpage, tri_uv[0], tri_uv[1], tri_uv[2]);
+          orig_tile = project_paint_tri_paint_tile(
+              orig_tpage, orig_tri_uv[0], orig_tri_uv[1], orig_tri_uv[2]);
         }
 
         BLI_assert(i1_fidx != -1);
@@ -3756,7 +3770,7 @@ static void project_bucket_init(const ProjPaintState *ps,
 
       /* Image context switching */
       tpage = project_paint_face_paint_image(ps, tri_index);
-      int tile = project_paint_face_paint_tile(tpage, tri_uv[0]);
+      int tile = project_paint_tri_paint_tile(tpage, tri_uv[0], tri_uv[1], tri_uv[2]);
       if (tpage_last != tpage || tile_last != tile) {
         tpage_last = tpage;
         tile_last = tile;
@@ -4640,7 +4654,8 @@ static int project_paint_prepare_image_index(ProjPaintState *ps,
     int native_size = 0;
     if (ps->do_material_slots && !ps->do_stencil_brush) {
       /* Check each unique image/tile only once. An undefined UDIM must never fall
-       * back to another tile or allow just the other half of the stroke through. */
+       * back to another tile. Artists may leave a tile out of the whole material, so skip its
+       * faces and report them. A canvas that lost a tile of its material is damaged. */
       for (int i = 0; i < ps->ob->totcol; i++) {
         const Material *material = ps->mat_array[i];
         if (material && material->native_paint.version &&
@@ -4650,7 +4665,15 @@ static int project_paint_prepare_image_index(ProjPaintState *ps,
           if (tpage->source == IMA_SRC_TILED) {
             const ImageTile *requested = BKE_image_get_tile(tpage, tile);
             if (!requested || requested->tile_number != tile) {
-              ps->invalid_native_target = true;
+              if (bke::material_paint::tile_numbers(material->native_paint).contains(tile)) {
+                ps->invalid_native_target = true;
+              }
+              else {
+                ps->skipped_native_tile = true;
+              }
+              state.ima = tpage;
+              state.tile = tile;
+              state.image_index = -1;
               return -1;
             }
           }
@@ -4789,7 +4812,9 @@ static void project_paint_prepare_all_faces(ProjPaintState *ps,
     }
     else {
       ps->poly_to_loop_uv[tri_faces[tri_index]] = uv_map_base;
-      tile = project_paint_face_paint_tile(tpage, uv_map_base[corner_tris[tri_index][0]]);
+      const int3 &tri = corner_tris[tri_index];
+      tile = project_paint_tri_paint_tile(
+          tpage, uv_map_base[tri[0]], uv_map_base[tri[1]], uv_map_base[tri[2]]);
     }
 
 #ifndef PROJ_DEBUG_NOSEAMBLEED
@@ -6617,6 +6642,15 @@ void *paint_proj_new_stroke(bContext *C,
       BKE_brush_size_set(ps_handle->paint, ps_handle->brush, ps_handle->orig_brush_size);
       goto fail;
     }
+    if (i == 0 && ps->skipped_native_tile) {
+      if (ps->image_tot == 0) {
+        BKE_report(reports, RPT_ERROR, "These faces have no UV tile. Use Add UV Tiles below the layers");
+        project_paint_end(ps);
+        BKE_brush_size_set(ps_handle->paint, ps_handle->brush, ps_handle->orig_brush_size);
+        goto fail;
+      }
+      BKE_report(reports, RPT_INFO, "Skipped faces without a UV tile. Use Add UV Tiles to paint them");
+    }
     /* Shared views index into the first view's `projImages`. */
     BLI_assert(ps->image_tot == ps_handle->ps_views[0]->image_tot);
 
@@ -6969,7 +7003,8 @@ static wmOperatorStatus texture_paint_camera_project_exec(bContext *C, wmOperato
     return OPERATOR_CANCELLED;
   }
 
-  if (ps.invalid_native_target) {
+  /* A projection covers every visible face, so a missing tile would lose part of it. */
+  if (ps.invalid_native_target || ps.skipped_native_tile) {
     project_paint_end(&ps);
     scene.toolsettings->imapaint.flag &= ~IMAGEPAINT_DRAWING;
     BKE_brush_size_set(ps.paint, ps.brush, orig_brush_size);

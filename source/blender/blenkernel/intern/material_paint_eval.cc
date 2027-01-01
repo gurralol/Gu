@@ -3083,13 +3083,32 @@ Span<float4> snapshot_pixels(const Snapshot &snapshot)
   return snapshot.output;
 }
 
+Vector<int> tile_numbers(const MaterialPaintData &stack)
+{
+  Set<int> numbers;
+  for (const PaintStackItem &item : stack.items) {
+    if (item.image && item.image->source == IMA_SRC_TILED) {
+      for (const ImageTile &tile : item.image->tiles) {
+        numbers.add(tile.tile_number);
+      }
+    }
+  }
+  if (numbers.is_empty()) {
+    numbers.add(1001);
+  }
+  Vector<int> result(numbers.begin(), numbers.end());
+  std::sort(result.begin(), result.end());
+  return result;
+}
+
 const char *create_canvas(Main &main,
                           const MaterialPaintData &input,
                           const char *name,
                           const bool floating,
                           const bool data,
                           const float initial[4],
-                          Image *&image)
+                          Image *&image,
+                          const Span<int> tiles)
 {
   image = nullptr;
   if (input.resolution < 1 || input.resolution > 8192) {
@@ -3108,7 +3127,12 @@ const char *create_canvas(Main &main,
       }
     }
   }
-  if (!tiled) {
+  if (!tiles.is_empty()) {
+    numbers.clear();
+    numbers.add_multiple(tiles);
+    tiled = numbers.size() > 1 || !numbers.contains(1001);
+  }
+  else if (!tiled) {
     numbers.add(1001);
   }
   if (numbers.is_empty()) {

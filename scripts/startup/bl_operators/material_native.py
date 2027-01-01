@@ -121,11 +121,11 @@ def target(context):
     return obj
 
 
-def map_signature(mesh, slots, size):
+def map_signature(mesh, slots, size, tiles=(1001,)):
     """Hash of everything a mesh map depends on, to reuse it while the mesh is unchanged."""
     import hashlib
     import numpy as np
-    digest = hashlib.sha256(repr((sorted(slots), size)).encode())
+    digest = hashlib.sha256(repr((sorted(slots), size, *tiles)).encode())
 
     def add(items, name, dtype, width=1):
         values = np.empty(len(items)*width, dtype=dtype)
@@ -141,16 +141,40 @@ def map_signature(mesh, slots, size):
     return digest.hexdigest()
 
 
+def refresh_maps(context, mat):
+    """Make the automatic mesh maps again for the current tiles. Return the names of maps bound by hand."""
+    from .material_workspace import stack_tiles
+    from .paint_maps import rasterize_tiles, store_tiles
+    obj, stack = context.object, mat.native_paint
+    groups = {item.uid for item in stack.entries if item.kind == 'GROUP' and item.role == 'GRAPH_MAPS'}
+    maps = {item.image: item.role for item in stack.entries if item.image and item.image.get("gu_map_signature")}
+    by_hand = [item.name for item in stack.entries if item.image and item.parent_uid in groups
+               and item.image not in maps]
+    if maps:
+        tiles = stack_tiles(stack)
+        slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == mat}
+        evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
+        mesh = evaluated.to_mesh()
+        try:
+            signature = map_signature(mesh, slots, stack.resolution, tiles)
+            for image, role in maps.items():
+                store_tiles(image, rasterize_tiles(mesh, slots, stack.resolution, role, tiles))
+                image["gu_map_signature"] = signature
+        finally:
+            evaluated.to_mesh_clear()
+    return by_hand
+
+
 def native_recipe(context, mat, action, *, required=None, **settings):
     """Stage destination bakes before installing the group or wear mask."""
-    from .paint_maps import packed_map, rasterize
+    from .material_workspace import stack_tiles
+    from .paint_maps import packed_tiles, rasterize_tiles
     obj = target(context)
     stack = mat.native_paint
     layer = native_layer(stack)
     if not layer:
         raise ValueError("Select a native paint layer")
-    numbers = {tile.number for item in stack.entries if item.image and item.image.source == 'TILED'
-               for tile in item.image.tiles}
+    numbers = stack_tiles(stack)
     groups = {item.uid for item in stack.entries if item.kind == 'GROUP' and item.role == 'GRAPH_MAPS'}
     bound = {item.role: item for item in stack.entries if item.parent_uid in groups}
     slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == mat}
@@ -176,16 +200,13 @@ def native_recipe(context, mat, action, *, required=None, **settings):
                     raise ValueError(f"Bind a current {role} map")
                 image = entry.image
             else:
-                if numbers and numbers != {1001}:
-                    raise ValueError(f"Bind a packed {role} map for all tiles")
                 if mesh is None:
                     mesh = evaluated.to_mesh()
-                    signature = map_signature(mesh, slots, stack.resolution)
+                    signature = map_signature(mesh, slots, stack.resolution, numbers)
                 image = next((item.image for item in stack.entries if item.image and item.role == role
                               and item.image.get("gu_map_signature") == signature), None)
                 if image is None:
-                    rgba = rasterize(mesh, slots, stack.resolution, role)
-                    image = packed_map(role, rgba, channel_packed=True)
+                    image = packed_tiles(role, rasterize_tiles(mesh, slots, stack.resolution, role, numbers))
                     image["gu_map_signature"] = signature
                     created.append(image)
             ids[index] = image.session_uid
@@ -363,6 +384,7 @@ class MATERIAL_OT_set_batch(bpy.types.Operator):
         return bool(obj and obj.type == 'MESH' and obj.is_editable and obj.data.uv_layers.active)
 
     def execute(self, context):
+        from .material_workspace import standard_shader, uv_tiles
         obj = context.object
         original = obj.active_material_index
         try:
@@ -374,10 +396,11 @@ class MATERIAL_OT_set_batch(bpy.types.Operator):
                     self.report({'WARNING'}, f"Skipped linked material {mat.name}")
                     continue
                 obj.active_material_index = index
-                if bpy.ops.paint.native_layer(action='START', resolution=mat.paint_resolution) != {'FINISHED'}:
+                tiles = " ".join(map(str, uv_tiles(obj, mat)))
+                if bpy.ops.paint.native_layer(action='START', resolution=mat.paint_resolution,
+                                              tiles=tiles) != {'FINISHED'}:
                     self.report({'WARNING'}, f"Could not initialize {mat.name}")
                     break
-                from .material_workspace import standard_shader
                 if standard_shader(mat):
                     bpy.ops.paint.native_publish(live=True)
         except RuntimeError as error:
@@ -402,10 +425,13 @@ classes = (
 
 def register():
     bpy.types.Material.paint_checked = bpy.props.BoolProperty(name="Include in Setup", default=True)
+    bpy.types.Material.paint_tiles = bpy.props.StringProperty(
+        name="UV Tiles", description="UDIM numbers to paint on, such as 1001, 1003. Empty to use the tiles of the UVs")
     bpy.types.Material.paint_resolution = bpy.props.IntProperty(
         name="Resolution", default=2048, min=32, max=8192, description="Width and height of each paint canvas")
 
 
 def unregister():
     del bpy.types.Material.paint_checked
+    del bpy.types.Material.paint_tiles
     del bpy.types.Material.paint_resolution

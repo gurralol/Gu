@@ -86,6 +86,7 @@ set(SRC
   mesh/paint_native.cc
   mesh/paint_native_layer.cc
   mesh/paint_native_record.cc
+  mesh/paint_native_tiles.cc
   mesh/paint_native_region.cc
   mesh/paint_native_region.hh
   mesh/paint_native_path.cc
