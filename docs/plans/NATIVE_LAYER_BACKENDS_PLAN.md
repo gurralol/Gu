@@ -75,7 +75,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4v Convert top-level Designer filters and verify regeneration against edited lower layers after reload.
 - [x] 15.4w Preserve optional Designer output bindings and require matching channel sets before migration.
 - [x] 15.4x Migrate packed Designer input maps across sparse tiles and regenerate without legacy bakes.
-- [ ] 15.4y Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4y Preserve V1 lighting, edge, cavity, shadow tint and packed inputs during conversion.
+- [ ] 15.4z Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -905,6 +906,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4x — native_raster converted SCULPT_RELIEF inputs for 1001 and 1003, refused stale tile 1003 and reproduced both tiles after clearing legacy maps, saving, reopening and regenerating. native_mesh_maps and frozen import passed.
 
 17.3ac — Built Gu. native_style matched reference edge light, cavity shading and tinted lighting within 1e-6 for full and quarter size. Stale light input failed explicitly. Brush, undo and migration cases passed.
+
+15.4y — native_style rejected stale LIGHT, preserved original pigment and settings and reproduced recalculated pixels after a lighting edit and restore. Saved pigment reopened exactly. Frozen import corpus passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

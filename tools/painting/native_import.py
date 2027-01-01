@@ -735,6 +735,13 @@ def check_generator(stack, effect, role, world_matrix):
         raise ValueError(f"{effect.name} requires a current {role} bake at its own radius")
 
 
+def style_maps(style):
+    if style.edge or style.cavity:
+        yield 'CURVATURE'
+    if style.lighting:
+        yield 'LIGHT'
+
+
 def map_tiles(stack, role):
     from bl_operators.material_bake import map_key
     for number in paint_stack.tile_numbers(stack):
@@ -1174,8 +1181,13 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
         if layer.is_filter:
             style = layer.style
             if (not layer.pigment or layer.group or style.seed > 16777215 or
-                    style.lighting or style.edge or style.cavity or layer.color_settings.pattern != 'NONE'):
+                    layer.color_settings.pattern != 'NONE'):
                 yield f"{layer.name} needs advanced stylization bindings"
+            for role in style_maps(style):
+                try:
+                    tuple(map_tiles(stack, role))
+                except ValueError as error:
+                    yield str(error)
         if layer.raster:
             from bl_operators.material_flatten import stored
             images = stored(layer)
@@ -1398,6 +1410,9 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                 control('STYLE_SHADOW', (*style.shadow, 1))
                 control('STYLE_MIDDLE', (*style.middle, 1))
                 control('STYLE_LIGHT', (*style.light, 1))
+                control('STYLE_RELIEF', (style.cavity, 0, 0, 0), style.edge)
+                control('STYLE_SHADE', (*style.shade_tint, 1), style.lighting)
+                graph_maps.update(style_maps(style))
             if layer.pattern.kind != 'NONE' or layer.baked_mask:
                 if layer.baked_mask:
                     source = native.add('EFFECT', name='Baked Pattern', parent_uid=item.uid,

@@ -199,9 +199,21 @@ def migration():
     image.pack()
     assert bpy.ops.material.paint_style(create=True) == {'FINISHED'}
     original = mat.paint_stack.active
+    from bl_operators import paint_maps
+    rng = np.random.default_rng(42)
+    for name in ('CURVATURE', 'LIGHT'):
+        entry = mat.paint_stack.maps.add()
+        entry.name = name
+        entry.image = paint_maps.packed_map(name, rng.random((128, 128, 4), dtype=np.float32),
+                                            channel_packed=True)
+        entry.signature = paint_maps.fingerprint(obj.data, {0}, 128)
+    original.style.edge, original.style.cavity, original.style.lighting = .45, .2, .7
     original.style.finish = .41
     assert bpy.ops.material.paint_style() == {'FINISHED'}
     assert bpy.ops.material.paint_stack_pack() == {'FINISHED'}
+    entry.stale = True
+    assert any("Rebake and pack LIGHT" in problem for problem in native_import.issues(mat))
+    entry.stale = False
     expected = dict(maps(mat))['color']
     copy = native_import.convert_copy(mat, detach=True)
     obj.active_material = copy
@@ -216,6 +228,13 @@ def migration():
     saved.hidden = True
     new = evaluate('color')
     assert np.any(first != new)
+    lighting = next(e for e in stack.entries if e.role == 'STYLE_SHADE')
+    strength = lighting.opacity
+    assert strength == original.style.lighting
+    lighting.opacity = 0
+    assert np.any(new != evaluate('color'))
+    lighting.opacity = strength
+    np.testing.assert_array_equal(new, evaluate('color'))
     saved.hidden = False
     np.testing.assert_array_equal(evaluate('color'), first)
     with tempfile.TemporaryDirectory() as folder:
