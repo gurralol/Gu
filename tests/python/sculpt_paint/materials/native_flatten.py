@@ -107,3 +107,49 @@ def sparse():
 
 
 sparse()
+
+
+def live_copies(folder):
+    bpy.ops.wm.read_factory_settings()
+    obj = bpy.context.object
+    mat = obj.active_material
+    assert op(action='START', resolution=64) == {'FINISHED'}
+    assert bpy.ops.paint.native_record(region_face=0) == {'FINISHED'}
+    uid = mat.native_paint.active_uid
+    painted = mat.native_paint.entries[uid].image
+    original = painted['_gu_native_dabs']['base']
+    assert bpy.ops.paint.native_publish(live=True) == {'FINISHED'}
+    assert op(action='FILL', color=(.21, .5, .76, 1)) == {'FINISHED'}
+
+    def outputs(material):
+        return {n.get('_gu_native_output_v1'): n.image for n in material.node_tree.nodes
+                if n.type == 'TEX_IMAGE' and n.get('_gu_native_output_v1')}
+
+    expected = {mat.name: (.21, .5, .76)}
+    for mode, value in (('MERGE', .38), ('FLATTEN', .81)):
+        assert op(action=mode, name=mode) == {'FINISHED'}
+        result = bpy.data.materials[mode]
+        assert set(outputs(result).values()).isdisjoint(outputs(mat).values())
+        if mode == 'MERGE':
+            copied = result.native_paint.entries[uid].image
+            assert copied != painted and copied['_gu_native_dabs']['base'] != original
+        obj.active_material = result
+        expected[mode] = (value, .2, .4)
+        assert op(action='FILL', color=(*expected[mode], 1)) == {'FINISHED'}
+        obj.active_material = mat
+    assert op(action='FILL', color=(.3, .6, .9, 1)) == {'FINISHED'}
+    expected[mat.name] = (.3, .6, .9)
+    for reopen in (False, True):
+        if reopen:
+            path = str(folder / 'live.blend')
+            bpy.ops.wm.save_as_mainfile(filepath=path)
+            bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+        for name, rgb in expected.items():
+            images = outputs(bpy.data.materials[name])
+            assert len(images) == 3 and all(i.users == 1 for i in images.values())
+            np.testing.assert_allclose(images[1].pixels[:4], (*rgb, 1), atol=1e-6)
+    print("PASS independent merged and flattened shader images and recorded bases after reload")
+
+
+with tempfile.TemporaryDirectory() as directory:
+    live_copies(Path(directory))

@@ -414,18 +414,20 @@ static const char *apply_revision(Main &main, Material &local, wmOperator &op, c
   return nullptr;
 }
 
-/** Copy a complete authored stack without switching the artist's material. The library
- * writer serializes packed files, so snapshot dirty pixels and all replay bases first. */
-static const char *snapshot_copy(Main &main, Scene *scene, Material &source, const char *name, int revision)
+static const char *copy_material_images(Main &main,
+                                        Material &source,
+                                        const char *name,
+                                        const bool include_sources,
+                                        Material *&result,
+                                        Vector<ID *> &ids)
 {
-  if (!name[0] || BKE_libblock_find_name(&main, ID_MA, name)) {
-    return "Choose an unused material name";
-  }
   Vector<Image *> images;
   Set<Image *> seen;
-  for (const PaintStackItem &item : source.native_paint.items) {
-    if (item.image && seen.add(item.image)) {
-      images.append(item.image);
+  if (include_sources) {
+    for (const PaintStackItem &item : source.native_paint.items) {
+      if (item.image && seen.add(item.image)) {
+        images.append(item.image);
+      }
     }
   }
   /* A copied material tree otherwise shares the live outputs, preventing updates
@@ -469,27 +471,43 @@ static const char *snapshot_copy(Main &main, Scene *scene, Material &source, con
     }
   }
   bke::id::IDRemapper remapper;
-  Vector<ID *> ids;
   for (Image *image : images) {
     Image *copy = native_copy_canvas(main, *image);
     if (!copy) {
+      Set<ID *> discard;
       for (ID *id : ids) {
-        BKE_id_free(&main, id);
+        discard.add(id);
       }
+      BKE_id_multi_delete(&main, discard);
       return "Unable to preserve packed paint data";
     }
     remapper.add(&image->id, &copy->id);
     ids.append(&copy->id);
   }
-  Material *result = id_cast<Material *>(BKE_id_copy(&main, &source.id));
+  result = id_cast<Material *>(BKE_id_copy(&main, &source.id));
   BKE_id_rename(main, result->id, name);
-  if (revision > 0) {
-    mark_revision(*result, revision);
-  }
   ids.append(&result->id);
   BKE_libblock_relink_multiple(&main, ids, ID_REMAP_TYPE_REMAP, remapper, ID_REMAP_SKIP_USER_CLEAR);
   for (ID *id : ids) {
     id_us_min(id);
+  }
+  return nullptr;
+}
+
+/** Copy a complete authored stack without switching the artist's material. The library
+ * writer serializes packed files, so snapshot dirty pixels and all replay bases first. */
+static const char *snapshot_copy(Main &main, Scene *scene, Material &source, const char *name, int revision)
+{
+  if (!name[0] || BKE_libblock_find_name(&main, ID_MA, name)) {
+    return "Choose an unused material name";
+  }
+  Vector<ID *> ids;
+  Material *result = nullptr;
+  if (const char *error = copy_material_images(main, source, name, true, result, ids)) {
+    return error;
+  }
+  if (revision > 0) {
+    mark_revision(*result, revision);
   }
   /* Pending live pixels may be newer than their packed bytes. Evaluate only
    * against the copied sources, leaving the original revision untouched. */
@@ -518,31 +536,18 @@ static const char *flatten_copy(
   if (const char *error = output_roles(input, roles)) {
     return error;
   }
-  Material *result = id_cast<Material *>(BKE_id_copy(&main, &source.id));
-  BKE_id_rename(main, result->id, name);
+  Material *result = nullptr;
+  Vector<ID *> ids;
+  if (const char *error = copy_material_images(main, source, name, merge, result, ids)) {
+    return error;
+  }
   MaterialPaintData &stack = result->native_paint;
   Vector<Image *> created;
   const auto bake = [&]() -> const char * {
     if (merge) {
-      Map<Image *, Image *> copies;
       for (PaintStackItem &item : stack.items) {
         if (item.kind == PAINT_STACK_LAYER) {
           item.flags |= Hidden;
-        }
-        if (item.image) {
-          Image *copy = copies.lookup_or_add_cb(item.image, [&]() {
-            Image *duplicate = native_copy_canvas(main, *item.image);
-            if (duplicate) {
-              created.append(duplicate);
-            }
-            return duplicate;
-          });
-          if (!copy) {
-            return "Cannot preserve the original paint canvases";
-          }
-          id_us_min(&item.image->id);
-          item.image = copy;
-          id_us_plus(&copy->id);
         }
       }
     }
@@ -588,17 +593,24 @@ static const char *flatten_copy(
     }
     return validate(stack);
   };
-  if (const char *error = bake()) {
-    BKE_id_free(&main, result);
-    for (Image *image : created) {
-      BKE_id_free(&main, image);
+  const char *error = bake();
+  if (!error) {
+    error = refresh_live(*result, true);
+  }
+  if (error) {
+    Set<ID *> discard;
+    for (ID *id : ids) {
+      discard.add(id);
     }
+    for (Image *image : created) {
+      discard.add(&image->id);
+    }
+    BKE_id_multi_delete(&main, discard);
     return error;
   }
   for (Image *image : created) {
     id_us_min(&image->id);
   }
-  id_us_min(&result->id);
   id_fake_user_set(&result->id);
   BKE_texpaint_slot_refresh_cache(scene, result, nullptr);
   DEG_id_tag_update(&result->id, ID_RECALC_SHADING);
