@@ -21,7 +21,7 @@ enum class Op {
   Sin, Cos, Sqrt, Floor, Ceil, Clamp, Remap, Greater, Less, Equal, NotEqual, VectorAdd,
   VectorSubtract, VectorMultiply, Cross, Dot, Normalize, Length, ScalarPort,
   Noise, Directional, Fractal, Clouds, Grunge, Cells, CellEdge, CellID, Pattern,
-  Gray, Ramp, Curve, Gradient, SelectColor, Swatch, Hue, Adjust, Image, Count
+  Gray, Ramp, Curve, Gradient, SelectColor, Swatch, Hue, Adjust, Image, Component, Combine, SetAlpha, Blend, MaskCombine, Count
 };
 
 struct Instruction {
@@ -76,6 +76,34 @@ inline float4 execute(const Instruction &inst, const float4 a, const float4 b,
   const float4 p = inst.params;
   const float x = a.x, y = b.x;
   switch (inst.op) {
+    case Op::Component: return float4(a[int(p.x)]);
+    case Op::Combine: return float4(x, y, c.x, 1);
+    case Op::SetAlpha: return float4(a.xyz(), y);
+    case Op::Blend: {
+      const float bottom = std::clamp(a.w, 0.0f, 1.0f);
+      const float top = std::clamp(b.w, 0.0f, 1.0f) * (std::clamp(c.x, 0.0f, 1.0f) * p.y);
+      const float alpha = bottom + top * (1 - bottom);
+      if (!alpha) {
+        return float4(0);
+      }
+      const float3 base = a.xyz() * bottom * (1 - top);
+      const float3 rgb = !p.x ? b.xyz() * top + base :
+          b.xyz() * top * (1 - bottom) + base +
+          material_fields::blend(int(p.x), a.xyz(), b.xyz()) * bottom * top;
+      return float4(rgb / alpha, alpha);
+    }
+    case Op::MaskCombine: {
+      float value;
+      switch (int(p.x)) {
+        case 0: value = x * y; break;
+        case 1: value = std::max(x, y); break;
+        case 2: value = std::min(x, y); break;
+        case 3: value = x + y - x * y; break;
+        case 4: value = x - y; break;
+        default: value = std::abs(x - y); break;
+      }
+      return float4(std::clamp(x + p.y * (value - x), 0.0f, 1.0f));
+    }
     case Op::Gray: return float4(x, x, x, 1);
     case Op::Ramp: {
       const float t = p.y > 0 ? std::clamp((x * p.z - p.x) / p.y + .5f, 0.0f, 1.0f) :
@@ -240,6 +268,12 @@ inline const char *evaluate(const Span<Instruction> program,
   for (const int64_t i : program.index_range()) {
     const Instruction &op = program[i];
     const float4 p = op.params;
+    if ((op.op == Op::Component && !(p.x >= 0 && p.x <= 3 && p.x == std::floor(p.x))) ||
+        ((op.op == Op::Blend || op.op == Op::MaskCombine) &&
+         !(p.x >= 0 && p.x <= (op.op == Op::Blend ? 8 : 5) && p.x == std::floor(p.x) &&
+           p.y >= 0 && p.y <= 1))) {
+      return "Invalid material component or blend mode";
+    }
     if (op.op == Op::Image && !(p.x >= 0 && p.x < fields.size() && std::floor(p.x) == p.x)) {
       return "Missing material input field";
     }

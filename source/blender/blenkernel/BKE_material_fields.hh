@@ -11,6 +11,36 @@
 
 namespace blender::bke::material_fields {
 
+inline float3 blend(const int mode, const float3 base, const float3 value)
+{
+  switch (mode) {
+    case 1:
+      return base * value;
+    case 2:
+      return 1.0f - (1.0f - base) * (1.0f - value);
+    case 3: {
+      float3 result;
+      for (int i = 0; i < 3; i++) {
+        result[i] = base[i] < 0.5f ? 2 * base[i] * value[i] :
+                                      1 - 2 * (1 - base[i]) * (1 - value[i]);
+      }
+      return result;
+    }
+    case 4:
+      return base + value;
+    case 5:
+      return base - value;
+    case 6:
+      return math::min(base, value);
+    case 7:
+      return math::max(base, value);
+    case 8:
+      return math::abs(base - value);
+    default:
+      return value;
+  }
+}
+
 enum class Periodic { Stripes, Dots, Checker, Weave };
 
 inline float periodic(const Periodic kind, const float2 uv, const float frequency)

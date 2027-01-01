@@ -321,30 +321,6 @@ static bool load_plane(ImagePool *pool, Image &image, int tile, int size, Plane 
   return !plane.empty();
 }
 
-static float3 blend(const int mode, const float3 base, const float3 value)
-{
-  switch (mode) {
-    case 1:
-      return base * value;
-    case 2:
-      return 1.0f - (1.0f - base) * (1.0f - value);
-    case 3: {
-      float3 result;
-      for (int i = 0; i < 3; i++) {
-        result[i] = base[i] < 0.5f ? 2 * base[i] * value[i] :
-                                      1 - 2 * (1 - base[i]) * (1 - value[i]);
-      }
-      return result;
-    }
-    case 4:
-      return base + value;
-    case 5:
-      return base - value;
-    default:
-      return value;
-  }
-}
-
 static float3 pigment(const Pass &pass, const int64_t pixel, const bool color, const bool height)
 {
   if (pass.raster) {
@@ -444,7 +420,7 @@ static float4 composite_pixel(const Span<Pass> passes,
       weight *= pass.pattern.sample(pixel);
     }
     if (pass.blend && alpha > 0) {
-      value = value * (1 - alpha) + blend(pass.blend, rgb / alpha, value) * alpha;
+      value = value * (1 - alpha) + material_fields::blend(pass.blend, rgb / alpha, value) * alpha;
     }
     rgb = rgb * (1 - weight) + value * weight;
     alpha += (1 - alpha) * weight;

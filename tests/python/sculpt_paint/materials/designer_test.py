@@ -165,6 +165,43 @@ class DesignerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             _bpy._material_program(4, 4, 4096, ((0, 0, 0, 0, 0., 0., 0., 0.),), ((0, 4),))
 
+    def test_native_composition(self):
+        import _bpy
+        from unittest.mock import patch
+        from bl_operators.material_graph import Profile
+        t = self.tree
+        src = md.add(t, 'SOURCE')
+        split = md.add(t, 'SPLIT')
+        md.link(t, src, 0, split, 0)
+        flipped = md.add(t, 'COMBINE')
+        for i, name in enumerate('BGRA'):
+            md.link(t, split, name, flipped, i)
+        mask = md.add(t, 'MASK_COMBINE', Opacity=.65)
+        md.link(t, split, 'G', mask, 0)
+        md.link(t, split, 'B', mask, 1)
+        blend = md.add(t, 'BLEND', Opacity=.48)
+        over = md.add(t, 'ALPHA', Opacity=.72)
+        for node in (blend, over):
+            md.link(t, src, 0, node, 'A')
+            md.link(t, flipped, 0, node, 'B')
+            md.link(t, mask, 0, node, 'Mask')
+        md.output(t, blend, 0, 'color')
+        md.output(t, over, 0, 'emission')
+        md.output(t, mask, 0, 'opacity')
+        data = np.random.default_rng(77).uniform(-.5, 1.5, (53, 65, 4)).astype('f')
+        modes = md.OPERATIONS['MASK_COMBINE'].params['Mode'].choices
+        for i, mode in enumerate(md.OPERATIONS['BLEND'].params['Mode'].choices):
+            blend.p_Mode = mode
+            mask.p_Mode = modes[i % len(modes)]
+            ref = md.evaluate(t, 65, 53, source=data, cancel=lambda: False)
+            with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+                actual = md.evaluate(t, 65, 53, source=data)
+                self.assertEqual(run.call_count, 1)
+            preview = md.evaluate(t, 65, 53, source=data, profile=Profile())
+            for key in ref:
+                np.testing.assert_allclose(actual[key], ref[key], atol=1e-6, rtol=0, err_msg=mode)
+                np.testing.assert_array_equal(preview[key], actual[key])
+
     def test_native_inputs(self):
         from unittest.mock import patch
         import _bpy

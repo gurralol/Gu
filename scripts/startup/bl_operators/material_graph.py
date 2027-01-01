@@ -128,10 +128,12 @@ _OP = {name: index for index, name in enumerate("""
     NORMALIZE LENGTH SCALAR_PORT
     NOISE DIRECTIONAL FRACTAL CLOUDS GRUNGE CELLS CELL_EDGE CELL_ID PATTERN
     GRAY RAMP CURVE GRADIENT SELECT_COLOR SWATCH HUE ADJUST IMAGE
+    COMPONENT COMBINE SET_ALPHA BLEND MASK_COMBINE
 """.split())}
 _NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
 _TONE = {'LEVELS', 'SCAN', 'RANGE_SELECT', 'CURVES', 'GRADIENT_MAP', 'PALETTE', 'COLOR_ADJUST'}
-_NATIVE = _TONE | _NOISE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
+_COMPOSITE = {'SPLIT', 'COMBINE', 'ALPHA', 'BLEND', 'MASK_COMBINE'}
+_NATIVE = _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
 
 
@@ -140,7 +142,9 @@ def native_fields(plan, ctx, overrides, *, external=None):
             any(getattr(node, 'op', '') not in _NATIVE or
                 OPERATIONS[node.op].fn.__module__ not in {__package__ + '.material_sources',
                                                           __package__ + '.material_noise',
-                                                          __package__ + '.material_tone'}
+                                                          __package__ + '.material_tone',
+                                                          __package__ + '.material_transforms',
+                                                          __package__ + '.material_filters_nodes'}
                 for node in plan.steps)):
         return None
     from _bpy import _material_program
@@ -196,6 +200,18 @@ def native_fields(plan, ctx, overrides, *, external=None):
             result = emit('IMAGE', params=(inputs[key][0], ctx.wrap, role.endswith('_ID')))
             if op == 'MESH_MAP':
                 registers[node.outputs[1]] = result
+        elif op == 'SPLIT':
+            for index, port in enumerate(node.outputs):
+                registers[port] = emit('COMPONENT', args[0], params=(index,))
+            continue
+        elif op == 'COMBINE':
+            result = emit('SET_ALPHA', emit('COMBINE', *args[:3]), args[3])
+        elif op in {'BLEND', 'ALPHA'}:
+            modes = ('MIX', 'MULTIPLY', 'SCREEN', 'OVERLAY', 'ADD', 'SUBTRACT', 'MIN', 'MAX', 'DIFFERENCE')
+            result = emit('BLEND', *args, params=(modes.index(p.get('Mode', 'MIX')), p['Opacity']))
+        elif op == 'MASK_COMBINE':
+            modes = ('MULTIPLY', 'MAX', 'MIN', 'UNION', 'SUBTRACT', 'DIFFERENCE')
+            result = emit(op, *args, params=(modes.index(p['Mode']), p['Opacity']))
         elif op == 'LEVELS':
             if p['InWhite'] <= p['InBlack']:
                 raise ValueError(f"{node.name} · Set In White above In Black")
