@@ -93,7 +93,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 17.3e Port procedural sources, generators, remaining filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
-- [ ] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
+- [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
 - [ ] 17.4d Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
 - [x] 17.5a Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
 - [x] 17.5b Connect job publication to visible production outputs. Measure end-to-end memory, including decoded image buffers and all active channels.
@@ -391,6 +391,16 @@ and 50 layers, one channel took 33.1 ms after a 31.7 ms stroke. Sparse
 the preview ID absent after undo to a checkpoint created before the first
 preview. These are background operator timings. Physical tablet and display
 measurements are outstanding.
+
+17.4c — Normal derivatives now use a three-row height window with a
+one-pixel halo. Wrapped filters mark translated regions at the edges. On
+1025 square with wrapping, native_normals updated 25 to 49 of 81 blocks
+on local edits and matched full recomputation, NumPy derivatives, undo and
+redo for both conventions. The separate 2K --bench sequence went from
+256 blocks every time (27.7–39.1 ms) to 9–121 blocks (0.9–8.9 ms).
+The filter compiler can still prepare full-tile effects. native_scalar,
+native_eval, native_export, native_incremental, native_breakup and
+native_filters passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

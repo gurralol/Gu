@@ -94,7 +94,8 @@ def run(projected, role, folder):
     print("PASS calibrated paint, pressure erase, undo and reload", projected, role, erased)
 
 
-with tempfile.TemporaryDirectory() as folder:
-    for projected in (True, False):
-        for role in ('height', 'roughness'):
-            run(projected, role, Path(folder))
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        for projected in (True, False):
+            for role in ('height', 'roughness'):
+                run(projected, role, Path(folder))

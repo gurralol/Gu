@@ -917,6 +917,42 @@ bool evaluate_gpu(const MaterialPaintData &stack,
   return true;
 }
 
+/* Keep three rows of height samples per worker, including a one-texel border
+ * from the adjacent blocks. Do not use the already encoded normal output as
+ * temporary height storage during a partial refresh. */
+static void normal_block(const Span<Pass> passes,
+                         const int size,
+                         const rcti &rect,
+                         const float strength,
+                         const float sign,
+                         const MutableSpan<float4> output)
+{
+  const int width = rect.xmax - rect.xmin + 2;
+  Array<float, 390> samples(3 * width);
+  const auto fill = [&](float *row, const int y) {
+    const int64_t offset = int64_t(std::clamp(y, 0, size - 1)) * size;
+    for (int i = 0; i < width; i++) {
+      const int x = std::clamp(rect.xmin + i - 1, 0, size - 1);
+      row[i] = composite_pixel(passes, offset + x, false, true).x;
+    }
+  };
+  float *previous = samples.data(), *current = previous + width, *next = current + width;
+  fill(previous, rect.ymin - 1);
+  fill(current, rect.ymin);
+  for (int y = rect.ymin; y < rect.ymax; y++) {
+    fill(next, y + 1);
+    for (int x = rect.xmin; x < rect.xmax; x++) {
+      const int i = x - rect.xmin + 1;
+      const float dx = (current[i + 1] - current[i - 1]) * (ELEM(x, 0, size - 1) ? 1 : .5f);
+      const float dy = (next[i] - previous[i]) * (ELEM(y, 0, size - 1) ? 1 : .5f);
+      const float3 n = math::normalize(float3(-dx * strength, sign * dy * strength, 1));
+      output[int64_t(y) * size + x] = float4(n * .5f + .5f, 1);
+    }
+    std::swap(previous, current);
+    std::swap(current, next);
+  }
+}
+
 static const char *evaluate_impl(const MaterialPaintData &stack,
                                  const StringRef role,
                                  const int tile,
@@ -935,42 +971,17 @@ static const char *evaluate_impl(const MaterialPaintData &stack,
   {
     return "Invalid evaluation dimensions";
   }
-  if (role == "normal" || role == "normal_dx") {
-    if (size < 2) {
-      return "Height derivatives require at least two samples";
-    }
-    if (const char *error = evaluate(stack, "height", tile, block, output)) {
-      return error;
-    }
-    /* Complete the height pass before sampling neighbors across block edges. */
-    Array<float> heights(output.size());
-    for (const int64_t i : output.index_range()) {
-      heights[i] = output[i].x;
-    }
-    const float sign = role == "normal_dx" ? 1.0f : -1.0f;
-    threading::parallel_for(IndexRange(size), 8, [&](const IndexRange rows) {
-      for (const int64_t y : rows) {
-        for (int x = 0; x < size; x++) {
-          const int64_t i = y * size + x;
-          const float dx = x == 0 ? heights[i + 1] - heights[i] :
-                           x == size - 1 ? heights[i] - heights[i - 1] :
-                                           (heights[i + 1] - heights[i - 1]) * 0.5f;
-          const float dy = y == 0 ? heights[i + size] - heights[i] :
-                           y == size - 1 ? heights[i] - heights[i - size] :
-                                           (heights[i + size] - heights[i - size]) * 0.5f;
-          const float3 n = math::normalize(float3(-dx * normal_strength, sign * dy * normal_strength, 1));
-          output[i] = float4(n * 0.5f + 0.5f, 1);
-        }
-      }
-    });
-    return nullptr;
+  const bool normal = ELEM(role, "normal", "normal_dx");
+  if (normal && size < 2) {
+    return "Height derivatives require at least two samples";
   }
   const bool color = color_channel(role);
   const bool height = role == "height";
   std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
                                                                   BKE_image_pool_free);
   Vector<Pass> passes;
-  if (const char *error = compile_passes(stack, role, tile, pool.get(), passes)) {
+  const StringRef input = normal ? StringRef("height") : role;
+  if (const char *error = compile_passes(stack, input, tile, pool.get(), passes)) {
     return error;
   }
   const int side = (size + block - 1) / block;
@@ -981,6 +992,12 @@ static const char *evaluate_impl(const MaterialPaintData &stack,
       }
       const int x0 = (index % side) * block;
       const int y0 = (index / side) * block;
+      if (normal) {
+        const rcti rect{x0, std::min(x0 + block, size), y0, std::min(y0 + block, size)};
+        const float sign = role == "normal_dx" ? 1.0f : -1.0f;
+        normal_block(passes, size, rect, normal_strength, sign, output);
+        continue;
+      }
       for (int y = y0; y < std::min(y0 + block, size); y++) {
         for (int x = x0; x < std::min(x0 + block, size); x++) {
           const int64_t pixel = int64_t(y) * size + x;
@@ -1094,13 +1111,13 @@ static const char *refresh_tile(const MaterialPaintData &stack,
   }
   std::string key = settings_key(stack, role, tile, strength);
   bool full = create || !state || state->settings != key;
-  int halo = 0;
+  int halo = ELEM(role, "normal", "normal_dx") ? 1 : 0;
+  bool periodic = false;
   for (const PaintStackItem &item : stack.items) {
     if (filter::neighborhood(filter::kind(item)) && std::isfinite(item.value[0])) {
       /* A wrapped footprint can also change the opposite edge. */
-      halo = filter::wrap(item) ?
-                 size :
-                 std::min(size, halo + int(std::clamp(item.value[0], 0.0f, 512.0f)));
+      periodic |= filter::wrap(item);
+      halo = std::min(size, halo + int(std::clamp(item.value[0], 0.0f, 512.0f)));
     }
     if ((is_anchor(item) || is_image_mask(item)) && std::isfinite(item.value[2])) {
       halo = std::min(size, halo + int(std::clamp(item.value[2], 0.0f, 32.0f)));
@@ -1133,16 +1150,31 @@ static const char *refresh_tile(const MaterialPaintData &stack,
     if (changes.kind == Kind::None) {
       continue;
     }
-    if (changes.kind != Kind::Partial || role == "normal" || role == "normal_dx") {
+    if (changes.kind != Kind::Partial || halo == size) {
       full = true;
       continue;
     }
+    /* A periodic filter can reach across either axis or both at a corner.
+     * Clip translated copies in pixel space before rounding to whole blocks. */
+    const int repeat = periodic ? 1 : 0;
     for (const rcti &rect : changes.modified_regions()) {
-      for (int y = std::max(0, rect.ymin - halo) / block;
-           y < (std::min(size, rect.ymax + halo) + block - 1) / block; y++) {
-        for (int x = std::max(0, rect.xmin - halo) / block;
-             x < (std::min(size, rect.xmax + halo) + block - 1) / block; x++) {
-          dirty[int64_t(y) * side + x] = 1;
+      for (int v = -repeat; v <= repeat; v++) {
+        const int ymin = std::max(0, rect.ymin - halo + v * size);
+        const int ymax = std::min(size, rect.ymax + halo + v * size);
+        if (ymin >= ymax) {
+          continue;
+        }
+        for (int u = -repeat; u <= repeat; u++) {
+          const int xmin = std::max(0, rect.xmin - halo + u * size);
+          const int xmax = std::min(size, rect.xmax + halo + u * size);
+          if (xmin >= xmax) {
+            continue;
+          }
+          for (int y = ymin / block; y <= (ymax - 1) / block; y++) {
+            for (int x = xmin / block; x <= (xmax - 1) / block; x++) {
+              dirty[int64_t(y) * side + x] = 1;
+            }
+          }
         }
       }
     }
