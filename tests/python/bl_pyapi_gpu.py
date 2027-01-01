@@ -64,6 +64,15 @@ class TestGpuStorageBuf(unittest.TestCase):
         ssbo.clear_to_zero()
         self.assertEqual(struct.unpack("4f", bytes(ssbo.read())), (0.0, 0.0, 0.0, 0.0))
 
+    def test_large_readback_after_update(self):
+        # Cross many cache lines and change every byte between transfers.
+        data = bytes(range(256)) * 16384
+        ssbo = gpu.types.GPUStorageBuf(data)
+        self.assertTrue(bytes(ssbo.read()) == data)
+        replacement = data[::-1]
+        ssbo.update(replacement)
+        self.assertTrue(bytes(ssbo.read()) == replacement)
+
     def test_padding(self):
         import struct
 

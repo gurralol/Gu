@@ -207,3 +207,27 @@ python3 tests/python/sculpt_paint/materials/compare_controls.py \
 All pooled medians were within 5%. The second four-channel process exceeded
 the limit. The older binary was unavailable for alternating paired trials,
 so the cause of the variance remains unresolved.
+
+## Resident color inputs and Vulkan readback (17.6b and 19.2d)
+
+Gu Release, RTX 4070, factory window 1024 × 768 with four CPU threads.
+Run `native_gpu.py` in the foreground with `--gpu-backend vulkan` or
+`--gpu-backend opengl`. The table gives milliseconds for the median of
+two warm calls per configuration. Each call creates a float image and
+reads the result back to Blender. The separate Python copy and comparison
+are outside the timer. These diagnostic calls do not measure display rate.
+
+| Dense 2K layers | Source uploads on repeat | OpenGL | Vulkan before staging change | Vulkan after | CPU on last run |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8 | 0 | 69.89 | 3667.36 | 67.49 | 123.95 |
+| 20 | 6 | 190.19 | 3635.18 | 374.57 | 265.30 |
+
+The eight-layer case retains 128 MiB of source buffers per active context
+and an equal amount of CPU memory for byte comparisons. Changing the first
+or last pixel uploaded one batch. Restoring both uploaded two. The larger
+case streams through a scratch buffer. The CPU remains the default.
+Readback staging now prefers host memory with random access, matching
+texture readback. The transfer waits for GPU completion and invalidates
+noncoherent mappings before copying. The seven Python GPU tests passed
+on each backend, including a 4 MiB read, overwrite and repeat read.
+No device reset or allocation failure was induced.

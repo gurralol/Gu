@@ -19,20 +19,16 @@ VKStagingBuffer::VKStagingBuffer(const VKBuffer &device_buffer,
       device_buffer_offset_(device_buffer_offset),
       region_size_(region_size == UINT64_MAX ? device_buffer.size_in_bytes() : region_size)
 {
-  VkBufferUsageFlags usage;
-  switch (direction) {
-    case Direction::HostToDevice:
-      usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-      break;
-    case Direction::DeviceToHost:
-      usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-  }
-
+  /* Reading a write-combined, device-local mapping can dominate an entire
+   * compute pass. Request host-cached memory for readback as in VKTexture.
+   * Uploads still use sequential writes. */
+  const bool readback = direction == Direction::DeviceToHost;
   host_buffer_.create(region_size_,
-                      usage,
-                      VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+                      readback ? VK_BUFFER_USAGE_TRANSFER_DST_BIT : VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                      readback ? VMA_MEMORY_USAGE_AUTO_PREFER_HOST : VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
                       VMA_ALLOCATION_CREATE_MAPPED_BIT |
-                          VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT,
+                          (readback ? VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT :
+                                      VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT),
                       0.4f,
                       false,
                       "StagingBuffer");

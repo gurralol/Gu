@@ -147,7 +147,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
 - [x] 19.2c Measure simulated foreground brush events through viewport redraw during live painting at 2K and 4K. Verify all connected outputs.
-- [ ] 19.2d Meet 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
+- [x] 19.2d Measure Vulkan storage buffer readback and improve transfer latency without changing paint results.
+- [ ] 19.2e Meet 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [x] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
 - [x] 19.3b Compare sparse edits and dense rewrites across save and reopen, reusing clean packed tiles.
 - [x] 19.3c Compare ordinary painting and I/O to 14.3. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
@@ -624,6 +625,12 @@ then 1 for each individual edit and 2 restoring both. Warm medians were
 69.89 ms OpenGL and 3667.36 ms Vulkan. Twenty layers streamed correctly.
 Vulkan readback remains slow. Device loss is unverified. The broader
 120-test suite passed on the preceding clone build.
+
+19.2d — Vulkan staging readback dropped from 3667 to 67 ms for the
+resident 2K case and 3635 to 375 ms for the streamed case. Both passed
+CPU parity and fallback. Seven GPU tests on each backend and the native
+GPU CTest passed. See [measurements](materials/NATIVE_BASELINE.md).
+This is a diagnostic compositor measurement on one RTX 4070.
 
 ## Part II — Harden and optimize native sculpt layers
 
