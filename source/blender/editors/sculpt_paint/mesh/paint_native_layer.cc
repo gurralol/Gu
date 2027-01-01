@@ -57,6 +57,8 @@ enum LayerAction {
   AddPaintEffect,
   AddNoise,
   AddGenerator,
+  AddSteel,
+  AddWear,
   AddFolder,
   MoveMask,
   InsertPoint,
@@ -1150,6 +1152,179 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
   return nullptr;
 }
 
+/* All recipe entries are appended before moving the finished subtree into place.
+ * edit_layer rolls back the entire tail and the scratch canvas on any failure. */
+static const char *add_steel(Main &main,
+                             MaterialPaintData &stack,
+                             wmOperator &op,
+                             PaintStackItem *layer,
+                             PaintStackItem *&selected,
+                             Image *&created)
+{
+  const bool mask = RNA_enum_get(op.ptr, "action") == AddWear;
+  if (!layer || layer->kind != PAINT_STACK_LAYER || (mask && (layer->flags & (Hidden | Locked)))) {
+    return "Select a visible unlocked paint layer";
+  }
+  const float wear = RNA_float_get(op.ptr, "wear");
+  const float dirt = RNA_float_get(op.ptr, "dirt");
+  const float scale = RNA_float_get(op.ptr, "scale");
+  const float seed = RNA_int_get(op.ptr, "seed");
+  float4 color;
+  RNA_float_get_array(op.ptr, "color", &color.x);
+  int ids[3];
+  RNA_int_get_array(op.ptr, "recipe_maps", ids);
+  Image *maps[3]{};
+  const char *names[] = {"CURVATURE", "CAVITY", "AO"};
+  for (int i = 0; i < (mask ? 1 : 3); i++) {
+    maps[i] = id_cast<Image *>(BKE_libblock_find_session_uid(&main, ID_IM, ids[i]));
+    if (const char *error = check_graph_image(stack, maps[i])) {
+      return error;
+    }
+  }
+  PaintStackItem *inputs = nullptr;
+  for (int i = 0; i < (mask ? 1 : 3); i++) {
+    bool found = false;
+    for (PaintStackItem &item : stack.items) {
+      if (item.kind == PAINT_STACK_GROUP && STREQ(item.role, "GRAPH_MAPS")) {
+        inputs = &item;
+      }
+      if (item.kind == PAINT_STACK_TARGET && STREQ(item.role, names[i]) &&
+          STREQ(find(stack, item.parent_uid)->role, "GRAPH_MAPS")) {
+        found = true;
+        break;
+      }
+    }
+    if (found) {
+      continue;
+    }
+    if (!inputs) {
+      if (const char *error = append(stack, PAINT_STACK_GROUP, "Mesh Maps", nullptr, nullptr,
+                                     "GRAPH_MAPS", nullptr, nullptr, inputs)) {
+        return error;
+      }
+      inputs->flags |= Locked;
+    }
+    PaintStackItem *input = nullptr;
+    if (const char *error = append(stack, PAINT_STACK_TARGET, names[i], inputs->uid, nullptr,
+                                   names[i], maps[i], nullptr, input)) {
+      return error;
+    }
+    input->flags |= Locked;
+  }
+  const auto effect = [&](PaintStackItem &owner, const bool cavity) -> const char * {
+    const char *name = cavity ? "Cavities" : "Convex Wear";
+    PaintStackItem *levels = nullptr, *target = nullptr, *noise = nullptr;
+    if (const char *error = append(stack, PAINT_STACK_EFFECT, name, owner.uid, nullptr,
+                                   "MASK.LEVEL_MAP", nullptr, nullptr, levels)) {
+      return error;
+    }
+    levels->opacity = cavity ? dirt : std::min(1.0f, 2 * wear);
+    levels->value[0] = cavity ? .036f : .61f - .125f * wear;
+    levels->value[1] = cavity ? .13f : mask ? .055f : .042f;
+    levels->value[3] = 1;
+    const int index = cavity ? 1 : 0;
+    if (const char *error = append(stack, PAINT_STACK_TARGET, name, levels->uid, nullptr,
+                                   names[index], maps[index], nullptr, target)) {
+      return error;
+    }
+    target->flags |= Locked;
+    if (const char *error = append(stack, PAINT_STACK_EFFECT, "Breakup", levels->uid, nullptr,
+                                   "BREAKUP", nullptr, nullptr, noise)) {
+      return error;
+    }
+    noise->value[0] = scale;
+    noise->value[1] = seed;
+    noise->opacity = cavity ? .28f : mask ? RNA_float_get(op.ptr, "noise") : .19f;
+    return nullptr;
+  };
+  if (mask) {
+    selected = find(stack, stack.active_uid);
+    if (!selected) {
+      selected = layer;
+    }
+    return effect(*layer, false);
+  }
+  PaintStackItem *folder = nullptr;
+  if (const char *error = append(stack, PAINT_STACK_GROUP, "Weathered Painted Steel",
+                                 layer->parent_uid, nullptr, "STEEL", nullptr, nullptr, folder)) {
+    return error;
+  }
+  struct Layer {
+    const char *name;
+    const char *role;
+    float3 color;
+    float roughness, metallic, height;
+  };
+  const float3 steel(.36f, .42f, .48f);
+  const Layer layers[] = {
+      {"Brushed steel", "base", steel, .36f, 1, 0},
+      {"Enamel", "coat", color.xyz(), .31f, 0, .04f},
+      {"Worn edges", "wear", steel, .48f, 1, -.02f},
+      {"Cavity dirt", "dirt", {.06f, .026f, .009f}, .87f, .04f, .06f},
+      {"Scratches", "scratch", {.47f, .51f, .55f}, .25f, 1, -.13f},
+      {"Scratch edges", "rim", steel, .76f, 1, 0},
+  };
+  PaintStackItem *scratch = nullptr;
+  for (const Layer &spec : layers) {
+    PaintStackItem *entry = nullptr;
+    if (const char *error = append(stack, PAINT_STACK_LAYER, spec.name, folder->uid, nullptr,
+                                   spec.role, nullptr, nullptr, entry)) {
+      return error;
+    }
+    const bool painted = STREQ(spec.role, "scratch");
+    const bool rim = STREQ(spec.role, "rim");
+    if (!painted) {
+      entry->flags |= Fill;
+    }
+    for (const char *role : {"color", "roughness", "metallic", "height"}) {
+      PaintStackItem *channel = nullptr;
+      if (const char *error = append(stack, PAINT_STACK_CHANNEL, "", entry->uid, nullptr,
+                                     role, nullptr, nullptr, channel)) {
+        return error;
+      }
+      if (rim && !STREQ(role, "roughness")) {
+        channel->flags |= Locked;
+      }
+      channel->value[3] = 1;
+      if (!STREQ(role, "color")) {
+        const float value = STREQ(role, "height") ? spec.height :
+                            STREQ(role, "roughness") ? spec.roughness : spec.metallic;
+        std::fill_n(channel->value, 3, value);
+        continue;
+      }
+      std::copy_n(&spec.color.x, 3, channel->value);
+      if (painted) {
+        scratch = entry;
+        const float clear[4] = {};
+        if (const char *error = create_canvas(main, stack, spec.name, false, true, clear, created)) {
+          return error;
+        }
+        if (const char *error = append(stack, PAINT_STACK_TARGET, spec.name, channel->uid, nullptr,
+                                       nullptr, created, nullptr, selected)) {
+          return error;
+        }
+      }
+    }
+    if (ELEM(StringRef(spec.role), "wear", "dirt")) {
+      if (const char *error = effect(*entry, STREQ(spec.role, "dirt"))) {
+        return error;
+      }
+    }
+    if (rim) {
+      PaintStackItem *anchor = nullptr;
+      if (const char *error = append(stack, PAINT_STACK_REFERENCE, "Scratch border", entry->uid,
+                                     scratch->uid, "anchor.coverage", nullptr, nullptr, anchor)) {
+        return error;
+      }
+      anchor->value[0] = .22f;
+      anchor->value[1] = .4f;
+      anchor->value[2] = 2;
+      anchor->value[3] = 1;
+    }
+  }
+  return move_subtree(stack, *folder, layer, true);
+}
+
 static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &op)
 {
   auto action = LayerAction(RNA_enum_get(op.ptr, "action"));
@@ -1364,6 +1539,9 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
   PaintStackItem *selected = nullptr;
   Image *created = nullptr;
   const auto create = [&]() -> const char * {
+    if (ELEM(action, AddSteel, AddWear)) {
+      return add_steel(main, stack, op, owner, selected, created);
+    }
     if (ELEM(action, AddPaint, AddFill, AddGroup, AddPatternLayer, AddStyle)) {
       const auto kind = action == AddGroup ? PAINT_STACK_GROUP : PAINT_STACK_LAYER;
       if (const char *error = append(stack, kind, name.c_str(), uid.c_str(), nullptr, nullptr,
@@ -1644,6 +1822,8 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {AddStyle, "STYLE", 0, "Add Stylization Layer", ""},
       {AddPatternLayer, "PATTERN_LAYER", 0, "Add Pattern Layer", ""},
       {AddPattern, "PATTERN", 0, "Add Channel Pattern", ""},
+      {AddSteel, "STEEL", 0, "Weathered Painted Steel", ""},
+      {AddWear, "WEAR", 0, "Convex Wear", ""},
       {AddGenerator, "GENERATOR", 0, "Add Procedural Mask", ""},
       {AddFilter, "FILTER", 0, "Add Filter", ""},
       {AddAnchor, "ANCHOR", 0, "Add Anchor", ""},
@@ -1676,6 +1856,12 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_int(ot->srna, "map_image_uid", 0, 0, INT_MAX, "Mesh Map Image", "", 0, INT_MAX);
   RNA_def_int(ot->srna, "asset_revision", 0, 0, INT_MAX, "Revision", "", 0, INT_MAX);
   RNA_def_int(ot->srna, "asset_material_uid", 0, 0, INT_MAX, "Asset Material", "", 0, INT_MAX);
+  RNA_def_int_array(ot->srna, "recipe_maps", 3, nullptr, 0, INT_MAX, "Mesh Inputs", "", 0, INT_MAX);
+  RNA_def_float(ot->srna, "wear", .39f, 0, 1, "Wear", "", 0, 1);
+  RNA_def_float(ot->srna, "dirt", .35f, 0, 1, "Dirt", "", 0, 1);
+  RNA_def_float(ot->srna, "noise", .16f, 0, 1, "Noise", "", 0, 1);
+  RNA_def_float(ot->srna, "scale", 48, .01f, FLT_MAX, "Scale", "", .01f, 100);
+  RNA_def_int(ot->srna, "seed", 7, 0, 16777215, "Seed", "", 0, 100);
   RNA_def_boolean(ot->srna, "material_fill", false, "Fill Material Channels", "");
   RNA_def_float(ot->srna, "roughness", 0.5f, 0, 1, "Roughness", "", 0, 1);
   RNA_def_float(ot->srna, "metallic", 0, 0, 1, "Metallic", "", 0, 1);

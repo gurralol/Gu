@@ -298,3 +298,55 @@ with tempfile.TemporaryDirectory() as tmp:
     generators(Path(tmp), True, world=True)
     print("PASS mirrored nonuniform world binding, singular refusal and cold reload")
     uv_masks(Path(tmp))
+
+
+def steel():
+    from bl_operators import material_recipe as recipe
+    from backend_corpus import maps
+    from native_eval import compare
+    bpy.ops.wm.read_factory_settings()
+    ctx = bpy.context
+    obj = ctx.object
+    settings = dict(color=(.21, .29, .12), wear=.6, dirt=.35, scale=8., seed=7)
+    reference = recipe.apply_steel(ctx, resolution=64, **settings)
+    expected = dict(maps(reference))
+    mat = obj.active_material = bpy.data.materials.new("Steel")
+    mat.node_tree.nodes.clear()
+    op = bpy.ops.paint.native_layer
+    assert op(action='START', resolution=64) == {'FINISHED'}
+    stack = mat.native_paint
+    original = stack.active_uid
+    before = len(stack.entries), set(bpy.data.images)
+    try:
+        op(action='STEEL', uid=next(e.uid for e in stack.entries if e.kind == 'LAYER'))
+    except RuntimeError as err:
+        assert 'packed graph' in str(err)
+    else:
+        raise AssertionError("Missing bakes accepted")
+    assert before == (len(stack.entries), set(bpy.data.images))
+    assert stack.active_uid == original
+    assert recipe.apply_steel(ctx, insert=True, **settings) == mat
+    for role, value in expected.items():
+        compare(role, value)
+    empty = evaluate('roughness')
+    assert bpy.ops.paint.native_record(region_face=0) == {'FINISHED'}
+    after = evaluate('roughness')
+    assert np.any(after != empty)
+    rim = next(e for e in stack.entries if e.role == 'rim')
+    rim.hidden = True
+    assert np.any(after != evaluate('roughness'))
+    rim.hidden = False
+    assert recipe.apply_wear_mask(ctx) == mat
+    pixels = evaluate('roughness')
+    uid = stack.active_uid
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder)/'steel.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        stack = ctx.object.active_material.native_paint
+        assert stack.active_uid == uid and stack.entries[uid].image['_gu_native_dabs']['count'] == 1
+        np.testing.assert_array_equal(evaluate('roughness'), pixels)
+    print("PASS native weathered steel, four reference channels, scratch anchor, wear and reload")
+
+
+steel()

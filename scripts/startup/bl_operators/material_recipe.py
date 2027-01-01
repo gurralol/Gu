@@ -304,8 +304,57 @@ def apply_base(context, *, color=(.36, .42, .48), roughness=.26, metallic=.95, h
     return mat
 
 
+def native_steel(context, mat, action, **settings):
+    """Stage destination bakes before installing the group or wear mask."""
+    from .material_graph_paint import native_layer
+    from .paint_maps import packed_map, rasterize
+    obj = target(context)
+    stack = mat.native_paint
+    layer = native_layer(stack)
+    if not layer:
+        raise ValueError("Select a native paint layer")
+    numbers = {tile.number for item in stack.entries if item.image and item.image.source == 'TILED'
+               for tile in item.image.tiles}
+    groups = {item.uid for item in stack.entries if item.kind == 'GROUP' and item.role == 'GRAPH_MAPS'}
+    bound = {item.role: item for item in stack.entries if item.parent_uid in groups}
+    slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == mat}
+    context.view_layer.update()
+    evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
+    mesh = None
+    created = []
+    ids = [0, 0, 0]
+    try:
+        for index, role in enumerate(MAPS if action == 'STEEL' else MAPS[:1]):
+            if role in bound:
+                entry = bound[role]
+                if not entry.image or entry.hidden:
+                    raise ValueError(f"Bind a current {role} map")
+                image = entry.image
+            else:
+                if numbers and numbers != {1001}:
+                    raise ValueError(f"Bind a packed {role} map for all tiles")
+                if mesh is None:
+                    mesh = evaluated.to_mesh()
+                rgba = rasterize(mesh, slots, stack.resolution, role)
+                image = packed_map(role, rgba, channel_packed=True)
+                created.append(image)
+            ids[index] = image.session_uid
+        if bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action=action, recipe_maps=ids,
+                                      uid=layer.uid, **settings) != {'FINISHED'}:
+            raise ValueError("Cannot install the native recipe")
+        return mat
+    finally:
+        if mesh is not None:
+            evaluated.to_mesh_clear()
+        for image in created:
+            if not image.users:
+                bpy.data.images.remove(image)
+
+
 def apply_wear_mask(context, *, wear=.6, scale=8., seed=7, noise=.16):
     mat = target(context).active_material
+    if mat and mat.native_paint.version:
+        return native_steel(context, mat, 'WEAR', wear=wear, scale=scale, seed=seed, noise=noise)
     if not mat or not mat.paint_stack.active:
         raise ValueError("Select a paint layer before adding wear")
     with destination(context, mat.name, True, mat.paint_stack.resolution) as mat:
@@ -364,6 +413,10 @@ def read_steel(stack):
 
 def apply_steel(context, *, color=DEFAULT_COLOR, wear=.39, dirt=.35, scale=48., seed=7,
                 resolution=1024, insert=False):
+    mat = target(context).active_material
+    if insert and mat and mat.native_paint.version:
+        return native_steel(context, mat, 'STEEL', color=(*color, 1), wear=wear, dirt=dirt,
+                            scale=scale, seed=seed)
     with destination(context, STEEL, insert, resolution) as mat:
         stack = mat.paint_stack
         if bind_maps(context, stack) and stack.layers:
