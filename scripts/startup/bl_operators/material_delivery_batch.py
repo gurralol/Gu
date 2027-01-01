@@ -27,6 +27,60 @@ class Plan:
     size: int = 0
 
 
+def resolution(stack):
+    native = stack.id_data.native_paint
+    return native.resolution if native.version else stack.resolution
+
+
+def native_map(stack, tile, item):
+    from uuid import uuid4
+    from .material_graph import pixels
+    template = stack.template
+    if len(item.routes) != 4:
+        raise ValueError(f"{item.name}: restore all four channel routes")
+    routes, constants, invert = [], [], []
+    for i, route in enumerate(item.routes):
+        opaque = i == 3 and item.alpha == 'OPAQUE'
+        key = route.custom if route.source == 'user' else route.source
+        routes.append('constant' if opaque else key)
+        constants.append(1. if opaque else route.value)
+        invert.append(False if opaque else route.invert)
+    name = ".delivery-" + uuid4().hex
+    result = bpy.ops.paint.native_pack_map(
+        material_uid=stack.id_data.session_uid, tile=tile, output=name,
+        red=routes[0], green=routes[1], blue=routes[2], alpha=routes[3],
+        constants=constants, invert=invert, padding=template.padding,
+        normal_strength=stack.normal_strength, directx=template.convention == 'DIRECTX',
+        premul=item.alpha == 'PREMUL', srgb=item.encoding == 'SRGB')
+    if result != {'FINISHED'}:
+        raise ValueError(f"{item.name}: cannot prepare native map")
+    image = bpy.data.images[name]
+    try:
+        return pixels(image)
+    finally:
+        bpy.data.images.remove(image)
+
+
+def native_tiles(stack):
+    numbers = {tile.number for entry in stack.entries if entry.image and entry.image.source == 'TILED'
+               for tile in entry.image.tiles}
+    return sorted(numbers or {1001})
+
+
+def check_native(stack):
+    if stack.template.source != 'PAINT':
+        raise ValueError("Choose Paint Only for a native paint delivery")
+    if any(item.enabled for item in stack.delivery.overrides):
+        raise ValueError("Disable legacy export overrides before a native paint delivery")
+    channels = {entry.role for entry in stack.id_data.native_paint.entries if entry.kind == 'CHANNEL'}
+    for item in stack.template.maps:
+        if not item.enabled:
+            continue
+        for route in item.routes:
+            if route.source == 'user' and route.custom.partition('.')[0] not in channels:
+                raise ValueError(f"{item.name}: select an existing custom channel")
+
+
 def check_stack(stack, owner):
     from . import material_stack_v2 as v2, material_delivery_sources
     from .material_channels import descriptors
@@ -66,26 +120,32 @@ def plan(context, directory, scope='ACTIVE', version=0, *, refresh=False):
     if result.destination.exists() or result.destination.is_symlink():
         result.errors.append(f"{result.destination.name} already exists. Choose another version")
     known = set()
-    for owner, index, stack in material_sets.sets(context, scope, checked=scope != 'ACTIVE'):
+    for owner, index, stack in material_sets.sets(context, scope, checked=scope != 'ACTIVE', include_empty=True):
+        native = stack.id_data.native_paint
+        if not native.version and stack.version != 2:
+            continue
         name = stack.id_data.name
         try:
-            if refresh and stack.maps and stack.source_object == owner:
+            if not native.version and refresh and stack.maps and stack.source_object == owner:
                 with material_sets.activate(context, owner, index):
                     validate_maps(context)
-            check_stack(stack, owner)
+            if native.version:
+                check_native(stack)
+            else:
+                check_stack(stack, owner)
         except ERRORS as error:
             result.errors.append(f"{name}: {error}")
-        if not stack.source_object:
+        if not native.version and not stack.source_object:
             continue
         items = [m for m in stack.template.maps if m.enabled]
         if not items:
             hint = ("Enable a map in Output Template" if stack.template.maps else
                     "Apply a preset or add a map in Output Template")
             result.errors.append(f"{name}: {hint}")
-        for tile in tile_numbers(stack):
+        for tile in (native_tiles(native) if native.version else tile_numbers(stack)):
             for item in items:
                 try:
-                    path = filename(stack, item, tile)
+                    path = filename(stack, item, tile, owner=owner)
                 except ValueError as error:
                     result.errors.append(f"{name}: {error}")
                     continue
@@ -94,7 +154,7 @@ def plan(context, directory, scope='ACTIVE', version=0, *, refresh=False):
                     result.errors.append(f"Duplicate filename: {path}")
                 known.add(key)
                 depth = {'EXR': 16, 'PNG16': 8, 'PNG8': 4, 'TGA': 4}[item.format]
-                result.size += depth*stack.resolution**2
+                result.size += depth*resolution(stack)**2
                 result.files.append((owner, index, stack, tile, item, path))
     if not result.files and not result.errors:
         result.errors.append("Check at least one set in Texture Sets")
@@ -139,7 +199,12 @@ def stage(context, jobs):
         fields = None
         for owner, index, stack, tile, item, name in jobs.files:
             key = stack.id_data.session_uid, tile
-            if key != last:
+            if stack.id_data.native_paint.version:
+                if index >= len(owner.material_slots) or owner.material_slots[index].material != stack.id_data:
+                    raise ValueError("Material assignments changed. Restart the export")
+                fields = last = None
+                rgba = native_map(stack, tile, item)
+            elif key != last:
                 fields = None
                 with material_sets.activate(context, owner, index) as active:
                     if active != stack:
@@ -148,14 +213,15 @@ def stage(context, jobs):
                     fields = delivery.inputs(stack, tile)
                 last = key
             path = folder / name
-            rgba = delivery.routed(stack.template, item, fields)
+            if fields is not None:
+                rgba = delivery.routed(stack.template, item, fields)
             warning = delivery.write(path, item, rgba)
             if warning:
                 warnings.append(warning)
             digest = verify(path, item, rgba)
             del rgba
             outputs.append(dict(file=name, sha256=digest, object=owner.name, material=stack.id_data.name,
-                                tile=tile, size=stack.resolution, map=item.name, format=item.format,
+                                tile=tile, size=resolution(stack), map=item.name, format=item.format,
                                 encoding=item.encoding, alpha=item.alpha, normal=stack.template.convention,
                                 source=stack.template.source))
             yield name
@@ -195,7 +261,7 @@ class MATERIAL_OT_export_template(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         mat = getattr(context.object, 'active_material', None)
-        return bool(mat and mat.paint_stack.version == 2)
+        return bool(mat and (mat.paint_stack.version == 2 or mat.native_paint.version))
 
     def invoke(self, context, _event):
         if not self.directory and bpy.data.filepath:
@@ -226,7 +292,7 @@ class MATERIAL_OT_export_template(bpy.types.Operator):
                 layout.prop(self, "page", text=f"File page (1–{pages})")
             col = layout.box().column(align=True)
             for _, _, stack, _, _, name in jobs.files[(page-1)*8:page*8]:
-                col.label(text=f"{name}   ·   {stack.resolution} px", icon='IMAGE_DATA', translate=False)
+                col.label(text=f"{name}   ·   {resolution(stack)} px", icon='IMAGE_DATA', translate=False)
         layout.label(text="Esc cancels between files. Existing versions are kept.", icon='INFO')
 
     def finish(self, result):

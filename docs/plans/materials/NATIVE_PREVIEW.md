@@ -153,6 +153,14 @@ full resolution. Select the new image by name in the Image Editor. Each inspecti
 suggests an unused name. Use **Export EXR** with a new absolute directory to
 write all maps without replacing an earlier delivery.
 
+Use **Output Template** to apply a preset or route individual channels to RGBA.
+**Export Textures** writes a new version folder with a manifest and decoded
+file checks. Choose **Include in Batch** per material for object and selection
+exports. Paint Only uses the native resolution and the available UDIM numbers.
+Route a custom channel by its identifier. Use linear EXR for signed values.
+The export pauses between files for cancellation. Keep the scene and frame
+unchanged until it finishes.
+
 The shader can be disconnected throughout painting and export. To inspect the
 active material in Gu's Python console, supply a new image name and an unused
 absolute directory. Export writes EXR maps including height and derived normals.

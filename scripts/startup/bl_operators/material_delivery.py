@@ -90,10 +90,10 @@ def copy(template, target):
             dst.source, dst.custom, dst.value, dst.invert = src.source, src.custom, src.value, src.invert
 
 
-def filename(stack, item, tile):
+def filename(stack, item, tile, *, owner=None):
     """Expand a closed token vocabulary. No path components or Python format field traversal."""
     pattern = stack.template.pattern.strip()
-    values = {'set': stack.id_data.name, 'map': item.name, 'object': stack.source_object.name, 'udim': str(tile)}
+    values = {'set': stack.id_data.name, 'map': item.name, 'object': (owner or stack.source_object).name, 'udim': str(tile)}
     if not pattern or not item.name.strip() or '/' in pattern or '\\' in pattern or '..' in pattern:
         raise ValueError("Enter a map and a filename without directories")
     if any(v not in values for v in re.findall(r'{([^{}]*)}', pattern)) or re.search(
@@ -242,7 +242,11 @@ class MATERIAL_UL_export_maps(bpy.types.UIList):
 
 def draw(layout, stack):
     template = stack.template
-    layout.prop(template, 'source')
+    if stack.id_data.native_paint.version and template.source == 'PAINT':
+        layout.label(text="Paint Only")
+        layout.prop(stack, 'normal_strength')
+    else:
+        layout.prop(template, 'source')
     if template.source == 'BAKE':
         layout.prop(template, 'pass_type')
         layout.label(text="RGB only · use the Unlit preset", icon='INFO')

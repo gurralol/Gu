@@ -36,6 +36,66 @@ def verify(path, tiles=None, directx=False):
     assert {file.name for file in path.iterdir()} == expected
 
 
+def delivery_test(folder):
+    import json
+    from bl_operators import material_delivery as delivery, material_delivery_batch as batch
+    from bl_operators.material_delivery_presets import PRESETS
+
+    obj = bpy.context.object
+    mat = obj.active_material
+    mat.node_tree.nodes.clear()
+    stack = mat.native_paint
+    assert bpy.ops.paint.native_layer(action='START', resolution=32) == {'FINISHED'}
+    owner = stack.entries[stack.entries[stack.active_uid].parent_uid].parent_uid
+    for role in ('color', 'height', 'roughness', 'metallic', 'opacity', 'user_wear'):
+        if role != 'color':
+            assert bpy.ops.paint.native_layer(action='CANVAS', uid=owner, channel=role) == {'FINISHED'}
+        image = stack.entries[stack.active_uid].image
+        data = np.random.default_rng(len(role)).random((32, 32, 4), dtype=np.float32)
+        data[:8, :, 3] = 0
+        if role == 'height':
+            data[:, :, 0] -= .5
+        image.pixels.foreach_set(data.ravel())
+        image.update()
+    settings = mat.paint_stack
+    template = settings.template
+    template.padding = 3
+    fields = {}
+    for role in ('color', 'height', 'roughness', 'metallic', 'opacity', 'user_wear'):
+        rgba = evaluate(role)
+        coverage = rgba[..., 3:]
+        if role == 'color':
+            fields['coverage'] = coverage
+        fields[role] = np.divide(rgba[..., :3], coverage, out=np.zeros_like(rgba[..., :3]), where=coverage > 0)
+    fields['alpha'] = fields['coverage'] * fields['opacity'][..., :1]
+    fields['bias'] = fields['height']*.5+.5
+    for preset, *_ in PRESETS:
+        assert bpy.ops.material.export_preset(preset=preset) == {'FINISHED'}
+        fields['normal'] = evaluate('normal_dx' if template.convention == 'DIRECTX' else 'normal')[..., :3]
+        custom = delivery.add(template, 'Extra', ('bias', '!coverage', 'user', .3), fmt='TGA', alpha='PREMUL')
+        custom.routes[2].custom = 'user_wear'
+        before = set(bpy.data.images)
+        path, _ = batch.publish(bpy.context, folder)
+        assert before == set(bpy.data.images)
+        manifest = json.loads((path/'manifest.json').read_text())
+        assert len(manifest['files']) == len(template.maps)
+        for record, item in zip(manifest['files'], template.maps):
+            assert record['size'] == 32
+            expected = delivery.routed(template, item, fields)
+            actual = batch.native_map(settings, 1001, item)
+            np.testing.assert_allclose(actual, expected, atol=1e-6, err_msg=item.name)
+            assert batch.verify(path/record['file'], item, actual) == record['sha256']
+    worker = batch.stage(bpy.context, batch.plan(bpy.context, folder))
+    next(worker)
+    worker.close()
+    assert not list(folder.glob('.textures-*'))
+    template.source = 'MATERIAL'
+    assert batch.plan(bpy.context, folder).errors
+    template.source = 'PAINT'
+    assert not mat.node_tree.nodes
+    print("PASS six native presets, custom routing, edge extension, cancellation and decoded hashes")
+
+
 def test(folder):
     mat = bpy.context.object.active_material
     mat.node_tree.nodes.clear()
@@ -58,6 +118,9 @@ def test(folder):
     export(output, success=False)
     assert {p.name: p.read_bytes() for p in output.iterdir()} == before
     obj = bpy.context.object
+    from bl_operators import material_delivery_batch as batch
+    assert bpy.ops.material.export_preset(preset='UNLIT') == {'FINISHED'}
+    first = obj.active_material
     obj.active_material = bpy.data.materials.new("Tiled")
     mat = obj.active_material
     mat.node_tree.nodes.clear()
@@ -79,7 +142,24 @@ def test(folder):
     verify(folder / 'sparse', (1001, 1011))
     packed = [entry.packed_file.data for entry in image.packed_files]
     assert len(packed) == 2
+    obj.data.materials.append(first)
+    assert bpy.ops.material.export_preset(preset='UNLIT') == {'FINISHED'}
+    path, _ = batch.publish(bpy.context, folder, scope='OBJECT')
+    assert {p.name for p in path.glob('*.png')} == {
+        f"{first.name}_BaseColor.1001.png", "Tiled_BaseColor.1001.png", "Tiled_BaseColor.1011.png"}
+    assert obj.active_material == mat
+    first.paint_stack.delivery.enabled = False
+    assert len(batch.plan(bpy.context, folder, 'OBJECT').files) == 2
     image.tiles.new(1012)
+    jobs = batch.plan(bpy.context, folder, 'OBJECT')
+    try:
+        list(batch.stage(bpy.context, jobs))
+    except RuntimeError as error:
+        assert 'tile' in str(error), error
+    else:
+        raise AssertionError("Published an incomplete native batch")
+    assert not jobs.destination.exists() and not list(folder.glob('.textures-*'))
+    print("PASS sparse native delivery, inactive material, set exclusion and late tile rollback")
     from bl_operators import material_portable
     assert any("pack every UV tile" in error for error in material_portable.audit()[1])
     export(folder / 'incomplete', success=False)
@@ -97,4 +177,6 @@ def test(folder):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
+        delivery_test(Path(tmp))
+        bpy.ops.wm.read_factory_settings(use_empty=False)
         test(Path(tmp))

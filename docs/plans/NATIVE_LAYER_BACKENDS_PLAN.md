@@ -138,7 +138,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 18.1h Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
 - [x] 18.2a Export standard and sparse tiled EXR maps from native data to a new directory without a shader.
 - [x] 18.2b Collect native stacks into portable projects with hidden edits, offline texture recovery and matching native EXR export.
-- [ ] 18.2c Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [x] 18.2c Evaluate paint-only export templates and pack RGBA in native code for versioned deliveries across materials and sparse tiles.
+- [ ] 18.2d Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -693,6 +694,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.3g — Foreground Material Properties dialogs passed cancellation and confirmation. Confirmed independent Image Editor output and export on disk. Sparse EXR readback, rollback, transformed dirty blocks and preview protection passed.
 
 15.4h — Seven deliberate math, link and endpoint edits failed before allocation. All four periodic patterns, filters, mask images, anchors, animation, mesh maps, painted history and frozen V1/V2 conversion passed. Generated cache pixel edits remain outside structural checks.
+
+18.2c — Six presets, four file formats, custom routes, inversion, premultiplication, padding, signed height and both normal conventions matched reference pixels. Verified decoded hashes, sparse UDIMs, inactive and excluded materials, cancellation and rollback on a missing last tile. Legacy template, preset, set, tile and source tests plus native UI passed. Python still plans batches, writes files and verifies them. Native routing currently takes Paint Only without overrides.
 
 ## Part II — Harden and optimize native sculpt layers
 

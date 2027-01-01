@@ -782,8 +782,12 @@ def draw_native_paint(layout, context, material):
         index += 1
     op.output = name
     op.reuse = False
-    op.block = 128
+    op.block = min(128, material.native_paint.resolution)
     row.operator("paint.native_export", text="Export EXR", icon='EXPORT')
+    row = layout.row(align=True)
+    row.operator("wm.call_panel", text="Output Template", icon='PRESET').name = "MATERIAL_PT_export_template"
+    row.operator("material.export_template", text="Export Textures", icon='EXPORT')
+    layout.prop(material.paint_stack.delivery, "enabled", text="Include in Batch")
     layout.operator("material.portable_project", icon='PACKAGE')
 
 

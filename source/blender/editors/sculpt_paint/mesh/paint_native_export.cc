@@ -3,7 +3,11 @@
 /** Portable, scene-linear channel export with no dependency on shader nodes. */
 
 #include "BKE_context.hh"
+#include "BKE_image.hh"
+#include "BKE_lib_id.hh"
 #include "BKE_material.hh"
+#include "BLI_array.hh"
+#include "BLI_math_vector.hh"
 #include "BKE_material_paint_eval.hh"
 #include "BKE_report.hh"
 #include "BLI_fileops.hh"
@@ -25,6 +29,200 @@
 
 namespace blender {
 namespace {
+
+/* Each file is packed from one immutable evaluation per referenced channel.
+ * Keep just one channel plane resident alongside the result, even at 8K. */
+static const char *pack_map(const MaterialPaintData &stack,
+                            PointerRNA *props,
+                            MutableSpan<float4> output)
+{
+  Vector<const char *> roles;
+  if (const char *error = bke::material_paint::output_roles(stack, roles)) {
+    return error;
+  }
+  const int size = stack.resolution;
+  const int tile = RNA_int_get(props, "tile");
+  const int padding = std::min(size, RNA_int_get(props, "padding"));
+  const float strength = RNA_float_get(props, "normal_strength");
+  const bool directx = RNA_boolean_get(props, "directx");
+  const bool premul = RNA_boolean_get(props, "premul");
+  const bool srgb = RNA_boolean_get(props, "srgb");
+  float4 constants;
+  RNA_float_get_array(props, "constants", constants);
+  bool invert[4];
+  RNA_boolean_get_array(props, "invert", invert);
+  std::string routes[4];
+  int components[4] = {};
+  Set<std::string> inputs;
+  bool alpha = false;
+  int i = 0;
+  for (const char *key : {"red", "green", "blue", "alpha"}) {
+    std::string route = RNA_string_get(props, key);
+    const size_t dot = route.find('.');
+    if (dot != std::string::npos) {
+      const size_t component = std::string("rgb").find(route.substr(dot + 1));
+      if (dot + 2 != route.size() || component > 2) {
+        return "Invalid export component";
+      }
+      components[i] = int(component);
+      route.resize(dot);
+    }
+    routes[i] = route;
+    if (route == "alpha") {
+      alpha = true;
+      inputs.add("color");
+      inputs.add("opacity");
+    }
+    else if (route != "constant") {
+      inputs.add(route == "coverage" ? "color" : route == "bias" ? "height" : route);
+    }
+    i++;
+  }
+  if (padding) {
+    inputs.add("color");
+  }
+  Array<uint8_t> distance(padding ? output.size() : 0, 255);
+  Array<float> coverage(alpha ? output.size() : 0);
+  Array<float4> plane(output.size());
+  output.fill(constants);
+  for (const std::string &role : inputs) {
+    const bool present = std::any_of(
+        roles.begin(), roles.end(), [&](const char *name) { return name == role; });
+    if (present || role == "normal") {
+      const std::string channel = directx && role == "normal" ? "normal_dx" : role;
+      if (const char *error = bke::material_paint::evaluate(stack, channel, tile, std::min(size, 128), plane, strength)) {
+        return error;
+      }
+    }
+    else if (role == "ao" || role == "opacity" || role == "emission") {
+      plane.fill(role == "emission" ? float4(0) : float4(1));
+    }
+    else {
+      return "Missing native export channel";
+    }
+    const bool color = role == "color";
+    const bool opacity = role == "opacity";
+    const bool height = role == "height";
+    if (color && (alpha || padding)) {
+      for (const int64_t p : output.index_range()) {
+        if (alpha) {
+          coverage[p] = plane[p].w;
+        }
+        if (padding && plane[p].w > 0) {
+          distance[p] = 0;
+        }
+      }
+    }
+    for (int c = 0; c < 4; c++) {
+      if (color && routes[c] == "coverage") {
+        for (const int64_t p : output.index_range()) {
+          output[p][c] = plane[p].w;
+        }
+        continue;
+      }
+      const bool bias = height && routes[c] == "bias";
+      if (routes[c] != role && !(opacity && routes[c] == "alpha") && !bias) {
+        continue;
+      }
+      for (const int64_t p : output.index_range()) {
+        const float4 value = plane[p];
+        const float straight = value.w > 0 ? value[components[c]] / value.w : 0;
+        output[p][c] = bias ? straight * 0.5f + 0.5f : straight;
+      }
+    }
+  }
+  for (int c = 0; c < 4; c++) {
+    if (routes[c] == "alpha") {
+      for (const int64_t p : output.index_range()) {
+        output[p][c] *= coverage[p];
+      }
+    }
+    if (invert[c]) {
+      for (float4 &pixel : output) {
+        pixel[c] = 1 - pixel[c];
+      }
+    }
+  }
+  /* Match the delivery template's nearest-island tie order, without wrapping. */
+  for (int step = 1; step <= padding; step++) {
+    bool changed = false;
+    for (const int64_t p : output.index_range()) {
+      if (distance[p] != 255) {
+        continue;
+      }
+      const int x = p % size, y = p / size;
+      for (const int2 delta : {int2(-1, 0), int2(0, -1), int2(1, 0), int2(0, 1),
+                               int2(-1, -1), int2(1, -1), int2(-1, 1), int2(1, 1)})
+      {
+        const int u = x + delta.x, v = y + delta.y;
+        if (u >= 0 && u < size && v >= 0 && v < size && distance[v * size + u] < step) {
+          output[p] = float4(output[v * size + u].xyz(), output[p].w);
+          distance[p] = step;
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) {
+      break;
+    }
+  }
+  for (float4 &pixel : output) {
+    for (int c = 0; c < 3; c++) {
+      float &v = pixel[c];
+      if (premul) {
+        v *= pixel.w;
+      }
+      if (srgb) {
+        v = v <= 0.0031308f ? 12.92f * v : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+      }
+    }
+    if (!std::isfinite(pixel.x) || !std::isfinite(pixel.y) || !std::isfinite(pixel.z) ||
+        !std::isfinite(pixel.w))
+    {
+      return "Non-finite export pixel";
+    }
+  }
+  return nullptr;
+}
+
+static wmOperatorStatus pack_exec(bContext *C, wmOperator *op)
+{
+  Main *main = CTX_data_main(C);
+  const int uid = RNA_int_get(op->ptr, "material_uid");
+  Material *material = id_cast<Material *>(BKE_libblock_find_session_uid(main, ID_MA, uid));
+  const std::string name = RNA_string_get(op->ptr, "output");
+  if (!material || !material->native_paint.version || name.empty() ||
+      BKE_libblock_find_name(main, ID_IM, name.c_str()))
+  {
+    return OPERATOR_CANCELLED;
+  }
+  const int size = material->native_paint.resolution;
+  if (size <= 0 || size > 8192) {
+    return OPERATOR_CANCELLED;
+  }
+  const float clear[4] = {};
+  Image *image = BKE_image_add_generated(
+      main, size, size, name.c_str(), 32, true, IMA_GENTYPE_BLANK, clear, false, true, false);
+  if (!image) {
+    return OPERATOR_CANCELLED;
+  }
+  ImBuf *buf = BKE_image_acquire_ibuf(image, nullptr, nullptr);
+  const char *error = "Cannot allocate packed export";
+  if (buf && buf->float_data()) {
+    MutableSpan<float4> pixels(reinterpret_cast<float4 *>(buf->float_data_for_write()),
+                               int64_t(size) * size);
+    error = pack_map(material->native_paint, op->ptr, pixels);
+  }
+  BKE_image_release_ibuf(image, buf, nullptr);
+  if (error) {
+    BKE_id_free(main, image);
+    BKE_report(op->reports, RPT_ERROR, error);
+    return OPERATOR_CANCELLED;
+  }
+  id_us_min(&image->id);
+  return OPERATOR_FINISHED;
+}
 
 static const char *export_tiles(const MaterialPaintData &stack,
                                 const char *folder,
@@ -119,6 +317,28 @@ static wmOperatorStatus export_exec(bContext *C, wmOperator *op)
 }
 
 }  // namespace
+
+void PAINT_OT_native_pack_map(wmOperatorType *ot)
+{
+  ot->name = "Pack Native Paint Map";
+  ot->idname = "PAINT_OT_native_pack_map";
+  ot->description = "Prepare a routed paint tile for verified texture delivery";
+  ot->exec = pack_exec;
+  ot->flag = OPTYPE_INTERNAL;
+  RNA_def_int(ot->srna, "material_uid", 0, 0, INT_MAX, "Material", "", 0, INT_MAX);
+  RNA_def_string(ot->srna, "output", nullptr, 63, "Output", "New image name");
+  RNA_def_int(ot->srna, "tile", 1001, 1001, 2000, "Tile", "", 1001, 2000);
+  for (const char *name : {"red", "green", "blue", "alpha"}) {
+    RNA_def_string(ot->srna, name, "constant", 128, name, "Channel route");
+  }
+  RNA_def_float_array(ot->srna, "constants", 4, nullptr, -FLT_MAX, FLT_MAX, "Constants", "", 0, 1);
+  RNA_def_boolean_array(ot->srna, "invert", 4, nullptr, "Invert", "");
+  RNA_def_int(ot->srna, "padding", 0, 0, 64, "Edge Padding", "", 0, 64);
+  RNA_def_boolean(ot->srna, "premul", false, "Premultiply", "");
+  RNA_def_boolean(ot->srna, "srgb", false, "Encode sRGB", "");
+  RNA_def_boolean(ot->srna, "directx", false, "DirectX", "");
+  RNA_def_float(ot->srna, "normal_strength", 4, 0, 128, "Strength", "", 0, 128);
+}
 
 void PAINT_OT_native_export(wmOperatorType *ot)
 {

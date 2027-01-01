@@ -48,7 +48,7 @@ class MATERIAL_OT_export_preset(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         mat = getattr(context.object, 'active_material', None)
-        return bool(mat and mat.paint_stack.version == 2)
+        return bool(mat and (mat.paint_stack.version == 2 or mat.native_paint.version))
 
     def invoke(self, context, event):
         if context.object.active_material.paint_stack.template.maps:

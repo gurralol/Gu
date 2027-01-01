@@ -554,6 +554,7 @@ void PAINT_OT_native_record_draw(wmOperatorType *ot);
 void PAINT_OT_native_layer(wmOperatorType *ot);
 void PAINT_OT_native_schedule(wmOperatorType *ot);
 void PAINT_OT_native_publish(wmOperatorType *ot);
+void PAINT_OT_native_pack_map(wmOperatorType *ot);
 void PAINT_OT_native_export(wmOperatorType *ot);
 void PAINT_OT_add_simple_uvs(wmOperatorType *ot);
 
