@@ -136,7 +136,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.1g Synchronize live output textures on animated frame changes and verify keyframed background renders and cold reload.
 - [ ] 18.1h Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
 - [x] 18.2a Export standard and sparse tiled EXR maps from native data to a new directory without a shader.
-- [ ] 18.2b Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [x] 18.2b Collect native stacks into portable projects with hidden edits, offline texture recovery and matching native EXR export.
+- [ ] 18.2c Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -684,6 +685,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 16.4k — Foreground shelf decals recorded in both editors and replayed exactly after deleting the texture. native_record checked half-alpha across a UDIM border, invalid mapping refusal, masks, projection and clone histories. Editor undo passed. Fixed View Plane, normalized samples and sRGB byte color canvases only.
 
 16.4l — Foreground Clone passed in both editors with cancellation, exact undo and redo. Projected self-clone replayed exactly after moving the source cursor and object. native_record, native_record_editors and the full five-process recovery scenario passed. Projected cursor samples require an sRGB byte destination. Clone layer mapping remains unsupported.
+
+18.2b — Portable Project now checks stored sources on inactive native materials and rejects partially packed tile sets. The moved offline copy retained hidden dirty edits, recovered an external UV fill by digest, matched the pre-collection output exactly and exported matching EXRs. Native sources, sparse export and foreground UI passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

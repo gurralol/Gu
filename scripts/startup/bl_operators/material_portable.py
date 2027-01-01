@@ -20,7 +20,13 @@ def audit():
     issues = []
     paths = set()
     for image in bpy.data.images:
-        if not image.users or image.type in {'RENDER_RESULT', 'COMPOSITING'} or image.packed_files:
+        if not image.users or image.type in {'RENDER_RESULT', 'COMPOSITING'}:
+            continue
+        if image.packed_files:
+            if image.source == 'TILED':
+                packed = sorted(file.tile_number for file in image.packed_files)
+                if packed != sorted(tile.number for tile in image.tiles):
+                    issues.append(f"{image.name}: pack every UV tile before collecting")
             continue
         if image.source == 'GENERATED':
             if image.is_dirty:
@@ -61,6 +67,13 @@ def collect(parent):
     images, issues = audit()
     if issues:
         raise ValueError(issues[0])
+    # Check every native material, including inactive and hidden sources.
+    # This decodes the stored tiles without evicting current brush edits.
+    for material in bpy.data.materials:
+        stack = getattr(material, 'native_paint', None)
+        if material.users and stack and stack.version:
+            if bpy.ops.paint.native_check_sources(material_uid=material.session_uid) != {'FINISHED'}:
+                raise ValueError(f"{material.name}: check the stored paint sources")
     records, restore = [], []
     with tempfile.TemporaryDirectory(prefix='.collect-', dir=parent) as tmp:
         folder = Path(tmp)/dst.name

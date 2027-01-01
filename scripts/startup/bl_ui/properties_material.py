@@ -756,7 +756,7 @@ def draw_native_paint(layout, context, material):
                                 body.label(text="Damaged record", icon='ERROR')
                                 continue
                             row = body.row(align=True)
-                            label = "Clone" if record[6] == -1 else "Erase" if record[4] else "Draw"
+                            label = "Sampled Color" if record[6] == -1 else "Erase" if record[4] else "Draw"
                             op = row.operator('paint.native_record', text=f"{index + 1} · {label}",
                                               icon='HIDE_OFF' if record[5] else 'HIDE_ON')
                             op.action, op.index = 'TOGGLE', index
@@ -772,6 +772,7 @@ def draw_native_paint(layout, context, material):
     command(row, 'MERGE', "Merge to Copy", name="Merged")
     command(row, 'FLATTEN', "Flatten to Copy", name="Flattened")
     layout.operator("paint.native_check_sources", icon='FILE_REFRESH')
+    layout.operator("material.portable_project", icon='PACKAGE')
 
 
 def draw_paint_setup(layout, context, stack):

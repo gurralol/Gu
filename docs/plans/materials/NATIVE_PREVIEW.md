@@ -143,6 +143,11 @@ enabled. This refreshes all connected shader outputs for that tile. A later sour
 edit, a shared output or a disconnected adapter can discard the pending job.
 Use a synchronous export for a standalone deliverable.
 
+Use **Portable Project** to collect an offline copy including hidden native
+layers. Collection checks the stored images of inactive materials too.
+Pack all tiles of a partially packed image before collecting. Verify the
+copy with the original library unavailable before moving your working file.
+
 The shader can be disconnected throughout painting and export. To inspect the
 active material in Gu's Python console, supply a new image name and an unused
 absolute directory. Export writes EXR maps including height and derived normals.

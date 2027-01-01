@@ -31,7 +31,9 @@ namespace blender {
 static wmOperatorStatus native_check_sources_exec(bContext *C, wmOperator *op)
 {
   Object *ob = CTX_data_active_object(C);
-  Material *material = ob ? BKE_object_material_get(ob, ob->actcol) : nullptr;
+  const int uid = RNA_int_get(op->ptr, "material_uid");
+  Material *material = uid ? id_cast<Material *>(BKE_libblock_find_session_uid(CTX_data_main(C), ID_MA, uid)) :
+                             (ob ? BKE_object_material_get(ob, ob->actcol) : nullptr);
   if (!material || !material->native_paint.version) {
     return OPERATOR_CANCELLED;
   }
@@ -127,6 +129,9 @@ void PAINT_OT_native_check_sources(wmOperatorType *ot)
   ot->idname = "PAINT_OT_native_check_sources";
   ot->description = "Decode packed and external tiles including hidden layers without changing edits";
   ot->exec = native_check_sources_exec;
+  PropertyRNA *uid = RNA_def_int(ot->srna, "material_uid", 0, 0, INT_MAX, "Material",
+                                 "Session UID, defaults to the active material", 0, INT_MAX);
+  RNA_def_property_flag(uid, PROP_HIDDEN | PROP_SKIP_SAVE);
   ot->flag = OPTYPE_INTERNAL;
 }
 

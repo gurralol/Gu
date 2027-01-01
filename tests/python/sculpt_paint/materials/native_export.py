@@ -80,6 +80,8 @@ def test(folder):
     packed = [entry.packed_file.data for entry in image.packed_files]
     assert len(packed) == 2
     image.tiles.new(1012)
+    from bl_operators import material_portable
+    assert any("pack every UV tile" in error for error in material_portable.audit()[1])
     export(folder / 'incomplete', success=False)
     assert not (folder / 'incomplete').exists()
     assert [entry.packed_file.data for entry in image.packed_files] == packed
