@@ -125,7 +125,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.6a Measure a bounded GPU compositor on dense sRGB layers and verify full-frame CPU parity with explicit CPU-only fallback.
 - [x] 17.6b Reuse bounded dense color source batches between evaluations in the same GPU context. Check exact invalidation and context teardown.
 - [x] 17.6c Detect missing GPU readback and sampled mismatches, discard cached batches and verify CPU recovery and retry.
-- [ ] 17.6d Reuse resident tiles across edits. Verify device loss and fallback without losing a stroke. Keep committed source data recoverable without the GPU.
+- [x] 17.6d Verify resident batch reuse, failed transfer fallback, complete context teardown and cold stroke recovery without the GPU.
+- [ ] 17.6e Verify actual device loss during execution on an isolated test device. Keep committed source data recoverable without the GPU.
 
 ### 18. Connect the renderer and existing workflows
 
@@ -710,6 +711,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2f — Eight image overrides matched independent 7×5 bilinear sampling, normalized normals, fractional alpha and scalar routes. Missing UDIM rejected and source paint unchanged. Frozen conversion copied a packed override independently and reopened its pixels. Legacy sets, templates, sources, portable and animation passed. Overrides apply to delivery, not shader baking.
 
 18.1h — Background Cycles and EEVEE passed the publish and animation suites. Republish replaced image IDs. After cold reopen, a 512 px checker reduced to 24 px stayed balanced on a shared mesh and a collection instance. Its live change from yellow to cyan refreshed both without replacing the image. A separate mesh used its render UV on tile 1011 while its editing UV pointed at 1001. Verified EEVEE minification variance and both engines’ pixel means at full render percentage. Interactive threaded rendering remains a separate check.
+
+17.6d — [Six-process GPU recovery](materials/NATIVE_BASELINE.md) passed for recorded strokes on Vulkan and OpenGL with CPU-only and GPU cold reopens after a suppressed read. Native GPU, record, save and storage tests passed. Physical device loss remains unverified.
 
 ## Part II — Harden and optimize native sculpt layers
 

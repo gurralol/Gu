@@ -248,3 +248,20 @@ GPU and driver as 90310ea9631b. Each launch measured five warm strokes of
 All nine passed the 5% regression limit in compare_controls.py. The earlier
 outlier did not recur. These runs cannot establish its cause or measure
 physical brush latency. Repeat on the final production build.
+
+### Recorded stroke recovery on loss of GPU resources
+
+For each backend start foreground Gu with a fresh temporary profile and
+`-P tests/python/sculpt_paint/materials/native_gpu.py -- --checkpoint DIR`
+where DIR is a new empty directory. Confirm a GPU upload, CPU fallback on
+the deliberately missing read, a new upload and then a zero-upload replay.
+Wait for exit. Start in background with `DIR/stroke.blend` before `-P`
+and add `--reopen` after DIR. Repeat that read in a fresh foreground process
+with the same backend. Check the PASS line and the process status for each run.
+
+RTX 4070, build 6b271d8c68b, Vulkan and OpenGL passed all six launches.
+The five-dab transaction, stable target, exact CPU composite, authored
+pixels and reversible history survived the cold starts. GPU results use
+absolute tolerance 0.0001. No OS driver reset was requested. This exercise
+cannot establish that Gu stays responsive if the driver terminates a context
+during a blocking API call.
