@@ -64,7 +64,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4k Preflight editable live channel groups and migrate procedural signals with packed UV, object, triplanar and local controls.
 - [x] 15.4l Check authored canvas bindings and recompute linked effect and filter images during conversion preflight.
 - [x] 15.4m Migrate live and baked whole-layer patterns, local controls and per-channel intensities with graph checks.
-- [ ] 15.4n Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4n Import packed pattern images, audit their shader sampling and invalidate original margins when source pixels change.
+- [ ] 15.4o Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -798,6 +799,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.3j — Pattern command, surface migration and foreground popup tests passed. Created a grouped wood layer, refused unsupported sources atomically, changed independent responses, hid one response and duplicated the mask. Live layers use a fill base when their pattern is disabled. Prior wide rerun passed 152 of 152.
 
 17.3r — Native pattern, surface pattern, source and foreground job tests passed. Repeated 7 by 3 float samples matched independent bilinear values within 1e-6. A 31 by 9 byte image in a 512 square job was copied at its own dimensions. Editing it rejected the pending job and the new result matched synchronous evaluation exactly.
+
+15.4n — All 34 native CTests and frozen conversion passed. Packed 11 by 5 triplanar stamp matched the legacy output, modified extension and unpacked input were refused. Editing source pixels invalidated the original signal across a save and reload. Exact comparison uses a second packed reference per distinct source image.
 
 ## Part II — Harden and optimize native sculpt layers
 

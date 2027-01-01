@@ -60,7 +60,7 @@ def audit_surface(group, layer, settings):
                 'mute', 'operation', 'use_clamp', 'uv_map', 'from_instancer', 'attribute_name',
                 'attribute_type', 'vector_type', 'convert_from', 'convert_to', 'rotation_type',
                 'invert', 'noise_dimensions', 'noise_type', 'normalize', 'voronoi_dimensions',
-                'feature', 'distance', 'is_active_output'))
+                'feature', 'distance', 'is_active_output', 'image', 'interpolation', 'projection', 'extension'))
             inputs = tuple((socket.identifier, socket_value(socket) if not socket.is_linked else
                             tuple((indices[link.from_node], link.from_socket.identifier,
                                    link.is_muted, link.is_valid) for link in socket.links))
@@ -155,6 +155,15 @@ def bind_surface(native, stack, layer, owner, settings, maps):
                            parent_uid=effect.uid, uid=key(effect.uid, 'original'))
     preserved.value = effect.value
     preserved.locked = True
+    if kind == 'IMAGE':
+        # Reuse an editable copy between consumers and keep an independent
+        # comparison image for the original Cycles margin calculation.
+        for role in ('PATTERN_IMAGE', 'PATTERN_REFERENCE'):
+            slot = role, settings.image.session_uid
+            if slot not in maps:
+                maps[slot] = settings.image.copy()
+            native.add('TARGET', name=settings.image.name, role=role, parent_uid=effect.uid,
+                       uid=key(effect.uid, role), image=maps[slot]).locked = True
     inputs = [('SURFACE_COORDS', uv)]
     if mapping == 3:
         inputs.append(('SURFACE_NORMALS', ''))
@@ -872,6 +881,17 @@ def copy_animation(material, result):
         raise
 
 
+def supported_pattern(settings):
+    if settings.kind != 'IMAGE':
+        return settings.kind in paint_stack.SURFACE_KINDS and not settings.image
+    image = settings.image
+    return (image and not image.library and not image.is_dirty and not image.is_missing and
+            image.packed_file and image.source in {'FILE', 'GENERATED'} and
+            not image.is_multiview and
+            image.colorspace_settings.name in {'sRGB', 'Non-Color', 'Linear Rec.709'} and
+            '_gu_history' not in image and '_gu_native_dabs' not in image)
+
+
 def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
     """Report unsupported features before allocating IDs or changing any source."""
     if material.native_paint.version:
@@ -990,7 +1010,7 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
         if layer.pattern.kind != 'NONE':
             source = layer.pattern
             obj = stack.source_object
-            if (source.kind not in paint_stack.SURFACE_KINDS - {'IMAGE'} or source.image or
+            if (not supported_pattern(source) or
                     not obj or not obj.data.uv_layers.active or obj.data.uv_layers.active.name != stack.uv_map or
                     (source.mapping == 'UV' and source.uv_map and source.uv_map not in obj.data.uv_layers)):
                 yield f"{layer.name} needs a supported pattern and its original surface"
@@ -1015,7 +1035,7 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
                         alpha = samples[3::4]
                         if not np.all((alpha >= 0) & (alpha <= 1)):
                             yield f"{layer.name} has invalid signal coverage on tile {number}"
-            elif settings.pattern in paint_stack.SURFACE_KINDS - {'IMAGE'} and not settings.image:
+            elif not settings.baked and supported_pattern(settings):
                 obj = stack.source_object
                 if (not obj or not obj.data.uv_layers.active or obj.data.uv_layers.active.name != stack.uv_map or
                         (settings.mapping == 'UV' and settings.uv_map and settings.uv_map not in obj.data.uv_layers)):

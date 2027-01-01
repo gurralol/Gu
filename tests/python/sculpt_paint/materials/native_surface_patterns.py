@@ -289,3 +289,60 @@ def image_signal():
 
 
 image_signal()
+
+
+def image_migration():
+    import native_import
+    from backend_corpus import maps
+    import tempfile
+    bpy.ops.wm.read_factory_settings()
+    obj = bpy.context.object
+    mat = obj.active_material
+    mat.paint_stack.resolution = 32
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    layer = mat.paint_stack.active
+    layer.fill = True
+    layer.color = (.8, .2, .4)
+    image = bpy.data.images.new("Stamp", 11, 5, alpha=False, is_data=True)
+    pixels = np.random.default_rng(216).random(55, dtype=np.float32)
+    rgba = np.ones((55, 4), dtype=np.float32)
+    rgba[:, :3] = pixels[:, None]
+    image.pixels.foreach_set(rgba.ravel())
+    image.update()
+    settings = layer.color_settings
+    settings.pattern = 'IMAGE'
+    settings.image = image
+    settings.mapping = 'TRIPLANAR'
+    settings.size = .48
+    settings.use_pattern_as_mask = True
+    bpy.context.view_layer.update()
+    assert list(native_import.issues(mat))
+    image.pack()
+    tree = next(n.node_tree for n in mat.node_tree.nodes if n.get('paint_role') == 'uv_color_surface')
+    node = next(n for n in tree.nodes if n.type == 'TEX_IMAGE')
+    node.extension = 'EXTEND'
+    assert any('edited' in issue for issue in native_import.issues(mat))
+    node.extension = 'REPEAT'
+    expected = dict(maps(mat))['color']
+    copy = native_import.convert_copy(mat, detach=True)
+    obj.active_material = copy
+    copy.node_tree.nodes.clear()
+    stack = copy.native_paint
+    source = next(e.image for e in stack.entries if e.role == 'PATTERN_IMAGE')
+    original = next(e.image for e in stack.entries if e.role == 'PATTERN_REFERENCE')
+    assert len({source, original, image}) == 3
+    np.testing.assert_allclose(evaluate('color'), expected, atol=1e-5, rtol=0)
+    source.pixels[:] = (0, 0, 0, 1) * 55
+    source.update()
+    assert not np.any(evaluate('color'))
+    np.testing.assert_array_equal(original.pixels[:], image.pixels[:])
+    source.pack()
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'image.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        assert not np.any(evaluate('color'))
+    print("PASS triplanar image migration, sampling preflight, edited pixels and reload")
+
+
+image_migration()
