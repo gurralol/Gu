@@ -189,9 +189,10 @@ def exercise():
         assert bpy.ops.ed.redo() == {'FINISHED'}
         yield .4
         np.testing.assert_array_equal(canvas().pixels[:], painted)
-        if path and not mark:
+        if path:
+            prior = canvas()
             with ctx.temp_override(area=area, region=region):
-                assert bpy.ops.material.surface_draw('INVOKE_DEFAULT', path_index=0) == {'RUNNING_MODAL'}
+                assert bpy.ops.material.surface_draw('INVOKE_DEFAULT', derive=mark, path_index=-1 if mark else 0) == {'RUNNING_MODAL'}
             yield .3
             send('BACK_SPACE', 'PRESS')
             send('BACK_SPACE', 'RELEASE')
@@ -203,7 +204,11 @@ def exercise():
             send('RET', 'RELEASE')
             yield .6
             assert np.any(painted != canvas().pixels[:])
-            assert canvas()['_gu_native_dabs']['count'] == 1
+            if mark:
+                assert prior != canvas()
+                np.testing.assert_array_equal(prior.pixels[:], painted)
+            else:
+                assert canvas()['_gu_native_dabs']['count'] == 1
             assert bpy.ops.ed.undo() == {'FINISHED'}
             yield .4
             np.testing.assert_array_equal(canvas().pixels[:], painted)

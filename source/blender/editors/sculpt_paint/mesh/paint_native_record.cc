@@ -953,6 +953,10 @@ static const char *material_mark(bContext *C, wmOperator &op, Material &material
     IDProperty *recipe = IDP_New(IDP_ARRAY, &value, clone ? "_gu_native_clone" : "_gu_native_stamp");
     memcpy(IDP_array_double_get(recipe), region.recipe.data(), region.recipe.as_span().size_in_bytes());
     IDP_AddToGroup(IDP_EnsureProperties(&images[0]->id), recipe);
+    if (region.clone_source_uid) {
+      IDP_AddToGroup(IDP_EnsureProperties(&images[0]->id),
+                     IDP_NewString(region.clone_source_uid, "_gu_native_clone_source"));
+    }
     PaintStackItem *layer = nullptr;
     if (const char *error = append(stack, PAINT_STACK_LAYER, clone ? "Aligned Clone" : "Material Stamp", nullptr, nullptr,
                                    nullptr, nullptr, nullptr, layer)) {

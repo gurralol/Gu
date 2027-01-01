@@ -141,7 +141,10 @@ struct CloneBatch {
     using namespace bke::material_paint;
     const MaterialPaintData &stack = region.material->native_paint;
     const PaintStackItem *source = nullptr;
-    if (*path.source_layer) {
+    if (*path.source_uid) {
+      source = find(stack, path.source_uid);
+    }
+    else if (*path.source_layer) {
       for (const PaintStackItem &item : stack.items) {
         if (item.kind == PAINT_STACK_LAYER && STREQ(item.name, path.source_layer)) {
           if (source) {
@@ -160,6 +163,7 @@ struct CloneBatch {
     if (!source || source->kind != PAINT_STACK_LAYER) {
       return "Choose an aligned clone source layer";
     }
+    region.clone_source_uid = source->uid;
     const char *roles[] = {"color", "roughness", "metallic", "height", "tangent_normal"};
     Array<float4> values(indices.size());
     for (int channel = 0; channel < 5; channel++) {

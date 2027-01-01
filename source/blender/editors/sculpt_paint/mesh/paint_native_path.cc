@@ -250,6 +250,7 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
   };
   clone = RNA_enum_get(op.ptr, "path_tool") == 7;
   if (clone) {
+    RNA_string_get(op.ptr, "path_source_uid", source_uid);
     RNA_string_get(op.ptr, "path_source_layer", source_layer);
     float3 source_normal;
     if (handles.first().manual || !bind(handles.first().point, false) ||
@@ -696,6 +697,7 @@ void native_path_properties(wmOperatorType *ot)
       {0, "RAIN", 0, "Rain", ""}, {1, "DRIP", 0, "Drips", ""}, {2, "CRACK", 0, "Cracks", ""},
       {3, "IMPACT", 0, "Impact Scatter", ""}, {0, nullptr, 0, nullptr, nullptr}};
   static const float field[] = {0, 0, -1};
+  RNA_def_string(ot->srna, "path_source_uid", nullptr, 64, "Bound Source", "");
   RNA_def_string(ot->srna, "path_source_layer", nullptr, 128, "Source Layer", "");
   RNA_def_enum(ot->srna, "path_trail", kinds, 0, "Pattern", "");
   RNA_def_float_vector(ot->srna, "path_field", 3, field, -1, 1, "Field", "", -1, 1);

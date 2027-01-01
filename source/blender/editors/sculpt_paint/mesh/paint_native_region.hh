@@ -21,6 +21,7 @@ struct PaintRegion {
   Vector<double> recipe;
   Vector<float3> colors;
   Vector<MaterialSample> samples;
+  const char *clone_source_uid = nullptr;
 };
 
 void native_region_properties(wmOperatorType *ot);

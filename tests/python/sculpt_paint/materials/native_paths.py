@@ -350,6 +350,18 @@ def material_marks():
         bpy.ops.wm.open_mainfile(filepath=path)
         for role, expected in first.items():
             np.testing.assert_array_equal(evaluate(role), expected)
+    stack = bpy.context.object.active_material.native_paint
+    kind, handles, options = tools.mark_data(stack)
+    assert kind == 'STAMP' and [p['pressure'] for p in handles] == [.25, 1]
+    assert options['mark'] == stamps.STAMPS[-1][0]
+    image = stack.entries[stack.active_uid].image
+    image['_gu_native_stamp'][20] = 1
+    try:
+        tools.mark_data(stack)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Corrupt stamp accepted")
     print("PASS bolt, scar, seam, panel, pressure, five channels, undo, redo and reload")
 
 
@@ -408,6 +420,8 @@ def aligned_clone():
         bpy.ops.wm.open_mainfile(filepath=path)
         for role, expected in results.items():
             np.testing.assert_array_equal(evaluate(role), expected)
+    kind, handles, options = tools.mark_data(bpy.context.object.active_material.native_paint)
+    assert kind == 'CLONE' and len(handles) == 3 and options['source_layer'] == 'Engraving'
     print("PASS aligned clone, mirrored UV, independent alpha, empty rollback, source edit and reload")
 
 

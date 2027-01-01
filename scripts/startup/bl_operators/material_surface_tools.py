@@ -131,6 +131,50 @@ def path_data(stack, index):
     entry = stack.entries.get(stack.active_uid)
     history = entry.image.get('_gu_native_dabs') if entry and entry.image else None
     data = history.get(f'path_{index}') if hasattr(history, 'get') else None
+    return decode_path(data)
+
+
+def mark_data(stack):
+    entry = stack.entries.get(stack.active_uid)
+    image = entry.image if entry else None
+    if not image:
+        raise ValueError("Select the color canvas of a material stamp or aligned clone")
+    layer = stack.entries[stack.entries[entry.parent_uid].parent_uid]
+    if '_gu_native_clone' in image:
+        uid = image.get('_gu_native_clone_source')
+        original = stack.entries.get(uid) if isinstance(uid, str) else None
+        if not original or original.kind != 'LAYER':
+            raise ValueError("Restore the original clone source to resample it")
+        kind, points, values = decode_path(image['_gu_native_clone'])
+        if kind != 'RIBBON':
+            raise ValueError("Invalid aligned clone placement")
+        return 'CLONE', points, dict(width=values['width'], source_layer=original.name,
+                                     strength=layer.opacity, source_uid=uid)
+    data = image.get('_gu_native_stamp')
+    if (getattr(data, 'typecode', None) != 'd' or not 29 <= len(data) <= 2324 or
+            not all(map(math.isfinite, data)) or (data[0], data[1]) != (1, 5) or data[7] <= 0 or
+            data[12] not in range(len(source.stamps.STAMPS)) or data[15] not in (0, 1) or
+            data[19] not in range(1, 257) or len(data) != 20 + 9 * data[19]):
+        raise ValueError("Missing or damaged stamp placement")
+    values = dict(mark=source.stamps.STAMPS[int(data[12])][0], width=data[7], rotation=data[13],
+                  relief=data[14], pressure_height=bool(data[15]), tint=data[16:19], strength=layer.opacity)
+    points = []
+    for i in range(20, len(data), 9):
+        if data[i] or not 0 <= data[i+8] <= 1:
+            raise ValueError("Invalid material stamp pressure or handle")
+        points.append(dict(bound_handle(data[i:i+8]), pressure=data[i+8]))
+    return 'STAMP', points, values
+
+
+def bound_handle(record):
+    tangent, face, a, b, c, *weights = record
+    if (tangent not in (0, 1) or any(v < 0 or int(v) != v or v >= 2**31 for v in (face, a, b, c)) or
+            min(weights) < -.001 or abs(sum(weights)-1) > .001):
+        raise ValueError("Invalid path anchor")
+    return dict(face=int(face), vertices=list(map(int, (a, b, c))), weights=weights)
+
+
+def decode_path(data):
     if (getattr(data, 'typecode', None) != 'd' or not 28 <= len(data) <= 4108 or
             (len(data)-12) % 8 or data[0] != 1 or not all(map(math.isfinite, data)) or
             data[1] not in (0, 1, 2, 3, 4) or data[2] not in (0, 1, 2) or data[3] not in (0, 1, 2) or
@@ -165,12 +209,8 @@ def path_data(stack, index):
         start = 28
     points = []
     for i in range(start, len(data), 8):
-        tangent, face, a, b, c, *weights = data[i:i+8]
-        if (tangent not in (0, 1) or any(v < 0 or int(v) != v for v in (face, a, b, c)) or
-                min(weights) < -.001 or abs(sum(weights)-1) > .001):
-            raise ValueError("Invalid path anchor")
-        handle = dict(face=int(face), vertices=list(map(int, (a, b, c))), weights=weights)
-        if tangent:
+        handle = bound_handle(data[i:i+8])
+        if data[i]:
             if not points or 'tangent' in points[-1]:
                 raise ValueError("Invalid path tangent")
             points[-1]['tangent'] = handle
@@ -179,7 +219,7 @@ def path_data(stack, index):
     return tool, points, values
 
 
-def paint_path(context, tool, points, index=-1):
+def paint_path(context, tool, points, index=-1, source_uid=""):
     if not points:
         raise ValueError("Place path handles on the surface")
     opt = settings(context)
@@ -203,7 +243,7 @@ def paint_path(context, tool, points, index=-1):
             raise ValueError("Choose a decal image to place or resample")
         kwargs['path_image'] = opt.image.session_uid
     result = bpy.ops.paint.native_record(
-        'EXEC_DEFAULT', False, path_tool=tool, region_face=points[0].get('face', 0), stroke=stroke,
+        'EXEC_DEFAULT', False, path_tool=tool, path_source_uid=source_uid, region_face=points[0].get('face', 0), stroke=stroke,
         action='DRAW' if index < 0 else 'REPATH', index=max(0, index),
         color=color, strength=opt.strength, **kwargs)
     if result != {'FINISHED'}:
@@ -241,6 +281,7 @@ class MATERIAL_OT_surface_draw(Operator):
     bl_label = "Paint Surface"
     bl_options = {'UNDO', 'BLOCKING'}
 
+    derive: BoolProperty(options={'SKIP_SAVE'})
     edit: BoolProperty(options={'SKIP_SAVE'})
     path_index: IntProperty(default=-1, options={'SKIP_SAVE'})
 
@@ -268,7 +309,16 @@ class MATERIAL_OT_surface_draw(Operator):
             self._native_uid = native_canvas_key(obj, native) if native else None
             self._tool = settings(context).native_tool if native else settings(context).tool
             saved = []
-            if self.path_index >= 0:
+            self._source_uid = ""
+            if self.derive:
+                if not native or self.path_index >= 0:
+                    raise ValueError("Select a material mark")
+                self._tool, saved, values = mark_data(native)
+                self._source_uid = values.pop('source_uid', "")
+                settings(context).native_tool = self._tool
+                for field, value in values.items():
+                    setattr(settings(context), field, value)
+            elif self.path_index >= 0:
                 if not native:
                     raise ValueError("Select the native path canvas")
                 self._tool, saved, values = path_data(native, self.path_index)
@@ -346,7 +396,7 @@ class MATERIAL_OT_surface_draw(Operator):
                     if self._image_uid and (not settings(context).image or
                                             settings(context).image.session_uid != self._image_uid):
                         raise ValueError("Source image changed while placing handles")
-                    paint_path(context, self._tool, self._handles.points, self.path_index)
+                    paint_path(context, self._tool, self._handles.points, self.path_index, self._source_uid)
                     return {'FINISHED'}
                 stack = stack_for(context)
                 if not stack or self._edit and stack.active.uid != self._edit:
@@ -442,6 +492,11 @@ def draw_tools(layout, context):
         stack = native_for(context)
         entry = stack.entries.get(stack.active_uid)
         history = entry.image.get('_gu_native_dabs') if entry and entry.image else None
+        if entry and entry.image:
+            if '_gu_native_stamp' in entry.image:
+                layout.operator("material.surface_draw", text="Adjust Stamp on New Layer").derive = True
+            elif '_gu_native_clone' in entry.image:
+                layout.operator("material.surface_draw", text="Resample Clone on New Layer").derive = True
         if hasattr(history, 'get') and isinstance(history.get('count'), int):
             for i in reversed(range(min(2048, history['count']))):
                 if f'path_{i}' not in history:

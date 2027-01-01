@@ -40,7 +40,7 @@ struct NativeSurfacePath {
   bool trails;
   MaterialStamp stamp;
   bool clone = false;
-  char source_layer[128] = {};
+  char source_layer[128] = {}, source_uid[64] = {};
   float3 source_origin;
   float3x3 to_source;
   bool decal = false, wrap;
