@@ -546,6 +546,30 @@ class DesignerTest(unittest.TestCase):
                     np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
             self.assertEqual(run.call_count, 2 * (1 + len(transforms)))
 
+    def test_native_painterly(self):
+        from unittest.mock import patch
+        import _bpy
+        t = self.tree
+        src = md.add(t, 'SOURCE')
+        ops = ('PAINT_TONES', 'PAINT_MARKS', 'PAINT_DETAIL', 'PAINT_PALETTE',
+               'PAINT_FINISH', 'PAINT_FIBERS', 'PAINT_LIGHT')
+        for op in ops:
+            node = md.add(t, op)
+            md.link(t, src, 0, node, 0)
+            if op in {'PAINT_DETAIL', 'PAINT_LIGHT'}:
+                md.link(t, src, 0, node, 1)
+            md.output(t, node, 0, op)
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            for w, h in ((1, 21), (83, 47), (37, 115)):
+                pixels = np.random.default_rng(w).random((h, w, 4), dtype='f')
+                pixels[::3, ::5, 3] = 0
+                native = md.evaluate(t, w, h, source=pixels, seed=h)
+                reference = md.evaluate(t, w, h, source=pixels, seed=h, cancel=lambda: False)
+                for key in native:
+                    np.testing.assert_array_equal(native[key][..., 3], pixels[..., 3])
+                    np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
+            self.assertEqual(run.call_count, 3 * (1 + len(ops)))
+
     def test_native_inputs(self):
         from unittest.mock import patch
         import _bpy

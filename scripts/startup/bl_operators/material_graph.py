@@ -133,6 +133,7 @@ _OP = {name: index for index, name in enumerate("""
     WARP DIRECTIONAL_WARP VECTOR_WARP DISPLACE SWIRL
     DISTANCE INSIDE OUTSIDE DILATE ERODE OUTLINE BEVEL COMPONENTS FLOOD_FILL
     ISLAND_RANDOM ISLAND_BOUNDS ISLAND_CENTROID ISLAND_GRADIENT ISLAND_COLOR HISTOGRAM GRID
+    PAINT_TONES PAINT_MARKS PAINT_DETAIL PAINT_PALETTE PAINT_FINISH PAINT_FIBERS PAINT_LIGHT
 """.split())}
 _NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
 _TONE = {'LEVELS', 'SCAN', 'RANGE_SELECT', 'CURVES', 'GRADIENT_MAP', 'PALETTE', 'COLOR_ADJUST'}
@@ -146,7 +147,8 @@ _LABELS = {'COMPONENTS', 'FLOOD_FILL'}
 _NEIGHBORHOOD = _LABELS | _MORPHOLOGY | _FILTERS | {key + '_COLOR' for key in _FILTERS} | {'CAVITY'}
 _ISLANDS = {'ISLAND_RANDOM', 'ISLAND_BOUNDS', 'ISLAND_CENTROID', 'ISLAND_GRADIENT', 'ISLAND_COLOR'}
 _GRID = {'BRICK', 'TILE_GENERATOR', 'TILE_SAMPLER', 'WEAVE', 'SPLATTER'}
-_SPATIAL = _GRID | {'HISTOGRAM'} | _ISLANDS | _NEIGHBORHOOD | _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
+_STYLE = set('PAINT_TONES PAINT_MARKS PAINT_DETAIL PAINT_PALETTE PAINT_FINISH PAINT_FIBERS PAINT_LIGHT'.split())
+_SPATIAL = _STYLE | _GRID | {'HISTOGRAM'} | _ISLANDS | _NEIGHBORHOOD | _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
 _NATIVE = {'NORMAL_BLEND', 'SHAPE', 'SDF', 'MOTIF'} | _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
 
@@ -159,6 +161,7 @@ def native_fields(plan, ctx, overrides, *, external=None):
                                                           __package__ + '.material_noise',
                                                           __package__ + '.material_shapes',
                                                           __package__ + '.material_motifs',
+                                                          __package__ + '.material_style_nodes',
                                                           __package__ + '.material_distribution',
                                                           __package__ + '.material_tone',
                                                           __package__ + '.material_transforms',
@@ -251,6 +254,53 @@ def native_fields(plan, ctx, overrides, *, external=None):
     for node, ports in plan.steps.items():
         p = node_settings(node, overrides)
         op = node.op
+        if op in _STYLE:
+            from .material_sources import reserve
+            reserve(ctx, 112 if op in {'PAINT_DETAIL', 'PAINT_TONES'} else
+                    104 if op == 'PAINT_MARKS' else 96 if op in {'PAINT_PALETTE', 'PAINT_LIGHT'} else 72)
+            for socket in ports:
+                field = external[socket.name]
+                if field is None:
+                    if op != 'PAINT_MARKS':
+                        raise ValueError("Connect the image to preserve to Original")
+                    field = external['Color']
+                inputs[socket] = (len(inputs), np.ascontiguousarray(field, dtype=np.float32))
+            extra = ()
+            # Preserve the saved graph's NumPy random stream. The kernel consumes
+            # those samples in a fixed order independently of its worker count.
+            if 'Seed' in p:
+                rng = np.random.default_rng(ctx.seed + p['Seed'])
+            if op == 'PAINT_TONES':
+                args = p['Contrast'], p['Simplify'], p['Bands']
+            elif op == 'PAINT_DETAIL':
+                args = (p['Protect'],)
+            elif op == 'PAINT_PALETTE':
+                args = (p['Amount'],)
+            elif op == 'PAINT_LIGHT':
+                args = p['LightMix'], p['Edge'], p['Cavity']
+                extra = p['Highlights'], p['Threshold']
+            elif op == 'PAINT_FINISH':
+                args = p['Grain'], p['Weave']
+                inputs[node] = (len(inputs), rng.random((ctx.height, ctx.width, 1), dtype=np.float32))
+            elif op == 'PAINT_FIBERS':
+                angle = math.radians(p['Angle'])
+                args = p['Strength'], p['Pitch'], math.cos(angle)
+                extra = math.sin(angle), *rng.uniform(-np.pi, np.pi, 3)
+            else:
+                size = p['Width']
+                args = p['Amount'], size, math.radians(p['Direction'])
+                rows, cols = (ctx.height+size-1)//size, (ctx.width+size-1)//size
+                cells = np.empty((rows, cols, 4), dtype=np.float32)
+                for axis, grid, bound in ((1, np.arange(rows)[:, None], ctx.height),
+                                          (0, np.arange(cols), ctx.width)):
+                    centers = (grid + rng.uniform(.18, .82, (rows, cols))) * size
+                    cells[..., axis] = np.minimum(np.floor(centers), bound-1)
+                cells[..., 2] = rng.normal(0, .13, (rows, cols))
+                cells[..., 3] = rng.uniform(.94, 1.06, (rows, cols))
+                inputs[node] = (len(inputs), cells)
+            emit('CONSTANT', params=extra)
+            registers[node.outputs[0]] = emit(op, params=(0, *args))
+            continue
         if op in _GRID:
             for name in ('Density', 'Mask', 'Pattern'):
                 if name in external:

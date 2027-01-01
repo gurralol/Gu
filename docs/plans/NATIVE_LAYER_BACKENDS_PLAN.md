@@ -184,7 +184,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3ap Compile five analytic shapes and signed distance combinations with periodic copies and feathered masks.
 - [x] 17.3aq Evaluate bricks, tile generator and sampler, weave and splatter with stable priorities and periodic copies in C++.
 - [x] 17.3ar Compile the 58 periodic motif profiles, warp controls, stagger and directions into native fields.
-- [ ] 17.3as Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3as Execute Designer tone, detail, palette, grain, fibers, lighting and bristles in C++ with deterministic source seeds.
+- [ ] 17.3at Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -1019,6 +1020,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3aq — 26 unit cases and 15 Designer CTests passed. Seven placement recipes across wrapped and clamped edges, including randomized overlap, masking, weave direction and pattern sampling, matched all IDs exactly and other fields to 1e-5.
 
 17.3ar — Initial 51×37 warped motif comparison exceeded 1e-5 with a peak 6.27e-5 near angular centers. Explicit quadrant reduction and fused float warp steps restored parity for all 58 profiles at 51×37 and 157×131 across four warp configurations. 27 unit cases and 15 Designer CTests passed.
+
+17.3as — All 98 registered operations have native dispatch. Seven painterly stages matched reference pixels within 1e-5 with exact alpha on 1×21, 83×47 and 37×115 images. The frontend supplies seeded NumPy samples for compatibility. Shared orientation and stamping passed native_style, 28 Designer cases and 15 Designer CTests.
 
 ## Part II — Harden and optimize native sculpt layers
 

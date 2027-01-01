@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "BKE_material_brushwork.hh"
 #include "BKE_material_fields.hh"
 #include "BKE_material_motifs.hh"
 #include "BLI_array.hh"
@@ -29,7 +30,8 @@ enum class Op {
   Gaussian, Sharpen, HighPass, Cavity, DirectionalBlur, SlopeBlur,
   Warp, DirectionalWarp, VectorWarp, Displace, Swirl,
   Distance, Inside, Outside, Dilate, Erode, Outline, Bevel, Components, Flood,
-  IslandRandom, IslandBounds, IslandCentroid, IslandGradient, IslandColor, Histogram, Grid, Count
+  IslandRandom, IslandBounds, IslandCentroid, IslandGradient, IslandColor, Histogram, Grid,
+  PaintTones, PaintMarks, PaintDetail, PaintPalette, PaintFinish, PaintFibers, PaintLight, Count
 };
 
 struct Instruction {
@@ -1139,6 +1141,147 @@ inline const char *distribution(Span<Instruction> program, Span<Field> fields,
   return nullptr;
 }
 
+inline const char *paint_stage(Span<Instruction> program,
+                               Span<Field> fields,
+                               MutableSpan<Output> outputs,
+                               int64_t budget)
+{
+  using namespace material_paint::style;
+  const auto finite_color = [](float4 v) {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::isfinite(v.w);
+  };
+  const Op op = program.last().op;
+  const float4 p = program.last().params;
+  const float4 q = program.first().params;
+  const int colors = ELEM(op, Op::PaintLight, Op::PaintPalette) ? 4 :
+                     ELEM(op, Op::PaintMarks, Op::PaintDetail) ? 2 : 1;
+  if (program.size() != 2 || program.first().op != Op::Constant || p.x != 0 ||
+      fields.size() != colors + int(ELEM(op, Op::PaintFinish, Op::PaintMarks)) ||
+      outputs.size() != 1 || outputs[0].components != 4 || outputs[0].index != 1 ||
+      !finite_color(p) || !finite_color(q) ||
+      (op == Op::PaintTones && !(p.w >= 2 && p.w <= 64)) ||
+      (op == Op::PaintFibers && !(p.z >= 1 && p.z <= 64)) ||
+      (op == Op::PaintMarks && !(p.z >= 2 && p.z <= 96 && std::floor(p.z) == p.z))) {
+    return "Invalid material paint settings";
+  }
+  const int w = fields[0].width, h = fields[0].height;
+  const int size = op == Op::PaintMarks ? int(p.z) : 1;
+  const int cols = (w + size - 1) / size, rows = (h + size - 1) / size;
+  for (const int64_t i : fields.index_range()) {
+    const Field &f = fields[i];
+    const bool lattice = i == colors && op == Op::PaintMarks;
+    if (f.ids || f.width != (lattice ? cols : w) || f.height != (lattice ? rows : h) ||
+        f.components != (i == colors && !lattice ? 1 : 4)) {
+      return "Invalid material paint field";
+    }
+  }
+  const int64_t count = op == Op::PaintMarks ? int64_t(cols) * rows : 0;
+  if (budget < count * int64_t(sizeof(Mark))) {
+    return "Material brushwork exceeds memory budget";
+  }
+  Array<Mark> marks(count);
+  std::atomic<bool> invalid(false);
+  const auto guide = [&](int i) { return fields[1].read(i); };
+  threading::parallel_for(marks.index_range(), 256, [&](IndexRange range) {
+    for (const int64_t k : range) {
+      const float4 cell = fields[2].read(k);
+      Mark &mark = marks[k];
+      mark.tint = 0;
+      if (!(cell.x >= 0 && cell.x < w && cell.y >= 0 && cell.y < h && finite_color(cell))) {
+        invalid = true;
+        continue;
+      }
+      const int x = int(cell.x), y = int(cell.y);
+      const float4 color = fields[0].read(y * w + x);
+      if (color.w > 0) {
+        const float angle = orientation(guide, w, h, x, y, p.w) + cell.z;
+        mark.center = float2(x, y);
+        mark.axis = float2(std::cos(angle), std::sin(angle));
+        mark.tint = cell.w;
+        mark.pigment = color.xyz() * cell.w;
+      }
+    }
+  });
+  const auto contrast = [&](float3 c) {
+    return math::max(float3(0), float3(.18f) + (c - .18f) * p.y);
+  };
+  threading::parallel_for(IndexRange(int64_t(w) * h), 1024, [&](IndexRange range) {
+    for (const int64_t i : range) {
+      const int x = i % w, y = i / w;
+      const float4 src = fields[0].read(i);
+      float3 rgb = src.xyz();
+      if (op == Op::PaintTones) {
+        rgb = contrast(rgb);
+        float3 total = rgb;
+        float weight = 1;
+        for (const int2 delta : {int2(1, 0), int2(0, 1), int2(1, 1), int2(-1, 1)}) {
+          for (int sign : {1, -1}) {
+            const int2 pos = int2(x, y) + sign * delta;
+            if (pos.x >= 0 && pos.x < w && pos.y >= 0 && pos.y < h) {
+              const float4 neighbor = fields[0].read(pos.y * w + pos.x);
+              const float3 c = contrast(neighbor.xyz());
+              const float a = neighbor.w * std::exp(-14 * math::distance_squared(c, rgb));
+              total += c * a;
+              weight += a;
+            }
+          }
+        }
+        const float3 c = total / weight;
+        const float l = luminance(c);
+        const float band = std::nearbyint(std::sqrt(l) * (p.w - 1)) / (p.w - 1);
+        rgb += p.z * (c * (band * band / std::max(l, 1e-6f)) - rgb);
+      }
+      else if (op == Op::PaintDetail) {
+        float4 mean(0);
+        for (int dy = -1; dy <= 1; dy++) {
+          for (int dx = -1; dx <= 1; dx++) {
+            mean += guide(std::clamp(y + dy, 0, h - 1) * w + std::clamp(x + dx, 0, w - 1));
+          }
+        }
+        const float detail = math::reduce_max(math::abs(guide(i) - mean / 9.0f));
+        rgb += p.y * std::min(1.0f, detail * 8) * (guide(i).xyz() - rgb);
+      }
+      else if (op == Op::PaintMarks && src.w > 0) {
+        rgb += p.y * (stamp(marks, cols, rows, size, x, y, rgb) - rgb);
+      }
+      else if (op == Op::PaintPalette) {
+        const float l = 2 * std::sqrt(std::clamp(luminance(rgb), 0.0f, 1.0f));
+        const float3 low = guide(i).xyz(), mid = fields[2].read(i).xyz();
+        const float3 high = fields[3].read(i).xyz();
+        rgb += p.y * (low + std::min(l, 1.0f) * (mid - low) +
+                      std::max(l - 1, 0.0f) * (high - mid) - rgb);
+      }
+      else if (op == Op::PaintFinish) {
+        const float fibers = float(std::sin(x * 1.35 + .24 * std::sin(y * .18)) * std::cos(y * 1.46));
+        rgb *= 1 + .26f * p.y * (guide(i).x - .5f) + .105f * p.z * fibers;
+      }
+      else if (op == Op::PaintFibers) {
+        const float u = x / p.z, v = y / p.z;
+        const float along = u * p.w + v * q.x, across = v * p.w - u * q.x;
+        const float threads = grid_wave(6.283f * across + q.y +
+                                        .65f * grid_wave(along * .33f + q.z, false), true);
+        const float breaks = .55f + .45f * grid_wave(.78f * along + q.w + 2.9f * across, true);
+        rgb *= 1 + .32f * p.y * threads * breaks;
+      }
+      else if (op == Op::PaintLight) {
+        const float4 bend = fields[2].read(i), light = guide(i);
+        const float b = (2 * bend.x - 1) * bend.w * 3;
+        rgb = rgb * (1 - std::clamp(-b, 0.0f, 1.0f) * p.w) +
+              math::max(float3(1) - rgb, float3(0)) * (std::clamp(b, 0.0f, 1.0f) * p.z);
+        rgb *= float3(1) - ((1 - light.x) * light.w * p.y) * (float3(1) - fields[3].read(i).xyz());
+        const float shine = std::clamp((light.x - q.y) / .12f, 0.0f, 1.0f) * light.w;
+        rgb += q.x * shine * math::max(float3(1) - rgb, float3(0));
+      }
+      if (!finite_color(float4(rgb, src.w))) {
+        invalid = true;
+      }
+      std::copy_n(&rgb.x, 3, &outputs[0].data[i * 4]);
+      outputs[0].data[i * 4 + 3] = src.w;
+    }
+  });
+  return invalid ? "Invalid material paint samples" : nullptr;
+}
+
 inline const char *evaluate(const Span<Instruction> program,
                             const int width,
                             const int height,
@@ -1203,6 +1346,9 @@ inline const char *evaluate(const Span<Instruction> program,
         out.index >= program.size() || out.data.size() != count * out.components) {
       return "Invalid material output";
     }
+  }
+  if (program.last().op >= Op::PaintTones) {
+    return paint_stage(program, fields, outputs, budget);
   }
   if (program.last().op == Op::Grid) {
     return distribution(program, fields, outputs, budget);

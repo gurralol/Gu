@@ -468,6 +468,7 @@ set(SRC
   BKE_main_namemap.hh
   BKE_mask.hh
   BKE_material.hh
+  BKE_material_brushwork.hh
   BKE_material_designer.hh
   BKE_material_fields.hh
   BKE_material_motifs.hh
