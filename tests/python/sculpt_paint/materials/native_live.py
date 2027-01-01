@@ -17,6 +17,32 @@ def stack():
     return material().native_paint
 
 
+def other_materials():
+    original = material()
+    source = stack().entries[stack().active_uid].image
+    for name in ('Shared', 'Unrelated'):
+        mat = bpy.context.object.active_material = bpy.data.materials.new(name)
+        mat.use_fake_user = True
+        data = mat.native_paint
+        data.initialize(resolution=256)
+        layer = data.add('LAYER')
+        layer.paint_rgb = True
+        ch = data.add('CHANNEL', role='color', parent_uid=layer.uid)
+        if name == 'Unrelated':
+            source = bpy.data.images.new("Independent", 256, 256, alpha=True)
+        data.add('TARGET', image=source, parent_uid=ch.uid)
+        assert publish(live=True) == {'FINISHED'}
+    bpy.context.object.active_material = original
+
+
+def check_other_materials():
+    def output(name):
+        return next(n.image for n in bpy.data.materials[name].node_tree.nodes
+                    if n.type == 'TEX_IMAGE' and n.get(tag) == 1)
+    np.testing.assert_array_equal(pixels(output("Shared")), pixels(outputs()[1]))
+    assert pixels(output("Unrelated"))[0] == 0
+
+
 def test(folder):
     assert edit(action='START', resolution=256) == {'FINISHED'}
     layer = stack().entries[stack().entries[stack().active_uid].parent_uid].parent_uid
@@ -25,6 +51,7 @@ def test(folder):
             ch.locked = False
             ch.value = (.33, .33, .33, 1)
     assert publish(live=True) == {'FINISHED'}
+    other_materials()
     initial = outputs()
     verify()
     with bpy.context.temp_override(**view()):
@@ -37,13 +64,20 @@ def test(folder):
     region = ctx['region']
     events = samples(lambda x, y: (region.width*x, region.height*y), 'line', 96)
     bpy.ops.ed.undo_push(message="Live paint")
+    # A pending independent edit must not be published by another material's stroke.
+    image = bpy.data.images['Independent']
+    image.pixels[:4] = (1, 0, 0, 1)
+    image.update()
     paint(ctx, events)
     assert np.count_nonzero(pixels(initial[1])[3::4]) > 40 and initial == outputs()
     verify()
+    check_other_materials()
     assert bpy.ops.ed.undo() == {'FINISHED'}
     verify()
+    check_other_materials()
     assert bpy.ops.ed.redo() == {'FINISHED'}
     verify()
+    check_other_materials()
     bpy.ops.paint.texture_paint_toggle()
     stack().entries[layer].opacity = .43
     verify()

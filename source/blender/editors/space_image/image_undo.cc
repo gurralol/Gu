@@ -36,6 +36,7 @@
 #include "BLI_math_vector.hh"
 #include "BLI_mutex.hh"
 #include "BLI_rect.hh"
+#include "BLI_set.hh"
 #include "BLI_string.hh"
 #include "BLI_task.hh"
 #include "BLI_threads.hh"
@@ -600,6 +601,7 @@ enum class RestoreMode {
  */
 static void uhandle_restore_list(ListBaseT<UndoImageHandle> *undo_handles,
                                  const bool use_init,
+                                 Set<Image *> &changed_images,
                                  const RestoreMode mode = RestoreMode::Changed)
 {
   for (UndoImageHandle &uh : *undo_handles) {
@@ -650,6 +652,7 @@ static void uhandle_restore_list(ListBaseT<UndoImageHandle> *undo_handles,
     }
 
     if (changed) {
+      changed_images.add(image);
       IMB_mark_dirty(ibuf);
 
       DEG_id_tag_update(&image->id, 0);
@@ -815,7 +818,7 @@ static void image_undosys_step_encode_init(bContext * /*C*/, UndoStep *us_p)
   us->paint_tile_map = MEM_new<PaintTileMap>(__func__);
 }
 
-static bool image_undosys_step_encode(bContext *C, Main * /*bmain*/, UndoStep *us_p)
+static bool image_undosys_step_encode(bContext *C, Main *bmain, UndoStep *us_p)
 {
   /* Encoding is done along the way by adding tiles
    * to the current 'ImageUndoStep' added by encode_init.
@@ -935,9 +938,17 @@ static bool image_undosys_step_encode(bContext *C, Main * /*bmain*/, UndoStep *u
       }
     }
 
+    /* Collect before undo converts the image pointers to names. Includes all painted UDIMs
+     * and material slots, even for operators that do not use the brush stroke callbacks. */
+    Set<Image *> changed_images;
+    for (const UndoImageHandle &uh : us->handles) {
+      changed_images.add(uh.image_ref.ptr);
+    }
+    bke::material_paint::refresh_live(*bmain, changed_images);
+
     /* Useful to debug tiles are stored correctly. */
     if (false) {
-      uhandle_restore_list(&us->handles, false, RestoreMode::All);
+      uhandle_restore_list(&us->handles, false, changed_images, RestoreMode::All);
     }
   }
   else {
@@ -953,21 +964,25 @@ static bool image_undosys_step_encode(bContext *C, Main * /*bmain*/, UndoStep *u
   return true;
 }
 
-static void image_undosys_step_decode_undo_impl(ImageUndoStep *us)
+static void image_undosys_step_decode_undo_impl(ImageUndoStep *us,
+                                                Set<Image *> &changed_images)
 {
   BLI_assert(us->step.is_applied == true);
-  uhandle_restore_list(&us->handles, true);
+  uhandle_restore_list(&us->handles, true, changed_images);
   us->step.is_applied = false;
 }
 
-static void image_undosys_step_decode_redo_impl(ImageUndoStep *us)
+static void image_undosys_step_decode_redo_impl(ImageUndoStep *us,
+                                                Set<Image *> &changed_images)
 {
   BLI_assert(us->step.is_applied == false);
-  uhandle_restore_list(&us->handles, false);
+  uhandle_restore_list(&us->handles, false, changed_images);
   us->step.is_applied = true;
 }
 
-static void image_undosys_step_decode_undo(ImageUndoStep *us, bool is_final)
+static void image_undosys_step_decode_undo(ImageUndoStep *us,
+                                           bool is_final,
+                                           Set<Image *> &changed_images)
 {
   /* Walk forward over any applied steps of same type,
    * then walk back in the next loop, un-applying them. */
@@ -980,7 +995,7 @@ static void image_undosys_step_decode_undo(ImageUndoStep *us, bool is_final)
   }
   while (us_iter != us || (!is_final && us_iter == us)) {
     BLI_assert(us_iter->step.type == us->step.type); /* Previous loop ensures this. */
-    image_undosys_step_decode_undo_impl(us_iter);
+    image_undosys_step_decode_undo_impl(us_iter, changed_images);
     if (us_iter == us) {
       break;
     }
@@ -988,7 +1003,7 @@ static void image_undosys_step_decode_undo(ImageUndoStep *us, bool is_final)
   }
 }
 
-static void image_undosys_step_decode_redo(ImageUndoStep *us)
+static void image_undosys_step_decode_redo(ImageUndoStep *us, Set<Image *> &changed_images)
 {
   ImageUndoStep *us_iter = us;
   while (us_iter->step.prev && (us_iter->step.prev->type == us_iter->step.type)) {
@@ -998,7 +1013,7 @@ static void image_undosys_step_decode_redo(ImageUndoStep *us)
     us_iter = reinterpret_cast<ImageUndoStep *>(us_iter->step.prev);
   }
   while (us_iter && (us_iter->step.is_applied == false)) {
-    image_undosys_step_decode_redo_impl(us_iter);
+    image_undosys_step_decode_redo_impl(us_iter, changed_images);
     if (us_iter == us) {
       break;
     }
@@ -1013,17 +1028,18 @@ static void image_undosys_step_decode(
   BLI_assert(dir != STEP_INVALID);
 
   ImageUndoStep *us = reinterpret_cast<ImageUndoStep *>(us_p);
+  Set<Image *> changed_images;
   if (dir == STEP_UNDO) {
-    image_undosys_step_decode_undo(us, is_final);
+    image_undosys_step_decode_undo(us, is_final, changed_images);
   }
   else if (dir == STEP_REDO) {
-    image_undosys_step_decode_redo(us);
+    image_undosys_step_decode_redo(us, changed_images);
   }
 
   /* A memfile undo step decoded before this step may have regenerated the image buffer,
    * e.g. when undoing image pack. Already applied steps must be restored again then. */
   if (us->step.is_applied) {
-    uhandle_restore_list(&us->handles, false, RestoreMode::FullUpdateChanged);
+    uhandle_restore_list(&us->handles, false, changed_images, RestoreMode::FullUpdateChanged);
   }
 
   if (us->paint_mode == PaintMode::Texture3D) {
@@ -1041,7 +1057,7 @@ static void image_undosys_step_decode(
     DEG_id_tag_update(&object->id, ID_RECALC_SHADING);
   }
 
-  bke::material_paint::refresh_live(*bmain);
+  bke::material_paint::refresh_live(*bmain, changed_images);
 
   /* Refresh texture slots. */
   ED_editors_init_for_undo(bmain);

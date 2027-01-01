@@ -1325,11 +1325,20 @@ const char *refresh_live(Material &material, const bool pack)
   return nullptr;
 }
 
-void refresh_live(Main &main)
+void refresh_live(Main &main, const Set<Image *> &changed)
 {
+  if (changed.is_empty()) {
+    return;
+  }
   for (Material &material : main.materials) {
-    if (material.native_paint.version) {
-      refresh_live(material);
+    if (!material.native_paint.version || !marker(material.id.properties, live_tag)) {
+      continue;
+    }
+    for (const PaintStackItem &item : material.native_paint.items) {
+      if (item.image && changed.contains(item.image)) {
+        refresh_live(material);
+        break;
+      }
     }
   }
 }

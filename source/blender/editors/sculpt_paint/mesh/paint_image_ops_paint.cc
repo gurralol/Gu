@@ -23,7 +23,6 @@
 #include "BKE_context.hh"
 #include "BKE_global.hh"
 #include "BKE_layer.hh"
-#include "BKE_material_paint_eval.hh"
 #include "BKE_object_types.hh"
 #include "BKE_paint.hh"
 #include "BKE_paint_types.hh"
@@ -226,7 +225,6 @@ void ImagePaintStroke::done(const bool is_cancel, const bool /*stroke_started*/)
 
   if (!is_cancel) {
     ED_image_undo_push_end();
-    bke::material_paint::refresh_live(*CTX_data_main(evil_C));
   }
 }
 std::optional<float3> ImagePaintStroke::get_location(const float2 /*mouse*/,
@@ -397,7 +395,6 @@ void TexturePaintStroke::done(const bool is_cancel, const bool /*stroke_started*
 
   if (!is_cancel) {
     ED_image_undo_push_end();
-    bke::material_paint::refresh_live(*CTX_data_main(evil_C));
   }
 }
 std::optional<float3> TexturePaintStroke::get_location(const float2 /*mouse*/,

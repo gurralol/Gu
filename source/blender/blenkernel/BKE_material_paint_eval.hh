@@ -6,6 +6,7 @@
 
 #include "BLI_function_ref.hh"
 #include "BLI_math_vector_types.hh"
+#include "BLI_set.hh"
 #include "BLI_span.hh"
 #include "BLI_string_ref.hh"
 #include "BLI_vector.hh"
@@ -65,7 +66,8 @@ const char *refresh_preview(const MaterialPaintData &stack,
 inline constexpr char live_tag[] = "_gu_native_live_v1";
 inline constexpr char output_tag[] = "_gu_native_output_v1";
 const char *refresh_live(Material &material, bool pack = false);
-void refresh_live(Main &main);
+/** Refresh each live material using one or more changed images once per transaction. */
+void refresh_live(Main &main, const Set<Image *> &changed);
 
 struct Snapshot;
 

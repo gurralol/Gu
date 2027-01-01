@@ -94,7 +94,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
-- [ ] 17.4d Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
+- [x] 17.4d Limit brush and undo refresh to materials referencing touched images. Check shared sources and unrelated edits.
+- [ ] 17.4e Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
 - [x] 17.5a Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
 - [x] 17.5b Connect job publication to visible production outputs. Measure end-to-end memory, including decoded image buffers and all active channels.
 - [x] 17.6a Measure a bounded GPU compositor on dense sRGB layers and verify full-frame CPU parity with explicit CPU-only fallback.
@@ -401,6 +402,13 @@ redo for both conventions. The separate 2K --bench sequence went from
 The filter compiler can still prepare full-tile effects. native_scalar,
 native_eval, native_export, native_incremental, native_breakup and
 native_filters passed.
+
+17.4d — A projected stroke previously published an unrelated pending script edit.
+The image undo transaction now refreshes each live material using a changed
+source once, including shared sources, multiple tiles and undo traversal.
+native_live reproduced the failure and passed after the fix, including
+undo, redo, reload, Cycles and EEVEE. Scalar, incremental and normal tests
+passed. Finding dependent materials still requires a scan of the material list.
 
 ## Part II — Harden and optimize native sculpt layers
 
