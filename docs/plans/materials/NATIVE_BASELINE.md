@@ -297,3 +297,15 @@ independent 512² stack using every fourth source pixel and 3 px marks instead
 of 13 px. This measures a headless CPU preview. Viewport redraw, tablet input,
 mesh effects, projected textures and general layer filters were outside this
 case. Additional effects may still prepare full-resolution fields.
+
+### Designer field evaluation
+
+Run `materials/native_designer_benchmark.py -- 2048 5` in the offline factory
+build with `-t 12`. The graph uses four octaves, levels, curves, range selection,
+scan, gradient, color adjustment and palette selection. Both evaluators returned
+identical RGBA pixels over the entire 2048 × 2048 image. Each run matched its
+own warmup exactly. Five alternating samples with the 17.3z implementation gave
+115.90 ms median native (113.41–124.83 ms) and 1468.71 ms reference
+(1406.55–1486.88 ms), a 12.7× speedup. This includes plan construction and
+CPU output allocation. It excludes UI upload, display, image packing and paint
+input. Full 2K evaluation of this chain still takes over 100 ms.
