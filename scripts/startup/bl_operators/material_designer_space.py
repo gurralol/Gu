@@ -37,6 +37,34 @@ def view(context):
     return _views.setdefault(context.window.as_pointer(), Preview())
 
 
+def image_stamp(image, number=1001):
+    if not image:
+        return None
+    tile = next((t for t in image.tiles if t.number == number), None) if image.source == 'TILED' else image.tiles[0]
+    return (image.session_uid, tile.pixel_revision if tile else -1, image.is_dirty)
+
+
+def native_inputs(stack, tree, plan, uses_source):
+    """Build a numeric invalidation key without retaining RNA or reading pixel arrays."""
+    selected = stack.entries.get(stack.active_uid)
+    tiled = selected.image if selected and selected.image and selected.image.source == 'TILED' else next(
+        (e.image for e in stack.entries if e.image and e.image.source == 'TILED'), None)
+    tile = tiled.tiles.active.number if tiled else 1001
+    layer = paint.native_layer(stack)
+    owner = paint.native_instance(stack, layer)
+    before = None
+    if owner and owner.get('graph_source') == tree and owner.get('graph_kind') == 'filter':
+        before = layer
+    if uses_source:
+        stamp = tuple((e.uid, e.parent_uid, e.source_uid, e.kind, e.role, e.opacity, e.blend,
+                       tuple(e.value), e.hidden, e.locked, e.fill, e.clip, e.invert, e.paint_rgb,
+                       image_stamp(e.image, tile)) for e in stack.entries)
+    else:
+        stamp = tuple((e.uid, e.role, e.hidden, image_stamp(e.image, tile))
+                      for e in stack.entries if e.kind == 'TARGET' and e.role in plan.roles)
+    return tile, before, (before.uid if before else '', stamp)
+
+
 def signature(plan):
     tree = plan.tree
     state = [tree.session_uid, tree.size, tree.wrap, tree.seed, tree.sizing, tree.scale,
@@ -50,7 +78,7 @@ def signature(plan):
         else:
             state.extend(getattr(node, 'p_' + key) for key in OPERATIONS[node.op].params)
         if getattr(node, 'image', None):
-            state.append((node.image.session_uid, node.image.is_dirty))
+            state.append(image_stamp(node.image))
         for port, source in sockets.items():
             state.append((source.node.name, source.name) if source else
                          tuple(np.atleast_1d(port.default_value)) if port.has_default else None)
@@ -123,10 +151,18 @@ def refresh(ctx, tree, force=False):
         name = selected(tree, plan.sinks)
         obj = ctx.object
         mat = getattr(obj, 'active_material', None)
+        from .material_templates import _uses_source
+        uses_source = _uses_source(plan)
+        native = mat.native_paint if mat and mat.native_paint.version else None
         stack = mat.paint_stack if mat and mat.paint_stack.version else None
+        if native:
+            tile, before, inputs = native_inputs(native, tree, plan, uses_source)
+        else:
+            tile = paint.active_tile(stack)
+            inputs = tuple((m.name, image_stamp(m.image), m.stale) for m in stack.maps
+                           if m.name.split('.')[0] in plan.roles) if stack else ()
         stamp = (signature(plan), tree.preview_shape, tree.repeats, name, tree.preview_size,
-                 obj.session_uid if obj else None, mat.session_uid if mat else None, paint.active_tile(stack),
-                 tuple((m.name, m.image.session_uid if m.image else 0, m.stale) for m in stack.maps) if stack else ())
+                 obj.session_uid if obj else None, mat.session_uid if mat else None, tile, inputs)
         if not force and state.stamp == stamp:
             state.pending = None
             return
@@ -135,11 +171,11 @@ def refresh(ctx, tree, force=False):
             state.pending = stamp
             return
         state.pending = None
-        maps = paint.maps_for(ctx, stack, plan.roles)
+        maps = paint.native_maps(native, plan.roles, tile) if native else paint.maps_for(ctx, stack, plan.roles)
         source = None
-        from .material_templates import _uses_source
-        if _uses_source(plan):
-            source = paint.source_image(stack, stack.active_index+1 if stack else 0)
+        if uses_source:
+            source = (paint.native_filter_input(before, tile) if native else
+                      paint.source_image(stack, stack.active_index+1 if stack else 0))
         size = int(tree.preview_size)
         state.profile.cache.resize(min(128, tree.budget_mib//3) << 20)
         fields = graph.evaluate(tree, size, size, maps=maps, source=source, profile=state.profile,

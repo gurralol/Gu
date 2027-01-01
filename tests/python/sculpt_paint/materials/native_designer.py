@@ -108,6 +108,14 @@ with ctx.temp_override(edit_image=layout):
 layout.pixels[0] = 0
 layout.update()
 layout.pack()
+first, second = layout.tiles
+old_first, old_second = first.pixel_revision, second.pixel_revision
+assert old_first >= 0 and old_second >= 0
+for value in (.2, .4):
+    second.pixels[0] = value
+    assert second.pixel_revision != old_second and first.pixel_revision == old_first
+    old_second = second.pixel_revision
+layout.pack()
 stack().select(stack().add('TARGET', image=layout, parent_uid=channel.uid).uid)
 layer.hidden = True
 md.apply(ctx, tree)
@@ -268,3 +276,59 @@ with tempfile.TemporaryDirectory() as folder:
     gp.regenerate_native(ctx, stack(), effect_id)
     np.testing.assert_allclose(evaluate('color')[..., 3], data[..., 0])
 print("PASS packed sculpt mask, stale map rejection, reload and graph regeneration")
+
+
+def workspace():
+    from bl_operators import material_designer_space as space
+    bpy.ops.wm.read_factory_settings()
+    mat = ctx.object.active_material
+    mat.node_tree.nodes.clear()
+    op = bpy.ops.paint.native_layer
+    assert op(action='START', resolution=64) == {'FINISHED'}
+    assert op(action='FILL', color=(.12, .23, .42, 1)) == {'FINISHED'}
+    base = gp.native_layer(stack())
+    channel = next(e for e in stack().entries if e.parent_uid == base.uid and e.role == 'color')
+    tree = md.new("Inspect lower source")
+    tree.preview_size = '128'
+    adjust = md.add(tree, "COLOR_ADJUST", Exposure=1)
+    md.link(tree, md.add(tree, "SOURCE"), 0, adjust, 0)
+    md.output(tree, adjust, 0, 'color')
+    md.apply(ctx, tree, kind='filter')
+    original = stack().active_uid
+    view = space.view(ctx)
+
+    def update(tree, expected):
+        before = view.updates
+        images = set(bpy.data.images)
+        for _ in range(3):
+            space.refresh(ctx, tree)
+        assert not view.error, view.error
+        assert view.updates == before + 1
+        assert images == set(bpy.data.images)
+        np.testing.assert_allclose(view.studio.fields[0][0, 0, :3], expected, atol=1e-6)
+
+    update(tree, (.24, .46, .84))
+    channel.value[1] = .37
+    update(tree, (.24, .74, .84))
+    assert stack().active_uid == original
+    image_tree = md.new("Dirty image")
+    image = bpy.data.images.new("Editable", 8, 8, alpha=True, float_buffer=True)
+    md.output(image_tree, md.add(image_tree, "IMAGE", image=image), 0, 'color')
+    for level in (.12, .74, .81):
+        image.pixels[:] = [level, 0, 0, 1]*64
+        image.update()
+        assert image.is_dirty
+        update(image_tree, (level, 0, 0))
+    mapped = md.new("Relief")
+    md.output(mapped, md.add(mapped, "MESH_MAP", Role='SCULPT_RELIEF'), 0, 'color')
+    for level in (.1, .6):
+        field = np.full((64, 64, 4), level, np.float32)
+        field[..., 3] = 1.
+        image = paint_maps.packed_map("Relief", field, channel_packed=True)
+        assert op(action='BIND_MAP', channel='SCULPT_RELIEF', map_image_uid=image.session_uid) == {'FINISHED'}
+        update(mapped, (level, level, level))
+    assert stack().active_uid == original
+    print("PASS native preview inputs, no filter feedback, repeated dirty pixel edits and map replacement")
+
+
+workspace()

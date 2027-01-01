@@ -165,7 +165,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3ad Run supported Designer preview and mixed-graph operations through native instructions with typed scalar and vector inputs, timed cache hits and cancellation.
 - [x] 17.3ae Composite Designer RGBA, opacity, masks and blend modes through the native field program.
 - [x] 17.3af Compile Designer material bundles, overrides, height crossfades, weather and ORM packing to native instructions.
-- [ ] 17.3ag Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [ ] 17.3ag Evaluate independent optional output canvases with their own alpha, clipping, channel range and emission energy.
+- [ ] 17.3ah Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -207,7 +208,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2n Isolate published images in material snapshots and standalone libraries, including pending live edits.
 - [x] 18.2o Route shelf base fills and Designer assets into native stacks and keep cancelled browser trials isolated.
 - [x] 18.2p Build weathered steel and wear mask recipes on native layers with independently editable masks, scratches and a roughness anchor.
-- [ ] 18.2q Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [x] 18.2q Track Designer preview input edits per image tile and sample native mesh maps and filter sources in the workspace.
+- [ ] 18.2r Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -944,6 +946,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3af — Rebuilt Gu. All 16 designer_test cases and 14 Designer CTests passed. A single native program evaluated sparse bundles, single-sided emission and roughness, signed heights, overrides, tint, a neutral absent normal and packed ORM. Per-node preview and fused results matched reference within 1e-6.
 
 15.4aa — native_raster copied a nested sparse material bundle, refused duplicate opacity, regenerated local weather strength and used a single bundled roughness channel as a fill. native_designer and the frozen import corpus passed.
+
+18.2q — Native Designer, graph, incremental and foreground workspace tests passed. Repeated dirty tile edits invalidate previews independently, filters sample only preceding layers and map replacements refresh the workspace.
 
 ## Part II — Harden and optimize native sculpt layers
 

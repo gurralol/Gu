@@ -621,6 +621,16 @@ static ImBuf *rna_image_acquire_pixels(const PointerRNA *ptr, Image *image, void
   return BKE_image_acquire_ibuf(image, nullptr, lock);
 }
 
+static int rna_UDIMTile_pixel_revision_get(PointerRNA *ptr)
+{
+  Image *image = id_cast<Image *>(ptr->owner_id);
+  void *lock;
+  ImBuf *ibuf = rna_image_acquire_pixels(ptr, image, &lock);
+  const int revision = ibuf ? int(IMB_partial_update_last(ibuf) & INT_MAX) : -1;
+  BKE_image_release_ibuf(image, ibuf, lock);
+  return revision;
+}
+
 static int rna_Image_pixels_get_length(const PointerRNA *ptr, int length[RNA_MAX_ARRAY_DIMENSION])
 {
   Image *ima = id_cast<Image *>(ptr->owner_id);
@@ -1035,6 +1045,13 @@ static void rna_def_udim_tile(BlenderRNA *brna)
   RNA_def_property_int_funcs(prop, "rna_UDIMTile_channels_get", nullptr, nullptr);
   RNA_def_property_ui_text(prop, "Channels", "Number of channels in the tile pixels buffer");
   RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+
+  prop = RNA_def_property(srna, "pixel_revision", PROP_INT, PROP_NONE);
+  RNA_def_property_int_funcs(prop, "rna_UDIMTile_pixel_revision_get", nullptr, nullptr);
+  RNA_def_property_ui_text(prop, "Pixel Revision",
+                           "Session-local change token for preview invalidation, -1 if unavailable");
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  RNA_def_property_flag(prop, PROP_SKIP_SAVE);
 
   /* Generated tile information. */
   prop = RNA_def_property(srna, "generated_type", PROP_ENUM, PROP_NONE);
