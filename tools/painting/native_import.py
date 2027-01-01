@@ -41,6 +41,145 @@ def group_issues(stack):
 
 
 
+def audit_layer_inputs(stack, managed):
+    """Check links whose meaning would otherwise silently change on conversion."""
+    by_uid = {}
+    for node in managed:
+        if node.mute:
+            raise ValueError(f"{node.name} is muted")
+        uid = node.get('paint_uid')
+        if uid:
+            by_uid.setdefault(uid, {})[node.get('paint_role')] = node
+
+    previous = None
+    for layer in stack.layers:
+        if layer.pattern.kind != 'NONE':
+            raise ValueError(f"{layer.name} needs procedural layer support")
+        nodes = by_uid.get(layer.uid, {})
+
+        def require(role, kind, operation=None):
+            node = nodes.get(role)
+            if (not node or node.type != kind or
+                    (operation and (node.operation != operation or node.use_clamp))):
+                raise ValueError(f"{layer.name} has an edited or missing {role} operation")
+            return node
+
+        def check(socket, signal=None, constant=None):
+            if signal is None:
+                if not socket.is_linked and (constant is None or
+                                             abs(socket.default_value - constant) < 1e-6):
+                    return
+            elif len(socket.links) == 1:
+                link = socket.links[0]
+                if not link.is_muted and link.is_valid and link.from_socket == signal:
+                    return
+            raise ValueError(f"{layer.name} has an edited {socket.node.get('paint_role')} input")
+
+        canvas = require('canvas', 'TEX_IMAGE')
+        fill = require('fill', 'MATH', 'MAXIMUM')
+        clip = require('clip', 'MATH', 'MULTIPLY')
+        opacity = require('coverage', 'MATH', 'MULTIPLY')
+        check(fill.inputs[0], canvas.outputs['Alpha'])
+        check(fill.inputs[1], constant=float(layer.fill))
+        weight = fill.outputs[0]
+        effects = None
+        if 'effect_weight' in nodes:
+            effect = require('effect_weight', 'MATH', 'MULTIPLY')
+            check(effect.inputs[0], weight)
+            signal = require('effect_texture', 'TEX_IMAGE').outputs['Alpha']
+            for i, record in enumerate(e for e in layer.effects if e.kind == 'PAINT'):
+                texture = require(f'stroke_image_{i}', 'TEX_IMAGE')
+                if texture.image != record.frozen:
+                    raise ValueError(f"{layer.name} has a different paint effect image")
+                slot = require(f'stroke_slot_{i}', 'MATH')
+                if slot.operation not in {'MULTIPLY', 'MULTIPLY_ADD'} or slot.use_clamp:
+                    raise ValueError(f"{layer.name} has an edited paint effect")
+                check(slot.inputs[0], texture.outputs['Alpha'])
+                if slot.operation == 'MULTIPLY_ADD':
+                    check(slot.inputs[1], constant=0)
+                    check(slot.inputs[2], signal)
+                else:
+                    check(slot.inputs[1], signal)
+                signal = slot.outputs[0]
+            check(effect.inputs[1], signal)
+            effects = signal
+            weight = effect.outputs[0]
+        check(clip.inputs[0], weight)
+        below = previous if layer.clip else None
+        check(clip.inputs[1], below, 1)
+        weight = clip.outputs[0]
+        mask = None
+        if layer.mask:
+            invert = require('invert', 'MATH', 'MULTIPLY_ADD')
+            check(invert.inputs[0], require('mask', 'TEX_IMAGE').outputs['Alpha'])
+            check(invert.inputs[1], constant=(-1 if layer.invert_mask else 1) if layer.use_mask else 0)
+            check(invert.inputs[2], constant=int(layer.invert_mask or not layer.use_mask))
+            mask = invert.outputs[0]
+            product = require('masked', 'MATH', 'MULTIPLY')
+            check(product.inputs[0], weight)
+            check(product.inputs[1], mask)
+            weight = product.outputs[0]
+        check(opacity.inputs[0], weight)
+        check(opacity.inputs[1], constant=paint_stack.effective_opacity(layer))
+        previous = opacity.outputs[0]
+        if layer.canvases:
+            gate = require('gate_opacity', 'MATH', 'MULTIPLY')
+            check(gate.inputs[0], constant=paint_stack.effective_opacity(layer))
+            check(gate.inputs[1], below, 1)
+            for name, signal in (('gate_mask', mask), ('gate_effects', effects)):
+                stage = require(name, 'MATH', 'MULTIPLY')
+                check(stage.inputs[0], gate.outputs[0])
+                check(stage.inputs[1], signal, 1)
+                gate = stage
+            for target in layer.canvases:
+                texture = require('channel_' + target.name, 'TEX_IMAGE')
+                response = require('weight_' + target.name, 'MATH', 'MULTIPLY')
+                check(response.inputs[0], texture.outputs['Alpha'])
+                check(response.inputs[1], gate.outputs[0])
+
+        for role in paint_stack.CHANNELS:
+            mix = require(role, 'MIX')
+            driver = nodes.get('uv_' + role + '_weight') or nodes.get('weight_' + role) or opacity
+            factor = None if getattr(layer, 'lock_' + role) else driver.outputs[0]
+            check(mix.inputs[0], factor, 0)
+            settings = getattr(layer, role + '_settings')
+            rgba = role == 'color' or settings.blend != 'MIX'
+            if (mix.data_type != ('RGBA' if rgba else 'FLOAT') or
+                    (rgba and (mix.blend_type != settings.blend or mix.clamp_result))):
+                raise ValueError(f"{layer.name} has an edited {role} blend")
+            value = mix.inputs[7 if rgba else 3]
+            if 'filter_gate_' + role in nodes:
+                filtered = require('filtered_' + role, 'TEX_IMAGE')
+                gate = require('filter_gate_' + role, 'MIX')
+                if gate.data_type != 'RGBA' or gate.blend_type != 'MIX':
+                    raise ValueError(f"{layer.name} has an edited {role} filter gate")
+                check(value, gate.outputs[2])
+                check(gate.inputs[0], constant=1)
+                check(gate.inputs[7], filtered.outputs['Color'])
+                value = gate.inputs[6]
+            if 'uv_' + role + '_range' in nodes:
+                ramp = require('uv_' + role + '_range', 'MIX')
+                check(value, ramp.outputs[2 if role == 'color' else 0])
+                value = ramp.inputs[7 if role == 'color' else 3]
+            if role == 'color' and layer.paint_rgb:
+                check(value, canvas.outputs['Color'])
+            elif role in layer.canvases:
+                red = require('red_' + role, 'SEPARATE_COLOR')
+                check(red.inputs[0], require('channel_' + role, 'TEX_IMAGE').outputs['Color'])
+                source = red.outputs[0]
+                if role == 'height':
+                    signed = require('signed_paint', 'MATH', 'MULTIPLY_ADD')
+                    check(signed.inputs[0], source)
+                    check(signed.inputs[1], constant=2)
+                    check(signed.inputs[2], constant=-1)
+                    source = signed.outputs[0]
+                check(value, source)
+            elif role == 'height' and 'signed_height' in nodes:
+                check(value, require('signed_height', 'VALUE').outputs[0])
+            else:
+                check(value)
+
+
 def original_inputs(material):
     """Trace legacy outputs back to the artist sockets. Never guess through edited wiring."""
     tree = material.node_tree
@@ -91,6 +230,9 @@ def original_inputs(material):
             raise ValueError("An artist link enters a managed operation")
         if link.to_socket in artist and (link.from_node in managed or link.is_muted):
             raise ValueError("Ambiguous original shader connection")
+        if (link.from_node in managed or link.to_node in managed) and (link.is_muted or not link.is_valid):
+            raise ValueError("A managed paint link is muted or invalid")
+    audit_layer_inputs(stack, managed)
     return managed, restore
 
 

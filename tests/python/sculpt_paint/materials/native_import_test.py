@@ -81,7 +81,8 @@ def detached(mat):
     assert socket.links[0].from_node.name == artist.name
     assert base.links[0].from_node == artist
     bpy.data.materials.remove(copy)
-    for mode in ('muted', 'rewired', 'extra'):
+    for mode in ('muted', 'rewired', 'extra', 'factor', 'alpha', 'operation', 'opacity',
+                 'internal_mute', 'blend', 'pigment'):
         copy = mat.copy()
         tree = copy.node_tree
         shader = native_import.paint_stack.principled(copy)
@@ -90,8 +91,26 @@ def detached(mat):
             link.from_node.mute = True
         elif mode == 'rewired':
             tree.links.new(shader.inputs['Roughness'].links[0].from_socket, link.to_socket)
-        else:
+        elif mode == 'extra':
             tree.links.new(link.from_socket, shader.inputs['Emission Color'])
+        else:
+            uid = copy.paint_stack.layers[0].uid
+            nodes = {n.get('paint_role'): n for n in tree.nodes if n.get('paint_uid') == uid}
+            if mode == 'factor':
+                tree.links.new(nodes['fill'].outputs[0], nodes['color'].inputs[0])
+            elif mode == 'alpha':
+                tree.links.new(nodes['canvas'].outputs['Color'], nodes['fill'].inputs[0])
+            elif mode == 'operation':
+                nodes['clip'].operation = 'ADD'
+            elif mode == 'opacity':
+                nodes['coverage'].inputs[1].default_value = .123
+            elif mode == 'blend':
+                nodes['color'].blend_type = 'SCREEN' if nodes['color'].blend_type == 'MIX' else 'MIX'
+            elif mode == 'pigment':
+                tree.links.new(nodes['canvas'].outputs['Alpha'], nodes['color'].inputs[7])
+            elif mode == 'internal_mute':
+                nodes['fill'].mute = True
+        assert list(native_import.issues(copy)), mode
         count = len(bpy.data.materials), len(bpy.data.images)
         try:
             native_import.convert_copy(copy, detach=True)
@@ -121,6 +140,14 @@ def test(folder):
     mat.paint_stack.resolution = 32
     assert bpy.ops.material.paint_stack_setup() == {'FINISHED'}
     check(mat)
+    from bl_operators import material_channel_paint
+    layer = mat.paint_stack.active
+    material_channel_paint.add_canvas(layer, "height")
+    layer.lock_height = False
+    check(mat)
+    signed = next(n for n in mat.node_tree.nodes if n.get('paint_role') == 'signed_paint')
+    signed.inputs[2].default_value = 0
+    assert any("signed_paint" in message for message in native_import.issues(mat))
     mat.paint_stack.version = 100
     assert list(native_import.issues(mat)) == ["Unknown paint version"]
     bpy.ops.wm.open_mainfile(filepath=str(folder / 'mixed.blend'), load_ui=False)

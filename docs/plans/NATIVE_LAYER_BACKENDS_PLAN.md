@@ -55,7 +55,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4b Preserve ordered group membership, visibility, opacity and isolation. Reject ambiguous group hierarchies.
 - [x] 15.4c Prevent native and legacy setup from attaching competing stacks to the same material.
 - [x] 15.4d Check the managed output chains and provide a detached copy with original artist inputs restored.
-- [ ] 15.4e Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit all managed links and require fixture parity before cutover.
+- [x] 15.4e Audit coverage, clipping, mask math and channel drivers before legacy conversion. Reject edited managed links without changing the source project.
+- [ ] 15.4f Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -475,6 +476,14 @@ comparison flagged one of eleven fresh runs. All five 2K single and three
 4K single medians passed. One of three 2K four-channel runs exceeded the
 original by 5.26%. The older executable was unavailable for paired trials.
 The performance requirement remains open.
+
+15.4e — Dry-run migration previously accepted a mix factor rewired
+around opacity. The isolated reader now traces the inner coverage and mask
+chains, channel factors, pigment links, blend modes and signed scalar inputs.
+native_import_test passed the frozen corpus, group comparisons, signed height
+and refusal of ten edited wiring cases. Pattern, anchor, filter, breakup,
+painted mask, mesh map and stroke history imports passed. Procedural internals,
+animation and exhaustive parameter comparisons remain open.
 
 ## Part II — Harden and optimize native sculpt layers
 
