@@ -1416,7 +1416,8 @@ const char *EffectCompiler::compile(const StringRef role,
               "ADJUST", "BREAKUP", "UV_SETTINGS", "BOUNDS", "MASK.FOLDER", "CURVE_POINT",
               "WORLD_X", "WORLD_Y", "WORLD_Z", "STYLE", "STYLE_PALETTE", "STYLE_SHADOW",
               "STYLE_MIDDLE", "STYLE_LIGHT", "STYLE_BRUSH", "PIGMENT") &&
-        !STREQ(item.role, "RASTER") && !StringRef(item.role).startswith("OUTPUT.") &&
+        !ELEM(StringRef(item.role), "RASTER", "STYLE_RELIEF", "STYLE_SHADE") &&
+        !StringRef(item.role).startswith("OUTPUT.") &&
         !is_image_mask(item) && generator::kind(item) == generator::Kind::None &&
         motif_kind(item.role) == Motif::None && filter::kind(item) == filter::Kind::None)
     {
@@ -1733,6 +1734,47 @@ const char *EffectCompiler::compile(const StringRef role,
           settings.seed = int(seed);
           settings.direction = brush->value[2];
           settings.grain = brush->flags & Hidden ? 0 : brush->value[3];
+        }
+        settings.source_size = size;
+        settings.stride = style_stride;
+        const auto map_input = [&](const char *name) -> const float * {
+          for (const PaintStackItem &group : stack.items) {
+            if (group.kind == PAINT_STACK_GROUP && STREQ(group.role, "GRAPH_MAPS")) {
+              const auto *map = child(stack, group, PAINT_STACK_TARGET, name);
+              Plane plane;
+              if (map && !(map->flags & Hidden) &&
+                  load_plane(pool, *map->image, tile, size, plane)) {
+                return plane.floats;
+              }
+            }
+          }
+          return nullptr;
+        };
+        if (const auto *relief = child(stack, layer, PAINT_STACK_EFFECT, "STYLE_RELIEF")) {
+          settings.edge = relief->opacity;
+          settings.cavity = relief->value[0];
+          if (!(settings.cavity >= 0 && settings.cavity <= 1)) {
+            return "Invalid cavity strength";
+          }
+          if (settings.edge || settings.cavity) {
+            settings.curvature = map_input("CURVATURE");
+            if (!settings.curvature) {
+              return "Bind a current curvature map for stylization";
+            }
+          }
+        }
+        if (const auto *shade = child(stack, layer, PAINT_STACK_EFFECT, "STYLE_SHADE")) {
+          settings.lighting = shade->opacity;
+          settings.tint = float3(shade->value);
+          if (!(math::reduce_min(settings.tint) >= 0 && math::reduce_max(settings.tint) <= 1)) {
+            return "Invalid style shadow tint";
+          }
+          if (settings.lighting) {
+            settings.illumination = map_input("LIGHT");
+            if (!settings.illumination) {
+              return "Bind a current light map for stylization";
+            }
+          }
         }
         pass.source_width = size;
         pass.style_stride = style_stride;

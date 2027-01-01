@@ -16,6 +16,10 @@ struct Settings {
   float strokes, direction, grain;
   int size, seed;
   float3 shadow, middle, light;
+  float edge, cavity, lighting;
+  float3 tint;
+  const float *curvature, *illumination;
+  int source_size, stride;
 };
 
 inline float luminance(const float3 c)
@@ -177,6 +181,20 @@ inline void apply(const Span<float4> input,
                                 std::min(level, 1.0f) * (settings.middle - settings.shadow) +
                                 std::max(0.0f, level - 1) * (settings.light - settings.middle);
           rgb += settings.palette * (mapped - rgb);
+        }
+        /* Maps stay at the original resolution even during reduced previews. */
+        const int64_t offset = (y * settings.source_size + x) * settings.stride * 4;
+        if (settings.curvature) {
+          const float *bend = settings.curvature + offset;
+          const float signed_bend = (2 * bend[0] - 1) * bend[3] * 3;
+          const float dark = std::clamp(-signed_bend, 0.0f, 1.0f) * settings.cavity;
+          const float bright = std::clamp(signed_bend, 0.0f, 1.0f) * settings.edge;
+          rgb = rgb * (1 - dark) + math::max(float3(1) - rgb, float3(0)) * bright;
+        }
+        if (settings.illumination) {
+          const float *light = settings.illumination + offset;
+          const float shadow = (1 - light[0]) * light[3] * settings.lighting;
+          rgb *= float3(1) - shadow * (float3(1) - settings.tint);
         }
         if (settings.weave || settings.grain) {
           const float fibers = float(std::sin(x * 1.35 + .24 * std::sin(y * .18)) * std::cos(y * 1.46));

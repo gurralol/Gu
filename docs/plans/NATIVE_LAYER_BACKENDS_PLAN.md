@@ -158,7 +158,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3z Fuse levels, threshold and range selection, editable curves, gradients, palette selection and color adjustments into native Designer programs.
 - [x] 17.3aa Compile source images and mesh maps into native Designer fields, including seam wrapping, integer ID lookup and sculpt mask selection.
 - [x] 17.3ab Bind packed mesh and sculpt bake tiles to native Designer graph inputs with stale map refusal.
-- [ ] 17.3ac Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3ac Apply packed curvature and light maps in native full and quarter-size styles with editable relief and shadow tint.
+- [ ] 17.3ad Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -902,6 +903,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3ab — Built Gu. native_designer sampled both halves of a packed SCULPT_MASK, refused stale input and regenerated after reopening. designer_paint passed. Bindings use saved bakes, with no automatic rebaking after mesh edits.
 
 15.4x — native_raster converted SCULPT_RELIEF inputs for 1001 and 1003, refused stale tile 1003 and reproduced both tiles after clearing legacy maps, saving, reopening and regenerating. native_mesh_maps and frozen import passed.
+
+17.3ac — Built Gu. native_style matched reference edge light, cavity shading and tinted lighting within 1e-6 for full and quarter size. Stale light input failed explicitly. Brush, undo and migration cases passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

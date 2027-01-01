@@ -227,3 +227,44 @@ def migration():
 
 
 migration()
+
+
+def shading():
+    from bl_operators import paint_maps
+    layer, treatment, palette = setup(128)
+    stack = bpy.context.object.active_material.native_paint
+    treatment.value = (1, 0, 9, 0)
+    palette.opacity = palette.value[0] = 0
+    source = next(e.image for e in stack.entries if e.image)
+    source.pixels.foreach_set(np.tile(np.array([.3, .6, .9, 1], np.float32), 128*128))
+    source.update()
+    base = evaluate('color')
+    group = stack.add('GROUP', role='GRAPH_MAPS')
+    rng = np.random.default_rng(411)
+    curvature, light = rng.random((2, 128, 128, 4), dtype=np.float32)
+    for name, data in (('CURVATURE', curvature), ('LIGHT', light)):
+        image = paint_maps.packed_map(name, data, channel_packed=True)
+        target = stack.add('TARGET', role=name, parent_uid=group.uid, image=image)
+        target.locked = True
+    relief = stack.add('EFFECT', parent_uid=layer.uid, role='STYLE_RELIEF')
+    relief.opacity, relief.value[0] = .45, .37
+    shade = stack.add('EFFECT', parent_uid=layer.uid, role='STYLE_SHADE')
+    shade.opacity, shade.value = .6, (.3, .4, .5, 1)
+    target.hidden = True
+    try:
+        evaluate('color')
+    except RuntimeError as err:
+        assert 'light map' in str(err)
+    else:
+        raise AssertionError("Used stale lighting")
+    target.hidden = False
+    rgb = paint_style.relief(base[..., :3], curvature, .45, .37)
+    expected = paint_style.lit_color(rgb, light, (.3, .4, .5), .6)
+    np.testing.assert_allclose(evaluate('color')[..., :3], expected, atol=1e-6)
+    assert bpy.ops.paint.native_evaluate(quarter=True, output='Quarter') == {'FINISHED'}
+    preview = np.array(bpy.data.images['Quarter'].pixels[:]).reshape(32, 32, 4)
+    np.testing.assert_allclose(preview[..., :3], expected[::4, ::4], atol=1e-6)
+    print("PASS curvature, cavity and tinted light, full and quarter size, stale map rejection")
+
+
+shading()

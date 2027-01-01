@@ -1310,6 +1310,8 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
             {"STYLE_SHADOW", {.02f, .03f, .08f, 1}, 1},
             {"STYLE_MIDDLE", {.42f, .18f, .09f, 1}, 1},
             {"STYLE_LIGHT", {1, .84f, .5f, 1}, 1},
+            {"STYLE_RELIEF", {0, 0, 0, 0}, 0},
+            {"STYLE_SHADE", {.3f, .37f, .6f, 1}, 0},
         };
         for (const Control &control : controls) {
           PaintStackItem *item = nullptr;
