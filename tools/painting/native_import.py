@@ -484,7 +484,19 @@ def animation_paths(material):
         add(group, 'opacity', group_id(group))
     for layer in stack.layers:
         add(layer, 'opacity', layer.uid)
-        add(layer, 'color', layer.color_settings.uid or key(layer.uid, 'color'), 'value', 3)
+        for role in paint_stack.CHANNELS:
+            settings = getattr(layer, role + '_settings')
+            size = 3 if role == 'color' else 1
+            add(layer, role, settings.uid or key(layer.uid, role), 'value', size)
+            if settings.pattern in surface_patterns.UV_KEYS:
+                add(settings, 'scale', key(layer.uid, 'pattern/' + role), 'value')
+            owner = paint_stack.pattern_owner(layer, role)
+            if getattr(layer, owner + '_settings').pattern != 'NONE':
+                reference = key(layer.uid, 'reference/' + role)
+                add(settings, 'strength', reference)
+                add(layer, 'low_' + role, reference, 'value', size)
+        for index, field in enumerate(('exposure', 'saturation', 'roughness_offset')):
+            add(layer, field, key(layer.uid, 'adjust'), 'value', start=index)
         for effect in layer.effects:
             if effect.kind in {'GENERATOR', 'SOURCE'}:
                 add(effect, 'strength', effect.uid)
@@ -693,6 +705,7 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None):
         native = result.native_paint
         native.initialize(resolution=legacy.resolution)
         folders = set()
+        animated = {uid for uid, _, _ in animation_paths(material).values()}
         for layer in legacy.layers:
             parent = ""
             for group in reversed(list(material_layers.ancestors(layer))):
@@ -837,7 +850,8 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None):
                     else:
                         noise.value = (effect.scale, effect.seed, 0, 0)
                     noise.opacity = effect.noise
-            if layer.exposure or layer.saturation != 1 or layer.roughness_offset:
+            if (layer.exposure or layer.saturation != 1 or layer.roughness_offset or
+                    key(layer.uid, 'adjust') in animated):
                 adjustment = native.add('EFFECT', parent_uid=item.uid, role="ADJUST",
                                         uid=key(layer.uid, 'adjust'))
                 adjustment.value = (layer.exposure, layer.saturation, layer.roughness_offset, 0)

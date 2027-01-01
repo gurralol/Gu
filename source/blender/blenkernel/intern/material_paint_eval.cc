@@ -1213,7 +1213,9 @@ const char *EffectCompiler::compile(const StringRef role,
       }
       pass.disabled = channel->flags & Locked;
       pass.opacity *= channel->opacity;
-      pass.value = float3(channel->value);
+      /* A scalar channel exposes one editable (and keyable) component. */
+      const bool scalar = !color_channel(role) && !vector_channel(role);
+      pass.value = scalar ? float3(channel->value[0]) : float3(channel->value);
       pass.blend = channel->blend;
       if (const char *error = this->mask(layer, pass.effects)) {
         return error;
@@ -1237,7 +1239,7 @@ const char *EffectCompiler::compile(const StringRef role,
         pass.pattern.tile = tile;
         pass.pattern.frequency = float(double(source.value[0]) * (2.0 * M_PI));
         pass.pattern.strength = item.opacity;
-        pass.pattern.low = float3(item.value);
+        pass.pattern.low = scalar ? float3(item.value[0]) : float3(item.value);
         pass.pattern.invert = item.flags & Invert;
         pass.pattern.as_mask = mask_role == item.role;
       }

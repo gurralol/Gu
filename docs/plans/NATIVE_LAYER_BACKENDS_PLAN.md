@@ -57,7 +57,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4d Check the managed output chains and provide a detached copy with original artist inputs restored.
 - [x] 15.4e Audit coverage, clipping, mask math and channel drivers before legacy conversion. Reject edited managed links without changing the source project.
 - [x] 15.4f Remap layer and group opacity, color and compatible effect animation on a separate action. Verify interpolation and unchanged originals.
-- [ ] 15.4g Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4g Migrate animated scalar channels, linked pattern response and adjustment keys. Verify channel replication and interpolation.
+- [ ] 15.4h Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -672,6 +673,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.1g — Reproduced stale live color after frame_set with 2048 of 4096 values wrong. Main-thread frame updates now use the evaluated stack. Cycles and EEVEE background stills and two-frame sequences passed after reload. Live, publish and recovery CTests passed. Threaded UI renders and motion blur remain unverified.
 
 15.4f — native_animation compared evaluated colors at four frames after cold reload. Six F-curves migrated to an independent action by UID, retaining source paths and interpolation. Unsupported visibility animation blocked conversion. Frozen V1/V2 migration passed. Shader animation, drivers and NLA remain blocked.
+
+15.4g — All 30 native CTests and the V1/V2 corpus passed. The animation fixture now compares 15 curves across color, height, roughness and metallic, including linked pattern strength, scale and adjustments ending at defaults. Native scalar channels replicate the single editable component.
 
 ## Part II — Harden and optimize native sculpt layers
 

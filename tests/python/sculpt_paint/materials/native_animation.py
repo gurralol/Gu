@@ -109,12 +109,29 @@ def migrate(folder):
     layer = stack.active
     layer.fill = True
     layer.paint_rgb = False
+    layer.lock_height = layer.lock_roughness = layer.lock_metallic = False
+    layer.color_settings.pattern = 'STRIPES'
+    layer.height_settings.pattern_source = 'color'
+    layer.height_settings.use_pattern_as_mask = False
     material_layers.folder(stack, [layer.uid], "Ink", "")
     group = stack.groups['Ink']
     effect = add_effect(layer, 'Amount', kind='FILL', value=.3)
     for frame, value in ((1, .2), (7, .8)):
         layer.opacity = value
         layer.color = (value, .5, 1-value)
+        layer.height = -value
+        layer.low_height = .5 * value
+        layer.roughness = value
+        layer.metallic = 1-value
+        layer.color_settings.scale = 5.3 * value
+        layer.height_settings.strength = 1-value
+        layer.exposure = 0 if frame == 7 else .6
+        layer.saturation = 1 if frame == 7 else .3
+        layer.roughness_offset = 0 if frame == 7 else .12
+        for prop in ('height', 'low_height', 'roughness', 'metallic', 'exposure', 'saturation', 'roughness_offset'):
+            assert layer.keyframe_insert(data_path=prop, frame=frame)
+        assert layer.color_settings.keyframe_insert(data_path='scale', frame=frame)
+        assert layer.height_settings.keyframe_insert(data_path='strength', frame=frame)
         effect.mix = value
         group.opacity = 1-value
         assert group.keyframe_insert(data_path="opacity", frame=frame)
@@ -129,13 +146,14 @@ def migrate(folder):
     before = paths(mat)
     converted = native_import.convert_copy(mat)
     assert converted.animation_data.action != original and mat.animation_data.action == original
-    assert len(before) == 6 and len(paths(converted)) == len(before)
+    assert len(before) == 15 and len(paths(converted)) == len(before)
     assert paths(mat) == before and all(p.startswith('native_paint.entries[') for p, _ in paths(converted))
     expected = {}
     for frame in (1, 3, 5, 7):
         bpy.context.scene.frame_set(frame)
-        expected[frame] = dict(maps(mat))['color']
-    assert np.any(expected[1] != expected[7])
+        expected[frame] = dict(maps(mat))
+    for role in expected[1]:
+        assert np.any(expected[1][role] != expected[7][role]), role
     layer.keyframe_insert(data_path='visible', frame=1)
     assert any("Unsupported material animation path" in msg for msg in native_import.issues(mat))
     bpy.context.object.active_material = converted
@@ -144,7 +162,13 @@ def migrate(folder):
     assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
     for frame in (7, 3, 1, 5):
         bpy.context.scene.frame_set(frame)
-        np.testing.assert_allclose(evaluate('color'), expected[frame], atol=1e-5, rtol=0)
+        for role, reference in expected[frame].items():
+            actual = evaluate(role)
+            if reference.shape[-1] == 2:
+                np.testing.assert_array_equal(actual[..., 0], actual[..., 1])
+                np.testing.assert_array_equal(actual[..., 0], actual[..., 2])
+                actual = actual[..., (0, 3)]
+            np.testing.assert_allclose(actual, reference, atol=1e-5, rtol=0, err_msg=role)
     assert material().native_paint.entries[uid].opacity > .5
     print("PASS independent migrated action, interpolated keys, unsupported path refusal and reload")
 
