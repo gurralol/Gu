@@ -5,14 +5,33 @@ tree (480a65ac58f). Plan checkmarks were not accepted as evidence.
 
 ## Summary
 
-| Status | Features | Meaning |
-| --- | --- | --- |
-| Works | 21 | Reachable in the interface, with a check |
-| Engine only | 10 | The native engine has it, but no panel, menu or tool does |
-| Partly works | 7 | Usable with important pieces missing |
-| Removed | 20 | Worked in the old backend, has no native replacement |
-| Never done | 3 | Reviews and hardware checks that were never run |
-| **Total** | **61** | Related plan steps are grouped into one feature |
+| Status | First check | Corrected | Now | Meaning |
+| --- | --- | --- | --- | --- |
+| Works | 21 | 19 | 39 | Reachable in the interface, with a check |
+| Engine only | 10 | 10 | 0 | The native engine has it, but no panel, menu or tool does |
+| Partly works | 7 | 9 | 3 | Usable with important pieces missing |
+| Removed | 20 | 20 | 16 | Worked in the old backend, has no native replacement |
+| Never done | 3 | 3 | 3 | Reviews and hardware checks that were never run |
+| **Total** | **61** | **61** | **61** | Related plan steps are grouped into one feature |
+
+### Recheck from the real buttons (B2.12)
+
+On 2027-01-02 all 21 features of the "Works" table were started in a window with simulated
+clicks on their own buttons, menus and brushes. Large groups (optional channels, filters,
+procedural masks, pattern layers) were sampled with one or two entries. Two did not fully work:
+
+- **Live preview:** after **Disconnect from Shader**, **Show on Model** and **Reconnect Live
+  Preview** disconnected again, because the button kept the options of the last command. Fixed
+  for every paint command.
+- **Painting in 2D:** an Image Editor opened beside the model stayed empty. It now shows the
+  current layer in Paint mode.
+
+Two worked but were hard to understand, and were improved: **Start Painting**, **Create Paint
+UVs** and **Continue Painting** work from every mode, and choosing a surface pattern puts it on
+the paint brush at once. The undo fault fixed in B2.11 also affected features in this table.
+All buttons, menus and shortcuts of the painting panels refer to commands that exist. Record
+Strokes was the only shortcut that lived in a file of the old layer system. `native_buttons`
+covers these faults. Double-click to rename cannot be simulated and was checked with F2.
 
 Everyday painting works. The largest gaps are:
 

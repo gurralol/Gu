@@ -684,6 +684,7 @@ void PAINT_OT_native_publish(wmOperatorType *ot)
   ot->flag = OPTYPE_UNDO | OPTYPE_INTERNAL;
   RNA_def_boolean(ot->srna, "live", false, "Live", "Refresh output textures on native edits");
   RNA_def_boolean(ot->srna, "disconnect", false, "Disconnect", "Restore previous input connections");
+  native_forget_options(ot);
 }
 
 }  // namespace blender

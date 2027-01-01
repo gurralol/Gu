@@ -367,6 +367,9 @@ class PAINT_OT_pattern_choose(bpy.types.Operator):
         context.scene.surface_pattern.mode = ('STAMP' if kind == 'IMAGE' else
                                               'STROKE' if kind in FUR else 'SURFACE')
         context.scene.surface_pattern.mapping = 'TRIPLANAR' if kind in SCALES | {'IMAGE', 'BARK', 'WOOD'} else 'OBJECT'
+        # Sculpting can also add a layer. Here the brush is the only place for it.
+        if context.mode == 'PAINT_TEXTURE' and active_brush(context) and not target.missing():
+            bpy.ops.paint.surface_pattern(action='APPLY')
         return {'FINISHED'}
 
 

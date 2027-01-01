@@ -568,6 +568,9 @@ Image *native_copy_canvas(Main &main, Image &image);
 /** Read UDIM numbers separated by spaces or commas, sorted and without duplicates. */
 const char *native_parse_tiles(StringRef text, Vector<int> &tiles);
 void PAINT_OT_native_tiles(wmOperatorType *ot);
+/** Each button describes its whole command. Never reuse the layer, target or switches of the last one.
+ * Call after all properties are defined. */
+void native_forget_options(wmOperatorType *ot);
 /** Textures with coordinates of their own do not follow the tiles of the material. */
 bool native_follows_tiles(const PaintStackItem &item);
 /** Masks reveal everything until they are painted. */

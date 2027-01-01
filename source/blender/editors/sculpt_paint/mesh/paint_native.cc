@@ -265,6 +265,7 @@ void PAINT_OT_native_evaluate(wmOperatorType *ot)
   RNA_def_float(ot->srna, "normal_strength", 4, 0, 128, "Strength", "Height scale", 0, 128);
   RNA_def_int(ot->srna, "tile", 1001, 1001, 2000, "Tile", "Source UDIM", 1001, 2000);
   RNA_def_int(ot->srna, "block", 0, 0, 8192, "Block", "Zero evaluates a full frame", 0, 8192);
+  native_forget_options(ot);
 }
 
 }  // namespace blender

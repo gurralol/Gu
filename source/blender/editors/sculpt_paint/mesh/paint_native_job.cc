@@ -172,6 +172,7 @@ void PAINT_OT_native_schedule(wmOperatorType *ot)
   RNA_def_int(ot->srna, "x", 0, 0, 8192, "X", "Visible pixel X", 0, 8192);
   RNA_def_int(ot->srna, "y", 0, 0, 8192, "Y", "Visible pixel Y", 0, 8192);
   RNA_def_boolean(ot->srna, "cancel", false, "Cancel", "Stop pending evaluation");
+  native_forget_options(ot);
 }
 
 }  // namespace blender

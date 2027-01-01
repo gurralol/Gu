@@ -1262,7 +1262,7 @@ def draw_native_paint(layout, context, material, *, compact=False):
     if not material.is_editable or material.override_library:
         layout.label(text="Make the material local before editing", icon='INFO')
         return
-    if context.mode == 'OBJECT':
+    if context.mode != 'PAINT_TEXTURE':
         layout.operator("paint.texture_paint_toggle", text="Continue Painting", icon='TPAINT_HLT')
     elif context.image_paint_object and context.tool_settings.image_paint.mode != 'MATERIAL':
         op = layout.operator("wm.context_set_enum", text="Paint on Layers", icon='TPAINT_HLT')

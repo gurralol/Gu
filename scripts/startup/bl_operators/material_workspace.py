@@ -57,7 +57,7 @@ class MATERIAL_OT_paint_unwrap(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         obj = context.object
-        return (obj and obj.type == 'MESH' and obj.mode == 'OBJECT' and obj.data.is_editable
+        return (obj and obj.type == 'MESH' and obj.data.is_editable
                 and not obj.data.uv_layers.active and len(obj.data.polygons) > 0)
 
     def execute(self, context):
@@ -65,6 +65,8 @@ class MATERIAL_OT_paint_unwrap(bpy.types.Operator):
         others = [o for o in context.selected_objects if o != obj]
         for other in others:
             other.select_set(False)
+        if obj.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
         try:
             bpy.ops.object.mode_set(mode='EDIT')
             bpy.ops.mesh.select_all(action='SELECT')
@@ -173,11 +175,14 @@ class MATERIAL_OT_native_start(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         obj = context.object
-        return (obj and obj.type == 'MESH' and obj.is_editable and obj.mode in {'OBJECT', 'TEXTURE_PAINT'}
+        return (obj and obj.type == 'MESH' and obj.is_editable
                 and obj.data.uv_layers.active and obj.active_material and obj.active_material.is_editable
                 and not obj.active_material.override_library and not obj.active_material.native_paint.version)
 
     def execute(self, context):
+        if context.object.mode not in {'OBJECT', 'TEXTURE_PAINT'}:
+            # For instance right after sculpting. Edit mode also holds back its UVs.
+            bpy.ops.object.mode_set(mode='OBJECT')
         mat = context.object.active_material
         tiles = self.tiles.strip() or " ".join(map(str, uv_tiles(context.object, mat)))
         try:
@@ -478,6 +483,24 @@ def sync():
                     restore_color(ctx, mat)
 
 
+def opened():
+    """An editor was opened or switched. An empty Image Editor shows the paint, ready for the brush."""
+    def show():
+        ctx = bpy.context
+        for window in ctx.window_manager.windows:
+            obj = window.view_layer.objects.active
+            if not obj or obj.mode != 'TEXTURE_PAINT' or not obj.active_material or \
+                    not obj.active_material.native_paint.version:
+                continue
+            for area in window.screen.areas:
+                space = area.spaces.active
+                if area.type == 'IMAGE_EDITOR' and area.ui_type == 'IMAGE_EDITOR' and not space.image \
+                        and not space.use_image_pin and space.ui_mode == 'VIEW':
+                    space.ui_mode = 'PAINT'
+        sync()
+    bpy.app.timers.register(show, first_interval=.01)
+
+
 _owner = object()
 
 
@@ -493,6 +516,9 @@ def subscribe(_unused):
                       (bpy.types.UVLoopLayers, 'active_index'), (bpy.types.MaterialPaintData, 'active_index'),
                       (bpy.types.PaintChannelSettings, 'use_channels')):
         bpy.msgbus.subscribe_rna(key=(cls, prop), owner=_owner, args=(), notify=changed)
+    bpy.msgbus.subscribe_rna(key=(bpy.types.SpaceImageEditor, 'ui_mode'), owner=_owner, args=(), notify=changed)
+    for prop in ('type', 'ui_type'):
+        bpy.msgbus.subscribe_rna(key=(bpy.types.Area, prop), owner=_owner, args=(), notify=opened)
 
 
 def listen(enable):

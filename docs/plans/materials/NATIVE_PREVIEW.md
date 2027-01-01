@@ -112,6 +112,10 @@ project converter.
    in the panel to move the points again. Editing a stamp or clone makes a new layer and
    hides the previous one. Hide modifiers that change the topology, such as
    Subdivision, while using these tools.
+   To paint on the flat image, switch any editor to an Image Editor while you
+   paint. It shows the current layer, ready for the brush.
+   **Patterns** in the header puts scales, skin, bark and other patterns on the
+   brush. Click one to use it, and **Clear Pattern** to go back.
    **Change Resolution:** click the size under the layers, such as 2048 × 2048 px,
    and choose a new one. Larger paint does not get sharper, but new strokes do.
    **Transfer Paint** in the **More** menu moves the paint to another UV map of

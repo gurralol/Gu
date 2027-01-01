@@ -757,6 +757,7 @@ void PAINT_OT_native_resample(wmOperatorType *ot)
                  MAX_ID_NAME - 2,
                  "Guide",
                  "Name for an image that marks where no paint was found");
+  native_forget_options(ot);
 }
 
 }  // namespace blender

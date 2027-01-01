@@ -1586,6 +1586,7 @@ void PAINT_OT_native_record(wmOperatorType *ot)
   RNA_def_boolean(ot->srna, "erase", false, "Erase", "Remove coverage");
   static const float white[3] = {1, 1, 1};
   RNA_def_float_color(ot->srna, "color", 3, white, 0, 1, "Color", "Source image color", 0, 1);
+  native_forget_options(ot);
 }
 
 void PAINT_OT_native_record_draw(wmOperatorType *ot)

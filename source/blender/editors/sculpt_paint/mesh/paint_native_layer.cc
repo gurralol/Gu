@@ -2628,6 +2628,15 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
 
 }  // namespace
 
+void native_forget_options(wmOperatorType *ot)
+{
+  PointerRNA ptr = RNA_pointer_create_discrete(nullptr, ot->srna, nullptr);
+  RNA_STRUCT_BEGIN (&ptr, prop) {
+    RNA_def_property_flag(prop, PROP_SKIP_SAVE);
+  }
+  RNA_STRUCT_END;
+}
+
 void PAINT_OT_native_layer(wmOperatorType *ot)
 {
   static const EnumPropertyItem actions[] = {
@@ -2736,13 +2745,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_string(ot->srna, "channel", "color", 64, "Channel", "Canvas role");
   static const float color[4] = {0.5f, 0.5f, 0.5f, 1};
   RNA_def_float_color(ot->srna, "color", 4, color, 0, 1, "Color", "Fill color", 0, 1);
-
-  /* Each button describes its whole command. Never reuse the layer or target of the last one. */
-  PointerRNA ptr = RNA_pointer_create_discrete(nullptr, ot->srna, nullptr);
-  RNA_STRUCT_BEGIN (&ptr, prop) {
-    RNA_def_property_flag(prop, PROP_SKIP_SAVE);
-  }
-  RNA_STRUCT_END;
+  native_forget_options(ot);
 }
 
 }  // namespace blender

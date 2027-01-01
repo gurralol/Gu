@@ -1,6 +1,6 @@
 # Native painting — finish the artist workflow first
 
-**Phase A, the B1 check, B2.1–B2.11 and B3.1 are complete. Next: B2.12, recheck from the real buttons.**
+**Phase A, the B1 check, B2 and B3.1 are complete. Next: B4.1, mesh baking.**
 See the [feature check](PAINTING_AUDIT.md) for what works and what is missing.
 See the [artist guide](materials/NATIVE_PREVIEW.md) and [implementation checks](NATIVE_LAYER_BACKENDS_PLAN.md).
 Use the numbered steps and commit rules in Part I. Keep Phase A usable through
@@ -102,7 +102,7 @@ control an artist can reach and a passing check.
 - [x] B2.9 Show status, resolution and lock for every texture set on the object.
 - [x] B2.10 Limit brushes by a mesh map. Verify the Clone and Mask brushes on native canvases.
 - [x] B2.11 Change resolution and transfer paint to new UVs or topology on a copy.
-- [ ] B2.12 Recheck every feature that the [feature check](PAINTING_AUDIT.md) lists as working from code or direct
+- [x] B2.12 Recheck every feature that the [feature check](PAINTING_AUDIT.md) lists as working from code or direct
       calls. Start each from its real button, shortcut or menu in a window, look for other shortcuts that were lost
       with the old layer system, add a task for anything broken and correct the counts.
 
