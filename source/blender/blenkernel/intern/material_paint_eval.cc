@@ -47,6 +47,7 @@
 
 #include "material_paint_filter.hh"
 #include "material_paint_generator.hh"
+#include "material_paint_pattern.hh"
 #include "material_paint_noise.hh"
 
 namespace blender::bke::material_paint {
@@ -126,10 +127,13 @@ struct Plane {
   }
 };
 
-enum class Motif { None, Stripes, Dots, Checker, Weave, Baked };
+enum class Motif { None, Stripes, Dots, Checker, Weave, Baked, Surface };
 
 static Motif motif_kind(const StringRef role)
 {
+  if (pattern::kind(role) != pattern::Kind::None) {
+    return Motif::Surface;
+  }
   if (role == "BAKED_PATTERN") {
     return Motif::Baked;
   }
@@ -148,6 +152,8 @@ static Motif motif_kind(const StringRef role)
 struct Pattern {
   Motif kind;
   Plane baked;
+  pattern::Kind surface;
+  float seed, spacing;
   int size;
   int tile;
   float frequency;
@@ -164,6 +170,10 @@ struct Pattern {
     }
     const float u = (tile - 1001) % 10 + (float(pixel % size) + 0.5f) / size;
     const float v = (tile - 1001) / 10 + (float(pixel / size) + 0.5f) / size;
+    if (kind == Motif::Surface) {
+      const float signal = pattern::sample(surface, float3(u, v, 0) / spacing, seed);
+      return invert ? 1 - strength * signal : (1 - strength) + strength * signal;
+    }
     const float x = std::sin(u * frequency);
     const float y = std::sin(v * frequency);
     float signal = 0;
@@ -180,6 +190,7 @@ struct Pattern {
       case Motif::Stripes:
         signal = 0.5f + 0.5f * x;
         break;
+      case Motif::Surface:
       case Motif::Baked:
       case Motif::None:
         break;
@@ -1321,6 +1332,16 @@ const char *EffectCompiler::compile(const StringRef role,
           return "Ambiguous linked channel patterns";
         }
         pass.pattern.kind = motif_kind(source.role);
+        if (pass.pattern.kind == Motif::Surface) {
+          pass.pattern.surface = pattern::kind(source.role);
+          pass.pattern.spacing = source.value[0];
+          pass.pattern.seed = source.value[1];
+          if (source.value[0] < .0001f || source.value[1] < 0 || source.value[1] > 16777215 ||
+              std::floor(source.value[1]) != source.value[1] || source.value[3] != 0)
+          {
+            return "Invalid surface pattern size, seed or mapping";
+          }
+        }
         if (pass.pattern.kind == Motif::Baked) {
           const PaintStackItem *texture = child(stack, source, PAINT_STACK_TARGET, "SIGNAL");
           if (!texture || !load_plane(pool, *texture->image, tile, size, pass.pattern.baked)) {

@@ -124,7 +124,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3k Preserve editable response curve points and handles on mask and channel filters without a shader tree.
 - [x] 17.3l Bind editable world-space mask directions to an explicit object transform and test inverse-transpose normals, elevation and runoff.
 - [x] 17.3m Evaluate baked surface channel signals in the native engine, sharing packed inputs across linked ranges and masks.
-- [ ] 17.3n Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3n Evaluate live procedural noise, cellular and grain channel patterns with editable seed and size, checking against Cycles.
+- [ ] 17.3o Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -753,6 +754,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3m — Native patterns, filters and incremental tests passed. Packed alpha produced matching range and inverted mask values at full size and block sizes 1, 7 and 16 before and after source edits. A missing signal was refused.
 
 15.4j — Packed PORES migration matched every channel after original image edits and shader removal. Recipe kind, mapping, UV map, size, seed and angle survived. Edited image identity was refused. Frozen V1/V2 corpus, native animation and mesh maps passed. Live procedural regeneration remains separate.
+
+17.3n — All 13 live UV signals matched independent Cycles shaders sampled at identical texel centers (maximum error 0.00000632). Native blocks matched exactly and changing seeds changed each output. Blender bake rasterization offsets centers by 0.001 and 0.002 pixels. The reference explicitly snaps centers. Unmodified legacy bakes require separate migration parity.
 
 ## Part II — Harden and optimize native sculpt layers
 
