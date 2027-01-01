@@ -82,7 +82,12 @@ def setup_window(window, workspace_id, configure):
                         frame_target(view.spaces.active, obj)
                 if obj.mode == 'OBJECT' and obj.data.uv_layers.active and bpy.ops.paint.texture_paint_toggle.poll():
                     bpy.ops.paint.texture_paint_toggle()
-                if obj.active_material and obj.active_material.paint_stack.active:
+                if obj.active_material and obj.active_material.native_paint.version:
+                    mat, canvas, _ = current_target(bpy.context)
+                    if canvas:
+                        mat.native_paint.select(mat.native_paint.active_uid)
+                        follow(mat, canvas)
+                elif obj.active_material and obj.active_material.paint_stack.active:
                     from .paint_stack import select_canvas, layer_canvas
                     select_canvas(obj.active_material)
                     if image:
@@ -96,6 +101,79 @@ def setup_window(window, workspace_id, configure):
                 bpy.ops.image.view_all(fit_view=True)
         for area in screen.areas:
             area.tag_redraw()
+
+
+def standard_shader(mat):
+    tree = mat.node_tree
+    if not tree or len(tree.nodes) != 2 or len(tree.links) != 1:
+        return False
+    link = tree.links[0]
+    return (link.from_node.type == 'BSDF_PRINCIPLED' and link.to_node.type == 'OUTPUT_MATERIAL'
+            and link.to_socket.name == "Surface")
+
+
+class MATERIAL_OT_paint_unwrap(bpy.types.Operator):
+    """Create UVs for the active mesh without changing other selected meshes"""
+    bl_idname = "material.paint_unwrap"
+    bl_label = "Create Paint UVs"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.object
+        return (obj and obj.type == 'MESH' and obj.mode == 'OBJECT' and obj.data.is_editable
+                and not obj.data.uv_layers.active and len(obj.data.polygons) > 0)
+
+    def execute(self, context):
+        obj = context.object
+        others = [o for o in context.selected_objects if o != obj]
+        for other in others:
+            other.select_set(False)
+        try:
+            bpy.ops.object.mode_set(mode='EDIT')
+            bpy.ops.mesh.select_all(action='SELECT')
+            bpy.ops.uv.smart_project(island_margin=.02)
+        finally:
+            bpy.ops.object.mode_set(mode='OBJECT')
+            for other in others:
+                other.select_set(True)
+        return {'FINISHED'}
+
+
+class MATERIAL_OT_native_start(bpy.types.Operator):
+    """Create a native color canvas and open the split painting workspace"""
+    bl_idname = "material.native_start"
+    bl_label = "Start Painting"
+    bl_options = {'UNDO'}
+    resolution: bpy.props.IntProperty(default=2048, min=32, max=8192)
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.object
+        return (obj and obj.type == 'MESH' and obj.is_editable and obj.mode in {'OBJECT', 'TEXTURE_PAINT'}
+                and obj.data.uv_layers.active and obj.active_material and obj.active_material.is_editable
+                and not obj.active_material.override_library and not obj.active_material.native_paint.version)
+
+    def execute(self, context):
+        mat = context.object.active_material
+        if bpy.ops.paint.native_layer(action='START', name="Paint", resolution=self.resolution) != {'FINISHED'}:
+            return {'CANCELLED'}
+        context.tool_settings.image_paint.mode = 'MATERIAL'
+        if standard_shader(mat):
+            try:
+                bpy.ops.paint.native_publish(live=True)
+            except RuntimeError as error:
+                self.report({'WARNING'}, str(error))
+        else:
+            self.report({'INFO'}, "Custom shader unchanged. Use Live to connect paint outputs")
+        if context.object.mode == 'OBJECT' and bpy.ops.paint.texture_paint_toggle.poll():
+            bpy.ops.paint.texture_paint_toggle()
+        mat.native_paint.select(mat.native_paint.active_uid)
+        if not bpy.app.background and not active(context):
+            bpy.ops.material.paint_workspace()
+        else:
+            sync()
+        return {'FINISHED'}
 
 
 class MATERIAL_OT_workspace(bpy.types.Operator):
@@ -200,7 +278,7 @@ class MATERIAL_PT_workspace(bpy.types.Panel):
         draw_material_layers(layout, context, obj.active_material)
 
 
-classes = (MATERIAL_OT_workspace, MATERIAL_OT_layout, MATERIAL_PT_workspace)
+classes = (MATERIAL_OT_paint_unwrap, MATERIAL_OT_native_start, MATERIAL_OT_workspace, MATERIAL_OT_layout, MATERIAL_PT_workspace)
 
 
 def current_target(context):

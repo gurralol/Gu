@@ -258,7 +258,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2w Load shelf map sets into independent native Designer layers with editable metallic and signed height. Regenerate after disconnecting the source library.
 - [x] 18.2x Route the six stock generator and six mask shelf presets through native effects with preflighted mesh maps and world transforms.
 - [x] 18.2y Install the remaining five core smart materials as editable native groups and compare each of their four channels.
-- [ ] 18.2z Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [ ] 18.2z Compile detached custom recipe data through the isolated import reader without creating a legacy shader or touching the destination.
+- [ ] 18.2aa Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -275,6 +276,9 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3n Add native optional channels to paint and fill layers with shader routing, amount, range and canvas selection.
 - [x] 18.3o Expose UV, object and triplanar binding commands on native surface patterns.
 - [x] 18.3beta Default to native painting in new single-tile material and texture set setup without Developer Extras. Follow the active native canvas in the workspace.
+- [x] 18.3p1 A1. Create a canvas, enter paint mode, connect standard preview and synchronize the split workspace.
+- [ ] 18.3p2 A2. Add native rename, safe removal and group editing, and expose the active target in both editors.
+- [ ] 18.3p3 A3. Complete native channel, stock material, inspection and export controls.
 - [ ] 18.3p Route supported UI and scripting actions to native commands. Remove unsupported actions and shortcuts. Replace tests that inspect generated per-layer nodes with observable output checks.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
@@ -299,6 +303,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1q Isolate live shader images and recorded bases when merging and flattening to a new material. Verify edits and reload independently.
 - [x] 19.1r Preserve optional live shader coverage independently of export defaults in merged and flattened copies.
 - [x] 19.1s Prevent merge and flatten from retaining animated paths that reveal hidden layers or reference removed data. Keep unrelated animation usable.
+- [ ] 19.1t1 A5. Verify the installed native-only walkthrough, save, reopen, continued editing and failed writes.
 - [ ] 19.1t Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
@@ -1095,6 +1100,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2y — All four fields of brass, leather, stone, pottery and wood matched CPU references within 1e-5 on mirrored, rotated and scaled geometry. Group order, names and changes to base opacity passed without shader nodes. native_mesh_maps and generators_test also passed the steel and mask cases.
 
 15.4am — Converted all five transformed core presets with changes to base roughness and second-layer opacity. Group role, layer identity and all four outputs matched within 1e-5. Native mesh map and frozen corpus tests passed.
+
+18.3p1 — native_default passed with no shader. native_artist_live passed automatic UV creation and simulated 3D and 2D strokes with matching live coverage on a fresh profile. Split remaining work and record the paused 18.2z recipe scope.
 
 ## Part II — Harden and optimize native sculpt layers
 

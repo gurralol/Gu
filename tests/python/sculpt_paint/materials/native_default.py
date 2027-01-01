@@ -32,9 +32,12 @@ for clear in (False, True):
     layout = Layout()
     MATERIAL_PT_paint_stack.draw(SimpleNamespace(layout=layout), SimpleNamespace(material=mat, object=obj, scene=ctx.scene))
     assert 'material.paint_stack_setup' not in layout.commands
-    command = layout.commands['paint.native_layer']
-    assert command.action == 'START' and command.resolution == 64
-assert bpy.ops.paint.native_layer(**vars(command)) == {'FINISHED'}
+    command = layout.commands['material.native_start']
+    assert command.resolution == 64
+assert bpy.ops.material.native_start(**vars(command)) == {'FINISHED'}
+assert not mat.node_tree.nodes
+assert obj.mode == 'TEXTURE_PAINT'
+bpy.ops.paint.texture_paint_toggle()
 native = mat.native_paint
 target = native.entries[native.active_uid]
 assert current_target(ctx)[:2] == (mat, target.image)

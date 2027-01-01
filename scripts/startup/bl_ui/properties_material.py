@@ -1131,6 +1131,7 @@ def draw_paint_setup(layout, context, stack):
         return
     if not obj.data.uv_layers.active:
         layout.label_multiline(text="Unwrap the mesh before painting", icon='INFO')
+        layout.operator("material.paint_unwrap", icon='UV')
         return
     if stack.layers or stack.id_data.override_library:
         layout.label_multiline(text="Start painting on a new local material", icon='INFO')
@@ -1149,8 +1150,7 @@ def draw_paint_setup(layout, context, stack):
     if stack.custom_tiles:
         layout.prop(stack, "tile_list", text="", placeholder="1001, 1002, 1011")
     if not stack.custom_tiles and stack.tile_count == 1:
-        op = layout.operator("paint.native_layer", text="Start Painting (Beta)", icon='TPAINT_HLT')
-        op.action = 'START'
+        op = layout.operator("material.native_start", text="Start Painting (Beta)", icon='TPAINT_HLT')
         op.resolution = stack.resolution
         return
     if not bpy.ops.material.paint_stack_setup.poll():
