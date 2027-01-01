@@ -129,10 +129,16 @@ def designer_material():
     color = md.add(tree, 'COLOR', R=.2, G=.3, B=.4)
     key = md.expose(color, 'R', name="Red", minimum=0, maximum=1).uid
     md.output(tree, color, 0, 'color')
+    md.output(tree, color, 0, 'emission')
+    md.output(tree, md.add(tree, "COLOR", R=.5, G=.5, B=1.), 0, 'normal')
+    output = md.output(tree, md.add(tree, "CONSTANT", Value=.6), 0, 'coat')
     layer = md.apply(ctx, tree, resolution=64, overrides={key: .75})
     mat = layer.id_data
     mat.use_fake_user = True
     expected = dict(maps(mat))
+    output.channel = 'ao'
+    assert any("original Designer outputs" in error for error in native_import.issues(mat))
+    output.channel = 'coat'
     result = native_import.convert_copy(mat)
     ctx.object.active_material = result
     stack = result.native_paint
@@ -144,6 +150,9 @@ def designer_material():
     instance[key] = .125
     gp.regenerate_native(ctx, stack)
     compare('color', np.array((.125, .3, .4, 1)))
+    compare('emission', np.array((.125, .3, .4, 1)))
+    compare('coat', np.array((.6, .6, .6, 1)))
+    compare('tangent_normal', np.array((.5, .5, 1., 1)))
     for role, value in maps(mat):
         np.testing.assert_array_equal(value, expected[role])
     print("PASS independent nested graph copies, local controls, regeneration and original pixels")

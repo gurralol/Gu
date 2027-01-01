@@ -73,7 +73,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4t Retain editable Designer definitions and local settings when converting generated raster materials and fills.
 - [x] 15.4u Migrate Designer mask graphs, controls and saved mask pixels independently of the layer graph.
 - [x] 15.4v Convert top-level Designer filters and verify regeneration against edited lower layers after reload.
-- [ ] 15.4w Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4w Preserve optional Designer output bindings and require matching channel sets before migration.
+- [ ] 15.4x Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -893,6 +894,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4v — native_raster and frozen import corpus passed. The legacy insertion operator makes a new material with new lower layer IDs, so the test captures the actual conversion source after insertion. Converted and reopened filter results matched the legacy composite, including regeneration and a subsequent lower opacity edit.
 
 18.2m — Rebuilt Gu. native_designer applied every optional built-in output in one graph, refreshed controls, sampled scalar, tint, emission and normal channels and rejected a missing output with unchanged images and results. designer_paint passed.
+
+15.4w — native_raster rejected a renamed coat output, copied nested definitions and regenerated normal, emission and coat independently of the original. Frozen V1 and V2 import cases passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

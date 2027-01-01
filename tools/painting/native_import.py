@@ -911,17 +911,26 @@ def supported_pattern(settings):
 
 
 def designer_inputs(layer, *, mask=False):
-    from bl_operators import material_graph, material_parameters as controls
+    from bl_operators import material_channels, material_graph, material_parameters as controls
     tree = layer.get('graph_source')
     if (not tree or getattr(tree, 'bl_idname', None) != 'MaterialDesignerTree' or
             (mask and layer.get('graph_kind') != 'mask') or
-            (not mask and (not layer.raster or layer.get('graph_kind') not in {'material', 'fill', 'filter'} or
-                           layer.material_outputs))):
+            (not mask and (not layer.raster or layer.get('graph_kind') not in {'material', 'fill', 'filter'}))):
         raise ValueError(f"{layer.name} needs its original material or fill graph")
     plan = material_graph.Plan(tree)
     if layer['graph_kind'] == 'filter' and (layer.group or 'color' not in plan.sinks):
         raise ValueError(f"{layer.name} needs a top-level color filter")
-    if plan.roles or (layer['graph_kind'] == 'material' and set(plan.sinks) - set(paint_stack.CHANNELS)):
+    extra = set(plan.sinks) & material_channels.BUILTIN.keys()
+    if not mask:
+        if layer['graph_kind'] == 'fill':
+            extra &= {layer.get('graph_channel')}
+        elif layer['graph_kind'] == 'filter':
+            extra.clear()
+        if (extra != {item.name for item in layer.material_outputs} or
+                any(item.source != 'IMAGE' or not item.image or not item.image.is_float or
+                    item.image.alpha_mode != 'CHANNEL_PACKED' for item in layer.material_outputs)):
+            raise ValueError(f"{layer.name} needs its original Designer outputs")
+    if plan.roles or (layer['graph_kind'] == 'material' and set(plan.sinks) - set(paint_stack.CHANNELS) - extra):
         raise ValueError(f"{layer.name} needs additional graph outputs or mesh maps")
     if layer.get('graph_channel') and layer['graph_channel'] not in plan.sinks:
         raise ValueError(f"{layer.name} needs its original fill channel")
@@ -1345,6 +1354,9 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                 duplicate(layer.coverage)['_gu_native_stamp'] = stamp_recipe(layer)
             for output in layer.material_outputs:
                 add_output(native, legacy, layer, output, duplicate)
+                if designer:
+                    role = 'tangent_normal' if output.name == 'normal' else output.name
+                    duplicate(output.image)['_gu_generated_field'] = role
             if layer.raster:
                 from bl_operators.material_flatten import stored
                 raster = native.add('EFFECT', name='Raster', role='RASTER', parent_uid=item.uid,
