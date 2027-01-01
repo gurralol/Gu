@@ -43,6 +43,7 @@
 #include "BLI_utildefines.hh"
 
 #include "DNA_image_types.h"
+#include "DNA_material_types.h"
 #include "DNA_object_types.h"
 #include "DNA_screen_types.h"
 #include "DNA_space_types.h"
@@ -55,6 +56,8 @@
 
 #include "BKE_context.hh"
 #include "BKE_image.hh"
+#include "BKE_main.hh"
+#include "BKE_material.hh"
 #include "BKE_material_paint_eval.hh"
 #include "BKE_image_gpu.hh"
 #include "BKE_paint.hh"
@@ -1062,6 +1065,19 @@ static void image_undosys_step_decode(
   }
 
   bke::material_paint::refresh_live(*bmain, changed_images);
+
+  /* The same goes for painted materials, whose canvases are not in the shader nodes either. */
+  if (!changed_images.is_empty()) {
+    for (Object &ob : bmain->objects) {
+      for (int slot = 1; slot <= ob.totcol; slot++) {
+        const Material *material = BKE_object_material_get(&ob, slot);
+        if (material && material->native_paint.version) {
+          DEG_id_tag_update(&ob.id, ID_RECALC_SHADING);
+          break;
+        }
+      }
+    }
+  }
 
   /* Refresh texture slots. */
   ED_editors_init_for_undo(bmain);
