@@ -167,9 +167,12 @@ class Projector:
     def overlay(self):
         if bpy.context.region != self.region:
             return
-        from . import material_surface_projection as projection, material_surface_source as source
+        from . import material_surface_projection as projection
         opt = bpy.context.scene.material_surface
-        center, axes = projection.projection_plane(opt.image.size, self.points[0], source.settings(opt))
+        if not opt.image:
+            return
+        options = dict(scale=opt.scale, rotation=opt.rotation, flip_x=opt.flip_x, flip_y=opt.flip_y)
+        center, axes = projection.projection_plane(opt.image.size, self.points[0], options)
         uv = ((0, 0), (1, 0), (1, 1), (0, 1))
         corners = [center + axes @ (x-.5, y-.5) for x, y in uv]
         shader = gpu.shader.from_builtin('IMAGE_COLOR_SCENE_LINEAR_TO_REC709_SRGB')

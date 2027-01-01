@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "BKE_bvhutils.hh"
+#include "BLI_math_matrix_types.hh"
 #include "BLI_array.hh"
 #include "BLI_math_vector_types.hh"
 #include "BLI_vector.hh"
@@ -35,6 +37,12 @@ struct NativeSurfacePath {
   int profile, cap, trail;
   bool trails;
   bool decal = false, wrap;
+  bool projection = false, stencil = false, invert = false;
+  float4x4 matrix, inverse;
+  float2 offset, viewport, basis, flip;
+  mutable bke::BVHTreeFromMesh tree;
+  float4 sample_projection(float3 point, float3 facing) const;
+  float4 sample_image(float u, float v) const;
   float3 center, normal, axis_u, axis_v;
   float depth, cosine;
   int columns, rows;

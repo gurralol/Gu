@@ -84,6 +84,11 @@ float4 NativeSurfacePath::sample_decal(const float3 point, const float3 facing) 
   if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) {
     return float4(0);
   }
+  return sample_image(u, v);
+}
+
+float4 NativeSurfacePath::sample_image(const float u, const float v) const
+{
   const float x = u * columns - .5f, y = v * rows - .5f;
   const int left = int(std::floor(x)), bottom = int(std::floor(y));
   const auto row = [&](int j) {
@@ -92,8 +97,46 @@ float4 NativeSurfacePath::sample_decal(const float3 point, const float3 facing) 
                              pixels[offset + std::min(columns - 1, left + 1)], x - left);
   };
   const float4 value = math::interpolate(row(bottom), row(bottom + 1), y - bottom);
+  if (stencil) {
+    const float l = math::dot(value.xyz(), float3(.2126f, .7152f, .0722f));
+    return float4(0, 0, 0, value.w * (invert ? 1 - l : l));
+  }
   return float4(linearrgb_to_srgb(value.x), linearrgb_to_srgb(value.y),
                 linearrgb_to_srgb(value.z), value.w);
+}
+
+float4 NativeSurfacePath::sample_projection(const float3 point, const float3 facing) const
+{
+  const float4 clip = matrix * float4(point, 1);
+  if (!(clip.w > 1e-8f && math::reduce_max(math::abs(clip.xyz())) <= clip.w)) {
+    return float4(0);
+  }
+  const float2 ndc = clip.xy() / clip.w;
+  const float2 screen = ((ndc + 1.0f) * .5f - offset) * viewport;
+  const float2 rel = float2(math::dot(screen, basis), screen.y * basis.x - screen.x * basis.y);
+  const float factor = std::min(viewport.x, viewport.y) * width / std::max(columns, rows);
+  const float2 uv = rel * flip / (float2(columns, rows) * factor) + .5f;
+  if (!(uv.x >= 0 && uv.x <= 1 && uv.y >= 0 && uv.y <= 1)) {
+    return float4(0);
+  }
+  const float4 near = inverse * float4(ndc.x, ndc.y, -1, 1);
+  if (!(std::abs(near.w) > 1e-10f)) {
+    return float4(0);
+  }
+  const float3 ray = near.xyz() / near.w - point;
+  const float distance = math::length(ray);
+  if (!(math::dot(ray, facing) > 0 && distance > 1e-6f && std::isfinite(distance))) {
+    return float4(0);
+  }
+  const float3 direction = ray / distance;
+  const float3 start = point + direction * std::max(distance * 1e-6f, 1e-6f);
+  BVHTreeRayHit hit{};
+  hit.dist = distance;
+  hit.index = -1;
+  if (BLI_bvhtree_ray_cast(tree.tree, start, direction, 0, &hit, tree.raycast_callback, &tree) >= 0) {
+    return float4(0);
+  }
+  return sample_image(uv.x, uv.y);
 }
 
 const char *NativeSurfacePath::prepare(wmOperator &op,
@@ -101,7 +144,8 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
                                        const Mesh &mesh,
                                        const Span<bool> visible)
 {
-  decal = RNA_enum_get(op.ptr, "path_tool") == 4;
+  projection = RNA_enum_get(op.ptr, "path_tool") == 5;
+  decal = projection || RNA_enum_get(op.ptr, "path_tool") == 4;
   trails = RNA_enum_get(op.ptr, "path_tool") == 3;
   trail = RNA_enum_get(op.ptr, "path_trail");
   stitches = RNA_enum_get(op.ptr, "path_tool") == 2;
@@ -141,7 +185,7 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
   }
   RNA_END;
   const int count = handles.size();
-  if (!valid || count < (trails || decal ? 1 : 2 + int(closed)) || count > 256) {
+  if (!valid || (!projection && count < (trails || decal ? 1 : 2 + int(closed))) || count > 256) {
     return "Place two to 256 valid handles, at least three for a loop";
   }
   positions.reinitialize(mesh.verts_num);
@@ -152,7 +196,7 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
     }
   }
   IndexMaskMemory memory;
-  auto tree = bke::bvhtree_from_mesh_corner_tris_ex(positions, mesh.faces(), mesh.corner_verts(),
+  tree = bke::bvhtree_from_mesh_corner_tris_ex(positions, mesh.faces(), mesh.corner_verts(),
                                                      mesh.corner_tris(), IndexMask::from_bools(visible, memory));
   const auto closest = [&](float3 p, float3 &point, float3 &normal, int *face = nullptr) {
     BVHTreeNearest hit{};
@@ -201,6 +245,43 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
     recipe.append(weights.z);
     return true;
   };
+  if (projection) {
+    float values[16];
+    RNA_float_get_array(op.ptr, "path_matrix", values);
+    for (int i = 0; i < 16; i++) {
+      matrix[i % 4][i / 4] = values[i];
+    }
+    RNA_float_get_array(op.ptr, "path_center", offset);
+    RNA_float_get_array(op.ptr, "path_viewport", viewport);
+    width = RNA_float_get(op.ptr, "path_scale");
+    const float rotation = RNA_float_get(op.ptr, "path_rotation");
+    basis = float2(std::cos(rotation), std::sin(rotation));
+    const bool x = RNA_boolean_get(op.ptr, "path_flip_x");
+    const bool y = RNA_boolean_get(op.ptr, "path_flip_y");
+    flip = float2(x ? -1 : 1, y ? -1 : 1);
+    stencil = RNA_boolean_get(op.ptr, "path_stencil");
+    invert = RNA_boolean_get(op.ptr, "path_invert");
+    bool success;
+    inverse = math::invert(matrix, success);
+    if (!success || !tree.tree || !tree.raycast_callback ||
+        !(viewport.x > 0 && viewport.y > 0 && width > 0)) {
+      return "Invalid projection view";
+    }
+    recipe[1] = 4;
+    for (const float v : values) {
+      recipe.append(v);
+    }
+    recipe.extend(Vector<double>{viewport.x, viewport.y, offset.x, offset.y, width, rotation,
+                                 double(x), double(y), double(stencil), double(invert),
+                                 double(RNA_boolean_get(op.ptr, "path_lock_view")),
+                                 RNA_float_get(op.ptr, "path_reference_opacity"), 0, 0, 0, 0});
+    for (const double v : recipe) {
+      if (!std::isfinite(v)) {
+        return "Invalid projection parameters";
+      }
+    }
+    return nullptr;
+  }
   if (decal) {
     const float scale = RNA_float_get(op.ptr, "path_scale");
     const float rotation = RNA_float_get(op.ptr, "path_rotation");
@@ -554,6 +635,7 @@ void native_path_properties(wmOperatorType *ot)
       {0, "NONE", 0, "None", ""}, {1, "RIBBON", 0, "Ribbon", ""}, {2, "STITCHES", 0, "Stitches", ""},
       {3, "TRAILS", 0, "Particle Trails", ""},
       {4, "DECAL", 0, "Decal", ""},
+      {5, "PROJECTION", 0, "Projection", ""},
       {0, nullptr, 0, nullptr, nullptr}};
   static const EnumPropertyItem kinds[] = {
       {0, "RAIN", 0, "Rain", ""}, {1, "DRIP", 0, "Drips", ""}, {2, "CRACK", 0, "Cracks", ""},
@@ -572,6 +654,15 @@ void native_path_properties(wmOperatorType *ot)
   static const EnumPropertyItem caps[] = {
       {0, "ROUND", 0, "Round", ""}, {1, "FLAT", 0, "Flat", ""}, {2, "SQUARE", 0, "Square", ""},
       {0, nullptr, 0, nullptr, nullptr}};
+  RNA_def_float_vector(ot->srna, "path_matrix", 16, nullptr, -FLT_MAX, FLT_MAX, "View Matrix", "", -10, 10);
+  RNA_def_float_vector(ot->srna, "path_center", 2, nullptr, -FLT_MAX, FLT_MAX, "Center", "", 0, 1);
+  RNA_def_float_vector(ot->srna, "path_viewport", 2, nullptr, 0, FLT_MAX, "Viewport", "", 0, 8192);
+  RNA_def_boolean(ot->srna, "path_flip_x", false, "Flip X", "");
+  RNA_def_boolean(ot->srna, "path_flip_y", false, "Flip Y", "");
+  RNA_def_boolean(ot->srna, "path_invert", false, "Invert", "");
+  RNA_def_boolean(ot->srna, "path_stencil", false, "Stencil", "");
+  RNA_def_boolean(ot->srna, "path_lock_view", true, "Lock View", "");
+  RNA_def_float(ot->srna, "path_reference_opacity", .45f, 0, 1, "Overlay Opacity", "", 0, 1);
   RNA_def_int(ot->srna, "path_image", 0, 0, INT_MAX, "Image Session UID", "", 0, INT_MAX);
   RNA_def_float(ot->srna, "path_scale", 1, .001f, FLT_MAX, "Scale", "", .001f, 10);
   RNA_def_float(ot->srna, "path_rotation", 0, -FLT_MAX, FLT_MAX, "Rotation", "", -M_PI, M_PI);

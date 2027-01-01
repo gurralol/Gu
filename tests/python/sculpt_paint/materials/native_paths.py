@@ -203,3 +203,99 @@ def decals():
 
 
 decals()
+
+
+def projection(stencil):
+    from bl_operators import material_surface_projection as proj
+    obj = setup()
+    stack = obj.active_material.paint_stack
+    surface = surf.Surface(obj, obj.data)
+    image = bpy.data.images.new("Swatches", 2, 1, alpha=True)
+    image.pixels[:] = (.5, .25, 0., 1., 1., .07, .01, 1.)
+    image.update()
+    opt = bpy.context.scene.material_surface
+    opt.tool = opt.native_tool = 'PROJECTION'
+    opt.image, opt.stencil, opt.invert = image, stencil, stencil
+    opt.flip_x, opt.rotation = True, .43
+    view = dict(size=(400, 200), center=(.5, .5),
+                matrix=[[.5, 0, 0, -1.], [0, 2., 0, -1.], [0, 0, -1., 0], [0, 0, 0, 1.]])
+    expected = proj.paint_projection(surface, stack, 1001, [view],
+                                     dict(source.settings(opt), _pixels=proj.linear(image)))
+    obj.data.materials[0] = bpy.data.materials.new("Native")
+    assert bpy.ops.paint.native_layer(action='START', resolution=64) == {'FINISHED'}
+    bpy.context.view_layer.update()
+    native = obj.active_material.native_paint
+
+    def pixels():
+        return np.array(native.entries[native.active_uid].image.pixels[:]).reshape(64, 64, 4)
+
+    tools.paint_path(bpy.context, 'PROJECTION', [view])
+    actual = pixels()
+    np.testing.assert_allclose(actual[..., 3], expected['coverage'], atol=1/255)
+    if not stencil:
+        rgb = actual[..., :3]
+        linear = np.where(rgb <= .04045, rgb / 12.92, ((rgb + .055) / 1.055)**2.4)
+        np.testing.assert_allclose(linear, expected['pigment'], atol=.005)
+    assert bpy.ops.material.surface_settings(load=True, path_index=0) == {'FINISHED'}
+    opt.flip_x = False
+    assert bpy.ops.material.surface_settings(load=False, path_index=0) == {'FINISHED'}
+    changed = pixels()
+    assert np.any(changed != actual)
+    bpy.data.images.remove(image)
+    assert bpy.ops.paint.native_record(action='TOGGLE', index=0) == {'FINISHED'}
+    assert bpy.ops.paint.native_record(action='TOGGLE', index=0) == {'FINISHED'}
+    np.testing.assert_array_equal(changed, pixels())
+    print('PASS native view projection, stencil', stencil, 'flips, rotation, edit, source-free replay')
+
+
+projection(False)
+projection(True)
+
+
+def projector_visibility():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    mesh = bpy.data.meshes.new("Stacked planes")
+    mesh.from_pydata([(x, y, z) for z in (0., .5) for x, y in ((-1,-1), (1,-1), (1,1), (-1,1))],
+                     [], [(0, 1, 2, 3), (4, 5, 6, 7)])
+    uv = mesh.uv_layers.new()
+    for loop in mesh.loops:
+        x, y, z = mesh.vertices[loop.vertex_index].co
+        uv.uv[loop.index].vector = (x + 1)*.25 + z, (y + 1)*.5
+    obj = bpy.data.objects.new("Visibility", mesh)
+    bpy.context.collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    mesh.materials.append(bpy.data.materials.new("Paint"))
+    assert bpy.ops.paint.native_layer(action='START', resolution=64) == {'FINISHED'}
+    opt = bpy.context.scene.material_surface
+    opt.native_tool = 'PROJECTION'
+    opt.image = bpy.data.images.new("Opaque", 4, 4)
+    opt.image.pixels[:] = (1, 1, 1, 1) * 16
+    opt.image.update()
+    view = dict(size=(400, 400), center=(.5, .5), matrix=np.diag([1., 1., -1., 1.]).tolist())
+    bpy.context.view_layer.update()
+    tools.paint_path(bpy.context, 'PROJECTION', [view])
+    stack = obj.active_material.native_paint
+
+    def coverage():
+        return np.array(stack.entries[stack.active_uid].image.pixels[3::4]).reshape(64, 64)
+
+    assert not coverage()[:, :32].any() and coverage()[:, 32:].all()
+    mesh.polygons[1].hide = True
+    mesh.update()
+    bpy.context.view_layer.update()
+    tools.paint_path(bpy.context, 'PROJECTION', [view], 0)
+    assert coverage()[:, :32].all() and not coverage()[:, 32:].any()
+    before = coverage()
+    for matrix in (np.eye(4), np.zeros((4, 4))):
+        try:
+            tools.paint_path(bpy.context, 'PROJECTION', [dict(view, matrix=matrix.tolist())], 0)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Invalid or back-facing view accepted")
+        np.testing.assert_array_equal(before, coverage())
+    print('PASS occlusion, hidden front face, backface and invalid projector rollback')
+
+
+projector_visibility()

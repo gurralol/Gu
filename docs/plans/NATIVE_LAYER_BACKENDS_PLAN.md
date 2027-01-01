@@ -107,7 +107,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4t Record native rain, drip, crack and impact paths with deterministic re-editing and connected-surface bounds.
 - [x] 16.4u Bound path coverage queries spatially and compare dense stroke timings and exact outputs.
 - [x] 16.4v Project editable physical decals into native color history with depth, facing, curvature wrap and independent replay.
-- [ ] 16.4w Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4w Project camera images and luminance stencils with native visibility checks, saved view parameters and source-independent replay.
+- [ ] 16.4x Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -822,6 +823,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4p — Frozen V1 Relief paint channels matched within 1e-5 on both tiles. All eight sculpt maps and reloaded EXRs matched the reference arrays exactly. Export refused a stale source without leaving a directory. Export, groups and asset regressions passed. These are stored snapshots with original signatures, not automatic rebakes after mesh changes.
 
 16.4v — Headless paths and both foreground editors passed. Coverage matched within a byte and linear pigment within .005. A gradient confirmed rotated edge edits on a small projected footprint. Fixed the overlay using the legacy tool selection. Esc, undo, redo, later fill and source-free replay after reopening passed. Placement edits resample the current image. Supports normalized still images up to 16 megapixels and sRGB color canvases up to 4096.
+
+16.4w — Native paths, six-process asset recovery and 3D foreground projector passed. Verified flips, rotation, inverted luminance, settings edits with saved view, source deletion, cancellation, undo and redo. Overlapping planes rejected occluded texels. Hiding the front plane revealed the rear. Singular and back-facing views refused without changing prior pixels.
 
 ## Part II — Harden and optimize native sculpt layers
 

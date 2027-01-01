@@ -148,7 +148,7 @@ static const char *rasterize(const Mesh &mesh,
   const Span<int3> tris = mesh.corner_tris();
   const Span<int> faces = mesh.corner_tri_faces();
   Array<uint8_t> seen(path ? 0 : int64_t(size) * size);
-  const bool decal = path && path->decal;
+  const bool decal = path && path->decal && !path->stencil;
   if (decal && (size > 4096 || !STREQ(image->colorspace_settings.name, "sRGB"))) {
     return "Choose an sRGB paint canvas up to 4096 for decals";
   }
@@ -204,11 +204,14 @@ static const char *rasterize(const Mesh &mesh,
           const int index = y * size + x;
           if (path) {
             const float3 world = base + float(p) * edge_u + float(q) * edge_v;
-            if (decal) {
-              const float4 value = path->sample_decal(world, normal);
+            if (path->decal) {
+              const float4 value = path->projection ? path->sample_projection(world, normal) :
+                                                      path->sample_decal(world, normal);
               if (value.w > coverage[index]) {
                 coverage[index] = value.w;
-                colors[index] = value.xyz();
+                if (decal) {
+                  colors[index] = value.xyz();
+                }
               }
             }
             else {
@@ -277,7 +280,7 @@ const char *native_region_resolve(bContext *C,
   const Mesh &original = *id_cast<Mesh *>(object.data);
   const Object *evaluated = DEG_get_evaluated(CTX_data_ensure_evaluated_depsgraph(C), &object);
   const Mesh *mesh = evaluated ? BKE_object_get_evaluated_mesh(evaluated) : nullptr;
-  const int seed = RNA_int_get(op.ptr, "region_face");
+  int seed = RNA_int_get(op.ptr, "region_face");
   if (!mesh || mesh->faces_num != original.faces_num || mesh->verts_num != original.verts_num ||
       seed < 0 || seed >= mesh->faces_num)
   {
@@ -304,6 +307,14 @@ const char *native_region_resolve(bContext *C,
     if (mat && (sets || mat == active)) {
       visible[face] = true;
       materials[face] = mat;
+    }
+  }
+  if (RNA_enum_get(op.ptr, "path_tool") == 5) {
+    for (const int face : visible.index_range()) {
+      if (visible[face]) {
+        seed = face;
+        break;
+      }
     }
   }
   if (!visible[seed]) {
