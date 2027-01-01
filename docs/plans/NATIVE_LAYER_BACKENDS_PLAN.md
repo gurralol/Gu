@@ -93,7 +93,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 17.3e Port procedural sources, generators, remaining filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
-- [ ] 17.4c Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
+- [ ] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
+- [ ] 17.4d Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
 - [x] 17.5a Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
 - [x] 17.5b Connect job publication to visible production outputs. Measure end-to-end memory, including decoded image buffers and all active channels.
 - [x] 17.6a Measure a bounded GPU compositor on dense sRGB layers and verify full-frame CPU parity with explicit CPU-only fallback.
@@ -120,7 +121,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1d Protect render list publication during concurrent shader previews and GPU cleanup. Stress native material UI in fresh foreground processes.
 - [ ] 19.1e Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
-- [ ] 19.2b Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
+- [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
+- [ ] 19.2c Meet 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [x] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
 - [x] 19.3b Compare sparse edits and dense rewrites across save and reopen, reusing clean packed tiles.
 - [x] 19.3c Compare ordinary painting and I/O to 14.3. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
@@ -379,6 +381,16 @@ settings were refused. Cache, visibility, removal, save and reload passed.
 native_mesh_maps, native_mask_images and native_anchor matched the legacy
 effects with noise enabled. native_ui --stress, native_history_import,
 native_layer, native_sparse and native_filters passed.
+
+19.2b — [Full projection matrix](materials/NATIVE_BASELINE.md). Thirteen
+cases passed. Cached output matched full evaluation after painting and undo
+restored the blank target. At 2K with 50 layers, four-channel preview cost
+74.6 ms median while restoring disposable previews took 1303.7 ms. At 4K
+and 50 layers, one channel took 33.1 ms after a 31.7 ms stroke. Sparse
+8K touched one of two tiles, peaking at 8129 MiB. A separate probe found
+the preview ID absent after undo to a checkpoint created before the first
+preview. These are background operator timings. Physical tablet and display
+measurements are outstanding.
 
 ## Part II — Harden and optimize native sculpt layers
 

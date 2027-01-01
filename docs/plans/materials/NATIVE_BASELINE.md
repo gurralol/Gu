@@ -111,3 +111,45 @@ and 39.4 and 44.9 for reopening. The temporary filesystem and unrelated machine
 load can affect these measurements. The 91-test painting and adjacent CTest
 selection passed in 168.54 seconds. The mixed timed recovery test passed again
 at 60.15 seconds with a fresh verification process.
+
+## Projected native edits and incremental refresh
+
+Gu Release e6994c46be72 with the native noise changes, Linux, four threads.
+Run `materials/native_stroke_benchmark.py -- SIZE PATH.jsonl` in a fresh
+factory background process for each size. Each layer has its own byte image.
+Lower layers have uniform nonzero coverage. Gouache paints a 65-sample curve
+on the top layer with a 128 px brush. Single-channel runs request color.
+Four-channel runs also request roughness, metallic and signed height, all
+driven by the same coverage. The 8K case uses sparse tiles 1001 and 1011.
+The stroke touches 1001. Both tiles are evaluated.
+
+All times are milliseconds. Medians and preview p95 use five strokes after
+one warm-up. Brush measures the stroke operator. Preview measures all requested
+cached channels after it returns. Undo measures the operator separately from
+restoring the disposable previews. Full times a single allocation and fresh
+evaluation per output at the last stroke. Peak RSS in MiB is cumulative
+per process. Development work overlapped some runs.
+
+| Size | Layers | Channels | Brush | Preview | Preview p95 | Undo | Restore previews | Full | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2K | 1 | 1 | 12.9 | 1.1 | 1.1 | 15.2 | 73.9 | 51.1 | 731.9 |
+| 2K | 1 | 4 | 12.4 | 4.0 | 4.1 | 36.7 | 227.5 | 205.0 | 931.2 |
+| 2K | 8 | 1 | 12.2 | 3.0 | 3.2 | 15.4 | 232.9 | 83.7 | 931.2 |
+| 2K | 8 | 4 | 12.6 | 12.1 | 13.1 | 37.7 | 354.2 | 337.0 | 1045.5 |
+| 2K | 20 | 1 | 12.3 | 7.6 | 8.6 | 14.4 | 395.2 | 151.4 | 1069.9 |
+| 2K | 20 | 4 | 12.2 | 30.0 | 31.8 | 36.4 | 619.1 | 595.4 | 1245.3 |
+| 2K | 50 | 1 | 12.9 | 19.9 | 20.6 | 16.9 | 1074.8 | 336.0 | 1537.2 |
+| 2K | 50 | 4 | 12.0 | 74.6 | 75.3 | 36.3 | 1303.7 | 1283.4 | 1729.8 |
+| 4K | 1 | 1 | 33.9 | 2.0 | 2.1 | 47.3 | 305.1 | 208.4 | 1950.4 |
+| 4K | 8 | 1 | 32.7 | 5.4 | 6.0 | 93.9 | 938.8 | 319.2 | 2401.0 |
+| 4K | 20 | 1 | 33.4 | 13.4 | 14.1 | 126.3 | 1625.5 | 592.7 | 3174.0 |
+| 4K | 50 | 1 | 31.7 | 33.1 | 34.0 | 245.0 | 3952.2 | 1281.7 | 5104.7 |
+| 8K | 1 | 1 | 179.9 | 3.5 | 3.7 | 305.7 | 2288.5 | 1548.6 | 8128.6 |
+
+Every cached channel matched its fresh result exactly on the last stroke.
+After undo the paint source was blank again. These measurements exclude the
+viewport, input latency, save time and rendering. They do not measure FPS.
+A separate diagnostic showed that undo can discard generated preview images
+created after the undo checkpoint. Recreating these previews is expensive.
+Do not infer the cost of restoring the packed shader connection from this
+disposable-preview workload.
