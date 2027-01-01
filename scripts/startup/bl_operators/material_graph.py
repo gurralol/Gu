@@ -715,7 +715,7 @@ class Plan:
                     def compute():
                         # Profiles need individual node timing, cache keys and cancellation
                         # boundaries. Use the same kernels for supported parts of mixed graphs.
-                        if (profile or not cancel) and (node.op in _NATIVE or node.op in _SPATIAL):
+                        if node.op in _NATIVE or node.op in _SPATIAL:
                             stage = SimpleNamespace(steps={node: ports},
                                                     sinks={port.name: port for port in node.outputs})
                             result = native_fields(stage, local, overrides, external=data)

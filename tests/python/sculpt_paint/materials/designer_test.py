@@ -7,6 +7,12 @@ import numpy as np
 from bl_operators import material_designer as md
 
 
+def reference_fields(*args, **kwargs):
+    from unittest.mock import patch
+    with patch('bl_operators.material_graph.native_fields', return_value=None):
+        return md.evaluate(*args, **kwargs)
+
+
 class DesignerTest(unittest.TestCase):
     def setUp(self):
         self.tree = md.new()
@@ -148,7 +154,7 @@ class DesignerTest(unittest.TestCase):
             for op in md.OPERATIONS['MATH'].params['Operation'].choices:
                 math.p_Operation = op
                 native = md.evaluate(t, 51, 37)
-                reference = md.evaluate(t, 51, 37, cancel=lambda: False)
+                reference = reference_fields(t, 51, 37)
                 for key in native:
                     np.testing.assert_allclose(native[key], reference[key], atol=1e-6, err_msg=op)
             self.assertEqual(run.call_count, 15)
@@ -193,7 +199,7 @@ class DesignerTest(unittest.TestCase):
         for i, mode in enumerate(md.OPERATIONS['BLEND'].params['Mode'].choices):
             blend.p_Mode = mode
             mask.p_Mode = modes[i % len(modes)]
-            ref = md.evaluate(t, 65, 53, source=data, cancel=lambda: False)
+            ref = reference_fields(t, 65, 53, source=data)
             with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
                 actual = md.evaluate(t, 65, 53, source=data)
                 self.assertEqual(run.call_count, 1)
@@ -233,7 +239,7 @@ class DesignerTest(unittest.TestCase):
         md.output(t, weather, 0, 'surface')
         md.output(t, pack, 0, 'orm')
         md.output(t, unpack, 'Normal', 'normal')
-        ref = md.evaluate(t, 51, 37, cancel=lambda: False)
+        ref = reference_fields(t, 51, 37)
         with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
             actual = md.evaluate(t, 51, 37)
             self.assertEqual(run.call_count, 1)
@@ -259,7 +265,7 @@ class DesignerTest(unittest.TestCase):
             md.output(t, node, 0, key)
         with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
             native = md.evaluate(t, 51, 37)
-            reference = md.evaluate(t, 51, 37, cancel=lambda: False)
+            reference = reference_fields(t, 51, 37)
             errors = {key: float(np.max(np.abs(native[key] - reference[key]))) for key in native}
             self.assertLessEqual(max(errors.values()), 1e-5, sorted(errors.items(), key=lambda p: -p[1])[:10])
             self.assertEqual(run.call_count, 1)
@@ -286,7 +292,7 @@ class DesignerTest(unittest.TestCase):
         with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
             for wrap in (True, False):
                 native = md.evaluate(t, 75, 53, wrap=wrap, source=pixels)
-                reference = md.evaluate(t, 75, 53, wrap=wrap, source=pixels, cancel=lambda: False)
+                reference = reference_fields(t, 75, 53, wrap=wrap, source=pixels)
                 for key in native:
                     if key.endswith('ID'):
                         np.testing.assert_array_equal(native[key], reference[key], err_msg=key)
@@ -314,7 +320,7 @@ class DesignerTest(unittest.TestCase):
         with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
             for wrap in (True, False):
                 native = md.evaluate(t, 51, 37, wrap=wrap)
-                reference = md.evaluate(t, 51, 37, wrap=wrap, cancel=lambda: False)
+                reference = reference_fields(t, 51, 37, wrap=wrap)
                 for key in native:
                     np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
             self.assertEqual(run.call_count, 2)
@@ -335,7 +341,7 @@ class DesignerTest(unittest.TestCase):
         with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
             for image in (pixels, np.full_like(pixels, 2)):
                 native = md.evaluate(t, 45, 67, source=image)
-                reference = md.evaluate(t, 45, 67, source=image, cancel=lambda: False)
+                reference = reference_fields(t, 45, 67, source=image)
                 for key in native:
                     np.testing.assert_array_equal(native[key], reference[key], err_msg=key)
             self.assertEqual(run.call_count, 10)
@@ -366,7 +372,7 @@ class DesignerTest(unittest.TestCase):
         with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
             for image in (pixels, np.zeros_like(pixels)):
                 native = md.evaluate(t, 75, 33, source=image)
-                reference = md.evaluate(t, 75, 33, source=image, cancel=lambda: False)
+                reference = reference_fields(t, 75, 33, source=image)
                 for key in native:
                     np.testing.assert_allclose(native[key], reference[key], atol=1e-6, rtol=0, err_msg=key)
             self.assertEqual(run.call_count, 24)
@@ -401,7 +407,7 @@ class DesignerTest(unittest.TestCase):
         with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
             for image in (pixels, np.zeros_like(pixels)):
                 native = md.evaluate(t, 257, 33, source=image)
-                reference = md.evaluate(t, 257, 33, source=image, cancel=lambda: False)
+                reference = reference_fields(t, 257, 33, source=image)
                 for key in native:
                     self.assertEqual(native[key].dtype, reference[key].dtype)
                     np.testing.assert_array_equal(native[key], reference[key], err_msg=key)
@@ -429,7 +435,7 @@ class DesignerTest(unittest.TestCase):
                     pixels[3:9, 14:31] = 1
                 for wrap in (True, False):
                     native = md.evaluate(t, 33, 17, wrap=wrap, source=pixels)
-                    reference = md.evaluate(t, 33, 17, wrap=wrap, source=pixels, cancel=lambda: False)
+                    reference = reference_fields(t, 33, 17, wrap=wrap, source=pixels)
                     for key in native:
                         np.testing.assert_allclose(native[key], reference[key], atol=1e-6, rtol=0, err_msg=key)
             self.assertEqual(run.call_count, 54)
@@ -457,7 +463,7 @@ class DesignerTest(unittest.TestCase):
         with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
             for wrap in (True, False):
                 native = md.evaluate(t, 33, 17, wrap=wrap, source=pixels)
-                reference = md.evaluate(t, 33, 17, wrap=wrap, source=pixels, cancel=lambda: False)
+                reference = reference_fields(t, 33, 17, wrap=wrap, source=pixels)
                 for key in native:
                     np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
             self.assertEqual(run.call_count, 26)
@@ -487,7 +493,7 @@ class DesignerTest(unittest.TestCase):
         with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
             for wrap in (True, False):
                 native = md.evaluate(t, 33, 17, wrap=wrap, source=pixels)
-                reference = md.evaluate(t, 33, 17, wrap=wrap, source=pixels, cancel=lambda: False)
+                reference = reference_fields(t, 33, 17, wrap=wrap, source=pixels)
                 for key in native:
                     np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
             self.assertEqual(run.call_count, 38)
@@ -517,7 +523,7 @@ class DesignerTest(unittest.TestCase):
         with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
             for wrap in (True, False):
                 native = md.evaluate(t, 37, 23, wrap=wrap)
-                reference = md.evaluate(t, 37, 23, wrap=wrap, cancel=lambda: False)
+                reference = reference_fields(t, 37, 23, wrap=wrap)
                 for key in native:
                     np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
             self.assertEqual(run.call_count, 20)
@@ -541,7 +547,7 @@ class DesignerTest(unittest.TestCase):
         with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
             for wrap in (True, False):
                 native = md.evaluate(t, 38, 27, wrap=wrap, source=pixels)
-                reference = md.evaluate(t, 38, 27, wrap=wrap, source=pixels, cancel=lambda: False)
+                reference = reference_fields(t, 38, 27, wrap=wrap, source=pixels)
                 for key in native:
                     np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
             self.assertEqual(run.call_count, 2 * (1 + len(transforms)))
@@ -564,7 +570,7 @@ class DesignerTest(unittest.TestCase):
                 pixels = np.random.default_rng(w).random((h, w, 4), dtype='f')
                 pixels[::3, ::5, 3] = 0
                 native = md.evaluate(t, w, h, source=pixels, seed=h)
-                reference = md.evaluate(t, w, h, source=pixels, seed=h, cancel=lambda: False)
+                reference = reference_fields(t, w, h, source=pixels, seed=h)
                 for key in native:
                     np.testing.assert_array_equal(native[key][..., 3], pixels[..., 3])
                     np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
@@ -591,7 +597,7 @@ class DesignerTest(unittest.TestCase):
         with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
             for wrap in (True, False):
                 native = md.evaluate(t, 35, 23, wrap=wrap, **kwargs)
-                reference = md.evaluate(t, 35, 23, wrap=wrap, cancel=lambda: False, **kwargs)
+                reference = reference_fields(t, 35, 23, wrap=wrap, **kwargs)
                 for key in native:
                     np.testing.assert_allclose(native[key], reference[key], atol=1e-6, rtol=0, err_msg=key)
                 np.testing.assert_array_equal(native['ids'], reference['ids'])
@@ -621,7 +627,7 @@ class DesignerTest(unittest.TestCase):
             node = nxt
         with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
             native = md.evaluate(t, 120, 63)
-            reference = md.evaluate(t, 120, 63, cancel=lambda: False)
+            reference = reference_fields(t, 120, 63)
             for key in native:
                 np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
             self.assertEqual(run.call_count, 1)
@@ -633,7 +639,7 @@ class DesignerTest(unittest.TestCase):
             node = md.add(t, 'FRACTAL', Scale=scale, Seed=seed)
             md.output(t, node, 0, 'noise' + str(index))
         actual = md.evaluate(t, 151, 71)
-        expected = md.evaluate(t, 151, 71, cancel=lambda: False)
+        expected = reference_fields(t, 151, 71)
         for key in actual:
             np.testing.assert_allclose(actual[key], expected[key], rtol=0, atol=1e-6)
         np.testing.assert_array_equal(actual['noise0'], actual['noise3'])
@@ -656,7 +662,7 @@ class DesignerTest(unittest.TestCase):
                 pattern.p_Pattern = ('STRIPES', 'DOTS', 'CHECKER', 'WEAVE')[index]
                 seed = 2147483640 + index
                 native = md.evaluate(t, 137, 79, seed=seed)
-                reference = md.evaluate(t, 137, 79, seed=seed, cancel=lambda: False)
+                reference = reference_fields(t, 137, 79, seed=seed)
                 for key in native:
                     self.assertEqual(native[key].dtype, reference[key].dtype)
                     np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
@@ -730,7 +736,15 @@ class DesignerTest(unittest.TestCase):
         from unittest.mock import patch
         import _bpy
         with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
-            md.evaluate(t, profile=profile, stats=stats, cancel=lambda: False)
+            result = md.evaluate(t, cancel=lambda: False)
+            self.assertEqual(run.call_count, 2)
+            run.reset_mock()
+            with self.assertRaises(Cancelled):
+                md.evaluate(t, cancel=iter([False, True]).__next__)
+            self.assertEqual(run.call_count, 1)
+            run.reset_mock()
+            profiled = md.evaluate(t, profile=profile, stats=stats, cancel=lambda: False)
+            np.testing.assert_array_equal(result['height'], profiled['height'])
             self.assertEqual(len(stats), 2)
             self.assertEqual(run.call_count, 2)
             md.evaluate(t, profile=profile, stats=stats)

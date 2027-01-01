@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Run separately from CTest with -- SIZE REPEATS."""
+from contextlib import nullcontext
 from statistics import median
 import sys
 from time import perf_counter
@@ -25,9 +26,10 @@ md.output(tree, node, 0, 'color')
 
 
 def evaluate(native):
-    start = perf_counter()
-    result = md.evaluate(tree, size, size, cancel=None if native else lambda: False)['color']
-    return result, 1000*(perf_counter()-start)
+    with nullcontext() if native else patch('bl_operators.material_graph.native_fields', return_value=None):
+        start = perf_counter()
+        result = md.evaluate(tree, size, size)['color']
+        return result, 1000*(perf_counter()-start)
 
 
 with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
