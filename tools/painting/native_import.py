@@ -13,6 +13,7 @@ def group_id(group):
 
 
 def group_issues(stack):
+    from bl_operators.material_generators import SMART
     if stack.solo:
         yield "Clear solo mode before migration"
     groups = {group_id(group): group for group in stack.groups}
@@ -43,8 +44,10 @@ def group_issues(stack):
     for group in stack.groups:
         if not group.recipe:
             continue
+        if group.recipe in SMART and not group.get('smart_base') and not group.isolate:
+            continue
         if group.recipe != 'STEEL' or group.isolate or group.get('smart_base'):
-            yield f"{group.name} needs a supported independent steel recipe"
+            yield f"{group.name} needs a supported independent recipe"
             continue
         for layer in stack.layers:
             if layer.group_uid != group.uid:

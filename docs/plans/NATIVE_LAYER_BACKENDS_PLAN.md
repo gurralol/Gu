@@ -89,7 +89,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4aj Remap supported material driver destinations and self-references on conversion. Reject unsafe or unresolved dependencies.
 - [x] 15.4ak Preserve emission color and energy as independent editable and animated fill controls.
 - [x] 15.4al Preserve signed tangent and coat normal controls and normalize animated tangent directions after interpolation.
-- [ ] 15.4am Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4am Convert the five independent core smart group types while retaining edited layer settings and generator inputs.
+- [ ] 15.4an Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -1073,6 +1074,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2x — All 12 shelf masks matched reference alpha within 1e-5 on a rotated, mirrored and non-uniformly scaled cube. Selection was preserved without shader nodes. native_mesh_maps passed the existing sparse, world-space, UV and steel checks. The command consumes the existing geometry bake service or prebound packed maps.
 
 18.2y — All four fields of brass, leather, stone, pottery and wood matched CPU references within 1e-5 on mirrored, rotated and scaled geometry. Group order, names and changes to base opacity passed without shader nodes. native_mesh_maps and generators_test also passed the steel and mask cases.
+
+15.4am — Converted all five transformed core presets with changes to base roughness and second-layer opacity. Group role, layer identity and all four outputs matched within 1e-5. Native mesh map and frozen corpus tests passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

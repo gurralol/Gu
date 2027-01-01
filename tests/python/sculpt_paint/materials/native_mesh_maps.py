@@ -471,6 +471,21 @@ def smart_presets():
         obj.scale = (-1.25, .78, 1.5)
         reference = gen.make(ctx, 'smart', preset, insert=False, resolution=64)
         expected = dict(maps(reference))
+        legacy = reference.paint_stack
+        legacy.layers[1].opacity = .43
+        legacy.layers[0].roughness = .51
+        edited = dict(maps(reference))
+        converted = native_import.convert_copy(
+            reference, reference_size=max(obj.dimensions), world_matrix=obj.matrix_world,
+            bounds=tuple(abs(x-y) for x, y in zip(obj.bound_box[6], obj.bound_box[0])))
+        obj.active_material = converted
+        assert converted.native_paint.entries[legacy.layers[1].uid].opacity == legacy.layers[1].opacity
+        assert converted.native_paint.entries[legacy.groups[0].uid].role == preset
+        for role, data in edited.items():
+            value = evaluate(role)
+            if data.shape[-1] == 2:
+                value = value[..., (0, 3)]
+            np.testing.assert_allclose(value, data, atol=1e-5, rtol=0, err_msg="converted "+name+' '+role)
         mat = obj.active_material = bpy.data.materials.new("Native")
         mat.node_tree.nodes.clear()
         op = bpy.ops.paint.native_layer
