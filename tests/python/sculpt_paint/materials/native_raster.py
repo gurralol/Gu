@@ -414,3 +414,42 @@ def live_outputs():
 
 
 live_outputs()
+
+
+def live_normals():
+    bpy.ops.wm.read_factory_settings()
+    obj = bpy.context.object
+    mat = obj.active_material
+    mat.use_fake_user = True
+    tree = mat.node_tree
+    shader = paint_stack.principled(mat)
+    original = tree.nodes.new("ShaderNodeNewGeometry")
+    original.name = 'Artist Normal'
+    tree.links.new(original.outputs['Normal'], shader.inputs['Normal'])
+    stack = mat.paint_stack
+    stack.resolution = 32
+    assert bpy.ops.material.paint_stack_setup(editable=True, paint_rgb=True) == {'FINISHED'}
+    for role in ('normal', 'coat_normal'):
+        assert bpy.ops.material.paint_output_add(role=role) == {'FINISHED'}
+        image = stack.active.canvases[role].image
+        image.pixels[:4] = (.5, .8, .9, .6)
+        image.update()
+        image.pack()
+    normal = next(n for n in tree.nodes if n.get('paint_role') == 'direction_normal')
+    normal.inputs['Strength'].default_value = .25
+    assert any('edited direction_normal' in issue for issue in native_import.issues(mat))
+    normal.inputs['Strength'].default_value = 1
+    result = native_import.convert_copy(mat)
+    obj.active_material = result
+    assert bpy.ops.paint.native_publish(live=True) == {'FINISHED'}
+    from native_publish import outputs
+    for key in (33, 34):
+        assert abs(outputs()[key].pixels[3] - .6) < 1e-6
+    assert bpy.ops.paint.native_publish(disconnect=True) == {'FINISHED'}
+    shader = paint_stack.principled(result)
+    assert shader.inputs['Normal'].links[0].from_node.name == 'Artist Normal'
+    assert not shader.inputs['Coat Normal'].is_linked
+    print("PASS live tangent and coat normal migration, altered strength refusal and original geometry")
+
+
+live_normals()

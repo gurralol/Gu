@@ -81,7 +81,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4ab Convert packed independent optional canvases, retaining active targets and authored range.
 - [x] 15.4ac Audit and migrate live optional scalar and color shader chains with their original inputs.
 - [x] 15.4ad Convert live tangent, subsurface radius and Thin Wall outputs while preserving typed shader defaults.
-- [ ] 15.4ae Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4ae Audit live Normal Map nodes, underlying geometry and bump links and migrate verified inputs.
+- [ ] 15.4af Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -971,6 +972,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4ad — Raster migration and immutable corpus passed with painted tangent, subsurface radius and Thin Wall pixels, typed base restoration and fractional Boolean refusal.
 
 18.2t — Normal and coat publication, repeated connect, underlying bump order, geometry fallback and artist link restoration passed across reload. Cycles, EEVEE, live animation, asset and native evaluation suites passed. Layer normals composite in texture space before shader conversion.
+
+15.4ae — Live normal and coat canvases retained coverage and upstream normal wiring, altered strength was rejected and immutable corpus passed. Refuse legacy DirectX textures with conflicting live shader and export conventions.
 
 ## Part II — Harden and optimize native sculpt layers
 

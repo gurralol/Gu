@@ -438,7 +438,14 @@ def audit_layer_inputs(stack, managed):
                         raise ValueError(f"{layer.name} uses a different {role} color model")
                     check(red.inputs[0], signal)
                     signal = red.outputs[0]
-            if role == 'emission':
+            if role in {'normal', 'coat_normal'}:
+                direction = require('direction_' + role, 'NORMAL_MAP')
+                if direction.space != 'TANGENT' or direction.uv_map:
+                    raise ValueError(f"{layer.name} has an edited normal map space")
+                check(direction.inputs['Strength'], constant=1)
+                check(direction.inputs['Color'], signal, (*((v+1)*.5 for v in output.vector), 1))
+                signal = direction.outputs[0]
+            elif role == 'emission':
                 scale = require('energy_' + role, 'VECT_MATH')
                 if scale.operation != 'SCALE':
                     raise ValueError(f"{layer.name} has an edited emission scale")
@@ -588,9 +595,14 @@ def original_inputs(material):
         if not live:
             continue
         target = shader.inputs.get(name)
-        if not target or target.type not in {'VALUE', 'RGBA', 'VECTOR', 'BOOLEAN'} or role in {'normal', 'coat_normal'}:
+        if not target or target.type not in {'VALUE', 'RGBA', 'VECTOR', 'BOOLEAN'}:
             raise ValueError(f"{name} requires a dedicated shader adapter")
-        base = target
+        if role == 'normal':
+            # The prior normal feeds the bump, which in turn feeds the shader.
+            restore.pop(0)
+            base = bump.inputs['Normal']
+        else:
+            base = target
         for layer in reversed(live):
             output = source(base)
             mix = output.node
@@ -599,7 +611,15 @@ def original_inputs(material):
                     mix.get('paint_role') != 'output_' + role or output != mix.outputs[2 if rgb else 0]):
                 raise ValueError(f"Edited {role} chain at {layer.name}")
             base = mix.inputs[6 if rgb else 2]
-        if not base.is_linked and target.type == 'BOOLEAN' and base.default_value not in (0, 1):
+        if role in {'normal', 'coat_normal'}:
+            original = source(base)
+            if original.node in managed:
+                if (original.node.type != 'NEW_GEOMETRY' or original.name != 'Normal' or
+                        original.node.get('paint_role') != 'geometry_' + role):
+                    raise ValueError(f"Edited original {role} input")
+                # Removing managed geometry automatically restores the implicit normal.
+                base = None
+        if base and not base.is_linked and target.type == 'BOOLEAN' and base.default_value not in (0, 1):
             raise ValueError(f"{name} cannot preserve a fractional default")
         restore.append((target, base))
     allowed = {target for target, _ in restore}
@@ -621,6 +641,8 @@ def detach_outputs(material):
     managed, restore = original_inputs(material)
     tree = material.node_tree
     for target, base in restore:
+        if base is None:
+            continue
         if base.is_linked:
             tree.links.new(base.links[0].from_socket, target)
         elif target.type == 'BOOLEAN':
@@ -1111,9 +1133,10 @@ def optional_output(stack, layer, output):
     """Validate before allocating the copy. A live shader needs its own socket audit."""
     from bl_operators import material_channels
     descriptor = material_channels.definition(output)
-    if output.live and (output.name not in material_channels.SOCKETS or
-                        output.name in {'normal', 'coat_normal'}):
+    if output.live and output.name not in material_channels.SOCKETS:
         raise ValueError(f"{layer.name} needs a dedicated {output.name} shader adapter")
+    if output.live and output.name == 'normal' and output.source == 'IMAGE' and output.convention == 'DIRECTX':
+        raise ValueError(f"{layer.name} has inconsistent shader and export normal conventions")
     if output.name in layer.canvases:
         image = layer.canvases[output.name].image
         if (output.source == 'IMAGE' or not image or image.library or image.is_float or
