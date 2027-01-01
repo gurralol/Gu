@@ -46,7 +46,6 @@ def exercise():
             ctx.tool_settings.image_paint.brush.stroke_method = 'LINE'
         if stamp:
             from bl_operators.material_shelf_io import equip_image
-            assert project
             pattern = bpy.data.images.new("Stamp", width=64, height=64)
             values = np.ones((64, 64, 4), dtype=np.float32)
             values[:, :32, :3] = 0

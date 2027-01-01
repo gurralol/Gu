@@ -81,7 +81,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4e Restore the recorded Image Editor canvas after undo and redo without changing unrelated or pinned editors.
 - [x] 16.4f Record straight lines in Image Editor and projected paint with brush-independent replay and cancellation.
 - [x] 16.4g Record image mask tips and anchored stamps on projected surfaces with frozen coverage.
-- [ ] 16.4h Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4h Share stamp sampling with Image Editor recording and verify coverage across tile boundaries.
+- [ ] 16.4i Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -597,6 +598,13 @@ A half-black stamp reduced coverage as expected, survived removal of its
 texture and replayed exactly after reopen. Missing images and random
 mapping were refused. Foreground anchored cancellation, detour, erase,
 undo, redo, brush change and disarm passed. Color textures remain pending.
+
+16.4h — The Image Editor shares View Plane mask sampling with projection.
+A half mask reduced the red change on opaque 1001 and the alpha change
+on transparent 1002 by half. An empty stamp left both unchanged. Removing
+the tip and toggling restored both tiles exactly. Foreground stamps passed
+in both editors, including undo, detour and cancellation. All 29 native
+CTests passed. Textured records keep fixed radius.
 
 ## Part II — Harden and optimize native sculpt layers
 

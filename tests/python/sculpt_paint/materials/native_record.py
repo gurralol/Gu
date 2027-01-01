@@ -132,6 +132,39 @@ record(action='TOGGLE')
 np.testing.assert_array_equal(pixels(), before)
 record(action='TOGGLE')
 np.testing.assert_array_equal(pixels(), after)
+# Resolve a textured dab once across both tiles. A horizontal border in
+# the tip should cut each half of the stroke by the same amount.
+record(action='TOGGLE')
+bpy.context.preferences.experimental.use_3d_texture_paint = False
+bpy.ops.paint.texture_paint_toggle()
+with bpy.context.temp_override(**view()):
+    assert bpy.ops.brush.asset_activate(
+        asset_library_type='ESSENTIALS',
+        relative_asset_identifier='brushes/essentials_brushes-mesh_texture.blend/Brush/Paint Hard'
+    ) == {'FINISHED'}
+    from bl_operators.material_shelf_io import equip_image
+    pattern = bpy.data.images.new("Border", width=64, height=64)
+    values = np.ones((64, 64, 4), dtype=np.float32)
+    values[:32, :, :3] = 0
+    pattern.pixels.foreach_set(values.ravel())
+    pattern.update()
+    equip_image(bpy.context, pattern, dict(kind='stamp', title="Border"))
+    rejected(mask_tip=True, stroke=[dict(mouse=(2.5, 2.5), size=8, pressure=1)])
+    record(mask_tip=True, stroke=[dict(mouse=(1, .5), size=10, pressure=1)])
+    masked = pixels()
+    # The first generated tile starts opaque, the second is transparent.
+    for index, component in enumerate((0, 3)):
+        original = before[index, component::4]
+        partial = np.abs(masked[index, component::4] - original).sum()
+        full = np.abs(after[index, component::4] - original).sum()
+        assert .4 < partial / full < .6, (index, partial, full)
+    bpy.context.tool_settings.image_paint.brush.mask_texture = None
+    record(action='TOGGLE', index=1)
+    np.testing.assert_array_equal(pixels(), before)
+    record(action='TOGGLE', index=1)
+    np.testing.assert_array_equal(pixels(), masked)
+bpy.ops.paint.texture_paint_toggle()
+print("PASS textured stroke across the UDIM seam and empty stamp refusal")
 active().tiles[1].pixels[7] = .42
 active().update()
 rejected(action='TOGGLE')

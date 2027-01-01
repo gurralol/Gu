@@ -46,17 +46,17 @@ before any pixels change. The recorder uses circular dabs with brush radius,
 spacing, strength and pressure. Choose Line to join the press and release
 positions using the starting pressure. Space and Dots follow the drag.
 There is no brush preview during the drag.
-The 3D Viewport also accepts still image mask tips with View Plane mapping,
+Both editors accept still image mask tips with View Plane mapping,
 fixed rotation and no mask pressure mapping. Choose Anchored and drag to
 set the stamp radius. Color textures still require ordinary painting.
 
-Viewport recording stores the projected coverage per texel at release. Changing
+Viewport strokes and textured UV strokes store coverage per texel at release. Changing
 the view, object or brush afterward does not move the stroke. For a gesture
 across materials, turn on recording for each participating canvas first.
 Each material needs a separate image. One undo restores every canvas. After
 reopening, the histories can also be edited separately. Stay within 1,048,576
 affected texels per gesture across all participating materials. Strength edits
-are available on either type of stroke. Radius edits require Image Editor dabs.
+are available on either type of stroke. Radius edits require untextured Image Editor dabs.
 
 Expand **Recorded Strokes** to toggle individual gestures. The replay check
 compares the canvas against the packed original with its prior strokes applied.

@@ -44,6 +44,7 @@
 #include "WM_types.hh"
 
 #include "../paint_intern.hh"
+#include "paint_native_tip.hh"
 
 namespace blender {
 namespace {
@@ -196,7 +197,7 @@ static const char *change_record(wmOperator &op,
       record[Scale] = RNA_float_get(op.ptr, "scale");
     }
     else if (RNA_float_get(op.ptr, "scale") != 1) {
-      return "Projected coverage has a fixed radius";
+      return "Stored texel coverage has a fixed radius";
     }
   }
   return nullptr;
@@ -464,6 +465,65 @@ static const char *stage_record(bContext *C,
   return nullptr;
 }
 
+static const char *stamp_uv(bContext *C,
+                            Material &material,
+                            const Span<float4> dabs,
+                            Vector<float4> &texels)
+{
+  const auto &stack = material.native_paint;
+  if (const char *error = bke::material_paint::validate(stack)) {
+    return error;
+  }
+  Image *image = bke::material_paint::active_image(stack);
+  const Brush *brush = BKE_paint_brush(&CTX_data_scene(C)->toolsettings->imapaint.paint);
+  if (!image || !brush || brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW || brush->mtex.tex)
+  {
+    return "Select a paint canvas and a Draw brush without a color texture";
+  }
+  const RecordedPaintTip tip(*brush);
+  if (!tip.valid()) {
+    return "Use a still image mask with View Plane mapping and fixed rotation and pressure";
+  }
+  const int size = stack.resolution;
+  for (const ImageTile &tile : image->tiles) {
+    const int number = image->source == IMA_SRC_TILED ? tile.tile_number : 1001;
+    const float2 origin((number - 1001) % 10, (number - 1001) / 10);
+    Map<int, float> coverage;
+    for (const float4 &dab : dabs) {
+      const float2 center = (float2(dab.x, dab.y) - origin) * size - 0.5f;
+      const float radius = dab.z;
+      const int2 first = math::max(int2(0), int2(math::ceil(center - radius)));
+      const int2 last = math::min(int2(size - 1), int2(math::floor(center + radius)));
+      for (int y = first.y; y <= last.y; y++) {
+        for (int x = first.x; x <= last.x; x++) {
+          const float2 delta = (float2(x, y) - center) / radius;
+          const float d = math::length(delta);
+          if (d >= 1) {
+            continue;
+          }
+          const float intensity = tip.sample(delta);
+          if (!std::isfinite(intensity)) {
+            return "Invalid brush mask intensity";
+          }
+          if (intensity <= 0 || !dab.w) {
+            continue;
+          }
+          const float falloff = std::clamp((1 - d) * std::clamp(radius, 1.0f, 12.0f), 0.0f, 1.0f);
+          float &alpha = coverage.lookup_or_add(y * size + x, 0.0f);
+          alpha += (1 - alpha) * falloff * dab.w * std::min(intensity, 1.0f);
+          if (coverage.size() + texels.size() > max_projected_pixels) {
+            return "Split the textured stroke into smaller parts";
+          }
+        }
+      }
+    }
+    for (const auto entry : coverage.items()) {
+      texels.append(float4(entry.key % size, entry.key / size, number, entry.value));
+    }
+  }
+  return texels.is_empty() ? "No brush mask coverage on the active canvas" : nullptr;
+}
+
 static const char *stage_gesture(bContext *C,
                                  wmOperator &op,
                                  Material &material,
@@ -471,11 +531,14 @@ static const char *stage_gesture(bContext *C,
                                  Vector<PendingRecord> &pending)
 {
   int64_t remaining_pixels = (1LL << 30) / 52;
-  if (RNA_enum_get(op.ptr, "action") != Draw || !RNA_boolean_get(op.ptr, "project")) {
+  const bool project = RNA_boolean_get(op.ptr, "project");
+  if (RNA_enum_get(op.ptr, "action") != Draw ||
+      (!project && !RNA_boolean_get(op.ptr, "mask_tip")))
+  {
     return stage_record(C, op, material, {}, remaining_pixels, pending);
   }
   if (RNA_collection_length(op.ptr, "stroke") > max_dabs) {
-    return "Too many projected dabs";
+    return "Too many recorded dabs";
   }
   Vector<float4> dabs;
   RNA_BEGIN (op.ptr, sample, "stroke") {
@@ -488,10 +551,18 @@ static const char *stage_gesture(bContext *C,
   for (const float4 &dab : dabs) {
     if (!std::isfinite(dab.x) || !std::isfinite(dab.y) || !std::isfinite(dab.z) ||
         !std::isfinite(dab.w) || dab.z <= 0 || dab.z > 8192 || dab.w < 0 || dab.w > 1 ||
-        std::abs(dab.x) > 1e6f || std::abs(dab.y) > 1e6f)
+        std::abs(dab.x) > (project ? 1e6f : 128.0f) ||
+        std::abs(dab.y) > (project ? 1e6f : 128.0f))
     {
-      return "Invalid projected sample";
+      return "Invalid recorded sample";
     }
+  }
+  if (!project) {
+    Vector<float4> texels;
+    if (const char *error = stamp_uv(C, material, dabs, texels)) {
+      return error;
+    }
+    return stage_record(C, op, material, texels, remaining_pixels, pending);
   }
   Map<Image *, Vector<float4>> coverage;
   if (const char *error = paint_proj_record(C, op.reports, object, dabs, coverage)) {
@@ -674,16 +745,26 @@ static bool capture_sample(bContext *C, wmOperator &op, const wmEvent &event, co
   }
   const float distance = math::distance(point, capture.last);
   if (capture.anchored) {
-    if (!capture.count++) {
+    if (!capture.count) {
+      capture.count = 1;
       return true;
     }
     const float radius = capture.edge_to_edge ? distance * 0.5f : distance;
     if (radius > 0) {
-      const float2 center = capture.edge_to_edge ? (point + capture.last) * 0.5f : capture.last;
+      float2 center = capture.edge_to_edge ? (point + capture.last) * 0.5f : capture.last;
+      float size_px = radius;
+      if (!capture.project) {
+        const View2D &view = CTX_wm_region(C)->v2d;
+        float2 uv, edge;
+        ui::view2d_region_to_view(&view, center.x, center.y, &uv.x, &uv.y);
+        ui::view2d_region_to_view(&view, center.x + radius, center.y, &edge.x, &edge.y);
+        center = uv;
+        size_px = std::abs(edge.x - uv.x) * size;
+      }
       PointerRNA dab;
       RNA_collection_add(op.ptr, "stroke", &dab);
       RNA_float_set_array(&dab, "mouse", center);
-      RNA_float_set(&dab, "size", radius);
+      RNA_float_set(&dab, "size", size_px);
       RNA_float_set(&dab, "pressure", capture.pressure_alpha ? capture.last_pressure : 1);
     }
     return true;
@@ -734,7 +815,9 @@ static wmOperatorStatus capture_modal(bContext *C, wmOperator *op, const wmEvent
     return OPERATOR_CANCELLED;
   }
   const bool release = event->type == LEFTMOUSE && event->val == KM_RELEASE;
-  if ((release || (!capture.line && !capture.anchored && ELEM(event->type, MOUSEMOVE, INBETWEEN_MOUSEMOVE))) &&
+  const bool drag = !capture.line && !capture.anchored &&
+                    ELEM(event->type, MOUSEMOVE, INBETWEEN_MOUSEMOVE);
+  if ((release || drag) &&
       !capture_sample(C, *op, *event, material->native_paint.resolution))
   {
     BKE_report(op->reports, RPT_ERROR, "Recorded stroke too long");
@@ -754,17 +837,16 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
   Paint *paint = BKE_paint_get_active_from_context(C);
   const Brush *brush = paint ? BKE_paint_brush(paint) : nullptr;
   if (!brush || brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW ||
-      !ELEM(brush->blend, IMB_BLEND_MIX, IMB_BLEND_ERASE_ALPHA) || brush->mtex.tex ||
-      (brush->mask_mtex.tex && !CTX_wm_view3d(C)))
+      !ELEM(brush->blend, IMB_BLEND_MIX, IMB_BLEND_ERASE_ALPHA) || brush->mtex.tex)
   {
-    BKE_report(op->reports, RPT_ERROR, "Select a plain Draw brush or pause recording");
+    BKE_report(op->reports, RPT_ERROR, "Select a Draw brush without a color texture or pause recording");
     return OPERATOR_CANCELLED;
   }
-  const bool anchored = brush->stroke_method == BRUSH_STROKE_ANCHORED && CTX_wm_view3d(C);
+  const bool anchored = brush->stroke_method == BRUSH_STROKE_ANCHORED;
   if (!anchored &&
       !ELEM(brush->stroke_method, BRUSH_STROKE_SPACE, BRUSH_STROKE_DOTS, BRUSH_STROKE_LINE))
   {
-    BKE_report(op->reports, RPT_ERROR, "Choose Space, Dots or Line for recorded strokes");
+    BKE_report(op->reports, RPT_ERROR, "Choose Space, Dots, Anchored or Line for recorded strokes");
     return OPERATOR_CANCELLED;
   }
   /* A fresh gesture must never inherit the previous operator's samples.
@@ -777,6 +859,7 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
   op->customdata = capture;
   capture->project = CTX_wm_view3d(C) != nullptr;
   RNA_boolean_set(op->ptr, "project", capture->project);
+  RNA_boolean_set(op->ptr, "mask_tip", brush->mask_mtex.tex != nullptr);
   capture->image_uid = bke::material_paint::active_image(material.native_paint)->id.session_uid;
   capture->material_uid = material.id.session_uid;
   capture->radius = BKE_brush_radius_get(paint, brush);
@@ -821,6 +904,7 @@ void PAINT_OT_native_record(wmOperatorType *ot)
   RNA_def_int(ot->srna, "index", 0, 0, max_records - 1, "Index", "Stroke index", 0, max_records - 1);
   RNA_def_float(ot->srna, "strength", 1, 0, 1, "Strength", "Stroke strength", 0, 1);
   RNA_def_float(ot->srna, "scale", 1, 0.001f, 16, "Scale", "Radius multiplier", 0.1f, 4);
+  RNA_def_boolean(ot->srna, "mask_tip", false, "Mask Tip", "Resolve UV dabs with the active image mask");
   RNA_def_boolean(ot->srna, "project", false, "Project", "Resolve screen dabs against visible faces");
   RNA_def_boolean(ot->srna, "erase", false, "Erase", "Remove coverage");
   static const float white[3] = {1, 1, 1};
