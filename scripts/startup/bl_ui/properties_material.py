@@ -650,6 +650,11 @@ def draw_native_pattern(col, stack, item):
     if live:
         mode = {0: "UV", 1: "Bound UV", 2: "Object", 3: "Triplanar"}.get(item.value[3], "Unknown")
         settings.label(text=mode, icon='UV')
+        bind = settings.row(align=True)
+        bind.enabled = not item.locked
+        for mapping, label in (('UV', "Use UV"), ('OBJECT', "Bind Object"), ('TRIPLANAR', "Bind Triplanar")):
+            op = bind.operator("paint.native_layer", text=label)
+            op.action, op.uid, op.mapping = 'BIND_SURFACE', item.uid, mapping
         settings.prop(item, 'value', index=0, text="Size")
         settings.prop(item, 'value', index=1, text="Seed (integer)")
         if kind in FUR | SCALES:

@@ -254,7 +254,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3l Bind and replace packed mesh maps through native paint commands and expose native shading controls.
 - [x] 18.3m Edit grouped steel recipe controls independently and preserve local mask and channel overrides.
 - [x] 18.3n Add native optional channels to paint and fill layers with shader routing, amount, range and canvas selection.
-- [ ] 18.3o Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [x] 18.3o Expose UV, object and triplanar binding commands on native surface patterns.
+- [ ] 18.3p Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -1055,6 +1056,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2u — Core contrast, palette, edge, bands, grain and rake filters matched the reference on fractional coverage with Python filtering disabled. Regeneration at zero amount and empty input cleanup passed. 28 Designer tests, both style integration tests and 15 Designer CTests passed. The preceding wide run passed all 158 cases.
 
 17.3av — Rebinding object and triplanar patterns on 1001 and 1003 matched known coordinates and normals. Deformation changed pigment. Repeated binds initially leaked an unused image, now only unshared generated inputs are retired. Missing UVs preserved existing planes and cold reopen matched both tiles exactly. native_patterns, native_surface_patterns and native_record passed. Binding samples covered centers without a Cycles margin.
+
+18.3o — Isolated foreground native_ui drew the new commands on the shader-free patterned layer, without Python errors. Inspect and export dialogs passed cancellation and confirmation.
 
 ## Part II — Harden and optimize native sculpt layers
 
