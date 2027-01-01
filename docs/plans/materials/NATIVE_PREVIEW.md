@@ -24,7 +24,10 @@ existing painting workflow available.
    **Publish** for a fixed snapshot. **Disconnect** restores the original links
    on an intact adapter. Edited or shared output images suspend live refresh.
    Check the output after scripting direct pixel edits or changing dependencies.
-   Avoid animated inputs until animation support is verified.
+   For animated shader inputs, connect an animated source node before publishing.
+   Direct animation on an unlinked input blocks publication. Move any animation
+   you added to paint output nodes before disconnecting. Animated paint layers
+   still need separate verification.
 5. **Merge to Copy** and **Flatten to Copy** create separate materials. Assign
    the result explicitly to inspect it. Merge keeps hidden copies of the sources.
    Flatten keeps the baked canvases. Both support standard channels and sparse

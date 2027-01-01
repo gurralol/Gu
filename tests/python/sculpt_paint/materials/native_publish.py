@@ -217,8 +217,78 @@ def height_output(folder):
     print("PASS signed height, coverage, existing normal, live reload and render", engines)
 
 
+def animation(folder):
+    mat = bpy.context.object.active_material = bpy.data.materials.new('Animated')
+    tree = mat.node_tree
+    assert edit(action='START', resolution=32) == {'FINISHED'}
+
+    def refused(disconnect=False):
+        before = len(tree.nodes), len(tree.links), len(bpy.data.images), outputs()
+        try:
+            publish(disconnect=disconnect)
+        except RuntimeError as err:
+            assert 'animat' in str(err).lower(), err
+        else:
+            raise AssertionError("Paint connection ignored shader animation")
+        assert before == (len(tree.nodes), len(tree.links), len(bpy.data.images), outputs())
+
+    rough = shader().inputs['Roughness']
+    rough.keyframe_insert('default_value', frame=1)
+    refused()
+    rough.keyframe_delete('default_value', frame=1)
+    artist = tree.nodes.new('ShaderNodeValue')
+    color = tree.nodes.new('ShaderNodeRGB')
+    tree.links.new(color.outputs[0], shader().inputs['Base Color'])
+    artist.name = 'Animated Roughness'
+    tree.links.new(artist.outputs[0], rough)
+    for frame, value in ((1, .2), (10, .8)):
+        color.outputs[0].default_value = (1 - value, .01, value, 1)
+        color.outputs[0].keyframe_insert('default_value', frame=frame)
+        artist.outputs[0].default_value = value
+        artist.outputs[0].keyframe_insert('default_value', frame=frame)
+    assert publish() == {'FINISHED'}
+    mix = shader().inputs['Metallic'].links[0].from_node
+    mix.name = 'Coverage "custom"'
+    base = next(s for s in mix.inputs if s.identifier == 'A_Float')
+    base.driver_add('default_value').driver.expression = '0.1'
+    refused(disconnect=True)
+    assert base.driver_remove('default_value')
+    base.keyframe_insert('default_value', frame=1)
+    refused(disconnect=True)
+    path = str(folder / "animated.blend")
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    tree = material().node_tree
+    engines = ['CYCLES', 'BLENDER_EEVEE'] if '--eevee' in sys.argv else ['CYCLES']
+    for engine in engines:
+        for frame in (1, 10):
+            bpy.context.scene.frame_set(frame)
+            rgb = render(folder, engine, f'{engine}-animated-{frame}')
+            assert (rgb[0] - rgb[2]) * (1 if frame == 1 else -1) > .05, rgb
+    adt = tree.animation_data
+    action, slot = adt.action, adt.action_slot
+    adt.action = None
+    strip = adt.nla_tracks.new().strips.new('Animation', 1, action)
+    strip.action_slot = slot
+    refused(disconnect=True)
+    adt.nla_tracks.remove(adt.nla_tracks[0])
+    adt.action = action
+    adt.action_slot = slot
+    mix = shader().inputs['Metallic'].links[0].from_node
+    base = next(s for s in mix.inputs if s.identifier == 'A_Float')
+    assert base.keyframe_delete('default_value', frame=1)
+    assert publish(disconnect=True) == {'FINISHED'}
+    restored = shader().inputs['Roughness'].links[0].from_socket
+    assert restored.node.name == 'Animated Roughness'
+    for frame, value in ((1, .2), (10, .8)):
+        bpy.context.scene.frame_set(frame)
+        np.testing.assert_allclose(restored.default_value, value, atol=1e-6)
+    print("PASS shader action, NLA and driver protection and animated upstream link")
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         test(Path(tmp))
         tiled(Path(tmp))
         height_output(Path(tmp))
+        animation(Path(tmp))

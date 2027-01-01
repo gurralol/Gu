@@ -2,6 +2,8 @@
 
 /** Renderer boundary. The compositor never reads this graph or treats an output as a source. */
 
+#include "ANIM_action.hh"
+#include "ANIM_action_iterators.hh"
 #include "BKE_context.hh"
 #include "BKE_idprop.hh"
 #include "BKE_image.hh"
@@ -19,6 +21,7 @@
 #include "BLI_listbase.hh"
 #include "BLI_string_utf8.hh"
 #include "DEG_depsgraph.hh"
+#include "DNA_anim_types.h"
 #include "DNA_image_types.h"
 #include "DNA_material_types.h"
 #include "DNA_node_types.h"
@@ -26,6 +29,7 @@
 #include "IMB_imbuf_types.hh"
 #include "RNA_access.hh"
 #include "RNA_define.hh"
+#include "RNA_prototypes.hh"
 #include "WM_api.hh"
 #include "WM_types.hh"
 
@@ -271,6 +275,58 @@ static void disconnect(Main &main, bNodeTree &tree, bNode &shader, OutputChannel
   }
 }
 
+/* Connecting copies an unlinked default only once. Disconnecting deletes nodes
+ * and their animation curves. Check every affected path before staging images. */
+static bool animation_conflict(bNodeTree &tree,
+                               const Span<OutputChannel> channels,
+                               const bool disconnecting)
+{
+  if (!tree.adt) {
+    return false;
+  }
+  Vector<std::string> paths;
+  for (const OutputChannel &channel : channels) {
+    if (disconnecting) {
+      for (bNode *node : {channel.texture, channel.mix, channel.bump}) {
+        if (node) {
+          const PointerRNA ptr = RNA_pointer_create_discrete(&tree.id, RNA_Node, node);
+          paths.append(*RNA_path_from_ID_to_struct(&ptr));
+        }
+      }
+    }
+    else if (!channel.mix && !channel.input->link) {
+      const PointerRNA ptr = RNA_pointer_create_discrete(&tree.id, RNA_NodeSocket, channel.input);
+      paths.append(*RNA_path_from_ID_to_struct(&ptr) + ".default_value");
+    }
+  }
+  if (paths.is_empty()) {
+    return false;
+  }
+  bool conflict = false;
+  const auto check = [&](const FCurve &curve) {
+    if (!conflict) {
+      for (const std::string &path : paths) {
+        if (curve.rna_path().startswith(path)) {
+          conflict = true;
+          break;
+        }
+      }
+    }
+  };
+  for (const FCurve &driver : tree.adt->drivers) {
+    check(driver);
+  }
+  animrig::foreach_action_slot_use(tree.id, [&](animrig::Action &action, animrig::slot_handle_t slot) {
+    animrig::foreach_fcurve_in_action_slot(action, slot, check);
+    return !conflict;
+  });
+  if (tree.adt->tmpact) {
+    animrig::foreach_fcurve_in_action_slot(
+        tree.adt->tmpact->wrap(), tree.adt->tmp_slot_handle, check);
+  }
+  return conflict;
+}
+
 static wmOperatorStatus publish_exec(bContext *C, wmOperator *op)
 {
   Main *main = CTX_data_main(C);
@@ -315,6 +371,13 @@ static wmOperatorStatus publish_exec(bContext *C, wmOperator *op)
       BKE_report(op->reports, RPT_ERROR, "Edited paint connection, leaving shader intact");
       return OPERATOR_CANCELLED;
     }
+  }
+  if (animation_conflict(tree, channels, remove)) {
+    BKE_report(op->reports,
+               RPT_ERROR,
+               remove ? "Move animation off the paint nodes before disconnecting" :
+                        "Connect an animated source node to the shader input before publishing");
+    return OPERATOR_CANCELLED;
   }
   if (!remove) {
     for (OutputChannel &channel : channels) {
