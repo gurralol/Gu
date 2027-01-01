@@ -489,10 +489,13 @@ const char *append(MaterialPaintData &stack,
       void *lock;
       ImBuf *buffer = BKE_image_acquire_ibuf(image, &user, &lock);
       float_canvas |= buffer && buffer->float_data();
-      const bool mapped = kind == PAINT_STACK_TARGET && ELEM(StringRef(role), "UV_TEXTURE", "PATTERN_IMAGE", "PATTERN_REFERENCE", "OUTPUT_IMAGE");
-      const bool valid = buffer && (mapped ? image->source != IMA_SRC_TILED &&
-                                                !BKE_image_is_multiview(image) && buffer->channels == 4 :
-                                            buffer->x == stack.resolution && buffer->y == stack.resolution);
+      const bool mapped = kind == PAINT_STACK_TARGET &&
+                          ELEM(StringRef(role), "UV_TEXTURE", "PATTERN_IMAGE", "PATTERN_REFERENCE",
+                               "OUTPUT_IMAGE");
+      const bool tiled_ok = image->source != IMA_SRC_TILED || STREQ(role, "OUTPUT_IMAGE");
+      const bool valid = buffer &&
+                         (mapped ? tiled_ok && !BKE_image_is_multiview(image) && buffer->channels == 4 :
+                                   buffer->x == stack.resolution && buffer->y == stack.resolution);
       BKE_image_release_ibuf(image, buffer, lock);
       if (!valid) {
         return "Missing paint image or dimensions differ from the stack resolution";

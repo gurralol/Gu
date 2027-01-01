@@ -622,6 +622,10 @@ struct EffectCompiler {
     ImageUser user{};
     BKE_imageuser_default(&user);
     user.tile = image->image->source == IMA_SRC_TILED ? tile : 1001;
+    const ImageTile *requested = BKE_image_get_tile(image->image, user.tile);
+    if (!requested || requested->tile_number != user.tile) {
+      return "Missing material output texture tile";
+    }
     const ImBuf *buf = BKE_image_pool_acquire_ibuf(image->image, &user, pool);
     if (!buf || buf->x < 1 || buf->y < 1 || buf->channels != 4 ||
         !(buf->float_data() || buf->byte_data())) {

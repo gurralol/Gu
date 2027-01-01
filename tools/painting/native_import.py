@@ -1172,6 +1172,8 @@ def optional_output(stack, layer, output):
                 image.source not in {'FILE', 'GENERATED', 'TILED'} or '_gu_history' in image or
                 getattr(image, 'animation_data', None) or (image.source == 'TILED' and len(image.tiles) != len(image.packed_files))):
             raise ValueError(f"{layer.name} requires packed independent {output.label} images")
+        if image.source == 'TILED' and paint_stack.image_tiles(image) != tuple(paint_stack.tile_numbers(stack)):
+            raise ValueError(f"{layer.name} needs matching tiles for {output.label}")
         for tile in paint_stack.tile_numbers(stack):
             material_channels._source(output, stack, tile)
     elif output.name == 'normal':

@@ -453,3 +453,50 @@ def live_normals():
 
 
 live_normals()
+
+
+def sparse_textures():
+    from bl_operators import material_channels, material_eval
+    from native_eval import evaluate
+    bpy.ops.wm.read_factory_settings()
+    obj = bpy.context.object
+    mat = obj.active_material
+    mat.use_fake_user = True
+    stack = mat.paint_stack
+    stack.resolution = 64
+    stack.tile_list = '1001,1003'
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    layer = stack.active
+    layer.fill = True
+    item = material_channels.add_output(layer, 'emission')
+    image = bpy.data.images.new("Sparse Glow", 11, 9, alpha=True, float_buffer=True, tiled=True)
+    image.filepath_raw = "//Glow.<UDIM>.exr"
+    image.alpha_mode = 'CHANNEL_PACKED'
+    item.source, item.energy, item.image = 'IMAGE', 3., image
+    image.tiles[0].pixels[:4] = (1, 0, 0, 1)
+    image.update()
+    image.pack()
+    assert any('matching tiles' in issue for issue in native_import.issues(mat))
+    with bpy.context.temp_override(edit_image=image):
+        bpy.ops.image.tile_add(number=1003, width=13, height=8, fill=True, alpha=True, float=True)
+    for tile in image.tiles:
+        tile.pixels.foreach_set(np.random.default_rng(tile.number).random(len(tile.pixels), dtype='f'))
+    image.update()
+    image.pack()
+    expected = {}
+    for number in (1001, 1003):
+        fields = material_eval.evaluate_all(stack, tile=number)
+        material_channels.evaluate(stack, number, fields)
+        expected[number] = np.concatenate(fields['emission'], axis=-1)
+    result = native_import.convert_copy(mat)
+    obj.active_material = result
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'sparse-emission.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path, compress=True)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        for number, data in expected.items():
+            np.testing.assert_allclose(evaluate('emission', tile=number), data, atol=1e-5, rtol=0)
+    print("PASS independent sparse output texture dimensions, missing tile refusal and cold pixels")
+
+
+sparse_textures()
