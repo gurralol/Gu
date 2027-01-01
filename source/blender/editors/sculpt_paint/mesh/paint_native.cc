@@ -99,7 +99,9 @@ static wmOperatorStatus native_check_sources_exec(bContext *C, wmOperator *op)
                     user.tile);
         ok = false;
       }
-      else if (buffer->x != stack.resolution || buffer->y != stack.resolution) {
+      else if (!STREQ(item.role, "UV_TEXTURE") &&
+               (buffer->x != stack.resolution || buffer->y != stack.resolution))
+      {
         BKE_reportf(op->reports, RPT_ERROR, "Wrong dimensions for '%s', tile %d", name, user.tile);
         ok = false;
       }

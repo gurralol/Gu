@@ -19,7 +19,7 @@
 
 namespace blender::bke::material_paint::filter {
 
-enum class Kind { None, Fill, Levels, Color, Blur, Sharpen, Curve };
+enum class Kind { None, Fill, Levels, Color, Blur, Sharpen, Curve, UVFill };
 
 inline Kind kind(const PaintStackItem &item)
 {
@@ -29,6 +29,9 @@ inline Kind kind(const PaintStackItem &item)
   const StringRef role(item.role);
   if (role.endswith(".CURVE")) {
     return Kind::Curve;
+  }
+  if (role.endswith(".UV_FILL")) {
+    return Kind::UVFill;
   }
   if (role.endswith(".FILL")) {
     return Kind::Fill;
@@ -234,6 +237,7 @@ static const char *apply(const MaterialPaintData &stack,
             result = Pixel(params);
           }
           break;
+        case Kind::UVFill:
         case Kind::None:
           BLI_assert_unreachable();
           break;

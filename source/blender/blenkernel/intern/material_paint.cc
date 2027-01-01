@@ -260,6 +260,11 @@ static const char *validate_item(const PaintStackItem &item,
       }
       break;
     case PAINT_STACK_TARGET:
+      if (STREQ(item.role, "UV_TEXTURE") !=
+          (parent && parent->kind == PAINT_STACK_EFFECT && StringRef(parent->role).endswith(".UV_FILL")))
+      {
+        return "Mapped fills require a UV texture";
+      }
       if (!parent || !ELEM(parent->kind, PAINT_STACK_CHANNEL, PAINT_STACK_EFFECT) ||
           (parent->kind == PAINT_STACK_EFFECT &&
            (ELEM(StringRef(parent->role), "BREAKUP", "UV_SETTINGS", "BOUNDS", "CURVE_POINT") ||
@@ -384,7 +389,10 @@ const char *append(MaterialPaintData &stack,
       void *lock;
       ImBuf *buffer = BKE_image_acquire_ibuf(image, &user, &lock);
       float_canvas |= buffer && buffer->float_data();
-      const bool valid = buffer && buffer->x == stack.resolution && buffer->y == stack.resolution;
+      const bool mapped = kind == PAINT_STACK_TARGET && STREQ(role, "UV_TEXTURE");
+      const bool valid = buffer && (mapped ? image->source != IMA_SRC_TILED &&
+                                                !BKE_image_is_multiview(image) && buffer->channels == 4 :
+                                            buffer->x == stack.resolution && buffer->y == stack.resolution);
       BKE_image_release_ibuf(image, buffer, lock);
       if (!valid) {
         return "Missing paint image or dimensions differ from the stack resolution";

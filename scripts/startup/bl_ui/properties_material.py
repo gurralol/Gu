@@ -560,6 +560,9 @@ def draw_native_effect_list(col, stack, layer):
             source = stack.entries.get(item.source_uid)
             title = f"{source.name} · {(kind or 'coverage').title()}"
             labels = ("Threshold", "Width", "Edge", "Mix") if kind else ("Threshold", "Width", "Edge")
+        elif item.kind == 'EFFECT' and kind == 'UV_FILL':
+            title = f"{target.title()} · UV Fill"
+            labels = ("Tile U", "Tile V", "Offset U", "Offset V")
         elif item.kind == 'EFFECT' and kind in _NATIVE_FILTERS:
             title = f"{target.title()} · {kind.title()}"
             labels = _NATIVE_FILTERS[kind]
@@ -578,6 +581,14 @@ def draw_native_effect_list(col, stack, layer):
         settings = box.column(align=True)
         settings.active = not item.hidden
         settings.prop(item, 'opacity', text="Strength" if anchor else "Mix", slider=True)
+        if kind == 'UV_FILL':
+            source = next((e for e in stack.entries if e.parent_uid == item.uid and e.role == 'UV_TEXTURE'), None)
+            if source and source.image:
+                settings.label(text=source.image.name, translate=False)
+                settings.prop(source, 'value', index=0, text="Rotation (rad)")
+                settings.prop(source, 'value', index=1, text="Repeat 0, Mirror 1, Clamp 2")
+            else:
+                settings.label(text="Missing UV texture", icon='ERROR')
         if kind == 'CURVE':
             points = sorted((e for e in stack.entries if e.parent_uid == item.uid and e.role == 'CURVE_POINT'),
                             key=lambda e: e.value[0])
@@ -625,7 +636,7 @@ def draw_native_effect_list(col, stack, layer):
                     op.action, op.uid = 'SELECT', canvas.uid
             else:
                 settings.label(text="Missing mask source", icon='ERROR')
-        if anchor or mask_image or (target == 'MASK' and kind in {'FILL', 'FOLDER'}):
+        if anchor or mask_image or (target == 'MASK' and kind in {'FILL', 'FOLDER', 'UV_FILL'}):
             settings.prop(item, 'mask_operation', text="Combine")
         if item.role == 'MASK.FOLDER':
             draw_native_effect_list(settings, stack, item)

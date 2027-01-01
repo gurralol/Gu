@@ -92,7 +92,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.2b Port linked periodic UV patterns, layer adjustments and direct coverage anchors with edge sampling across blocks.
 - [x] 17.2c Compile ordered, chained coverage and channel anchors, including clipped sources, edge bands and mixed operations.
 - [x] 17.2d Evaluate ordered mask folders with independent child filters, anchors and blend controls, including migration and reload.
-- [ ] 17.2e Finish channel effects, transformed sampling footprints and invalidation for global operations.
+- [x] 17.2e Support transformed bilinear UV image fills on masks and channel values, with repeat, mirror and clamp addressing.
+- [ ] 17.2f Finish channel effects, transformed sampling footprints and invalidation for global operations.
 - [x] 17.3a Port uniform fills, levels, color, blur and sharpen on ordered masks and channel values. Compare edge clamping and wrapping against the original evaluator.
 - [x] 17.3b Read painted and frozen mask sources as independent native canvases. Test raw alpha, threshold, edge, blend and cache invalidation through migration and reopen.
 - [x] 17.3c Migrate packed scalar mesh maps as native mask inputs. Include threshold, valid-UV alpha, inversion, edge and sparse tiles. Refuse stale inputs.
@@ -657,6 +658,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3k — native_filters matched legacy mask, color, roughness and height curves with vector and auto-clamped handles, both extension modes and wrapped blur. Verified editable control points, duplicate-input refusal and exact reopen. native_incremental and native_anchor passed. Static unit-bounds curves only.
 
 18.3f — native_layer verified point insertion, handle changes, extension, minimum point count and lock refusal on masks, height and color. native_filters and foreground native_ui passed. Numeric point controls use the same stored values as migration.
+
+17.2e — Native filters matched legacy transformed image fills on masks and three channels using negative tiling, rotation, offset, all three address modes and an independent 17 × 9 packed image. Source checks, edits, reload, storage, incremental and EXR export tests passed. Stack UV only. Partial edits conservatively refresh the whole tile until 17.4f.
 
 ## Part II — Harden and optimize native sculpt layers
 

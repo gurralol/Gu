@@ -537,6 +537,19 @@ def issues(material, *, reference_size=None, bounds=None):
                 except ValueError as error:
                     yield str(error)
                 continue
+            if effect.version == 1 and effect.kind == 'FILL' and effect.mapping == 'UV':
+                obj = stack.source_object
+                uv = effect.uv_map or (obj.data.uv_layers.active.name if obj and obj.data.uv_layers.active else '')
+                if not uv or uv != stack.uv_map:
+                    yield f"{effect.name} requires the stack UV map"
+                image = effect.texture
+                if (not image or not image.packed_files or image.is_missing or image.is_dirty or
+                        image.source not in {'FILE', 'GENERATED'} or image.channels != 4 or
+                        not all(image.size) or '_gu_history' in image):
+                    yield f"{effect.name} requires a packed single UV texture"
+                if not all(isfinite(x) and abs(x) <= 10000 for x in (*effect.tiling, *effect.offset[:2])):
+                    yield f"{effect.name} has an invalid UV transform"
+                continue
             if effect.version == 1 and effect.kind == 'CURVE':
                 try:
                     curve_points(effect)
@@ -658,6 +671,19 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None):
                     folder.hidden = not effect.enabled
                     folder.opacity = effect.mix
                     folder.mask_operation = effect.operation
+                    continue
+                if effect.kind == 'FILL' and effect.mapping == 'UV':
+                    prefix = 'MASK' if effect.target == 'MASK' else effect.channel
+                    op = native.add('EFFECT', name=effect.name, parent_uid=owner,
+                                    role=prefix + '.UV_FILL', uid=effect.uid)
+                    op.value = (*effect.tiling, *effect.offset[:2])
+                    op.opacity = effect.mix
+                    op.mask_operation = effect.operation
+                    op.hidden = not effect.enabled
+                    target = native.add('TARGET', image=duplicate(effect.texture), parent_uid=op.uid,
+                                        role='UV_TEXTURE', uid=key(op.uid, 'texture'))
+                    target.value = (effect.angle, ('REPEAT', 'MIRROR', 'CLAMP').index(effect.address), 0, 0)
+                    target.locked = True
                     continue
                 params = filter_parameters(effect)
                 if params is not None:

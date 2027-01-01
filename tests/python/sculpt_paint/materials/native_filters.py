@@ -44,6 +44,10 @@ layer.height_settings.use_pattern_as_mask = False
 layer.lock_roughness = layer.lock_height = False
 add_effect(layer, 'Source', anchor_uid=bottom.uid)
 add_effect(layer, 'Base mask', kind='FILL', value=.15, operation='ADD', mix=.8)
+texture = bpy.data.images.new("UV Fill", 17, 9, alpha=True)
+texture.pixels.foreach_set(np.random.default_rng(42).random(17 * 9 * 4, dtype=np.float32))
+texture.update()
+texture.pack()
 for channel in ('MASK', 'color', 'roughness', 'height'):
     def add(kind, **kwargs):
         if channel != 'MASK':
@@ -52,6 +56,9 @@ for channel in ('MASK', 'color', 'roughness', 'height'):
 
     if channel != 'MASK':
         add('FILL', value=.5, tint=(.26, .78, .35), mix=.23)
+    add('FILL', mapping='UV', uv_map=stack.uv_map, texture=texture, angle=.41,
+        tiling=(-2.1, 1.75), offset=(.13, -.27, 0), mix=.31, operation='ADD',
+        address={'MASK': 'MIRROR', 'roughness': 'CLAMP'}.get(channel, 'REPEAT'))
     add('LEVELS', black=.14, white=.86, gamma=1.4, mix=.38)
     add('COLOR', contrast=1.35, exposure=.14, saturation=.7, mix=.71)
     response = add('CURVE', mix=.47)
@@ -112,6 +119,15 @@ else:
     raise AssertionError('Deleted a populated folder')
 np.testing.assert_array_equal(evaluate('color'), previous)
 entries = copy.native_paint.entries
+uv_sources = [e for e in entries if e.role == 'UV_TEXTURE']
+assert len(uv_sources) == 4 and len({e.image for e in uv_sources}) == 1
+assert all(e.image != texture and e.locked for e in uv_sources)
+assert bpy.ops.paint.native_check_sources() == {'FINISHED'}
+uv = next(e for e in entries if e.role == 'color.UV_FILL')
+old = tuple(uv.value)
+uv.value[0] = 3.2
+assert np.any(evaluate('color') != previous)
+uv.value = old
 response = next(e for e in entries if e.role == 'color.CURVE')
 points = [e for e in entries if e.parent_uid == response.uid]
 assert len(points) == 4 and [p.value[2] for p in points[1:3]] == [1, 2]

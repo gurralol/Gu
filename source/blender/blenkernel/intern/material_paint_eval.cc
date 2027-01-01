@@ -373,6 +373,44 @@ static float3 adjusted(const float3 value, const StringRef role, const PaintStac
   return value;
 }
 
+struct UVFill {
+  Plane plane;
+  int width, height, address;
+  bool srgb;
+  float2 offset, tiling;
+  float c, s;
+
+  int index(const int64_t i, const int size) const
+  {
+    if (address == 2) {
+      return int(std::clamp<int64_t>(i, 0, size - 1));
+    }
+    const int64_t period = address == 1 ? 2LL * size : size;
+    const int64_t j = ((i % period) + period) % period;
+    return int(j < size ? j : period - j - 1);
+  }
+
+  float3 sample(const float2 uv) const
+  {
+    const float2 p = uv - offset - 0.5f;
+    const float2 rotated(p.x * c + p.y * s, p.y * c - p.x * s);
+    const float2 coord = rotated * tiling + 0.5f;
+    const double x = double(coord.x) * width - 0.5;
+    const double y = double(coord.y) * height - 0.5;
+    const int64_t ix = int64_t(std::floor(x)), iy = int64_t(std::floor(y));
+    const float fx = float(x - ix), fy = float(y - iy);
+    const int x0 = index(ix, width), x1 = index(ix + 1, width);
+    const auto row = [&](const int64_t j) {
+      const int64_t start = int64_t(index(j, height)) * width;
+      const auto pixel = [&](const int col) {
+        return srgb ? plane.color(start + col) : plane.data_rgb(start + col);
+      };
+      return (1 - fx) * pixel(x0) + fx * pixel(x1);
+    };
+    return (1 - fy) * row(iy) + fy * row(iy + 1);
+  }
+};
+
 /* Resolve earlier layers independently of the output being composited. Cache each
  * signal once per compilation. A snapshot owns the finished fields and never holds
  * references to the original material or its images. */
@@ -493,6 +531,52 @@ struct EffectCompiler {
     return nullptr;
   }
 
+  template<typename Pixel>
+  const char *mapped_fill(const PaintStackItem &item, Array<Pixel> &pixels, bool rgb, bool first)
+  {
+    const PaintStackItem *texture = child(stack, item, PAINT_STACK_TARGET, "UV_TEXTURE");
+    if (!texture || texture->image->source == IMA_SRC_TILED || item.blend < 0 || item.blend > 4) {
+      return "Missing or invalid UV texture";
+    }
+    for (const float v : item.value) {
+      if (!std::isfinite(v) || std::abs(v) > 10000) {
+        return "Invalid UV transform";
+      }
+    }
+    const float angle = texture->value[0], address = texture->value[1];
+    if (!std::isfinite(angle) || !(address == 0 || address == 1 || address == 2)) {
+      return "Invalid UV rotation or addressing";
+    }
+    ImageUser user{};
+    BKE_imageuser_default(&user);
+    const ImBuf *buf = BKE_image_pool_acquire_ibuf(texture->image, &user, pool);
+    if (!buf || buf->x < 1 || buf->y < 1 || buf->channels != 4 ||
+        !(buf->float_data() || buf->byte_data()))
+    {
+      return "Missing UV fill pixels";
+    }
+    const UVFill fill{{buf->float_data(), buf->byte_data()},
+                      buf->x, buf->y, int(address),
+                      !buf->float_data() && STREQ(texture->image->colorspace_settings.name, "sRGB"),
+                      float2(item.value + 2), float2(item.value), std::cos(angle), std::sin(angle)};
+    const int size = stack.resolution;
+    threading::parallel_for(pixels.index_range(), 4096, [&](const IndexRange range) {
+      for (const int64_t i : range) {
+        const float3 color = fill.sample((float2(i % size, i / size) + 0.5f) / float(size));
+        const float gray = math::dot(color, float3(0.2126f, 0.7152f, 0.0722f));
+        Pixel value;
+        if constexpr (std::is_same_v<Pixel, float>) {
+          value = first ? gray : combine_mask(item.blend, pixels[i], gray);
+        }
+        else {
+          value = rgb ? color : float3(gray);
+        }
+        pixels[i] += item.opacity * (value - pixels[i]);
+      }
+    });
+    return nullptr;
+  }
+
   const char *channel_filters(const PaintStackItem &layer, const StringRef role, Pass &pass)
   {
     const std::string prefix = std::string(role) + ".";
@@ -517,6 +601,12 @@ struct EffectCompiler {
           }
         });
       }
+      if (filter::kind(item) == filter::Kind::UVFill) {
+        if (const char *error = mapped_fill(item, *pass.filtered, color, false)) {
+          return error;
+        }
+        continue;
+      }
       if (const char *error = filter::apply(
               stack, item, *pass.filtered, stack.resolution, color, height, remaining))
       {
@@ -535,6 +625,9 @@ struct EffectCompiler {
         return "Paint mask exceeds the memory budget";
       }
       result->fill(1);
+    }
+    if (filter::kind(item) == filter::Kind::UVFill) {
+      return mapped_fill(item, *result, false, first);
     }
     if (filter::kind(item) == filter::Kind::Fill) {
       if (!std::isfinite(item.value[0]) || item.blend < 0 || item.blend > 4) {
@@ -1561,7 +1654,7 @@ static const char *refresh_tile(const MaterialPaintData &stack,
     if (changes.kind == Kind::None) {
       continue;
     }
-    if (changes.kind != Kind::Partial || halo == size) {
+    if (changes.kind != Kind::Partial || halo == size || STREQ(item.role, "UV_TEXTURE")) {
       full = true;
       continue;
     }
@@ -1863,7 +1956,7 @@ const char *snapshot_live(Material &material,
     if (!buf) {
       return "Cannot decode paint source";
     }
-    budget -= count * ((buf->float_data() ? 16 : 0) + (buf->byte_data() ? 4 : 0));
+    budget -= int64_t(buf->x) * buf->y * ((buf->float_data() ? 16 : 0) + (buf->byte_data() ? 4 : 0));
     BKE_image_release_ibuf(item.image, buf, nullptr);
     if (budget < 0) {
       return "Decoded sources exceed the job memory budget";
