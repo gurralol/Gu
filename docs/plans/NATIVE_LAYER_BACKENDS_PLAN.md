@@ -72,7 +72,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4s Translate legacy material stamp handles, pressure and settings to the native placement recipe, with validation before conversion.
 - [x] 15.4t Retain editable Designer definitions and local settings when converting generated raster materials and fills.
 - [x] 15.4u Migrate Designer mask graphs, controls and saved mask pixels independently of the layer graph.
-- [ ] 15.4v Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4v Convert top-level Designer filters and verify regeneration against edited lower layers after reload.
+- [ ] 15.4w Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -887,6 +888,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3aa — Rebuilt Gu. All 13 designer_test cases passed, including repeated and clamped 9×7 to 35×23 sampling, reversed strides, sculpt mask levels, exact nearest IDs, missing maps, non-RGBA and nonfinite inputs. designer_groups, designer_paint, native_designer and native_raster passed. This step accepts supplied images and maps, with automatic native mesh bindings still pending.
 
 18.2j — Rebuilt Gu. native_designer and designer_paint passed. Straight linear filter inputs matched partial coverage math, repeated regeneration avoided feedback, edits below propagated while layers above stayed isolated, and empty input refused without leaking scratch images or replacing a prior revision. Filters currently need top-level placement.
+
+15.4v — native_raster and frozen import corpus passed. The legacy insertion operator makes a new material with new lower layer IDs, so the test captures the actual conversion source after insertion. Converted and reopened filter results matched the legacy composite, including regeneration and a subsequent lower opacity edit.
 
 ## Part II — Harden and optimize native sculpt layers
 

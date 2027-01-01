@@ -915,10 +915,12 @@ def designer_inputs(layer, *, mask=False):
     tree = layer.get('graph_source')
     if (not tree or getattr(tree, 'bl_idname', None) != 'MaterialDesignerTree' or
             (mask and layer.get('graph_kind') != 'mask') or
-            (not mask and (not layer.raster or layer.get('graph_kind') not in {'material', 'fill'} or
+            (not mask and (not layer.raster or layer.get('graph_kind') not in {'material', 'fill', 'filter'} or
                            layer.material_outputs))):
         raise ValueError(f"{layer.name} needs its original material or fill graph")
     plan = material_graph.Plan(tree)
+    if layer['graph_kind'] == 'filter' and (layer.group or 'color' not in plan.sinks):
+        raise ValueError(f"{layer.name} needs a top-level color filter")
     if plan.roles or (layer['graph_kind'] == 'material' and set(plan.sinks) - set(paint_stack.CHANNELS)):
         raise ValueError(f"{layer.name} needs additional graph outputs or mesh maps")
     if layer.get('graph_channel') and layer['graph_channel'] not in plan.sinks:

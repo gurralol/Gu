@@ -184,3 +184,40 @@ def designer_mask():
 
 
 designer_mask()
+
+
+def designer_filter():
+    from bl_operators import material_designer as md, material_graph_paint as gp
+
+    bpy.ops.wm.read_factory_settings()
+    ctx = bpy.context
+    tree = md.new("Bronze")
+    md.output(tree, md.add(tree, 'COLOR', R=.2, G=.4, B=.6), 0, 'color')
+    base = md.apply(ctx, tree, resolution=64)
+    base.opacity = .5
+    effect = md.new("Exposure")
+    node = md.add(effect, 'COLOR_ADJUST', Exposure=1)
+    md.link(effect, md.add(effect, 'SOURCE'), 0, node, 0)
+    md.output(effect, node, 0, 'color')
+    layer = md.apply(ctx, effect, kind='filter')
+    base_uid = layer.id_data.paint_stack.layers[0].uid
+    mat = layer.id_data
+    mat.use_fake_user = True
+    expected = dict(maps(mat))
+    ctx.object.active_material = native_import.convert_copy(mat)
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'filter.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        stack = ctx.object.active_material.native_paint
+        for role, value in expected.items():
+            compare(role, value)
+        gp.regenerate_native(ctx, stack)
+        compare('color', expected['color'])
+        stack.entries[base_uid].opacity = .25
+        gp.regenerate_native(ctx, stack)
+        compare('color', np.array((.1375, .275, .4125, .4375)))
+    print("PASS imported filter graph, serialized source binding and lower layer edits")
+
+
+designer_filter()
