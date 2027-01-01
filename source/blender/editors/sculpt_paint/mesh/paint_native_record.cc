@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 /** Editable UV dabs. The original, resolved brush inputs and result travel with the image.
- * Rebuild into a private image and change a single stack pointer only after every tile passes.
+ * Rebuild into private images and switch stack pointers only after every canvas passes.
  * The ordinary image paint undo system remains responsible for freehand brush gestures. */
 
 #include <algorithm>
@@ -338,7 +338,20 @@ static const char *rebuild_tiles(Image &original,
   return BKE_image_memorypack(&candidate) ? nullptr : "Could not pack the recorded result";
 }
 
-static const char *record(bContext *C, wmOperator &op, Material &material, Object &object)
+struct PendingRecord {
+  Material *material;
+  PaintStackItem *item;
+  Image *source;
+  Image *candidate;
+  Image *new_base;
+};
+
+static const char *stage_record(bContext *C,
+                                wmOperator &op,
+                                Material &material,
+                                const Span<float4> projection,
+                                int64_t &remaining_pixels,
+                                Vector<PendingRecord> &pending)
 {
   using namespace bke::material_paint;
   MaterialPaintData &stack = material.native_paint;
@@ -382,36 +395,10 @@ static const char *record(bContext *C, wmOperator &op, Material &material, Objec
    * bounded even when input tiles are float. Check before decoding their data. */
   const int64_t count = int64_t(stack.resolution) * stack.resolution *
                         BLI_listbase_count(&image->tiles);
-  if (!count || count > (1LL << 30) / 52) {
+  if (!count || count > remaining_pixels) {
     return "Recorded paint exceeds the 1 GiB pixel budget";
   }
-  Vector<float4> projection;
-  if (RNA_enum_get(op.ptr, "action") == Draw && RNA_boolean_get(op.ptr, "project")) {
-    if (RNA_collection_length(op.ptr, "stroke") > max_dabs) {
-      return "Too many projected dabs";
-    }
-    Vector<float4> dabs;
-    RNA_BEGIN (op.ptr, sample, "stroke") {
-      float2 point;
-      RNA_float_get_array(&sample, "mouse", point);
-      dabs.append(float4(point.x, point.y, RNA_float_get(&sample, "size"),
-                         RNA_float_get(&sample, "pressure")));
-    }
-    RNA_END;
-    for (const float4 &dab : dabs) {
-      if (!std::isfinite(dab.x) || !std::isfinite(dab.y) || !std::isfinite(dab.z) ||
-          !std::isfinite(dab.w) || dab.z <= 0 || dab.z > 8192 || dab.w < 0 || dab.w > 1 ||
-          std::abs(dab.x) > 1e6f || std::abs(dab.y) > 1e6f)
-      {
-        return "Invalid projected sample";
-      }
-    }
-    if (const char *error = paint_proj_record(
-            C, op.reports, object, *image, stack.resolution, dabs, projection))
-    {
-      return error;
-    }
-  }
+  remaining_pixels -= count;
   Main &main = *CTX_data_main(C);
   Image *candidate = native_copy_canvas(main, *image);
   if (!candidate) {
@@ -452,23 +439,117 @@ static const char *record(bContext *C, wmOperator &op, Material &material, Objec
     return error;
   }
 
-  /* Keep the stable target identifier. Memfile undo restores the pointer and the
-   * complete version of the stroke list, including its enabled flags. */
-  item->image = candidate;
-  id_us_min(&image->id);
-  BKE_texpaint_slot_refresh_cache(CTX_data_scene(C), &material, &object);
-  ED_space_image_sync(&main, candidate, true);
-  if (const char *warning = refresh_live(material)) {
-    BKE_report(op.reports, RPT_WARNING, warning);
+  pending.append({&material, item, image, candidate, prior ? nullptr : base});
+  return nullptr;
+}
+
+static const char *stage_gesture(bContext *C,
+                                 wmOperator &op,
+                                 Material &material,
+                                 Object &object,
+                                 Vector<PendingRecord> &pending)
+{
+  int64_t remaining_pixels = (1LL << 30) / 52;
+  if (RNA_enum_get(op.ptr, "action") != Draw || !RNA_boolean_get(op.ptr, "project")) {
+    return stage_record(C, op, material, {}, remaining_pixels, pending);
   }
-  /* Only retire a superseded private result after all users moved away.
-   * Keep the initial artist canvas and any shared versions. */
-  if (prior && !image->id.us) {
-    BKE_id_delete(&main, image);
+  if (RNA_collection_length(op.ptr, "stroke") > max_dabs) {
+    return "Too many projected dabs";
+  }
+  Vector<float4> dabs;
+  RNA_BEGIN (op.ptr, sample, "stroke") {
+    float2 point;
+    RNA_float_get_array(&sample, "mouse", point);
+    dabs.append(float4(point.x, point.y, RNA_float_get(&sample, "size"),
+                       RNA_float_get(&sample, "pressure")));
+  }
+  RNA_END;
+  for (const float4 &dab : dabs) {
+    if (!std::isfinite(dab.x) || !std::isfinite(dab.y) || !std::isfinite(dab.z) ||
+        !std::isfinite(dab.w) || dab.z <= 0 || dab.z > 8192 || dab.w < 0 || dab.w > 1 ||
+        std::abs(dab.x) > 1e6f || std::abs(dab.y) > 1e6f)
+    {
+      return "Invalid projected sample";
+    }
+  }
+  Map<Image *, Vector<float4>> coverage;
+  if (const char *error = paint_proj_record(C, op.reports, object, dabs, coverage)) {
+    return error;
+  }
+
+  /* Multiple slots may refer to a single material. Different materials sharing
+   * one canvas have no unambiguous owner for the new history. */
+  Map<Image *, Material *> owners;
+  for (int slot = 1; slot <= object.totcol; slot++) {
+    Material *owner = BKE_object_material_get(&object, slot);
+    if (!owner || !owner->native_paint.version) {
+      continue;
+    }
+    Image *target = bke::material_paint::active_image(owner->native_paint);
+    if (!target || !coverage.contains(target)) {
+      continue;
+    }
+    if (owners.lookup_or_add(target, owner) != owner) {
+      return "Use independent canvases for recorded materials";
+    }
+  }
+  if (owners.size() != coverage.size()) {
+    return "Select native canvases on every material touched by the stroke";
+  }
+  for (const auto entry : owners.items()) {
+    Material &owner = *entry.value;
+    if (!ID_IS_EDITABLE(&owner) || ID_IS_OVERRIDE_LIBRARY(&owner) ||
+        (&owner != &material && !armed(owner)))
+    {
+      return "Enable recording on every material touched by the stroke";
+    }
+    if (const char *error = stage_record(
+            C, op, owner, coverage.lookup(entry.key), remaining_pixels, pending))
+    {
+      return error;
+    }
+  }
+  return nullptr;
+}
+
+static const char *record(bContext *C, wmOperator &op, Material &material, Object &object)
+{
+  Main &main = *CTX_data_main(C);
+  Vector<PendingRecord> pending;
+  if (const char *error = stage_gesture(C, op, material, object, pending)) {
+    for (const PendingRecord &change : pending) {
+      BKE_id_free(&main, change.candidate);
+      if (change.new_base) {
+        BKE_id_free(&main, change.new_base);
+      }
+    }
+    return error;
+  }
+  if (pending.is_empty()) {
+    return nullptr; /* Toggling recording does not edit an image. */
+  }
+
+  /* One memfile undo step restores all canvas pointers and enabled flags. */
+  for (const PendingRecord &change : pending) {
+    change.item->image = change.candidate;
+    id_us_min(&change.source->id);
+    BKE_texpaint_slot_refresh_cache(CTX_data_scene(C), change.material, &object);
+    if (change.material == &material) {
+      ED_space_image_sync(&main, change.candidate, true);
+    }
+  }
+  for (const PendingRecord &change : pending) {
+    if (const char *warning = bke::material_paint::refresh_live(*change.material)) {
+      BKE_report(op.reports, RPT_WARNING, warning);
+    }
+    /* Preserve initial artist canvases and other users of a previous version. */
+    if (!change.new_base && !change.source->id.us) {
+      BKE_id_delete(&main, change.source);
+    }
+    DEG_id_tag_update(&change.material->id, ID_RECALC_SHADING);
+    WM_event_add_notifier(C, NC_MATERIAL | ND_SHADING, change.material);
   }
   DEG_relations_tag_update(&main);
-  DEG_id_tag_update(&material.id, ID_RECALC_SHADING);
-  WM_event_add_notifier(C, NC_MATERIAL | ND_SHADING, &material);
   return nullptr;
 }
 

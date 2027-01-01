@@ -176,3 +176,83 @@ if native:
         assert selection() == targets
         assert not bpy.ops.ed.undo.poll()
     print("PASS one projected gesture across native targets, undo after save and cold reopen")
+
+if native and not mixed and not udim:
+    def canvases():
+        return [mat.native_paint.entries[mat.native_paint.active_uid].image
+                for mat in bpy.context.object.data.materials]
+
+    def project(erase=False):
+        context = bpy.context.copy()
+        set_view3d_context_override(context)
+        with bpy.context.temp_override(**context):
+            assert bpy.ops.paint.native_record(stroke=events, project=True, erase=erase,
+                                               color=(.9, .1, .6)) == {'FINISHED'}
+
+    def refuse(message):
+        state = read()
+        ids = selection()
+        users = {i.session_uid: i.users for i in bpy.data.images}
+        try:
+            project(erase=True)
+        except RuntimeError as err:
+            assert message in str(err), err
+        else:
+            raise AssertionError("Partial gesture accepted")
+        np.testing.assert_array_equal(read(), state)
+        assert ids == selection()
+        assert users == {i.session_uid: i.users for i in bpy.data.images}
+
+    if bpy.context.object.mode != 'TEXTURE_PAINT':
+        bpy.ops.paint.texture_paint_toggle()
+    ctx = bpy.context.copy()
+    set_view3d_context_override(ctx)
+    with bpy.context.temp_override(**ctx):
+        bpy.ops.view3d.view_axis(type='FRONT')
+        bpy.ops.view3d.view_selected()
+        ctx['area'].spaces.active.region_3d.update()
+        assert bpy.ops.brush.asset_activate(
+            asset_library_type='ESSENTIALS',
+            relative_asset_identifier='brushes/essentials_brushes-mesh_texture.blend/Brush/Paint Hard'
+        ) == {'FINISHED'}
+    region = ctx['region']
+    events = samples(lambda x, y: (region.width*x, region.height*y), 'line', 96)
+    bpy.context.object.active_material_index = 0
+    assert bpy.ops.paint.native_record(action='ARM') == {'FINISHED'}
+    refuse('Enable recording')
+    bpy.context.object.active_material_index = 1
+    assert bpy.ops.paint.native_record(action='ARM') == {'FINISHED'}
+    before = read()
+    targets = selection()
+    bpy.ops.ed.undo_push(message="Recorded panels")
+    project()
+    after = read()
+    assert all(np.any(a != b) for a, b in zip(after, before, strict=True))
+    assert all(i['_gu_native_dabs']['count'] == 1 for i in canvases())
+    changed = selection()
+    assert [s[0] for s in changed] == [s[0] for s in targets]
+    bpy.ops.ed.undo_push(message="Across both materials")
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    assert selection() == targets
+    np.testing.assert_array_equal(read(), before)
+    assert all('_gu_native_dabs' not in i for i in canvases())
+    assert bpy.ops.ed.redo() == {'FINISHED'}
+    assert selection() == changed
+    np.testing.assert_array_equal(read(), after)
+    for image in canvases():
+        image['_gu_native_dabs']['version'] = 999
+        refuse('Unknown recorded stroke format')
+        image['_gu_native_dabs']['version'] = 1
+    project(erase=True)
+    erased = read()
+    assert all(np.any(a[3::4] < b[3::4]) for a, b in zip(erased, after, strict=True))
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / "recorded.blend")
+        assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+        assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+        np.testing.assert_array_equal(erased, read())
+        for slot in range(2):
+            bpy.context.object.active_material_index = slot
+            assert bpy.ops.paint.native_record(action='TOGGLE', index=1) == {'FINISHED'}
+        np.testing.assert_array_equal(after, read())
+    print("PASS multi-material recording rollback, users, full undo, redo, cold erase and replay")

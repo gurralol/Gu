@@ -9,6 +9,8 @@
 #pragma once
 
 #include "BLI_index_mask_fwd.hh"
+#include "BLI_map.hh"
+#include "BLI_vector.hh"
 #include "BLI_math_vector_types.hh"
 #include "BLI_rand.hh"
 #include "BLI_span.hh"
@@ -518,10 +520,8 @@ void paint_proj_redraw(const bContext *C, void *ps_handle_p, bool final);
 const char *paint_proj_record(bContext *C,
                               ReportList *reports,
                               Object &object,
-                              Image &image,
-                              int resolution,
                               Span<float4> dabs,
-                              Vector<float4> &coverage);
+                              Map<Image *, Vector<float4>> &coverage);
 void paint_proj_stroke_done(void *ps_handle_p, wmPaintCursor *cursor);
 
 void paint_brush_color_get(const Paint *paint,

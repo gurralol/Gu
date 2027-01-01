@@ -6635,10 +6635,8 @@ void paint_proj_stroke_done(void *ps_handle_p, wmPaintCursor *cursor)
 const char *paint_proj_record(bContext *C,
                               ReportList *reports,
                               Object &object,
-                              Image &image,
-                              const int resolution,
-                              const Span<float4> dabs,
-                              Vector<float4> &coverage)
+                              Span<float4> dabs,
+                              Map<Image *, Vector<float4>> &coverage)
 {
   if (dabs.is_empty() || !CTX_wm_view3d(C) || !CTX_wm_region_view3d(C) ||
       object.type != OB_MESH || !(object.mode & OB_MODE_TEXTURE_PAINT))
@@ -6660,11 +6658,14 @@ const char *paint_proj_record(bContext *C,
   if (!handle) {
     return "Cannot initialize recorded projection";
   }
-  const int64_t area = int64_t(resolution) * resolution;
+  /* Use a fixed stride so adjacent materials can have different resolutions. */
+  constexpr int64_t stride = 8192;
+  constexpr int64_t area = stride * stride;
   /* Retain the strongest sample at a seam for each dab. Each subsequent dab
    * accumulates over earlier coverage. Pixels are resolved once, on release. */
-  Map<int64_t, float> result;
-  Map<int64_t, float> stamp;
+  using Texel = std::pair<Image *, int64_t>;
+  Map<Texel, float> result;
+  Map<Texel, float> stamp;
   const char *error = nullptr;
   for (const float4 &dab : dabs) {
     stamp.clear();
@@ -6694,12 +6695,12 @@ const char *paint_proj_record(bContext *C,
           if (d >= 1 || !pixel.mask) {
             continue;
           }
-          if (target.ima != &image) {
-            error = "Keep recorded strokes on a single canvas";
+          if (pixel.x_px >= stride || pixel.y_px >= stride) {
+            error = "Unsupported projected canvas size";
             break;
           }
-          const int tile = image.source == IMA_SRC_TILED ? target.iuser.tile : 1001;
-          const int64_t key = int64_t(tile) * area + pixel.y_px * resolution + pixel.x_px;
+          const int tile = target.ima->source == IMA_SRC_TILED ? target.iuser.tile : 1001;
+          const Texel key(target.ima, int64_t(tile) * area + pixel.y_px * stride + pixel.x_px);
           const float falloff = std::clamp((1 - d) * std::clamp(dab.z, 1.0f, 12.0f), 0.0f, 1.0f);
           const float weight = falloff * dab.w * (float(pixel.mask) / 65535.0f);
           float &value = stamp.lookup_or_add(key, 0.0f);
@@ -6733,10 +6734,11 @@ const char *paint_proj_record(bContext *C,
   if (error || result.is_empty()) {
     return error ? error : "No visible surface on the active canvas";
   }
-  coverage.reserve(result.size());
   for (const auto entry : result.items()) {
-    const int64_t pixel = entry.key % area;
-    coverage.append(float4(pixel % resolution, pixel / resolution, entry.key / area, entry.value));
+    const auto [image, index] = entry.key;
+    const int64_t pixel = index % area;
+    coverage.lookup_or_add_default(image).append(
+        float4(pixel % stride, pixel / stride, index / area, entry.value));
   }
   return nullptr;
 }

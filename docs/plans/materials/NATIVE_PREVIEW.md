@@ -37,8 +37,11 @@ spacing, strength and pressure. It has no brush preview during the drag.
 Patterned tips and other tools require ordinary painting.
 
 Viewport recording stores the projected coverage per texel at release. Changing
-the view, object or brush afterward does not move the stroke. Project onto one
-canvas per gesture and stay within 1,048,576 affected texels. Strength edits
+the view, object or brush afterward does not move the stroke. For a gesture
+across materials, turn on recording for each participating canvas first.
+Each material needs a separate image. One undo restores every canvas. After
+reopening, the histories can also be edited separately. Stay within 1,048,576
+affected texels per gesture across all participating materials. Strength edits
 are available on either type of stroke. Radius edits require Image Editor dabs.
 
 Expand **Recorded Strokes** to toggle individual gestures. The replay check

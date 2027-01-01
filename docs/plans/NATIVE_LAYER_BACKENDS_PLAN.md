@@ -72,7 +72,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.3c Cancel real brush drags after pixels change in both editors. Verify exact source restoration, the next gesture, undo and redo with the same target.
 - [x] 16.3d Reject incomplete projection gestures before painting if a participating native canvas is unavailable or resized. Preserve every other target and accept a repaired gesture.
 - [x] 16.3e Verify calibrated color and scalar edits in one material-spanning stroke through tool changes, save, undo and cold replay. Check stable IDs and file switches during refinement.
-- [ ] 16.3f Commit multi-material recorded edits with their histories in a single undo transaction. Refuse all changes when a later target is invalid.
+- [x] 16.3f Commit multi-material recorded edits with their histories in a single undo transaction. Refuse all changes when a later target is invalid.
 - [x] 16.4a Store immutable UV dab records on native canvases and rebuild from an independent packed base. Verify edit, toggle, undo, redo, cold reopen and rejection of changed pixels.
 - [x] 16.4b Capture Image Editor brush drags as native UV dab records. Check cancellation, independent later brush changes, replay and ordinary painting when disarmed.
 - [x] 16.4c Use Blender projection to record visible surface coverage, including selection, seam bleed and depth tests. Replay independently of later view, brush and object changes.
@@ -321,6 +321,14 @@ Gouache for Speckle before undo preserved IDs, ownership and pixels through
 undo, redo, save and reopen. All four multi_test modes passed. Foreground
 native_jobs passed file switching during a pending job. A separate timed
 autosave recovered hidden pixels and sculpt settings after 60.15 s.
+
+16.3f — Staged resolved texels and packed histories for each unique
+material before changing any canvas. multi_test --native passed both panels,
+one-step metadata and pixel undo/redo, erase, save and independent cold
+replay. A disarmed neighbor and a damaged history on either side preserved
+all pixels, IDs, image counts and users. native_record, native_layer and
+native_sparse passed. Recording requires separate images and explicit arming
+for adjacent materials. The pixel budget applies to the whole gesture.
 
 ## Part II — Harden and optimize native sculpt layers
 
