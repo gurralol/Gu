@@ -12,7 +12,6 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
-#include <forward_list>
 #include <memory>
 
 #include "DNA_anim_types.h"
@@ -134,9 +133,14 @@ namespace path_templates = bke::path_templates;
 /** \name Globals
  * \{ */
 
-/* here we store all renders */
+/* Shader previews register renders on worker threads. Keep references while
+ * walking the registry, without holding the registry mutex during GPU work,
+ * engine callbacks, render-result locking or render destruction. */
+using RenderList = Vector<std::shared_ptr<Render>, 8>;
+
 static struct {
-  std::forward_list<Render *> render_list;
+  Mutex mutex;
+  RenderList render_list;
   /**
    * Special renders that can be used for interactive compositing, each scene has its own render,
    * keyed with the scene name returned from #scene_render_name_get and matches the same name in
@@ -300,16 +304,26 @@ static bool render_scene_has_layers_to_render(Scene *scene, ViewLayer *single_la
 /** \name Public Render API
  * \{ */
 
-Render *RE_GetRender(const void *owner)
+static RenderList render_list_snapshot()
 {
-  /* search for existing renders */
-  for (Render *re : RenderGlobal.render_list) {
+  std::scoped_lock lock(RenderGlobal.mutex);
+  return RenderGlobal.render_list;
+}
+
+static Render *render_find_locked(const void *owner)
+{
+  for (const auto &re : RenderGlobal.render_list) {
     if (re->owner == owner) {
-      return re;
+      return re.get();
     }
   }
-
   return nullptr;
+}
+
+Render *RE_GetRender(const void *owner)
+{
+  std::scoped_lock lock(RenderGlobal.mutex);
+  return render_find_locked(owner);
 }
 
 RenderResult *RE_AcquireResultRead(Render *re)
@@ -500,19 +514,20 @@ RenderStats *RE_GetStats(Render *re)
 Render *RE_NewRender(const void *owner)
 {
   Render *re;
-
-  /* only one render per name exists */
-  re = RE_GetRender(owner);
-  if (re == nullptr) {
-
-    /* new render data struct */
-    re = MEM_new<Render>("new render");
-    RenderGlobal.render_list.push_front(re);
-    re->owner = owner;
+  {
+    std::scoped_lock lock(RenderGlobal.mutex);
+    re = render_find_locked(owner);
+    if (!re) {
+      auto render = std::make_shared<Render>();
+      render->owner = owner;
+      RE_display_init(render.get());
+      re = render.get();
+      RenderGlobal.render_list.append(std::move(render));
+      return re;
+    }
   }
-
+  /* Replacing an existing display may free its GPU context. */
   RE_display_init(re);
-
   return re;
 }
 
@@ -546,9 +561,19 @@ Render *RE_NewInteractiveCompositorRender(const Scene *scene)
 
 void RE_FreeRender(Render *re)
 {
-  RenderGlobal.render_list.remove(re);
-
-  MEM_delete(re);
+  std::shared_ptr<Render> removed;
+  {
+    std::scoped_lock lock(RenderGlobal.mutex);
+    RenderList &renders = RenderGlobal.render_list;
+    for (const int64_t i : renders.index_range()) {
+      if (renders[i].get() == re) {
+        removed = std::move(renders[i]);
+        renders.remove(i);
+        break;
+      }
+    }
+  }
+  BLI_assert(removed || !re);
 }
 
 void RE_RetainViewRender(ViewRender *view_render)
@@ -565,9 +590,12 @@ void RE_FreeViewRender(ViewRender *view_render)
 
 void RE_FreeAllRender()
 {
-  while (!RenderGlobal.render_list.empty()) {
-    RE_FreeRender(static_cast<Render *>(RenderGlobal.render_list.front()));
+  RenderList removed;
+  {
+    std::scoped_lock lock(RenderGlobal.mutex);
+    removed = std::move(RenderGlobal.render_list);
   }
+  removed.clear();
 
   RE_FreeInteractiveCompositorRenders();
 
@@ -579,15 +607,17 @@ void RE_FreeAllRender()
 
 void RE_FreeInteractiveCompositorRenders()
 {
+  /* Interactive renders are private to the compositor, outside the registry. */
   for (Render *render : RenderGlobal.interactive_compositor_renders.values()) {
-    RE_FreeRender(render);
+    MEM_delete(render);
   }
   RenderGlobal.interactive_compositor_renders.clear();
 }
 
 void RE_FreeAllRenderResults()
 {
-  for (Render *re : RenderGlobal.render_list) {
+  for (const auto &render : render_list_snapshot()) {
+    Render *re = render.get();
     render_result_free(re->result);
     render_result_free(re->pushedresult);
 
@@ -599,7 +629,8 @@ void RE_FreeAllRenderResults()
 
 void RE_FreeAllPersistentData()
 {
-  for (Render *re : RenderGlobal.render_list) {
+  for (const auto &render : render_list_snapshot()) {
+    Render *re = render.get();
     if (re->engine != nullptr) {
       BLI_assert(!(re->engine->flag & RE_ENGINE_RENDERING));
       RE_engine_free(re->engine);
@@ -628,7 +659,8 @@ static void re_gpu_texture_caches_free(Render *re)
 
 void RE_FreeGPUTextureCaches()
 {
-  for (Render *re : RenderGlobal.render_list) {
+  for (const auto &render : render_list_snapshot()) {
+    Render *re = render.get();
     re_gpu_texture_caches_free(re);
   }
 }
@@ -639,13 +671,15 @@ void RE_FreeUnusedGPUResources()
 
   wmWindowManager *wm = G_MAIN->wm.first();
 
-  for (Render *re : RenderGlobal.render_list) {
+  for (const auto &render : render_list_snapshot()) {
+    Render *re = render.get();
     bool do_free = true;
 
     /* Don't free scenes being rendered or composited. Note there is no
      * race condition here because we are on the main thread and new jobs can only
      * be started from the main thread. */
-    if (WM_jobs_has_running(wm, re->owner, WM_JOB_TYPE_RENDER) ||
+    if (WM_jobs_has_running(wm, re->owner, WM_JOB_TYPE_RENDER_PREVIEW) ||
+        WM_jobs_has_running(wm, re->owner, WM_JOB_TYPE_RENDER) ||
         WM_jobs_has_running(wm, re->owner, WM_JOB_TYPE_COMPOSITE) ||
         WM_jobs_has_running(wm, re->owner, WM_JOB_TYPE_OBJECT_BAKE))
     {
@@ -734,8 +768,8 @@ void RE_FreePersistentData(const Scene *scene)
     }
   }
   else {
-    for (Render *re : RenderGlobal.render_list) {
-      re_free_persistent_data(re);
+    for (const auto &render : render_list_snapshot()) {
+      re_free_persistent_data(render.get());
     }
   }
 }

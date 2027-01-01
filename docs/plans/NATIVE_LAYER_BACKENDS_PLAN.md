@@ -114,7 +114,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1a Reject ambiguous channel, canvas, mask and adjustment ownership and invalid dimensions before editing or evaluating.
 - [x] 19.1b Preserve packed UDIM data when an added tile is missing or disk contains only a subset.
 - [x] 19.1c Force short writes during compressed and uncompressed overwrites. Verify exact source and backup recovery in separate processes after a failed and an interrupted save.
-- [ ] 19.1d Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [x] 19.1d Protect render list publication during concurrent shader previews and GPU cleanup. Stress native material UI in fresh foreground processes.
+- [ ] 19.1e Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [ ] 19.2b Benchmark 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Target 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [x] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
@@ -338,6 +339,16 @@ creation, removal and cold reopen. native_filters, native_anchor, native_layer
 and native_sparse passed. 99 regressions passed on the preceding build.
 The first foreground native_ui run crashed reading the render list during
 GPU cleanup. The repeat passed. Track the preview race separately in 19.1d.
+
+19.1d — A foreground material UI crash stopped on the render-list
+owner read in RE_FreeUnusedGPUResources. A worker could insert an unfinished
+preview while the main thread iterated. Synchronize lookup, creation and
+removal, publish initialized renders and retain a snapshot during cleanup.
+Avoid locking around GPU work. Eight fresh native_ui --stress sessions
+passed 96 preview requests with redraw. native_publish and native_live passed
+Cycles and EEVEE. native_independent and three small Freestyle-enabled render
+and reload cycles passed. The original crash was intermittent. No thread
+sanitizer build was used.
 
 ## Part II — Harden and optimize native sculpt layers
 

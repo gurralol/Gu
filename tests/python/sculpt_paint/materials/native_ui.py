@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Foreground Material Properties checks on a native-only material."""
+import sys
+import time
 import traceback
 import bpy
 
@@ -56,6 +58,24 @@ def exercise():
         assert bpy.ops.paint.native_layer(action='SELECT', uid=layer.uid) == {'FINISHED'}
         assert stack.active_uid == target.uid
         assert not mat.node_tree.nodes
+        if '--stress' in sys.argv:
+            # Distinct owners force shader preview workers to publish new renders.
+            # Keep the event loop servicing redraw and GPU cleanup meanwhile.
+            copies = []
+            for index in range(12):
+                copy = mat.copy()
+                copy.diffuse_color = (.1, .2, index / 12, 1)
+                copies.append(copy)
+                copy.asset_generate_preview()
+                layer.opacity = .2 + .05 * index
+                area.tag_redraw()
+                yield .06
+            start = time.monotonic()
+            while not all(copy.preview and copy.preview.image_size[0] for copy in copies):
+                assert time.monotonic() - start < 35, "Incomplete material previews"
+                area.tag_redraw()
+                yield .05
+            print("PASS", len(copies), "concurrent preview requests with redraw", flush=True)
         print("PASS native setup without a shader and drawing paint, mask, fill and group controls", flush=True)
     finally:
         bpy.types.MATERIAL_PT_preview.remove(draw)
