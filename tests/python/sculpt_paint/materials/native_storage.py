@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Native stack identity, ownership and blend I/O without shader nodes."""
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 
 import bpy
@@ -97,6 +100,62 @@ def verify(mat, ids, expected):
     np.testing.assert_array_equal(pixels(target.image), expected)
 
 
+def localize(path, ids, expected):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    with bpy.data.libraries.load(str(path), link=True) as (_, dst):
+        dst.materials = ['Record']
+    mat, = dst.materials
+    bpy.ops.mesh.primitive_cube_add()
+    obj = bpy.context.object
+    obj.data.materials.append(mat)
+    local = mat.make_local()
+    assert local.library is None and obj.active_material == local
+    verify(local, ids, expected)
+    stack = local.native_paint
+    for item in stack.entries:
+        if item.image:
+            assert item.image.library
+            image = item.image.make_local()
+            assert image.library is None and item.image == image
+    target = stack.entries[stack.active_uid].image
+    mask = next(e.image for e in stack.entries if e.kind == 'MASK')
+    before = pixels(mask)
+    target.pixels[:4] = (.1, .2, .3, 1)
+    target.update()
+    edited = pixels(target)
+    assert not np.array_equal(expected, edited)
+    stack.entries['legacy-id'].hidden = True
+    folder = path.parent
+    assert bpy.ops.wm.save_as_mainfile(filepath=str(folder / 'local.blend')) == {'FINISHED'}
+    np.savez(folder / 'expected.npz', ids=ids, target=edited, mask=before)
+    path.rename(folder / 'offline.blend')
+    cmd = [bpy.app.binary_path, '-b', '--factory-startup', '--offline-mode', '--disable-autoexec',
+           '-t', '2', '-noaudio', '--python-exit-code', '1', '-P', str(Path(__file__).resolve()),
+           '--', 'verify-local', str(folder)]
+    subprocess.run(cmd, check=True, timeout=60, cwd=folder,
+                   env={**os.environ, 'BLENDER_USER_CONFIG': str(folder / 'config')})
+    assert bpy.ops.wm.open_mainfile(filepath=str(folder / 'offline.blend'), load_ui=False) == {'FINISHED'}
+    original = bpy.data.materials['Record']
+    verify(original, ids, expected)
+    assert not original.native_paint.entries['legacy-id'].hidden
+
+
+def verify_local(folder):
+    assert bpy.ops.wm.open_mainfile(filepath=str(folder / 'local.blend'), load_ui=False) == {'FINISHED'}
+    mat = bpy.context.object.active_material
+    assert not mat.library
+    stack = mat.native_paint
+    assert stack.entries['legacy-id'].hidden
+    assert all(not e.image or not e.image.library for e in stack.entries)
+    with np.load(folder / 'expected.npz') as data:
+        verify(mat, data['ids'].tolist(), data['target'])
+        mask = next(e.image for e in stack.entries if e.kind == 'MASK')
+        np.testing.assert_array_equal(pixels(mask), data['mask'])
+    stack.entries['legacy-id'].hidden = False
+    assert stack.add('LAYER').uid
+    print("PASS localized images, hidden edits and independent offline reopen")
+
+
 def test():
     with tempfile.TemporaryDirectory() as tmp:
         ids, expected = build()
@@ -119,8 +178,12 @@ def test():
                 rejected(override.native_paint.add, 'LAYER')
             else:
                 assert mat.native_paint.add('LAYER').uid
+        localize(Path(path), ids, expected)
     print("PASS native stack identity, copy, validation, remap, reopen, append, link and override")
 
 
 if __name__ == '__main__':
-    test()
+    if sys.argv[-2:-1] == ['verify-local']:
+        verify_local(Path(sys.argv[-1]))
+    else:
+        test()

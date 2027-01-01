@@ -188,6 +188,9 @@ checkpoints. Conversion can refuse large or damaged histories.
   external image separately. Retry to a new path and check it in another process.
   Save Copy can include dirty external native sources while retaining the current
   session's pending edits. It does not collect every clean external dependency.
+- Making a linked material local can leave its images linked. Make each
+  source image and mask local as well, pack the images, and verify a new
+  copy with the library offline before relying on it.
 - Keep file versions enabled. After a bad save, copy the previous `.blend1` to a
   separate `.blend` file before reopening it. For an interrupted session use
   **File → Recover → Auto Save** and save the recovered project under a new name.
@@ -204,7 +207,7 @@ after Blender's `--` separator and require unused output paths.
 
 | Script | Arguments | Checks |
 | --- | --- | --- |
-| native_recovery.py | None | Four independent factory sessions, projected strokes across materials and UDIMs, mask erase, undo, redo, current file, backup, Cycles and EXR |
+| native_recovery.py | None | Five independent factory sessions, projected strokes across materials and UDIMs, mask erase, undo, redo, current file, backup, Cycles and EXR |
 | native_short_write.py | `--faults` | Linux and strace, failed saves and interruption during replacement |
 | native_endurance.py | `1800 session.jsonl` | Projection, evaluation, undo, redo, reload and resident memory |
 | native_io.py | `io.json 2048` | Two sparse tiles with patch and dense saves, exact pixel checks |

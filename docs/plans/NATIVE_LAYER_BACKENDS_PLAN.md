@@ -145,7 +145,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1i Interrupt a save during CPU preparation before file creation and test a read-only project directory. Verify both disk revisions in clean processes.
 - [x] 19.1j Run one cold-process recovery scenario combining a projected gesture across materials and UDIMs, mask erasing, hidden sources, undo, redo, live outputs, rendering, EXR export and the previous backup.
 - [x] 19.1k Verify Save Copy isolation and repeated switching among revisions with identical paint identities.
-- [ ] 19.1l Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [x] 19.1l Verify making a linked material and its native canvases local, editing one and reopening independently of the library.
+- [ ] 19.1m Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
 - [x] 19.2c Measure simulated foreground brush events through viewport redraw during live painting at 2K and 4K. Verify all connected outputs.
@@ -639,6 +640,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 19.3e — All nine isolated ordinary painting repeats passed the 5% threshold. Worst run +0.71%. See NATIVE_BASELINE.md for the individual medians. Repeat at cutover.
 
 17.3j — Twenty-one mapped generators and eight UV generators passed native_mesh_maps. Local streaks and runoff matched CPU within 1e-5 with and without AO on sparse tiles, and reopened exactly. World-space conversion remains blocked.
+
+19.1l — native_storage passed. Made the linked material and each image local, edited and hid a layer and reopened in a separate offline process without the library. Verified exact target and mask pixels, identities, visibility, editability and unchanged library data. Material localization alone retains linked images.
 
 ## Part II — Harden and optimize native sculpt layers
 
