@@ -34,6 +34,7 @@ def exercise():
             if stack.entries[stack.active_uid].kind == 'LAYER':
                 self.layout.menu_contents('MATERIAL_MT_native_anchor')
                 self.layout.menu_contents('MATERIAL_MT_native_filter')
+                self.layout.menu_contents('MATERIAL_MT_native_generator')
             drawn.append(stack.active_uid)
 
         for action in ('PAINT', 'MASK', 'PAINT_MASK', 'FILL', 'GROUP'):
@@ -42,6 +43,7 @@ def exercise():
             elif action == 'FILL':
                 assert bpy.ops.paint.native_layer(action='FILL') == {'FINISHED'}
                 uid = stack.active_uid
+                assert bpy.ops.paint.native_layer(action='GENERATOR', uid=uid, effect='WOOD') == {'FINISHED'}
                 for kind in ('LEVELS', 'COLOR', 'SHARPEN', 'BLUR', 'FILL'):
                     assert bpy.ops.paint.native_layer(action='FILTER', uid=uid, effect=kind) == {'FINISHED'}
                 assert bpy.ops.paint.native_layer(action='ANCHOR', channel='coverage',

@@ -117,7 +117,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
-- [ ] 18.3d Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [x] 18.3d Create procedural masks from native layer commands and Material Properties.
+- [ ] 18.3e Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -542,6 +543,12 @@ rotation and frequency persisted through a bit-exact output reload.
 All 28 native CTests passed. Conversion requires explicit reference_size
 (longest object dimension). Frequency remains editable, with no automatic
 rescaling when the object changes.
+
+18.3d — Native commands create and remove all eight procedural masks
+with their settings and optional breakup, preserving the brush canvas.
+Locked layers, invalid owners and unknown masks left the stack unchanged.
+Layer and mesh map tests passed. The foreground UI test drew the menu
+and wood settings on a material with no shader nodes.
 
 ## Part II — Harden and optimize native sculpt layers
 

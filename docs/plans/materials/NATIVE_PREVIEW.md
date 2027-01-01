@@ -68,6 +68,15 @@ control how it interacts with earlier effects. A converted frozen reference
 has its own packed mask image. Its threshold, edge width, mix, strength and
 inversion remain editable. Its original pixels start locked.
 
+Use **Add Procedural Mask** for noise, scratches, skin variation, pores,
+veins, scale ridges, fabric weave or wood grain. Frequency controls the
+spacing in UV space. Use a positive number up to 4096. Change the seed for
+another pattern or adjust rotation in radians where available. To convert
+these masks from a legacy material, pass the longest object dimension as
+`reference_size` to `convert_copy`. Resizing the model later keeps the same
+UV spacing. Slope and Directional Falloff use packed object-space normals.
+Set a nonzero direction with the three axis controls.
+
 Use **Add Breakup** on an anchor or threshold mask to vary the signal before
 thresholding. Scale must be at least 0.01. Seed must be a whole number from
 0 to 16,777,215. Set Breakup to zero to disable the noise.

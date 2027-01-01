@@ -51,6 +51,7 @@ enum LayerAction {
   RemoveEffect,
   AddPaintEffect,
   AddNoise,
+  AddGenerator,
 };
 
 static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, bool up)
@@ -351,6 +352,55 @@ static const char *add_effect(MaterialPaintData &stack,
   return nullptr;
 }
 
+static const char *add_generator(MaterialPaintData &stack,
+                                 PaintStackItem &layer,
+                                 const std::string &kind)
+{
+  if (layer.kind != PAINT_STACK_LAYER) {
+    return "Select a paint layer";
+  }
+  static constexpr struct {
+    const char *kind;
+    const char *name;
+    float threshold, width;
+  } presets[] = {
+      {"NOISE", "Noise", 0.5f, 1.0f},
+      {"SCRATCH", "Scratches", 0.28f, 0.3f},
+      {"SKIN", "Skin Variation", 0.5f, 0.42f},
+      {"PORES", "Pores", 0.5f, 0.55f},
+      {"VEINS", "Veins", 0.5f, 0.55f},
+      {"RIDGES", "Scale Ridges", 0.5f, 0.55f},
+      {"WEAVE", "Fabric Weave", 0.5f, 0.55f},
+      {"WOOD", "Wood Grain", 0.5f, 0.55f},
+  };
+  for (const auto &preset : presets) {
+    if (kind != preset.kind) {
+      continue;
+    }
+    PaintStackItem *mask = nullptr;
+    const std::string key = "MASK." + kind;
+    if (const char *error = append(stack, PAINT_STACK_EFFECT, preset.name, layer.uid, nullptr,
+                                   key.c_str(), nullptr, nullptr, mask))
+    {
+      return error;
+    }
+    PaintStackItem *settings = nullptr;
+    if (const char *error = append(stack, PAINT_STACK_EFFECT, "UV Settings", mask->uid, nullptr,
+                                   "UV_SETTINGS", nullptr, nullptr, settings))
+    {
+      remove(stack, *mask);
+      return error;
+    }
+    mask->value[0] = preset.threshold;
+    mask->value[1] = preset.width;
+    mask->value[3] = 1;
+    settings->value[0] = 8;
+    settings->value[1] = 7;
+    return nullptr;
+  }
+  return "Unknown procedural mask";
+}
+
 static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &op)
 {
   auto action = LayerAction(RNA_enum_get(op.ptr, "action"));
@@ -397,6 +447,9 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
   }
 
   /* Effects do not change the active paint canvas. */
+  if (action == AddGenerator) {
+    return add_generator(stack, *owner, RNA_string_get(op.ptr, "effect"));
+  }
   if (ELEM(action, AddFilter, AddAnchor)) {
     return add_effect(stack, *owner, role, op, action == AddAnchor);
   }
@@ -624,6 +677,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {AddGroup, "GROUP", 0, "Add Group", ""},
       {AddMask, "MASK", 0, "Add Mask", ""},
       {AddPaintEffect, "PAINT_MASK", 0, "Add Paint Mask Effect", ""},
+      {AddGenerator, "GENERATOR", 0, "Add Procedural Mask", ""},
       {AddFilter, "FILTER", 0, "Add Filter", ""},
       {AddAnchor, "ANCHOR", 0, "Add Anchor", ""},
       {AddNoise, "BREAKUP", 0, "Add Mask Breakup", ""},
@@ -650,7 +704,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_string(ot->srna, "uid", nullptr, 64, "Item", "Edited item or parent identifier");
   RNA_def_string(ot->srna, "name", "Paint", 64, "Name", "New item name");
   RNA_def_string(ot->srna, "source_uid", nullptr, 64, "Source", "Lower layer for an anchor");
-  RNA_def_string(ot->srna, "effect", "LEVELS", 32, "Effect", "Native filter type");
+  RNA_def_string(ot->srna, "effect", "LEVELS", 32, "Effect", "Native filter or generator type");
   RNA_def_string(ot->srna, "channel", "color", 64, "Channel", "Canvas role");
   static const float color[4] = {0.5f, 0.5f, 0.5f, 1};
   RNA_def_float_color(ot->srna, "color", 4, color, 0, 1, "Color", "Fill color", 0, 1);

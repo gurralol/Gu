@@ -451,6 +451,25 @@ _NATIVE_FILTERS = {
 }
 
 
+_NATIVE_GENERATORS = {
+    'NOISE': "Noise", 'SCRATCH': "Scratches", 'SKIN': "Skin Variation", 'PORES': "Pores",
+    'VEINS': "Veins", 'RIDGES': "Scale Ridges", 'WEAVE': "Fabric Weave", 'WOOD': "Wood Grain",
+}
+
+
+class MATERIAL_MT_native_generator(Menu):
+    bl_label = "Add Procedural Mask"
+
+    def draw(self, context):
+        stack = context.object.active_material.native_paint
+        layer = native_selection(stack)
+        if not layer or layer.kind != 'LAYER':
+            return
+        for kind, label in _NATIVE_GENERATORS.items():
+            op = self.layout.operator('paint.native_layer', text=label)
+            op.action, op.uid, op.effect = 'GENERATOR', layer.uid, kind
+
+
 class MATERIAL_MT_native_filter(Menu):
     bl_label = "Add Filter"
 
@@ -501,6 +520,7 @@ def draw_native_effects(layout, stack, layer):
     row = col.row(align=True)
     row.menu("MATERIAL_MT_native_filter", text="Add Filter", icon='ADD')
     row.menu("MATERIAL_MT_native_anchor", text="Add Anchor", icon='LINKED')
+    col.menu("MATERIAL_MT_native_generator", icon='TEXTURE')
     op = col.operator("paint.native_layer", text="Add Paint Mask Effect", icon='BRUSH_DATA')
     op.action, op.uid, op.name = 'PAINT_MASK', layer.uid, "Paint Mask"
     for item in stack.entries:
@@ -512,8 +532,7 @@ def draw_native_effects(layout, stack, layer):
             'MASK.SOURCE', 'MASK.PAINT', 'MASK.MAP', 'MASK.LEVEL_MAP', 'MASK.EDGE', 'MASK.WEAR',
             'MASK.RECESS', 'MASK.DIRT', 'MASK.MATERIAL_ID', 'MASK.THICKNESS', 'MASK.SLOPE',
             'MASK.DIRECTIONAL'}
-        procedural = item.kind == 'EFFECT' and target == 'MASK' and kind in {
-            'NOISE', 'SCRATCH', 'SKIN', 'PORES', 'VEINS', 'RIDGES', 'WEAVE', 'WOOD'}
+        procedural = item.kind == 'EFFECT' and target == 'MASK' and kind in _NATIVE_GENERATORS
         if mask_image or procedural:
             title = item.name
             anchor = kind not in {'PAINT', 'MAP'}
@@ -1242,6 +1261,7 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
 
 
 classes = (
+    MATERIAL_MT_native_generator,
     MATERIAL_MT_native_filter,
     MATERIAL_MT_native_anchor,
     MATERIAL_PT_slot_sets,

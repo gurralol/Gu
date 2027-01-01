@@ -82,3 +82,20 @@ rejected('REMOVE_EFFECT', effect.uid)
 owner.locked = False
 assert edit('REMOVE_EFFECT', effect.uid) == destination
 print("PASS native filter and anchor commands preserve active canvas and reject invalid edits")
+
+rejected('GENERATOR', owner.uid, effect='UNKNOWN')
+rejected('GENERATOR', destination.uid, effect='WOOD')
+owner.locked = True
+rejected('GENERATOR', owner.uid, effect='WOOD')
+owner.locked = False
+before = [e.uid for e in stack.entries]
+for kind in ('NOISE', 'SCRATCH', 'SKIN', 'PORES', 'VEINS', 'RIDGES', 'WEAVE', 'WOOD'):
+    assert edit('GENERATOR', owner.uid, effect=kind) == destination
+    effect, settings = stack.entries[-2], stack.entries[-1]
+    assert effect.role == 'MASK.' + kind and effect.parent_uid == owner.uid
+    assert settings.role == 'UV_SETTINGS' and settings.parent_uid == effect.uid
+    assert tuple(settings.value[:2]) == (8, 7)
+    assert edit('BREAKUP', effect.uid) == destination
+    assert edit('REMOVE_EFFECT', effect.uid) == destination
+    assert [e.uid for e in stack.entries] == before
+print("PASS native procedural masks preserve selection and remove all settings")
