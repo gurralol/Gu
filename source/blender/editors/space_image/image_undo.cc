@@ -152,6 +152,8 @@ static void ptile_free(PaintTile *ptile)
 struct PaintTileMap {
   blender::Mutex mutex;
   Map<PaintTileKey, PaintTile *> map;
+  /** Keep restored images for anchored brushes and cancellation until the stroke ends. */
+  Set<Image *> touched;
 
   ~PaintTileMap()
   {
@@ -228,6 +230,7 @@ const ImBuf *ED_image_paint_tile_push(PaintTileMap *paint_tile_map,
     paint_tile_map->map.add_or_modify(
         key,
         [&](PaintTile **pptile) {
+          paint_tile_map->touched.add(image);
           ptile = MEM_new<PaintTile>("PaintTile");
           ptile->image = image;
           ptile->ibuf = ibuf;
@@ -859,6 +862,7 @@ static bool image_undosys_step_encode(bContext *C, Main *bmain, UndoStep *us_p)
       ptile_free(ptile);
     }
     us->paint_tile_map->map.clear();
+    us->paint_tile_map->touched.clear();
 
     for (UndoImageHandle &uh : us->handles) {
       for (UndoImageBuf &ubuf_pre : uh.buffers) {
@@ -1132,6 +1136,16 @@ PaintTileMap *ED_image_paint_tile_map_get()
     us->paint_mode = PaintMode::Texture2D;
   }
   return us->paint_tile_map;
+}
+
+void ED_image_undo_refresh_live(Main &bmain)
+{
+  const UndoStack *stack = ED_undo_stack_get();
+  if (!stack || !stack->step_init || stack->step_init->type != BKE_UNDOSYS_TYPE_IMAGE) {
+    return;
+  }
+  const ImageUndoStep *us = reinterpret_cast<const ImageUndoStep *>(stack->step_init);
+  bke::material_paint::refresh_live(bmain, us->paint_tile_map->touched);
 }
 
 void ED_image_undo_restore(UndoStep *us)

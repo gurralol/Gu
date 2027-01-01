@@ -179,6 +179,9 @@ void ImagePaintStroke::update_step(wmOperator *op, const StrokeStep &stroke_step
 void ImagePaintStroke::redraw(bool final)
 {
   paint_2d_redraw(evil_C, stroke_handle_, final);
+  if (!final) {
+    ED_image_undo_refresh_live(*CTX_data_main(evil_C));
+  }
 }
 
 void ImagePaintStroke::done(const bool is_cancel, const bool /*stroke_started*/)
@@ -360,6 +363,9 @@ void TexturePaintStroke::update_step(wmOperator *op, const StrokeStep &stroke_st
 void TexturePaintStroke::redraw(bool final)
 {
   paint_proj_redraw(evil_C, stroke_handle_, final);
+  if (!final) {
+    ED_image_undo_refresh_live(*CTX_data_main(evil_C));
+  }
 }
 
 void TexturePaintStroke::done(const bool is_cancel, const bool /*stroke_started*/)
@@ -724,7 +730,12 @@ void ExperimentalTexturePaintStroke::update_step(wmOperator * /*op*/, const Stro
   }
   ED_region_tag_redraw(this->vc.region);
 }
-void ExperimentalTexturePaintStroke::redraw(bool /*final*/) {}
+void ExperimentalTexturePaintStroke::redraw(bool final)
+{
+  if (!final) {
+    ED_image_undo_refresh_live(*CTX_data_main(evil_C));
+  }
+}
 bool ExperimentalTexturePaintStroke::test_cancel()
 {
   return true;
@@ -901,6 +912,7 @@ static void paint_cancel(bContext *C, wmOperator *op)
   if (ustack->step_init) {
     /* If the user cancels a stroke when none actually started, there is nothing to undo from. */
     ED_image_undo_restore(ustack->step_init);
+    ED_image_undo_refresh_live(*CTX_data_main(C));
   }
 
   stroke->cancel(C);

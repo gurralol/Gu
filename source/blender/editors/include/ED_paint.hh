@@ -89,6 +89,8 @@ void ED_image_undo_push_end();
  * Restore painting image to previous state. Used for anchored and drag-dot style brushes.
  */
 void ED_image_undo_restore(UndoStep *us);
+/** Refresh derived outputs for an in-progress stroke after all dab workers have joined. */
+void ED_image_undo_refresh_live(Main &bmain);
 
 /** Export for ED_undo_sys. */
 void ED_image_undosys_type(UndoType *ut);

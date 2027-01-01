@@ -14,11 +14,21 @@ def exercise():
     window = ctx.window
     area = next(a for a in ctx.screen.areas if a.type == 'VIEW_3D')
     mat = ctx.object.active_material
-    mat.node_tree.nodes.clear()
+    live = '--live' in sys.argv
+    if not live:
+        mat.node_tree.nodes.clear()
     stack = mat.native_paint
     stack.initialize(resolution=128)
     assert bpy.ops.paint.native_layer() == {'FINISHED'}
     image = stack.entries[stack.active_uid].image
+    if live:
+        assert bpy.ops.paint.native_publish(live=True) == {'FINISHED'}
+
+    def output():
+        tree = ctx.object.active_material.node_tree
+        return np.array(next(n.image for n in tree.nodes if n.type == 'TEX_IMAGE'
+                             and n.get('_gu_native_output_v1') == 1).pixels[:])
+
     ctx.preferences.experimental.use_3d_texture_paint = False
     if '--2d' in sys.argv:
         area.type = 'IMAGE_EDITOR'
@@ -26,6 +36,7 @@ def exercise():
         area.spaces.active.mode = 'PAINT'
     else:
         bpy.ops.paint.texture_paint_toggle()
+        stack.select(stack.active_uid)
     yield .6
     region = next(r for r in area.regions if r.type == 'WINDOW')
     with ctx.temp_override(area=area, region=region):
@@ -44,6 +55,8 @@ def exercise():
     send('MOUSEMOVE', 'NOTHING')
     yield .4
     before = np.array(image.pixels[:])
+    if live:
+        before_output = output()
     send('LEFTMOUSE', 'PRESS')
     yield .35
     assert any(op.bl_idname == 'PAINT_OT_image_paint' for op in window.modal_operators)
@@ -52,6 +65,9 @@ def exercise():
             send('MOUSEMOVE', 'NOTHING', i * 6)
         yield .35
         assert np.any(image.pixels[:] != before), "Drag never reached the image"
+        if live:
+            assert np.any(output() != before_output), "Live preview unchanged during drag"
+            np.testing.assert_allclose(output()[3::4], np.array(image.pixels[:])[3::4], atol=1e-7, rtol=0)
     send('ESC', 'PRESS')
     send('ESC', 'RELEASE')
     yield .3
@@ -59,6 +75,8 @@ def exercise():
     yield .4
     assert not any(op.bl_idname == 'PAINT_OT_image_paint' for op in window.modal_operators)
     np.testing.assert_array_equal(image.pixels[:], before)
+    if live:
+        np.testing.assert_array_equal(output(), before_output)
     send('LEFTMOUSE', 'PRESS')
     if draw:
         for i in range(1, 6):
@@ -68,17 +86,24 @@ def exercise():
     yield .4
     committed = np.array(image.pixels[:])
     assert np.any(committed != before)
+    if live:
+        committed_output = output()
+        assert np.any(committed_output != before_output)
     uid = stack.active_uid
     assert bpy.ops.ed.undo() == {'FINISHED'}
     yield .3
     stack = ctx.object.active_material.native_paint
     np.testing.assert_array_equal(stack.entries[stack.active_uid].image.pixels[:], before)
     assert stack.active_uid == uid
+    if live:
+        np.testing.assert_array_equal(output(), before_output)
     assert bpy.ops.ed.redo() == {'FINISHED'}
     yield .3
     stack = ctx.object.active_material.native_paint
     assert stack.active_uid == uid
     np.testing.assert_array_equal(stack.entries[uid].image.pixels[:], committed)
+    if live:
+        np.testing.assert_array_equal(output(), committed_output)
     print("PASS cancelled gesture, commit, undo and redo", brush, area.type, flush=True)
 
 

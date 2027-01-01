@@ -95,7 +95,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
 - [x] 17.4d Limit brush and undo refresh to materials referencing touched images. Check shared sources and unrelated edits.
-- [ ] 17.4e Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
+- [x] 17.4e Refresh live outputs while dragging in both paint editors and restore previews on Escape. Verify committed and undone pixels.
+- [ ] 17.4f Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
 - [x] 17.5a Schedule immutable jobs with bounded memory. Prioritize visible brush tiles, cancel superseded work and reject stale results after file switches. Publish Blender data changes on the main thread. Test low-memory behavior, cancellation and repeated opening of different files.
 - [x] 17.5b Connect job publication to visible production outputs. Measure end-to-end memory, including decoded image buffers and all active channels.
 - [x] 17.6a Measure a bounded GPU compositor on dense sRGB layers and verify full-frame CPU parity with explicit CPU-only fallback.
@@ -431,6 +432,13 @@ sibling. Injected ENOSPC after fallback rotation restored the previous project.
 Export, sparse and publication checks passed. Other platforms remain untested.
 The fallback still has a process-exit window with the previous file at .blend1.
 No machine power failure or actual disk exhaustion was simulated.
+
+17.4e — Foreground native_cancel --draw --live reproduced stale previews
+during active drags in the Image Editor and projected 3D painting. Both now
+refresh touched sources on stroke redraw. Drag coverage agreed within 1e-7.
+Escape, commit, undo and redo reproduced the exact source and preview states.
+Background live, scalar and incremental tests passed. Delivery to the physical
+display and the alternative experimental 3D tool remain unmeasured.
 
 ## Part II — Harden and optimize native sculpt layers
 
