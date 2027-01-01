@@ -662,7 +662,7 @@ def draw_native_paint(layout, context, material):
                                               icon='HIDE_OFF' if record[5] else 'HIDE_ON')
                             op.action, op.index = 'TOGGLE', index
     if material.get("_gu_native_live_v1"):
-        layout.label_multiline(text="Live output refreshes after strokes and layer edits.", icon='INFO')
+        layout.label_multiline(text="Live output refreshes while brushing and after layer edits.", icon='INFO')
     else:
         layout.label_multiline(text="Publish a snapshot or enable live shader updates.", icon='INFO')
     row = layout.row(align=True)
@@ -672,6 +672,7 @@ def draw_native_paint(layout, context, material):
     row = layout.row(align=True)
     command(row, 'MERGE', "Merge to Copy", name="Merged")
     command(row, 'FLATTEN', "Flatten to Copy", name="Flattened")
+    layout.operator("paint.native_check_sources", icon='FILE_REFRESH')
 
 
 def draw_paint_setup(layout, context, stack):

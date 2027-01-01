@@ -545,6 +545,7 @@ void PAINT_OT_project_image(wmOperatorType *ot);
 void PAINT_OT_image_from_view(wmOperatorType *ot);
 void PAINT_OT_add_texture_paint_slot(wmOperatorType *ot);
 void PAINT_OT_image_paint(wmOperatorType *ot);
+void PAINT_OT_native_check_sources(wmOperatorType *ot);
 void PAINT_OT_native_evaluate(wmOperatorType *ot);
 Image *native_copy_canvas(Main &main, Image &image);
 void PAINT_OT_native_record(wmOperatorType *ot);

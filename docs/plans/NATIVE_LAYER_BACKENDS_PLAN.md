@@ -124,7 +124,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1d Protect render list publication during concurrent shader previews and GPU cleanup. Stress native material UI in fresh foreground processes.
 - [x] 19.1e Preserve existing recovery files across retries, including a temporary path that aliases the last good revision. Exercise failed backup rotation in fresh processes.
 - [x] 19.1f Keep the project path valid during final replacement where atomic exchange is supported. Exercise history rotation, refusal and rollback on Linux.
-- [ ] 19.1g Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [x] 19.1g Add a read-only check for the stored paint sources, including hidden layers. Verify missing external files, corrupted packed tiles and intact sibling recovery.
+- [ ] 19.1h Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
 - [x] 19.2c Measure simulated foreground brush events through viewport redraw during live painting at 2K and 4K. Verify all connected outputs.
@@ -458,6 +459,15 @@ Gouache drags passed output checks. Material Preview median redraw rates were
 142.82/s for 2K color, 111.69/s for 2K four-channel and 130.23/s for 4K
 color. Draw interval p95 stayed under 15 ms in each. This is one layer in
 a 1024 × 768 window. Physical display and pen latency remain unverified.
+
+19.1g — Check Stored Paint Sources decodes each tile independently of
+the current pixel cache and reports image names and tile numbers.
+native_sources detected an external file removed after loading and a corrupt
+hidden 1011 even with a valid same-name disk tile. Evaluation refused the
+damaged tile. Save Copy preserved its bytes and the exact edit on 1001, and
+the intact original still passed. Save, export and foreground panel stress
+passed. This manual check covers the active material and tests decodability
+and dimensions. It cannot detect arbitrary changes to otherwise valid pixels.
 
 ## Part II — Harden and optimize native sculpt layers
 

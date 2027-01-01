@@ -4,12 +4,19 @@
 #include "BKE_image.hh"
 #include "BKE_lib_id.hh"
 #include "BKE_material.hh"
+#include "BKE_material_paint.hh"
 #include "BKE_material_paint_eval.hh"
 #include "BKE_report.hh"
+
+#include "BLI_listbase.hh"
+#include "BLI_path_utils.hh"
+#include "BLI_set.hh"
 
 #include "DNA_image_types.h"
 #include "DNA_material_types.h"
 #include "DNA_object_types.h"
+#include "DNA_packedFile_types.h"
+#include "IMB_imbuf.hh"
 #include "IMB_imbuf_types.hh"
 #include "RNA_access.hh"
 #include "RNA_define.hh"
@@ -18,6 +25,108 @@
 #include "../paint_intern.hh"
 
 namespace blender {
+
+/** Check persisted bytes independently of the active editor, decoded cache and visibility.
+ * Decoding one tile at a time avoids replacing or evicting an in-progress paint buffer. */
+static wmOperatorStatus native_check_sources_exec(bContext *C, wmOperator *op)
+{
+  Object *ob = CTX_data_active_object(C);
+  Material *material = ob ? BKE_object_material_get(ob, ob->actcol) : nullptr;
+  if (!material || !material->native_paint.version) {
+    return OPERATOR_CANCELLED;
+  }
+  const MaterialPaintData &stack = material->native_paint;
+  if (const char *error = bke::material_paint::validate(stack)) {
+    BKE_report(op->reports, RPT_ERROR, error);
+    return OPERATOR_CANCELLED;
+  }
+
+  Set<Image *> sources;
+  int tiles = 0;
+  int external = 0;
+  int dirty = 0;
+  bool ok = true;
+  ImageUser user{};
+  BKE_imageuser_default(&user);
+  for (const PaintStackItem &item : stack.items) {
+    Image *image = item.image;
+    if (!image || !sources.add(image)) {
+      continue;
+    }
+    const char *name = image->id.name + 2;
+    if (image->tiles.is_empty() || BKE_image_is_multiview(image) ||
+        !ELEM(image->source, IMA_SRC_FILE, IMA_SRC_GENERATED, IMA_SRC_TILED))
+    {
+      BKE_reportf(op->reports, RPT_ERROR, "Unsupported paint source '%s'", name);
+      ok = false;
+      continue;
+    }
+    dirty += BKE_image_is_dirty(image);
+    for (const ImageTile &tile : image->tiles) {
+      user.tile = tile.tile_number;
+      const ImagePackedFile *stored = nullptr;
+      bool duplicate = false;
+      for (const ImagePackedFile &file : image->packedfiles) {
+        if (file.tile_number == user.tile && file.view == 0) {
+          duplicate |= stored != nullptr;
+          stored = &file;
+        }
+      }
+      ImBuf *buffer = nullptr;
+      if (stored) {
+        const PackedFile *pack = stored->packedfile;
+        if (!duplicate && pack && pack->data && pack->size > 0) {
+          buffer = IMB_load_image_from_memory(static_cast<const uchar *>(pack->data),
+                                              pack->size,
+                                              ImBufFlags::ByteData,
+                                              name);
+        }
+      }
+      else {
+        char path[FILE_MAX];
+        BKE_image_user_file_path(&user, image, path);
+        if (path[0] && image->source != IMA_SRC_GENERATED) {
+          buffer = IMB_load_image_from_filepath(path, ImBufFlags::ByteData);
+        }
+        external++;
+      }
+      if (!buffer || (!buffer->byte_data() && !buffer->float_data())) {
+        BKE_reportf(op->reports,
+                    RPT_ERROR,
+                    stored ? "Cannot decode packed paint image '%s', tile %d" :
+                             "Missing or unreadable external paint image '%s', tile %d",
+                    name,
+                    user.tile);
+        ok = false;
+      }
+      else if (buffer->x != stack.resolution || buffer->y != stack.resolution) {
+        BKE_reportf(op->reports, RPT_ERROR, "Wrong dimensions for '%s', tile %d", name, user.tile);
+        ok = false;
+      }
+      IMB_freeImBuf(buffer);
+      tiles++;
+    }
+  }
+  if (!ok) {
+    return OPERATOR_CANCELLED;
+  }
+  BKE_reportf(op->reports,
+              dirty || external ? RPT_WARNING : RPT_INFO,
+              "Checked %d stored paint tiles, %d external tiles, %d images with unsaved edits",
+              tiles,
+              external,
+              dirty);
+  return OPERATOR_FINISHED;
+}
+
+void PAINT_OT_native_check_sources(wmOperatorType *ot)
+{
+  ot->name = "Check Stored Paint Sources";
+  ot->idname = "PAINT_OT_native_check_sources";
+  ot->description = "Decode packed and external tiles including hidden layers without changing edits";
+  ot->exec = native_check_sources_exec;
+  ot->flag = OPTYPE_INTERNAL;
+}
 
 static wmOperatorStatus native_evaluate_exec(bContext *C, wmOperator *op)
 {

@@ -52,6 +52,88 @@ def test(folder):
     print("PASS packed byte, signed float and external image sources without shader nodes")
 
 
+def expect_damage(name, tile):
+    try:
+        bpy.ops.paint.native_check_sources()
+    except RuntimeError as err:
+        assert name in str(err) and str(tile) in str(err), err
+    else:
+        raise AssertionError('Did not report damaged source')
+
+
+def verify_stored(folder):
+    # A missing external file must be reported even if every pixel is still cached.
+    check = bpy.ops.paint.native_check_sources
+    assert check() == {'FINISHED'}
+    external = folder / 'external.png'
+    external.rename(folder / 'moved.png')
+    expect_damage('external', 1001)
+    (folder / 'moved.png').rename(external)
+    assert check() == {'FINISHED'}
+
+    mat = bpy.context.object.active_material = bpy.data.materials.new('Hidden project')
+    stack = mat.native_paint
+    stack.initialize(resolution=32)
+    layer = stack.add('LAYER')
+    layer.paint_rgb = True
+    layer.hidden = True
+    channel = stack.add('CHANNEL', role='color', parent_uid=layer.uid)
+    image = bpy.data.images.new('Brushwork', 32, 32, tiled=True, alpha=True)
+    image.filepath_raw = str(folder / 'Brushwork.<UDIM>.png')
+    with bpy.context.temp_override(edit_image=image):
+        assert bpy.ops.image.tile_add(number=1011, width=32, height=32, alpha=True, fill=True) == {'FINISHED'}
+    for tile in image.tiles:
+        tile.pixels.foreach_set(np.random.default_rng(tile.number).random(32 * 32 * 4, dtype=np.float32))
+    image.update()
+    image.pack()
+    target = stack.add('TARGET', image=image, parent_uid=channel.uid)
+    uid = target.uid
+    original = folder / 'intact.blend'
+    assert bpy.ops.wm.save_as_mainfile(filepath=str(original), compress=False) == {'FINISHED'}
+    assert check() == {'FINISHED'}
+    good = original.read_bytes()
+    payload = image.packed_files[1].packed_file.data
+    assert good.count(payload) == 1
+    # Invalidate only the embedded image signature on a disposable copy. Supply a
+    # valid disk tile to detect any silent fallback that could hide the corruption.
+    damaged = folder / 'damaged.blend'
+    corrupt = bytes(16) + payload[16:]
+    damaged.write_bytes(good.replace(payload, corrupt))
+    (folder / 'Brushwork.1011.png').write_bytes(payload)
+    assert bpy.ops.wm.open_mainfile(filepath=str(damaged), load_ui=False) == {'FINISHED'}
+    stack = bpy.context.object.active_material.native_paint
+    assert stack.entries[0].hidden
+    image = stack.entries[uid].image
+    expect_damage('Brushwork', 1011)
+    image.tiles[0].pixels[0] = .25
+    image.update()
+    edited = list(image.tiles[0].pixels[:])
+    expect_damage('Brushwork', 1011)
+    assert image.is_dirty and image.packed_files[1].packed_file.data == corrupt
+    assert edited == list(image.tiles[0].pixels[:])
+    stack.entries[0].hidden = False
+    try:
+        bpy.ops.paint.native_evaluate(tile=1011, output="Broken")
+    except RuntimeError:
+        assert 'Broken' not in bpy.data.images
+    else:
+        raise AssertionError('Substituted missing packed image')
+    stack.entries[0].hidden = True
+    copy = folder / 'recovery.blend'
+    assert bpy.ops.wm.save_as_mainfile(filepath=str(copy), copy=True) == {'FINISHED'}
+    assert image.is_dirty
+    assert bpy.ops.wm.open_mainfile(filepath=str(copy), load_ui=False) == {'FINISHED'}
+    expect_damage('Brushwork', 1011)
+    image = bpy.context.object.active_material.native_paint.entries[uid].image
+    assert edited == list(image.tiles[0].pixels[:])
+    assert image.packed_files[1].packed_file.data == corrupt
+    assert original.read_bytes() == good
+    assert bpy.ops.wm.open_mainfile(filepath=str(original), load_ui=False) == {'FINISHED'}
+    assert check() == {'FINISHED'}
+    print("PASS stored sources, missing external, hidden corrupt tile, intact sibling, recovery copy")
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         test(Path(tmp))
+        verify_stored(Path(tmp))

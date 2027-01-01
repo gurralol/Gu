@@ -583,6 +583,7 @@ void ED_operatortypes_paint()
   /* image */
   WM_operatortype_append(PAINT_OT_texture_paint_toggle);
   WM_operatortype_append(PAINT_OT_image_paint);
+  WM_operatortype_append(PAINT_OT_native_check_sources);
   WM_operatortype_append(PAINT_OT_native_evaluate);
   WM_operatortype_append(PAINT_OT_native_layer);
   WM_operatortype_append(PAINT_OT_native_record);

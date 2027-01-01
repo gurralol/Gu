@@ -131,6 +131,19 @@ checkpoints. Conversion can refuse large or damaged histories.
 
 ## When something goes wrong
 
+- Run **Check Stored Paint Sources** on the active material. This reads the
+  packed or external image behind every referenced tile, including masks and
+  hidden layers. It checks decoding and resolution independently of cached
+  pixels. It reports unsaved images separately. It cannot detect every wrong
+  pixel in an otherwise readable file. Check other materials separately.
+- If an image fails, preserve the project and any external files. Use **Save
+  Copy** to keep edits on an intact tile. A damaged packed tile can still be
+  present in that copy. Restore the affected source from a known good revision.
+- If replacement fails, keep the recovery file named in the error. After an
+  interruption also look for a sibling ending in `@` or `.1@`. On Linux an
+  interrupted file swap can leave the previous version there. Copy candidates
+  to distinct names ending in `.blend` and check each before resuming work.
+
 - If saving reports a missing tile or an unsaved external image, keep the session
   open. Preserve the previous file. Restore the missing source or save the edited
   external image separately. Retry to a new path and check it in another process.
@@ -152,6 +165,7 @@ after Blender's `--` separator and require unused output paths.
 
 | Script | Arguments | Checks |
 | --- | --- | --- |
+| native_short_write.py | `--faults` | Linux and strace, failed saves and interruption during replacement |
 | native_endurance.py | `1800 session.jsonl` | Projection, evaluation, undo, redo, reload and resident memory |
 | native_io.py | `io.json 2048` | Two sparse tiles with patch and dense saves, exact pixel checks |
 | native_publish.py | `--eevee` | Cycles and EEVEE snapshots, link preservation and tile reload |
