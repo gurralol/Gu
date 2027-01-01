@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Run manually in background Gu. Each stage opens an independent offline factory process."""
+"""Offline recovery across factory processes. Pass -- --quick to skip render and export."""
 import hashlib
 import json
 import math
@@ -160,6 +160,16 @@ def inspect(hidden):
 
 def child(folder, mode):
     path = folder / 'painting.blend'
+    copy = folder / 'snapshot.blend'
+    if mode == 'alternate':
+        # The files share all layer and canvas IDs. A cache keyed only by ID
+        # can silently show another revision after opening the next file.
+        revisions = ((copy, 'snapshot'), (path, 'edited'), (folder / 'painting.blend1', 'hidden'))
+        for source, revision in (*revisions, *reversed(revisions)):
+            assert bpy.ops.wm.open_mainfile(filepath=str(source), load_ui=False) == {'FINISHED'}
+            expected = json.loads((folder / f'{revision}.json').read_text())
+            assert inspect(revision == 'hidden') == expected, revision
+        return
     if mode == 'paint':
         setup()
         stroke('line')
@@ -182,11 +192,18 @@ def child(folder, mode):
         for _, stack in each():
             stack.entries[0].hidden = False
             stack.select(next(e.uid for e in stack.entries if e.kind == 'TARGET'))
-        inspect(False)
+        snapshot = inspect(False)
+        assert bpy.ops.wm.save_as_mainfile(filepath=str(copy), copy=True, compress=True) == {'FINISHED'}
+        assert Path(bpy.data.filepath) == path
+        assert inspect(False) == snapshot
+        (folder / 'snapshot.json').write_text(json.dumps(snapshot))
         stroke('curve')
         bpy.context.preferences.filepaths.save_version = 1
         assert bpy.ops.wm.save_mainfile(compress=False) == {'FINISHED'}
-        (folder / 'edited.json').write_text(json.dumps(inspect(False)))
+        edited = inspect(False)
+        for before, after in zip(snapshot, edited, strict=True):
+            assert before[2] != after[2], "Resumed stroke did not change the published maps"
+        (folder / 'edited.json').write_text(json.dumps(edited))
     else:
         for index, _ in each():
             maps = folder / f'{mode}-{index}'
@@ -196,8 +213,9 @@ def child(folder, mode):
         np.save(folder / (mode + '.npy'), center)
 
 
-def run(folder):
-    for mode in ('paint', 'resume', 'check', 'backup'):
+def run(folder, quick):
+    modes = ('paint', 'resume', 'alternate') if quick else ('paint', 'resume', 'check', 'backup', 'alternate')
+    for mode in modes:
         profile = folder / mode
         profile.mkdir()
         command = [bpy.app.binary_path, '-b', '--factory-startup', '--offline-mode',
@@ -207,6 +225,8 @@ def run(folder):
                                 cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100)
         assert result.returncode == 0, (mode, result.returncode, result.stdout[-2400:])
         print("PASS fresh process", mode, flush=True)
+    if quick:
+        return
     visible = np.load(folder / "check.npy")
     hidden = np.load(folder / "backup.npy")
     assert np.max(abs(visible-hidden)) > .01, (visible, hidden)
@@ -217,4 +237,4 @@ if '--' in sys.argv and sys.argv[sys.argv.index('--') + 1:][:1] == ['child']:
     child(Path(sys.argv[-2]), sys.argv[-1])
 else:
     with tempfile.TemporaryDirectory(prefix='gu-recovery-') as tmp:
-        run(Path(tmp))
+        run(Path(tmp), quick="--quick" in sys.argv)

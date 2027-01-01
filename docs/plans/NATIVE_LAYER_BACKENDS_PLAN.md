@@ -131,7 +131,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1h Separate the intentional image decoder failure from ordinary source round trips in CTest. Retain strict error handling on the valid cases.
 - [x] 19.1i Interrupt a save during CPU preparation before file creation and test a read-only project directory. Verify both disk revisions in clean processes.
 - [x] 19.1j Run one cold-process recovery scenario combining a projected gesture across materials and UDIMs, mask erasing, hidden sources, undo, redo, live outputs, rendering, EXR export and the previous backup.
-- [ ] 19.1k Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [x] 19.1k Verify Save Copy isolation and repeated switching among revisions with identical paint identities.
+- [ ] 19.1l Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
 - [x] 19.2c Measure simulated foreground brush events through viewport redraw during live painting at 2K and 4K. Verify all connected outputs.
@@ -521,6 +522,19 @@ recorded metadata and source hashes. Independent coverage and scalar
 checks, four live outputs per material, Cycles and EXR readback passed.
 This scripted panel fixture does not qualify a production character or pen.
 
+17.3f — Object-space slope and directional falloff matched the legacy CPU
+result within 1e-5 on tiles 1001 and 1011, including partial UV coverage.
+The direction survived save and reopen. Conversion rejects world-space
+settings pending per-instance evaluation. Conversion and evaluation both
+reject zero axes. Mesh map, anchor, filter and breakup tests passed.
+
+19.1k — The five-process recovery run passed with a compressed Save Copy
+between unhiding the masks and painting again. The original path remained
+active. Opening the snapshot, changed project and previous backup in both
+orders in one process reproduced their source hashes, recorded stack fields
+and outputs despite shared IDs. CTest runs the three-process variant without
+Cycles and EXR (3.67 s). Both recovery and mesh map CTests passed.
+
 ## Part II — Harden and optimize native sculpt layers
 
 Keep the existing C++ implementation in `mesh/sculpt_layers.cc`, `sculpt_undo.cc`
@@ -568,9 +582,3 @@ Start with `tests/python/sculpt_paint/stylized/stack_stress.py` and
 comparisons and register short deterministic cases in CTest. Keep large benchmarks
 and interruption runs separate. Report skipped tests and unsupported configurations
 alongside passes. Timings alone cannot qualify persistence.
-
-17.3f — Object-space slope and directional falloff matched the legacy CPU
-result within 1e-5 on tiles 1001 and 1011, including partial UV coverage.
-The direction survived save and reopen. Conversion rejects world-space
-settings pending per-instance evaluation. Conversion and evaluation both
-reject zero axes. Mesh map, anchor, filter and breakup tests passed.
