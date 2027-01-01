@@ -3,6 +3,8 @@
 /** Project cubic handle paths against the visible world-space surface. */
 #include "BKE_bvhutils.hh"
 #include "BKE_mesh.hh"
+#include "BLI_disjoint_set.hh"
+#include "BLI_rand.hh"
 #include "BLI_index_mask.hh"
 #include "BLI_math_matrix.hh"
 #include "BLI_math_geom_c.hh"
@@ -27,6 +29,8 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
                                        const Mesh &mesh,
                                        const Span<bool> visible)
 {
+  trails = RNA_enum_get(op.ptr, "path_tool") == 3;
+  trail = RNA_enum_get(op.ptr, "path_trail");
   stitches = RNA_enum_get(op.ptr, "path_tool") == 2;
   width = RNA_float_get(op.ptr, "path_width");
   taper = RNA_float_get(op.ptr, "path_taper");
@@ -64,7 +68,7 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
   }
   RNA_END;
   const int count = handles.size();
-  if (!valid || count < 2 + int(closed) || count > 256) {
+  if (!valid || count < (trails ? 1 : 2 + int(closed)) || count > 256) {
     return "Place two to 256 valid handles, at least three for a loop";
   }
   positions.reinitialize(mesh.verts_num);
@@ -77,7 +81,7 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
   IndexMaskMemory memory;
   auto tree = bke::bvhtree_from_mesh_corner_tris_ex(positions, mesh.faces(), mesh.corner_verts(),
                                                      mesh.corner_tris(), IndexMask::from_bools(visible, memory));
-  const auto closest = [&](float3 p, float3 &point, float3 &normal) {
+  const auto closest = [&](float3 p, float3 &point, float3 &normal, int *face = nullptr) {
     BVHTreeNearest hit{};
     hit.index = -1;
     hit.dist_sq = FLT_MAX;
@@ -85,6 +89,9 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
         BLI_bvhtree_find_nearest(tree.tree, p, &hit, tree.nearest_callback, &tree) < 0)
     {
       return false;
+    }
+    if (face) {
+      *face = mesh.corner_tri_faces()[hit.index];
     }
     point = float3(hit.co);
     normal = float3(hit.no);
@@ -121,6 +128,118 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
     recipe.append(weights.z);
     return true;
   };
+  if (trails) {
+    const int particles = RNA_int_get(op.ptr, "path_particles");
+    const int steps = RNA_int_get(op.ptr, "path_steps");
+    const int seed = RNA_int_get(op.ptr, "path_seed");
+    const float travel = RNA_float_get(op.ptr, "path_travel");
+    const float turbulence = RNA_float_get(op.ptr, "path_turbulence");
+    float3 field;
+    RNA_float_get_array(op.ptr, "path_field", field);
+    if (!finite_point(field) || math::length(field) < 1e-8f ||
+        !std::isfinite(travel + turbulence) || count * particles * steps > 8192)
+    {
+      return "Choose a nonzero field and at most 8192 particle steps";
+    }
+    recipe[1] = 2;
+    recipe.extend(Vector<double>{double(trail), double(particles), double(steps), double(seed),
+                                 travel, turbulence, field.x, field.y, field.z, 0, 0, 0, 0, 0, 0, 0});
+    field = math::normalize(field);
+    RandomNumberGenerator rng(seed);
+    DisjointSet<int> connected(mesh.faces_num);
+    Array<int> previous(mesh.edges_num, -1);
+    const OffsetIndices faces = mesh.faces();
+    const Span<int> edges = mesh.corner_edges();
+    for (const int face : faces.index_range()) {
+      if (visible[face]) {
+        for (const int corner : faces[face]) {
+          int &last = previous[edges[corner]];
+          if (last != -1) {
+            connected.join(last, face);
+          }
+          last = face;
+        }
+      }
+    }
+    components.reinitialize(mesh.faces_num);
+    for (const int face : faces.index_range()) {
+      components[face] = connected.find_root(face);
+    }
+    low = high = handles.first().point;
+    for (const Handle &h : handles) {
+      if (!bind(h.point, false)) {
+        return "Cannot bind the emitter to the mesh";
+      }
+      float3 origin, up;
+      int start;
+      if (!closest(h.point, origin, up, &start)) {
+        return "Choose a visible emitter face";
+      }
+      float3 axis = field - math::dot(field, up) * up;
+      if (math::length(axis) < 1e-6f) {
+        axis = math::cross(std::abs(up.z) < .99f ? float3(0, 0, 1) : float3(0, 1, 0), up);
+      }
+      axis = math::normalize(axis);
+      const float3 across = math::cross(up, axis);
+      for (int k = 0; k < particles; k++) {
+        float step = travel * (.48f + .52f * rng.get_float()) / steps;
+        float3 point = origin, direction = axis, normal = up;
+        if (trail >= 2) {
+          const float turn = float(2 * M_PI) * (k + .7f * (rng.get_float() - .5f)) / particles;
+          direction = std::cos(turn) * axis + std::sin(turn) * across;
+          if (trail == 3) {
+            step *= .75f;
+          }
+        }
+        else {
+          point += across * ((rng.get_float() - .5f) * .44f * travel);
+        }
+        float3 prev{};
+        const int first = segments.size();
+        float length = 0;
+        for (int i = 0; i <= steps; i++) {
+          float3 pos, face_normal;
+          int face;
+          if (!closest(point, pos, face_normal, &face) || math::distance(pos, point) > step * .7f ||
+              components[start] != components[face] || math::dot(normal, face_normal) < .25f)
+          {
+            break;
+          }
+          if (i) {
+            const float span = math::distance(prev, pos);
+            if (span < step * .42f) {
+              break;
+            }
+            segments.append({prev, (pos - prev) / span, face_normal, length, span, components[start]});
+            length += span;
+          }
+          low = math::min(low, pos);
+          high = math::max(high, pos);
+          prev = pos;
+          normal = face_normal;
+          if (trail < 2) {
+            direction = .77f * direction + .23f * field;
+          }
+          const float3 projected = direction - math::dot(direction, normal) * normal;
+          if (math::length(projected) < 1e-7f) {
+            break;
+          }
+          const float3 tangent = math::normalize(projected);
+          constexpr float force[] = {.1f, .47f, 2.2f, .65f};
+          const float turn = (2 * rng.get_float() - 1) * force[trail] * turbulence;
+          direction = std::cos(turn) * tangent + std::sin(turn) * math::cross(normal, tangent);
+          point = pos + step * direction;
+        }
+        for (int i = first; i < segments.size(); i++) {
+          segments[i].total = length;
+        }
+        if (segments.size() > first) {
+          segments.last().tip = trail == 1 || trail == 3;
+        }
+      }
+    }
+    return segments.is_empty() ? "Move the emitter away from the boundary or adjust the field" : nullptr;
+  }
   for (const Handle &h : handles) {
     if (!bind(h.point, false) || (h.manual && !bind(h.point + h.tangent / 3, true))) {
       return "Cannot bind the path to visible surface triangles";
@@ -210,7 +329,7 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
   return nullptr;
 }
 
-float NativeSurfacePath::coverage(const float3 point, const float3 normal) const
+float NativeSurfacePath::coverage(const float3 point, const float3 normal, const int face) const
 {
   if (math::reduce_max(math::max(low - point, point - high)) > 2 * width) {
     return 0;
@@ -224,6 +343,25 @@ float NativeSurfacePath::coverage(const float3 point, const float3 normal) const
     const float3 delta = point - s.origin;
     const float depth = std::abs(math::dot(delta, s.normal));
     const float t = math::dot(delta, s.direction);
+    if (trails) {
+      if (components[face] != s.component) {
+        continue;
+      }
+      if (s.tip && math::dot(s.normal, normal) > .3f) {
+        const float distance = math::length(delta - s.direction * s.length);
+        value = std::max(value, std::clamp((1 - distance / (width * .57f)) * 6, 0.0f, 1.0f));
+      }
+      const float r = width * (trail == 0 ? .18f : .29f);
+      if (depth <= r * .55f && t >= -r && t <= s.length + r) {
+        const float offset = std::clamp(t, 0.0f, s.length);
+        const float progress = (s.start + offset) / s.total;
+        const float falloff = 1 - (trail == 2 ? .64f : .22f) * std::abs(2 * progress - 1);
+        const float ratio = math::length(delta - offset * s.direction) / (r * falloff);
+        const float mark = std::clamp((1 - ratio) * 18, 0.0f, 1.0f);
+        value = std::max(value, trail == 3 ? .18f * mark : mark);
+      }
+      continue;
+    }
     if (stitches) {
       if (depth <= 0.25f * s.length && std::abs(t) <= s.length) {
         const float longitudinal = std::max(std::abs(t) / s.length - 0.34f, 0.0f);
@@ -273,7 +411,19 @@ void native_path_properties(wmOperatorType *ot)
 {
   static const EnumPropertyItem tools[] = {
       {0, "NONE", 0, "None", ""}, {1, "RIBBON", 0, "Ribbon", ""}, {2, "STITCHES", 0, "Stitches", ""},
+      {3, "TRAILS", 0, "Particle Trails", ""},
       {0, nullptr, 0, nullptr, nullptr}};
+  static const EnumPropertyItem kinds[] = {
+      {0, "RAIN", 0, "Rain", ""}, {1, "DRIP", 0, "Drips", ""}, {2, "CRACK", 0, "Cracks", ""},
+      {3, "IMPACT", 0, "Impact Scatter", ""}, {0, nullptr, 0, nullptr, nullptr}};
+  static const float field[] = {0, 0, -1};
+  RNA_def_enum(ot->srna, "path_trail", kinds, 0, "Pattern", "");
+  RNA_def_float_vector(ot->srna, "path_field", 3, field, -1, 1, "Field", "", -1, 1);
+  RNA_def_int(ot->srna, "path_steps", 18, 2, 128, "Steps", "", 2, 128);
+  RNA_def_int(ot->srna, "path_particles", 5, 1, 48, "Particles", "", 1, 48);
+  RNA_def_int(ot->srna, "path_seed", 11, 0, INT_MAX, "Seed", "", 0, INT_MAX);
+  RNA_def_float(ot->srna, "path_travel", .65f, .0001f, FLT_MAX, "Travel", "", .0001f, 10);
+  RNA_def_float(ot->srna, "path_turbulence", .46f, 0, 1, "Turbulence", "", 0, 1);
   static const EnumPropertyItem profiles[] = {
       {0, "CONSTANT", 0, "Constant", ""}, {1, "BELL", 0, "Bell", ""}, {2, "PULSE", 0, "Pulse", ""},
       {0, nullptr, 0, nullptr, nullptr}};

@@ -94,3 +94,52 @@ with tempfile.TemporaryDirectory() as tmp:
     assert bpy.ops.material.surface_settings(load=False, path_index=0) == {'CANCELLED'}
     assert image().session_uid == uid
 print("PASS saved path handles, deformed surface, edited width, later fill and hidden anchor refusal")
+
+
+def trails(mode):
+    obj = setup()
+    # Separate the last two faces from the emitter by hiding one face.
+    obj.data.polygons[1].hide = True
+    surface = surf.Surface(obj, obj.data)
+    points = [handle(surface, .42, .55)]
+    opt = bpy.context.scene.material_surface
+    opt.native_tool, opt.trail = 'TRAILS', mode
+    opt.field = (1, 0, 0)
+    opt.particles, opt.steps, opt.seed = 7, 17, 92
+    opt.width, opt.travel = .24, 1.4
+    obj.data.materials[0] = bpy.data.materials.new("Particles")
+    assert bpy.ops.paint.native_layer(action='START', resolution=64) == {'FINISHED'}
+    bpy.context.view_layer.update()
+    stack = obj.active_material.native_paint
+
+    def pixels():
+        return np.array(stack.entries[stack.active_uid].image.pixels[3::4]).reshape(64, 64)
+
+    tools.paint_path(bpy.context, 'TRAILS', points)
+    first = pixels()
+    assert first.max() > .1 and not np.any(first[:, 16:])
+    opt.seed = 742
+    assert bpy.ops.material.surface_settings(load=True, path_index=0) == {'FINISHED'}
+    assert opt.seed == 92 and opt.trail == mode
+    assert bpy.ops.material.surface_settings(load=False, path_index=0) == {'FINISHED'}
+    np.testing.assert_array_equal(first, pixels())
+    opt.seed = 99
+    assert bpy.ops.material.surface_settings(load=False, path_index=0) == {'FINISHED'}
+    assert np.any(pixels() != first)
+    current = pixels()
+    opt.field = (0, 0, 0)
+    assert bpy.ops.material.surface_settings(load=False, path_index=0) == {'CANCELLED'}
+    np.testing.assert_array_equal(current, pixels())
+    opt.field, opt.steps, opt.particles = (1, 0, 0), 128, 48
+    try:
+        tools.paint_path(bpy.context, 'TRAILS', points * 2)
+    except RuntimeError as err:
+        assert '8192' in str(err)
+    else:
+        raise AssertionError('Accepted excessive steps')
+    np.testing.assert_array_equal(current, pixels())
+    print('PASS native emitter', mode, 'determinism, reseed, hidden boundary and limits')
+
+
+for mode in ('RAIN', 'DRIP', 'CRACK', 'IMPACT'):
+    trails(mode)

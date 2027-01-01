@@ -67,7 +67,7 @@ class Handles:
                         draw('LINE_LOOP', border, (.25, .75, 1., 1.))
                 except ValueError:
                     pass
-            if self.tool == 'TRAILS' and not self.editor:
+            if self.tool == 'TRAILS' and not self.editor and not bpy.context.object.active_material.native_paint.version:
                 from . import material_surface_source as source
                 try:
                     for trail in source.trails.integrate(self.surface, self.points, source.settings(opt)):

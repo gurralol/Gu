@@ -101,6 +101,12 @@ restores handles on the deformed surface. To adjust a saved path, choose
 **Load**, change settings, then **Apply Settings** on the same row. Later
 strokes replay in order. Restore hidden faces or changed topology first.
 
+**Particle Trails** records rain, drips, cracks and impact scatter. Place
+emitters, choose a world field and seed, then press Enter. Native trails
+use Blender’s random generator, so a legacy seed can produce a different
+pattern. The overlay marks the emitters. Reseeding and applying settings
+replaces just that trail. A stroke can take at most 8,192 particle steps.
+
 Expand **Recorded Strokes** to toggle individual gestures. The replay check
 compares the canvas against the packed original with its prior strokes applied.
 If other edits changed those pixels, further replay is refused. Use a separate

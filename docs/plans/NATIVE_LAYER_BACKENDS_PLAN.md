@@ -97,7 +97,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4q Compress native fill histories by row and verify full 2K Replace, mixed-format replay and malformed input.
 - [x] 16.4r Resolve world-space ribbons and stitches against visible triangles and record native coverage in both editors.
 - [x] 16.4s Keep surface handles and settings editable across save and deformation without dropping later recordings.
-- [ ] 16.4t Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4t Record native rain, drip, crack and impact paths with deterministic re-editing and connected-surface bounds.
+- [ ] 16.4u Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -741,6 +742,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 16.4r — All 32 native and surface CTests passed. Six ribbon/stitch fixtures matched the original coverage within 0.002 including loops, caps, profiles, stripes, taper and manual tangents. Foreground pick, cancel and undo/redo passed for both tools in both editors. Resolved replay is independent of geometry and brush changes. Handle re-editing follows.
 
 16.4s — Native paths and record tests passed after saving, reopening, deforming, changing width and toggling with a later fill intact. Hidden anchors refused changes. Both foreground editors passed picking, editing existing handles, cancellation and undo for ribbons and stitches. Surface Tools stores an independent recipe beside frozen coverage.
+
+16.4t — Rain, drip, crack and impact passed deterministic edits, reseed, hidden component separation, zero-field and step-limit refusal. Foreground editing, cancellation and undo passed in both editors. New trails use Blender RNG and show emitter handles. Legacy seed equivalence and matching trajectory overlay remain open.
 
 ## Part II — Harden and optimize native sculpt layers
 

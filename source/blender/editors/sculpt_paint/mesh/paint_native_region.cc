@@ -198,7 +198,7 @@ static const char *rasterize(const Mesh &mesh,
           const int index = y * size + x;
           if (path) {
             const float3 world = base + float(p) * edge_u + float(q) * edge_v;
-            coverage[index] = std::max(coverage[index], path->coverage(world, normal));
+            coverage[index] = std::max(coverage[index], path->coverage(world, normal, face));
             continue;
           }
           uint8_t &flags = seen[index];

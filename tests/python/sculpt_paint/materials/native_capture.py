@@ -128,10 +128,14 @@ def exercise():
         assert not any(op.bl_idname == name for op in window.modal_operators)
 
     before = np.array(canvas().pixels[:])
-    if '--region' in sys.argv or '--ribbon' in sys.argv or '--stitches' in sys.argv:
+    if '--region' in sys.argv or '--ribbon' in sys.argv or '--stitches' in sys.argv or '--trails' in sys.argv:
         path = '--region' not in sys.argv
         if path:
             ctx.scene.material_surface.native_tool = 'RIBBON' if '--ribbon' in sys.argv else 'STITCHES'
+            if '--trails' in sys.argv:
+                ctx.scene.material_surface.native_tool = 'TRAILS'
+                ctx.scene.material_surface.trail = 'IMPACT'
+                ctx.scene.material_surface.travel = .24
             ctx.scene.material_surface.width = .24
             ctx.scene.material_surface.spacing = .26
         with ctx.temp_override(area=area, region=region):

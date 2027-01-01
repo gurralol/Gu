@@ -83,7 +83,7 @@ class MaterialSurfaceSettings(PropertyGroup):
     travel: FloatProperty(name="Travel", min=.0001, default=.65, subtype='DISTANCE')
     turbulence: FloatProperty(name="Turbulence", subtype='FACTOR', min=0., max=1., default=.46)
     mode: EnumProperty(name="Region", items=MODES)
-    native_tool: EnumProperty(name="Tool", items=TOOLS[:3], update=_refresh_tools)
+    native_tool: EnumProperty(name="Tool", items=TOOLS[:3] + TOOLS[-1:], update=_refresh_tools)
     native_mode: EnumProperty(name="Region", items=MODES)
     action: EnumProperty(name="Coverage", items=[
         ('ADD', "Add", "Reveal the chosen area"), ('SUBTRACT', "Subtract", "Erase the chosen area"),
@@ -115,6 +115,10 @@ def stack_for(context):
             return stack
 
 
+NATIVE_FIELDS = {tool: tuple(key for key in source.FIELDS[tool] if key != 'opacity')
+                 for tool in ('RIBBON', 'STITCHES', 'TRAILS')}
+
+
 def native_canvas_key(obj, stack):
     entry = stack.entries.get(stack.active_uid)
     image = entry.image if entry else None
@@ -128,16 +132,24 @@ def path_data(stack, index):
     data = history.get(f'path_{index}') if hasattr(history, 'get') else None
     if (getattr(data, 'typecode', None) != 'd' or not 28 <= len(data) <= 4108 or
             (len(data)-12) % 8 or data[0] != 1 or not all(map(math.isfinite, data)) or
-            data[1] not in (0, 1) or data[2] not in (0, 1, 2) or data[3] not in (0, 1, 2) or
+            data[1] not in (0, 1, 2) or data[2] not in (0, 1, 2) or data[3] not in (0, 1, 2) or
             any(x not in (0, 1) for x in data[4:7]) or min(data[7:9]) <= 0):
         raise ValueError("Missing or damaged surface path")
-    tool = 'STITCHES' if data[1] else 'RIBBON'
+    tool = ('RIBBON', 'STITCHES', 'TRAILS')[int(data[1])]
     values = dict(profile=('CONSTANT', 'BELL', 'PULSE')[int(data[2])],
                   cap=('ROUND', 'FLAT', 'SQUARE')[int(data[3])], closed=bool(data[4]),
                   stripe=bool(data[5]), smooth=bool(data[6]), width=data[7], spacing=data[8],
                   taper=data[9], twist=data[10], phase=data[11])
+    start = 12
+    if tool == 'TRAILS':
+        if len(data) < 36 or data[12] not in (0, 1, 2, 3):
+            raise ValueError("Invalid trail recipe")
+        values.update(trail=source.trails.KINDS[int(data[12])][0], particles=int(data[13]),
+                      steps=int(data[14]), seed=int(data[15]), travel=data[16],
+                      turbulence=data[17], field=data[18:21])
+        start = 28
     points = []
-    for i in range(12, len(data), 8):
+    for i in range(start, len(data), 8):
         tangent, face, a, b, c, *weights = data[i:i+8]
         if (tangent not in (0, 1) or any(v < 0 or int(v) != v for v in (face, a, b, c)) or
                 min(weights) < -.001 or abs(sum(weights)-1) > .001):
@@ -166,7 +178,7 @@ def paint_path(context, tool, points, index=-1):
     paint = context.tool_settings.image_paint
     brush = paint.brush
     color = (paint.unified_paint_settings if not brush or brush.use_unified_color else brush).color
-    kwargs = {'path_' + field: getattr(opt, field) for field in source.FIELDS[tool]}
+    kwargs = {'path_' + field: getattr(opt, field) for field in NATIVE_FIELDS[tool]}
     result = bpy.ops.paint.native_record(
         'EXEC_DEFAULT', False, path_tool=tool, region_face=points[0]['face'], stroke=stroke,
         action='DRAW' if index < 0 else 'REPATH', index=max(0, index),
@@ -238,7 +250,7 @@ class MATERIAL_OT_surface_draw(Operator):
                     raise ValueError("Select the native path canvas")
                 self._tool, saved, values = path_data(native, self.path_index)
                 settings(context).native_tool = self._tool
-                for field in source.FIELDS[self._tool]:
+                for field in NATIVE_FIELDS[self._tool]:
                     setattr(settings(context), field, values[field])
             self._handles = None
             if self._tool in source.IMAGE_TOOLS and not settings(context).image:
@@ -365,7 +377,7 @@ class MATERIAL_OT_surface_settings(Operator):
                 tool, points, values = path_data(native, self.path_index)
                 if self.load:
                     opt.native_tool = tool
-                    for field in source.FIELDS[tool]:
+                    for field in NATIVE_FIELDS[tool]:
                         setattr(opt, field, values[field])
                 else:
                     if opt.native_tool != tool:
@@ -413,7 +425,7 @@ def draw_tools(layout, context):
                     command.path_index, command.load = i, load
         layout.prop(opt, 'native_tool', text="")
         if opt.native_tool != 'FILL':
-            for key in source.FIELDS[opt.native_tool]:
+            for key in NATIVE_FIELDS[opt.native_tool]:
                 if key in {'cap', 'taper'} and opt.closed:
                     continue
                 if opt.native_tool == 'RIBBON' and key in {'spacing', 'phase'} and not opt.stripe:

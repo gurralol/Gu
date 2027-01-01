@@ -16,17 +16,22 @@ struct NativeSurfacePath {
   struct Segment {
     float3 origin, direction, normal;
     float start, length;
+    int component = -1;
+    float total = 0;
+    bool tip = false;
   };
+  Array<int> components;
   Array<float3> positions;
   Vector<Segment> segments;
   Vector<double> recipe;
   float width, taper, spacing, phase, total;
   bool closed, stripe, stitches;
-  int profile, cap;
+  int profile, cap, trail;
+  bool trails;
   float3 low, high;
 
   const char *prepare(wmOperator &op, const Object &object, const Mesh &mesh, Span<bool> visible);
-  float coverage(float3 point, float3 normal) const;
+  float coverage(float3 point, float3 normal, int face) const;
 };
 
 void native_path_properties(wmOperatorType *ot);
