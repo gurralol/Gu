@@ -54,7 +54,7 @@ describe engine work only. This applies to 16.4o–16.4aa and most of 18.2b–18
 6. **B5.1 and B5.2:** inspection and export formats.
 7. **B3.2 to B3.6:** packs, shelf and custom smart materials.
 8. **B4.3 and B4.4:** Designer. This is the largest piece and is now a later project of its own.
-   B4.5 to B4.7, patterns, styles and other inputs, have no place in the order yet.
+   B4.6, the painting styles, comes before delivery. B4.5 and B4.7 are later ideas.
 9. **B5.3 to B5.5:** delivery, portable projects and scripting.
 
 The numbered tasks are in [Painting next steps](PAINTING_RESUME.md).

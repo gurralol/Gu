@@ -86,8 +86,8 @@ must work natively by the end of B. Keep the old backend removed.
 ### Tasks from the B1 check
 
 Build in this order: B2.1, B2.2, B3.1, B2.3, B2.4, the rest of B2, B4.1,
-B5.1, B5.2, the rest of B3, B5.3, B5.4, B5.5.
-B4.5 to B4.7 have no place in this order yet. B4.2 is optional and comes last. Each other task needs a
+B5.1, B5.2, the rest of B3, B4.6, B5.3, B5.4, B5.5.
+B4.5 and B4.7 are later ideas. B4.2 is optional. Each other task needs a
 control an artist can reach and a passing check.
 
 **B2 — Painting**
@@ -119,9 +119,7 @@ control an artist can reach and a passing check.
 **B4 — Procedural authoring**
 
 - [x] B4.1 Mesh map baking panel with high-poly sources, cages, tiles, progress and stale map warnings.
-- [ ] B4.5 Flow, scale and density brushes for paint patterns, pattern baking and thumbnails.
 - [ ] B4.6 Six style presets and Convert to Paint. Restore the style pixel checks.
-- [ ] B4.7 Garment, recorded wear, pose and shared-pattern inputs.
 
 **B5 — Integration and delivery**
 
@@ -137,6 +135,11 @@ control an artist can reach and a passing check.
       use it. Unfinished code is on the local branch `wip/painting-b4.2-sculpt-inputs`. It builds, but its tests
       do not pass yet.
 
+**Later ideas**
+
+- [ ] B4.5 Flow, scale and density brushes for paint patterns, pattern baking and thumbnails.
+- [ ] B4.7 Garment, recorded wear, pose and shared-pattern inputs.
+
 **Later project: Designer**
 
 Postponed, not dropped. The artist wants it later for many custom materials. Keep `tools/painting/phase_b` and
@@ -146,8 +149,8 @@ the C++ kernels as its starting point. The library must be able to take Designer
 - [ ] B4.4 Designer templates, groups, exchange and batch tools, and publishing graphs to the library.
 
 **Phase B is complete** when every feature in B1 has a working native path and
-a passing functional check, with no deferred features left except the optional B4.2
-and the Designer project. Run the full Part I
+a passing functional check, with no deferred features left except the optional B4.2,
+the later ideas and the Designer project. Run the full Part I
 character walkthrough across materials and UDIMs, including offline reopen,
 hidden masks, undo, rendering and export. Resolve any missing functionality
 before moving to C.
