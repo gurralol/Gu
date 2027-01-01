@@ -24,7 +24,8 @@ namespace blender::bke::material_paint {
 
 bool is_baked_generator(const PaintStackItem &item)
 {
-  if (ELEM(generator::kind(item),
+  if (generator::accumulation(generator::kind(item)) ||
+      ELEM(generator::kind(item),
            generator::Kind::Chips,
            generator::Kind::Expose,
            generator::Kind::Oxide,
@@ -34,6 +35,7 @@ bool is_baked_generator(const PaintStackItem &item)
     return true;
   }
   return item.kind == PAINT_STACK_EFFECT && ELEM(StringRef(item.role),
+                                                "MASK.ELEVATION",
                                                 "MASK.EDGE_BREAK",
                                                 "MASK.EDGE",
                                                 "MASK.WEAR",
@@ -188,6 +190,14 @@ static const char *validate_item(const PaintStackItem &item,
   if (item.image && !ELEM(item.kind, PAINT_STACK_TARGET, PAINT_STACK_MASK)) {
     return "Only masks and targets can own image sources";
   }
+  if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "BOUNDS")) {
+    if (!parent || parent->kind != PAINT_STACK_EFFECT ||
+        !(STREQ(parent->role, "MASK.ELEVATION") || generator::needs_position(generator::kind(*parent))))
+    {
+      return "Bounds require a position mask";
+    }
+    return nullptr;
+  }
   if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "UV_SETTINGS")) {
     if (!parent || generator::kind(*parent) == generator::Kind::None) {
       return "UV settings require a procedural mask";
@@ -227,7 +237,7 @@ static const char *validate_item(const PaintStackItem &item,
     case PAINT_STACK_TARGET:
       if (!parent || !ELEM(parent->kind, PAINT_STACK_CHANNEL, PAINT_STACK_EFFECT) ||
           (parent->kind == PAINT_STACK_EFFECT &&
-           (ELEM(StringRef(parent->role), "BREAKUP", "UV_SETTINGS") ||
+           (ELEM(StringRef(parent->role), "BREAKUP", "UV_SETTINGS", "BOUNDS") ||
             (generator::kind(*parent) != generator::Kind::None && !is_baked_generator(*parent)))))
       {
         return "Paint targets require a channel or effect";
@@ -253,7 +263,8 @@ const char *validate(const MaterialPaintData &stack)
   /* Each of these inputs has exactly one slot in an evaluation pass. Never
    * silently choose the first of two authored sources. */
   Set<std::pair<StringRef, StringRef>> channels;
-  Set<StringRef> masks, targets, adjustments, breakup, uv_settings;
+  Set<StringRef> masks, targets, adjustments, breakup, uv_settings, bounds;
+  Set<std::pair<StringRef, StringRef>> inputs;
   Map<StringRef, const PaintStackItem *> seen;
   for (const PaintStackItem &item : stack.items) {
     if (const char *error = validate_item(item, seen)) {
@@ -265,8 +276,25 @@ const char *validate(const MaterialPaintData &stack)
     if (item.kind == PAINT_STACK_MASK && !masks.add(item.parent_uid)) {
       return "Duplicate mask on a paint layer";
     }
-    if (item.kind == PAINT_STACK_TARGET && !targets.add(item.parent_uid)) {
-      return "Duplicate canvas on a paint channel";
+    if (item.kind == PAINT_STACK_TARGET) {
+      const auto kind = generator::kind(*seen.lookup(item.parent_uid));
+      if (generator::accumulation(kind)) {
+        const StringRef role(item.role);
+        if (!(ELEM(role, "NORMAL", "AO") ||
+              (generator::needs_position(kind) && role == "POSITION")) ||
+            !inputs.add({item.parent_uid, role}))
+        {
+          return "Invalid or duplicate accumulation map";
+        }
+      }
+      else if (!targets.add(item.parent_uid)) {
+        return "Duplicate canvas on a paint channel";
+      }
+    }
+    if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "BOUNDS") &&
+        !bounds.add(item.parent_uid))
+    {
+      return "Duplicate position bounds";
     }
     if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "UV_SETTINGS") &&
         !uv_settings.add(item.parent_uid))

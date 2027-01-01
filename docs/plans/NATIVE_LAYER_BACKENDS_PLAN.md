@@ -100,7 +100,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3f Evaluate editable object-space slope and directional masks from normal maps.
 - [x] 17.3g Evaluate eight editable UV detail masks with explicit size binding and compare to legacy UDIMs.
 - [x] 17.3h Combine mesh maps and UV generators for chips, exposure, oxidation, seam wear, highlights and curvature breakup.
-- [ ] 17.3i Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3i Evaluate dust, snow, mud, moss and elevation with packed position, normal and optional occlusion maps.
+- [ ] 17.3j Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -631,6 +632,8 @@ resident 2K case and 3635 to 375 ms for the streamed case. Both passed
 CPU parity and fallback. Seven GPU tests on each backend and the native
 GPU CTest passed. See [measurements](materials/NATIVE_BASELINE.md).
 This is a diagnostic compositor measurement on one RTX 4070.
+
+17.3i — Nineteen mapped masks matched CPU output within 1e-5 on two sparse tiles with anisotropic bounds, with and without AO. New weathering masks reopened exactly. Missing bounds and stale AO blocked conversion. Anchor, filters and breakup passed. Local directions only.
 
 ## Part II — Harden and optimize native sculpt layers
 

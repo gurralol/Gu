@@ -22,12 +22,28 @@ enum class Kind {
   Oxide,
   Seam,
   Highlight,
+  Dust,
+  Snow,
+  Mud,
+  Moss,
 };
 
 inline Kind kind(const PaintStackItem &item)
 {
   if (item.kind == PAINT_STACK_EFFECT) {
     const StringRef role(item.role);
+    if (role == "MASK.DUST") {
+      return Kind::Dust;
+    }
+    if (role == "MASK.SNOW") {
+      return Kind::Snow;
+    }
+    if (role == "MASK.MUD") {
+      return Kind::Mud;
+    }
+    if (role == "MASK.MOSS") {
+      return Kind::Moss;
+    }
     if (role == "MASK.CHIPS") {
       return Kind::Chips;
     }
@@ -69,6 +85,16 @@ inline Kind kind(const PaintStackItem &item)
     }
   }
   return Kind::None;
+}
+
+inline bool accumulation(const Kind kind)
+{
+  return kind == Kind::Dust || kind == Kind::Snow || kind == Kind::Mud || kind == Kind::Moss;
+}
+
+inline bool needs_position(const Kind kind)
+{
+  return kind == Kind::Mud || kind == Kind::Moss;
 }
 
 }  // namespace blender::bke::material_paint::generator

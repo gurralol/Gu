@@ -84,7 +84,7 @@ def test(tiles, folder):
     print("PASS packed maps, UV validity, levels, inversion, edge, stale rejection and reload", tiles)
 
 
-def generators(folder):
+def generators(folder, with_ao):
     from bl_operators import material_generators
     bpy.ops.wm.read_factory_settings()
     mat = bpy.context.object.active_material
@@ -112,9 +112,20 @@ def generators(folder):
             item.signature = 'MB3/test'
             item.image = paint_maps.packed_map(role, values, channel_packed=True)
             item.stale = False
+    for number in (1001, 1011):
+        for role in (('POSITION', 'AO') if with_ao else ('POSITION',)):
+            values = rng.random((64, 64, 4), dtype=np.float32)
+            values[:4, :, 3] = 0
+            values[30:34, :, 3] = 0
+            item = stack.maps.add()
+            item.name = map_key(role, number)
+            item.signature = 'MB3/test'
+            item.image = paint_maps.packed_map(role, values, channel_packed=True)
+            item.stale = False
     direction = (.3, -.4, .8)
     keys = ('EDGE', 'WEAR', 'RECESS', 'DIRT', 'THICKNESS', 'EDGE_BREAK', 'CHIPS', 'EXPOSE',
-            'OXIDE', 'SEAM', 'HIGHLIGHT', 'SLOPE', 'DIRECTIONAL', 'MATERIAL_ID')
+            'OXIDE', 'SEAM', 'HIGHLIGHT', 'DUST', 'SNOW', 'MUD', 'MOSS', 'ELEVATION',
+            'SLOPE', 'DIRECTIONAL', 'MATERIAL_ID')
     for i, key in enumerate(keys):
         material_generators.attach(layer, key, selection=3, strength=.85, seed=10+i, scale=3.9,
                                    world=False, direction=direction, angle=-.32,
@@ -131,7 +142,20 @@ def generators(folder):
     assert any("nonzero" in msg for msg in native_import.issues(mat))
     effects[-2].direction = direction
     assert any("reference size" in msg for msg in native_import.issues(mat))
-    copy = native_import.convert_copy(mat, reference_size=max(bpy.context.object.dimensions))
+    obj = bpy.context.object
+    for v in obj.data.vertices:
+        v.co.y *= .6
+    obj.data.update()
+    bpy.context.view_layer.update()
+    ref = max(obj.dimensions)
+    bounds = tuple(abs(x-y) for x, y in zip(obj.bound_box[6], obj.bound_box[0]))
+    assert any('bounds' in msg for msg in native_import.issues(mat, reference_size=ref))
+    if with_ao:
+        ao = stack.maps[map_key('AO', 1011)]
+        ao.stale = True
+        assert any('AO' in msg for msg in native_import.issues(mat, reference_size=ref, bounds=bounds))
+        ao.stale = False
+    copy = native_import.convert_copy(mat, reference_size=ref, bounds=bounds)
     bpy.context.object.active_material = copy
     native = copy.native_paint
     saved = {}
@@ -146,7 +170,7 @@ def generators(folder):
             assert np.any(alpha) and not np.any(alpha[:4]), selected.generator
             np.testing.assert_allclose(evaluate('height', 13, tile=number)[..., (0, 3)],
                                        expected, atol=1e-5, rtol=0, err_msg=selected.generator)
-        if selected.generator in {'CHIPS', 'EXPOSE', 'HIGHLIGHT', 'OXIDE', 'SEAM', 'EDGE_BREAK'}:
+        if selected.generator in keys[5:-3]:
             saved[selected.uid] = evaluate('height', tile=1011)
     uid = effects[-2].uid
     axis = next(item for item in native.entries if item.parent_uid == uid and item.kind == 'TARGET')
@@ -190,7 +214,7 @@ def generators(folder):
         entries[uid].hidden = False
         np.testing.assert_array_equal(evaluate('height', tile=1011), reference)
         entries[uid].hidden = True
-    print("PASS fourteen editable baked generators, sparse UVs, local radius refusal and cold reload")
+    print("PASS nineteen editable baked generators, sparse UVs, local radius refusal and cold reload")
 
 
 def uv_masks(folder):
@@ -246,5 +270,6 @@ def uv_masks(folder):
 with tempfile.TemporaryDirectory() as tmp:
     for tiles in ((1001,), (1001, 1011)):
         test(tiles, Path(tmp))
-    generators(Path(tmp))
+    for with_ao in (True, False):
+        generators(Path(tmp), with_ao)
     uv_masks(Path(tmp))

@@ -94,6 +94,10 @@ these masks from a legacy material, pass the longest object dimension as
 `reference_size` to `convert_copy`. Resizing the model later keeps the same
 UV spacing. Slope and Directional Falloff use packed object-space normals.
 Set a nonzero direction with the three axis controls.
+Dust and snow also use normals. Mud and moss need both normals and position.
+These four masks use ambient occlusion when present. Refresh stale tiles
+before conversion. For elevation, mud and moss, pass `bounds=(dx, dy, dz)`
+to `convert_copy` using the local bounding box extents along each axis.
 
 Use **Add Breakup** on an anchor or threshold mask to vary the signal before
 thresholding. Scale must be at least 0.01. Seed must be a whole number from

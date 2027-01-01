@@ -532,7 +532,8 @@ def draw_native_effects(layout, stack, layer):
             'MASK.SOURCE', 'MASK.PAINT', 'MASK.MAP', 'MASK.LEVEL_MAP', 'MASK.EDGE', 'MASK.WEAR',
             'MASK.RECESS', 'MASK.DIRT', 'MASK.MATERIAL_ID', 'MASK.THICKNESS', 'MASK.SLOPE',
             'MASK.DIRECTIONAL', 'MASK.HIGHLIGHT', 'MASK.EDGE_BREAK', 'MASK.SEAM', 'MASK.CHIPS',
-            'MASK.EXPOSE', 'MASK.OXIDE'}
+            'MASK.EXPOSE', 'MASK.OXIDE', 'MASK.DUST', 'MASK.SNOW', 'MASK.MUD', 'MASK.MOSS',
+            'MASK.ELEVATION'}
         procedural = item.kind == 'EFFECT' and target == 'MASK' and kind in _NATIVE_GENERATORS
         if mask_image or procedural:
             title = item.name
@@ -560,7 +561,8 @@ def draw_native_effects(layout, stack, layer):
         settings = box.column(align=True)
         settings.active = not item.hidden
         settings.prop(item, 'opacity', text="Strength" if anchor else "Mix", slider=True)
-        if procedural or (mask_image and kind in {'HIGHLIGHT', 'CHIPS', 'EXPOSE', 'SEAM', 'OXIDE'}):
+        accumulation = kind in {'DUST', 'SNOW', 'MUD', 'MOSS'}
+        if procedural or (mask_image and (accumulation or kind in {'HIGHLIGHT', 'CHIPS', 'EXPOSE', 'SEAM', 'OXIDE'})):
             uv = next((e for e in stack.entries if e.parent_uid == item.uid and e.role == 'UV_SETTINGS'), None)
             if uv:
                 settings.prop(uv, 'value', index=0, text="Frequency")
@@ -570,13 +572,16 @@ def draw_native_effects(layout, stack, layer):
             else:
                 settings.label(text="Missing UV settings", icon='ERROR')
         if mask_image:
-            canvas = next((e for e in stack.entries if e.parent_uid == item.uid and e.kind == 'TARGET'), None)
+            sources = [e for e in stack.entries if e.parent_uid == item.uid and e.kind == 'TARGET']
+            canvas = next((e for e in sources if not accumulation or e.role == 'NORMAL'), None)
             if canvas and canvas.image:
                 if kind != 'PAINT':
-                    settings.label(text=canvas.image.name, icon='IMAGE_DATA', translate=False)
+                    for source in sources:
+                        if source.image:
+                            settings.label(text=source.image.name, icon='IMAGE_DATA', translate=False)
                     if kind == 'MATERIAL_ID':
                         settings.prop(canvas, 'value', index=0, text="Material ID")
-                    elif kind in {'SLOPE', 'DIRECTIONAL', 'HIGHLIGHT'}:
+                    elif accumulation or kind in {'SLOPE', 'DIRECTIONAL', 'HIGHLIGHT', 'ELEVATION'}:
                         for index, axis in enumerate("XYZ"):
                             settings.prop(canvas, 'value', index=index, text="Direction " + axis)
                 else:

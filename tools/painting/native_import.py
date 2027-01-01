@@ -354,9 +354,22 @@ def uv_settings(effect, reference_size):
     return high, effect.seed, effect.angle, frequency - high
 
 
-MAPPED_DETAILS = {'CHIPS', 'EXPOSE', 'OXIDE', 'SEAM', 'HIGHLIGHT'}
+ACCUMULATION = {'DUST', 'SNOW', 'MUD', 'MOSS'}
+POSITION_MASKS = {'ELEVATION', 'MUD', 'MOSS'}
+DIRECTION_MASKS = {'SLOPE', 'DIRECTIONAL', 'HIGHLIGHT', 'ELEVATION'} | ACCUMULATION
+MAPPED_DETAILS = {'CHIPS', 'EXPOSE', 'OXIDE', 'SEAM', 'HIGHLIGHT'} | ACCUMULATION
+
+
+def extra_maps(stack, mapped):
+    if mapped in ACCUMULATION:
+        if mapped in POSITION_MASKS:
+            yield 'POSITION'
+        if any(m.name == 'AO' or m.name.startswith('AO.') for m in stack.maps):
+            yield 'AO'
+
 
 BAKED_GENERATORS = {
+    **dict.fromkeys(ACCUMULATION, 'NORMAL'), 'ELEVATION': 'POSITION',
     'CHIPS': 'CURVATURE', 'EXPOSE': 'CURVATURE', 'OXIDE': 'CAVITY', 'SEAM': 'CURVATURE',
     'EDGE_BREAK': 'CURVATURE', 'HIGHLIGHT': 'NORMAL',
     'SLOPE': 'NORMAL', 'DIRECTIONAL': 'NORMAL',
@@ -381,9 +394,9 @@ def map_input(effect):
 def check_generator(stack, effect, role):
     from bl_operators import material_generators, paint_maps
     from bl_operators.material_bake import map_key
-    if effect.generator in {'SLOPE', 'DIRECTIONAL', 'HIGHLIGHT'}:
+    if effect.generator in DIRECTION_MASKS:
         if effect.world:
-            raise ValueError(f"{effect.name} requires world-space normals")
+            raise ValueError(f"{effect.name} requires world-space evaluation")
         length = hypot(*effect.direction)
         if not isfinite(length) or length <= 1e-8:
             raise ValueError(f"{effect.name} requires a finite nonzero direction")
@@ -431,7 +444,7 @@ def copy_map(stack, role):
         raise
 
 
-def issues(material, *, reference_size=None):
+def issues(material, *, reference_size=None, bounds=None):
     """Report unsupported features before allocating IDs or changing any source."""
     if material.native_paint.version:
         yield "Already converted"
@@ -478,6 +491,12 @@ def issues(material, *, reference_size=None):
                     if mapped in UV_GENERATORS:
                         uv_settings(effect, reference_size)
                         continue
+                    if mapped in POSITION_MASKS and (
+                            bounds is None or len(bounds) != 3 or
+                            not all(isfinite(x) and 0 <= x <= 3.4e38 for x in bounds)):
+                        raise ValueError(f"{effect.name} requires three local bounds extents")
+                    for extra in extra_maps(stack, mapped):
+                        tuple(map_tiles(stack, extra))
                     if mapped in MAPPED_DETAILS:
                         uv_settings(effect, reference_size)
                     if mapped == 'EDGE_BREAK' and effect.noise and uv_settings(effect, reference_size)[0] < .01:
@@ -526,10 +545,10 @@ def key(uid, role):
     return uuid5(NAMESPACE_URL, f"gu-paint/{uid}/{role}").hex
 
 
-def convert_copy(material, *, detach=True, reference_size=None):
+def convert_copy(material, *, detach=True, reference_size=None, bounds=None):
     """Detach verified legacy outputs on the copy. Use detach=False only for graph comparisons."""
     # Bind UV spacing only on explicit request, using the longest object dimension.
-    errors = tuple(issues(material, reference_size=reference_size))
+    errors = tuple(issues(material, reference_size=reference_size, bounds=bounds))
     if errors:
         raise ValueError('\n'.join(errors))
     result = material.copy()
@@ -617,9 +636,19 @@ def convert_copy(material, *, detach=True, reference_size=None):
                                         role=map_role, uid=key(effect.uid, 'image'))
                     if mapped == 'MATERIAL_ID':
                         target.value = (effect.selection, 0, 0, 0)
-                    elif mapped in {'SLOPE', 'DIRECTIONAL', 'HIGHLIGHT'}:
+                    elif mapped in DIRECTION_MASKS:
                         target.value = (*effect.direction, 0)
                     target.locked = effect.kind != 'PAINT'
+                    for extra in extra_maps(legacy, mapped):
+                        if extra not in maps:
+                            maps[extra] = copy_map(legacy, extra)
+                        aux = native.add('TARGET', image=maps[extra], parent_uid=anchor.uid,
+                                         role=extra, uid=key(effect.uid, 'image/' + extra))
+                        aux.locked = True
+                    if mapped in POSITION_MASKS:
+                        extent = native.add('EFFECT', name='Bounds', parent_uid=anchor.uid,
+                                            role='BOUNDS', uid=key(effect.uid, 'bounds'))
+                        extent.value = (*bounds, 0)
                     if mapped == 'MAP':
                         anchor.invert = effect.invert
                         anchor.opacity = effect.mix

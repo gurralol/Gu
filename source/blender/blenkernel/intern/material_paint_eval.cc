@@ -97,6 +97,11 @@ struct Plane {
     return floats ? floats[pixel * 4 + 3] : bytes[pixel * 4 + 3] / 255.0f;
   }
 
+  float3 data_rgb(const int64_t pixel) const
+  {
+    return floats ? float3(floats + pixel * 4) : float3(bytes + pixel * 4) / 255.0f;
+  }
+
   float3 color(const int64_t pixel) const
   {
     if (floats) {
@@ -552,7 +557,32 @@ struct EffectCompiler {
     return float(full) == settings.value[0] ? full : settings.value[0];
   }
 
-  const char *procedural_mask(const PaintStackItem &item, MaskField &field)
+  struct MaskMaps {
+    Plane primary;
+    Plane position;
+    Plane ao;
+    double3 axis = double3(0);
+
+    float elevation(const int64_t i) const
+    {
+      const Plane &map = position.empty() ? primary : position;
+      return float(0.5 + math::dot(double3(map.data_rgb(i) - 0.5f), axis));
+    }
+
+    float coverage(const int64_t i) const
+    {
+      float valid = primary.alpha(i);
+      if (!position.empty()) {
+        valid = std::min(valid, position.alpha(i));
+      }
+      if (!ao.empty()) {
+        valid = std::min(valid, ao.alpha(i));
+      }
+      return valid;
+    }
+  };
+
+  const char *procedural_mask(const PaintStackItem &item, MaskField &field, const MaskMaps &maps)
   {
     using generator::Kind;
     const PaintStackItem *settings = child(stack, item, PAINT_STACK_EFFECT, "UV_SETTINGS");
@@ -585,6 +615,12 @@ struct EffectCompiler {
       second.emplace(
           size, tile, frequency * (oxide ? 2.5 : 4.0), (seed + (oxide ? 37 : 13)) % 16777216);
     }
+    else if (generator::accumulation(kind)) {
+      first.emplace(size, tile, frequency * 1.7, seed);
+      if (generator::needs_position(kind)) {
+        second.emplace(size, tile, frequency * 0.38, (seed + 51) % 16777216);
+      }
+    }
     else if (kind == Kind::Highlight) {
       first.emplace(size, tile, frequency, seed);
     }
@@ -602,6 +638,23 @@ struct EffectCompiler {
     const auto fract = [](const double x) { return x - std::floor(x); };
     const auto square = [](const double x) { return x * x; };
     const auto sample = [&](const int64_t i) -> float {
+      if (generator::accumulation(kind)) {
+        const float up = (*field)[i];
+        const float occlusion = maps.ao.empty() ? 0.0f : 1.0f - maps.ao.scalar(i, false);
+        const float fine = 0.5f + (*first)[i];
+        if (kind == Kind::Dust) {
+          return up * 0.73f + occlusion * 0.23f + fine * 0.27f;
+        }
+        if (kind == Kind::Snow) {
+          return up + (fine - 0.5f) * 0.24f + occlusion * 0.08f;
+        }
+        const float broad = 0.5f + (*second)[i];
+        const float low = 1 - maps.elevation(i);
+        if (kind == Kind::Mud) {
+          return low * 0.76f + 0.32f * (broad - 0.5f) + 0.21f * fine + 0.16f * occlusion;
+        }
+        return 0.23f * low + 0.22f * up + 0.34f * broad + 0.18f * fine + 0.23f * occlusion;
+      }
       if (kind == Kind::Highlight) {
         const float band = std::nearbyint((*field)[i] * 5) / 5;
         return band + 0.15f * ((0.5f + (*first)[i]) - 0.5f);
@@ -673,9 +726,11 @@ struct EffectCompiler {
     return nullptr;
   }
 
-  const char *mask_image(const PaintStackItem &item, MaskField &field, Plane &validity)
+  const char *mask_image(const PaintStackItem &item, MaskField &field, MaskMaps &maps)
   {
-    const PaintStackItem *target = child(stack, item, PAINT_STACK_TARGET);
+    const auto kind = generator::kind(item);
+    const bool accumulation = generator::accumulation(kind);
+    const PaintStackItem *target = child(stack, item, PAINT_STACK_TARGET, accumulation ? "NORMAL" : "");
     Plane plane;
     if (!target || !load_plane(pool, *target->image, tile, stack.resolution, plane)) {
       return "Missing mask source or tile";
@@ -690,9 +745,36 @@ struct EffectCompiler {
                      ELEM(StringRef(item.role), "MASK.MAP", "MASK.LEVEL_MAP");
     const bool recess = ELEM(StringRef(item.role), "MASK.RECESS", "MASK.DIRT", "MASK.OXIDE");
     const bool selection = STREQ(item.role, "MASK.MATERIAL_ID");
-    const bool slope = ELEM(StringRef(item.role), "MASK.SLOPE", "MASK.HIGHLIGHT");
+    const bool slope = accumulation || ELEM(StringRef(item.role), "MASK.SLOPE", "MASK.HIGHLIGHT");
+    const bool elevation = STREQ(item.role, "MASK.ELEVATION");
     const bool directional = STREQ(item.role, "MASK.DIRECTIONAL");
     float3 axis(target->value);
+    if (accumulation) {
+      if (const PaintStackItem *ao = child(stack, item, PAINT_STACK_TARGET, "AO")) {
+        if (!load_plane(pool, *ao->image, tile, stack.resolution, maps.ao)) {
+          return "Missing occlusion map or tile";
+        }
+      }
+      if (generator::needs_position(kind)) {
+        const PaintStackItem *pos = child(stack, item, PAINT_STACK_TARGET, "POSITION");
+        if (!pos || !load_plane(pool, *pos->image, tile, stack.resolution, maps.position)) {
+          return "Missing position map or tile";
+        }
+      }
+    }
+    if (elevation || generator::needs_position(kind)) {
+      const PaintStackItem *bounds = child(stack, item, PAINT_STACK_EFFECT, "BOUNDS");
+      if (!bounds) {
+        return "Missing position bounds";
+      }
+      const float3 extent(bounds->value);
+      maps.axis = double3(axis) * double3(extent);
+      const double length = math::reduce_add(math::abs(maps.axis));
+      if (!std::isfinite(length) || math::reduce_min(extent) < 0) {
+        return "Invalid elevation bounds or direction";
+      }
+      maps.axis /= std::max(length, 1e-8);
+    }
     if (slope || directional) {
       const float length = math::length(axis);
       if (!std::isfinite(length) || length <= 1e-8f) {
@@ -707,7 +789,7 @@ struct EffectCompiler {
       return "Material ID must be an integer from 0 to 16777215";
     }
     if (map) {
-      validity = plane;
+      maps.primary = plane;
     }
     threading::parallel_for(field->index_range(), 4096, [&](const IndexRange range) {
       for (const int64_t i : range) {
@@ -718,11 +800,12 @@ struct EffectCompiler {
         else if (selection) {
           value = float(value == selected);
         }
+        else if (elevation) {
+          value = maps.elevation(i);
+        }
         else if (slope || directional) {
           /* Packed normals are linear data independent of UV coverage. */
-          const float3 rgb = plane.floats ? float3(plane.floats + i * 4) :
-                                            float3(plane.bytes + i * 4) / 255.0f;
-          const float3 normal = 2.0f * rgb - 1.0f;
+          const float3 normal = 2.0f * plane.data_rgb(i) - 1.0f;
           const float cosine = math::dot(normal, axis) / std::max(math::length(normal), 1e-8f);
           value = 0.5f + 0.5f * std::clamp(cosine, -1.0f, 1.0f);
           if (directional) {
@@ -773,14 +856,14 @@ struct EffectCompiler {
         continue;
       }
       MaskField input;
-      Plane validity;
+      MaskMaps maps;
       if (image) {
-        if (const char *error = mask_image(item, input, validity)) {
+        if (const char *error = mask_image(item, input, maps)) {
           return error;
         }
       }
       if (procedural) {
-        if (const char *error = procedural_mask(item, input)) {
+        if (const char *error = procedural_mask(item, input, maps)) {
           return error;
         }
       }
@@ -849,8 +932,8 @@ struct EffectCompiler {
             const float smooth = supported ? t * t * (3 - 2 * t) : 0;
             value = item.opacity * ((item.flags & Invert) ? 1 - smooth : smooth);
           }
-          if (!validity.empty()) {
-            value *= validity.alpha(i);
+          if (!maps.primary.empty()) {
+            value *= maps.coverage(i);
           }
           const float previous = first ? 1.0f : (*result)[i];
           const float combined = first ? value : combine_mask(item.blend, previous, value);
@@ -879,7 +962,7 @@ const char *EffectCompiler::compile(const StringRef role,
   }
   for (const PaintStackItem &item : stack.items) {
     if (item.kind == PAINT_STACK_EFFECT &&
-        !ELEM(StringRef(item.role), "ADJUST", "BREAKUP", "UV_SETTINGS") &&
+        !ELEM(StringRef(item.role), "ADJUST", "BREAKUP", "UV_SETTINGS", "BOUNDS") &&
         !is_image_mask(item) && generator::kind(item) == generator::Kind::None &&
         motif_kind(item.role) == Motif::None && filter::kind(item) == filter::Kind::None)
     {
