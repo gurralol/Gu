@@ -121,6 +121,26 @@ def target(context):
     return obj
 
 
+def map_signature(mesh, slots, size):
+    """Hash of everything a mesh map depends on, to reuse it while the mesh is unchanged."""
+    import hashlib
+    import numpy as np
+    digest = hashlib.sha256(repr((sorted(slots), size)).encode())
+
+    def add(items, name, dtype, width=1):
+        values = np.empty(len(items)*width, dtype=dtype)
+        items.foreach_get(name, values)
+        digest.update(values.tobytes())
+
+    add(mesh.vertices, 'co', np.float32, 3)
+    add(mesh.corner_normals, 'vector', np.float32, 3)
+    add(mesh.loops, 'vertex_index', np.int32)
+    add(mesh.polygons, 'loop_start', np.int32)
+    add(mesh.polygons, 'material_index', np.int32)
+    add(mesh.uv_layers.active.uv, 'vector', np.float32, 2)
+    return digest.hexdigest()
+
+
 def native_recipe(context, mat, action, *, required=None, **settings):
     """Stage destination bakes before installing the group or wear mask."""
     from .paint_maps import packed_map, rasterize
@@ -160,9 +180,14 @@ def native_recipe(context, mat, action, *, required=None, **settings):
                     raise ValueError(f"Bind a packed {role} map for all tiles")
                 if mesh is None:
                     mesh = evaluated.to_mesh()
-                rgba = rasterize(mesh, slots, stack.resolution, role)
-                image = packed_map(role, rgba, channel_packed=True)
-                created.append(image)
+                    signature = map_signature(mesh, slots, stack.resolution)
+                image = next((item.image for item in stack.entries if item.image and item.role == role
+                              and item.image.get("gu_map_signature") == signature), None)
+                if image is None:
+                    rgba = rasterize(mesh, slots, stack.resolution, role)
+                    image = packed_map(role, rgba, channel_packed=True)
+                    image["gu_map_signature"] = signature
+                    created.append(image)
             ids[index] = image.session_uid
         if bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action=action,
                                       uid=layer.uid, **settings) != {'FINISHED'}:
@@ -195,6 +220,103 @@ class MATERIAL_OT_apply_steel(bpy.types.Operator):
             self.report({'WARNING'}, str(error))
             return {'CANCELLED'}
         return {'FINISHED'}
+
+
+# Groups of smart masks with the mesh maps that each one reads.
+SMART_MASKS = (
+    ("Edges", (
+        ('WEAR', "Convex Wear", ('CURVATURE',)),
+        ('EDGE', "Edge Band", ('CURVATURE',)),
+        ('EDGE_BREAK', "Curvature Breakup", ('CURVATURE',)),
+        ('CHIPS', "Paint Chips", ('CURVATURE',)),
+        ('EXPOSE', "Metal Exposure", ('CURVATURE',)),
+        ('SEAM', "Thread Abrasion", ('CURVATURE',)),
+    )),
+    ("Cavities", (
+        ('DIRT', "Cavity Dirt", ('CAVITY',)),
+        ('RECESS', "Recess Depth", ('CAVITY',)),
+        ('OXIDE', "Patchy Oxidation", ('CAVITY',)),
+    )),
+    ("Direction", (
+        ('DUST', "Upward Dust", ('NORMAL', 'AO')),
+        ('RUNOFF', "Runoff", ('NORMAL', 'POSITION', 'AO')),
+        ('STREAKS', "Directional Streaks", ('POSITION',)),
+        ('SLOPE', "Slope", ('NORMAL',)),
+        ('ELEVATION', "Elevation", ('POSITION',)),
+        ('HIGHLIGHT', "Painted Highlight", ('NORMAL',)),
+    )),
+    ("Surface", (
+        ('SCRATCH', "Scratches", ()),
+        ('PORES', "Pores", ()),
+        ('WOOD', "Wood Grain", ()),
+    )),
+)
+_MASK_MAPS = {key: maps for _, masks in SMART_MASKS for key, _, maps in masks}
+
+SMART_MATERIALS = (
+    ('offline-smart-002', "Tarnished Brass", ('OXIDE', 'DIRT', 'EXPOSE')),
+    ('offline-smart-003', "Worn Satchel Leather", ('PORES', 'SEAM', 'DIRT')),
+    ('offline-smart-004', "Dusty Stone", ('STREAKS', 'DIRT', 'DUST')),
+    ('offline-smart-005', "Glazed Pottery", ('ELEVATION', 'RUNOFF', 'CHIPS')),
+    ('offline-smart-006', "Hand-Painted Wood", ('WOOD', 'SCRATCH', 'HIGHLIGHT')),
+)
+
+
+class SmartRecipe:
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        mat = getattr(context.object, "active_material", None)
+        return bool(mat and mat.is_editable and native_layer(mat.native_paint))
+
+    def install(self, context, action, key, masks):
+        required = {role for mask in masks for role in _MASK_MAPS[mask]}
+        context.window.cursor_set('WAIT')
+        try:
+            native_recipe(context, context.object.active_material, action, required=required, effect=key)
+        except (RuntimeError, ValueError, MemoryError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        finally:
+            context.window.cursor_set('DEFAULT')
+        return {'FINISHED'}
+
+
+class MATERIAL_OT_smart_mask(SmartRecipe, bpy.types.Operator):
+    """Limit the selected layer with a mask that follows the shape of the mesh"""
+    bl_idname = "material.smart_mask"
+    bl_label = "Add Smart Mask"
+
+    kind: EnumProperty(name="Mask", items=[(key, name, "") for _, masks in SMART_MASKS for key, name, _ in masks])
+
+    def execute(self, context):
+        return self.install(context, 'SHELF_MASK', self.kind, (self.kind,))
+
+
+class MATERIAL_OT_smart_material(SmartRecipe, bpy.types.Operator):
+    """Add a group of editable layers above the selected layer, with masks that follow the shape of the mesh"""
+    bl_idname = "material.smart_material"
+    bl_label = "Add Smart Material"
+
+    kind: EnumProperty(name="Material", items=[(key, name, "") for key, name, _ in SMART_MATERIALS])
+
+    def execute(self, context):
+        masks = next(masks for key, _, masks in SMART_MATERIALS if key == self.kind)
+        stack = context.object.active_material.native_paint
+        status = self.install(context, 'SHELF_MATERIAL', self.kind, masks)
+        if status == {'FINISHED'}:
+            # Place it beside the smart material of the selected layer, not inside.
+            folder = stack.entries[native_layer(stack).parent_uid]
+            outer = stack.entries.get(folder.parent_uid)
+            while outer and not outer.role:
+                outer = stack.entries.get(outer.parent_uid)
+            if outer:
+                active = stack.active_uid
+                bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='MOVE', uid=folder.uid,
+                                           source_uid=outer.uid, location='ABOVE')
+                bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='SELECT', uid=active)
+        return status
 
 
 class MATERIAL_OT_native_steel_controls(bpy.types.Operator):
@@ -268,7 +390,14 @@ class MATERIAL_OT_set_batch(bpy.types.Operator):
         return {'FINISHED'}
 
 
-classes = (MATERIAL_OT_set_batch, MATERIAL_OT_apply_steel, MATERIAL_OT_native_steel_controls, MATERIAL_OT_bind_native_map)
+classes = (
+    MATERIAL_OT_set_batch,
+    MATERIAL_OT_apply_steel,
+    MATERIAL_OT_smart_mask,
+    MATERIAL_OT_smart_material,
+    MATERIAL_OT_native_steel_controls,
+    MATERIAL_OT_bind_native_map,
+)
 
 
 def register():

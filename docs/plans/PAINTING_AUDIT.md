@@ -94,8 +94,8 @@ day. "Ran" means a one-off check for this audit.
 | Aligned clone across channels | M12.6, 16.4y | `native_reach` | B2.4 |
 | Rain, drip, crack and impact trails | M12.8, 16.4t | `native_reach`, drips only | B2.4 |
 | UDIM canvases: painting, layers, live output and export work, but Start Painting always makes one tile | P10.5, M13.1 | `native_sparse`, `bl_paint_stack_multi_udim`. Starting on two-tile UVs made one image, and Add Tile refused it | B2.5 |
-| 18 smart masks such as edge wear, dirt, dust and runoff | P8.5, P8.7, M7.2–7.5, 18.2x | `native_reach` (`SHELF_MASK`) | B3.1 |
-| Five core smart materials: brass, leather, stone, pottery, wood | M7.5, 18.2y | `native_reach` (`SHELF_MATERIAL`) | B3.1 |
+| 18 smart masks such as edge wear, dirt, dust and runoff | P8.5, P8.7, M7.2–7.5, 18.2x | Done: Smart Mask menu, maps made and reused automatically on one tile. `native_smart` and a window check | B3.1 |
+| Five core smart materials: brass, leather, stone, pottery, wood | M7.5, 18.2y | Done: Smart Material menu. `native_smart` and a window check | B3.1 |
 | Image textures as fills, masks or patterns. The evaluator reads them; no native command creates them | M5.7, 17.2e, 17.3r | Code only: `UV_FILL` in `material_paint.cc:313`, no `UV_FILL` in `paint_native_layer.cc` | B2.6 |
 
 ### Partly works

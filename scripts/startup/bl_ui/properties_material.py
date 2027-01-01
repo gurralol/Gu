@@ -926,6 +926,27 @@ def native_command(layout, action, text, uid="", icon='NONE', **settings):
     return op
 
 
+class MATERIAL_MT_smart_mask(Menu):
+    bl_label = "Add Smart Mask"
+
+    def draw(self, context):
+        from bl_operators.material_native import SMART_MASKS
+        for title, masks in SMART_MASKS:
+            self.layout.label(text=title)
+            for key, name, _ in masks:
+                self.layout.operator('material.smart_mask', text=name).kind = key
+
+
+class MATERIAL_MT_smart_material(Menu):
+    bl_label = "Add Smart Material"
+
+    def draw(self, context):
+        from bl_operators.material_native import SMART_MATERIALS
+        for key, name, _ in SMART_MATERIALS:
+            self.layout.operator('material.smart_material', text=name).kind = key
+        self.layout.operator('material.apply_steel')
+
+
 class MATERIAL_MT_native_add(Menu):
     bl_label = "Add Layer"
 
@@ -940,7 +961,7 @@ class MATERIAL_MT_native_add(Menu):
         layout.separator()
         layout.menu("MATERIAL_MT_native_pattern_layer", text="Pattern", icon='TEXTURE')
         native_command(layout, 'STYLE', "Stylization", icon='SHADERFX', name=native_name(stack, "Stylization"))
-        layout.operator('material.apply_steel', icon='MATERIAL')
+        layout.menu("MATERIAL_MT_smart_material", text="Smart Material", icon='MATERIAL')
 
 
 class MATERIAL_MT_native_layer(Menu):
@@ -972,6 +993,7 @@ class MATERIAL_MT_native_effects(Menu):
         layer = native_selection(stack)
         if not layer or layer.kind != 'LAYER':
             return
+        layout.menu("MATERIAL_MT_smart_mask", text="Smart Mask", icon='MOD_MASK')
         layout.menu("MATERIAL_MT_native_generator", text="Procedural Mask", icon='TEXTURE')
         layout.menu("MATERIAL_MT_native_filter", text="Filter", icon='SHADERFX')
         layout.menu("MATERIAL_MT_native_anchor", text="Follow Another Layer", icon='LINKED')
@@ -1367,6 +1389,8 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
 
 
 classes = (
+    MATERIAL_MT_smart_mask,
+    MATERIAL_MT_smart_material,
     MATERIAL_MT_native_add,
     MATERIAL_MT_native_layer,
     MATERIAL_MT_native_effects,

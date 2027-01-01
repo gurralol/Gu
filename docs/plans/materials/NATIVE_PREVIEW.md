@@ -42,6 +42,12 @@ project converter.
    Fill layers have checkboxes and values for each channel. They cannot be
    brushed directly. Use **Add Mask**, then draw to reveal and Ctrl-drag to
    hide. Brushing a fill in 3D offers the same choice.
+   **Smart Material** in the same menu adds a group of editable layers: brass,
+   leather, stone, pottery, wood or weathered steel. **Smart Mask** in the plus
+   beside Effects limits the selected layer to edges, cavities, upward faces,
+   scratches and more, 18 in all. Both read the shape of the mesh. The maps
+   are made the first time and reused until the mesh changes. With UDIM tiles,
+   bind the maps by hand first.
 4. Standard Principled materials show the paint automatically. For a custom
    shader, choose **Show on Model**. The **More** menu holds Inspect Channel,
    Save Material Asset, Bind Mesh Map, **Reconnect Live Preview**, **Use Fixed
