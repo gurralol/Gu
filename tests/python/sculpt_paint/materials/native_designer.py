@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Native graph refresh never replaces the artist's veil or stroke history."""
+from pathlib import Path
+import sys
+import tempfile
+
+import bpy
+import numpy as np
+from bl_operators import material_designer as md, material_graph_paint as gp
+
+sys.path.insert(0, str(Path(__file__).parent))
+from native_eval import evaluate
+
+
+def stack():
+    return bpy.context.object.active_material.native_paint
+
+
+def instance():
+    return gp.native_instance(stack(), gp.native_layer(stack()))
+
+
+def coverage():
+    return stack().entries[stack().active_uid].image
+
+
+ctx = bpy.context
+ctx.object.active_material.node_tree.nodes.clear()
+assert bpy.ops.paint.native_layer(action='START', resolution=64) == {'FINISHED'}
+tree = md.new("Bronze")
+base = md.add(tree, "COLOR", R=.8, G=.5, B=.25, A=.75)
+key = md.expose(base, 'G', name="Glaze", minimum=0., maximum=1.).uid
+md.output(tree, base, 0, 'color')
+md.output(tree, md.add(tree, 'FRACTAL', Seed=713), 0, 'roughness')
+md.output(tree, md.add(tree, 'CONSTANT', Value=-.3), 0, 'height')
+layer = md.apply(ctx, tree)
+assert layer.role == 'DESIGNER' and instance()['graph_source'] == tree
+np.testing.assert_allclose(evaluate('color')[0, 0], (.6, .375, .1875, .75))
+np.testing.assert_allclose(evaluate('height')[0, 0], (-.3, -.3, -.3, 1))
+assert not evaluate('metallic').any()
+dab = dict(name="Dab", mouse=(.5, .5), mouse_event=(.5, .5), size=9, pressure=1, is_start=True,
+           location=(0, 0, 0), x_tilt=0, y_tilt=0, time=0)
+assert bpy.ops.paint.native_record(erase=True, stroke=[dab]) == {'FINISHED'}
+original = evaluate('color')
+assert not original[32, 32, 3]
+uid = stack().active_uid
+assert bpy.ops.paint.native_layer(action='MASK', uid=layer.uid) == {'FINISHED'}
+mask = coverage()
+mask.pixels[3] = 0
+mask.update()
+stack().select(uid)
+original = evaluate('color')
+instance()[key] = .125
+bpy.ops.ed.undo_push(message="Before regenerate")
+assert bpy.ops.material.refresh_graph() == {'FINISHED'}
+bpy.ops.ed.undo_push(message="After regenerate")
+updated = evaluate('color')
+assert not updated[0, 0, 3] and not updated[32, 32, 3]
+np.testing.assert_allclose(updated[1, 1], (.6, .09375, .1875, .75))
+assert bpy.ops.ed.undo() == {'FINISHED'}
+np.testing.assert_array_equal(evaluate('color'), original)
+assert bpy.ops.ed.redo() == {'FINISHED'}
+np.testing.assert_array_equal(evaluate('color'), updated)
+with tempfile.TemporaryDirectory() as folder:
+    path = str(Path(folder) / 'designer.blend')
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path)
+    np.testing.assert_array_equal(evaluate('color'), updated)
+    assert instance()[key] == .125 and stack().active_uid == uid
+    assert coverage()['_gu_native_dabs']['count'] == 1
+    assert bpy.ops.paint.native_record(action='TOGGLE') == {'FINISHED'}
+    assert evaluate('color')[32, 32, 3] > .7
+    assert bpy.ops.paint.native_record(action='TOGGLE') == {'FINISHED'}
+    instance()[key] = .25
+    assert bpy.ops.material.refresh_graph() == {'FINISHED'}
+    initial_count = len(bpy.data.images)
+    for value in (.4, .25, .6, .25):
+        instance()[key] = value
+        assert bpy.ops.material.refresh_graph() == {'FINISHED'}
+        assert len(bpy.data.images) == initial_count
+    before = evaluate('color')
+    assert before[1, 1, 1] > updated[1, 1, 1]
+    gp.native_layer(stack()).locked = True
+    images = set(bpy.data.images)
+    try:
+        gp.regenerate_native(ctx, stack())
+    except RuntimeError as error:
+        assert 'unlocked Designer layer' in str(error)
+    else:
+        raise AssertionError('Locked graph replaced')
+    assert set(bpy.data.images) == images
+    np.testing.assert_array_equal(evaluate('color'), before)
+    gp.native_layer(stack()).locked = False
+    md.apply(ctx, instance()['graph_source'], kind='fill', channel='height')
+    np.testing.assert_array_equal(evaluate('color'), before)
+print("PASS native graph apply, veil, mask, controls, undo, redo, reload, history, locked rollback and fill")
+
+# Tile layouts come from the native material, including sparse UDIMs.
+tree = instance()['graph_source']
+ctx.object.active_material = bpy.data.materials.new("Sparse")
+stack().initialize(resolution=64)
+layer = stack().add('LAYER')
+channel = stack().add('CHANNEL', role='color', parent_uid=layer.uid)
+layout = bpy.data.images.new("Layout", 64, 64, alpha=True, tiled=True)
+layout.filepath_raw = "//Layout.<UDIM>.png"
+with ctx.temp_override(edit_image=layout):
+    bpy.ops.image.tile_add(number=1003, count=1, width=64, height=64, fill=True, alpha=True)
+layout.pixels[0] = 0
+layout.update()
+layout.pack()
+stack().select(stack().add('TARGET', image=layout, parent_uid=channel.uid).uid)
+layer.hidden = True
+md.apply(ctx, tree)
+assert [part.number for part in instance().tiles] == [1001, 1003]
+instance()[key] = .25
+held = instance()
+held.use_fake_user = True
+assert bpy.ops.material.refresh_graph() == {'FINISHED'}
+assert held != instance() and held.use_fake_user
+for number in (1001, 1003):
+    np.testing.assert_allclose(evaluate('color', tile=number)[0, 0], (.6, .1875, .1875, .75))
+print("PASS sparse Designer tiles, refresh and retained user copy")

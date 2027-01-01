@@ -912,6 +912,13 @@ def draw_native_paint(layout, context, material):
                         if e.parent_uid == selected.uid and e.kind == 'EFFECT' and e.role.startswith('STYLE')}
             pigment = next((e for e in stack.entries
                             if e.kind == 'EFFECT' and e.parent_uid == selected.uid and e.role == 'PIGMENT'), None)
+            if selected.role == 'DESIGNER':
+                from bl_operators import material_graph_paint
+                instance = material_graph_paint.native_instance(stack, selected)
+                if instance and instance.get('graph_source'):
+                    material_graph_paint.draw_instance(layout, instance)
+                else:
+                    layout.label(text="Restore the graph to regenerate", icon='ERROR')
             if 'STYLE' in controls:
                 if pigment:
                     layout.prop(pigment, 'hidden', text="Recalculate Style", toggle=True)

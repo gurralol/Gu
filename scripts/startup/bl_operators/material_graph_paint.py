@@ -113,7 +113,7 @@ def _write(stack, images, tile, fields, kind, channel):
             raise ValueError(f"{role} needs {available[role].components} component(s)")
     alpha = fields['color'][..., 3:] if 'color' in fields and fields['color'].shape[-1] == 4 else 1.
     for key in v2.ROLES:
-        write(key, fields[key][..., :3] if key in fields else 0., alpha if key == 'color' else float(key in fields))
+        write(key, fields[key][..., :3] if key in fields else 0., alpha if key == 'color' and key in fields else float(key in fields))
     write("signal", alpha, alpha)
     for role in material_channels.BUILTIN:
         if role in fields:
@@ -188,10 +188,92 @@ def _install(context, stack, tree, kind, overrides, channel, layer=None, mask_ef
     return layer
 
 
+def native_layer(stack):
+    entry = stack.entries.get(stack.active_uid)
+    while entry and entry.kind != 'LAYER':
+        entry = stack.entries.get(entry.parent_uid)
+    return entry
+
+
+def native_instance(stack, layer):
+    if not layer or layer.role != 'DESIGNER':
+        return None
+    raster = next((e for e in stack.entries if e.parent_uid == layer.uid and e.role == 'RASTER'), None)
+    if raster:
+        return next((e.image for e in stack.entries if e.parent_uid == raster.uid and e.role == 'signal'), None)
+
+
+def install_native(context, tree, stack, kind, overrides, channel, layer=None):
+    """Stage outputs away from visible paint, then commit a single native edit."""
+    from types import SimpleNamespace
+    from . import material_stack_v2 as v2
+    if kind not in {'material', 'fill'}:
+        raise ValueError("Choose a material or channel fill for this native layer")
+    numbers = sorted({t.number for e in stack.entries if e.image and e.image.source == 'TILED'
+                      for t in e.image.tiles}) or [1001]
+    size = stack.resolution
+    if size*size*len(numbers)*84 > 1024**3:
+        raise ValueError("Generated fields exceed the 1 GiB material budget")
+    layout = SimpleNamespace(tiles=[SimpleNamespace(number=n) for n in numbers],
+                             version=2, layers=[], resolution=size)
+    active = context.object.active_material
+    images = {}
+    try:
+        for tile in numbers:
+            fields = channels(graph.evaluate(tree, size, size, overrides=overrides,
+                                             outputs=channel if kind == 'fill' and channel else None))
+            if kind == 'material' and fields.keys() - set(v2.ROLES):
+                raise ValueError("Select an individual standard channel for this graph")
+            _write(layout, images, tile, fields, kind, channel)
+        roles = ('color', 'roughness', 'metallic', 'height', 'signal')
+        if set(images) != set(roles):
+            raise ValueError("Use color, roughness, metallic or height on this layer")
+        for image in images.values():
+            image.update()
+            image.pack()
+        for role, image in images.items():
+            image['_gu_generated_field'] = role
+        owner = images['signal']
+        owner['graph_source'] = tree
+        owner['graph_kind'] = kind
+        owner['graph_channel'] = channel
+        for p in controls.parameters(tree):
+            owner[p.uid] = float(controls.checked(p, overrides.get(p.uid, p.value)))
+            owner.id_properties_ui(p.uid).update(min=p.minimum, max=p.maximum, default=p.default,
+                                                 description=p.description)
+        if active != context.object.active_material:
+            raise ValueError("Restore the selected native material")
+        result = bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='GRAPH', name=tree.name,
+                                            uid=layer.uid if layer else '',
+                                            graph_images=[images[k].session_uid for k in roles])
+        if result != {'FINISHED'}:
+            raise ValueError("Select an editable native paint material")
+        return layer or native_layer(stack)
+    except Exception:
+        for image in images.values():
+            if not image.users:
+                bpy.data.images.remove(image)
+        raise
+
+
+def regenerate_native(context, stack):
+    layer = native_layer(stack)
+    owner = native_instance(stack, layer)
+    tree = owner.get('graph_source') if owner else None
+    if not tree or tree.bl_idname != 'MaterialDesignerTree':
+        raise ValueError("Restore the original Designer graph")
+    overrides = {p.uid: owner[p.uid] for p in controls.parameters(tree) if p.uid in owner}
+    return install_native(context, tree, stack, owner.get('graph_kind'), overrides,
+                          owner.get('graph_channel', ''), layer)
+
+
 def apply(context, tree, *, kind='material', insert=True, resolution=1024, overrides=None, channel=""):
     from . import material_recipe as recipe
     if kind not in {i[0] for i in KINDS}:
         raise ValueError("Unknown material graph use")
+    mat = context.object.active_material if context.object else None
+    if insert and mat and mat.native_paint.version and kind != 'brush':
+        return install_native(context, tree, mat.native_paint, kind, overrides or {}, channel)
     if kind == 'brush':
         brush = context.tool_settings.image_paint.brush
         if getattr(context.object, 'mode', '') != 'TEXTURE_PAINT' or not brush or brush.image_brush_type != 'DRAW':
@@ -251,6 +333,10 @@ class MATERIAL_OT_refresh_graph(bpy.types.Operator):
     def execute(self, context):
         try:
             from .material_recipe import target
+            mat = context.object.active_material if context.object else None
+            if mat and mat.native_paint.version:
+                regenerate_native(context, mat.native_paint)
+                return {'FINISHED'}
             layer = target(context).active_material.paint_stack.active
             effect = next((e for e in layer.effects if e.uid == self.effect), None)
             if self.effect and not effect:

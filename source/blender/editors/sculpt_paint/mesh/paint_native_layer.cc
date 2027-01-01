@@ -16,6 +16,7 @@
 #include "BLI_string_utf8.hh"
 #include "BLI_vector.hh"
 #include "DEG_depsgraph.hh"
+#include "DEG_depsgraph_build.hh"
 #include "DNA_image_types.h"
 #include "DNA_material_types.h"
 #include "DNA_object_types.h"
@@ -67,6 +68,7 @@ enum LayerAction {
   DisconnectAsset,
   AddPatternLayer,
   AddStyle,
+  InstallGraph,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -753,9 +755,171 @@ static const char *add_generator(MaterialPaintData &stack,
   return "Unknown procedural mask";
 }
 
+/* A graph instance owns a paintable veil and five packed generated planes. Switching
+ * generated revisions must leave the veil, its stroke history and masks in place. */
+static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperator &op)
+{
+  const std::string uid = RNA_string_get(op.ptr, "uid");
+  const std::string name = RNA_string_get(op.ptr, "name");
+  const char *roles[] = {"color", "roughness", "metallic", "height", "signal"};
+  int ids[5];
+  RNA_int_get_array(op.ptr, "graph_images", ids);
+  Image *images[5]{};
+  Set<int> numbers, used;
+  for (const PaintStackItem &item : stack.items) {
+    if (item.image && item.image->source == IMA_SRC_TILED) {
+      for (const ImageTile &tile : item.image->tiles) {
+        numbers.add(tile.tile_number);
+      }
+    }
+  }
+  if (numbers.is_empty()) {
+    numbers.add(1001);
+  }
+  for (int i = 0; i < 5; i++) {
+    Image *image = images[i] = id_cast<Image *>(BKE_libblock_find_session_uid(&main, ID_IM, ids[i]));
+    if (!image || image->id.lib || !used.add(ids[i]) || BKE_image_is_multiview(image) ||
+        BKE_image_is_dirty(image) || image->alpha_mode != IMA_ALPHA_CHANNEL_PACKED ||
+        BLI_listbase_count(&image->packedfiles) != numbers.size() ||
+        BLI_listbase_count(&image->tiles) != numbers.size())
+    {
+      return "Stage five separate packed graph planes before applying";
+    }
+    ImageUser user{};
+    BKE_imageuser_default(&user);
+    for (const ImageTile &tile : image->tiles) {
+      user.tile = tile.tile_number;
+      ImBuf *buf = BKE_image_acquire_ibuf(image, &user, nullptr);
+      const bool valid = numbers.contains(user.tile) && buf && buf->float_data() && buf->channels == 4 &&
+                         buf->x == stack.resolution && buf->y == stack.resolution;
+      BKE_image_release_ibuf(image, buf, nullptr);
+      if (!valid) {
+        return "Graph tiles must match the native material";
+      }
+    }
+  }
+  const auto source = [](Image *image) -> ID * {
+    IDProperty *id = IDP_GetPropertyFromGroup_null(image->id.properties, "graph_source");
+    return id && id->type == IDP_ID ? IDP_ID_get(id) : nullptr;
+  };
+  ID *tree = source(images[4]);
+  if (!tree || GS(tree->name) != ID_NT) {
+    return "Missing Designer graph";
+  }
+  if (!uid.empty()) {
+    PaintStackItem *layer = find(stack, uid.c_str());
+    if (!layer || layer->kind != PAINT_STACK_LAYER || !STREQ(layer->role, "DESIGNER") ||
+        (layer->flags & Locked))
+    {
+      return "Select an unlocked Designer layer";
+    }
+    PaintStackItem *targets[5]{};
+    for (PaintStackItem &item : stack.items) {
+      if (item.kind != PAINT_STACK_TARGET) {
+        continue;
+      }
+      const PaintStackItem *owner = find(stack, item.parent_uid);
+      if (owner->kind != PAINT_STACK_EFFECT || !STREQ(owner->role, "RASTER") ||
+          !STREQ(owner->parent_uid, layer->uid)) {
+        continue;
+      }
+      for (int i = 0; i < 5; i++) {
+        if (STREQ(roles[i], item.role)) {
+          targets[i] = &item;
+        }
+      }
+    }
+    for (PaintStackItem *target : targets) {
+      if (!target || BKE_image_is_dirty(target->image) || !(target->flags & Locked) ||
+          IDP_GetPropertyFromGroup_null(target->image->id.properties, "_gu_native_dabs")) {
+        return "Restore the original generated fields before regenerating";
+      }
+    }
+    if (source(targets[4]->image) != tree) {
+      return "Restore the original Designer graph";
+    }
+    Set<ID *> previous;
+    for (int i = 0; i < 5; i++) {
+      ID *old = &targets[i]->image->id;
+      id_us_plus(&images[i]->id);
+      id_us_min(old);
+      targets[i]->image = images[i];
+      if (!old->lib && IDP_GetPropertyFromGroup_null(old->properties, "_gu_generated_field")) {
+        previous.add(old);
+      }
+    }
+    /* Retain fields shared with other materials, pinned as assets or kept by the artist. */
+    Set<ID *> retired;
+    for (ID *old : previous) {
+      if (old->us == 0) {
+        retired.add(old);
+      }
+    }
+    if (!retired.is_empty()) {
+      BKE_id_multi_delete(&main, retired);
+    }
+    return nullptr;
+  }
+  PaintStackItem *last = stack.items.last(), *canvas = nullptr;
+  Image *veil = nullptr;
+  const auto install = [&]() -> const char * {
+    PaintStackItem *layer = nullptr, *raster = nullptr;
+    if (const char *error = append(stack, PAINT_STACK_LAYER, name.c_str(), nullptr, nullptr,
+                                   "DESIGNER", nullptr, nullptr, layer)) {
+      return error;
+    }
+    if (const char *error = append(stack, PAINT_STACK_EFFECT, "Raster", layer->uid, nullptr,
+                                   "RASTER", nullptr, nullptr, raster)) {
+      return error;
+    }
+    for (int i = 0; i < 5; i++) {
+      PaintStackItem *target = nullptr;
+      if (const char *error = append(stack, PAINT_STACK_TARGET, roles[i], raster->uid, nullptr,
+                                     roles[i], images[i], nullptr, target)) {
+        return error;
+      }
+      target->flags |= Locked;
+      if (i == 4) {
+        break;
+      }
+      PaintStackItem *channel = nullptr;
+      if (const char *error = append(stack, PAINT_STACK_CHANNEL, "", layer->uid, nullptr,
+                                     roles[i], nullptr, nullptr, channel)) {
+        return error;
+      }
+      if (!i) {
+        const float white[4] = {1, 1, 1, 1};
+        if (const char *error = create_canvas(main, stack, "Graph Coverage", false, true, white, veil)) {
+          return error;
+        }
+        if (const char *error = append(stack, PAINT_STACK_TARGET, "Coverage", channel->uid, nullptr,
+                                       nullptr, veil, nullptr, canvas)) {
+          return error;
+        }
+      }
+    }
+    return nullptr;
+  };
+  if (const char *error = install()) {
+    while (stack.items.last() != last) {
+      remove(stack, *stack.items.last());
+    }
+    if (veil) {
+      BKE_id_free(&main, veil);
+    }
+    return error;
+  }
+  id_us_min(&veil->id);
+  STRNCPY_UTF8(stack.active_uid, canvas->uid);
+  return nullptr;
+}
+
 static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &op)
 {
   auto action = LayerAction(RNA_enum_get(op.ptr, "action"));
+  if (action == InstallGraph) {
+    return install_graph(main, stack, op);
+  }
   if (action == Start) {
     action = AddPaint;
   }
@@ -1182,6 +1346,9 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, error);
     return OPERATOR_CANCELLED;
   }
+  if (action == InstallGraph) {
+    DEG_relations_tag_update(CTX_data_main(C));
+  }
   BKE_texpaint_slot_refresh_cache(CTX_data_scene(C), mat, ob);
   if (Image *image = active_image(stack)) {
     ED_space_image_sync(CTX_data_main(C), image, true);
@@ -1215,6 +1382,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {ResetAsset, "RESET_ASSET", 0, "Reset Asset Settings", "Restore the last revision's settings"},
       {DisconnectAsset, "LOCAL_ASSET", 0, "Make Local", "Forget the library settings baseline"},
       {SnapshotCopy, "SNAPSHOT", 0, "Snapshot to Copy", ""},
+      {InstallGraph, "GRAPH", 0, "Install Designer Fields", ""},
       {AddStyle, "STYLE", 0, "Add Stylization Layer", ""},
       {AddPatternLayer, "PATTERN_LAYER", 0, "Add Pattern Layer", ""},
       {AddPattern, "PATTERN", 0, "Add Channel Pattern", ""},
@@ -1245,6 +1413,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_string(ot->srna, "uid", nullptr, 64, "Item", "Edited item or parent identifier");
   RNA_def_string(ot->srna, "name", "Paint", 64, "Name", "New item name");
   RNA_def_string(ot->srna, "source_uid", nullptr, 64, "Source", "Lower layer for an anchor");
+  RNA_def_int_array(ot->srna, "graph_images", 5, nullptr, 0, INT_MAX, "Graph Fields", "", 0, INT_MAX);
   RNA_def_int(ot->srna, "asset_revision", 0, 0, INT_MAX, "Revision", "", 0, INT_MAX);
   RNA_def_int(ot->srna, "asset_material_uid", 0, 0, INT_MAX, "Asset Material", "", 0, INT_MAX);
   RNA_def_boolean(ot->srna, "pattern_mask", false, "Use Pattern as Mask", "");

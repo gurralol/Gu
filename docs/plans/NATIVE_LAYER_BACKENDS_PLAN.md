@@ -186,7 +186,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2g Save standalone material assets from independent native snapshots, including dirty hidden canvases and editable recorded history.
 - [x] 18.2h Apply versioned native asset settings with three-way local overrides, offline reset, disconnect and structural conflict checks.
 - [x] 18.2i Audit transitive standalone asset dependencies including custom properties and animation references.
-- [ ] 18.2j Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [ ] 18.2j Install and regenerate Designer material and fill graphs on native layers, keeping local controls, editable coverage, history and masks independent.
+- [x] 18.2k Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -866,6 +867,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3z — Rebuilt Gu. Twelve Designer tests, group roundtrip and graph painting passed. A shared fractal branch through seven tone and color operations matched the reference at every intermediate output at 120×63 within 1e-5. Global histogram work remains outside this pointwise program.
 
 19.2f — Five alternating runs at 2048×2048 on 12 threads gave a 115.90 ms median for the eight-node native graph versus 1468.71 ms reference, exactly equal RGBA. See materials/NATIVE_BASELINE.md. This is full graph evaluation, not tablet latency or visible preview timing.
+
+18.2k — Rebuilt Gu. native_designer and designer_paint passed. Controls, erasures with replay history, painted masks and signed height survived regeneration, undo, redo and reload. Repeated refresh held image count steady and retained a user-kept signal on sparse tiles 1001 and 1003. A height-only fill initially obscured color, fixed by setting missing channel alpha to zero. This step supports four standard channels and explicit refresh. Graph masks, filters and extended channels are separate. Python still stages the graph output images.
 
 ## Part II — Harden and optimize native sculpt layers
 
