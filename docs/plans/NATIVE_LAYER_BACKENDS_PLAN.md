@@ -86,7 +86,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4ag Retarget animated optional channel amounts, scalar and tint values, painted ranges and emission strength by stable identity.
 - [x] 15.4ah Support sparse tiled output textures with independent source resolution and reject incomplete or unexpected tiles before conversion.
 - [x] 15.4ai Remap active and non-linear animation actions on isolated copies, retaining shared strip slots, timing and original paths.
-- [ ] 15.4aj Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4aj Remap supported material driver destinations and self-references on conversion. Reject unsafe or unresolved dependencies.
+- [ ] 15.4ak Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -1028,6 +1029,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3at — 28 Designer tests passed including two native calls without profiling, one before cancellation and none after. The test suite and benchmark explicitly disable native_fields for reference comparisons. Group and paint tests passed.
 
 15.4ai — Factory native_animation passed active actions plus two retimed NLA clips sharing one independent action. The original 15 curves stayed unchanged and opacity matched at six frames in reverse order after reload. Frozen import corpus passed. Active tweak mode remains refused.
+
+15.4aj — A paint property driving another on the same material produced a dependency cycle. Refuse that case, implicit self expressions and unresolved targets. Simple keyed-frame expressions with a local custom property retained independent input and output paths and exactly tracked three frame changes after reload within 1e-6. native_animation and frozen import passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

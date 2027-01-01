@@ -262,3 +262,53 @@ def optional(folder):
 
 with tempfile.TemporaryDirectory() as tmp:
     optional(Path(tmp))
+
+
+def migrate_drivers(folder):
+    import native_import
+    bpy.ops.wm.read_factory_settings()
+    mat = material()
+    mat.use_fake_user = True
+    stack = mat.paint_stack
+    stack.resolution = 32
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    layer = stack.active
+    uid = layer.uid
+    layer.fill = True
+    layer.roughness = .25
+    driver = layer.driver_add('opacity').driver
+    driver.expression = 'amount + frame * 0.01'
+    variable = driver.variables.new()
+    variable.name = 'amount'
+    target = variable.targets[0]
+    target.id_type = 'MATERIAL'
+    target.id = mat
+    target.data_path = layer.path_from_id('roughness')
+    assert any("Unsupported material driver input" in msg for msg in native_import.issues(mat))
+    mat["gain"] = .25
+    target.data_path = '["gain"]'
+    driver.use_self = True
+    assert any("Unsupported material driver" in msg for msg in native_import.issues(mat))
+    driver.use_self = False
+    bpy.context.scene.frame_set(2)
+    from bl_operators import paint_stack
+    paint_stack.sync_layer(layer, None)
+    result = native_import.convert_copy(mat)
+    curve = result.animation_data.drivers[0]
+    copied = curve.driver.variables[0].targets[0]
+    assert copied.id == result and target.id == mat
+    assert target.data_path == '["gain"]'
+    assert result.path_resolve(copied.data_path) == .25
+    mat["gain"] = .75
+    bpy.context.object.active_material = result
+    path = str(folder / 'converted-driver.blend')
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    for frame in (10, 4, 17):
+        bpy.context.scene.frame_set(frame)
+        assert abs(material().native_paint.entries[uid].opacity - (.25 + frame * .01)) < 1e-6
+    print("PASS driver destination and self-reference remapping, source isolation and reload")
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    migrate_drivers(Path(tmp))

@@ -959,8 +959,8 @@ def animation_paths(material):
     adt = material.animation_data
     if not adt:
         return {}
-    if adt.drivers or adt.use_tweak_mode:
-        raise ValueError("Material drivers or active NLA editing require separate path migration")
+    if adt.use_tweak_mode:
+        raise ValueError("Finish NLA editing before migration")
     stack = material.paint_stack
     destinations = {}
 
@@ -1009,6 +1009,30 @@ def animation_paths(material):
             else:
                 add(effect, 'mix', effect.uid)
     paths = {}
+    for curve in adt.drivers:
+        path = curve.data_path, curve.array_index
+        driver = curve.driver
+        if path not in destinations or driver.use_self or not driver.is_valid or (
+                driver.type == 'SCRIPTED' and not driver.is_simple_expression):
+            raise ValueError(f"Unsupported material driver {curve.data_path}")
+        paths[path] = destinations[path]
+        for variable in driver.variables:
+            for target in variable.targets:
+                if variable.type == 'CONTEXT_PROP':
+                    continue
+                if not target.id or target.id.is_missing or target.id == material.node_tree:
+                    raise ValueError(f"Unresolved material driver target {variable.name}")
+                if variable.type != 'SINGLE_PROP':
+                    continue
+                try:
+                    target.id.path_resolve(target.data_path)
+                except ValueError as error:
+                    raise ValueError(f"Unresolved material driver path {target.data_path}") from error
+                # Reading another paint RNA property from this same material
+                # creates a dependency cycle through PARAMETERS_EVAL. Custom
+                # properties have independent dependency graph relations.
+                if target.id == material and not target.data_path.startswith('["'):
+                    raise ValueError(f"Unsupported material driver input {target.data_path}")
     for binding in action_bindings(adt):
         if not binding.action or not binding.action_slot:
             raise ValueError("Missing animated material action slot")
@@ -1024,6 +1048,15 @@ def copy_animation(material, result):
     if not material.animation_data:
         return
     paths = animation_paths(material)
+    for original, curve in zip(material.animation_data.drivers, result.animation_data.drivers, strict=True):
+        uid, field, index = paths[original.data_path, original.array_index]
+        curve.data_path = result.native_paint.entries[uid].path_from_id(field)
+        curve.array_index = index
+        for source, var in zip(original.driver.variables, curve.driver.variables, strict=True):
+            for old, target in zip(source.targets, var.targets, strict=True):
+                if old.id != material:
+                    continue
+                target.id = result
     copies = {}
     slots = {}
     try:
