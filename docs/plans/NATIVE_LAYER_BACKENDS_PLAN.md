@@ -129,7 +129,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1g Add a read-only check for the stored paint sources, including hidden layers. Verify missing external files, corrupted packed tiles and intact sibling recovery.
 - [x] 19.1h Separate the intentional image decoder failure from ordinary source round trips in CTest. Retain strict error handling on the valid cases.
 - [x] 19.1i Interrupt a save during CPU preparation before file creation and test a read-only project directory. Verify both disk revisions in clean processes.
-- [ ] 19.1j Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [x] 19.1j Run one cold-process recovery scenario combining a projected gesture across materials and UDIMs, mask erasing, hidden sources, undo, redo, live outputs, rendering, EXR export and the previous backup.
+- [ ] 19.1k Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
 - [x] 19.2c Measure simulated foreground brush events through viewport redraw during live painting at 2K and 4K. Verify all connected outputs.
@@ -509,6 +510,15 @@ The test bounds the phase without identifying an exact instruction inside
 the encoder. The project and backup were unchanged byte for byte and opened
 in fresh processes. Work newer than the last successful save can be lost on
 exit. The independent mixed autosave check passed after 60.16 s on this build.
+
+19.1j — native_recovery passed in four separate offline factory sessions on
+two adjacent panels with different materials and tiles 1001 and 1002.
+It painted both, erased mask coverage, saved compressed with the sources
+hidden, resumed painting after reopen, checked undo and redo, and saved an
+uncompressed replacement. Both the project and its backup matched their
+recorded metadata and source hashes. Independent coverage and scalar
+checks, four live outputs per material, Cycles and EXR readback passed.
+This scripted panel fixture does not qualify a production character or pen.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -171,6 +171,7 @@ after Blender's `--` separator and require unused output paths.
 
 | Script | Arguments | Checks |
 | --- | --- | --- |
+| native_recovery.py | None | Four independent factory sessions, projected strokes across materials and UDIMs, mask erase, undo, redo, current file, backup, Cycles and EXR |
 | native_short_write.py | `--faults` | Linux and strace, failed saves and interruption during replacement |
 | native_endurance.py | `1800 session.jsonl` | Projection, evaluation, undo, redo, reload and resident memory |
 | native_io.py | `io.json 2048` | Two sparse tiles with patch and dense saves, exact pixel checks |
