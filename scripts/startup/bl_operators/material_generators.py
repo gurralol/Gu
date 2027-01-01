@@ -171,6 +171,12 @@ def make(context, kind, preset, *, insert=True, resolution=1024):
     if key not in GENERATORS or kind not in {'mask', 'generator'}:
         raise ValueError("Choose a supported mask or generator")
     current = recipe.target(context).active_material
+    if current and current.native_paint.version:
+        spec = GENERATORS[key]
+        required = set(spec.maps)
+        if 'AO' in spec.optional and any(e.role == 'AO' for e in current.native_paint.entries):
+            required.add('AO')
+        return recipe.native_recipe(context, current, 'SHELF_MASK', required=required, effect=key)
     if not current or not current.paint_stack.active:
         raise ValueError("Select the target layer for this mask")
     with recipe.destination(context, current.name, True, current.paint_stack.resolution) as mat:

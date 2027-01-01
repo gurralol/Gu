@@ -17,6 +17,7 @@
 #include "BKE_report.hh"
 #include "BLI_listbase.hh"
 #include "BLI_map.hh"
+#include "BLI_math_matrix.hh"
 #include "BLI_string_utf8.hh"
 #include "BLI_vector.hh"
 #include "DEG_depsgraph.hh"
@@ -82,6 +83,7 @@ enum LayerAction {
   BindGraphMap,
   AddOutput,
   BindSurface,
+  ShelfMask,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -1248,6 +1250,138 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
 
 /* All recipe entries are appended before moving the finished subtree into place.
  * edit_layer rolls back the entire tail and the scratch canvas on any failure. */
+/** Core shelf presets use the same editable entries as migrated generator masks. */
+struct ShelfInputs {
+  enum MapIndex { Curvature, Cavity, AO, Normal, Position, Count };
+  const char *roles[Count] = {"CURVATURE", "CAVITY", "AO", "NORMAL", "POSITION"};
+  Image *images[Count] = {};
+  float3x3 world;
+  float3 bounds;
+  float reference;
+
+  const char *read(Main &main, MaterialPaintData &stack, Object &object, wmOperator &op)
+  {
+    int ids[Count];
+    RNA_int_get_array(op.ptr, "shelf_maps", ids);
+    for (int i = 0; i < Count; i++) {
+      if (!ids[i]) {
+        continue;
+      }
+      images[i] = id_cast<Image *>(BKE_libblock_find_session_uid(&main, ID_IM, ids[i]));
+      if (const char *error = check_graph_image(stack, images[i])) {
+        return error;
+      }
+    }
+    world = float3x3(object.object_to_world());
+    RNA_float_get_array(op.ptr, "extent", &bounds.x);
+    reference = RNA_float_get(op.ptr, "reference_size");
+    if (!(reference > 0 && std::isfinite(reference))) {
+      return "Choose a mesh with a nonzero reference size";
+    }
+    return nullptr;
+  }
+
+  const char *mask(MaterialPaintData &stack, PaintStackItem &owner, const StringRef kind,
+                   const int seed, const float size) const
+  {
+    struct Preset {
+      const char *key;
+      const char *name;
+      MapIndex map;
+      float threshold, width, breakup;
+      bool uv;
+    };
+    static constexpr Preset presets[] = {
+        {"EDGE", "Edge Band", Curvature, .59f, .075f, 0, false},
+        {"RECESS", "Recess Depth", Cavity, .16f, .15f, 0, false},
+        {"SLOPE", "Slope", Normal, .78f, .42f, 0, false},
+        {"ELEVATION", "Elevation", Position, .5f, .8f, 0, false},
+        {"EDGE_BREAK", "Curvature Breakup", Curvature, .57f, .09f, .32f, false},
+        {"STREAKS", "Directional Streaks", Position, .7f, .3f, 0, true},
+        {"WEAR", "Convex Wear", Curvature, .56f, .05f, .16f, false},
+        {"DIRT", "Cavity Dirt", Cavity, .14f, .28f, .18f, false},
+        {"DUST", "Upward Dust", Normal, .73f, .38f, 0, true},
+        {"OXIDE", "Patchy Oxidation", Cavity, .56f, .17f, 0, true},
+        {"SEAM", "Thread Abrasion", Curvature, .5f, .55f, 0, true},
+        {"HIGHLIGHT", "Painted Highlight", Normal, .78f, .14f, 0, true},
+    };
+    const Preset *preset = nullptr;
+    for (const Preset &candidate : presets) {
+      if (kind == candidate.key) {
+        preset = &candidate;
+        break;
+      }
+    }
+    if (!preset || !images[preset->map]) {
+      return "Select a supported shelf preset with current mesh maps";
+    }
+    const std::string role = std::string("MASK.") + preset->key;
+    PaintStackItem *mask = nullptr;
+    if (const char *error = append(stack, PAINT_STACK_EFFECT, preset->name, owner.uid,
+                                   nullptr, role.c_str(), nullptr, nullptr, mask)) {
+      return error;
+    }
+    mask->value[0] = preset->threshold;
+    mask->value[1] = preset->width;
+    const auto control = [&](const char *name, const float4 value, float opacity = 1) -> const char * {
+      PaintStackItem *item = nullptr;
+      if (const char *error = append(stack, PAINT_STACK_EFFECT, name, mask->uid,
+                                     nullptr, name, nullptr, nullptr, item)) {
+        return error;
+      }
+      std::copy_n(&value.x, 4, item->value);
+      item->opacity = opacity;
+      return nullptr;
+    };
+    const auto input = [&](MapIndex index) -> const char * {
+      PaintStackItem *target = nullptr;
+      if (const char *error = append(stack, PAINT_STACK_TARGET, roles[index], mask->uid,
+                                     nullptr, roles[index], images[index], nullptr, target)) {
+        return error;
+      }
+      target->flags |= Locked;
+      target->value[2] = 1;
+      return nullptr;
+    };
+    if (const char *error = input(preset->map)) {
+      return error;
+    }
+    if (kind == "DUST" && images[AO]) {
+      if (const char *error = input(AO)) {
+        return error;
+      }
+    }
+    if (ELEM(preset->map, Normal, Position)) {
+      const float det = math::determinant(world);
+      if (!std::isfinite(det) || det == 0) {
+        return "Choose an invertible transform for the world-space mask";
+      }
+      const char *axes[] = {"WORLD_X", "WORLD_Y", "WORLD_Z"};
+      for (int i = 0; i < 3; i++) {
+        if (const char *error = control(axes[i], float4(world[i], 0))) {
+          return error;
+        }
+      }
+    }
+    if (kind == "ELEVATION") {
+      if (const char *error = control("BOUNDS", float4(bounds, 0))) {
+        return error;
+      }
+    }
+    const double frequency = std::min(4096.0, double(reference) / size);
+    const float4 uv(float(frequency), seed, 0, float(frequency - float(frequency)));
+    if (preset->uv) {
+      if (const char *error = control("UV_SETTINGS", uv)) {
+        return error;
+      }
+    }
+    if (preset->breakup) {
+      return control("BREAKUP", kind == "EDGE_BREAK" ? uv : float4(8, seed, 0, 0), preset->breakup);
+    }
+    return nullptr;
+  }
+};
+
 static const char *add_steel(Main &main,
                              MaterialPaintData &stack,
                              wmOperator &op,
@@ -1734,6 +1868,25 @@ static const char *edit_layer(bContext *C, Object &object, Material &material, w
   PaintStackItem *selected = nullptr;
   Image *created = nullptr;
   const auto create = [&]() -> const char * {
+    if (action == ShelfMask) {
+      for (PaintStackItem *item = owner; item; item = find(stack, item->parent_uid)) {
+        if (item->flags & (Hidden | Locked)) {
+          return "Show and unlock the selected layer and its parents";
+        }
+      }
+      if (!owner || owner->kind != PAINT_STACK_LAYER) {
+        return "Select a paint layer for the shelf mask";
+      }
+      ShelfInputs inputs;
+      if (const char *error = inputs.read(main, stack, object, op)) {
+        return error;
+      }
+      selected = find(stack, stack.active_uid);
+      if (!selected) {
+        selected = owner;
+      }
+      return inputs.mask(stack, *owner, RNA_string_get(op.ptr, "effect"), 7, .1f);
+    }
     if (ELEM(action, AddSteel, AddWear)) {
       return add_steel(main, stack, op, owner, selected, created);
     }
@@ -2033,7 +2186,7 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, error);
     return OPERATOR_CANCELLED;
   }
-  if (ELEM(action, InstallGraph, InstallGraphMask, BindGraphMap, BindSurface) ||
+  if (ELEM(action, InstallGraph, InstallGraphMask, BindGraphMap, BindSurface, ShelfMask) ||
       (action == AddFill && RNA_boolean_get(op->ptr, "pattern_fill"))) {
     DEG_relations_tag_update(CTX_data_main(C));
   }
@@ -2070,6 +2223,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {ResetAsset, "RESET_ASSET", 0, "Reset Asset Settings", "Restore the last revision's settings"},
       {DisconnectAsset, "LOCAL_ASSET", 0, "Make Local", "Forget the library settings baseline"},
       {SnapshotCopy, "SNAPSHOT", 0, "Snapshot to Copy", ""},
+      {ShelfMask, "SHELF_MASK", 0, "Add Shelf Mask", ""},
       {BindSurface, "BIND_SURFACE", 0, "Bind Pattern Coordinates", ""},
       {BindGraphMap, "BIND_MAP", 0, "Bind Mesh Map", ""},
       {InstallGraphMask, "GRAPH_MASK", 0, "Install Designer Mask", ""},
@@ -2120,6 +2274,9 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_int(ot->srna, "map_image_uid", 0, 0, INT_MAX, "Mesh Map Image", "", 0, INT_MAX);
   RNA_def_int(ot->srna, "asset_revision", 0, 0, INT_MAX, "Revision", "", 0, INT_MAX);
   RNA_def_int(ot->srna, "asset_material_uid", 0, 0, INT_MAX, "Asset Material", "", 0, INT_MAX);
+  RNA_def_int_array(ot->srna, "shelf_maps", 5, nullptr, 0, INT_MAX, "Shelf Maps", "", 0, INT_MAX);
+  RNA_def_float_vector(ot->srna, "extent", 3, nullptr, 0, FLT_MAX, "Extent", "", 0, 1000);
+  RNA_def_float(ot->srna, "reference_size", 1, 0, FLT_MAX, "Reference Size", "", 0, 1000);
   RNA_def_int_array(ot->srna, "recipe_maps", 3, nullptr, 0, INT_MAX, "Mesh Inputs", "", 0, INT_MAX);
   RNA_def_float(ot->srna, "wear", .39f, 0, 1, "Wear", "", 0, 1);
   RNA_def_float(ot->srna, "dirt", .35f, 0, 1, "Dirt", "", 0, 1);

@@ -426,3 +426,35 @@ def imported_steel():
 
 
 imported_steel()
+
+
+def shelf_masks():
+    from bl_operators import material_generators as gen
+    for kind in ('generator', 'mask'):
+        for index in range(1, 7):
+            bpy.ops.wm.read_factory_settings()
+            ctx = bpy.context
+            obj = ctx.object
+            obj.rotation_euler = (.17, -.22, .45)
+            obj.scale = (-1.25, .78, 1.5)
+            legacy = obj.active_material
+            legacy.paint_stack.resolution = 64
+            assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+            legacy.paint_stack.active.fill = True
+            key = f'offline-{kind}-{index:03d}'
+            ref = gen.make(ctx, kind, key)
+            _, alpha = material_eval.evaluate(ref.paint_stack, 'color', obj=obj, backend='CPU')
+            mat = obj.active_material = bpy.data.materials.new("Native")
+            mat.node_tree.nodes.clear()
+            op = bpy.ops.paint.native_layer
+            assert op(action='START', resolution=64) == {'FINISHED'}
+            assert op(action='FILL', color=(1, 1, 1, 1)) == {'FINISHED'}
+            uid = mat.native_paint.active_uid
+            assert gen.make(ctx, kind, key) == mat
+            assert mat.native_paint.active_uid == uid
+            np.testing.assert_allclose(evaluate('color')[..., 3:], alpha, atol=1e-5, rtol=0, err_msg=key)
+            assert not mat.node_tree.nodes
+    print("PASS six generator and six mask shelf presets, transformed geometry and native selection")
+
+
+shelf_masks()

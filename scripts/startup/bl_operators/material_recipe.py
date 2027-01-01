@@ -304,7 +304,7 @@ def apply_base(context, *, color=(.36, .42, .48), roughness=.26, metallic=.95, h
     return mat
 
 
-def native_steel(context, mat, action, **settings):
+def native_recipe(context, mat, action, *, required=None, **settings):
     """Stage destination bakes before installing the group or wear mask."""
     from .material_graph_paint import native_layer
     from .paint_maps import packed_map, rasterize
@@ -322,9 +322,18 @@ def native_steel(context, mat, action, **settings):
     evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
     mesh = None
     created = []
-    ids = [0, 0, 0]
+    roles = MAPS if required is None else (*MAPS, 'NORMAL', 'POSITION')
+    ids = [0]*len(roles)
+    if required is None:
+        required = MAPS if action == 'STEEL' else MAPS[:1]
+        settings['recipe_maps'] = ids
+    else:
+        settings.update(shelf_maps=ids, reference_size=max(obj.dimensions),
+                        extent=tuple(abs(x-y) for x, y in zip(obj.bound_box[6], obj.bound_box[0])))
     try:
-        for index, role in enumerate(MAPS if action == 'STEEL' else MAPS[:1]):
+        for index, role in enumerate(roles):
+            if role not in required:
+                continue
             if role in bound:
                 entry = bound[role]
                 if not entry.image or entry.hidden:
@@ -339,7 +348,7 @@ def native_steel(context, mat, action, **settings):
                 image = packed_map(role, rgba, channel_packed=True)
                 created.append(image)
             ids[index] = image.session_uid
-        if bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action=action, recipe_maps=ids,
+        if bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action=action,
                                       uid=layer.uid, **settings) != {'FINISHED'}:
             raise ValueError("Cannot install the native recipe")
         return mat
@@ -354,7 +363,7 @@ def native_steel(context, mat, action, **settings):
 def apply_wear_mask(context, *, wear=.6, scale=8., seed=7, noise=.16):
     mat = target(context).active_material
     if mat and mat.native_paint.version:
-        return native_steel(context, mat, 'WEAR', wear=wear, scale=scale, seed=seed, noise=noise)
+        return native_recipe(context, mat, 'WEAR', wear=wear, scale=scale, seed=seed, noise=noise)
     if not mat or not mat.paint_stack.active:
         raise ValueError("Select a paint layer before adding wear")
     with destination(context, mat.name, True, mat.paint_stack.resolution) as mat:
@@ -415,7 +424,7 @@ def apply_steel(context, *, color=DEFAULT_COLOR, wear=.39, dirt=.35, scale=48., 
                 resolution=1024, insert=False):
     mat = target(context).active_material
     if insert and mat and mat.native_paint.version:
-        return native_steel(context, mat, 'STEEL', color=(*color, 1), wear=wear, dirt=dirt,
+        return native_recipe(context, mat, 'STEEL', color=(*color, 1), wear=wear, dirt=dirt,
                             scale=scale, seed=seed)
     with destination(context, STEEL, insert, resolution) as mat:
         stack = mat.paint_stack
