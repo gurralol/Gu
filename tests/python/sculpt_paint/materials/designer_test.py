@@ -159,7 +159,29 @@ class DesignerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             md.evaluate(t, 8, 8, budget=8*8*4)
         with self.assertRaises(ValueError):
-            _bpy._material_program(4, 4, 4096, ((0, 0, 0, 0., 0., 0., 0.),), ((0, 4),))
+            _bpy._material_program(4, 4, 4096, ((0, 0, 0, 0, 0., 0., 0., 0.),), ((0, 4),))
+
+    def test_native_tone(self):
+        from unittest.mock import patch
+        import _bpy
+        t = self.tree
+        node = md.add(t, 'FRACTAL')
+        for op, options in [('LEVELS', dict(InBlack=.1, Gamma=.82, OutBlack=-.1, OutWhite=1.3)),
+                            ('CURVES', dict(Quarter=.7, Midpoint=.45, White=1.1)),
+                            ('RANGE_SELECT', dict(Width=.4)), ('SCAN', dict(Width=.85, Invert=True)),
+                            ('GRADIENT_MAP', dict(Smooth=True, Midpoint=.3, Low=(.9, .15, .12, .5))),
+                            ('COLOR_ADJUST', dict(Exposure=.5, Hue=80., Saturation=.7, Contrast=1.4)),
+                            ('PALETTE', dict(Count=4))]:
+            nxt = md.add(t, op, **options)
+            md.link(t, node, 0, nxt, 0)
+            md.output(t, nxt, 0, op)
+            node = nxt
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            native = md.evaluate(t, 120, 63)
+            reference = md.evaluate(t, 120, 63, cancel=lambda: False)
+            for key in native:
+                np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
+            self.assertEqual(run.call_count, 1)
 
     def test_native_noise(self):
         from unittest.mock import patch

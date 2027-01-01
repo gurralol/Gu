@@ -20,12 +20,13 @@ enum class Op {
   Constant, UV, Add, Subtract, Multiply, Divide, Power, Min, Max, Modulo, Fract, Abs,
   Sin, Cos, Sqrt, Floor, Ceil, Clamp, Remap, Greater, Less, Equal, NotEqual, VectorAdd,
   VectorSubtract, VectorMultiply, Cross, Dot, Normalize, Length, ScalarPort,
-  Noise, Directional, Fractal, Clouds, Grunge, Cells, CellEdge, CellID, Pattern, Count
+  Noise, Directional, Fractal, Clouds, Grunge, Cells, CellEdge, CellID, Pattern,
+  Gray, Ramp, Curve, Gradient, SelectColor, Swatch, Hue, Adjust, Count
 };
 
 struct Instruction {
   Op op;
-  int a, b;
+  int a, b, c;
   float4 params;
 };
 struct Output {
@@ -33,11 +34,65 @@ struct Output {
   MutableSpan<float> data;
 };
 
-inline float4 execute(const Instruction &inst, const float4 a, const float4 b, const float2 uv)
+inline float4 execute(const Instruction &inst, const float4 a, const float4 b,
+                      const float4 c, const float2 uv)
 {
   const float4 p = inst.params;
   const float x = a.x, y = b.x;
   switch (inst.op) {
+    case Op::Gray: return float4(x, x, x, 1);
+    case Op::Ramp: {
+      const float t = p.y > 0 ? std::clamp((x * p.z - p.x) / p.y + .5f, 0.0f, 1.0f) :
+                                float(x * p.z >= p.x);
+      const float value = t * t * (3 - 2 * t);
+      return float4(p.w ? 1 - value : value);
+    }
+    case Op::Curve: {
+      const float points[] = {b.x, b.y, b.z, b.w, p.x};
+      const float q = x * 4;
+      const int i = int(std::clamp(q, 0.0f, 3.0f));
+      const float d = points[i + 1] - points[i];
+      const float t = q - i;
+      const float linear = points[i] + t * d;
+      if (!p.y || t <= 0 || t >= 1) {
+        return float4(linear);
+      }
+      const auto slope = [&](const int j) {
+        if (j == 0 || j == 4) {
+          return d;
+        }
+        const float left = points[j] - points[j - 1], right = points[j + 1] - points[j];
+        return left * right > 0 ? 2 * left * right / (left + right) : 0.0f;
+      };
+      return float4(linear + t * (1 - t) * ((1 - t) * (slope(i) - d) + t * (d - slope(i + 1))));
+    }
+    case Op::Gradient: {
+      float t = std::clamp((x - p.x) / p.y, 0.0f, 1.0f);
+      if (p.z) {
+        t = t * t * (3 - 2 * t);
+      }
+      return b + t * (c - b);
+    }
+    case Op::SelectColor: return x < p.x ? b : c;
+    case Op::Swatch: {
+      const bool closer = math::distance_squared(a.xyz(), c.xyz()) <
+                          math::distance_squared(a.xyz(), b.xyz());
+      return float4(closer ? c.xyz() : b.xyz(), a.w);
+    }
+    case Op::Hue: {
+      const float l = math::dot(a.xyz(), float3(.2126f, .7152f, .0722f));
+      const float u = a.x - l, v = a.z - l;
+      const float r = l + p.z * (p.x * u - p.y * v);
+      const float blue = l + p.z * (p.y * u + p.x * v);
+      return float4(r, (l - .2126f * r - .0722f * blue) / .7152f, blue, a.w);
+    }
+    case Op::Adjust: {
+      float3 rgb = a.xyz() * p.x;
+      if (p.y != 1) {
+        rgb = (rgb - .18f) * p.y + .18f;
+      }
+      return float4(p.z ? math::clamp(rgb, float3(0), float3(1)) : rgb, a.w);
+    }
     case Op::Pattern:
       return float4(material_fields::periodic(material_fields::Periodic(int(p.x)),
                                               uv + float2(p.z, p.w), p.y));
@@ -157,7 +212,8 @@ inline const char *evaluate(const Span<Instruction> program,
       return "Invalid material noise parameters";
     }
     if (int(op.op) < 0 || op.op >= Op::Count || op.a < -1 || op.b < -1 || op.a >= i ||
-        op.b >= i || (op.op == Op::Remap && op.params.y == 0)) {
+        op.b >= i || op.c < -1 || op.c >= i ||
+        ((op.op == Op::Remap || op.op == Op::Gradient) && op.params.y == 0)) {
       return "Invalid material instruction or operand";
     }
   }
@@ -176,7 +232,8 @@ inline const char *evaluate(const Span<Instruction> program,
       const float2 uv = (float2(pixel % width, pixel / width) + .5f) / float2(width, height);
       for (const int64_t i : program.index_range()) {
         const Instruction &op = program[i];
-        const float4 result = execute(op, registers[op.a + 1], registers[op.b + 1], uv);
+        const float4 result = execute(op, registers[op.a + 1], registers[op.b + 1],
+                                      registers[op.c + 1], uv);
         if (!(std::isfinite(result.x) && std::isfinite(result.y) &&
               std::isfinite(result.z) && std::isfinite(result.w))) {
           invalid = true;

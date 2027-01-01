@@ -5,6 +5,7 @@ from hashlib import blake2b
 from time import perf_counter
 from .material_cache import Budget
 from dataclasses import replace
+import math
 import numpy as np
 from .material_parameters import local_settings, node_settings, migrate
 from .material_nodes import Context, OPERATIONS, COMPONENTS
@@ -125,9 +126,11 @@ _OP = {name: index for index, name in enumerate("""
     CLAMP REMAP GREATER LESS EQUAL NOT_EQUAL VECTOR_ADD VECTOR_SUBTRACT VECTOR_MULTIPLY CROSS DOT
     NORMALIZE LENGTH SCALAR_PORT
     NOISE DIRECTIONAL FRACTAL CLOUDS GRUNGE CELLS CELL_EDGE CELL_ID PATTERN
+    GRAY RAMP CURVE GRADIENT SELECT_COLOR SWATCH HUE ADJUST
 """.split())}
 _NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
-_NATIVE = _NOISE | {'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
+_TONE = {'LEVELS', 'SCAN', 'RANGE_SELECT', 'CURVES', 'GRADIENT_MAP', 'PALETTE', 'COLOR_ADJUST'}
+_NATIVE = _TONE | _NOISE | {'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
 
 
@@ -135,31 +138,67 @@ def native_fields(plan, ctx, overrides):
     if (len(plan.sinks) > 256 or len(plan.steps) > 1024 or
             any(getattr(node, 'op', '') not in _NATIVE or
                 OPERATIONS[node.op].fn.__module__ not in {__package__ + '.material_sources',
-                                                          __package__ + '.material_noise'}
+                                                          __package__ + '.material_noise',
+                                                          __package__ + '.material_tone'}
                 for node in plan.steps)):
         return None
     from _bpy import _material_program
     code = []
     registers = {}
 
-    def emit(op, a=-1, b=-1, params=()):
-        code.append((_OP[op], a, b, *params, *(0.,)*(4-len(params))))
+    def emit(op, a=-1, b=-1, c=-1, params=()):
+        code.append((_OP[op], a, b, c, *params, *(0.,)*(4-len(params))))
         return len(code)-1
 
     def operand(socket, parent):
         if parent:
+            if parent.kind in NUMERIC and socket.kind == 'COLOR':
+                return emit('GRAY', registers[parent])
             return registers[parent]
         if not socket.has_default:
             raise ValueError(f"{socket.node.name} · Connect {socket.name}")
         value = socket.default_value
-        return emit('CONSTANT', params=tuple(value) if socket.kind == 'VECTOR' else (value,))
+        return emit('CONSTANT', params=tuple(value) if socket.kind in {'VECTOR', 'COLOR'} else (value,))
 
     for node, ports in plan.steps.items():
         p = node_settings(node, overrides)
         op = node.op
         args = [operand(socket, parent) for socket, parent in ports.items()]
-        if op in _NOISE:
-            import math
+        if op == 'LEVELS':
+            if p['InWhite'] <= p['InBlack']:
+                raise ValueError(f"{node.name} · Set In White above In Black")
+            result = emit('REMAP', *args, params=(p['InBlack'], p['InWhite']-p['InBlack'], 0, 1))
+            result = emit('CLAMP', result, params=(0, 1))
+            result = emit('POWER', result, emit('CONSTANT', params=(1/p['Gamma'],)))
+            result = emit('REMAP', result, params=(0, 1, p['OutBlack'], p['OutWhite']-p['OutBlack']))
+        elif op == 'SCAN':
+            result = emit('RAMP', *args, params=(p['Position'], p['Width'], 1, p['Invert']))
+        elif op == 'RANGE_SELECT':
+            if p['High'] < p['Low']:
+                raise ValueError(f"{node.name} · High must be at least Low")
+            low = emit('RAMP', *args, params=(p['Low'], p['Width'], 1))
+            high = emit('RAMP', *args, params=(-p['High'], p['Width'], -1))
+            result = emit('MULTIPLY', low, high)
+        elif op == 'CURVES':
+            controls = emit('CONSTANT', params=tuple(p[k] for k in ('Black', 'Quarter', 'Midpoint', 'ThreeQuarter')))
+            result = emit('CURVE', args[0], controls, params=(p['White'], p['Interpolation'] == 'SMOOTH'))
+        elif op == 'GRADIENT_MAP':
+            value, low, mid, high = args
+            m = p['Midpoint']
+            first = emit('GRADIENT', value, low, mid, params=(0, m, p['Smooth']))
+            last = emit('GRADIENT', value, mid, high, params=(m, 1-m, p['Smooth']))
+            result = emit('SELECT_COLOR', value, first, last, params=(m,))
+        elif op == 'PALETTE':
+            result = args[1]
+            for swatch in args[2:p['Count']+1]:
+                result = emit('SWATCH', args[0], result, swatch)
+        elif op == 'COLOR_ADJUST':
+            result = args[0]
+            if p['Hue'] or p['Saturation'] != 1:
+                angle = math.radians(p['Hue'])
+                result = emit('HUE', result, params=(math.cos(angle), math.sin(angle), p['Saturation']))
+            result = emit('ADJUST', result, params=(2.**p['Exposure'], p['Contrast'], p['Clamp']))
+        elif op in _NOISE:
             seed = int(ctx.seed) + p['Seed']
             n = p['Scale']
             if op == 'PATTERN':

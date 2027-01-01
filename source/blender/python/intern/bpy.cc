@@ -697,12 +697,12 @@ static PyObject *bpy_material_program(PyObject * /*self*/, PyObject *args)
   }
   Vector<Instruction> program;
   for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(code); i++) {
-    int op, a, b;
+    int op, a, b, c;
     float4 p;
-    if (!PyArg_ParseTuple(PyTuple_GET_ITEM(code, i), "iiiffff", &op, &a, &b, &p.x, &p.y, &p.z, &p.w)) {
+    if (!PyArg_ParseTuple(PyTuple_GET_ITEM(code, i), "iiiiffff", &op, &a, &b, &c, &p.x, &p.y, &p.z, &p.w)) {
       return nullptr;
     }
-    program.append({Op(op), a, b, p});
+    program.append({Op(op), a, b, c, p});
   }
   Vector<Output> outputs;
   PyObject *result = PyTuple_New(PyTuple_GET_SIZE(sinks));
