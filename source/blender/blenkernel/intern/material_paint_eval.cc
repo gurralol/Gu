@@ -42,6 +42,7 @@
 #include "IMB_partial_update.hh"
 
 #include "material_paint_filter.hh"
+#include "material_paint_generator.hh"
 #include "material_paint_noise.hh"
 
 namespace blender::bke::material_paint {
@@ -542,6 +543,91 @@ struct EffectCompiler {
     return filter::apply(item, *result, stack.resolution, false, false, remaining);
   }
 
+  const char *procedural_mask(const PaintStackItem &item, MaskField &field)
+  {
+    using generator::Kind;
+    const PaintStackItem *settings = child(stack, item, PAINT_STACK_EFFECT, "UV_SETTINGS");
+    if (!settings || tile < 1001) {
+      return "Missing procedural mask settings or tile";
+    }
+    const float frequency = settings->value[0], seed_value = settings->value[1];
+    const double angle = settings->value[2];
+    if (!std::isfinite(frequency) || frequency <= 0 || frequency > 4096 ||
+        !std::isfinite(seed_value) || seed_value < 0 || seed_value > 16777215 ||
+        std::floor(seed_value) != seed_value || !std::isfinite(angle))
+    {
+      return "Invalid procedural mask frequency, seed or rotation";
+    }
+    field = allocate();
+    if (!field) {
+      return "Procedural mask exceeds the memory budget";
+    }
+    const int size = stack.resolution;
+    const uint32_t seed = uint32_t(seed_value);
+    const Kind kind = generator::kind(item);
+    std::optional<MaskNoise> first, second;
+    if (kind == Kind::Skin || kind == Kind::Pores) {
+      const bool skin = kind == Kind::Skin;
+      first.emplace(size, tile, frequency * (skin ? 0.25 : 1.7), seed);
+      second.emplace(
+          size, tile, frequency * (skin ? 4.0 : 1.8), skin ? seed : (seed + 41) % 16777216);
+    }
+    else if (ELEM(kind, Kind::Noise, Kind::Veins, Kind::Wood)) {
+      const double scale = kind == Kind::Noise ? 1.0 : kind == Kind::Veins ? 0.29 : 0.23;
+      first.emplace(size, tile, frequency * scale, seed);
+    }
+    const double c = std::cos(angle), s = std::sin(angle);
+    const auto fract = [](const double x) { return x - std::floor(x); };
+    const auto square = [](const double x) { return x * x; };
+    const auto sample = [&](const int64_t i) -> float {
+      if (kind == Kind::Noise) {
+        return 0.5f + (*first)[i];
+      }
+      if (kind == Kind::Skin) {
+        return (0.5f + (*first)[i]) * 0.63f + (0.5f + (*second)[i]) * 0.37f;
+      }
+      const float u = ((i % size + 0.5f) / size + (tile - 1001) % 10) * frequency;
+      const float v = ((i / size + 0.5f) / size + (tile - 1001) / 10) * frequency;
+      if (kind == Kind::Scratch) {
+        const float offset = seed * 0.312;
+        const float line = std::abs(std::sin((v + 0.24f * u) * float(M_PI) + offset));
+        const float stops = std::sin(u * 0.76f + offset) * std::sin(v * 4.32f);
+        return std::clamp(1 - line * 7, 0.0f, 1.0f) * std::clamp(stops * 2.4f, 0.0f, 1.0f);
+      }
+      const double x = u * c - v * s + (seed % 103) * 0.17;
+      const double y = u * s + v * c + (seed % 41) * 0.27;
+      if (kind == Kind::Pores) {
+        const double dx = fract(x + 0.52f * (0.5f + (*first)[i])) - 0.5;
+        const double dy = fract(y + 0.44f * (0.5f + (*second)[i])) - 0.5;
+        return std::max(0.0, 1 - (dx * dx + dy * dy) * 16);
+      }
+      if (kind == Kind::Veins) {
+        const float warp = (0.5f + (*first)[i] - 0.5f) * 2;
+        const double branch = std::sin(2.4 * y + 0.91 * x + warp * 2);
+        return std::exp(-50 * std::min(square(std::sin(1.6 * x + warp)),
+                                      square(branch) + square(std::sin(x * 1.6) * 0.3)));
+      }
+      if (kind == Kind::Ridges) {
+        const double dx = fract(x + fract(std::floor(y) * 0.5)) - 0.5;
+        const double dy = fract(y) - 0.5;
+        return std::exp(-100 * square(std::sqrt(dx * dx + dy * dy) - 0.435));
+      }
+      if (kind == Kind::Wood) {
+        const double phase = x * 3.1 + 6 * (0.5f + (*first)[i]);
+        return 0.5 + 0.5 * std::sin(phase + 0.38 * std::sin(y * 0.57));
+      }
+      BLI_assert(kind == Kind::Weave);
+      const bool warp = std::fmod(std::floor(x) + std::floor(y), 2.0) != 0;
+      return std::sin(M_PI * fract(warp ? x : y));
+    };
+    threading::parallel_for(field->index_range(), 4096, [&](const IndexRange range) {
+      for (const int64_t i : range) {
+        (*field)[i] = sample(i);
+      }
+    });
+    return nullptr;
+  }
+
   const char *mask_image(const PaintStackItem &item, MaskField &field, Plane &validity)
   {
     const PaintStackItem *target = child(stack, item, PAINT_STACK_TARGET);
@@ -623,7 +709,8 @@ struct EffectCompiler {
         continue;
       }
       const bool image = is_image_mask(item);
-      if (!is_anchor(item) && !image) {
+      const bool procedural = generator::kind(item) != generator::Kind::None;
+      if (!is_anchor(item) && !image && !procedural) {
         continue;
       }
       const bool legacy = STREQ(item.role, "coverage");
@@ -642,7 +729,12 @@ struct EffectCompiler {
       }
       MaskField input;
       Plane validity;
-      if (image) {
+      if (procedural) {
+        if (const char *error = procedural_mask(item, input)) {
+          return error;
+        }
+      }
+      else if (image) {
         if (const char *error = mask_image(item, input, validity)) {
           return error;
         }
@@ -739,7 +831,8 @@ const char *EffectCompiler::compile(const StringRef role,
   }
   for (const PaintStackItem &item : stack.items) {
     if (item.kind == PAINT_STACK_EFFECT &&
-        !ELEM(StringRef(item.role), "ADJUST", "BREAKUP") && !is_image_mask(item) &&
+        !ELEM(StringRef(item.role), "ADJUST", "BREAKUP", "UV_SETTINGS") &&
+        !is_image_mask(item) && generator::kind(item) == generator::Kind::None &&
         motif_kind(item.role) == Motif::None && filter::kind(item) == filter::Kind::None)
     {
       return "Unsupported paint operation";
@@ -1168,7 +1261,8 @@ static const char *refresh_tile(const MaterialPaintData &stack,
       periodic |= filter::wrap(item);
       halo = std::min(size, halo + int(std::clamp(item.value[0], 0.0f, 512.0f)));
     }
-    if ((is_anchor(item) || is_image_mask(item)) && std::isfinite(item.value[2])) {
+    if ((is_anchor(item) || is_image_mask(item) || generator::kind(item) != generator::Kind::None) &&
+        std::isfinite(item.value[2])) {
       halo = std::min(size, halo + int(std::clamp(item.value[2], 0.0f, 32.0f)));
     }
   }

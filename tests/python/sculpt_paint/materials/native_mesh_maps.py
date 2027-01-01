@@ -182,7 +182,58 @@ def generators(folder):
     print("PASS eight editable baked generators, sparse UVs, local radius refusal and cold reload")
 
 
+def uv_masks(folder):
+    from bl_operators import material_generators
+    bpy.ops.wm.read_factory_settings()
+    obj = bpy.context.object
+    mat = obj.active_material
+    mat.use_fake_user = True
+    stack = mat.paint_stack
+    stack.resolution = 64
+    stack.tile_list = '1001,1011'
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    layer = stack.active
+    layer.fill = True
+    layer.lock_height = False
+    layer.height = -.34
+    keys = ('NOISE', 'SCRATCH', 'SKIN', 'PORES', 'VEINS', 'RIDGES', 'WEAVE', 'WOOD')
+    for index, key in enumerate(keys):
+        material_generators.attach(layer, key, size=.125, scale=3.25, seed=13 + index,
+                                   angle=-.67, strength=.85, invert=bool(index % 2), noise=.12)
+    assert any("reference size" in msg for msg in native_import.issues(mat))
+    copy = native_import.convert_copy(mat, reference_size=max(obj.dimensions))
+    obj.active_material = copy
+    native = copy.native_paint
+    for selected in layer.effects:
+        for item in layer.effects:
+            item.enabled = item == selected
+            native.entries[item.uid].hidden = item != selected
+        for number in (1001, 1011):
+            values, alpha = material_eval.evaluate(stack, 'height', obj=obj, tile=number, backend='CPU')
+            expected = np.concatenate((values, alpha), -1)
+            assert np.ptp(alpha) > .1, selected.generator
+            np.testing.assert_allclose(evaluate('height', 13, tile=number)[..., (0, 3)],
+                                       expected, atol=1e-5, rtol=0, err_msg=selected.generator)
+    settings = native.entries[native_import.key(layer.effects[-1].uid, 'uv')]
+    settings.value[1] = -1
+    try:
+        evaluate('height')
+    except RuntimeError as err:
+        assert 'seed' in str(err)
+    else:
+        raise AssertionError("Invalid generator seed accepted")
+    settings.value = (7, 42, .3, 0)
+    edited = evaluate('height', tile=1011)
+    assert np.max(abs(edited[..., 3] - alpha[..., 0])) > .1
+    path = str(folder / "uv.blend")
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    np.testing.assert_array_equal(evaluate('height', tile=1011), edited)
+    print("PASS eight procedural masks, signed tile coordinates, invalid seed and edited reload")
+
+
 with tempfile.TemporaryDirectory() as tmp:
     for tiles in ((1001,), (1001, 1011)):
         test(tiles, Path(tmp))
     generators(Path(tmp))
+    uv_masks(Path(tmp))

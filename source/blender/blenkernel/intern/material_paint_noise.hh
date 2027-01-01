@@ -103,7 +103,7 @@ class MaskNoise {
   }
 
  public:
-  MaskNoise(const int size, const int tile, const float scale, const uint32_t seed) : size_(size)
+  MaskNoise(const int size, const int tile, const double scale, const uint32_t seed) : size_(size)
   {
     const int u = (tile - 1001) % 10, v = (tile - 1001) / 10;
     low_ = {coordinates(u, scale), coordinates(v, scale)};

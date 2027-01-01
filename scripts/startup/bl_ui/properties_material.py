@@ -512,7 +512,9 @@ def draw_native_effects(layout, stack, layer):
             'MASK.SOURCE', 'MASK.PAINT', 'MASK.MAP', 'MASK.LEVEL_MAP', 'MASK.EDGE', 'MASK.WEAR',
             'MASK.RECESS', 'MASK.DIRT', 'MASK.MATERIAL_ID', 'MASK.THICKNESS', 'MASK.SLOPE',
             'MASK.DIRECTIONAL'}
-        if mask_image:
+        procedural = item.kind == 'EFFECT' and target == 'MASK' and kind in {
+            'NOISE', 'SCRATCH', 'SKIN', 'PORES', 'VEINS', 'RIDGES', 'WEAVE', 'WOOD'}
+        if mask_image or procedural:
             title = item.name
             anchor = kind not in {'PAINT', 'MAP'}
             labels = ("Threshold", "Width", "Edge", "Mix") if anchor else ()
@@ -538,6 +540,15 @@ def draw_native_effects(layout, stack, layer):
         settings = box.column(align=True)
         settings.active = not item.hidden
         settings.prop(item, 'opacity', text="Strength" if anchor else "Mix", slider=True)
+        if procedural:
+            uv = next((e for e in stack.entries if e.parent_uid == item.uid and e.role == 'UV_SETTINGS'), None)
+            if uv:
+                settings.prop(uv, 'value', index=0, text="Frequency")
+                settings.prop(uv, 'value', index=1, text="Seed")
+                if kind not in {'SCRATCH', 'SKIN', 'NOISE'}:
+                    settings.prop(uv, 'value', index=2, text="Rotation (rad)")
+            else:
+                settings.label(text="Missing UV settings", icon='ERROR')
         if mask_image:
             canvas = next((e for e in stack.entries if e.parent_uid == item.uid and e.kind == 'TARGET'), None)
             if canvas and canvas.image:

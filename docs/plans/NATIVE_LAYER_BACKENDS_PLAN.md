@@ -93,7 +93,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3d Preserve seeded mask breakup across anchors, frozen sources and mesh maps. Match the legacy two-band signal for arbitrary seeds and sparse UDIM coordinates.
 - [x] 17.3e Evaluate edge, wear, recess, dirt, thickness and material ID masks from packed bakes. Preserve editable levels, valid UVs and noise. Reject unavailable object-dependent sources.
 - [x] 17.3f Evaluate editable object-space slope and directional masks from normal maps.
-- [ ] 17.3g Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3g Evaluate eight editable UV detail masks with explicit size binding and compare to legacy UDIMs.
+- [ ] 17.3h Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -534,6 +535,13 @@ active. Opening the snapshot, changed project and previous backup in both
 orders in one process reproduced their source hashes, recorded stack fields
 and outputs despite shared IDs. CTest runs the three-process variant without
 Cycles and EXR (3.67 s). Both recovery and mesh map CTests passed.
+
+17.3g — Noise, scratches, skin, pores, veins, ridges, weave and wood
+matched the CPU reference within 1e-5 on tiles 1001 and 1011. Seed edits,
+rotation and frequency persisted through a bit-exact output reload.
+All 28 native CTests passed. Conversion requires explicit reference_size
+(longest object dimension). Frequency remains editable, with no automatic
+rescaling when the object changes.
 
 ## Part II — Harden and optimize native sculpt layers
 

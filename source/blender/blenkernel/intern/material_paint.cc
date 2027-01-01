@@ -18,6 +18,7 @@
 #include "DNA_image_types.h"
 #include "IMB_imbuf_types.hh"
 #include "MEM_guardedalloc.h"
+#include "material_paint_generator.hh"
 
 namespace blender::bke::material_paint {
 
@@ -177,12 +178,19 @@ static const char *validate_item(const PaintStackItem &item,
   if (item.image && !ELEM(item.kind, PAINT_STACK_TARGET, PAINT_STACK_MASK)) {
     return "Only masks and targets can own image sources";
   }
+  if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "UV_SETTINGS")) {
+    if (!parent || generator::kind(*parent) == generator::Kind::None) {
+      return "UV settings require a procedural mask";
+    }
+    return nullptr;
+  }
   if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "BREAKUP")) {
     if (!parent || !((parent->kind == PAINT_STACK_REFERENCE &&
                       (STREQ(parent->role, "coverage") || StringRef(parent->role).startswith("anchor."))) ||
                      (parent->kind == PAINT_STACK_EFFECT &&
                       ELEM(StringRef(parent->role), "MASK.SOURCE", "MASK.LEVEL_MAP")) ||
-                     is_baked_generator(*parent)))
+                     is_baked_generator(*parent) ||
+                     generator::kind(*parent) != generator::Kind::None))
     {
       return "Breakup requires a threshold mask";
     }
@@ -208,7 +216,9 @@ static const char *validate_item(const PaintStackItem &item,
       break;
     case PAINT_STACK_TARGET:
       if (!parent || !ELEM(parent->kind, PAINT_STACK_CHANNEL, PAINT_STACK_EFFECT) ||
-          (parent->kind == PAINT_STACK_EFFECT && STREQ(parent->role, "BREAKUP")))
+          (parent->kind == PAINT_STACK_EFFECT &&
+           (ELEM(StringRef(parent->role), "BREAKUP", "UV_SETTINGS") ||
+            generator::kind(*parent) != generator::Kind::None)))
       {
         return "Paint targets require a channel or effect";
       }
@@ -233,7 +243,7 @@ const char *validate(const MaterialPaintData &stack)
   /* Each of these inputs has exactly one slot in an evaluation pass. Never
    * silently choose the first of two authored sources. */
   Set<std::pair<StringRef, StringRef>> channels;
-  Set<StringRef> masks, targets, adjustments, breakup;
+  Set<StringRef> masks, targets, adjustments, breakup, uv_settings;
   Map<StringRef, const PaintStackItem *> seen;
   for (const PaintStackItem &item : stack.items) {
     if (const char *error = validate_item(item, seen)) {
@@ -247,6 +257,11 @@ const char *validate(const MaterialPaintData &stack)
     }
     if (item.kind == PAINT_STACK_TARGET && !targets.add(item.parent_uid)) {
       return "Duplicate canvas on a paint channel";
+    }
+    if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "UV_SETTINGS") &&
+        !uv_settings.add(item.parent_uid))
+    {
+      return "Duplicate procedural mask settings";
     }
     if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "BREAKUP") &&
         !breakup.add(item.parent_uid))

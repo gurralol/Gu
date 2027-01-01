@@ -339,6 +339,18 @@ def convert_history(stack, image, copy, originals):
         del copy["gu_stroke_end"]
 
 
+UV_GENERATORS = {'NOISE', 'SCRATCH', 'SKIN', 'PORES', 'VEINS', 'RIDGES', 'WEAVE', 'WOOD'}
+
+
+def uv_settings(effect, reference_size):
+    if reference_size is None or not isfinite(reference_size) or reference_size <= 0:
+        raise ValueError(f"{effect.name} requires a positive reference size for UV spacing")
+    frequency = min(4096, reference_size / effect.size * effect.scale / 8.)
+    if not isfinite(effect.angle) or frequency <= 0:
+        raise ValueError(f"{effect.name} has invalid UV settings")
+    return frequency, effect.seed, effect.angle, 0
+
+
 BAKED_GENERATORS = {
     'SLOPE': 'NORMAL', 'DIRECTIONAL': 'NORMAL',
     'EDGE': 'CURVATURE', 'WEAR': 'CURVATURE', 'RECESS': 'CAVITY', 'DIRT': 'CAVITY',
@@ -350,7 +362,7 @@ def map_input(effect):
     if (effect.version != 1 or effect.mask_group or effect.target != 'MASK' or
             effect.anchor_uid or effect.frozen):
         return None
-    if effect.kind == 'GENERATOR' and effect.generator in BAKED_GENERATORS:
+    if effect.kind == 'GENERATOR' and effect.generator in (BAKED_GENERATORS.keys() | UV_GENERATORS):
         return effect.generator
     if effect.kind == 'MAP' and effect.map_role:
         return 'MAP'
@@ -412,7 +424,7 @@ def copy_map(stack, role):
         raise
 
 
-def issues(material):
+def issues(material, *, reference_size=None):
     """Report unsupported features before allocating IDs or changing any source."""
     if material.native_paint.version:
         yield "Already converted"
@@ -456,6 +468,9 @@ def issues(material):
             mapped = map_input(effect)
             if mapped:
                 try:
+                    if mapped in UV_GENERATORS:
+                        uv_settings(effect, reference_size)
+                        continue
                     role = BAKED_GENERATORS.get(mapped, effect.map_role)
                     tuple(map_tiles(stack, role))
                     if mapped in BAKED_GENERATORS:
@@ -500,9 +515,10 @@ def key(uid, role):
     return uuid5(NAMESPACE_URL, f"gu-paint/{uid}/{role}").hex
 
 
-def convert_copy(material, *, detach=True):
+def convert_copy(material, *, detach=True, reference_size=None):
     """Detach verified legacy outputs on the copy. Use detach=False only for graph comparisons."""
-    errors = tuple(issues(material))
+    # Bind UV spacing only on explicit request, using the longest object dimension.
+    errors = tuple(issues(material, reference_size=reference_size))
     if errors:
         raise ValueError('\n'.join(errors))
     result = material.copy()
@@ -573,7 +589,13 @@ def convert_copy(material, *, detach=True):
                     op.hidden = not effect.enabled
                     continue
                 mapped = map_input(effect)
-                if effect.frozen or mapped:
+                if mapped in UV_GENERATORS:
+                    anchor = native.add('EFFECT', name=effect.name, parent_uid=item.uid,
+                                        role='MASK.' + mapped, uid=effect.uid)
+                    settings = native.add('EFFECT', name='UV Settings', parent_uid=anchor.uid,
+                                          role='UV_SETTINGS', uid=key(anchor.uid, 'uv'))
+                    settings.value = uv_settings(effect, reference_size)
+                elif effect.frozen or mapped:
                     anchor = native.add('EFFECT', name=effect.name, parent_uid=item.uid,
                                         role='MASK.' + (mapped or effect.kind), uid=effect.uid)
                     map_role = BAKED_GENERATORS.get(mapped, effect.map_role) if mapped else ''
