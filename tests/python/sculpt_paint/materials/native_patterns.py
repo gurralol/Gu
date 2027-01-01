@@ -106,3 +106,45 @@ with tempfile.TemporaryDirectory() as folder:
     for role, value in expected.items():
         compare(role, value)
 print("PASS native stripes, dots, weave, checker, linked channels, masks and adjustment parity")
+
+
+def baked_signal():
+    bpy.ops.wm.read_factory_settings()
+    material = bpy.context.object.active_material
+    material.node_tree.nodes.clear()
+    stack = material.native_paint
+    stack.initialize(resolution=32)
+    layer = stack.add('LAYER')
+    layer.fill = True
+    for role in ('color', 'roughness'):
+        channel = stack.add('CHANNEL', role=role, parent_uid=layer.uid)
+        channel.value = (.8, .8, .8, 1)
+    source = stack.add('EFFECT', role='BAKED_PATTERN', parent_uid=layer.uid)
+    for role in ('color', 'roughness.mask'):
+        reference = stack.add('REFERENCE', role=role, parent_uid=layer.uid, source_uid=source.uid)
+        reference.value = (.2, .2, .2, 1)
+        reference.invert = role != 'color'
+        reference.opacity = .64
+    try:
+        evaluate('color')
+    except RuntimeError as error:
+        assert 'Missing baked' in str(error)
+    else:
+        raise AssertionError("Missing signal accepted")
+    image = bpy.data.images.new("Signal", 32, 32, alpha=True, float_buffer=True, is_data=True)
+    pixels = np.random.default_rng(8143).random((32, 32, 4), dtype=np.float32)
+    image.pixels.foreach_set(pixels.ravel())
+    stack.add('TARGET', role='SIGNAL', parent_uid=source.uid, image=image)
+    for flip in range(2):
+        alpha = pixels[..., 3:]
+        ramp = .2 + .6 * (.36 + .64 * alpha)
+        coverage = 1 - .64 * alpha
+        compare('color', np.concatenate([np.repeat(ramp, 3, axis=2), np.ones_like(alpha)], axis=2))
+        compare('roughness', np.concatenate([.8 * coverage, coverage], axis=2))
+        pixels[:] = 1 - pixels
+        image.pixels.foreach_set(pixels.ravel())
+        image.update()
+    print("PASS packed baked pattern range, inverted linked mask, refresh and missing source")
+
+
+baked_signal()

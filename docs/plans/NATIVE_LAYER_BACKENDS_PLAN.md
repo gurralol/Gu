@@ -122,7 +122,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3j Evaluate local directional streaks and runoff from packed mesh maps.
 - [x] 17.3k Preserve editable response curve points and handles on mask and channel filters without a shader tree.
 - [x] 17.3l Bind editable world-space mask directions to an explicit object transform and test inverse-transpose normals, elevation and runoff.
-- [ ] 17.3m Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3m Evaluate baked surface channel signals in the native engine, sharing packed inputs across linked ranges and masks.
+- [ ] 17.3n Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -747,6 +748,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 16.4t — Rain, drip, crack and impact passed deterministic edits, reseed, hidden component separation, zero-field and step-limit refusal. Foreground editing, cancellation and undo passed in both editors. New trails use Blender RNG and show emitter handles. Legacy seed equivalence and matching trajectory overlay remain open.
 
 16.4u — The dense path benchmark matched all three prior 512 px RGBA hashes. Median edits fell from 172/1506/878 ms to 20/29/32 ms for trails/stitches/ribbons. At 2K the same transactions completed in 355/491/562 ms. Native paths and record tests passed.
+
+17.3m — Native patterns, filters and incremental tests passed. Packed alpha produced matching range and inverted mask values at full size and block sizes 1, 7 and 16 before and after source edits. A missing signal was refused.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -126,10 +126,13 @@ struct Plane {
   }
 };
 
-enum class Motif { None, Stripes, Dots, Checker, Weave };
+enum class Motif { None, Stripes, Dots, Checker, Weave, Baked };
 
 static Motif motif_kind(const StringRef role)
 {
+  if (role == "BAKED_PATTERN") {
+    return Motif::Baked;
+  }
   if (role == "STRIPES") {
     return Motif::Stripes;
   }
@@ -144,6 +147,7 @@ static Motif motif_kind(const StringRef role)
 
 struct Pattern {
   Motif kind;
+  Plane baked;
   int size;
   int tile;
   float frequency;
@@ -154,6 +158,10 @@ struct Pattern {
 
   float sample(const int64_t pixel) const
   {
+    if (kind == Motif::Baked) {
+      const float signal = baked.alpha(pixel);
+      return invert ? 1 - strength * signal : (1 - strength) + strength * signal;
+    }
     const float u = (tile - 1001) % 10 + (float(pixel % size) + 0.5f) / size;
     const float v = (tile - 1001) / 10 + (float(pixel / size) + 0.5f) / size;
     const float x = std::sin(u * frequency);
@@ -172,6 +180,7 @@ struct Pattern {
       case Motif::Stripes:
         signal = 0.5f + 0.5f * x;
         break;
+      case Motif::Baked:
       case Motif::None:
         break;
     }
@@ -1312,6 +1321,12 @@ const char *EffectCompiler::compile(const StringRef role,
           return "Ambiguous linked channel patterns";
         }
         pass.pattern.kind = motif_kind(source.role);
+        if (pass.pattern.kind == Motif::Baked) {
+          const PaintStackItem *texture = child(stack, source, PAINT_STACK_TARGET, "SIGNAL");
+          if (!texture || !load_plane(pool, *texture->image, tile, size, pass.pattern.baked)) {
+            return "Missing baked channel signal or tile";
+          }
+        }
         pass.pattern.size = size;
         pass.pattern.tile = tile;
         pass.pattern.frequency = float(double(source.value[0]) * (2.0 * M_PI));
