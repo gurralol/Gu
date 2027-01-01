@@ -57,9 +57,9 @@ class Handles:
             gpu.state.line_width_set(2.)
             opt = bpy.context.scene.material_surface
             if self.tool == 'DECAL' and not self.editor and opt.image:
-                from . import material_surface_projection as projection, material_surface_source as source
+                from . import material_surface_projection as projection
                 try:
-                    origin, u, v, _, size = projection.axes(self.surface, self.points, source.settings(opt))
+                    origin, u, v, _, size = projection.axes(self.surface, self.points, dict(width=opt.width, rotation=opt.rotation))
                     aspect = opt.image.size[1]/max(1, opt.image.size[0])
                     border = [self.screen({'point': origin + (u*x + v*y*aspect)*(size*opt.scale*.5)})
                               for x, y in ((-1, -1), (-1, 1), (1, 1), (1, -1))]

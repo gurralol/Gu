@@ -8,6 +8,7 @@
 
 namespace blender {
 struct Object;
+struct Image;
 struct Mesh;
 struct wmOperator;
 struct wmOperatorType;
@@ -33,6 +34,13 @@ struct NativeSurfacePath {
   bool closed, stripe, stitches;
   int profile, cap, trail;
   bool trails;
+  bool decal = false, wrap;
+  float3 center, normal, axis_u, axis_v;
+  float depth, cosine;
+  int columns, rows;
+  Array<float4> pixels;
+  const char *read_image(Image *image);
+  float4 sample_decal(float3 point, float3 facing) const;
   float3 low, high;
 
   const char *prepare(wmOperator &op, const Object &object, const Mesh &mesh, Span<bool> visible);

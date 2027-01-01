@@ -128,10 +128,17 @@ def exercise():
         assert not any(op.bl_idname == name for op in window.modal_operators)
 
     before = np.array(canvas().pixels[:])
-    if '--region' in sys.argv or '--ribbon' in sys.argv or '--stitches' in sys.argv or '--trails' in sys.argv:
+    if '--region' in sys.argv or '--ribbon' in sys.argv or '--stitches' in sys.argv or '--trails' in sys.argv or '--decal' in sys.argv:
         path = '--region' not in sys.argv
         if path:
             ctx.scene.material_surface.native_tool = 'RIBBON' if '--ribbon' in sys.argv else 'STITCHES'
+            if '--decal' in sys.argv:
+                ctx.scene.material_surface.native_tool = 'DECAL'
+                im = bpy.data.images.new("Decal", 16, 8, alpha=True)
+                im.pixels[:] = [v for i in range(128) for v in ((i % 16) / 16, .2, .4, .75)]
+                im.update()
+                im.pack()
+                ctx.scene.material_surface.image = im
             if '--trails' in sys.argv:
                 ctx.scene.material_surface.native_tool = 'TRAILS'
                 ctx.scene.material_surface.trail = 'IMPACT'

@@ -143,3 +143,63 @@ def trails(mode):
 
 for mode in ('RAIN', 'DRIP', 'CRACK', 'IMPACT'):
     trails(mode)
+
+
+def decals():
+    import tempfile
+    from bl_operators import material_surface_projection as projection
+    obj = setup()
+    stack = obj.active_material.paint_stack
+    surface = surf.Surface(obj, obj.data)
+    points = [handle(surface, 1.94, .5), handle(surface, 2.64, .55)]
+    opt = bpy.context.scene.material_surface
+    opt.tool = opt.native_tool = 'DECAL'
+    opt.strength, opt.scale, opt.rotation = 1, .84, .32
+    image = bpy.data.images.new("Decal", 21, 13, alpha=True)
+    pixels = np.random.default_rng(42).random((13, 21, 4), dtype=np.float32)
+    pixels[..., 3] = .7
+    image.pixels.foreach_set(pixels.ravel())
+    image.update()
+    opt.image = image
+    options = dict(source.settings(opt), _pixels=projection.linear(image))
+    expected = projection.paint_decal(surface, stack, 1001, points, options)
+    obj.data.materials[0] = bpy.data.materials.new("Native")
+    assert bpy.ops.paint.native_layer(action='START', resolution=64) == {'FINISHED'}
+    bpy.context.view_layer.update()
+    stack = obj.active_material.native_paint
+
+    def canvas():
+        native = bpy.context.object.active_material.native_paint
+        return np.array(native.entries[native.active_uid].image.pixels[:]).reshape(64, 64, 4)
+
+    tools.paint_path(bpy.context, 'DECAL', points)
+    first = canvas()
+    assert np.count_nonzero(first[..., 3]) > 120
+    np.testing.assert_allclose(first[..., 3], expected['coverage'], atol=1/255)
+    rgb = first[..., :3]
+    linear = np.where(rgb <= .04045, rgb / 12.92, ((rgb + .055) / 1.055)**2.4)
+    np.testing.assert_allclose(linear, expected['pigment'], atol=.005)
+    assert tools.path_data(stack, 0)[0] == 'DECAL'
+    assert bpy.ops.paint.native_record(region_face=0, strength=.4) == {'FINISHED'}
+    original = canvas()
+    opt.rotation += .42
+    tools.paint_path(bpy.context, 'DECAL', points[:1], 0)
+    edited = canvas()
+    assert np.any(original != edited)
+    np.testing.assert_array_equal(edited[:, :16], original[:, :16])
+    assert len(tools.path_data(stack, 0)[1]) == 1
+    bpy.data.images.remove(image)
+    assert bpy.ops.paint.native_record(action='TOGGLE', index=0) == {'FINISHED'}
+    assert bpy.ops.paint.native_record(action='TOGGLE', index=0) == {'FINISHED'}
+    np.testing.assert_array_equal(canvas(), edited)
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'decal.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        np.testing.assert_array_equal(canvas(), edited)
+        mat = bpy.context.object.active_material
+        assert bpy.ops.paint.native_record(action='VERIFY', material=mat.name, uid=mat.native_paint.active_uid) == {'FINISHED'}
+    print("PASS sampled decal, alpha and linear pigment, handle edit, later fill and source-free reload")
+
+
+decals()

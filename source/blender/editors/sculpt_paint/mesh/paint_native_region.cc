@@ -6,6 +6,7 @@
 #include "BKE_context.hh"
 #include "BKE_image.hh"
 #include "BKE_library.hh"
+#include "BKE_lib_id.hh"
 #include "BKE_material.hh"
 #include "BKE_material_paint.hh"
 #include "BKE_mesh.hh"
@@ -147,6 +148,11 @@ static const char *rasterize(const Mesh &mesh,
   const Span<int3> tris = mesh.corner_tris();
   const Span<int> faces = mesh.corner_tri_faces();
   Array<uint8_t> seen(path ? 0 : int64_t(size) * size);
+  const bool decal = path && path->decal;
+  if (decal && (size > 4096 || !STREQ(image->colorspace_settings.name, "sRGB"))) {
+    return "Choose an sRGB paint canvas up to 4096 for decals";
+  }
+  Array<float3> colors(decal ? int64_t(size) * size : 0);
   Array<float> coverage(path ? int64_t(size) * size : 0);
   for (const ImageTile &tile : image->tiles) {
     seen.fill(0);
@@ -198,7 +204,16 @@ static const char *rasterize(const Mesh &mesh,
           const int index = y * size + x;
           if (path) {
             const float3 world = base + float(p) * edge_u + float(q) * edge_v;
-            coverage[index] = std::max(coverage[index], path->coverage(world, normal, face));
+            if (decal) {
+              const float4 value = path->sample_decal(world, normal);
+              if (value.w > coverage[index]) {
+                coverage[index] = value.w;
+                colors[index] = value.xyz();
+              }
+            }
+            else {
+              coverage[index] = std::max(coverage[index], path->coverage(world, normal, face));
+            }
             continue;
           }
           uint8_t &flags = seen[index];
@@ -215,6 +230,9 @@ static const char *rasterize(const Mesh &mesh,
             return "Split the surface stroke into smaller paths";
           }
           region.fill.append(float4(i % size, i / size, number, coverage[i]));
+          if (decal) {
+            region.colors.append(colors[i]);
+          }
         }
       }
       continue;
@@ -299,7 +317,17 @@ const char *native_region_resolve(bContext *C,
     if (const char *error = path.prepare(op, *evaluated, *mesh, visible)) {
       return error;
     }
-    path.build_bounds(0, path.segments.size());
+    if (path.decal) {
+      const int uid = RNA_int_get(op.ptr, "path_image");
+      Image *image = uid ? id_cast<Image *>(BKE_libblock_find_session_uid(CTX_data_main(C), ID_IM, uid)) :
+                           nullptr;
+      if (const char *error = path.read_image(image)) {
+        return error;
+      }
+    }
+    else {
+      path.build_bounds(0, path.segments.size());
+    }
   }
   IDSelection ids;
   if (!is_path && mode == BakedID) {
@@ -339,7 +367,7 @@ const char *native_region_resolve(bContext *C,
     {
       return "Choose independent editable native paint sets";
     }
-    regions.append(PaintRegion{mat, {}, {}, {}});
+    regions.append(PaintRegion{mat, {}, {}, {}, {}});
     PaintRegion &region = regions.last();
     if (const char *error = rasterize(*mesh, coords, materials, selected, ids, is_path ? &path : nullptr,
                                       RNA_boolean_get(op.ptr, "region_replace"), limit, region))

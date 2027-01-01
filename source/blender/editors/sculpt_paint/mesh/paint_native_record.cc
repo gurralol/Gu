@@ -189,15 +189,26 @@ static const char *change_record(wmOperator &op,
     IDP_ReplaceInGroup(&history, path);
     if (replacing) {
       IDProperty *old = IDP_GetPropertyFromGroup(&history, std::to_string(slot));
-      if (IDP_array_float_get(old)[Scale] != 0 || projected.is_empty()) {
+      const bool sampled = !colors.is_empty();
+      if (IDP_array_float_get(old)[Scale] != (sampled ? clone_scale : 0) || projected.is_empty() ||
+          (sampled && colors.size() != projected.size())) {
         return "Cannot edit this surface stroke";
       }
       value.array.type = IDP_FLOAT;
-      value.array.len = HeaderSize + 4 * projected.size();
+      value.array.len = HeaderSize + (sampled ? clone_stride : 4) * projected.size();
       IDProperty *updated = IDP_New(IDP_ARRAY, &value, std::to_string(slot));
       float *record = IDP_array_float_get(updated);
       std::copy_n(IDP_array_float_get(old), HeaderSize, record);
-      memcpy(record + HeaderSize, projected.data(), projected.size_in_bytes());
+      if (sampled) {
+        for (const int64_t i : colors.index_range()) {
+          float *dst = record + HeaderSize + clone_stride * i;
+          std::copy_n(&projected[i].x, 4, dst);
+          std::copy_n(&colors[i].x, 3, dst + 4);
+        }
+      }
+      else {
+        memcpy(record + HeaderSize, projected.data(), projected.size_in_bytes());
+      }
       IDP_ReplaceInGroup(&history, updated);
       return nullptr;
     }
@@ -230,7 +241,7 @@ static const char *change_record(wmOperator &op,
         IDP_int_set(IDP_GetPropertyFromGroup(&history, "version"), 2);
       }
       record[Scale] = clone_scale;
-      const float3 tint = RNA_boolean_get(op.ptr, "clone") ? float3(1) : float3(record);
+      const float3 tint = (!recipe.is_empty() || RNA_boolean_get(op.ptr, "clone")) ? float3(1) : float3(record);
       for (const int64_t i : colors.index_range()) {
         float *dst = record + HeaderSize + clone_stride * i;
         std::copy_n(&projected[i].x, 4, dst);
@@ -759,7 +770,7 @@ static const char *stage_gesture(bContext *C,
     }
     for (const PaintRegion &region : regions) {
       if (const char *error = stage_record(
-              C, op, *region.material, region.fill, remaining_pixels, pending, {}, region.clear, region.recipe))
+              C, op, *region.material, region.fill, remaining_pixels, pending, region.colors, region.clear, region.recipe))
       {
         return error;
       }

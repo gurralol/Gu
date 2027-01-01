@@ -3,6 +3,10 @@
 /** Project cubic handle paths against the visible world-space surface. */
 #include "BKE_bvhutils.hh"
 #include "BKE_mesh.hh"
+#include "BKE_image.hh"
+#include "DNA_image_types.h"
+#include "IMB_imbuf_types.hh"
+#include "BLI_math_color_c.hh"
 #include "BLI_disjoint_set.hh"
 #include "BLI_rand.hh"
 #include "BLI_index_mask.hh"
@@ -24,11 +28,80 @@ static bool finite_point(const float3 p)
   return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
 }
 
+const char *NativeSurfacePath::read_image(Image *image)
+{
+  if (!image || !ELEM(image->source, IMA_SRC_FILE, IMA_SRC_GENERATED) ||
+      BKE_image_is_multiview(image)) {
+    return "Choose an available single decal image";
+  }
+  ImBuf *buf = BKE_image_acquire_ibuf(image, nullptr, nullptr);
+  if (!buf || buf->channels != 4 || !(buf->float_data() || buf->byte_data()) ||
+      buf->x < 1 || buf->y < 1 || int64_t(buf->x) * buf->y > (1 << 24)) {
+    BKE_image_release_ibuf(image, buf, nullptr);
+    return "Use a readable decal up to 16 megapixels";
+  }
+  columns = buf->x;
+  rows = buf->y;
+  pixels.reinitialize(columns * rows);
+  const bool srgb = STREQ(image->colorspace_settings.name, "sRGB");
+  bool valid = true;
+  for (const int i : pixels.index_range()) {
+    float4 &p = pixels[i];
+    if (buf->float_data()) {
+      p = float4(buf->float_data() + i * 4);
+      if (image->alpha_mode == IMA_ALPHA_PREMUL && p.w > 0) {
+        p = float4(p.xyz() / p.w, p.w);
+      }
+    }
+    else if (srgb) {
+      srgb_to_linearrgb_uchar4(p, buf->byte_data() + i * 4);
+    }
+    else {
+      p = float4(uchar4(buf->byte_data() + i * 4)) / 255.0f;
+    }
+    for (int c = 0; c < 4; c++) {
+      valid &= p[c] >= 0 && p[c] <= 1;
+    }
+  }
+  BKE_image_release_ibuf(image, buf, nullptr);
+  return valid ? nullptr : "Choose a finite decal with channels between zero and one";
+}
+
+float4 NativeSurfacePath::sample_decal(const float3 point, const float3 facing) const
+{
+  const float dot = math::dot(facing, normal);
+  float3 delta = point - center;
+  if (dot < cosine || std::abs(math::dot(delta, normal)) > depth) {
+    return float4(0);
+  }
+  if (wrap && dot > .001f && dot < .99999f) {
+    const float3 axis = math::normalize(facing - dot * normal);
+    const float theta = std::acos(dot);
+    delta += axis * (math::dot(delta, axis) * (theta / std::sin(theta) - 1));
+  }
+  const float u = math::dot(delta, axis_u) / width + .5f;
+  const float v = math::dot(delta, axis_v) / width * columns / rows + .5f;
+  if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) {
+    return float4(0);
+  }
+  const float x = u * columns - .5f, y = v * rows - .5f;
+  const int left = int(std::floor(x)), bottom = int(std::floor(y));
+  const auto row = [&](int j) {
+    const int offset = std::clamp(j, 0, rows - 1) * columns;
+    return math::interpolate(pixels[offset + std::max(0, left)],
+                             pixels[offset + std::min(columns - 1, left + 1)], x - left);
+  };
+  const float4 value = math::interpolate(row(bottom), row(bottom + 1), y - bottom);
+  return float4(linearrgb_to_srgb(value.x), linearrgb_to_srgb(value.y),
+                linearrgb_to_srgb(value.z), value.w);
+}
+
 const char *NativeSurfacePath::prepare(wmOperator &op,
                                        const Object &object,
                                        const Mesh &mesh,
                                        const Span<bool> visible)
 {
+  decal = RNA_enum_get(op.ptr, "path_tool") == 4;
   trails = RNA_enum_get(op.ptr, "path_tool") == 3;
   trail = RNA_enum_get(op.ptr, "path_trail");
   stitches = RNA_enum_get(op.ptr, "path_tool") == 2;
@@ -68,7 +141,7 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
   }
   RNA_END;
   const int count = handles.size();
-  if (!valid || count < (trails ? 1 : 2 + int(closed)) || count > 256) {
+  if (!valid || count < (trails || decal ? 1 : 2 + int(closed)) || count > 256) {
     return "Place two to 256 valid handles, at least three for a loop";
   }
   positions.reinitialize(mesh.verts_num);
@@ -128,6 +201,40 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
     recipe.append(weights.z);
     return true;
   };
+  if (decal) {
+    const float scale = RNA_float_get(op.ptr, "path_scale");
+    const float rotation = RNA_float_get(op.ptr, "path_rotation");
+    depth = RNA_float_get(op.ptr, "path_depth");
+    const float limit = RNA_float_get(op.ptr, "path_angle");
+    cosine = std::cos(limit);
+    wrap = RNA_boolean_get(op.ptr, "path_wrap");
+    if (count > 2 || !std::isfinite(rotation + scale + depth + limit) ||
+        !closest(handles[0].point, center, normal)) {
+      return "Pick a decal center and optional edge";
+    }
+    recipe[1] = 3;
+    recipe.extend(Vector<double>{scale, rotation, depth, limit, double(wrap), 0, 0, 0});
+    for (const Handle &handle : handles) {
+      if (handle.manual || !bind(handle.point, false)) {
+        return "Invalid decal anchor";
+      }
+    }
+    float3 right = math::normalize(math::cross(
+        std::abs(normal.z) < .99f ? float3(0, 0, 1) : float3(0, 1, 0), normal));
+    if (count == 2) {
+      const float3 delta = handles[1].point - center;
+      const float3 tangent = delta - math::dot(delta, normal) * normal;
+      width = 2 * math::length(tangent);
+      right = math::normalize(tangent);
+    }
+    width *= scale;
+    if (!(width > 1e-8f && std::isfinite(width))) {
+      return "Move the decal edge away from its center";
+    }
+    axis_u = std::cos(rotation) * right + std::sin(rotation) * math::cross(normal, right);
+    axis_v = math::cross(normal, axis_u);
+    return nullptr;
+  }
   if (trails) {
     const int particles = RNA_int_get(op.ptr, "path_particles");
     const int steps = RNA_int_get(op.ptr, "path_steps");
@@ -446,6 +553,7 @@ void native_path_properties(wmOperatorType *ot)
   static const EnumPropertyItem tools[] = {
       {0, "NONE", 0, "None", ""}, {1, "RIBBON", 0, "Ribbon", ""}, {2, "STITCHES", 0, "Stitches", ""},
       {3, "TRAILS", 0, "Particle Trails", ""},
+      {4, "DECAL", 0, "Decal", ""},
       {0, nullptr, 0, nullptr, nullptr}};
   static const EnumPropertyItem kinds[] = {
       {0, "RAIN", 0, "Rain", ""}, {1, "DRIP", 0, "Drips", ""}, {2, "CRACK", 0, "Cracks", ""},
@@ -464,6 +572,12 @@ void native_path_properties(wmOperatorType *ot)
   static const EnumPropertyItem caps[] = {
       {0, "ROUND", 0, "Round", ""}, {1, "FLAT", 0, "Flat", ""}, {2, "SQUARE", 0, "Square", ""},
       {0, nullptr, 0, nullptr, nullptr}};
+  RNA_def_int(ot->srna, "path_image", 0, 0, INT_MAX, "Image Session UID", "", 0, INT_MAX);
+  RNA_def_float(ot->srna, "path_scale", 1, .001f, FLT_MAX, "Scale", "", .001f, 10);
+  RNA_def_float(ot->srna, "path_rotation", 0, -FLT_MAX, FLT_MAX, "Rotation", "", -M_PI, M_PI);
+  RNA_def_float(ot->srna, "path_depth", .1f, .00001f, FLT_MAX, "Depth", "", .00001f, 10);
+  RNA_def_float(ot->srna, "path_angle", 1.396263f, 0, M_PI, "Facing Limit", "", 0, M_PI);
+  RNA_def_boolean(ot->srna, "path_wrap", true, "Wrap over Curves", "");
   RNA_def_enum(ot->srna, "path_tool", tools, 0, "Surface Path", "");
   RNA_def_enum(ot->srna, "path_profile", profiles, 0, "Width Profile", "");
   RNA_def_enum(ot->srna, "path_cap", caps, 0, "End Caps", "");

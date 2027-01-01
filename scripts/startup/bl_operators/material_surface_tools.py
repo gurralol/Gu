@@ -83,7 +83,7 @@ class MaterialSurfaceSettings(PropertyGroup):
     travel: FloatProperty(name="Travel", min=.0001, default=.65, subtype='DISTANCE')
     turbulence: FloatProperty(name="Turbulence", subtype='FACTOR', min=0., max=1., default=.46)
     mode: EnumProperty(name="Region", items=MODES)
-    native_tool: EnumProperty(name="Tool", items=TOOLS[:3] + TOOLS[-1:], update=_refresh_tools)
+    native_tool: EnumProperty(name="Tool", items=TOOLS[:3] + TOOLS[-1:] + TOOLS[3:4], update=_refresh_tools)
     native_mode: EnumProperty(name="Region", items=MODES)
     action: EnumProperty(name="Coverage", items=[
         ('ADD', "Add", "Reveal the chosen area"), ('SUBTRACT', "Subtract", "Erase the chosen area"),
@@ -117,6 +117,7 @@ def stack_for(context):
 
 NATIVE_FIELDS = {tool: tuple(key for key in source.FIELDS[tool] if key != 'opacity')
                  for tool in ('RIBBON', 'STITCHES', 'TRAILS')}
+NATIVE_FIELDS['DECAL'] = ('width', 'scale', 'rotation', 'depth', 'angle', 'wrap')
 
 
 def native_canvas_key(obj, stack):
@@ -132,15 +133,20 @@ def path_data(stack, index):
     data = history.get(f'path_{index}') if hasattr(history, 'get') else None
     if (getattr(data, 'typecode', None) != 'd' or not 28 <= len(data) <= 4108 or
             (len(data)-12) % 8 or data[0] != 1 or not all(map(math.isfinite, data)) or
-            data[1] not in (0, 1, 2) or data[2] not in (0, 1, 2) or data[3] not in (0, 1, 2) or
+            data[1] not in (0, 1, 2, 3) or data[2] not in (0, 1, 2) or data[3] not in (0, 1, 2) or
             any(x not in (0, 1) for x in data[4:7]) or min(data[7:9]) <= 0):
         raise ValueError("Missing or damaged surface path")
-    tool = ('RIBBON', 'STITCHES', 'TRAILS')[int(data[1])]
+    tool = ('RIBBON', 'STITCHES', 'TRAILS', 'DECAL')[int(data[1])]
     values = dict(profile=('CONSTANT', 'BELL', 'PULSE')[int(data[2])],
                   cap=('ROUND', 'FLAT', 'SQUARE')[int(data[3])], closed=bool(data[4]),
                   stripe=bool(data[5]), smooth=bool(data[6]), width=data[7], spacing=data[8],
                   taper=data[9], twist=data[10], phase=data[11])
     start = 12
+    if tool == 'DECAL':
+        if len(data) not in (28, 36) or data[12] <= 0 or data[14] <= 0 or data[16] not in (0, 1):
+            raise ValueError("Invalid decal recipe")
+        values.update(scale=data[12], rotation=data[13], depth=data[14], angle=data[15], wrap=bool(data[16]))
+        start = 20
     if tool == 'TRAILS':
         if len(data) < 36 or data[12] not in (0, 1, 2, 3):
             raise ValueError("Invalid trail recipe")
@@ -179,6 +185,10 @@ def paint_path(context, tool, points, index=-1):
     brush = paint.brush
     color = (paint.unified_paint_settings if not brush or brush.use_unified_color else brush).color
     kwargs = {'path_' + field: getattr(opt, field) for field in NATIVE_FIELDS[tool]}
+    if tool == 'DECAL':
+        if not opt.image:
+            raise ValueError("Choose a decal image to place or resample")
+        kwargs['path_image'] = opt.image.session_uid
     result = bpy.ops.paint.native_record(
         'EXEC_DEFAULT', False, path_tool=tool, region_face=points[0]['face'], stroke=stroke,
         action='DRAW' if index < 0 else 'REPATH', index=max(0, index),
@@ -255,6 +265,7 @@ class MATERIAL_OT_surface_draw(Operator):
             self._handles = None
             if self._tool in source.IMAGE_TOOLS and not settings(context).image:
                 raise ValueError("Choose an image first")
+            self._image_uid = settings(context).image.session_uid if native and self._tool == 'DECAL' else None
             self._edit = stack.active.uid if self.edit and not native else ""
             if self._tool == 'FILL' and not native:
                 surf.region_image(stack)
@@ -319,6 +330,9 @@ class MATERIAL_OT_surface_draw(Operator):
                     native = native_for(context)
                     if not native or self._native_uid != native_canvas_key(context.object, native):
                         raise ValueError("Restore the selected native paint canvas")
+                    if self._image_uid and (not settings(context).image or
+                                            settings(context).image.session_uid != self._image_uid):
+                        raise ValueError("Decal image changed while placing handles")
                     paint_path(context, self._tool, self._handles.points, self.path_index)
                     return {'FINISHED'}
                 stack = stack_for(context)
@@ -425,6 +439,9 @@ def draw_tools(layout, context):
                     command.path_index, command.load = i, load
         layout.prop(opt, 'native_tool', text="")
         if opt.native_tool != 'FILL':
+            if opt.native_tool == 'DECAL':
+                layout.template_ID(opt, "image", open="image.open")
+                layout.label_multiline(text="Editing placement resamples the selected image.")
             for key in NATIVE_FIELDS[opt.native_tool]:
                 if key in {'cap', 'taper'} and opt.closed:
                     continue
