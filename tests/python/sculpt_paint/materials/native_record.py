@@ -404,3 +404,46 @@ def regions():
 
 
 regions()
+
+
+def id_map(index, role, number):
+    stack = bpy.context.object.data.materials[index].native_paint
+    uid = stack.active_uid
+    layer = stack.entries[stack.entries[uid].parent_uid].parent_uid
+    image = bpy.data.images.new(role, width=32, height=32, alpha=True, float_buffer=True, is_data=True)
+    image.alpha_mode = 'CHANNEL_PACKED'
+    values = np.zeros((32, 32, 4), dtype=np.float32)
+    values[1:, :, 3] = 1
+    values[:16, :, 0] = number
+    image.pixels[:] = values.ravel()
+    image.pack()
+    effect = stack.add('EFFECT', parent_uid=layer, role='MASK.MAP')
+    target = stack.add('TARGET', image=image, parent_uid=effect.uid, role=role)
+    target.locked = True
+    stack.select(uid)
+    return image
+
+
+pick = dict(region_face=0, region_mode='ID', region_sets=True, region_uv=(.05, .2))
+rejected(**pick)
+source = id_map(0, 'MATERIAL_ID', 42)
+rejected(**pick)
+id_map(1, 'MATERIAL_ID', 42)
+rejected(**dict(pick, region_uv=(.05, .01)))
+rejected(**dict(pick, region_uv=(1.05, .2)))
+record(**pick)
+assert np.count_nonzero(pixels()[:, 3::4]) == 18 * 15
+other = bpy.context.object.data.materials[1].native_paint
+assert np.count_nonzero(other.entries[other.active_uid].image.pixels[3::4]) == 6 * 15
+before = pixels()
+source.pixels[:] = np.zeros(32 * 32 * 4, dtype=np.float32)
+record(action='VERIFY', material=bpy.context.object.active_material.name, uid=data().active_uid)
+np.testing.assert_array_equal(pixels(), before)
+id_map(0, 'OBJECT_ID', 7)
+id_map(1, 'OBJECT_ID', 8)
+record(**pick, region_id_role='OBJECT_ID', region_replace=True)
+assert np.count_nonzero(pixels()[:, 3::4]) == 18 * 15
+assert not any(other.entries[other.active_uid].image.pixels[3::4])
+id_map(0, 'OBJECT_ID', 12)
+rejected(**pick, region_id_role='OBJECT_ID')
+print("PASS baked ID matching, invalid coverage, missing and ambiguous maps, clear-only set, replay")

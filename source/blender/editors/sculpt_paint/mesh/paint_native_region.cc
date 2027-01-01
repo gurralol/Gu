@@ -4,6 +4,7 @@
 
 #include "BKE_attribute.hh"
 #include "BKE_context.hh"
+#include "BKE_image.hh"
 #include "BKE_library.hh"
 #include "BKE_material.hh"
 #include "BKE_material_paint.hh"
@@ -18,6 +19,7 @@
 #include "DNA_image_types.h"
 #include "DNA_material_types.h"
 #include "DNA_object_types.h"
+#include "IMB_imbuf_types.hh"
 #include "RNA_access.hh"
 #include "RNA_define.hh"
 #include "WM_types.hh"
@@ -27,7 +29,39 @@
 namespace blender {
 namespace {
 
-enum RegionMode { Face, Element, Island, Slot };
+enum RegionMode { Face, Element, Island, Slot, BakedID };
+
+/* Each stack may reuse a packed map across effects. Never silently choose between
+ * independent bakes of the same role. Read all tiles before staging any edits. */
+struct IDSelection {
+  const char *role = nullptr;
+  float value = 0;
+  std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool{BKE_image_pool_new(),
+                                                                  BKE_image_pool_free};
+
+  const float4 *pixels(const MaterialPaintData &stack, int tile) const
+  {
+    Image *source = nullptr;
+    for (const PaintStackItem &item : stack.items) {
+      if (item.kind == PAINT_STACK_TARGET && STREQ(item.role, role)) {
+        if (!item.image || (source && source != item.image)) {
+          return nullptr;
+        }
+        source = item.image;
+      }
+    }
+    if (!source || !BKE_image_has_packedfile(source) || !BKE_image_get_tile(source, tile)) {
+      return nullptr;
+    }
+    ImageUser user = {};
+    user.tile = tile;
+    const ImBuf *buf = BKE_image_pool_acquire_ibuf(source, &user, pool.get());
+    if (!buf || buf->x != stack.resolution || buf->y != stack.resolution || buf->channels != 4) {
+      return nullptr;
+    }
+    return reinterpret_cast<const float4 *>(buf->float_buffer.data);
+  }
+};
 
 /* Match the original island tool's six decimal places, independent of edge winding. */
 static bool shared_uv(const int2 a, const int2 b, const Span<int> verts, const Span<float2> uv)
@@ -50,6 +84,10 @@ static Array<bool> select_faces(const Mesh &mesh,
   Array<bool> selected(mesh.faces_num, false);
   selected[seed] = true;
   if (mode == Face) {
+    return selected;
+  }
+  if (mode == BakedID) {
+    selected.as_mutable_span().copy_from(visible);
     return selected;
   }
   if (mode == Slot) {
@@ -93,6 +131,7 @@ static const char *rasterize(const Mesh &mesh,
                              const Span<float2> uv,
                              const Span<Material *> materials,
                              const Span<bool> selected,
+                             const IDSelection &ids,
                              const bool replace,
                              int64_t &limit,
                              PaintRegion &region)
@@ -109,6 +148,10 @@ static const char *rasterize(const Mesh &mesh,
   for (const ImageTile &tile : image->tiles) {
     seen.fill(0);
     const int number = tile.tile_number;
+    const float4 *map = ids.role ? ids.pixels(stack, number) : nullptr;
+    if (ids.role && !map) {
+      return "Each texture set needs one packed float ID map covering every tile";
+    }
     const double2 origin((number - 1001) % 10, (number - 1001) / 10);
     for (const int i : tris.index_range()) {
       const int face = faces[i];
@@ -146,7 +189,9 @@ static const char *rasterize(const Mesh &mesh,
             flags |= 1;
             limit--;
           }
-          if (selected[face] && !(flags & 2)) {
+          const int index = y * size + x;
+          const bool match = !map || (map[index].w > 0 && map[index].x == ids.value);
+          if (match && selected[face] && !(flags & 2)) {
             region.fill.append(texel);
             flags |= 2;
             limit--;
@@ -158,7 +203,7 @@ static const char *rasterize(const Mesh &mesh,
       }
     }
   }
-  return region.fill.is_empty() ? "Selected region has no covered paint texels" : nullptr;
+  return !ids.role && region.fill.is_empty() ? "Selected region has no covered paint texels" : nullptr;
 }
 }  // namespace
 
@@ -208,6 +253,28 @@ const char *native_region_resolve(bContext *C,
   const Span<float2> coords = uv.varray.get_internal_span();
   const RegionMode mode = RegionMode(RNA_enum_get(op.ptr, "region_mode"));
   const Array<bool> selected = select_faces(*mesh, coords, visible, slots, seed, mode);
+  IDSelection ids;
+  if (mode == BakedID) {
+    ids.role = RNA_enum_get(op.ptr, "region_id_role") ? "OBJECT_ID" : "MATERIAL_ID";
+    float2 hit;
+    RNA_float_get_array(op.ptr, "region_uv", hit);
+    if (!(hit.x >= 0 && hit.x < 10 && hit.y >= 0 && hit.y < 100)) {
+      return "Pick a texel on an available tile";
+    }
+    const MaterialPaintData &stack = materials[seed]->native_paint;
+    const int size = stack.resolution;
+    const float4 *map = ids.pixels(stack, 1001 + int(hit.x) + 10 * int(hit.y));
+    if (!map || size <= 0 || size > 8192) {
+      return "Pick a set with a unique packed float ID map";
+    }
+    const int2 xy = math::min(int2((hit - math::floor(hit)) * size), int2(size - 1));
+    const float4 sample = map[xy.y * size + xy.x];
+    if (!(sample.w > 0) || !std::isfinite(sample.x)) {
+      return "Pick a covered texel of the ID map";
+    }
+    ids.value = sample.x;
+  }
+  bool matched = false;
   Set<Material *> owners;
   Set<Image *> images;
   for (const int face : selected.index_range()) {
@@ -226,13 +293,17 @@ const char *native_region_resolve(bContext *C,
     }
     regions.append(PaintRegion{mat, {}, {}});
     PaintRegion &region = regions.last();
-    if (const char *error = rasterize(*mesh, coords, materials, selected,
+    if (const char *error = rasterize(*mesh, coords, materials, selected, ids,
                                       RNA_boolean_get(op.ptr, "region_replace"), limit, region))
     {
       return error;
     }
+    matched |= !region.fill.is_empty();
+    if (region.fill.is_empty() && region.clear.is_empty()) {
+      regions.remove_last();
+    }
   }
-  return nullptr;
+  return matched ? nullptr : "No visible texels match the picked ID";
 }
 
 void native_region_properties(wmOperatorType *ot)
@@ -241,9 +312,17 @@ void native_region_properties(wmOperatorType *ot)
       {Face, "FACE", 0, "Face", "Picked polygon"},
       {Element, "ELEMENT", 0, "Connected Element", "Visible edge-connected polygons"},
       {Island, "ISLAND", 0, "UV Island", "Stop at UV splits"},
+      {BakedID, "ID", 0, "Baked ID", "Match the picked ID across visible faces"},
       {Slot, "MATERIAL", 0, "Material", "Visible polygons in the picked material slot"},
       {0, nullptr, 0, nullptr, nullptr},
   };
+  static const EnumPropertyItem roles[] = {
+      {0, "MATERIAL_ID", 0, "Material ID", ""},
+      {1, "OBJECT_ID", 0, "Object ID", ""},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  RNA_def_enum(ot->srna, "region_id_role", roles, 0, "ID Map", "");
+  RNA_def_float_vector(ot->srna, "region_uv", 2, nullptr, -FLT_MAX, FLT_MAX, "UV", "", 0, 1);
   RNA_def_enum(ot->srna, "region_mode", modes, Face, "Region", "");
   RNA_def_int(ot->srna, "region_face", -1, -1, INT_MAX, "Seed Face", "", -1, INT_MAX);
   RNA_def_boolean(ot->srna, "region_sets", false, "Across Texture Sets", "");

@@ -93,7 +93,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4m Cancel modal recording when brush, texture, clone source or target changes between press and release.
 - [x] 16.4n Support source-image cloning on a separate UV layer with native projection, undo and brush-independent replay.
 - [x] 16.4o Resolve face, connected element, UV island and material fills into native recorded transactions across texture sets.
-- [ ] 16.4p Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4p Match visible texels by packed material and object IDs during native region fills.
+- [ ] 16.4q Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -729,6 +730,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 16.4n — Foreground layer cloning sampled the green patch on a separate UV layer and ignored the red surrounding pixels. Verified cancellation, exact undo and redo, then toggled the result after deleting the source, changing UVs, cursor and object. Cursor and UV clone, native_record, editor pin and five-process recovery passed. Separate source images must be single-tile sRGB bytes. The stable rerun after 16.4m passed all 148 CTests.
 
 16.4o — Native record and editor runs passed face, slot, island, hidden boundaries, overlapping texels, half-strength Replace, locked-set refusal, joint undo/redo and erase. Foreground region picks and Escape passed in both editors, legacy surface tools passed 15 checks and native recovery passed in five processes.
+
+16.4p — Native record passed cross-set Material ID, Object ID, clear-only Replace, uncovered picks, missing tiles, ambiguous map refusal and replay after source changes. Editor undo tests and isolated foreground picks in both editors passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

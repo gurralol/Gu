@@ -86,6 +86,9 @@ island or material slot. Hidden faces stop the flood. Across Texture Sets
 requires independent, unlocked canvases. Replace clears visible coverage
 on affected sets before applying the fill. The clear and fill are separate
 recordings and undo together. Shared UV texels receive strength once.
+For **Baked ID**, each participating set needs a packed float map with
+the selected role (Material ID or Object ID). Multiple effects may share
+one map. Picks outside coverage or ambiguous sources cancel the fill.
 
 Expand **Recorded Strokes** to toggle individual gestures. The replay check
 compares the canvas against the packed original with its prior strokes applied.

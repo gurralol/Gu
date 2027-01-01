@@ -81,7 +81,7 @@ class MaterialSurfaceSettings(PropertyGroup):
     travel: FloatProperty(name="Travel", min=.0001, default=.65, subtype='DISTANCE')
     turbulence: FloatProperty(name="Turbulence", subtype='FACTOR', min=0., max=1., default=.46)
     mode: EnumProperty(name="Region", items=MODES)
-    native_mode: EnumProperty(name="Region", items=MODES[:-1])
+    native_mode: EnumProperty(name="Region", items=MODES)
     action: EnumProperty(name="Coverage", items=[
         ('ADD', "Add", "Reveal the chosen area"), ('SUBTRACT', "Subtract", "Erase the chosen area"),
         ('REPLACE', "Replace", "Clear the visible surface of each affected set before filling")])
@@ -121,6 +121,7 @@ def paint_region(context, mesh, point, erase=False):
         color = (paint.unified_paint_settings if not brush or brush.use_unified_color else brush).color
         status = bpy.ops.paint.native_record(
             'EXEC_DEFAULT', False, region_face=point['face'], region_mode=opt.native_mode,
+            region_uv=point['uv'], region_id_role=opt.role,
             region_sets=opt.sets, region_replace=not erase and opt.action == 'REPLACE',
             color=color, strength=opt.strength, erase=erase or opt.action == 'SUBTRACT')
         if status != {'FINISHED'}:
@@ -304,6 +305,8 @@ def draw_tools(layout, context):
     if native_for(context):
         layout.label(text="Polygon Fill")
         layout.prop(opt, 'native_mode')
+        if opt.native_mode == 'ID':
+            layout.prop(opt, 'role')
         layout.prop(opt, 'action', expand=True)
         layout.prop(opt, 'strength')
         if len(context.object.material_slots) > 1:

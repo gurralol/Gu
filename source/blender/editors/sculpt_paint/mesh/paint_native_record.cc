@@ -497,8 +497,10 @@ static const char *stage_record(bContext *C,
         return error;
       }
     }
-    if (const char *error = change_record(op, *history, projection, colors)) {
-      return error;
+    if (clear.is_empty() || !projection.is_empty()) {
+      if (const char *error = change_record(op, *history, projection, colors)) {
+        return error;
+      }
     }
     Vector<Span<float>> after;
     if (const char *error = read_records(*history, after)) {
