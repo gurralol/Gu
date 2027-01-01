@@ -245,7 +245,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.2d Measure Vulkan storage buffer readback and improve transfer latency without changing paint results.
 - [x] 19.2e Measure quarter-size native stylization from a 2K project including composite and preview image allocation.
 - [x] 19.2f Measure a complete native Designer field chain at 2K against the previous CPU evaluator and compare pixels.
-- [ ] 19.2g Meet 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
+- [x] 19.2g Reduce repeated lattice work in the Designer benchmark. Verify exact pixel parity and measure preview and full-size timings.
+- [ ] 19.2h Meet 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [x] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
 - [x] 19.3b Compare sparse edits and dense rewrites across save and reopen, reusing clean packed tiles.
 - [x] 19.3c Compare ordinary painting and I/O to 14.3. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
@@ -932,6 +933,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 19.1o — 155/155 broad CTests passed before registration, then both recovery CTests passed. The full five-process --character run in work/native14/facial-recovery retained the sculpted head, visible and hidden projects, backup, EXRs and Cycles frames. A real Soft Clay stroke was still editable after reopening. First visibility toggle captured sparse offsets, basis plus offsets reconstructed all positions exactly. Snapshot and subsequent paint edits preserved the captured layer. No spare GPU or physical latency rig is available. Device loss and pen-to-display timing remain unverified.
 
 17.3ad — Built Gu. All 14 Designer CTests passed. The foreground workspace pinned an output and retained a native cache hit after another branch changed, paused and resumed correctly. Profile tests counted native calls and verified scalar and vector parity. Unsupported node families and explicit unprofiled cancellation still use the reference path.
+
+19.2g — Rebuilt Gu. All 14 designer_test cases passed, including colliding seeds and scale changes. Matched all pixels in five 2K and seven 1K runs. Full-size median fell from 240.38 to 215.63 ms, preview computation median 56.27 ms. See materials/NATIVE_BASELINE.md for the slower starting point compared with 19.2f and exclusions.
 
 ## Part II — Harden and optimize native sculpt layers
 

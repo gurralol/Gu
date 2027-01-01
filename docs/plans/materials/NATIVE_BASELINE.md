@@ -309,3 +309,17 @@ own warmup exactly. Five alternating samples with the 17.3z implementation gave
 (1406.55–1486.88 ms), a 12.7× speedup. This includes plan construction and
 CPU output allocation. It excludes UI upload, display, image packing and paint
 input. Full 2K evaluation of this chain still takes over 100 ms.
+
+## Designer gradient reuse (19.2g)
+
+The same 12-thread 2K benchmark ran more slowly during this session than in
+19.2f. A fresh five-run baseline immediately before the cache change took
+240.38 ms median (236.79–248.71 ms), with a 1536.64 ms reference median.
+The cause of the difference from 19.2f is unverified. With per-worker gradient
+reuse the 2K median fell to 215.63 ms (214.68–222.75 ms), a 10.3% reduction.
+The corresponding reference median was 1505.27 ms. Seven runs at the largest
+Designer preview setting (1024 px) took 56.27 ms median (53.85–57.77 ms),
+compared with 364.53 ms for the reference. Both resolutions matched exactly.
+These figures cover fused evaluation and output allocation only. The interactive
+profiler uses separate node calls. Its cache, packing, drawing and physical
+input latency are outside this measurement.

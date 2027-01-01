@@ -71,7 +71,7 @@ struct Output {
 };
 
 inline float4 execute(const Instruction &inst, const float4 a, const float4 b,
-                      const float4 c, const float2 uv)
+                      const float4 c, const float2 uv, material_fields::GradientCache &gradients)
 {
   const float4 p = inst.params;
   const float x = a.x, y = b.x;
@@ -145,7 +145,6 @@ inline float4 execute(const Instruction &inst, const float4 a, const float4 b,
       }
       const uint32_t seed = uint32_t(a.x) | (uint32_t(a.y) << 16);
       const int n = int(p.x);
-      using material_fields::gradient;
       if (inst.op == Op::Cells) {
         return material_fields::cells(uv, n, seed, p.w);
       }
@@ -158,17 +157,17 @@ inline float4 execute(const Instruction &inst, const float4 a, const float4 b,
         else if (p.z >= 2) {
           coord.y += p.z == 2 ? -coord.x : coord.x;
         }
-        value = (inst.op == Op::Noise ? .7f : .8f) * gradient(coord, n, n * int(p.y), seed);
+        value = (inst.op == Op::Noise ? .7f : .8f) * gradients.sample(coord, n, n * int(p.y), seed);
       }
       else {
         if (inst.op == Op::Clouds) {
-          coord += p.w / n * float2(gradient(uv, n, n, seed + 79), gradient(uv, n, n, seed + 42));
+          coord += p.w / n * float2(gradients.sample(uv, n, n, seed + 79), gradients.sample(uv, n, n, seed + 42));
         }
         float detail = 0;
         double weight = 1, total = 0;
         for (int i = 0; i < int(p.y); i++) {
           const int scale = n << i;
-          detail += float(weight) * gradient(coord, scale, scale, seed + i * 101);
+          detail += float(weight) * gradients.sample(coord, scale, scale, seed + i * 101);
           total += weight;
           weight *= p.z;
         }
@@ -177,7 +176,7 @@ inline float4 execute(const Instruction &inst, const float4 a, const float4 b,
           value *= 1.3f;
         }
         else if (inst.op == Op::Grunge) {
-          value = p.w * (.14f - std::abs(value) + .23f * gradient(uv, n * 6, n * 23, seed + 171));
+          value = p.w * (.14f - std::abs(value) + .23f * gradients.sample(uv, n * 6, n * 23, seed + 171));
         }
       }
       return float4(std::clamp(.5f + value, 0.0f, 1.0f));
@@ -266,6 +265,7 @@ inline const char *evaluate(const Span<Instruction> program,
   }
   std::atomic<bool> invalid = false;
   threading::parallel_for(IndexRange(count), 2048, [&](IndexRange range) {
+    material_fields::GradientCache gradients;
     Array<float4, 64> registers(program.size() + 1);
     registers[0] = float4(0);
     for (const int64_t pixel : range) {
@@ -275,7 +275,7 @@ inline const char *evaluate(const Span<Instruction> program,
         const Instruction &op = program[i];
         const float4 result = op.op == Op::Image ?
             fields[int(op.params.x)].sample(xy, int2(width, height), op.params.y != 0, op.params.z != 0) :
-            execute(op, registers[op.a + 1], registers[op.b + 1], registers[op.c + 1], uv);
+            execute(op, registers[op.a + 1], registers[op.b + 1], registers[op.c + 1], uv, gradients);
         if (!(std::isfinite(result.x) && std::isfinite(result.y) &&
               std::isfinite(result.z) && std::isfinite(result.w))) {
           invalid = true;

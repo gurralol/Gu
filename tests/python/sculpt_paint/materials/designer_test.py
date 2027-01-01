@@ -221,6 +221,18 @@ class DesignerTest(unittest.TestCase):
                 np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
             self.assertEqual(run.call_count, 1)
 
+    def test_native_noise_collisions(self):
+        # Shared seeds, cache slots and lattice scales must be distinguished.
+        t = self.tree
+        for index, (seed, scale) in enumerate(((77, 3), (77, 9), (109, 9), (77, 3))):
+            node = md.add(t, 'FRACTAL', Scale=scale, Seed=seed)
+            md.output(t, node, 0, 'noise' + str(index))
+        actual = md.evaluate(t, 151, 71)
+        expected = md.evaluate(t, 151, 71, cancel=lambda: False)
+        for key in actual:
+            np.testing.assert_allclose(actual[key], expected[key], rtol=0, atol=1e-6)
+        np.testing.assert_array_equal(actual['noise0'], actual['noise3'])
+
     def test_native_noise(self):
         from unittest.mock import patch
         import _bpy

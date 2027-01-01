@@ -44,28 +44,53 @@ inline int wrap(const int i, const int n)
   return m < 0 ? m + n : m;
 }
 
-inline float gradient(const float2 uv, const int sx, const int sy, const uint32_t seed)
-{
-  static const auto directions = []() {
-    std::array<float2, 256> table;
-    for (int i = 0; i < 256; i++) {
-      const double angle = i * (M_PI / 128);
-      table[i] = float2(std::cos(angle), std::sin(angle));
-    }
-    return table;
-  }();
-  const float2 pos = uv * float2(sx, sy);
-  const int2 cell(math::floor(pos));
-  const float2 t = pos - float2(cell);
-  const auto slope = [&](const int i, const int j) {
-    const float r = variation(wrap(cell.x + i, sx), wrap(cell.y + j, sy), seed, 7);
-    return math::dot(directions[int(r * 256)], t - float2(i, j));
+/* Adjacent samples commonly share a cell at several octaves. Bound storage
+ * per worker, and verify the full key on collisions between seeds or scales. */
+class GradientCache {
+  struct Entry {
+    int sx = 0, sy;
+    int2 cell;
+    uint32_t seed;
+    float2 directions[4];
   };
-  const float2 f = t * t * t * (t * (6 * t - 15) + 10);
-  const float a = slope(0, 0) * (1 - f.x) + slope(1, 0) * f.x;
-  const float b = slope(0, 1) * (1 - f.x) + slope(1, 1) * f.x;
-  return a + (b - a) * f.y;
-}
+  std::array<Entry, 32> entries_;
+
+ public:
+  float sample(const float2 uv, const int sx, const int sy, const uint32_t seed)
+  {
+    static const auto directions = []() {
+      std::array<float2, 256> table;
+      for (int i = 0; i < 256; i++) {
+        const double angle = i * (M_PI / 128);
+        table[i] = float2(std::cos(angle), std::sin(angle));
+      }
+      return table;
+    }();
+    const float2 pos = uv * float2(sx, sy);
+    const int2 cell(math::floor(pos));
+    const float2 t = pos - float2(cell);
+    Entry &entry = entries_[seed % entries_.size()];
+    if (entry.sx != sx || entry.sy != sy || entry.seed != seed || entry.cell != cell) {
+      entry.sx = sx;
+      entry.sy = sy;
+      entry.seed = seed;
+      entry.cell = cell;
+      for (int j = 0; j < 2; j++) {
+        for (int i = 0; i < 2; i++) {
+          const float r = variation(wrap(cell.x + i, sx), wrap(cell.y + j, sy), seed, 7);
+          entry.directions[2 * j + i] = directions[int(r * 256)];
+        }
+      }
+    }
+    const auto slope = [&](const int i, const int j) {
+      return math::dot(entry.directions[2 * j + i], t - float2(i, j));
+    };
+    const float2 f = t * t * t * (t * (6 * t - 15) + 10);
+    const float a = slope(0, 0) * (1 - f.x) + slope(1, 0) * f.x;
+    const float b = slope(0, 1) * (1 - f.x) + slope(1, 1) * f.x;
+    return a + (b - a) * f.y;
+  }
+};
 
 inline float4 cells(const float2 uv, const int n, const uint32_t seed, const float jitter)
 {
