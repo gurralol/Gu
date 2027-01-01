@@ -21,6 +21,8 @@
 #include "BLI_utildefines.hh"
 
 #include "BKE_appdir.hh"
+#include "BKE_material_designer.hh"
+#include "BLI_vector.hh"
 #include "BKE_blender_version.h"
 #include "BKE_bpath.hh"
 #include "BKE_global.hh" /* XXX, G_MAIN only */
@@ -677,7 +679,72 @@ static PyObject *bpy_wm_capabilities(PyObject *self)
 #  endif
 #endif
 
+static PyObject *bpy_material_program(PyObject * /*self*/, PyObject *args)
+{
+  using namespace bke::material_designer;
+  int width, height;
+  long long budget;
+  PyObject *code, *sinks;
+  if (!PyArg_ParseTuple(args, "iiLO!O!", &width, &height, &budget,
+                        &PyTuple_Type, &code, &PyTuple_Type, &sinks)) {
+    return nullptr;
+  }
+  if (width < 1 || width > 8192 || height < 1 || height > 8192 ||
+      PyTuple_GET_SIZE(code) > 4096 || PyTuple_GET_SIZE(sinks) > 256)
+  {
+    PyErr_SetString(PyExc_ValueError, "Invalid material program dimensions");
+    return nullptr;
+  }
+  Vector<Instruction> program;
+  for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(code); i++) {
+    int op, a, b;
+    float4 p;
+    if (!PyArg_ParseTuple(PyTuple_GET_ITEM(code, i), "iiiffff", &op, &a, &b, &p.x, &p.y, &p.z, &p.w)) {
+      return nullptr;
+    }
+    program.append({Op(op), a, b, p});
+  }
+  Vector<Output> outputs;
+  PyObject *result = PyTuple_New(PyTuple_GET_SIZE(sinks));
+  if (!result) {
+    return nullptr;
+  }
+  for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(sinks); i++) {
+    int index, components;
+    if (!PyArg_ParseTuple(PyTuple_GET_ITEM(sinks, i), "ii", &index, &components)) {
+      Py_DECREF(result);
+      return nullptr;
+    }
+    const int64_t count = int64_t(width) * height * components;
+    if (components < 1 || components > 4 || budget < count * 4) {
+      Py_DECREF(result);
+      PyErr_SetString(PyExc_ValueError, "Invalid material output or insufficient memory budget");
+      return nullptr;
+    }
+    budget -= count * 4;
+    PyObject *data = PyByteArray_FromStringAndSize(nullptr, count * 4);
+    if (!data) {
+      Py_DECREF(result);
+      return nullptr;
+    }
+    PyTuple_SET_ITEM(result, i, data);
+    outputs.append({index, components,
+                    {reinterpret_cast<float *>(PyByteArray_AS_STRING(data)), count}});
+  }
+  const char *error;
+  Py_BEGIN_ALLOW_THREADS
+  error = evaluate(program, width, height, outputs);
+  Py_END_ALLOW_THREADS
+  if (error) {
+    Py_DECREF(result);
+    PyErr_SetString(PyExc_ValueError, error);
+    return nullptr;
+  }
+  return result;
+}
+
 static PyMethodDef bpy_methods[] = {
+    {"_material_program", bpy_material_program, METH_VARARGS, "Run a compiled material field program."},
     {"script_paths",
      reinterpret_cast<PyCFunction>(bpy_script_paths),
      METH_NOARGS,

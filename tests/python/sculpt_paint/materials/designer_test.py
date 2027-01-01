@@ -128,6 +128,39 @@ class DesignerTest(unittest.TestCase):
                 md.evaluate(t, **options)
 
 
+    def test_native_program(self):
+        import _bpy
+        from unittest.mock import patch
+        t = self.tree
+        src = md.add(t, 'COORDINATES', Space='CENTERED')
+        vector = md.add(t, 'VECTOR_MATH', Operation='NORMALIZE')
+        md.link(t, src, 0, vector, 0)
+        md.output(t, vector, 'Vector', 'axis')
+        limits = md.add(t, 'REMAP', FromMin=.4, FromMax=.1, ToMin=.2, ToMax=.9)
+        md.link(t, vector, 'Value', limits, 'Value')
+        test = md.add(t, 'COMPARE', Operation='LESS', B=.4)
+        md.link(t, limits, 0, test, 0)
+        md.output(t, test, 0, 'mask')
+        math = md.add(t, 'MATH', B=.37)
+        md.link(t, limits, 0, math, 'A')
+        md.output(t, math, 0, 'field')
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            for op in md.OPERATIONS['MATH'].params['Operation'].choices:
+                math.p_Operation = op
+                native = md.evaluate(t, 51, 37)
+                reference = md.evaluate(t, 51, 37, cancel=lambda: False)
+                for key in native:
+                    np.testing.assert_allclose(native[key], reference[key], atol=1e-6, err_msg=op)
+            self.assertEqual(run.call_count, 15)
+        md.set_param(math, 'B', 0.)
+        math.p_Operation = 'DIVIDE'
+        with self.assertRaises(ValueError):
+            md.evaluate(t)
+        with self.assertRaises(ValueError):
+            md.evaluate(t, 8, 8, budget=8*8*4)
+        with self.assertRaises(ValueError):
+            _bpy._material_program(4, 4, 4096, ((0, 0, 0, 0., 0., 0., 0.),), ((0, 4),))
+
     def test_seed_inheritance(self):
         from unittest.mock import patch
         from dataclasses import replace

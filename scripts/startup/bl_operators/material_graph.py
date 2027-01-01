@@ -118,6 +118,81 @@ class Profile:
         return result, False
 
 
+# Instruction order follows BKE_material_designer.hh. Compile socket links once,
+# then evaluate all requested ports together without allocating per-node images.
+_OP = {name: index for index, name in enumerate("""
+    CONSTANT UV ADD SUBTRACT MULTIPLY DIVIDE POWER MIN MAX MODULO FRACT ABS SIN COS SQRT FLOOR CEIL
+    CLAMP REMAP GREATER LESS EQUAL NOT_EQUAL VECTOR_ADD VECTOR_SUBTRACT VECTOR_MULTIPLY CROSS DOT
+    NORMALIZE LENGTH SCALAR_PORT
+""".split())}
+_NATIVE = {'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
+           'REMAP', 'CLAMP'}
+
+
+def native_fields(plan, ctx, overrides):
+    if (len(plan.sinks) > 256 or len(plan.steps) > 1024 or
+            any(getattr(node, 'op', '') not in _NATIVE or
+                OPERATIONS[node.op].fn.__module__ != __package__ + '.material_sources'
+                for node in plan.steps)):
+        return None
+    from _bpy import _material_program
+    code = []
+    registers = {}
+
+    def emit(op, a=-1, b=-1, params=()):
+        code.append((_OP[op], a, b, *params, *(0.,)*(4-len(params))))
+        return len(code)-1
+
+    def operand(socket, parent):
+        if parent:
+            return registers[parent]
+        if not socket.has_default:
+            raise ValueError(f"{socket.node.name} · Connect {socket.name}")
+        value = socket.default_value
+        return emit('CONSTANT', params=tuple(value) if socket.kind == 'VECTOR' else (value,))
+
+    for node, ports in plan.steps.items():
+        p = node_settings(node, overrides)
+        op = node.op
+        args = [operand(socket, parent) for socket, parent in ports.items()]
+        if op == 'CONSTANT':
+            result = emit(op, params=(p['Value'],))
+        elif op == 'COLOR':
+            result = emit('CONSTANT', params=tuple(p[k] for k in 'RGBA'))
+        elif op in {'UV', 'COORDINATES'}:
+            transform = {'PHYSICAL': (ctx.size, ctx.size*ctx.height/ctx.width),
+                         'PIXEL': (ctx.width, ctx.height), 'CENTERED': (1, 1, -.5, -.5),
+                         'UV': (1, 1)}[p.get('Space', 'UV')]
+            result = emit('UV', params=transform)
+        elif op == 'SWITCH':
+            result = args[int(p['Switch'])]
+        elif op == 'CLAMP':
+            if p['Max'] < p['Min']:
+                raise ValueError(f"{node.name} · Maximum must be at least the minimum")
+            result = emit(op, *args, params=(p['Min'], p['Max']))
+        elif op == 'REMAP':
+            width = p['FromMax']-p['FromMin']
+            if not width:
+                raise ValueError(f"{node.name} · Set distinct From Min and From Max values")
+            result = emit(op, *args, params=(p['FromMin'], width, p['ToMin'], p['ToMax']-p['ToMin']))
+            if p['Clamp']:
+                result = emit('CLAMP', result, params=tuple(sorted((p['ToMin'], p['ToMax']))))
+        else:
+            name = p['Operation']
+            if op == 'VECTOR_MATH' and name in {'ADD', 'SUBTRACT', 'MULTIPLY'}:
+                name = 'VECTOR_' + name
+            result = emit(name, *args, params=(p.get('Tolerance', 0),))
+            if op == 'VECTOR_MATH':
+                registers[node.outputs[1]] = emit('SCALAR_PORT', result)
+        registers[node.outputs[0]] = result
+    if len(code) > 4096:
+        return None
+    sinks = tuple((registers[port], COMPONENTS[port.kind]) for port in plan.sinks.values())
+    buffers = _material_program(ctx.width, ctx.height, ctx.budget, tuple(code), sinks)
+    return {name: np.frombuffer(data, np.float32).reshape(ctx.height, ctx.width, components)
+            for name, (_, components), data in zip(plan.sinks, sinks, buffers)}
+
+
 class Plan:
     """Topological order and last-use counts for one set of requested graph sinks."""
 
@@ -182,6 +257,14 @@ class Plan:
         if max(w, h) > 8192 or w*h*4 > parent.budget:
             raise ValueError(f"{tree.name} · Reduce resolution or increase working memory")
         ctx = replace(parent, width=w, height=h)
+        if not profile and not cancel:
+            native = native_fields(self, ctx, overrides)
+            if native is not None:
+                if stats is not None:
+                    for node in self.steps:
+                        stats[node.name] = stats.get(node.name, 0) + 1
+                return {name: resize(value, parent.width, parent.height, ctx.wrap)
+                        for name, value in native.items()}
         ctx = replace(ctx, maps={k: resize(v, w, h, ctx.wrap, k.endswith('_ID'))
                                  for k, v in ctx.maps.items() if k in self.roles},
                       source=resize(ctx.source, w, h, ctx.wrap))
