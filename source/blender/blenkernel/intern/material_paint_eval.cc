@@ -559,6 +559,16 @@ struct EffectCompiler {
                      ELEM(StringRef(item.role), "MASK.MAP", "MASK.LEVEL_MAP");
     const bool recess = ELEM(StringRef(item.role), "MASK.RECESS", "MASK.DIRT");
     const bool selection = STREQ(item.role, "MASK.MATERIAL_ID");
+    const bool slope = STREQ(item.role, "MASK.SLOPE");
+    const bool directional = STREQ(item.role, "MASK.DIRECTIONAL");
+    float3 axis(target->value);
+    if (slope || directional) {
+      const float length = math::length(axis);
+      if (!std::isfinite(length) || length <= 1e-8f) {
+        return "Choose a finite nonzero mask direction";
+      }
+      axis /= length;
+    }
     const float selected = target->value[0];
     if (selection && (!std::isfinite(selected) || selected < 0 || selected > 16777215 ||
                       std::floor(selected) != selected))
@@ -576,6 +586,17 @@ struct EffectCompiler {
         }
         else if (selection) {
           value = float(value == selected);
+        }
+        else if (slope || directional) {
+          /* Packed normals are linear data independent of UV coverage. */
+          const float3 rgb = plane.floats ? float3(plane.floats + i * 4) :
+                                            float3(plane.bytes + i * 4) / 255.0f;
+          const float3 normal = 2.0f * rgb - 1.0f;
+          const float cosine = math::dot(normal, axis) / std::max(math::length(normal), 1e-8f);
+          value = 0.5f + 0.5f * std::clamp(cosine, -1.0f, 1.0f);
+          if (directional) {
+            value = std::max(2.0f * value - 1.0f, 0.0f);
+          }
         }
         (*field)[i] = value;
       }

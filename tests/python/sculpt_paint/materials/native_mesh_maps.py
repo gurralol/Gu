@@ -99,7 +99,7 @@ def generators(folder):
     layer.height = -.34
     rng = np.random.default_rng(413)
     for number in (1001, 1011):
-        for role in ('CURVATURE', 'CAVITY', 'THICKNESS', 'MATERIAL_ID'):
+        for role in ('CURVATURE', 'CAVITY', 'NORMAL', 'THICKNESS', 'MATERIAL_ID'):
             values = rng.random((64, 64, 4), dtype=np.float32)
             values[:4, :, 3] = 0
             values[4:29, :, 3] = 1
@@ -112,14 +112,23 @@ def generators(folder):
             item.signature = 'MB3/test'
             item.image = paint_maps.packed_map(role, values, channel_packed=True)
             item.stale = False
-    for i, key in enumerate(('EDGE', 'WEAR', 'RECESS', 'DIRT', 'THICKNESS', 'MATERIAL_ID')):
+    direction = (.3, -.4, .8)
+    keys = ('EDGE', 'WEAR', 'RECESS', 'DIRT', 'THICKNESS', 'SLOPE', 'DIRECTIONAL', 'MATERIAL_ID')
+    for i, key in enumerate(keys):
         material_generators.attach(layer, key, selection=3, strength=.85, seed=10+i, scale=3.9,
+                                   world=False, direction=direction,
                                    invert=bool(i % 2), edge_width=2 if i == 2 else 0)
     # Collection growth can reallocate the legacy property array. Reacquire its entries.
     effects = layer.effects
     effects[0].use_baked_map = False
     assert any("radius" in msg for msg in native_import.issues(mat))
     effects[0].use_baked_map = True
+    effects[-2].world = True
+    assert any("world-space" in msg for msg in native_import.issues(mat))
+    effects[-2].world = False
+    effects[-2].direction = (0, 0, 0)
+    assert any("nonzero" in msg for msg in native_import.issues(mat))
+    effects[-2].direction = direction
     copy = native_import.convert_copy(mat)
     bpy.context.object.active_material = copy
     native = copy.native_paint
@@ -134,6 +143,18 @@ def generators(folder):
             assert np.any(alpha) and not np.any(alpha[:4]), selected.generator
             np.testing.assert_allclose(evaluate('height', 13, tile=number)[..., (0, 3)],
                                        expected, atol=1e-5, rtol=0, err_msg=selected.generator)
+    uid = effects[-2].uid
+    axis = next(item for item in native.entries if item.parent_uid == uid and item.kind == 'TARGET')
+    axis.value = (0, 0, 0, 0)
+    native.entries[uid].hidden = False
+    try:
+        evaluate('height')
+    except RuntimeError as err:
+        assert 'nonzero' in str(err)
+    else:
+        raise AssertionError("Zero mask direction accepted")
+    axis.value = (*direction, 0)
+    native.entries[uid].hidden = True
     effect = effects[-1]
     target = next(item for item in native.entries if item.parent_uid == effect.uid and item.kind == 'TARGET')
     target.value[0] = 1
@@ -155,7 +176,10 @@ def generators(folder):
     assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
     assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
     np.testing.assert_allclose(evaluate('height')[..., (0, 3)], expected, atol=1e-5, rtol=0)
-    print("PASS six editable baked generators, sparse UVs, local radius refusal and cold reload")
+    entries = bpy.context.object.active_material.native_paint.entries
+    axis = next(item for item in entries if item.parent_uid == uid and item.kind == 'TARGET')
+    np.testing.assert_allclose(axis.value[:3], direction)
+    print("PASS eight editable baked generators, sparse UVs, local radius refusal and cold reload")
 
 
 with tempfile.TemporaryDirectory() as tmp:

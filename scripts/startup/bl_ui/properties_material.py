@@ -510,7 +510,8 @@ def draw_native_effects(layout, stack, layer):
         anchor = item.kind == 'REFERENCE' and (target == 'anchor' or item.role == 'coverage')
         mask_image = item.kind == 'EFFECT' and item.role in {
             'MASK.SOURCE', 'MASK.PAINT', 'MASK.MAP', 'MASK.LEVEL_MAP', 'MASK.EDGE', 'MASK.WEAR',
-            'MASK.RECESS', 'MASK.DIRT', 'MASK.MATERIAL_ID', 'MASK.THICKNESS'}
+            'MASK.RECESS', 'MASK.DIRT', 'MASK.MATERIAL_ID', 'MASK.THICKNESS', 'MASK.SLOPE',
+            'MASK.DIRECTIONAL'}
         if mask_image:
             title = item.name
             anchor = kind not in {'PAINT', 'MAP'}
@@ -544,6 +545,9 @@ def draw_native_effects(layout, stack, layer):
                     settings.label(text=canvas.image.name, icon='IMAGE_DATA', translate=False)
                     if kind == 'MATERIAL_ID':
                         settings.prop(canvas, 'value', index=0, text="Material ID")
+                    elif kind in {'SLOPE', 'DIRECTIONAL'}:
+                        for index, axis in enumerate("XYZ"):
+                            settings.prop(canvas, 'value', index=index, text="Direction " + axis)
                 else:
                     op = settings.operator("paint.native_layer", text="Paint Mask", icon='BRUSH_DATA',
                                            depress=canvas.uid == stack.active_uid)

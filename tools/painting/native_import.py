@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Isolated V1/V2 reader. Conversion creates a separate material, never assigns it or saves a file."""
+from math import hypot, isfinite
 from uuid import NAMESPACE_URL, uuid5
 
 import bpy
@@ -339,6 +340,7 @@ def convert_history(stack, image, copy, originals):
 
 
 BAKED_GENERATORS = {
+    'SLOPE': 'NORMAL', 'DIRECTIONAL': 'NORMAL',
     'EDGE': 'CURVATURE', 'WEAR': 'CURVATURE', 'RECESS': 'CAVITY', 'DIRT': 'CAVITY',
     'THICKNESS': 'THICKNESS', 'MATERIAL_ID': 'MATERIAL_ID',
 }
@@ -360,6 +362,12 @@ def map_input(effect):
 def check_generator(stack, effect, role):
     from bl_operators import material_generators, paint_maps
     from bl_operators.material_bake import map_key
+    if effect.generator in {'SLOPE', 'DIRECTIONAL'}:
+        if effect.world:
+            raise ValueError(f"{effect.name} requires world-space normals")
+        length = hypot(*effect.direction)
+        if not isfinite(length) or length <= 1e-8:
+            raise ValueError(f"{effect.name} requires a finite nonzero direction")
     if role == 'MATERIAL_ID' and not 0 <= effect.selection <= 16777215:
         raise ValueError(f"{effect.name} requires an exactly representable ID")
     if effect.generator not in material_generators.CREASE_GENERATORS:
@@ -579,6 +587,8 @@ def convert_copy(material, *, detach=True):
                                         role=map_role, uid=key(effect.uid, 'image'))
                     if mapped == 'MATERIAL_ID':
                         target.value = (effect.selection, 0, 0, 0)
+                    elif mapped in {'SLOPE', 'DIRECTIONAL'}:
+                        target.value = (*effect.direction, 0)
                     target.locked = effect.kind != 'PAINT'
                     if mapped == 'MAP':
                         anchor.invert = effect.invert

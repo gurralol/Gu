@@ -92,7 +92,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3c Migrate packed scalar mesh maps as native mask inputs. Include threshold, valid-UV alpha, inversion, edge and sparse tiles. Refuse stale inputs.
 - [x] 17.3d Preserve seeded mask breakup across anchors, frozen sources and mesh maps. Match the legacy two-band signal for arbitrary seeds and sparse UDIM coordinates.
 - [x] 17.3e Evaluate edge, wear, recess, dirt, thickness and material ID masks from packed bakes. Preserve editable levels, valid UVs and noise. Reject unavailable object-dependent sources.
-- [ ] 17.3f Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3f Evaluate editable object-space slope and directional masks from normal maps.
+- [ ] 17.3g Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -567,3 +568,9 @@ Start with `tests/python/sculpt_paint/stylized/stack_stress.py` and
 comparisons and register short deterministic cases in CTest. Keep large benchmarks
 and interruption runs separate. Report skipped tests and unsupported configurations
 alongside passes. Timings alone cannot qualify persistence.
+
+17.3f — Object-space slope and directional falloff matched the legacy CPU
+result within 1e-5 on tiles 1001 and 1011, including partial UV coverage.
+The direction survived save and reopen. Conversion rejects world-space
+settings pending per-instance evaluation. Conversion and evaluation both
+reject zero axes. Mesh map, anchor, filter and breakup tests passed.

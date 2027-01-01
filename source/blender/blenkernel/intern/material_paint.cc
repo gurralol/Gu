@@ -28,6 +28,8 @@ bool is_baked_generator(const PaintStackItem &item)
                                                 "MASK.WEAR",
                                                 "MASK.RECESS",
                                                 "MASK.DIRT",
+                                                "MASK.SLOPE",
+                                                "MASK.DIRECTIONAL",
                                                 "MASK.THICKNESS",
                                                 "MASK.MATERIAL_ID");
 }
