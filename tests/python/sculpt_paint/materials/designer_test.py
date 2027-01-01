@@ -202,6 +202,49 @@ class DesignerTest(unittest.TestCase):
                 np.testing.assert_allclose(actual[key], ref[key], atol=1e-6, rtol=0, err_msg=mode)
                 np.testing.assert_array_equal(preview[key], actual[key])
 
+    def test_native_bundles(self):
+        import _bpy
+        from unittest.mock import patch
+        from bl_operators.material_graph import Profile
+        t = self.tree
+        a, b = [md.add(t, 'BUNDLE') for _ in range(2)]
+        base = md.add(t, 'COLOR', R=.65, A=.3)
+        top = md.add(t, 'COLOR', G=.9, A=.9)
+        mask = md.add(t, 'NOISE')
+        for node, color, height in ((a, base, -.25), (b, top, .2)):
+            md.link(t, color, 0, node, 'Color')
+            md.link(t, md.add(t, 'CONSTANT', Value=height), 0, node, 'Height')
+        md.link(t, mask, 0, b, 'Roughness')
+        md.link(t, base, 0, a, 'Emission')
+        mix = md.add(t, 'HEIGHT_BLEND', Influence=1.6, Bias=-.1)
+        md.link(t, a, 0, mix, 'Base')
+        md.link(t, b, 0, mix, 'Top')
+        md.link(t, mask, 0, mix, 'Mask')
+        override = md.add(t, 'OVERRIDE')
+        md.link(t, mix, 0, override, 0)
+        md.link(t, mask, 0, override, 'Metallic')
+        weather = md.add(t, 'WEATHER', Strength=.73)
+        md.link(t, override, 0, weather, 0)
+        md.link(t, mask, 0, weather, 'Mask')
+        pack = md.add(t, 'PACK_ORM')
+        md.link(t, weather, 0, pack, 'Material')
+        unpack = md.add(t, 'UNPACK')
+        md.link(t, weather, 0, unpack, 'Material')
+        md.output(t, weather, 0, 'surface')
+        md.output(t, pack, 0, 'orm')
+        md.output(t, unpack, 'Normal', 'normal')
+        ref = md.evaluate(t, 51, 37, cancel=lambda: False)
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            actual = md.evaluate(t, 51, 37)
+            self.assertEqual(run.call_count, 1)
+        preview = md.evaluate(t, 51, 37, profile=Profile())
+        for data in (actual, preview):
+            self.assertEqual(data['surface'].keys(), ref['surface'].keys())
+            for key, value in ref['surface'].items():
+                np.testing.assert_allclose(data['surface'][key], value, atol=1e-6, rtol=0)
+            for key in ('orm', 'normal'):
+                np.testing.assert_allclose(data[key], ref[key], atol=1e-6, rtol=0)
+
     def test_native_inputs(self):
         from unittest.mock import patch
         import _bpy

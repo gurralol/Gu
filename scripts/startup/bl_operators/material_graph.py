@@ -128,12 +128,13 @@ _OP = {name: index for index, name in enumerate("""
     NORMALIZE LENGTH SCALAR_PORT
     NOISE DIRECTIONAL FRACTAL CLOUDS GRUNGE CELLS CELL_EDGE CELL_ID PATTERN
     GRAY RAMP CURVE GRADIENT SELECT_COLOR SWATCH HUE ADJUST IMAGE
-    COMPONENT COMBINE SET_ALPHA BLEND MASK_COMBINE
+    COMPONENT COMBINE SET_ALPHA BLEND MASK_COMBINE HEIGHT_WEIGHT CROSSFADE WEATHER_WEIGHT WEATHER
 """.split())}
 _NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
 _TONE = {'LEVELS', 'SCAN', 'RANGE_SELECT', 'CURVES', 'GRADIENT_MAP', 'PALETTE', 'COLOR_ADJUST'}
 _COMPOSITE = {'SPLIT', 'COMBINE', 'ALPHA', 'BLEND', 'MASK_COMBINE'}
-_NATIVE = _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
+_BUNDLES = {'PACK_ORM', 'BUNDLE', 'HEIGHT_BLEND', 'OVERRIDE', 'UNPACK', 'WEATHER'}
+_NATIVE = _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
 
 
@@ -156,23 +157,79 @@ def native_fields(plan, ctx, overrides, *, external=None):
         code.append((_OP[op], a, b, c, *params, *(0.,)*(4-len(params))))
         return len(code)-1
 
+    def input_field(key, field):
+        inputs[key] = (len(inputs), np.ascontiguousarray(field, dtype=np.float32))
+        return emit('IMAGE', params=(inputs[key][0],))
+
+    def bundle(node, args, p):
+        # A material port is a sparse mapping of channel names to registers.
+        # Only the requested final channels need full-sized output allocations.
+        from .material_filters_nodes import _CHANNELS
+        data = {port.name: value for port, value in zip(node.inputs, args) if value is not None}
+        material = data.pop('Material', {})
+        if node.op == 'PACK_ORM':
+            channels = []
+            for name in ('AO', 'Roughness', 'Metallic'):
+                field = data.get(name, material.get(name.lower()))
+                if field is None:
+                    field = emit('CONSTANT', params=_CHANNELS[name][1])
+                channels.append(emit('CLAMP', field, params=(0, 1)))
+            return emit('COMBINE', *channels)
+        if node.op == 'BUNDLE':
+            if not data:
+                raise ValueError(f"{node.name} · Connect at least one channel")
+            return {key.lower(): value for key, value in data.items()}
+        if node.op == 'HEIGHT_BLEND':
+            base, top, weight = data.get('Base'), data.get('Top'), data['Mask']
+            if not base or not top:
+                raise ValueError(f"{node.name} · Connect a material bundle to Base and Top")
+            shared = base.keys() & top.keys()
+            if 'height' in shared:
+                weight = emit('HEIGHT_WEIGHT', base['height'], top['height'], weight,
+                              params=(p['Influence'], p['Bias']))
+            else:
+                weight = emit('CLAMP', weight, params=(0, 1))
+            result = base | top
+            for key in sorted(shared):
+                result[key] = emit('CROSSFADE', base[key], top[key], weight, params=(key == 'normal',))
+            return result
+        if not material:
+            raise ValueError(f"{node.name} · Connect a material bundle to Material")
+        if node.op == 'UNPACK':
+            for port in node.outputs:
+                value = material.get(port.name.lower())
+                registers[port] = value if value is not None else emit('CONSTANT', params=_CHANNELS[port.name][1])
+            return registers[node.outputs[0]]
+        if node.op == 'OVERRIDE':
+            return material | {key.lower(): value for key, value in data.items()}
+        result = material.copy()
+        weight = emit('WEATHER_WEIGHT', data['Mask'], data['Tint'], params=(p['Strength'],))
+        for key in ('color', 'roughness', 'metallic'):
+            if key in material:
+                value = data['Tint'] if key == 'color' else emit('CONSTANT', params=(p[key.title()],))
+                result[key] = emit('WEATHER', material[key], value, weight)
+        return result
+
     def operand(socket, parent):
         if parent:
             if external is not None:
                 # The mixed graph scheduler already converted this socket to its
                 # destination type. Preserve scalar/vector widths at the C++ boundary.
-                field = np.ascontiguousarray(external[socket.name], dtype=np.float32)
-                inputs[socket] = (len(inputs), field)
-                return emit('IMAGE', params=(inputs[socket][0],))
+                field = external[socket.name]
+                if isinstance(field, dict):
+                    return {name: input_field((socket, name), data) for name, data in field.items()}
+                return input_field(socket, field)
             if parent.kind in NUMERIC and socket.kind == 'MASK' and parent.kind != 'MASK':
                 return emit('CLAMP', registers[parent], params=(0, 1))
             if parent.kind in NUMERIC and socket.kind == 'COLOR':
                 return emit('GRAY', registers[parent])
             return registers[parent]
         if not socket.has_default:
+            if socket.node.op in _BUNDLES:
+                return None
             raise ValueError(f"{socket.node.name} · Connect {socket.name}")
         value = socket.default_value
-        return emit('CONSTANT', params=tuple(value) if socket.kind in {'VECTOR', 'COLOR'} else (value,))
+        return emit('CONSTANT', params=tuple(value) if socket.kind in {'VECTOR', 'COLOR', 'NORMAL'} else (value,))
 
     for node, ports in plan.steps.items():
         p = node_settings(node, overrides)
@@ -200,6 +257,8 @@ def native_fields(plan, ctx, overrides, *, external=None):
             result = emit('IMAGE', params=(inputs[key][0], ctx.wrap, role.endswith('_ID')))
             if op == 'MESH_MAP':
                 registers[node.outputs[1]] = result
+        elif op in _BUNDLES:
+            result = bundle(node, args, p)
         elif op == 'SPLIT':
             for index, port in enumerate(node.outputs):
                 registers[port] = emit('COMPONENT', args[0], params=(index,))
@@ -293,13 +352,27 @@ def native_fields(plan, ctx, overrides, *, external=None):
         registers[node.outputs[0]] = result
     if len(code) > 4096:
         return None
-    sinks = tuple((registers[port], COMPONENTS[port.kind]) for port in plan.sinks.values())
-    buffers = _material_program(ctx.width, ctx.height, ctx.budget, tuple(code), sinks,
+    fields = {}
+    for name, port in plan.sinks.items():
+        if port.kind == 'MATERIAL':
+            from .material_filters_nodes import _CHANNELS
+            for role, (kind, _) in _CHANNELS.items():
+                key = role.lower()
+                if key in registers[port]:
+                    fields[name, key] = (registers[port][key], COMPONENTS[kind])
+        else:
+            fields[name, None] = (registers[port], COMPONENTS[port.kind])
+    if len(fields) > 256 or len(inputs) > 256:
+        return None
+    buffers = _material_program(ctx.width, ctx.height, ctx.budget, tuple(code), tuple(fields.values()),
                                 tuple(value for _, value in inputs.values()))
     result = {}
-    for name, (_, components), data in zip(plan.sinks, sinks, buffers):
+    for ((name, key), (_, components)), data in zip(fields.items(), buffers):
         field = np.frombuffer(data, np.float32).reshape(ctx.height, ctx.width, components)
-        result[name] = field.astype(np.uint32) if plan.sinks[name].kind == 'ID' else field
+        if key is not None:
+            result.setdefault(name, {})[key] = field
+        else:
+            result[name] = field.astype(np.uint32) if plan.sinks[name].kind == 'ID' else field
     return result
 
 

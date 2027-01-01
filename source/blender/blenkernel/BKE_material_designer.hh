@@ -21,7 +21,8 @@ enum class Op {
   Sin, Cos, Sqrt, Floor, Ceil, Clamp, Remap, Greater, Less, Equal, NotEqual, VectorAdd,
   VectorSubtract, VectorMultiply, Cross, Dot, Normalize, Length, ScalarPort,
   Noise, Directional, Fractal, Clouds, Grunge, Cells, CellEdge, CellID, Pattern,
-  Gray, Ramp, Curve, Gradient, SelectColor, Swatch, Hue, Adjust, Image, Component, Combine, SetAlpha, Blend, MaskCombine, Count
+  Gray, Ramp, Curve, Gradient, SelectColor, Swatch, Hue, Adjust, Image, Component, Combine, SetAlpha, Blend, MaskCombine,
+  HeightWeight, Crossfade, WeatherWeight, Weather, Count
 };
 
 struct Instruction {
@@ -76,6 +77,25 @@ inline float4 execute(const Instruction &inst, const float4 a, const float4 b,
   const float4 p = inst.params;
   const float x = a.x, y = b.x;
   switch (inst.op) {
+    case Op::HeightWeight: {
+      const float mask = std::clamp(c.x, 0.0f, 1.0f);
+      const float height = y - x + p.y;
+      return float4(std::clamp(mask + mask * (1 - mask) * height * p.x, 0.0f, 1.0f));
+    }
+    case Op::Crossfade: {
+      const float4 value = a * (1 - c.x) + b * c.x;
+      if (p.x) {
+        const float3 axis = value.xyz() * 2 - 1;
+        const float length = math::length(axis);
+        return length < 1e-8f ? float4(NAN) : float4(axis / length * .5f + .5f, 1);
+      }
+      return value;
+    }
+    case Op::WeatherWeight: return float4(std::clamp(x * p.x * b.w, 0.0f, 1.0f));
+    case Op::Weather: {
+      const float4 value = a + c.x * (b - a);
+      return float4(value.xyz(), a.w);
+    }
     case Op::Component: return float4(a[int(p.x)]);
     case Op::Combine: return float4(x, y, c.x, 1);
     case Op::SetAlpha: return float4(a.xyz(), y);

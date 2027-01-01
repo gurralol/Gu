@@ -163,7 +163,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3ac Apply packed curvature and light maps in native full and quarter-size styles with editable relief and shadow tint.
 - [x] 17.3ad Run supported Designer preview and mixed-graph operations through native instructions with typed scalar and vector inputs, timed cache hits and cancellation.
 - [x] 17.3ae Composite Designer RGBA, opacity, masks and blend modes through the native field program.
-- [ ] 17.3af Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3af Compile Designer material bundles, overrides, height crossfades, weather and ORM packing to native instructions.
+- [ ] 17.3ag Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -938,6 +939,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 19.2g — Rebuilt Gu. All 14 designer_test cases passed, including colliding seeds and scale changes. Matched all pixels in five 2K and seven 1K runs. Full-size median fell from 240.38 to 215.63 ms, preview computation median 56.27 ms. See materials/NATIVE_BASELINE.md for the slower starting point compared with 19.2f and exclusions.
 
 17.3ae — Built Gu. All 15 designer_test cases passed, including nine blend modes, six mask modes, transparent and HDR pixels, RGBA rearrangement, fused execution and exact preview parity. designer_groups, designer_paint, native_eval and native_raster passed.
+
+17.3af — Rebuilt Gu. All 16 designer_test cases and 14 Designer CTests passed. A single native program evaluated sparse bundles, single-sided emission and roughness, signed heights, overrides, tint, a neutral absent normal and packed ORM. Per-node preview and fused results matched reference within 1e-6.
 
 ## Part II — Harden and optimize native sculpt layers
 
