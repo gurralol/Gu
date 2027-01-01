@@ -225,6 +225,8 @@ def optional(folder, constant=False):
     layer.coverage.pack()
     properties = [('ior', 'range_max'), ('emission', 'energy'), ('specular', 'scalar'),
                   ('coat_tint', 'color'), ('opacity', 'amount')]
+    if constant:
+        properties.extend([('normal', 'vector'), ('coat_normal', 'vector')])
     for role, prop in properties:
         output = material_channels.add_output(layer, role)
         if role == 'ior' or (role == 'emission' and not constant):
@@ -235,7 +237,11 @@ def optional(folder, constant=False):
         if role == 'opacity':
             output.scalar = .3
         for frame, value in ((1, .2), (9, .9)):
-            setattr(output, prop, (value, .4, 1-value) if prop == 'color' else value)
+            if prop == 'vector':
+                output.vector = (value-.65, .25, 1-value)
+                output.amount = .6
+            else:
+                setattr(output, prop, (value, .4, 1-value) if prop == 'color' else value)
             if constant and role == 'emission':
                 output.color = (1-value, .5, value)
                 output.energy = 0 if frame == 1 else 4

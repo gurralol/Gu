@@ -617,6 +617,16 @@ struct EffectCompiler {
     }
     const auto *image = child(stack, binding, PAINT_STACK_TARGET, "OUTPUT_IMAGE");
     if (!image) {
+      if ((channel.flags & SignedNormal) && ELEM(role, "tangent_normal", "coat_normal")) {
+        if (pass.output_normal) {
+          const float length = math::length(pass.value);
+          if (!(std::isfinite(length) && length >= 1e-8f)) {
+            return "Tangent normals need a nonzero direction";
+          }
+          pass.value /= length;
+        }
+        pass.value = pass.value * .5f + .5f;
+      }
       if (role == "emission") {
         if (!(std::isfinite(channel.value[3]) && channel.value[3] >= 0)) {
           return "Invalid emission strength";

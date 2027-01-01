@@ -1028,8 +1028,9 @@ def draw_native_paint(layout, context, material):
                                 settings.prop(channel, "value", index=3, text="Strength")
                             values = layout.row(align=True)
                             values.enabled = settings.enabled
+                            labels = "XYZ" if channel.signed_normal else "RGB"
                             for index in range(size):
-                                values.prop(channel, "value", index=index, text="RGB"[index] if size == 3 else "Value")
+                                values.prop(channel, "value", index=index, text=labels[index] if size == 3 else "Value")
                         continue
                     if target:
                         command(row, 'SELECT', channel.role.title(), target.uid, 'BRUSH_DATA')

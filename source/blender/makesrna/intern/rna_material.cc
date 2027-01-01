@@ -1206,6 +1206,7 @@ static void rna_def_native_paint(BlenderRNA *brna)
            std::pair{"invert", bke::material_paint::Invert},
            std::pair{"paint_rgb", bke::material_paint::PaintRGB},
            std::pair{"shader_output", bke::material_paint::ShaderOutput},
+           std::pair{"signed_normal", bke::material_paint::SignedNormal},
        })
   {
     prop = RNA_def_property(srna, identifier, PROP_BOOLEAN, PROP_NONE);

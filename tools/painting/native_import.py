@@ -988,7 +988,9 @@ def animation_paths(material):
                     add(output, 'energy', key(key(uid, 'binding'), 'image'), 'value')
             elif size == 1:
                 add(output, 'scalar', uid, 'value')
-            elif role not in {'tangent_normal', 'coat_normal'}:
+            elif role in {'tangent_normal', 'coat_normal'}:
+                add(output, 'vector', uid, 'value', size)
+            else:
                 add(output, 'color', uid, 'value', size)
                 if role == 'emission':
                     add(output, 'energy', uid, 'value', start=3)
@@ -1267,10 +1269,11 @@ def add_output(native, stack, layer, output, duplicate):
         target.value = (output.energy, 0, 0, 0)
     elif role == 'emission':
         channel.value = (*output.color, output.energy)
+    elif role in {'tangent_normal', 'coat_normal'}:
+        channel.signed_normal = True
+        channel.value = (*output.vector, 1)
     else:
         value = material_channels._source(output, stack, 1001)
-        if output.name == 'normal':
-            value = value * .5 + .5
         if desc.components == 1:
             value = (value,) * 3
         channel.value = (*value, 1)

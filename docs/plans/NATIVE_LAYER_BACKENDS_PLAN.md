@@ -88,7 +88,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4ai Remap active and non-linear animation actions on isolated copies, retaining shared strip slots, timing and original paths.
 - [x] 15.4aj Remap supported material driver destinations and self-references on conversion. Reject unsafe or unresolved dependencies.
 - [x] 15.4ak Preserve emission color and energy as independent editable and animated fill controls.
-- [ ] 15.4al Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4al Preserve signed tangent and coat normal controls and normalize animated tangent directions after interpolation.
+- [ ] 15.4am Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -272,7 +273,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1n Refuse regeneration when locally overridden Designer controls disappear, preserving the saved source and override values for recovery.
 - [x] 19.1o Repeat recovery across two materials on a sculpted character head with an editable facial detail layer and disconnected sources.
 - [x] 19.1p Cold-check all optional painted channels, hidden work and packed shader images in the project and its backup. Register cold Designer recovery.
-- [ ] 19.1q Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [ ] 19.1q Isolate live shader images and recorded bases when merging and flattening to a new material. Verify edits and reload independently.
+- [ ] 19.1r Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
 - [x] 19.2c Measure simulated foreground brush events through viewport redraw during live painting at 2K and 4K. Verify all connected outputs.
@@ -1037,6 +1039,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3au — The broad run passed 157/158. Four Oil components exceeded the existing 2e-6 threshold with peak 9.45e-6. Restored two-pass tensor rounding and matching axis trigonometry in Designer. integrations_style, 28 Designer tests and native_style then passed with unchanged tolerances.
 
 15.4ak — Independent RGB and energy keys from zero to four matched legacy frames 9, 1 and 6 after reload. Existing baked constant colors use unit energy. native_animation, native_raster, four-process native_output_recovery and the frozen corpus passed.
+
+15.4al — Native animation passed non-unit signed normal controls with fractional amount and interpolated frames after cold reload. Existing encoded channels retain their representation. Native raster, asset versioning and immutable import comparisons passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

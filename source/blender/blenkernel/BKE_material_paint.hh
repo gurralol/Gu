@@ -26,6 +26,8 @@ enum ItemFlag : int {
   Associated = 1 << 6,
   /** Include this optional output binding in the Principled adapter. */
   ShaderOutput = 1 << 7,
+  /** A constant normal channel stores signed XYZ before interpolation and encoding. */
+  SignedNormal = 1 << 8,
 };
 
 enum class ScalarBrush { None, Data, Height };

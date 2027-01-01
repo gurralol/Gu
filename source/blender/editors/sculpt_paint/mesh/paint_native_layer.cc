@@ -285,7 +285,7 @@ static bool baseline_settings(const IDProperty &entry,
   const auto params = IDP_group_lookup_float_array(entry, "params", 5);
   const auto blend = IDP_group_lookup_int(entry, "blend");
   const auto flags = IDP_group_lookup_int(entry, "flags");
-  if (!params || !flags || !blend || *blend < 0 || *blend > 5 || *flags < 0 || *flags >= 256 ||
+  if (!params || !flags || !blend || *blend < 0 || *blend > 5 || *flags < 0 || *flags >= 512 ||
       (*params)[4] < 0 || (*params)[4] > 1)
   {
     return false;
@@ -367,7 +367,7 @@ static const char *apply_revision(Main &main, Material &local, wmOperator &op, c
     }
     const AssetSettings baseline = updated;
     const AssetSettings current = settings_of(*cursor);
-    if ((previous.flags ^ updated.flags) & (Fill | PaintRGB | Associated)) {
+    if ((previous.flags ^ updated.flags) & (Fill | PaintRGB | Associated | SignedNormal)) {
       return "Asset channel storage changed. Append separately";
     }
     if (incoming) {
