@@ -1,6 +1,7 @@
 # Native painting — finish the artist workflow first
 
-**Phase A complete in the local Gu beta. Next session starts at B1.**
+**Phase A and the B1 check are complete. Next: B2.1, the right-click palette.**
+See the [feature check](PAINTING_AUDIT.md) for what works and what is missing.
 See the [artist guide](materials/NATIVE_PREVIEW.md) and [implementation checks](NATIVE_LAYER_BACKENDS_PLAN.md).
 Use the numbered steps and commit rules in Part I. Keep Phase A usable through
 the remaining work. No legacy fallback, old project conversion or changes to
@@ -47,7 +48,8 @@ back into Gu.
 | Designer editing, complex mesh baking, sculpt transfer and simultaneous coverage, pattern controls, remaining procedural and style tools | 17.3aw, 18.2aa | B4 |
 | Delivery templates, batch exports, portable packaging, advanced inspection, history, scripting and other integrations | 18.2aa, 18.3p | B5 |
 
-The 54 active checks cover Phase A. The 92 previous registrations include
+The active checks cover Phase A and the native commands. The 92 earlier registrations,
+now reviewed (two run again), include
 historical migration cases and tests that require removed APIs. Review each
 during B1 and restore functional coverage for each planned native workflow.
 The complete suite, endurance runs and hardware checks remain Phase C work.
@@ -59,7 +61,8 @@ The full feature scope comes from [Painting](PAINTING_PLAN.md) sections 1–13,
 Part I. Artist feedback can change the order. Every planned painting feature
 must work natively by the end of B. Keep the old backend removed.
 
-1. **B1 — Reconcile the original plans.** Check each feature against the
+1. **B1 — Done 2027-01-01.** Results are in the [feature check](PAINTING_AUDIT.md).
+   Original goal: **Reconcile the original plans.** Check each feature against the
    installed Phase A build, including previously completed steps that depended
    on the old backend. For each, record the native entry point and passing
    check or open a numbered implementation task. Include all A4 omissions.
@@ -79,6 +82,53 @@ must work natively by the end of B. Keep the old backend removed.
    entry point, preview, inspection, merge, flatten, baking, rendering, export,
    portable project and delivery workflow (18.2aa, 18.3p). Check that output
    matches the saved revision and editable sources survive reopening.
+
+### Tasks from the B1 check
+
+Build in this order: B2.1, B2.2, B3.1, B2.3, B2.4, the rest of B2, B4.1, B4.2,
+B5.1, B5.2, the rest of B3, the rest of B4, the rest of B5. Each task needs a
+control an artist can reach and a passing check.
+
+**B2 — Painting**
+
+- [ ] B2.1 Right-click palette with brushes and recent and saved colors, in both editors. Show the sliders the active brush uses.
+- [ ] B2.2 Multi-channel strokes: one brush stroke paints color, roughness, metallic and height together. Restore material presets for it.
+- [ ] B2.3 Polygon Fill tool for face, element, UV island, material and baked ID.
+- [ ] B2.4 Viewport tools for stamps, decals, projection and stencils, aligned clone, ribbons, stitches and trails, with editable handles.
+- [ ] B2.5 Choose UDIM tiles at Start Painting, including gaps, and add tiles later.
+- [ ] B2.6 Add images as fills, masks and grayscale patterns with their mapping controls.
+- [ ] B2.7 Duplicate groups, select several layers, isolate a layer and show thumbnails.
+- [ ] B2.8 Edit, re-aim and delete recorded strokes and paths in the panel.
+- [ ] B2.9 Show status, resolution and lock for every texture set on the object.
+- [ ] B2.10 Limit brushes by a mesh map. Verify the Clone and Mask brushes on native canvases.
+- [ ] B2.11 Change resolution and transfer paint to new UVs or topology on a copy.
+
+**B3 — Materials and libraries**
+
+- [ ] B3.1 Menus for the 18 smart masks and five core smart materials, with automatic maps.
+- [ ] B3.2 Restore pack validation, install and repair. This also fixes `bl_material_library_ledger` and the library tools.
+- [ ] B3.3 Material shelf with search, favorites, preview and drag and drop.
+- [ ] B3.4 Create smart materials and masks from layers, with independent instances, replace, update and reset.
+- [ ] B3.5 Publish materials, masks, brushes and graphs to a local library.
+- [ ] B3.6 Optional online libraries.
+
+**B4 — Procedural authoring**
+
+- [ ] B4.1 Mesh map baking panel with high-poly sources, cages, tiles, progress and stale map warnings.
+- [ ] B4.2 Sculpt masks, relief and color as live paint inputs.
+- [ ] B4.3 Designer editor, node library and previews on the native kernels.
+- [ ] B4.4 Designer templates, groups, exchange and batch tools.
+- [ ] B4.5 Flow, scale and density brushes for paint patterns, pattern baking and thumbnails.
+- [ ] B4.6 Six style presets and Convert to Paint. Restore the style pixel checks.
+- [ ] B4.7 Garment, recorded wear, pose and shared-pattern inputs.
+
+**B5 — Integration and delivery**
+
+- [ ] B5.1 Channel solo, mask overlay, checker and neutral light in the viewport.
+- [ ] B5.2 PNG, TGA and EXR export with packed presets and filename preview.
+- [ ] B5.3 Delivery templates, baked shader output and versioned folders.
+- [ ] B5.4 Collect, audit and relink portable projects.
+- [ ] B5.5 Python commands for bake, validate, publish and batch export.
 
 **Phase B is complete** when every feature in B1 has a working native path and
 a passing functional check, with no deferred features left. Run the full Part I

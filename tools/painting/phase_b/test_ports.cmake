@@ -7,11 +7,6 @@
   )
 
   add_blender_test(
-    bl_material_paint_scenes
-    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/scenes.py
-  )
-
-  add_blender_test(
     bl_material_library_inventory
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/inventory.py
   )
@@ -244,11 +239,6 @@
   add_blender_test(
     bl_material_paint_flatten
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/flatten_test.py
-  )
-
-  add_blender_test(
-    bl_material_paint_background_stroke
-    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/background_stroke.py
   )
 
   add_blender_test(
