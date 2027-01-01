@@ -910,6 +910,54 @@ def supported_pattern(settings):
             '_gu_history' not in image and '_gu_native_dabs' not in image)
 
 
+def optional_output(stack, layer, output):
+    """Validate before allocating the copy. A live shader needs its own socket audit."""
+    from bl_operators import material_channels
+    descriptor = material_channels.definition(output)
+    if output.live or output.name in layer.canvases:
+        raise ValueError(f"{layer.name} needs live output or independent canvas conversion")
+    if output.name == 'ao' and any(m.name.split('.')[0] == 'AO' for m in stack.maps):
+        raise ValueError("A baked AO base needs a separate binding")
+    if output.source == 'IMAGE':
+        image = output.image
+        if (not image or not image.packed_files or image.library or image.is_missing or image.is_dirty or
+                image.source not in {'FILE', 'GENERATED', 'TILED'} or '_gu_history' in image or
+                getattr(image, 'animation_data', None) or (image.source == 'TILED' and len(image.tiles) != len(image.packed_files))):
+            raise ValueError(f"{layer.name} requires packed independent {output.label} images")
+        for tile in paint_stack.tile_numbers(stack):
+            material_channels._source(output, stack, tile)
+    elif output.name == 'normal':
+        material_channels._source(output, stack, 1001)
+    return descriptor
+
+
+def add_output(native, stack, layer, output, duplicate):
+    from bl_operators import material_channels
+    desc = material_channels.definition(output)
+    role = 'tangent_normal' if output.name == 'normal' else output.name
+    channel = native.add('CHANNEL', role=role, name=output.label, parent_uid=layer.uid,
+                         uid=key(layer.uid, 'output/' + role))
+    channel.locked = not output.enabled
+    channel.opacity = output.amount
+    binding = native.add('EFFECT', role='OUTPUT.' + role, parent_uid=layer.uid,
+                         uid=key(channel.uid, 'binding'))
+    default = desc.default * 3 if desc.components == 1 else desc.default
+    binding.value = (*default, 1)
+    if output.source == 'IMAGE':
+        target = native.add('TARGET', role='OUTPUT_IMAGE', image=duplicate(output.image),
+                            parent_uid=binding.uid, uid=key(binding.uid, 'image'))
+        target.locked = True
+        target.invert = output.name == 'normal' and output.convention == 'DIRECTX'
+        target.value = (output.energy, 0, 0, 0)
+    else:
+        value = material_channels._source(output, stack, 1001)
+        if output.name == 'normal':
+            value = value * .5 + .5
+        if desc.components == 1:
+            value = (value,) * 3
+        channel.value = (*value, 1)
+
+
 def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
     """Report unsupported features before allocating IDs or changing any source."""
     if material.native_paint.version:
@@ -1064,8 +1112,15 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
                 if (not image or not image.is_float or image.alpha_mode != 'CHANNEL_PACKED' or
                         '_gu_history' in image or image.library):
                     yield f"{layer.name} requires packed straight float raster {role}"
-        if layer.material_outputs:
-            yield f"{layer.name} needs procedural layer support"
+        seen_outputs = set()
+        for output in layer.material_outputs:
+            if output.name in seen_outputs:
+                yield f"{layer.name} has duplicate material outputs"
+            seen_outputs.add(output.name)
+            try:
+                optional_output(stack, layer, output)
+            except ValueError as error:
+                yield str(error)
         for role in paint_stack.CHANNELS:
             settings = getattr(layer, role + '_settings')
             if settings.baked and settings.pattern in paint_stack.SURFACE_KINDS - {'IMAGE'} and not settings.image:
@@ -1185,6 +1240,8 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                                         uid=key(layer.uid, 'target/' + role))
                     if layer == legacy.active and image == paint_stack.layer_canvas(layer):
                         native.select(target.uid)
+            for output in layer.material_outputs:
+                add_output(native, legacy, layer, output, duplicate)
             if layer.raster:
                 from bl_operators.material_flatten import stored
                 raster = native.add('EFFECT', name='Raster', role='RASTER', parent_uid=item.uid,

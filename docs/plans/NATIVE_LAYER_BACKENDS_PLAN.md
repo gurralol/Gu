@@ -68,7 +68,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4o Preserve independent V1 pigment, coverage and exact finished style images with optional native recalculation.
 - [x] 15.4p Retain sculpt relief, tangents, cavity and wear with packed UDIM sources, signatures and full precision native export.
 - [x] 15.4q Convert packed raster layers with independent channel weights and clipping, auditing shader links and requiring output parity.
-- [ ] 15.4r Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4r Convert optional material constants and packed images, including normals on legacy raster stamps, to native channel bindings.
+- [ ] 15.4s Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -848,6 +849,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3v — Rebuilt Gu. native_eval matched the legacy normal combination on a seeded height field with two partial authored normals and a full opposite-pole normal. Compared both conventions over four block sizes. native_export and native_paths passed. The separate tangent_normal channel still exposes uncombined authored data with alpha.
 
 17.3w — Rebuilt Gu. native_eval, native_raster, native_export and native_paths passed. Compared masked constant opacity, independent 7×5 emission with energy, partially blended DirectX normal input, ignored image alpha, hidden sources and typed defaults at four block sizes. Explicit OUTPUT bindings use layer coverage. Existing painted channels retain their own alpha.
+
+15.4r — 36/36 native CTests and the frozen import corpus passed. native_raster matched ten maps before and after reload for a legacy stamp, including reoriented height and normal, rectangular emission image with strength, opacity, IOR, coat tint and a custom scalar. Unpacked emission refused. Live shader output chains, independent extra painted canvases and baked AO backdrops still require support.
 
 ## Part II — Harden and optimize native sculpt layers
 

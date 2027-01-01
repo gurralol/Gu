@@ -59,3 +59,49 @@ def raster():
 
 
 raster()
+
+
+def stamp_outputs():
+    from bl_operators import material_channels, material_eval, material_surface_mesh as surf
+    from bl_operators import material_surface_source as source
+    from surface_tools_test import handle
+
+    obj = setup()
+    surface = surf.Surface(obj, obj.data)
+    mat = obj.active_material
+    mat.use_fake_user = True
+    stack = mat.paint_stack
+    opt = bpy.context.scene.material_surface
+    opt.tool, opt.width = 'STAMP', .91
+    layer = source.create(obj, surface, [handle(surface, 24.5/16, 32.5/64)], source.settings(opt), 'STAMP')
+    layer.opacity = .7
+    material_channels.add_output(layer, 'opacity').scalar = .25
+    material_channels.add_output(layer, 'user', 'Snow').scalar = .75
+    material_channels.add_output(layer, 'coat_tint').color = (.33, .77, .44)
+    material_channels.add_output(layer, 'ior').scalar = 1.65
+    emission = material_channels.add_output(layer, 'emission')
+    emission.source, emission.energy = 'IMAGE', 3
+    emission.image = bpy.data.images.new("Glow", 9, 7, alpha=True, float_buffer=True)
+    emission.image.alpha_mode = 'CHANNEL_PACKED'
+    emission.image.pixels.foreach_set(np.random.default_rng(815).random(9*7*4, dtype='f'))
+    emission.image.update()
+    assert any('packed independent' in issue for issue in native_import.issues(mat))
+    emission.image.pack()
+    fields = material_eval.evaluate_all(stack)
+    material_channels.evaluate(stack, 1001, fields)
+    expected = {role: np.concatenate((value, alpha), axis=-1) for role, (value, alpha) in fields.items()}
+    assert 'normal' in expected and 'emission' in expected
+    result = native_import.convert_copy(mat)
+    obj.active_material = result
+    for role, value in expected.items():
+        compare(role, value)
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'outputs.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        for role, value in expected.items():
+            compare(role, value)
+    print("PASS stamp normal, emission image, HDR scalar, tint, opacity and user output migration")
+
+
+stamp_outputs()
