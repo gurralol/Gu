@@ -9,6 +9,8 @@
 #include "BKE_material.hh"
 #include "BKE_material_paint.hh"
 #include "BKE_material_paint_eval.hh"
+#include "BKE_node.hh"
+#include "BKE_node_runtime.hh"
 #include "IMB_imbuf_types.hh"
 #include "BKE_report.hh"
 #include "BLI_listbase.hh"
@@ -422,6 +424,27 @@ static const char *snapshot_copy(Main &main, Scene *scene, Material &source, con
       images.append(item.image);
     }
   }
+  /* A copied material tree otherwise shares the live outputs, preventing updates
+   * on both materials. Leave the artist's unrelated shader textures alone. */
+  if (source.nodetree) {
+    for (const bNode &node : source.nodetree->nodes) {
+      if (!node.prop || !node.id || GS(node.id->name) != ID_IM ||
+          !node.is_type("ShaderNodeTexImage"_ustr)) {
+        continue;
+      }
+      const int role = IDP_group_lookup_int(*node.prop, output_tag).value_or(0);
+      if (!role) {
+        continue;
+      }
+      Image *image = id_cast<Image *>(node.id);
+      if (!node.id->properties ||
+          IDP_group_lookup_int(*node.id->properties, output_tag) != role ||
+          BKE_image_is_dirty(image) || !seen.add(image)) {
+        return "Restore the generated shader outputs before taking a snapshot";
+      }
+      images.append(image);
+    }
+  }
   for (int i = 0; i < images.size(); i++) {
     Image *image = images[i];
     if (ID_IS_LINKED(image) || !BKE_image_has_packedfile(image) ||
@@ -463,6 +486,16 @@ static const char *snapshot_copy(Main &main, Scene *scene, Material &source, con
   BKE_libblock_relink_multiple(&main, ids, ID_REMAP_TYPE_REMAP, remapper, ID_REMAP_SKIP_USER_CLEAR);
   for (ID *id : ids) {
     id_us_min(id);
+  }
+  /* Pending live pixels may be newer than their packed bytes. Evaluate only
+   * against the copied sources, leaving the original revision untouched. */
+  if (const char *error = refresh_live(*result, true)) {
+    Set<ID *> discard;
+    for (ID *id : ids) {
+      discard.add(id);
+    }
+    BKE_id_multi_delete(&main, discard);
+    return error;
   }
   id_fake_user_set(&result->id);
   BKE_texpaint_slot_refresh_cache(scene, result, nullptr);

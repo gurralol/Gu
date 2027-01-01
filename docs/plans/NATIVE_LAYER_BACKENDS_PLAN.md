@@ -199,7 +199,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2k Install and regenerate Designer material and fill graphs on native layers, keeping local controls, editable coverage, history and masks independent.
 - [x] 18.2l Apply and refresh Designer masks on native paint layers without touching coverage, brush histories or unrelated effects.
 - [x] 18.2m Install and refresh optional Designer material planes in one native transaction and preserve local coverage.
-- [ ] 18.2n Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [x] 18.2n Isolate published images in material snapshots and standalone libraries, including pending live edits.
+- [ ] 18.2o Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -911,6 +912,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4y — native_style rejected stale LIGHT, preserved original pigment and settings and reproduced recalculated pixels after a lighting edit and restore. Saved pigment reopened exactly. Frozen import corpus passed.
 
 18.3l — Built Gu. native_style bound and replaced packed light maps, rejected wrong-sized input without changing selection or previous image and passed undo and redo. Both Designer tests and isolated paint panel smoke test passed.
+
+18.2n — Built Gu. native_asset appended a live library immediately after a fill, verified independent colors after edits on both materials and checked for leaked image IDs. native_publish passed including Cycles render and reload.
 
 ## Part II — Harden and optimize native sculpt layers
 

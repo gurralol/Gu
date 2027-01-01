@@ -184,3 +184,47 @@ def revisions(folder):
 
 with tempfile.TemporaryDirectory() as directory:
     revisions(Path(directory))
+
+
+def live_snapshot(folder):
+    from bl_operators.paint_library import write_native_asset
+    bpy.ops.wm.read_factory_settings()
+    obj = bpy.context.object
+    mat = obj.active_material
+    op = bpy.ops.paint.native_layer
+    assert op(action='START', resolution=64) == {'FINISHED'}
+    assert bpy.ops.paint.native_publish(live=True) == {'FINISHED'}
+    assert op(action='FILL', color=(.21, .5, .76, 1)) == {'FINISHED'}
+
+    def outputs(material):
+        return {n.get('_gu_native_output_v1'): n.image for n in material.node_tree.nodes
+                if n.type == 'TEX_IMAGE' and n.get('_gu_native_output_v1')}
+
+    def verify(material, color):
+        images = outputs(material)
+        assert len(images) == 3 and all(i.users == 1 for i in images.values())
+        np.testing.assert_allclose(images[1].pixels[:4], (*color, 1), atol=1e-6)
+
+    original = (.21, .5, .76)
+    verify(mat, original)
+    before = set(bpy.data.images)
+    path = write_native_asset(mat, folder)
+    assert set(bpy.data.images) == before
+    verify(mat, original)
+    with bpy.data.libraries.load(str(path), assets_only=True) as (src, dst):
+        dst.materials = src.materials[:]
+    copy = obj.active_material = dst.materials[0]
+    assert set(outputs(copy).values()).isdisjoint(outputs(mat).values())
+    verify(copy, original)
+    assert op(action='FILL', color=(.8, .2, .4, 1)) == {'FINISHED'}
+    verify(copy, (.8, .2, .4))
+    verify(mat, original)
+    obj.active_material = mat
+    assert op(action='FILL', color=(.2, .4, .6, 1)) == {'FINISHED'}
+    verify(mat, (.2, .4, .6))
+    verify(copy, (.8, .2, .4))
+    print("PASS independent live outputs, pending pixels, library append, source refresh and cleanup")
+
+
+with tempfile.TemporaryDirectory() as directory:
+    live_snapshot(Path(directory))

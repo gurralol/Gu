@@ -80,6 +80,9 @@ def write_native_asset(material, parent, revision=1):
         raise ValueError("Cannot create the native paint snapshot")
     copy = bpy.data.materials[name]
     created = {entry.image for entry in copy.native_paint.entries if entry.image}
+    if copy.node_tree:
+        created.update(node.image for node in copy.node_tree.nodes
+                       if node.type == 'TEX_IMAGE' and node.get('_gu_native_output_v1') and node.image)
     originals = set()
     try:
         for image in tuple(created):
