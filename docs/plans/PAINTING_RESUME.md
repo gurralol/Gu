@@ -2,6 +2,23 @@
 
 **Phase A, the B1 check, B2.1–B2.8 and B3.1 are complete. Next: B2.9, texture sets.**
 See the [feature check](PAINTING_AUDIT.md) for what works and what is missing.
+
+**Paused on 2027-01-01. Pick up here:**
+
+1. B2.9 is started on the local branch `wip/painting-b2.9-texture-sets`. It adds the **Texture Sets** list
+   (`scripts/startup/bl_operators/paint_sets.py`) and a lock for a whole material (`MaterialPaintData.flags`).
+   It compiles and has never been run. Before it moves to `gu` it needs a test (`native_sets.py`: lock blocks
+   strokes, recording, tiles, fills and layer edits, a stroke across two materials skips the locked one, copies
+   are unlocked, save and reopen), a window check, the guide, the feature check row and the painting suite.
+2. Then B2.10, B2.11 and B2.12. B2.12 rechecks the features listed as working, and ends step 5.
+3. Then step 6 (B4.1, B4.2), step 7 (B5.1, B5.2) and step 8 (B3.2–B3.6, B4.3–B4.7, B5.3–B5.5).
+
+`gu` holds only tested work. The last painting suite passed 64 of 65. `bl_material_library_ledger` fails until B3.2.
+The test build in `build_gu_work` still contains the unfinished B2.9 code, so rebuild it before testing `gu` or
+updating the artist's copy.
+The scripts for building, testing and window checks are in `~/Projects/build_gu_work/claude_tools`. Their paths point
+to a temporary folder, so copy them to the new one and correct the paths.
+
 See the [artist guide](materials/NATIVE_PREVIEW.md) and [implementation checks](NATIVE_LAYER_BACKENDS_PLAN.md).
 Use the numbered steps and commit rules in Part I. Keep Phase A usable through
 the remaining work. No legacy fallback, old project conversion or changes to
