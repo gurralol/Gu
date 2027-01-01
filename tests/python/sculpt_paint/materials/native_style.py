@@ -81,3 +81,36 @@ def compare():
 
 
 compare()
+
+
+def brushwork():
+    layer, treatment, palette = setup(128)
+    stack = bpy.context.object.active_material.native_paint
+    base = evaluate('color')
+    brush = stack.add('EFFECT', parent_uid=layer.uid, role='STYLE_BRUSH')
+    brush.value = (11, 42, .45, 0)
+    brush.opacity = .85
+    original = evaluate('color')
+    np.testing.assert_array_equal(original[..., 3], base[..., 3])
+    assert np.count_nonzero(original != base) > 20000
+    np.testing.assert_array_equal(original, evaluate('color', 17))
+    brush.value[1] = 43
+    assert np.any(original != evaluate('color'))
+    brush.value[1] = 42
+    np.testing.assert_array_equal(original, evaluate('color'))
+    brush.value[3] = 1
+    grain = evaluate('color')
+    assert np.any(grain != original)
+    assert not np.any(grain[base[..., 3] == 0])
+    brush.hidden = True
+    np.testing.assert_array_equal(base, evaluate('color'))
+    brush.hidden = False
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'marks.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        np.testing.assert_array_equal(evaluate('color'), grain)
+    print("PASS seeded brushwork, grain, transparent boundaries, block invariance and reload")
+
+
+brushwork()

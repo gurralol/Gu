@@ -1321,7 +1321,7 @@ const char *EffectCompiler::compile(const StringRef role,
         !ELEM(StringRef(item.role),
               "ADJUST", "BREAKUP", "UV_SETTINGS", "BOUNDS", "MASK.FOLDER", "CURVE_POINT",
               "WORLD_X", "WORLD_Y", "WORLD_Z", "STYLE", "STYLE_PALETTE", "STYLE_SHADOW",
-              "STYLE_MIDDLE", "STYLE_LIGHT") &&
+              "STYLE_MIDDLE", "STYLE_LIGHT", "STYLE_BRUSH") &&
         !is_image_mask(item) && generator::kind(item) == generator::Kind::None &&
         motif_kind(item.role) == Motif::None && filter::kind(item) == filter::Kind::None)
     {
@@ -1574,8 +1574,22 @@ const char *EffectCompiler::compile(const StringRef role,
             }
           }
         }
+        if (const auto *brush = child(stack, layer, PAINT_STACK_EFFECT, "STYLE_BRUSH")) {
+          const float width = brush->value[0], seed = brush->value[1];
+          if (!(width >= 2 && width <= 96 && seed >= 0 && seed <= 16777215 &&
+                brush->value[3] >= 0 && brush->value[3] <= 1 && std::isfinite(brush->value[2])))
+          {
+            return "Invalid stylization brush";
+          }
+          settings.strokes = brush->flags & Hidden ? 0 : brush->opacity;
+          settings.size = int(width);
+          settings.seed = int(seed);
+          settings.direction = brush->value[2];
+          settings.grain = brush->flags & Hidden ? 0 : brush->value[3];
+        }
         const int64_t count = int64_t(size) * size;
-        if (remaining < count * 2 * int64_t(sizeof(float4))) {
+        const int64_t marks = int64_t(style::mark_count(settings, size)) * sizeof(style::Mark);
+        if (remaining < count * 2 * int64_t(sizeof(float4)) + marks) {
           return "Stylization exceeds the paint memory budget";
         }
         remaining -= count * sizeof(float4);
