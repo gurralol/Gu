@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Offline recovery across factory processes. Pass -- --quick to skip render and export."""
+"""Cold recovery. Use --character for sculpt detail, --quick to skip render, --keep DIR to retain evidence."""
 import hashlib
 import json
 import math
@@ -23,16 +23,104 @@ roles = ('color', 'roughness', 'metallic', 'height')
 size = 128
 
 
+character = '--character' in sys.argv
+if character:
+    sys.path.insert(0, str(Path(__file__).parent.parent))
+    import native_sculpt
+
+
+def head(obj):
+    """Rounded skull and jaw, recessed eye sockets, brows, nose, cheeks and lips."""
+    import bmesh
+    mesh = bpy.data.meshes.new("Character")
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=128, v_segments=96, radius=1)
+    bm.to_mesh(mesh)
+    bm.free()
+    uv = mesh.uv_layers.new()
+    for poly in mesh.polygons:
+        side = int(poly.center.x > 0)
+        poly.use_smooth = True
+        for index in poly.loop_indices:
+            x, y, z = mesh.vertices[mesh.loops[index].vertex_index].co
+            u = math.atan2(abs(x), -y)/math.pi if abs(z) < .99999 else .5
+            uv.uv[index].vector = (side + .025 + .95*u, .5 + .47*z)
+    for vertex in mesh.vertices:
+        x, y, z = vertex.co
+
+        def bump(px, pz, width, height):
+            return math.exp(-((abs(x)-px)/width)**2 - ((z-pz)/height)**2)
+
+        detail = (.19*bump(0, -.06, .105, .21) + .075*bump(.35, -.15, .22, .18)
+                  - .12*bump(.37, .16, .22, .105) + .06*bump(.36, .29, .25, .085)
+                  + .07*bump(0, -.37, .3, .075) - .042*bump(0, -.38, .23, .017))
+        vertex.co = (x*(.79+.14*min(0, z)), .78*y + min(0, y)*detail, z)
+    mesh.update()
+    obj.data = mesh
+    obj.name = "Character"
+    ctx = view()
+    with bpy.context.temp_override(**ctx):
+        bpy.ops.view3d.view_axis(type='FRONT')
+        bpy.ops.view3d.view_selected()
+        if character:
+            bpy.context.region_data.update()
+    assert bpy.ops.object.mode_set(mode='SCULPT') == {'FINISHED'}
+    assert bpy.ops.sculpt.layer_edit(action='ADD', name="Brow detail") == {'FINISHED'}
+    bpy.ops.ed.undo_push(message="Before face detail")
+    before = native_sculpt.positions(mesh)
+    brush = native_sculpt.activate("Soft Clay")
+    ctx = view()
+    from bpy_extras.view3d_utils import location_3d_to_region_2d
+    from mathutils import Vector
+    with bpy.context.temp_override(**ctx):
+        brush.use_unified_size = False
+        brush.size = 32
+        events = []
+        for i, x in enumerate(np.linspace(.19, .45, 16)):
+            point = Vector((x, -.76, .27+.04*math.sin(i*math.pi/15)))
+            mouse = location_3d_to_region_2d(ctx['region'], bpy.context.region_data, point)
+            events.append(dict(name="Brow", mouse=mouse, mouse_event=mouse, location=point,
+                               is_start=i == 0, size=32, pressure=.7, time=i/120, x_tilt=0, y_tilt=0))
+        assert bpy.ops.sculpt.brush_stroke('EXEC_DEFAULT', True, stroke=events) == {'FINISHED'}
+    assert np.max(np.abs(native_sculpt.positions(mesh) - before)) > .001
+    assert bpy.ops.object.mode_set(mode='OBJECT') == {'FINISHED'}
+    return mesh
+
+
+def sculpt_digest():
+    mesh = bpy.context.object.data
+    data = json.dumps(mesh['_bp_sculpt_layers'].to_dict(), sort_keys=True, allow_nan=False)
+    return [hashlib.sha256(data.encode()).hexdigest(), digest(native_sculpt.positions(mesh))]
+
+
+def verify_detail():
+    mesh = bpy.context.object.data
+    before = native_sculpt.positions(mesh)
+    assert bpy.ops.object.mode_set(mode='SCULPT') == {'FINISHED'}
+    bpy.ops.ed.undo_push(message="Reopened sculpt detail")
+    for visible in (False, True):
+        assert bpy.ops.sculpt.layer_edit(action='VISIBILITY', layer=1) == {'FINISHED'}
+        actual = native_sculpt.positions(mesh)
+        if visible:
+            np.testing.assert_array_equal(actual, before)
+        else:
+            assert np.max(np.abs(actual - before)) > .001
+    assert bpy.ops.object.mode_set(mode='OBJECT') == {'FINISHED'}
+
+
 def setup():
     obj = bpy.context.object
-    mesh = bpy.data.meshes.new("Adjacent UV panels")
-    mesh.from_pydata([(x, 0, z) for z in (-1, 1) for x in (-1, 0, 1)], [],
-                     [(0, 1, 4, 3), (1, 2, 5, 4)])
-    uv = mesh.uv_layers.new()
-    for i, loop in enumerate(mesh.loops):
-        x, _, z = mesh.vertices[loop.vertex_index].co
-        uv.uv[i].vector = (x + 1, .5 + .375*z)
-    obj.data = mesh
+    if character:
+        mesh = head(obj)
+    else:
+        mesh = bpy.data.meshes.new("Adjacent UV panels")
+        mesh.from_pydata([(x, 0, z) for z in (-1, 1) for x in (-1, 0, 1)], [],
+                         [(0, 1, 4, 3), (1, 2, 5, 4)])
+        uv = mesh.uv_layers.new()
+        for i, loop in enumerate(mesh.loops):
+            x, _, z = mesh.vertices[loop.vertex_index].co
+            uv.uv[i].vector = (x + 1, .5 + .375*z)
+        obj.data = mesh
     camera = bpy.context.scene.camera
     camera.location = (0, -4.5, 0)
     camera.rotation_euler = (math.pi / 2, 0, 0)
@@ -40,7 +128,12 @@ def setup():
     for index in range(2):
         mat = bpy.data.materials.new(f"Panel {index}")
         mesh.materials.append(mat)
-        mesh.polygons[index].material_index = index
+        if character:
+            if index:
+                for face in mesh.polygons:
+                    face.material_index = int(face.center.x > 0)
+        else:
+            mesh.polygons[index].material_index = index
         obj.active_material_index = index
         bpy.context.view_layer.update()
         stack = mat.native_paint
@@ -82,6 +175,8 @@ def stroke(path, erase=False):
     with bpy.context.temp_override(**ctx):
         bpy.ops.view3d.view_axis(type='FRONT')
         bpy.ops.view3d.view_selected()
+        if character:
+            bpy.context.region_data.update()
     assert bpy.ops.paint.texture_paint_toggle() == {'FINISHED'}
     for _, stack in each():
         stack.select(stack.active_uid)
@@ -155,6 +250,8 @@ def inspect(hidden):
                 assert bool(np.any(reference[..., 3])) == (not hidden and number == tiles[index])
                 maps.append(digest(reference))
         result.append([stack.active_uid, entries, maps])
+    if character:
+        result[0].append(sculpt_digest())
     return json.loads(json.dumps(result))
 
 
@@ -172,6 +269,7 @@ def child(folder, mode):
         return
     if mode == 'paint':
         setup()
+        sculpt = sculpt_digest() if character else None
         stroke('line')
         for _, stack in each():
             assert bpy.ops.paint.native_layer(action='MASK', uid=stack.entries[0].uid) == {'FINISHED'}
@@ -179,6 +277,8 @@ def child(folder, mode):
         for _, stack in each():
             stack.entries[0].hidden = True
         assert bpy.ops.wm.save_as_mainfile(filepath=str(path), compress=True) == {'FINISHED'}
+        if character:
+            assert sculpt_digest() == sculpt
         (folder / 'hidden.json').write_text(json.dumps(inspect(True)))
         return
     if mode == 'backup':
@@ -189,6 +289,29 @@ def child(folder, mode):
     stored = folder / ('hidden.json' if hidden else 'edited.json')
     assert inspect(hidden) == json.loads(stored.read_text())
     if mode == 'resume':
+        if character:
+            was = bpy.context.object.data["_bp_sculpt_layers"].to_dict()
+            verify_detail()
+            now = bpy.context.object.data["_bp_sculpt_layers"].to_dict()
+            # A first layer operation captures the active mesh delta into sparse
+            # storage. The hidden/revealed positions above must still match exactly.
+            assert was['basis'] == now['basis'] and now['layer_1']['indices']
+            assert all(now['layer_1'][k] == v for k, v in was['layer_1'].items())
+            assert {k: v for k, v in was.items() if k != 'layer_1'} == {
+                k: v for k, v in now.items() if k != 'layer_1'}
+            layer = now['layer_1']
+            ids = np.asarray(layer['indices'])
+            basis = np.asarray(now['basis'], np.float32).reshape(-1, 3)
+            assert len(np.unique(ids)) == len(ids) and 0 <= ids.min() <= ids.max() < len(basis)
+            delta = np.zeros_like(basis)
+            delta[ids] = np.asarray(layer['offsets'], np.float32).reshape(-1, 3)
+            np.testing.assert_array_equal(basis + delta, native_sculpt.positions(bpy.context.object.data))
+            captured = sculpt_digest()
+            expected = json.loads(stored.read_text())
+            expected[0][3] = captured
+            assert inspect(hidden) == expected
+            verify_detail()
+            assert sculpt_digest() == captured
         for _, stack in each():
             stack.entries[0].hidden = False
             stack.select(next(e.uid for e in stack.entries if e.kind == 'TARGET'))
@@ -201,6 +324,8 @@ def child(folder, mode):
         bpy.context.preferences.filepaths.save_version = 1
         assert bpy.ops.wm.save_mainfile(compress=False) == {'FINISHED'}
         edited = inspect(False)
+        if character:
+            assert edited[0][3] == snapshot[0][3]
         for before, after in zip(snapshot, edited, strict=True):
             assert before[2] != after[2], "Resumed stroke did not change the published maps"
         (folder / 'edited.json').write_text(json.dumps(edited))
@@ -221,8 +346,11 @@ def run(folder, quick):
         command = [bpy.app.binary_path, '-b', '--factory-startup', '--offline-mode',
                    '--disable-autoexec', '-t', '2', '-noaudio', '--python-exit-code', '1',
                    '-P', str(Path(__file__).resolve()), '--', 'child', str(folder), mode]
+        if character:
+            command.insert(-2, '--character')
         result = subprocess.run(command, env={**os.environ, 'BLENDER_USER_CONFIG': str(profile)},
                                 cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100)
+        (profile / 'process.log').write_bytes(result.stdout)
         assert result.returncode == 0, (mode, result.returncode, result.stdout[-2400:])
         print("PASS fresh process", mode, flush=True)
     if quick:
@@ -235,6 +363,10 @@ def run(folder, quick):
 
 if '--' in sys.argv and sys.argv[sys.argv.index('--') + 1:][:1] == ['child']:
     child(Path(sys.argv[-2]), sys.argv[-1])
+elif '--keep' in sys.argv:
+    folder = Path(sys.argv[sys.argv.index('--keep') + 1]).resolve()
+    folder.mkdir()
+    run(folder, quick='--quick' in sys.argv)
 else:
     with tempfile.TemporaryDirectory(prefix='gu-recovery-') as tmp:
         run(Path(tmp), quick="--quick" in sys.argv)

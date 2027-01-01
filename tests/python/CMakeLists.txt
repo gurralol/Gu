@@ -2580,6 +2580,12 @@ if(TEST_SRC_DIR_EXISTS)
   )
 
   add_blender_test(
+    bl_material_paint_native_character_recovery
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/native_recovery.py
+    -- --character --quick
+  )
+
+  add_blender_test(
     bl_material_paint_native_mesh_maps
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/native_mesh_maps.py
   )
