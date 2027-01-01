@@ -194,3 +194,62 @@ def convert_baked():
 
 
 convert_baked()
+
+
+def commands():
+    bpy.ops.wm.read_factory_settings()
+    bpy.context.object.active_material.node_tree.nodes.clear()
+    op = bpy.ops.paint.native_layer
+    assert op(action='START', resolution=32) == {'FINISHED'}
+    assert op(action='FILL') == {'FINISHED'}
+
+    def stack():
+        return bpy.context.object.active_material.native_paint
+
+    uid = stack().active_uid
+    root = stack().entries[uid]
+    for entry in stack().entries:
+        if entry.parent_uid == uid and entry.kind == 'CHANNEL':
+            entry.locked = False
+            entry.value = (.63, .63, .63, 1)
+
+    def rejected(**kwargs):
+        before = list(stack().entries.keys())
+        try:
+            op(action='PATTERN', uid=uid, **kwargs)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError('Invalid pattern accepted')
+        assert list(stack().entries.keys()) == before and stack().active_uid == uid
+
+    rejected(effect='SURFACE.UNKNOWN')
+    root.locked = True
+    rejected(effect='SURFACE.WOOD')
+    root.locked = False
+    bpy.ops.ed.undo_push(message="Before pattern")
+    assert op(action='PATTERN', uid=uid, effect='SURFACE.WOOD') == {'FINISHED'}
+    assert stack().active_uid == uid
+    source = next(e for e in stack().entries if e.role == 'SURFACE.WOOD')
+    source_uid = source.uid
+    rejected(effect='STRIPES')
+    rejected(channel='height', source_uid=uid)
+    assert op(action='PATTERN', uid=uid, channel='height', source_uid=source_uid,
+              pattern_mask=True) == {'FINISHED'}
+    assert stack().active_uid == uid
+    bpy.ops.ed.undo_push(message="Pattern linked")
+    original = evaluate('color')
+    height = evaluate('height')
+    source.value[0] = .21
+    assert np.any(original != evaluate('color')) and np.any(height != evaluate('height'))
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    assert not stack().entries.get(source_uid)
+    assert bpy.ops.ed.redo() == {'FINISHED'}
+    np.testing.assert_array_equal(evaluate('color'), original)
+    np.testing.assert_array_equal(evaluate('height'), height)
+    assert op(action='PATTERN', uid=uid, channel='roughness', effect='CHECKER') == {'FINISHED'}
+    assert np.ptp(evaluate('roughness')[..., 0]) > .1
+    print("PASS pattern commands, linked range and mask, lock and collision refusal, undo and redo")
+
+
+commands()

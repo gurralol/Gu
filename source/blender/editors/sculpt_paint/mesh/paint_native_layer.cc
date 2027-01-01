@@ -58,6 +58,7 @@ enum LayerAction {
   RemovePoint,
   ChangeHandle,
   ToggleExtend,
+  AddPattern,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -382,6 +383,63 @@ static const char *add_effect(MaterialPaintData &stack,
   return nullptr;
 }
 
+static const char *add_pattern(MaterialPaintData &stack,
+                               PaintStackItem &layer,
+                               const std::string &role,
+                               wmOperator &op)
+{
+  if (layer.kind != PAINT_STACK_LAYER || !has_channel(stack, layer, role) ||
+      vector_channel(role) || role.size() > 58)
+  {
+    return "Select a color or scalar channel";
+  }
+  const std::string mask = role + ".mask";
+  for (const PaintStackItem &entry : stack.items) {
+    if (entry.kind == PAINT_STACK_REFERENCE && STREQ(entry.parent_uid, layer.uid) &&
+        (role == entry.role || mask == entry.role))
+    {
+      return "Remove the current pattern link on this channel first";
+    }
+  }
+  const std::string uid = RNA_string_get(op.ptr, "source_uid");
+  const std::string effect = RNA_string_get(op.ptr, "effect");
+  PaintStackItem *source = nullptr;
+  if (!uid.empty()) {
+    source = find(stack, uid.c_str());
+    if (!source || source->kind != PAINT_STACK_EFFECT || !channel_pattern(source->role) ||
+        !STREQ(source->parent_uid, layer.uid))
+    {
+      return "Select a channel pattern on the same layer";
+    }
+  }
+  else {
+    if (!channel_pattern(effect) || effect == "BAKED_PATTERN") {
+      return "Choose a supported procedural channel pattern";
+    }
+    const bool surface = StringRef(effect).startswith("SURFACE.");
+    if (const char *error = append(stack, PAINT_STACK_EFFECT, effect.c_str() + (surface ? 8 : 0),
+                                   layer.uid, nullptr, effect.c_str(), nullptr, nullptr, source))
+    {
+      return error;
+    }
+    source->value[0] = surface ? .12f : 8;
+    source->value[1] = surface ? 7 : 0;
+    source->value[3] = 0;
+  }
+  PaintStackItem *link = nullptr;
+  const std::string &key = RNA_boolean_get(op.ptr, "pattern_mask") ? mask : role;
+  if (const char *error = append(stack, PAINT_STACK_REFERENCE, "Pattern", layer.uid, source->uid,
+                                 key.c_str(), nullptr, nullptr, link))
+  {
+    if (uid.empty()) {
+      remove(stack, *source);
+    }
+    return error;
+  }
+  link->value[0] = link->value[1] = link->value[2] = 0;
+  return nullptr;
+}
+
 static const char *add_generator(MaterialPaintData &stack,
                                  PaintStackItem &layer,
                                  const std::string &kind)
@@ -565,6 +623,9 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
       return error;
     }
     return nullptr;
+  }
+  if (action == AddPattern) {
+    return add_pattern(stack, *owner, role, op);
   }
   if (action == AddGenerator) {
     return add_generator(stack, *owner, RNA_string_get(op.ptr, "effect"));
@@ -810,6 +871,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {ToggleExtend, "TOGGLE_EXTEND", 0, "Toggle Extension", ""},
       {AddFolder, "MASK_FOLDER", 0, "Add Mask Folder", ""},
       {MoveMask, "MOVE_MASK", 0, "Move Mask", "Append to a mask folder or the layer"},
+      {AddPattern, "PATTERN", 0, "Add Channel Pattern", ""},
       {AddGenerator, "GENERATOR", 0, "Add Procedural Mask", ""},
       {AddFilter, "FILTER", 0, "Add Filter", ""},
       {AddAnchor, "ANCHOR", 0, "Add Anchor", ""},
@@ -837,6 +899,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_string(ot->srna, "uid", nullptr, 64, "Item", "Edited item or parent identifier");
   RNA_def_string(ot->srna, "name", "Paint", 64, "Name", "New item name");
   RNA_def_string(ot->srna, "source_uid", nullptr, 64, "Source", "Lower layer for an anchor");
+  RNA_def_boolean(ot->srna, "pattern_mask", false, "Use Pattern as Mask", "");
   RNA_def_string(ot->srna, "effect", "LEVELS", 32, "Effect", "Native filter or generator type");
   RNA_def_string(ot->srna, "channel", "color", 64, "Channel", "Canvas role");
   static const float color[4] = {0.5f, 0.5f, 0.5f, 1};

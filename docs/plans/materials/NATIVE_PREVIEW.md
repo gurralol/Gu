@@ -116,6 +116,14 @@ to an earlier image still shows that earlier revision.
 
 ## Filters and anchors
 
+Use the texture icon next to a channel blend mode to add a pattern. Pick
+**Low to High** to vary the channel value or **Use as Mask** to vary its
+coverage. Choose a Link entry on another channel to share the same signal.
+Each link keeps its own strength, inversion and low values. Enter a size
+of at least 0.0001 and a whole seed from 0 to 16777215 for surface patterns.
+New patterns use the active UVs. Remove dependent links before removing a
+source. **Recalculate Original** bypasses the preserved migration signal.
+
 In the selected layer, **Add Filter** offers a column for the layer mask and
 each channel. Choose Fill, Levels, Color, Curve, Blur or Sharpen. Filters run in list
 order. Use whole pixels from 1 to 512 for the radius, positive gamma and

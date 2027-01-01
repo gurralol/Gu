@@ -149,6 +149,11 @@ static Motif motif_kind(const StringRef role)
   return role == "WEAVE" ? Motif::Weave : Motif::None;
 }
 
+bool channel_pattern(const StringRef role)
+{
+  return motif_kind(role) != Motif::None;
+}
+
 struct Pattern {
   Motif kind;
   Plane baked, coords, normals, flow, controls;

@@ -471,6 +471,42 @@ class MATERIAL_MT_native_generator(Menu):
             op.action, op.uid, op.effect = 'GENERATOR', layer.uid, kind
 
 
+class MATERIAL_MT_native_pattern(Menu):
+    bl_label = "Add Channel Pattern"
+
+    def draw(self, context):
+        from bl_operators.surface_patterns import UV_KINDS, KINDS, CHANNEL_LABELS
+        stack = context.object.active_material.native_paint
+        layer = native_selection(stack)
+        channel = getattr(context, 'native_pattern_channel', None)
+        if not layer or not channel or channel.parent_uid != layer.uid:
+            return
+        if any(e.kind == 'REFERENCE' and e.parent_uid == layer.uid and
+               e.role in {channel.role, channel.role + '.mask'} for e in stack.entries):
+            self.layout.label(text="Remove the current pattern link first")
+            return
+        choices = [(key, label) for key, label, _ in UV_KINDS]
+        choices.extend(('SURFACE.' + key, label) for key, label, _ in KINDS if key not in {'IMAGE', 'NONE'})
+        keys = {key for key, _ in choices} | {'BAKED_PATTERN'}
+        sources = [e for e in stack.entries if e.parent_uid == layer.uid and e.kind == 'EFFECT'
+                   and e.role in keys]
+        row = self.layout.row()
+        for mask in (False, True):
+            col = row.column()
+            col.label(text="Use as Mask" if mask else "Low to High")
+            for source in sources:
+                label = CHANNEL_LABELS.get(source.role.split('.')[-1], source.name)
+                op = col.operator("paint.native_layer", text="Link " + label, icon='LINKED')
+                op.action, op.uid, op.channel = 'PATTERN', layer.uid, channel.role
+                op.pattern_mask, op.source_uid = mask, source.uid
+            if sources:
+                col.separator()
+            for key, label in choices:
+                op = col.operator("paint.native_layer", text=label)
+                op.action, op.uid, op.channel = 'PATTERN', layer.uid, channel.role
+                op.pattern_mask, op.effect = mask, key
+
+
 class MATERIAL_MT_native_filter(Menu):
     bl_label = "Add Filter"
 
@@ -798,6 +834,11 @@ def draw_native_paint(layout, context, material):
                 else:
                     row.label(text=channel.role.title())
                 row.prop(channel, 'blend', text="")
+                if channel.role in {'color', 'roughness', 'metallic', 'height'}:
+                    button = row.row(align=True)
+                    button.enabled = not selected.locked
+                    button.context_pointer_set("native_pattern_channel", channel)
+                    button.menu("MATERIAL_MT_native_pattern", text="", icon='TEXTURE')
                 if selected.fill or not target:
                     row = layout.row(align=True)
                     for index in range(3 if channel.role == 'color' else 1):
@@ -1410,6 +1451,7 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
 
 classes = (
     MATERIAL_MT_native_generator,
+    MATERIAL_MT_native_pattern,
     MATERIAL_MT_native_filter,
     MATERIAL_MT_native_anchor,
     MATERIAL_PT_slot_sets,

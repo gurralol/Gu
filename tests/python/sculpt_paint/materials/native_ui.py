@@ -36,6 +36,10 @@ def exercise():
             if stack.entries[stack.active_uid].kind == 'LAYER':
                 self.layout.menu_contents('MATERIAL_MT_native_anchor')
                 self.layout.menu_contents('MATERIAL_MT_native_filter')
+                channel = next(e for e in stack.entries if e.kind == 'CHANNEL' and e.role == 'metallic'
+                               and e.parent_uid == stack.active_uid)
+                self.layout.context_pointer_set("native_pattern_channel", channel)
+                self.layout.menu_contents('MATERIAL_MT_native_pattern')
                 self.layout.menu_contents('MATERIAL_MT_native_generator')
             drawn.append(stack.active_uid)
 

@@ -169,7 +169,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3f Create and edit native response curves in Material Properties with point insertion and removal.
 - [x] 18.3g Expose full-resolution native EXR export and tile inspection in Material Properties with explicit output names.
 - [x] 18.3h Expose native channel pattern parameters, response controls and imported signal selection in Material Properties.
-- [ ] 18.3i Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [x] 18.3i Create and link channel patterns with native commands, preserving brush selection, locks and undo.
+- [ ] 18.3j Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -768,6 +769,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4k — Signed alternate UV wood, object noise and triplanar fur with flow, scale and density matched 12 legacy channel maps exactly, including island margins. Edited internal nodes were refused without retained groups. Size edits and return to imported values replayed exactly across save and reopen. Frozen V1/V2 corpus passed. Edits use bound inputs and can differ from freshly shaded Cycles margins.
 
 18.3h — Foreground native UI passed drawing live fur controls, original signal override, a packed range, linked mask and checker controls while preserving active selection. Inspect and export cancel/confirm passed in the same shader-free session.
+
+18.3i — Native patterns passed creation, sharing a wood source between a color range and a height mask, invalid and duplicate links, layer lock, undo/redo and checker output. The live surface tests and foreground Material Properties popup passed. The 150-test cross-feature suite passed immediately before the new command.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -23,6 +23,7 @@ namespace bke::material_paint {
 /** Native channel formats. Unregistered user channels are linear scalar data. */
 bool color_channel(StringRef role);
 bool vector_channel(StringRef role);
+bool channel_pattern(StringRef role);
 const char *output_roles(const MaterialPaintData &stack, Vector<const char *> &roles);
 
 /** Allocate a source or output with the same tile layout as the material. */
