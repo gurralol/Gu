@@ -332,3 +332,43 @@ def workspace():
 
 
 workspace()
+
+
+def shelf_filters():
+    from unittest.mock import patch
+    from bl_operators import material_shelf_core as core
+    from bl_operators.material_style_nodes import SHELF_FILTERS
+    for index, name in enumerate(SHELF_FILTERS, 1):
+        bpy.ops.wm.read_factory_settings()
+        ctx = bpy.context
+        assert bpy.ops.paint.native_layer(action='START', resolution=32) == {'FINISHED'}
+        asset = dict(kind='filter', id=f'offline-filter-{index:03d}', features=[core.FEATURE], title=name)
+        if index == 1:
+            before = set(bpy.data.node_groups)
+            try:
+                core.apply(ctx, None, asset, insert=True, resolution=32)
+            except RuntimeError as err:
+                assert 'visible base color' in str(err)
+            else:
+                raise AssertionError("Filter accepted empty paint")
+            assert set(bpy.data.node_groups) == before
+        image = coverage()
+        image.pixels.foreach_set(np.random.default_rng(index).random(32*32*4, dtype='f'))
+        image.update()
+        source = gp.native_filter_input(None, 1001)
+        rgb, alpha = source[..., :3], source[..., 3:]
+        expected = core.filter_color(index, rgb, alpha)
+        with patch.object(core, 'filter_color', side_effect=AssertionError("Python filter")):
+            core.apply(ctx, None, asset, insert=True, resolution=32)
+            value = evaluate('color')
+            np.testing.assert_allclose(value[..., :3], (expected+rgb*(1-alpha))*alpha, atol=1e-5, err_msg=name)
+            np.testing.assert_allclose(value[..., 3:], alpha*(2-alpha), atol=1e-6)
+            owner = instance()
+            control = next(iter(md.parameters(owner['graph_source'])))
+            owner[control.uid] = 0.
+            gp.regenerate_native(ctx, stack())
+            np.testing.assert_allclose(evaluate('color')[..., :3], rgb*alpha*(2-alpha), atol=1e-5)
+    print("PASS six editable native shelf filters, alpha, regeneration and empty input cleanup")
+
+
+shelf_filters()

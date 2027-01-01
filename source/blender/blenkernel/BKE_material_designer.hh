@@ -31,7 +31,7 @@ enum class Op {
   Warp, DirectionalWarp, VectorWarp, Displace, Swirl,
   Distance, Inside, Outside, Dilate, Erode, Outline, Bevel, Components, Flood,
   IslandRandom, IslandBounds, IslandCentroid, IslandGradient, IslandColor, Histogram, Grid,
-  PaintTones, PaintMarks, PaintDetail, PaintPalette, PaintFinish, PaintFibers, PaintLight, Count
+  PaintTones, PaintMarks, PaintDetail, PaintPalette, PaintFinish, PaintFibers, PaintLight, PaintPreset, Count
 };
 
 struct Instruction {
@@ -1156,7 +1156,10 @@ inline const char *paint_stage(Span<Instruction> program,
   const int colors = ELEM(op, Op::PaintLight, Op::PaintPalette) ? 4 :
                      ELEM(op, Op::PaintMarks, Op::PaintDetail) ? 2 : 1;
   if (program.size() != 2 || program.first().op != Op::Constant || p.x != 0 ||
-      fields.size() != colors + int(ELEM(op, Op::PaintFinish, Op::PaintMarks)) ||
+      fields.size() != colors + int(ELEM(op, Op::PaintFinish, Op::PaintMarks) ||
+                                    (op == Op::PaintPreset && p.y == 4)) ||
+      (op == Op::PaintPreset && !(p.y >= 0 && p.y <= 5 && p.y == std::floor(p.y) &&
+                                  p.z >= 0 && p.z <= 1)) ||
       outputs.size() != 1 || outputs[0].components != 4 || outputs[0].index != 1 ||
       !finite_color(p) || !finite_color(q) ||
       (op == Op::PaintTones && !(p.w >= 2 && p.w <= 64)) ||
@@ -1271,6 +1274,51 @@ inline const char *paint_stage(Span<Instruction> program,
         rgb *= float3(1) - ((1 - light.x) * light.w * p.y) * (float3(1) - fields[3].read(i).xyz());
         const float shine = std::clamp((light.x - q.y) / .12f, 0.0f, 1.0f) * light.w;
         rgb += q.x * shine * math::max(float3(1) - rgb, float3(0));
+      }
+      else if (op == Op::PaintPreset && src.w > 0 && p.z > 0) {
+        float3 target = rgb;
+        if (p.y == 0) {
+          target = math::clamp((rgb - .045f) / .76f, float3(0), float3(1));
+        }
+        else if (p.y == 1) {
+          const float l = 2 * std::sqrt(std::clamp(luminance(rgb), 0.0f, 1.0f));
+          const float3 low(.025f, .017f, .045f), mid(.43f, .14f, .065f), high(1, .86f, .47f);
+          target = low + std::min(l, 1.0f) * (mid - low) + std::max(l - 1, 0.0f) * (high - mid);
+        }
+        else if (p.y == 2) {
+          const auto mean = [&](int px, int py) {
+            const float4 v = fields[0].read(py * w + px);
+            return (v.x + v.y + v.z) / 3;
+          };
+          const float l = mean(x, y);
+          const float edge = std::abs(l - mean(x, (y + h - 1) % h)) +
+                             std::abs(l - mean((x + w - 1) % w, y));
+          target += (float3(1) - rgb) * std::min(1.0f, edge * 2.7f);
+        }
+        else if (p.y == 3) {
+          for (int c = 0; c < 3; c++) {
+            const float band = std::nearbyint(6 * std::sqrt(std::max(rgb[c], 0.0f))) / 6;
+            target[c] = band * band;
+          }
+        }
+        else if (p.y == 4) {
+          target *= 1 + .26f * (guide(i).x - .5f);
+        }
+        else {
+          float3 total(0);
+          float weight = 0;
+          for (int t = -6; t <= 6; t++) {
+            const int px = material_fields::wrap(x - t, w);
+            const int py = material_fields::wrap(y - int(std::floor(t / 3.0f)), h);
+            const float4 tap = fields[0].read(py * w + px);
+            const float a = tap.w * (7 - std::abs(t));
+            total += tap.xyz() * a;
+            weight += a;
+          }
+          const double grain = std::sin(2 * M_PI * (x * 25.0 / w - y * 75.0 / h) + p.w);
+          target = total / std::max(weight, 1e-8f) * float(1 + .087 * grain);
+        }
+        rgb += p.z * (target - rgb);
       }
       if (!finite_color(float4(rgb, src.w))) {
         invalid = true;

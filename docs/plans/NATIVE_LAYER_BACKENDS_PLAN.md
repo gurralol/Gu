@@ -237,7 +237,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2r Publish optional scalar and color outputs with per-layer Principled socket routing and reversible artist inputs.
 - [x] 18.2s Publish and disconnect vector and Boolean shader channels with typed defaults.
 - [x] 18.2t Compose authored tangent and coat normals through Normal Map adapters while preserving height and artist links.
-- [ ] 18.2u Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [x] 18.2u Apply the six core shelf filters to native stacks as editable Designer stages. Preserve source coverage, presets and seeds.
+- [ ] 18.2v Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -1049,6 +1050,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 19.1r — Reproduced transparent emission on Merge. Native copies now preserve 25% shader coverage and full export values across reload. Mixed live and export-only IOR stayed at 2 with 25% coverage and 2.5625 opaque respectively. Differing composites are locked as a pair, with further painting on new layers. Native flatten, custom, asset, raster and publish passed.
 
 19.1s — Native flatten and animation passed. Unrelated material keys survive, opacity animation remains valid on hidden merge sources and animated visibility is refused before allocating images. Tested active actions, NLA strips and drivers.
+
+18.2u — Core contrast, palette, edge, bands, grain and rake filters matched the reference on fractional coverage with Python filtering disabled. Regeneration at zero amount and empty input cleanup passed. 28 Designer tests, both style integration tests and 15 Designer CTests passed. The preceding wide run passed all 158 cases.
 
 ## Part II — Harden and optimize native sculpt layers
 

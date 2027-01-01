@@ -86,6 +86,25 @@ def scalar_map(layer, key, values):
     setattr(layer, key, high)
 
 
+def native_filter(context, title, index):
+    from . import material_designer as md
+    from .material_style_nodes import SHELF_FILTERS
+    tree = md.new(title)
+    tree.use_fake_user = False
+    try:
+        source = md.add(tree, 'SOURCE')
+        node = md.add(tree, 'PAINT_PRESET', x=240, Treatment=SHELF_FILTERS[index-1], Seed=7)
+        md.link(tree, source, 0, node, 'Color')
+        md.output(tree, node, 'Color', 'color')
+        md.expose(node, 'Amount')
+        md.apply(context, tree, kind='filter')
+    except Exception:
+        if not tree.users:
+            bpy.data.node_groups.remove(tree)
+        raise
+    return context.object.active_material
+
+
 def apply(context, path, item, *, insert, resolution):
     from . import material_generators, material_eval
     kind, uid = item['kind'], item['id']
@@ -104,6 +123,8 @@ def apply(context, path, item, *, insert, resolution):
                           not 1 <= i <= {'base': 12, 'pattern': 16, 'filter': 6}[kind]):
         raise ValueError("Choose an available core material, pattern or filter")
     old = context.object.active_material
+    if kind == 'filter' and insert and old and old.native_paint.version:
+        return native_filter(context, item['title'], i)
     if kind == 'filter' and not (insert and old and old.paint_stack.active):
         raise ValueError("Select a painted layer to filter")
     with recipe.destination(context, item['title'], insert, resolution) as mat:

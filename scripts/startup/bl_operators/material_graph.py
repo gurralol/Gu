@@ -133,7 +133,7 @@ _OP = {name: index for index, name in enumerate("""
     WARP DIRECTIONAL_WARP VECTOR_WARP DISPLACE SWIRL
     DISTANCE INSIDE OUTSIDE DILATE ERODE OUTLINE BEVEL COMPONENTS FLOOD_FILL
     ISLAND_RANDOM ISLAND_BOUNDS ISLAND_CENTROID ISLAND_GRADIENT ISLAND_COLOR HISTOGRAM GRID
-    PAINT_TONES PAINT_MARKS PAINT_DETAIL PAINT_PALETTE PAINT_FINISH PAINT_FIBERS PAINT_LIGHT
+    PAINT_TONES PAINT_MARKS PAINT_DETAIL PAINT_PALETTE PAINT_FINISH PAINT_FIBERS PAINT_LIGHT PAINT_PRESET
 """.split())}
 _NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
 _TONE = {'LEVELS', 'SCAN', 'RANGE_SELECT', 'CURVES', 'GRADIENT_MAP', 'PALETTE', 'COLOR_ADJUST'}
@@ -147,7 +147,7 @@ _LABELS = {'COMPONENTS', 'FLOOD_FILL'}
 _NEIGHBORHOOD = _LABELS | _MORPHOLOGY | _FILTERS | {key + '_COLOR' for key in _FILTERS} | {'CAVITY'}
 _ISLANDS = {'ISLAND_RANDOM', 'ISLAND_BOUNDS', 'ISLAND_CENTROID', 'ISLAND_GRADIENT', 'ISLAND_COLOR'}
 _GRID = {'BRICK', 'TILE_GENERATOR', 'TILE_SAMPLER', 'WEAVE', 'SPLATTER'}
-_STYLE = set('PAINT_TONES PAINT_MARKS PAINT_DETAIL PAINT_PALETTE PAINT_FINISH PAINT_FIBERS PAINT_LIGHT'.split())
+_STYLE = set('PAINT_TONES PAINT_MARKS PAINT_DETAIL PAINT_PALETTE PAINT_FINISH PAINT_FIBERS PAINT_LIGHT PAINT_PRESET'.split())
 _SPATIAL = _STYLE | _GRID | {'HISTOGRAM'} | _ISLANDS | _NEIGHBORHOOD | _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
 _NATIVE = {'NORMAL_BLEND', 'SHAPE', 'SDF', 'MOTIF'} | _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
@@ -270,7 +270,13 @@ def native_fields(plan, ctx, overrides, *, external=None):
             # those samples in a fixed order independently of its worker count.
             if 'Seed' in p:
                 rng = np.random.default_rng(ctx.seed + p['Seed'])
-            if op == 'PAINT_TONES':
+            if op == 'PAINT_PRESET':
+                from .material_style_nodes import SHELF_FILTERS
+                mode = SHELF_FILTERS.index(p['Treatment'])
+                args = mode, p['Amount'], p['Seed'] + ctx.seed
+                if mode == 4:
+                    inputs[node] = (len(inputs), rng.random((ctx.height, ctx.width, 1), dtype=np.float32))
+            elif op == 'PAINT_TONES':
                 args = p['Contrast'], p['Simplify'], p['Bands']
             elif op == 'PAINT_DETAIL':
                 args = (p['Protect'],)

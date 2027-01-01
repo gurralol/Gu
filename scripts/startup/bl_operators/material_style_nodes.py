@@ -133,6 +133,20 @@ def highlights(ctx, inputs, p):
     return result(rgb+p['Highlights']*shine*np.maximum(1.-rgb, 0.), alpha)
 
 
+SHELF_FILTERS = ('CONTRAST', 'PALETTE', 'EDGE', 'BANDS', 'GRAIN', 'RAKE')
+
+
+@operation('PAINT_PRESET', "Shelf Filter", _CATEGORY, outputs=_OUTPUT, inputs={'Color': _COLOR},
+           params={'Treatment': param(SHELF_FILTERS), 'Amount': intensity(1.), 'Seed': _SEED})
+def shelf_filter(ctx, inputs, p):
+    """Treat covered paint with a core shelf filter and preserve its alpha."""
+    from .material_shelf_core import filter_color
+    reserve(ctx, 96)
+    rgb, alpha = parts(inputs)
+    return result(filter_color(SHELF_FILTERS.index(p['Treatment'])+1, rgb, alpha, p['Amount'],
+                               ctx.seed+p['Seed']), alpha)
+
+
 LIGHT = 'ILLUSTRATION'
 TEMPLATES = tuple((name, title, "Editable Paint Style filter for painted color", 'BRUSH_DATA', i)
                   for i, (name, (title, _)) in enumerate(style.STYLES.items(), 8)) + (
