@@ -59,6 +59,9 @@ inline constexpr ShaderChannel shader_channels[] = {
     {"emission_strength", "Emission Strength", "shader.emission_strength"},
     {"thin_film_thickness", "Thin Film Thickness", "shader.thin_film_thickness"},
     {"thin_film_ior", "Thin Film IOR", "shader.thin_film_ior"},
+    {"subsurface_radius", "Subsurface Radius", "shader.subsurface_radius"},
+    {"tangent", "Tangent", "shader.tangent"},
+    {"thin_wall", "Thin Wall", "shader.thin_wall"},
 };
 
 /** Sample a single layer at selected linear pixel offsets, in associated linear RGBA. */

@@ -213,7 +213,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2p Build weathered steel and wear mask recipes on native layers with independently editable masks, scratches and a roughness anchor.
 - [x] 18.2q Track Designer preview input edits per image tile and sample native mesh maps and filter sources in the workspace.
 - [x] 18.2r Publish optional scalar and color outputs with per-layer Principled socket routing and reversible artist inputs.
-- [ ] 18.2s Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [x] 18.2s Publish and disconnect vector and Boolean shader channels with typed defaults.
+- [ ] 18.2t Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -962,6 +963,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4ac — Native raster and immutable corpus passed, including altered weight rejection, range and energy, independent shader publication and artist link restoration. Unsupported socket types refuse conversion.
 
 17.3ah — All 17 graph unit tests, group round trip, graph paint and 14 Designer CTests passed. Nine rectangular mappings matched the reference with clamping and wrapping to 1e-5. Spatial stages consume a full input field.
+
+18.2s — 28 optional Principled routes passed live publication and restoration after reload, including tangent, subsurface radius and Thin Wall. Disconnect refused a fractional Boolean base without losing the connection.
 
 ## Part II — Harden and optimize native sculpt layers
 

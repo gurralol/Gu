@@ -71,18 +71,32 @@ static void tag_node(bNode &node, const int role, const char *label)
   STRNCPY_UTF8(node.label, label);
 }
 
-static bNodeSocket *mix_input(const OutputChannel &channel, const bool painted)
+static eNodeSocketDatatype mix_type(const OutputChannel &channel)
 {
   if (bke::material_paint::color_channel(channel.role)) {
+    return SOCK_RGBA;
+  }
+  return ELEM(StringRef(channel.role), "shader.subsurface_radius", "shader.tangent") ?
+             SOCK_VECTOR : SOCK_FLOAT;
+}
+
+static bNodeSocket *mix_input(const OutputChannel &channel, const bool painted)
+{
+  if (mix_type(channel) == SOCK_RGBA) {
     return bke::node_find_socket(*channel.mix, SOCK_IN, painted ? "B_Color"_ustr : "A_Color"_ustr);
+  }
+  if (mix_type(channel) == SOCK_VECTOR) {
+    return bke::node_find_socket(*channel.mix, SOCK_IN, painted ? "B_Vector"_ustr : "A_Vector"_ustr);
   }
   return bke::node_find_socket(*channel.mix, SOCK_IN, painted ? "B_Float"_ustr : "A_Float"_ustr);
 }
 
 static bNodeSocket *mix_result(const OutputChannel &channel)
 {
-  return bke::node_find_socket(
-      *channel.mix, SOCK_OUT, bke::material_paint::color_channel(channel.role) ? "Result_Color"_ustr : "Result_Float"_ustr);
+  const auto type = mix_type(channel);
+  return bke::node_find_socket(*channel.mix, SOCK_OUT,
+                               type == SOCK_RGBA ? "Result_Color"_ustr :
+                               type == SOCK_VECTOR ? "Result_Vector"_ustr : "Result_Float"_ustr);
 }
 
 static bNodeSocket *artist_input(const OutputChannel &channel)
@@ -94,9 +108,9 @@ static bNodeSocket *artist_input(const OutputChannel &channel)
 static bool inspect(bNodeTree &tree, bNode &shader, OutputChannel &channel)
 {
   channel.input = bke::node_find_socket(shader, SOCK_IN, UString(channel.socket));
-  if (!channel.input ||
-      (channel.id != 4 && channel.input->type !=
-                              (bke::material_paint::color_channel(channel.role) ? SOCK_RGBA : SOCK_FLOAT)) ||
+  const auto expected = channel.id == 4 ? SOCK_VECTOR :
+                        STREQ(channel.role, "shader.thin_wall") ? SOCK_BOOLEAN : mix_type(channel);
+  if (!channel.input || channel.input->type != expected ||
       (channel.input->link && channel.input->link->is_muted())) {
     return false;
   }
@@ -128,7 +142,7 @@ static bool inspect(bNodeTree &tree, bNode &shader, OutputChannel &channel)
     return false;
   }
   const auto &settings = *static_cast<const NodeShaderMix *>(channel.mix->storage);
-  if (settings.data_type != (bke::material_paint::color_channel(channel.role) ? SOCK_RGBA : SOCK_FLOAT) ||
+  if (settings.data_type != (mix_type(channel)) ||
       (channel.id == 4 && (!channel.bump || channel.bump->parent || channel.bump->is_muted())))
   {
     return false;
@@ -199,8 +213,20 @@ static MutableSpan<float> socket_default(bNodeSocket &socket)
   if (socket.type == SOCK_RGBA) {
     return {static_cast<bNodeSocketValueRGBA *>(socket.default_value)->value, 4};
   }
+  if (socket.type == SOCK_VECTOR) {
+    return {static_cast<bNodeSocketValueVector *>(socket.default_value)->value, 3};
+  }
   BLI_assert(socket.type == SOCK_FLOAT);
   return {&static_cast<bNodeSocketValueFloat *>(socket.default_value)->value, 1};
+}
+
+static Span<float> shader_default(bNodeSocket &socket, float &boolean)
+{
+  if (socket.type == SOCK_BOOLEAN) {
+    boolean = float(static_cast<bNodeSocketValueBoolean *>(socket.default_value)->value);
+    return {&boolean, 1};
+  }
+  return socket_default(socket);
 }
 
 /* The artist can edit either the coverage mix or the original Principled
@@ -210,8 +236,12 @@ static bool resolve_default(OutputChannel &channel)
   if (!channel.mix || channel.bump || artist_input(channel)->link) {
     return true;
   }
-  const Span<float> shader = socket_default(*channel.input);
+  float boolean;
+  const Span<float> shader = shader_default(*channel.input, boolean);
   const Span<float> base = socket_default(*artist_input(channel));
+  if (channel.input->type == SOCK_BOOLEAN && !ELEM(base[0], 0.0f, 1.0f)) {
+    return false;
+  }
   if (base == shader) {
     return true;
   }
@@ -248,7 +278,7 @@ static void connect(bContext *C, bNodeTree &tree, bNode &shader, OutputChannel &
   channel.texture->location[0] = shader.location[0] - 580;
   channel.texture->location[1] = y;
   auto &settings = *static_cast<NodeShaderMix *>(channel.mix->storage);
-  settings.data_type = bke::material_paint::color_channel(channel.role) ? SOCK_RGBA : SOCK_FLOAT;
+  settings.data_type = mix_type(channel);
   BKE_ntree_update_tag_node_property(&tree, channel.mix);
   if (channel.id == 4) {
     channel.bump = bke::node_add_static_node(C, tree, SH_NODE_BUMP);
@@ -267,7 +297,8 @@ static void connect(bContext *C, bNodeTree &tree, bNode &shader, OutputChannel &
     bke::node_add_link(tree, *node, *socket, channel.bump ? *channel.bump : *channel.mix, *base);
   }
   else if (!channel.bump) {
-    const Span<float> original = socket_default(*channel.input);
+    float boolean;
+    const Span<float> original = shader_default(*channel.input, boolean);
     socket_default(*base).copy_from(original);
     IDPropertyTemplate value{};
     value.array.type = IDP_FLOAT;
@@ -305,7 +336,13 @@ static void disconnect(Main &main, bNodeTree &tree, bNode &shader, OutputChannel
     return;
   }
   if (channel.restore_default) {
-    socket_default(*channel.input).copy_from(socket_default(*artist_input(channel)));
+    const Span<float> value = socket_default(*artist_input(channel));
+    if (channel.input->type == SOCK_BOOLEAN) {
+      static_cast<bNodeSocketValueBoolean *>(channel.input->default_value)->value = value[0] != 0;
+    }
+    else {
+      socket_default(*channel.input).copy_from(value);
+    }
   }
   bNodeLink *old = artist_input(channel)->link;
   bNode *node = old ? old->fromnode : nullptr;
