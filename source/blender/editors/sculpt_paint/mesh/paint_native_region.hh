@@ -16,6 +16,7 @@ struct PaintRegion {
   Material *material;
   Vector<float4> clear;
   Vector<float4> fill;
+  Vector<double> recipe;
 };
 
 void native_region_properties(wmOperatorType *ot);

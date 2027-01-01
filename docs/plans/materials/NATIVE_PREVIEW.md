@@ -96,8 +96,10 @@ one map. Picks outside coverage or ambiguous sources cancel the fill.
 For **Ribbon** and **Stitches**, place points on the active set, drag to move
 a point or Shift-drag its tangent. Backspace removes the last point. Enter
 records coverage on the active canvas, Escape cancels. The record preserves
-the resolved appearance when geometry or settings change. Point editing
-is available until Enter. Use undo to redraw a path from new handles.
+the resolved appearance when geometry or settings change. **Edit Points**
+restores handles on the deformed surface. To adjust a saved path, choose
+**Load**, change settings, then **Apply Settings** on the same row. Later
+strokes replay in order. Restore hidden faces or changed topology first.
 
 Expand **Recorded Strokes** to toggle individual gestures. The replay check
 compares the canvas against the packed original with its prior strokes applied.

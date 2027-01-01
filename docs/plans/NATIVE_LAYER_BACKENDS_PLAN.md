@@ -96,7 +96,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4p Match visible texels by packed material and object IDs during native region fills.
 - [x] 16.4q Compress native fill histories by row and verify full 2K Replace, mixed-format replay and malformed input.
 - [x] 16.4r Resolve world-space ribbons and stitches against visible triangles and record native coverage in both editors.
-- [ ] 16.4s Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4s Keep surface handles and settings editable across save and deformation without dropping later recordings.
+- [ ] 16.4t Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -738,6 +739,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 16.4q — A full 2048² half-strength Replace stored 4,096 runs instead of 8,388,608 texels. All alpha values, toggles after reopen, mixed clone and fill history, malformed and overlapping run refusal, editor undo and foreground UI passed. Version 3 is required to replay row fills.
 
 16.4r — All 32 native and surface CTests passed. Six ribbon/stitch fixtures matched the original coverage within 0.002 including loops, caps, profiles, stripes, taper and manual tangents. Foreground pick, cancel and undo/redo passed for both tools in both editors. Resolved replay is independent of geometry and brush changes. Handle re-editing follows.
+
+16.4s — Native paths and record tests passed after saving, reopening, deforming, changing width and toggling with a later fill intact. Hidden anchors refused changes. Both foreground editors passed picking, editing existing handles, cancellation and undo for ribbons and stitches. Surface Tools stores an independent recipe beside frozen coverage.
 
 ## Part II — Harden and optimize native sculpt layers
 

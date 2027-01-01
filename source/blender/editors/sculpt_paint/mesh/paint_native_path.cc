@@ -5,6 +5,7 @@
 #include "BKE_mesh.hh"
 #include "BLI_index_mask.hh"
 #include "BLI_math_matrix.hh"
+#include "BLI_math_geom_c.hh"
 #include "BLI_math_vector.hh"
 #include "DNA_object_types.h"
 #include "RNA_access.hh"
@@ -89,6 +90,42 @@ const char *NativeSurfacePath::prepare(wmOperator &op,
     normal = float3(hit.no);
     return finite_point(point) && math::length_squared(normal) > 0.5f;
   };
+  /* Store triangle identity and barycentrics separately from replay. Doubles encode all
+   * vertex indices exactly. A shape edit only replaces this stroke's raster and recipe. */
+  recipe = {1, double(stitches), double(profile), double(cap), double(closed), double(stripe),
+            double(smooth), width, spacing, taper, angle, phase};
+  const auto bind = [&](const float3 p, const bool tangent) {
+    BVHTreeNearest hit{};
+    hit.index = -1;
+    hit.dist_sq = FLT_MAX;
+    if (!tree.tree || !finite_point(p) ||
+        BLI_bvhtree_find_nearest(tree.tree, p, &hit, tree.nearest_callback, &tree) < 0)
+    {
+      return false;
+    }
+    const int3 tri = mesh.corner_tris()[hit.index];
+    const Span<int> verts = mesh.corner_verts();
+    const int a = verts[tri.x], b = verts[tri.y], c = verts[tri.z];
+    float3 weights;
+    interp_weights_tri_v3(weights, positions[a], positions[b], positions[c], hit.co);
+    if (!finite_point(weights) || math::reduce_min(weights) < -0.001f) {
+      return false;
+    }
+    recipe.append(tangent);
+    recipe.append(mesh.corner_tri_faces()[hit.index]);
+    recipe.append(a);
+    recipe.append(b);
+    recipe.append(c);
+    recipe.append(weights.x);
+    recipe.append(weights.y);
+    recipe.append(weights.z);
+    return true;
+  };
+  for (const Handle &h : handles) {
+    if (!bind(h.point, false) || (h.manual && !bind(h.point + h.tangent / 3, true))) {
+      return "Cannot bind the path to visible surface triangles";
+    }
+  }
   Vector<float3> path;
   for (int i = 0; i < count - !closed; i++) {
     const int j = (i + 1) % count;

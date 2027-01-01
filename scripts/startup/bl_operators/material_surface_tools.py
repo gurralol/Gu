@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Interactive surface tools for editable Material Paint stacks."""
 
+import math
+
 import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty
 from bpy.types import Operator, Panel, PropertyGroup
@@ -113,7 +115,44 @@ def stack_for(context):
             return stack
 
 
-def paint_path(context, tool, points):
+def native_canvas_key(obj, stack):
+    entry = stack.entries.get(stack.active_uid)
+    image = entry.image if entry else None
+    return (obj.session_uid, obj.active_material.session_uid, stack.active_uid,
+            image.session_uid if image else None)
+
+
+def path_data(stack, index):
+    entry = stack.entries.get(stack.active_uid)
+    history = entry.image.get('_gu_native_dabs') if entry and entry.image else None
+    data = history.get(f'path_{index}') if hasattr(history, 'get') else None
+    if (getattr(data, 'typecode', None) != 'd' or not 28 <= len(data) <= 4108 or
+            (len(data)-12) % 8 or data[0] != 1 or not all(map(math.isfinite, data)) or
+            data[1] not in (0, 1) or data[2] not in (0, 1, 2) or data[3] not in (0, 1, 2) or
+            any(x not in (0, 1) for x in data[4:7]) or min(data[7:9]) <= 0):
+        raise ValueError("Missing or damaged surface path")
+    tool = 'STITCHES' if data[1] else 'RIBBON'
+    values = dict(profile=('CONSTANT', 'BELL', 'PULSE')[int(data[2])],
+                  cap=('ROUND', 'FLAT', 'SQUARE')[int(data[3])], closed=bool(data[4]),
+                  stripe=bool(data[5]), smooth=bool(data[6]), width=data[7], spacing=data[8],
+                  taper=data[9], twist=data[10], phase=data[11])
+    points = []
+    for i in range(12, len(data), 8):
+        tangent, face, a, b, c, *weights = data[i:i+8]
+        if (tangent not in (0, 1) or any(v < 0 or int(v) != v for v in (face, a, b, c)) or
+                min(weights) < -.001 or abs(sum(weights)-1) > .001):
+            raise ValueError("Invalid path anchor")
+        handle = dict(face=int(face), vertices=list(map(int, (a, b, c))), weights=weights)
+        if tangent:
+            if not points or 'tangent' in points[-1]:
+                raise ValueError("Invalid path tangent")
+            points[-1]['tangent'] = handle
+        else:
+            points.append(handle)
+    return tool, points, values
+
+
+def paint_path(context, tool, points, index=-1):
     if not points:
         raise ValueError("Place path handles on the surface")
     opt = settings(context)
@@ -130,6 +169,7 @@ def paint_path(context, tool, points):
     kwargs = {'path_' + field: getattr(opt, field) for field in source.FIELDS[tool]}
     result = bpy.ops.paint.native_record(
         'EXEC_DEFAULT', False, path_tool=tool, region_face=points[0]['face'], stroke=stroke,
+        action='DRAW' if index < 0 else 'REPATH', index=max(0, index),
         color=color, strength=opt.strength, **kwargs)
     if result != {'FINISHED'}:
         raise ValueError("Could not record this surface path")
@@ -167,6 +207,7 @@ class MATERIAL_OT_surface_draw(Operator):
     bl_options = {'UNDO', 'BLOCKING'}
 
     edit: BoolProperty(options={'SKIP_SAVE'})
+    path_index: IntProperty(default=-1, options={'SKIP_SAVE'})
 
     @classmethod
     def poll(cls, context):
@@ -189,8 +230,16 @@ class MATERIAL_OT_surface_draw(Operator):
             obj = context.object
             native = native_for(context)
             stack = native or surf.target(obj, obj.active_material)
-            self._native_uid = (obj.session_uid, obj.active_material.session_uid, native.active_uid) if native else None
+            self._native_uid = native_canvas_key(obj, native) if native else None
             self._tool = settings(context).native_tool if native else settings(context).tool
+            saved = []
+            if self.path_index >= 0:
+                if not native:
+                    raise ValueError("Select the native path canvas")
+                self._tool, saved, values = path_data(native, self.path_index)
+                settings(context).native_tool = self._tool
+                for field in source.FIELDS[self._tool]:
+                    setattr(settings(context), field, values[field])
             self._handles = None
             if self._tool in source.IMAGE_TOOLS and not settings(context).image:
                 raise ValueError("Choose an image first")
@@ -204,7 +253,7 @@ class MATERIAL_OT_surface_draw(Operator):
                 self._surface = surf.Surface(obj, self._mesh, self._tool == 'FILL' and settings(context).sets)
                 if self._tool != 'FILL':
                     from . import material_surface_edit
-                    points = source.description(stack.active)['handles'] if self._edit else []
+                    points = source.description(stack.active)['handles'] if self._edit else saved
                     if self._tool == 'PROJECTION':
                         self._handles = material_surface_edit.Projector(context, self._region, points)
                     else:
@@ -256,10 +305,9 @@ class MATERIAL_OT_surface_draw(Operator):
                     return {'RUNNING_MODAL'}
                 if self._native_uid:
                     native = native_for(context)
-                    if not native or self._native_uid != (
-                            context.object.session_uid, context.object.active_material.session_uid, native.active_uid):
+                    if not native or self._native_uid != native_canvas_key(context.object, native):
                         raise ValueError("Restore the selected native paint canvas")
-                    paint_path(context, self._tool, self._handles.points)
+                    paint_path(context, self._tool, self._handles.points, self.path_index)
                     return {'FINISHED'}
                 stack = stack_for(context)
                 if not stack or self._edit and stack.active.uid != self._edit:
@@ -283,8 +331,7 @@ class MATERIAL_OT_surface_draw(Operator):
                 region = self._region
                 point = self._surface.pick(context, region, (event.mouse_x-region.x, event.mouse_y-region.y))
                 native = native_for(context)
-                if self._native_uid and (not native or self._native_uid != (
-                        context.object.session_uid, context.object.active_material.session_uid, native.active_uid)):
+                if self._native_uid and (not native or self._native_uid != native_canvas_key(context.object, native)):
                     raise ValueError("Restore the selected native paint canvas")
                 count = paint_region(context, self._mesh, point, event.ctrl)
                 if count is not None:
@@ -305,11 +352,29 @@ class MATERIAL_OT_surface_settings(Operator):
     bl_options = {'UNDO'}
 
     load: BoolProperty()
+    path_index: IntProperty(default=-1, options={'SKIP_SAVE'})
 
     def execute(self, context):
         stack = stack_for(context)
         opt = settings(context)
         try:
+            if self.path_index >= 0:
+                native = native_for(context)
+                if not native:
+                    raise ValueError("Select the native path canvas")
+                tool, points, values = path_data(native, self.path_index)
+                if self.load:
+                    opt.native_tool = tool
+                    for field in source.FIELDS[tool]:
+                        setattr(opt, field, values[field])
+                else:
+                    if opt.native_tool != tool:
+                        raise ValueError("Load settings for this path first")
+                    from . import material_surface_edit
+                    with surf.geometry(context.object, context.evaluated_depsgraph_get()) as mesh:
+                        material_surface_edit.restore(surf.Surface(context.object, mesh), points)
+                        paint_path(context, tool, points, self.path_index)
+                return {'FINISHED'}
             data = source.description(stack.active if stack else None)
             if self.load:
                 opt.tool = data['tool']
@@ -334,6 +399,18 @@ class MATERIAL_OT_surface_settings(Operator):
 def draw_tools(layout, context):
     opt = settings(context)
     if native_for(context):
+        stack = native_for(context)
+        entry = stack.entries.get(stack.active_uid)
+        history = entry.image.get('_gu_native_dabs') if entry and entry.image else None
+        if hasattr(history, 'get') and isinstance(history.get('count'), int):
+            for i in reversed(range(min(2048, history['count']))):
+                if f'path_{i}' not in history:
+                    continue
+                row = layout.row(align=True)
+                row.operator("material.surface_draw", text=f"{i+1} · Edit Points").path_index = i
+                for load, label in ((True, "Load"), (False, "Apply Settings")):
+                    command = row.operator("material.surface_settings", text=label)
+                    command.path_index, command.load = i, load
         layout.prop(opt, 'native_tool', text="")
         if opt.native_tool != 'FILL':
             for key in source.FIELDS[opt.native_tool]:

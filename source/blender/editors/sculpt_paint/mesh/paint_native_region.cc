@@ -338,13 +338,14 @@ const char *native_region_resolve(bContext *C,
     {
       return "Choose independent editable native paint sets";
     }
-    regions.append(PaintRegion{mat, {}, {}});
+    regions.append(PaintRegion{mat, {}, {}, {}});
     PaintRegion &region = regions.last();
     if (const char *error = rasterize(*mesh, coords, materials, selected, ids, is_path ? &path : nullptr,
                                       RNA_boolean_get(op.ptr, "region_replace"), limit, region))
     {
       return error;
     }
+    region.recipe = std::move(path.recipe);
     matched |= !region.fill.is_empty();
     if (region.fill.is_empty() && region.clear.is_empty()) {
       regions.remove_last();

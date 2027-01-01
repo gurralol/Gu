@@ -58,7 +58,7 @@ constexpr int max_dabs = 32768;
  * Unlike UV dabs these can change strength, but cannot change radius. */
 constexpr int max_projected_pixels = 1048576;
 
-enum Action { Draw, Toggle, Edit, Arm, Verify };
+enum Action { Draw, Toggle, Edit, Arm, Verify, Repath };
 constexpr char arm_key[] = "_gu_record_canvas";
 
 static bool armed(const Material &material)
@@ -163,11 +163,45 @@ static const char *change_record(wmOperator &op,
                                  IDProperty &history,
                                  const Span<float4> projected,
                                  const Span<float3> colors,
-                                 const bool clear = false)
+                                 const bool clear = false,
+                                 const Span<double> recipe = {})
 {
   const int count = *IDP_group_lookup_int(history, "count");
   const Action action = Action(RNA_enum_get(op.ptr, "action"));
   const int index = RNA_int_get(op.ptr, "index");
+  if (!recipe.is_empty()) {
+    const bool replacing = action == Repath;
+    const int slot = replacing ? index : count;
+    const std::string key = "path_" + std::to_string(slot);
+    if (replacing) {
+      const IDProperty *prior = IDP_GetPropertyFromGroup(&history, key);
+      if (slot < 0 || slot >= count || !prior || prior->type != IDP_ARRAY ||
+          prior->subtype != IDP_DOUBLE || prior->len < 28 || IDP_array_double_get(prior)[0] != 1)
+      {
+        return "Select a recorded surface path";
+      }
+    }
+    IDPropertyTemplate value{};
+    value.array.type = IDP_DOUBLE;
+    value.array.len = recipe.size();
+    IDProperty *path = IDP_New(IDP_ARRAY, &value, key);
+    memcpy(IDP_array_double_get(path), recipe.data(), recipe.size_in_bytes());
+    IDP_ReplaceInGroup(&history, path);
+    if (replacing) {
+      IDProperty *old = IDP_GetPropertyFromGroup(&history, std::to_string(slot));
+      if (IDP_array_float_get(old)[Scale] != 0 || projected.is_empty()) {
+        return "Cannot edit this surface stroke";
+      }
+      value.array.type = IDP_FLOAT;
+      value.array.len = HeaderSize + 4 * projected.size();
+      IDProperty *updated = IDP_New(IDP_ARRAY, &value, std::to_string(slot));
+      float *record = IDP_array_float_get(updated);
+      std::copy_n(IDP_array_float_get(old), HeaderSize, record);
+      memcpy(record + HeaderSize, projected.data(), projected.size_in_bytes());
+      IDP_ReplaceInGroup(&history, updated);
+      return nullptr;
+    }
+  }
   if (action == Draw) {
     const int length = projected.is_empty() ? RNA_collection_length(op.ptr, "stroke") :
                                               int(projected.size());
@@ -459,7 +493,8 @@ static const char *stage_record(bContext *C,
                                 int64_t &remaining_pixels,
                                 Vector<PendingRecord> &pending,
                                 const Span<float3> colors = {},
-                                const Span<float4> clear = {})
+                                const Span<float4> clear = {},
+                                const Span<double> recipe = {})
 {
   using namespace bke::material_paint;
   MaterialPaintData &stack = material.native_paint;
@@ -546,7 +581,7 @@ static const char *stage_record(bContext *C,
       }
     }
     if (clear.is_empty() || !projection.is_empty()) {
-      if (const char *error = change_record(op, *history, projection, colors)) {
+      if (const char *error = change_record(op, *history, projection, colors, false, recipe)) {
         return error;
       }
     }
@@ -713,14 +748,18 @@ static const char *stage_gesture(bContext *C,
   if (RNA_enum_get(op.ptr, "path_tool") && RNA_int_get(op.ptr, "region_face") < 0) {
     return "Choose the starting face of the surface path";
   }
-  if (RNA_enum_get(op.ptr, "action") == Draw && RNA_int_get(op.ptr, "region_face") >= 0) {
+  const int action = RNA_enum_get(op.ptr, "action");
+  if (action == Repath && !RNA_enum_get(op.ptr, "path_tool")) {
+    return "Choose a surface path tool";
+  }
+  if (ELEM(action, Draw, Repath) && RNA_int_get(op.ptr, "region_face") >= 0) {
     Vector<PaintRegion> regions;
     if (const char *error = native_region_resolve(C, op, object, max_projected_pixels, regions)) {
       return error;
     }
     for (const PaintRegion &region : regions) {
       if (const char *error = stage_record(
-              C, op, *region.material, region.fill, remaining_pixels, pending, {}, region.clear))
+              C, op, *region.material, region.fill, remaining_pixels, pending, {}, region.clear, region.recipe))
       {
         return error;
       }
@@ -1216,6 +1255,7 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
 void PAINT_OT_native_record(wmOperatorType *ot)
 {
   static const EnumPropertyItem actions[] = {
+      {Repath, "REPATH", 0, "Edit Path", "Replace coverage while preserving later strokes"},
       {Verify, "VERIFY", 0, "Verify", "Check every tile without altering the recorded canvas"},
       {Arm, "ARM", 0, "Record Strokes", "Toggle recording for this canvas"},
       {Draw, "DRAW", 0, "Record", "Commit resolved UV stamps on the active canvas"},

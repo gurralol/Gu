@@ -19,6 +19,7 @@ struct NativeSurfacePath {
   };
   Array<float3> positions;
   Vector<Segment> segments;
+  Vector<double> recipe;
   float width, taper, spacing, phase, total;
   bool closed, stripe, stitches;
   int profile, cap;

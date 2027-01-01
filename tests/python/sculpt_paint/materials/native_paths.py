@@ -54,3 +54,43 @@ exercise('RIBBON', closed=True, smooth=True, stripe=True)
 exercise('STITCHES', smooth=True)
 exercise('STITCHES', closed=True)
 print("PASS surface paths, caps, profiles, tangent, loops, stripes, twist and immutable replay")
+
+# Deform a bound path, edit it and verify an unrelated later stroke survives.
+import tempfile
+
+obj = bpy.context.object
+assert bpy.ops.paint.native_record(region_face=3, strength=.7) == {'FINISHED'}
+with tempfile.TemporaryDirectory() as tmp:
+    path = str(Path(tmp) / 'editable.blend')
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path)
+    obj = bpy.context.object
+    stack = obj.active_material.native_paint
+    tool, points, values = tools.path_data(stack, 0)
+    assert len(points) == 4 and tool == 'STITCHES' and values['closed']
+    assert bpy.ops.material.surface_settings(load=True, path_index=0) == {'FINISHED'}
+    opt = bpy.context.scene.material_surface
+    assert abs(opt.width - .32) < 1e-6
+    opt.width = .19
+    obj.data.vertices[2].co.z += .14
+    obj.data.update()
+    bpy.context.view_layer.update()
+
+    def image():
+        return stack.entries[stack.active_uid].image
+
+    original = np.array(image().pixels[:])
+    later = list(image()['_gu_native_dabs']['1'])
+    assert bpy.ops.material.surface_settings(load=False, path_index=0) == {'FINISHED'}
+    assert not np.array_equal(image().pixels[:], original)
+    history = image()['_gu_native_dabs']
+    assert history['count'] == 2 and list(history['1']) == later
+    assert abs(tools.path_data(stack, 0)[2]['width'] - .19) < 1e-6
+    assert bpy.ops.paint.native_record(action='TOGGLE', index=0) == {'FINISHED'}
+    alpha = np.array(image().pixels[3::4]).reshape(64, 64)
+    assert not np.any(alpha[:, :48]) and np.allclose(alpha[:, 48:], .7, atol=1/255)
+    uid = image().session_uid
+    obj.data.polygons[0].hide = True
+    assert bpy.ops.material.surface_settings(load=False, path_index=0) == {'CANCELLED'}
+    assert image().session_uid == uid
+print("PASS saved path handles, deformed surface, edited width, later fill and hidden anchor refusal")
