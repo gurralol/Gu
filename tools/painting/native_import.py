@@ -196,6 +196,48 @@ def convert_history(stack, image, copy, originals):
         del copy["gu_stroke_end"]
 
 
+def map_input(effect):
+    if (effect.version != 1 or effect.mask_group or effect.target != 'MASK' or
+            not effect.map_role or effect.anchor_uid or effect.frozen):
+        return None
+    if effect.kind == 'MAP':
+        return 'MAP'
+    if effect.kind == 'SOURCE' and effect.map_role in {'AO', 'CAVITY', 'CURVATURE'} and not effect.noise:
+        return 'LEVEL_MAP'
+    return None
+
+
+def map_tiles(stack, role):
+    from bl_operators.material_bake import map_key
+    for number in paint_stack.tile_numbers(stack):
+        entry = stack.maps.get(map_key(role, number))
+        image = entry.image if entry and not entry.stale else None
+        if (not image or not image.packed_files or image.is_missing or image.is_dirty or
+                image.size[:] != (stack.resolution, stack.resolution) or image.channels != 4):
+            raise ValueError(f"Rebake and pack {role} on tile {number}")
+        yield number, image
+
+
+def copy_map(stack, role):
+    """Combine legacy per-tile IDs without color conversion or alpha association."""
+    import numpy as np
+    image = paint_stack.new_canvas(stack, role, floating=True)
+    try:
+        image.alpha_mode = 'CHANNEL_PACKED'
+        data = np.empty(stack.resolution ** 2 * 4, np.float32)
+        for number, source in map_tiles(stack, role):
+            source.pixels.foreach_get(data)
+            if not np.isfinite(data).all():
+                raise ValueError(f"Invalid {role} values on tile {number}")
+            paint_stack.tile_buffer(image, number).pixels.foreach_set(data)
+        image.update()
+        image.pack()
+        return image
+    except Exception:
+        bpy.data.images.remove(image)
+        raise
+
+
 def issues(material):
     """Report unsupported features before allocating IDs or changing any source."""
     if material.native_paint.version:
@@ -237,6 +279,12 @@ def issues(material):
             yield f"{layer.name} has a missing or duplicate identity"
         ids.add(layer.uid)
         for effect in layer.effects:
+            if map_input(effect):
+                try:
+                    tuple(map_tiles(stack, effect.map_role))
+                except ValueError as error:
+                    yield str(error)
+                continue
             if effect.version == 1 and not effect.mask_group and filter_parameters(effect) is not None:
                 continue
             if (effect.version == 1 and effect.target == 'MASK' and not effect.mask_group and
@@ -282,6 +330,7 @@ def convert_copy(material, *, detach=True):
     result = material.copy()
     duplicates = {}
     originals = {}
+    maps = {}
 
     def duplicate(image):
         if image not in duplicates:
@@ -345,12 +394,25 @@ def convert_copy(material, *, detach=True):
                     op.mask_operation = effect.operation
                     op.hidden = not effect.enabled
                     continue
-                if effect.frozen:
+                mapped = map_input(effect)
+                if effect.frozen or mapped:
                     anchor = native.add('EFFECT', name=effect.name, parent_uid=item.uid,
-                                        role='MASK.' + effect.kind, uid=effect.uid)
-                    target = native.add('TARGET', image=duplicate(effect.frozen), parent_uid=anchor.uid,
-                                        uid=key(effect.uid, 'image'))
-                    target.locked = effect.kind == 'SOURCE'
+                                        role='MASK.' + (mapped or effect.kind), uid=effect.uid)
+                    if mapped:
+                        if effect.map_role not in maps:
+                            maps[effect.map_role] = copy_map(legacy, effect.map_role)
+                        image = maps[effect.map_role]
+                    else:
+                        image = duplicate(effect.frozen)
+                    target = native.add('TARGET', image=image, parent_uid=anchor.uid,
+                                        role=effect.map_role if mapped else '', uid=key(effect.uid, 'image'))
+                    target.locked = effect.kind != 'PAINT'
+                    if mapped == 'MAP':
+                        anchor.invert = effect.invert
+                        anchor.opacity = effect.mix
+                        anchor.mask_operation = effect.operation
+                        anchor.hidden = not effect.enabled
+                        continue
                     if effect.kind == 'PAINT':
                         if layer == legacy.active and effect.frozen == paint_stack.layer_canvas(layer):
                             native.select(target.uid)
@@ -416,6 +478,6 @@ def convert_copy(material, *, detach=True):
         return result
     except Exception:
         bpy.data.materials.remove(result)
-        for image in (*duplicates.values(), *originals.values()):
+        for image in (*duplicates.values(), *originals.values(), *maps.values()):
             bpy.data.images.remove(image)
         raise

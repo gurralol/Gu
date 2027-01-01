@@ -407,7 +407,7 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
       return "Select an effect on an unlocked layer";
     }
     if (owner->kind == PAINT_STACK_EFFECT &&
-        ELEM(StringRef(owner->role), "MASK.PAINT", "MASK.SOURCE"))
+        ELEM(StringRef(owner->role), "MASK.PAINT", "MASK.SOURCE", "MASK.MAP", "MASK.LEVEL_MAP"))
     {
       PaintStackItem *target = nullptr;
       for (PaintStackItem &item : stack.items) {

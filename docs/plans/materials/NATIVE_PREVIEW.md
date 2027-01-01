@@ -65,6 +65,11 @@ control how it interacts with earlier effects. A converted frozen reference
 has its own packed mask image. Its threshold, edge width, mix, strength and
 inversion remain editable. Its original pixels start locked.
 
+Conversion can copy current packed mesh maps, including sparse tiles. Native
+effects use the red channel for the signal and alpha for valid UV coverage.
+These maps are snapshots of the original bake. Recheck them when the model
+or UV layout changes. Stale or missing bakes block conversion.
+
 Choose **Add Anchor** on an upper layer to use a lower layer's coverage or
 channel contribution as a mask. Color uses luminance. Adjust the threshold,
 transition width and strength. Edge is an outer band from 0 to 32 pixels.

@@ -508,10 +508,11 @@ def draw_native_effects(layout, stack, layer):
             continue
         target, _, kind = item.role.partition('.')
         anchor = item.kind == 'REFERENCE' and (target == 'anchor' or item.role == 'coverage')
-        mask_image = item.kind == 'EFFECT' and item.role in {'MASK.SOURCE', 'MASK.PAINT'}
+        mask_image = item.kind == 'EFFECT' and item.role in {
+            'MASK.SOURCE', 'MASK.PAINT', 'MASK.MAP', 'MASK.LEVEL_MAP'}
         if mask_image:
             title = item.name
-            anchor = kind == 'SOURCE'
+            anchor = kind in {'SOURCE', 'LEVEL_MAP'}
             labels = ("Threshold", "Width", "Edge", "Mix") if anchor else ()
         elif anchor:
             source = stack.entries.get(item.source_uid)
@@ -538,7 +539,7 @@ def draw_native_effects(layout, stack, layer):
         if mask_image:
             canvas = next((e for e in stack.entries if e.parent_uid == item.uid and e.kind == 'TARGET'), None)
             if canvas and canvas.image:
-                if anchor:
+                if kind != 'PAINT':
                     settings.label(text=canvas.image.name, icon='IMAGE_DATA', translate=False)
                 else:
                     op = settings.operator("paint.native_layer", text="Paint Mask", icon='BRUSH_DATA',
@@ -548,7 +549,7 @@ def draw_native_effects(layout, stack, layer):
                 settings.label(text="Missing mask source", icon='ERROR')
         if anchor or mask_image or (target == 'MASK' and kind == 'FILL'):
             settings.prop(item, 'mask_operation', text="Combine")
-        if anchor:
+        if anchor or (mask_image and kind == 'MAP'):
             settings.prop(item, 'invert', text="Invert")
         for index, label in enumerate(labels):
             settings.prop(item, 'value', index=index, text=label)

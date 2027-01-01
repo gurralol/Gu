@@ -178,7 +178,8 @@ static bool is_anchor(const PaintStackItem &item)
 
 static bool is_image_mask(const PaintStackItem &item)
 {
-  return item.kind == PAINT_STACK_EFFECT && ELEM(StringRef(item.role), "MASK.PAINT", "MASK.SOURCE");
+  return item.kind == PAINT_STACK_EFFECT &&
+         ELEM(StringRef(item.role), "MASK.PAINT", "MASK.SOURCE", "MASK.MAP", "MASK.LEVEL_MAP");
 }
 
 static float combine_mask(const int operation, const float previous, const float value)
@@ -539,7 +540,7 @@ struct EffectCompiler {
     return filter::apply(item, *result, stack.resolution, false, false, remaining);
   }
 
-  const char *mask_image(const PaintStackItem &item, MaskField &field)
+  const char *mask_image(const PaintStackItem &item, MaskField &field, Plane &validity)
   {
     const PaintStackItem *target = child(stack, item, PAINT_STACK_TARGET);
     Plane plane;
@@ -550,10 +551,15 @@ struct EffectCompiler {
     if (!field) {
       return "Image mask exceeds the memory budget";
     }
-    /* Legacy paint and frozen reference images store coverage in alpha. */
+    /* Mesh maps store an independent data channel and valid-UV alpha. Keep
+     * invalid pixels hidden even when the signal is inverted or dilated. */
+    const bool map = ELEM(StringRef(item.role), "MASK.MAP", "MASK.LEVEL_MAP");
+    if (map) {
+      validity = plane;
+    }
     threading::parallel_for(field->index_range(), 4096, [&](const IndexRange range) {
       for (const int64_t i : range) {
-        (*field)[i] = plane.alpha(i);
+        (*field)[i] = map ? plane.scalar(i, false) : plane.alpha(i);
       }
     });
     return nullptr;
@@ -582,7 +588,8 @@ struct EffectCompiler {
         continue;
       }
       const bool legacy = STREQ(item.role, "coverage");
-      const bool raw = STREQ(item.role, "MASK.PAINT");
+      const bool direct_map = STREQ(item.role, "MASK.MAP");
+      const bool raw = direct_map || STREQ(item.role, "MASK.PAINT");
       const float mix = raw ? item.opacity : (legacy ? 1 : item.value[3]);
       const float threshold = item.value[0], width = item.value[1];
       if (!std::isfinite(threshold) || !std::isfinite(width) || width < 0 ||
@@ -595,8 +602,9 @@ struct EffectCompiler {
         continue;
       }
       MaskField input;
+      Plane validity;
       if (image) {
-        if (const char *error = mask_image(item, input)) {
+        if (const char *error = mask_image(item, input, validity)) {
           return error;
         }
       }
@@ -621,12 +629,21 @@ struct EffectCompiler {
       threading::parallel_for(result->index_range(), 4096, [&](const IndexRange range) {
         for (const int64_t i : range) {
           float value = (*input)[i];
-          if (!raw) {
+          if (direct_map) {
+            value = std::clamp(value, 0.0f, 1.0f);
+            if (item.flags & Invert) {
+              value = 1 - value;
+            }
+          }
+          else if (!raw) {
             const float t = width > 0 ?
                                 std::clamp((value - threshold) / width + .5f, 0.0f, 1.0f) :
                                 float(value >= threshold);
             const float smooth = t * t * (3 - 2 * t);
             value = item.opacity * ((item.flags & Invert) ? 1 - smooth : smooth);
+          }
+          if (!validity.empty()) {
+            value *= validity.alpha(i);
           }
           const float previous = first ? 1.0f : (*result)[i];
           const float combined = first ? value : combine_mask(item.blend, previous, value);

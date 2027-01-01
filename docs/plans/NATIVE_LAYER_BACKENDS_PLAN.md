@@ -88,7 +88,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 17.2d Finish channel effects, transformed sampling footprints and invalidation for global operations.
 - [x] 17.3a Port uniform fills, levels, color, blur and sharpen on ordered masks and channel values. Compare edge clamping and wrapping against the original evaluator.
 - [x] 17.3b Read painted and frozen mask sources as independent native canvases. Test raw alpha, threshold, edge, blend and cache invalidation through migration and reopen.
-- [ ] 17.3c Port procedural sources, mesh maps, generators, remaining filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3c Migrate packed scalar mesh maps as native mask inputs. Include threshold, valid-UV alpha, inversion, edge and sparse tiles. Refuse stale inputs.
+- [ ] 17.3d Port procedural sources, generators, remaining filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [ ] 17.4c Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
@@ -360,6 +361,15 @@ damaged originals and mismatched enabled flags. native_import_test passed
 the frozen corpus. native_mask_images, native_record, native_layer and
 history_test passed. Converted gestures keep strength and visibility, with
 fixed radius. Animated histories and raster checkpoints are still refused.
+
+17.3c — native_mesh_maps passed single and sparse 1001/1011 packed
+AO, curvature and cavity inputs. Direct and thresholded masks matched the
+legacy evaluator within 1e-5. Alpha still excludes invalid UVs after dilation
+or inversion. Reused map roles shared one independent packed copy. Stale
+maps were refused. Save and reopen reproduced output exactly. native_ui
+--stress, native_mask_images, native_anchor, native_filters, native_layer
+and native_sparse passed. This covers stored bakes. Geometry changes need
+rebaking and live geometry dependencies remain open.
 
 ## Part II — Harden and optimize native sculpt layers
 
