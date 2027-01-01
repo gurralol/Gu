@@ -77,6 +77,12 @@ effects use the red channel for the signal and alpha for valid UV coverage.
 These maps are snapshots of the original bake. Recheck them when the model
 or UV layout changes. Stale or missing bakes block conversion.
 
+Edge Band, Convex Wear, Recess Depth, Cavity Dirt, Thickness and Material ID
+can use saved mesh maps. Threshold, transition width, breakup, strength and
+inversion remain editable. Enter a whole number for Material ID. Creases
+that need a new geometry calculation at a particular radius still require the
+original project. The native copy uses the saved bake until it is replaced.
+
 Choose **Add Anchor** on an upper layer to use a lower layer's coverage or
 channel contribution as a mask. Color uses luminance. Adjust the threshold,
 transition width and strength. Edge is an outer band from 0 to 32 pixels.

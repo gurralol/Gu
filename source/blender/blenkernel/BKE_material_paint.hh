@@ -33,6 +33,8 @@ inline float brush_value(const ScalarBrush mode, const float red, const bool flo
   return mode == ScalarBrush::Height && floating ? red * 2.0f - 1.0f : red;
 }
 
+/** Procedural mask generators using a single packed mesh map. */
+bool is_baked_generator(const PaintStackItem &item);
 const char *initialize(Material &material, int size);
 /** After a successful single-view source transaction, clear resident dirty flags. */
 void mark_sources_saved(Image &image);

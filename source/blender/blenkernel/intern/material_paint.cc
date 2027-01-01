@@ -21,6 +21,17 @@
 
 namespace blender::bke::material_paint {
 
+bool is_baked_generator(const PaintStackItem &item)
+{
+  return item.kind == PAINT_STACK_EFFECT && ELEM(StringRef(item.role),
+                                                "MASK.EDGE",
+                                                "MASK.WEAR",
+                                                "MASK.RECESS",
+                                                "MASK.DIRT",
+                                                "MASK.THICKNESS",
+                                                "MASK.MATERIAL_ID");
+}
+
 const char *initialize(Material &material, const int size)
 {
   MaterialPaintData &stack = material.native_paint;
@@ -168,7 +179,8 @@ static const char *validate_item(const PaintStackItem &item,
     if (!parent || !((parent->kind == PAINT_STACK_REFERENCE &&
                       (STREQ(parent->role, "coverage") || StringRef(parent->role).startswith("anchor."))) ||
                      (parent->kind == PAINT_STACK_EFFECT &&
-                      ELEM(StringRef(parent->role), "MASK.SOURCE", "MASK.LEVEL_MAP"))))
+                      ELEM(StringRef(parent->role), "MASK.SOURCE", "MASK.LEVEL_MAP")) ||
+                     is_baked_generator(*parent)))
     {
       return "Breakup requires a threshold mask";
     }

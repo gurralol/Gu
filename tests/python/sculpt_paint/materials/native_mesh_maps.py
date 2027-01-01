@@ -84,6 +84,81 @@ def test(tiles, folder):
     print("PASS packed maps, UV validity, levels, inversion, edge, stale rejection and reload", tiles)
 
 
+def generators(folder):
+    from bl_operators import material_generators
+    bpy.ops.wm.read_factory_settings()
+    mat = bpy.context.object.active_material
+    mat.use_fake_user = True
+    stack = mat.paint_stack
+    stack.resolution = 64
+    stack.tile_list = '1001,1011'
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    layer = stack.active
+    layer.fill = True
+    layer.lock_height = False
+    layer.height = -.34
+    rng = np.random.default_rng(413)
+    for number in (1001, 1011):
+        for role in ('CURVATURE', 'CAVITY', 'THICKNESS', 'MATERIAL_ID'):
+            values = rng.random((64, 64, 4), dtype=np.float32)
+            values[:4, :, 3] = 0
+            values[4:29, :, 3] = 1
+            if role == 'MATERIAL_ID':
+                values[:, :, 0] = rng.integers(0, 5, size=(64, 64))
+            if role in {'CURVATURE', 'CAVITY'}:
+                values[4:10, :, 0] = .5 if role == 'CURVATURE' else 0
+            item = stack.maps.add()
+            item.name = map_key(role, number)
+            item.signature = 'MB3/test'
+            item.image = paint_maps.packed_map(role, values, channel_packed=True)
+            item.stale = False
+    for i, key in enumerate(('EDGE', 'WEAR', 'RECESS', 'DIRT', 'THICKNESS', 'MATERIAL_ID')):
+        material_generators.attach(layer, key, selection=3, strength=.85, seed=10+i, scale=3.9,
+                                   invert=bool(i % 2), edge_width=2 if i == 2 else 0)
+    # Collection growth can reallocate the legacy property array. Reacquire its entries.
+    effects = layer.effects
+    effects[0].use_baked_map = False
+    assert any("radius" in msg for msg in native_import.issues(mat))
+    effects[0].use_baked_map = True
+    copy = native_import.convert_copy(mat)
+    bpy.context.object.active_material = copy
+    native = copy.native_paint
+    for selected in effects:
+        for item in effects:
+            item.enabled = item == selected
+            native.entries[item.uid].hidden = item != selected
+        for number in (1001, 1011):
+            values, alpha = material_eval.evaluate(stack, 'height', obj=bpy.context.object,
+                                                    tile=number, backend='CPU')
+            expected = np.concatenate((values, alpha), -1)
+            assert np.any(alpha) and not np.any(alpha[:4]), selected.generator
+            np.testing.assert_allclose(evaluate('height', 13, tile=number)[..., (0, 3)],
+                                       expected, atol=1e-5, rtol=0, err_msg=selected.generator)
+    effect = effects[-1]
+    target = next(item for item in native.entries if item.parent_uid == effect.uid and item.kind == 'TARGET')
+    target.value[0] = 1
+    effect.selection = 1
+    effect.threshold = .45
+    native.entries[effect.uid].value[0] = .45
+    values, alpha = material_eval.evaluate(stack, 'height', obj=bpy.context.object, backend='CPU')
+    expected = np.concatenate((values, alpha), -1)
+    np.testing.assert_allclose(evaluate('height')[..., (0, 3)], expected, atol=1e-5, rtol=0)
+    target.value[0] = 1.5
+    try:
+        evaluate('height')
+    except RuntimeError as err:
+        assert 'Material ID' in str(err)
+    else:
+        raise AssertionError("Fractional material ID accepted")
+    target.value[0] = 1
+    path = str(folder / "generator.blend")
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    np.testing.assert_allclose(evaluate('height')[..., (0, 3)], expected, atol=1e-5, rtol=0)
+    print("PASS six editable baked generators, sparse UVs, local radius refusal and cold reload")
+
+
 with tempfile.TemporaryDirectory() as tmp:
     for tiles in ((1001,), (1001, 1011)):
         test(tiles, Path(tmp))
+    generators(Path(tmp))

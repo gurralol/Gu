@@ -179,8 +179,9 @@ static bool is_anchor(const PaintStackItem &item)
 
 static bool is_image_mask(const PaintStackItem &item)
 {
-  return item.kind == PAINT_STACK_EFFECT &&
-         ELEM(StringRef(item.role), "MASK.PAINT", "MASK.SOURCE", "MASK.MAP", "MASK.LEVEL_MAP");
+  return is_baked_generator(item) ||
+         (item.kind == PAINT_STACK_EFFECT &&
+          ELEM(StringRef(item.role), "MASK.PAINT", "MASK.SOURCE", "MASK.MAP", "MASK.LEVEL_MAP"));
 }
 
 static float combine_mask(const int operation, const float previous, const float value)
@@ -554,13 +555,29 @@ struct EffectCompiler {
     }
     /* Mesh maps store an independent data channel and valid-UV alpha. Keep
      * invalid pixels hidden even when the signal is inverted or dilated. */
-    const bool map = ELEM(StringRef(item.role), "MASK.MAP", "MASK.LEVEL_MAP");
+    const bool map = is_baked_generator(item) ||
+                     ELEM(StringRef(item.role), "MASK.MAP", "MASK.LEVEL_MAP");
+    const bool recess = ELEM(StringRef(item.role), "MASK.RECESS", "MASK.DIRT");
+    const bool selection = STREQ(item.role, "MASK.MATERIAL_ID");
+    const float selected = target->value[0];
+    if (selection && (!std::isfinite(selected) || selected < 0 || selected > 16777215 ||
+                      std::floor(selected) != selected))
+    {
+      return "Material ID must be an integer from 0 to 16777215";
+    }
     if (map) {
       validity = plane;
     }
     threading::parallel_for(field->index_range(), 4096, [&](const IndexRange range) {
       for (const int64_t i : range) {
-        (*field)[i] = map ? plane.scalar(i, false) : plane.alpha(i);
+        float value = map ? plane.scalar(i, false) : plane.alpha(i);
+        if (recess) {
+          value = std::sqrt(std::clamp(value, 0.0f, 1.0f));
+        }
+        else if (selection) {
+          value = float(value == selected);
+        }
+        (*field)[i] = value;
       }
     });
     return nullptr;
@@ -641,9 +658,17 @@ struct EffectCompiler {
           return "Paint masks exceed the memory budget";
         }
       }
+      /* A wide transition or noise must not create creases on a flat surface.
+       * Determine support after dilation, before noise, inversion and valid-UV coverage. */
+      const bool convex = ELEM(StringRef(item.role), "MASK.EDGE", "MASK.WEAR");
+      const bool crease = convex || ELEM(StringRef(item.role), "MASK.RECESS", "MASK.DIRT");
+      const float floor = convex ? 0.5f : 0.0f;
+      const float start = std::max(floor, threshold - 0.5f * width);
+      const float end = std::max(floor, threshold) + 0.5f * width;
       threading::parallel_for(result->index_range(), 4096, [&](const IndexRange range) {
         for (const int64_t i : range) {
           float value = (*input)[i];
+          const bool supported = !crease || value > floor;
           if (noise) {
             value += amount * (*noise)[i];
           }
@@ -654,10 +679,13 @@ struct EffectCompiler {
             }
           }
           else if (!raw) {
-            const float t = width > 0 ?
-                                std::clamp((value - threshold) / width + .5f, 0.0f, 1.0f) :
-                                float(value >= threshold);
-            const float smooth = t * t * (3 - 2 * t);
+            float t = float(value >= threshold);
+            if (width > 0) {
+              t = crease ? (value - start) / std::max(end - start, 1e-8f) :
+                           (value - threshold) / width + 0.5f;
+              t = std::clamp(t, 0.0f, 1.0f);
+            }
+            const float smooth = supported ? t * t * (3 - 2 * t) : 0;
             value = item.opacity * ((item.flags & Invert) ? 1 - smooth : smooth);
           }
           if (!validity.empty()) {

@@ -338,15 +338,39 @@ def convert_history(stack, image, copy, originals):
         del copy["gu_stroke_end"]
 
 
+BAKED_GENERATORS = {
+    'EDGE': 'CURVATURE', 'WEAR': 'CURVATURE', 'RECESS': 'CAVITY', 'DIRT': 'CAVITY',
+    'THICKNESS': 'THICKNESS', 'MATERIAL_ID': 'MATERIAL_ID',
+}
+
+
 def map_input(effect):
     if (effect.version != 1 or effect.mask_group or effect.target != 'MASK' or
-            not effect.map_role or effect.anchor_uid or effect.frozen):
+            effect.anchor_uid or effect.frozen):
         return None
-    if effect.kind == 'MAP':
+    if effect.kind == 'GENERATOR' and effect.generator in BAKED_GENERATORS:
+        return effect.generator
+    if effect.kind == 'MAP' and effect.map_role:
         return 'MAP'
     if effect.kind == 'SOURCE' and effect.map_role in {'AO', 'CAVITY', 'CURVATURE'}:
         return 'LEVEL_MAP'
     return None
+
+
+def check_generator(stack, effect, role):
+    from bl_operators import material_generators, paint_maps
+    from bl_operators.material_bake import map_key
+    if role == 'MATERIAL_ID' and not 0 <= effect.selection <= 16777215:
+        raise ValueError(f"{effect.name} requires an exactly representable ID")
+    if effect.generator not in material_generators.CREASE_GENERATORS:
+        return
+    for number in paint_stack.tile_numbers(stack):
+        entry = stack.maps.get(map_key(role, number))
+        if (material_generators.baked_source(entry, effect) or
+                (entry.signature.startswith(paint_maps.CREASE_SIGNATURES[role]) and
+                 effect.crease_radius == paint_maps.CREASE_RADIUS)):
+            continue
+        raise ValueError(f"{effect.name} requires a current {role} bake at its own radius")
 
 
 def map_tiles(stack, role):
@@ -421,9 +445,13 @@ def issues(material):
             yield f"{layer.name} has a missing or duplicate identity"
         ids.add(layer.uid)
         for effect in layer.effects:
-            if map_input(effect):
+            mapped = map_input(effect)
+            if mapped:
                 try:
-                    tuple(map_tiles(stack, effect.map_role))
+                    role = BAKED_GENERATORS.get(mapped, effect.map_role)
+                    tuple(map_tiles(stack, role))
+                    if mapped in BAKED_GENERATORS:
+                        check_generator(stack, effect, role)
                 except ValueError as error:
                     yield str(error)
                 continue
@@ -540,14 +568,17 @@ def convert_copy(material, *, detach=True):
                 if effect.frozen or mapped:
                     anchor = native.add('EFFECT', name=effect.name, parent_uid=item.uid,
                                         role='MASK.' + (mapped or effect.kind), uid=effect.uid)
+                    map_role = BAKED_GENERATORS.get(mapped, effect.map_role) if mapped else ''
                     if mapped:
-                        if effect.map_role not in maps:
-                            maps[effect.map_role] = copy_map(legacy, effect.map_role)
-                        image = maps[effect.map_role]
+                        if map_role not in maps:
+                            maps[map_role] = copy_map(legacy, map_role)
+                        image = maps[map_role]
                     else:
                         image = duplicate(effect.frozen)
                     target = native.add('TARGET', image=image, parent_uid=anchor.uid,
-                                        role=effect.map_role if mapped else '', uid=key(effect.uid, 'image'))
+                                        role=map_role, uid=key(effect.uid, 'image'))
+                    if mapped == 'MATERIAL_ID':
+                        target.value = (effect.selection, 0, 0, 0)
                     target.locked = effect.kind != 'PAINT'
                     if mapped == 'MAP':
                         anchor.invert = effect.invert
