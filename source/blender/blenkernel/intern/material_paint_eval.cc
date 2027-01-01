@@ -518,7 +518,7 @@ struct EffectCompiler {
         });
       }
       if (const char *error = filter::apply(
-              item, *pass.filtered, stack.resolution, color, height, remaining))
+              stack, item, *pass.filtered, stack.resolution, color, height, remaining))
       {
         return error;
       }
@@ -546,7 +546,7 @@ struct EffectCompiler {
       }
       return nullptr;
     }
-    return filter::apply(item, *result, stack.resolution, false, false, remaining);
+    return filter::apply(stack, item, *result, stack.resolution, false, false, remaining);
   }
 
   /* Legacy noise samples use double precision for lattice coordinates.
@@ -1021,7 +1021,7 @@ const char *EffectCompiler::compile(const StringRef role,
   }
   for (const PaintStackItem &item : stack.items) {
     if (item.kind == PAINT_STACK_EFFECT &&
-        !ELEM(StringRef(item.role), "ADJUST", "BREAKUP", "UV_SETTINGS", "BOUNDS", "MASK.FOLDER") &&
+        !ELEM(StringRef(item.role), "ADJUST", "BREAKUP", "UV_SETTINGS", "BOUNDS", "MASK.FOLDER", "CURVE_POINT") &&
         !is_image_mask(item) && generator::kind(item) == generator::Kind::None &&
         motif_kind(item.role) == Motif::None && filter::kind(item) == filter::Kind::None)
     {

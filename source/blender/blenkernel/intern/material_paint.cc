@@ -209,6 +209,12 @@ static const char *validate_item(const PaintStackItem &item,
   if (item.image && !ELEM(item.kind, PAINT_STACK_TARGET, PAINT_STACK_MASK)) {
     return "Only masks and targets can own image sources";
   }
+  if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "CURVE_POINT")) {
+    if (!parent || parent->kind != PAINT_STACK_EFFECT || !StringRef(parent->role).endswith(".CURVE")) {
+      return "Control points require a curve filter";
+    }
+    return nullptr;
+  }
   if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "BOUNDS")) {
     if (!parent || parent->kind != PAINT_STACK_EFFECT ||
         !(STREQ(parent->role, "MASK.ELEVATION") || generator::needs_bounds(generator::kind(*parent))))
@@ -256,7 +262,7 @@ static const char *validate_item(const PaintStackItem &item,
     case PAINT_STACK_TARGET:
       if (!parent || !ELEM(parent->kind, PAINT_STACK_CHANNEL, PAINT_STACK_EFFECT) ||
           (parent->kind == PAINT_STACK_EFFECT &&
-           (ELEM(StringRef(parent->role), "BREAKUP", "UV_SETTINGS", "BOUNDS") ||
+           (ELEM(StringRef(parent->role), "BREAKUP", "UV_SETTINGS", "BOUNDS", "CURVE_POINT") ||
             (generator::kind(*parent) != generator::Kind::None && !is_baked_generator(*parent)))))
       {
         return "Paint targets require a channel or effect";

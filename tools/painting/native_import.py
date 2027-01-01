@@ -252,7 +252,25 @@ def detach_outputs(material):
         tree.nodes.remove(node)
 
 
+def curve_points(effect):
+    from bl_operators.material_effects import curve_node
+    node = curve_node(effect)
+    if node.bl_idname != 'ShaderNodeFloatCurve' or effect.curve_tree.animation_data:
+        raise ValueError(f"{effect.name} requires a static float curve")
+    curve = node.mapping
+    if (curve.clip_min_x, curve.clip_max_x, curve.clip_min_y, curve.clip_max_y) != (0, 1, 0, 1):
+        raise ValueError(f"{effect.name} has custom curve bounds")
+    handles = {'AUTO': 0, 'VECTOR': 1, 'AUTO_CLAMPED': 2}
+    points = [(*point.location, handles[point.handle_type], 0) for point in curve.curves[0].points]
+    if (not 2 <= len(points) <= 1024 or len({p[0] for p in points}) != len(points) or
+            not all(isfinite(x) and abs(x) <= 10000 for p in points for x in p[:2])):
+        raise ValueError(f"{effect.name} has invalid curve points")
+    return points
+
+
 def filter_parameters(effect):
+    if effect.kind == 'CURVE':
+        return float(effect.curve_tree.nodes['Response'].mapping.extend == 'EXTRAPOLATED'), 0, 0
     if effect.kind == 'FILL':
         if effect.mapping != 'NONE':
             return None
@@ -519,6 +537,12 @@ def issues(material, *, reference_size=None, bounds=None):
                 except ValueError as error:
                     yield str(error)
                 continue
+            if effect.version == 1 and effect.kind == 'CURVE':
+                try:
+                    curve_points(effect)
+                except ValueError as error:
+                    yield str(error)
+                continue
             if effect.version == 1 and filter_parameters(effect) is not None:
                 continue
             if (effect.version == 1 and effect.target == 'MASK' and
@@ -644,6 +668,11 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None):
                     op.opacity = effect.mix
                     op.mask_operation = effect.operation
                     op.hidden = not effect.enabled
+                    if effect.kind == 'CURVE':
+                        for i, values in enumerate(curve_points(effect)):
+                            point = native.add('EFFECT', parent_uid=op.uid, role='CURVE_POINT',
+                                               uid=key(op.uid, f'point/{i}'))
+                            point.value = values
                     continue
                 mapped = map_input(effect)
                 if mapped in UV_GENERATORS:

@@ -4,6 +4,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <array>
+
+#include "BKE_colortools.hh"
+#include "DNA_color_types.h"
+#include "MEM_guardedalloc.h"
 
 #include "BLI_array.hh"
 #include "BLI_math_vector.hh"
@@ -14,7 +19,7 @@
 
 namespace blender::bke::material_paint::filter {
 
-enum class Kind { None, Fill, Levels, Color, Blur, Sharpen };
+enum class Kind { None, Fill, Levels, Color, Blur, Sharpen, Curve };
 
 inline Kind kind(const PaintStackItem &item)
 {
@@ -22,6 +27,9 @@ inline Kind kind(const PaintStackItem &item)
     return Kind::None;
   }
   const StringRef role(item.role);
+  if (role.endswith(".CURVE")) {
+    return Kind::Curve;
+  }
   if (role.endswith(".FILL")) {
     return Kind::Fill;
   }
@@ -85,8 +93,69 @@ inline float levels(const float value, const float *params)
              std::pow(std::clamp((value - params[0]) / span, 0.0f, 1.0f), 1.0f / params[2]);
 }
 
+/* Compile the same 1025 response samples as the legacy float curve. Keep
+ * control points in the stack so undo, duplication and preview keys include them. */
+struct Response {
+  std::array<float, 1025> samples;
+
+  const char *compile(const MaterialPaintData &stack, const PaintStackItem &item)
+  {
+    Vector<CurveMapPoint> points;
+    for (const PaintStackItem &point : stack.items) {
+      if (!STREQ(point.parent_uid, item.uid) || !STREQ(point.role, "CURVE_POINT")) {
+        continue;
+      }
+      const float *p = point.value;
+      if (points.size() >= 1024 || !std::isfinite(p[0]) || !std::isfinite(p[1]) ||
+          std::abs(p[0]) > 10000 || std::abs(p[1]) > 10000 ||
+          !(p[2] == 0 || p[2] == 1 || p[2] == 2))
+      {
+        return "Invalid curve point or handle";
+      }
+      const auto flag = p[2] == 1 ? CUMA_HANDLE_VECTOR :
+                        p[2] == 2 ? CUMA_HANDLE_AUTO_ANIM : eCurveMapPoint_Flag(0);
+      points.append(CurveMapPoint{p[0], p[1], flag});
+    }
+    if (points.size() < 2) {
+      return "Response curve needs at least two points";
+    }
+    std::sort(points.begin(), points.end(), [](const auto &a, const auto &b) { return a.x < b.x; });
+    for (int i = 1; i < points.size(); i++) {
+      if (points[i].x == points[i - 1].x) {
+        return "Response curve inputs must be distinct";
+      }
+    }
+    CurveMapping *mapping = BKE_curvemapping_add(1, 0, 0, 1, 1);
+    if (!item.value[0]) {
+      mapping->flag &= ~CUMA_EXTEND_EXTRAPOLATE;
+    }
+    CurveMap &curve = mapping->cm[0];
+    MEM_delete(curve.curve);
+    curve.totpoint = short(points.size());
+    curve.curve = MEM_new_array<CurveMapPoint>(points.size(), __func__);
+    std::copy(points.begin(), points.end(), curve.curve);
+    BKE_curvemapping_changed(mapping, false);
+    for (int i = 0; i <= 1024; i++) {
+      samples[i] = BKE_curvemapping_evaluateF(mapping, 0, float(i) / 1024);
+    }
+    BKE_curvemapping_free(mapping);
+    return nullptr;
+  }
+
+  float evaluate(const float x) const
+  {
+    if (!std::isfinite(x)) {
+      return x;
+    }
+    const float t = std::clamp(x, 0.0f, 1.0f) * 1024;
+    const int i = std::min(int(t), 1023);
+    return std::clamp(std::lerp(samples[i], samples[i + 1], t - i), 0.0f, 1.0f);
+  }
+};
+
 template<typename Pixel>
-static const char *apply(const PaintStackItem &item,
+static const char *apply(const MaterialPaintData &stack,
+                         const PaintStackItem &item,
                          Array<Pixel> &pixels,
                          const int size,
                          const bool rgb,
@@ -99,6 +168,12 @@ static const char *apply(const PaintStackItem &item,
       (op == Kind::Levels && params[2] <= 0) || (op == Kind::Color && std::abs(params[0]) > 16))
   {
     return "Invalid paint filter settings";
+  }
+  Response response;
+  if (op == Kind::Curve) {
+    if (const char *error = response.compile(stack, item)) {
+      return error;
+    }
   }
   Array<Pixel> low;
   if (neighborhood(op)) {
@@ -119,6 +194,16 @@ static const char *apply(const PaintStackItem &item,
       const Pixel before = pixels[i];
       Pixel result = before;
       switch (op) {
+        case Kind::Curve:
+          if constexpr (std::is_same_v<Pixel, float>) {
+            result = response.evaluate(before);
+          }
+          else {
+            for (int j = 0; j < 3; j++) {
+              result[j] = response.evaluate(before[j]);
+            }
+          }
+          break;
         case Kind::Levels:
           if constexpr (std::is_same_v<Pixel, float>) {
             result = levels(before, params);

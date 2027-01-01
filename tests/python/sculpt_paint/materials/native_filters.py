@@ -7,6 +7,7 @@ import tempfile
 import bpy
 import numpy as np
 from bl_operators.material_stack_v2 import add_effect
+from bl_operators.material_effects import new_curve
 
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools/painting'))
@@ -53,6 +54,16 @@ for channel in ('MASK', 'color', 'roughness', 'height'):
         add('FILL', value=.5, tint=(.26, .78, .35), mix=.23)
     add('LEVELS', black=.14, white=.86, gamma=1.4, mix=.38)
     add('COLOR', contrast=1.35, exposure=.14, saturation=.7, mix=.71)
+    response = add('CURVE', mix=.47)
+    new_curve(response)
+    mapping = response.curve_tree.nodes['Response'].mapping
+    points = mapping.curves[0].points
+    points.new(.3, .61)
+    points.new(.72, .46)
+    points[1].handle_type = 'VECTOR'
+    points[2].handle_type = 'AUTO_CLAMPED'
+    mapping.extend = 'HORIZONTAL' if channel == 'MASK' else 'EXTRAPOLATED'
+    mapping.update()
     add('BLUR', radius=5, mix=.68)
     add('SHARPEN', radius=2, amount=1.4, mix=.62)
 # Member order can be independent of the folder's position.
@@ -99,6 +110,22 @@ except RuntimeError as err:
     assert 'members' in str(err)
 else:
     raise AssertionError('Deleted a populated folder')
+np.testing.assert_array_equal(evaluate('color'), previous)
+entries = copy.native_paint.entries
+response = next(e for e in entries if e.role == 'color.CURVE')
+points = [e for e in entries if e.parent_uid == response.uid]
+assert len(points) == 4 and [p.value[2] for p in points[1:3]] == [1, 2]
+original = tuple(points[1].value)
+points[1].value[1] = .05
+assert np.any(evaluate('color') != previous)
+points[1].value[0] = points[0].value[0]
+try:
+    evaluate('color')
+except RuntimeError as err:
+    assert 'distinct' in str(err)
+else:
+    raise AssertionError('Accepted duplicate curve inputs')
+points[1].value = original
 np.testing.assert_array_equal(evaluate('color'), previous)
 effect = next(e for e in copy.native_paint.entries if e.role == 'MASK.BLUR')
 effect.hidden = True

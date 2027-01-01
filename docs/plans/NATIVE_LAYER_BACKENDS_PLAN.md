@@ -103,7 +103,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3h Combine mesh maps and UV generators for chips, exposure, oxidation, seam wear, highlights and curvature breakup.
 - [x] 17.3i Evaluate dust, snow, mud, moss and elevation with packed position, normal and optional occlusion maps.
 - [x] 17.3j Evaluate local directional streaks and runoff from packed mesh maps.
-- [ ] 17.3k Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3k Preserve editable response curve points and handles on mask and channel filters without a shader tree.
+- [ ] 17.3l Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -651,6 +652,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.2d — native_filters matched legacy mask folders with a member preceding the folder, mixed anchors, blur, empty groups, hiding and all five operations. Verified removal refusal and exact reopen. native_anchor and native_mesh_maps passed. One folder level as in V2.
 
 18.3e — native_layer verified folder commands, lock and nesting rejection, stable selection and moving anchors. native_filters, native_duplicate and foreground native_ui passed, including a moved anchor with child breakup.
+
+17.3k — native_filters matched legacy mask, color, roughness and height curves with vector and auto-clamped handles, both extension modes and wrapped blur. Verified editable control points, duplicate-input refusal and exact reopen. native_incremental and native_anchor passed. Static unit-bounds curves only.
 
 ## Part II — Harden and optimize native sculpt layers
 
