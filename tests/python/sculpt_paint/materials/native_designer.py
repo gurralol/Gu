@@ -202,3 +202,35 @@ assert set(bpy.data.images) == before
 base.hidden = False
 np.testing.assert_allclose(evaluate('color')[0, 0], (.1375, .275, .4125, .4375), atol=1e-6)
 print("PASS native filter straight input, lower edit, upper isolation, feedback and empty rollback")
+
+# All optional roles use the same staged replacement as the four base channels.
+from bl_operators import material_channels
+bpy.ops.wm.read_factory_settings()
+ctx.object.active_material.node_tree.nodes.clear()
+assert bpy.ops.paint.native_layer(action='START', resolution=64) == {'FINISHED'}
+tree = md.new("Extended")
+tint = md.add(tree, "COLOR", R=.5, G=.5, B=1.)
+scalar = md.add(tree, "CONSTANT", Value=.4)
+key = md.expose(scalar, 'Value', name="Gloss", minimum=0., maximum=1.).uid
+md.output(tree, tint, 0, 'color')
+for role, desc in material_channels.BUILTIN.items():
+    sink = md.output(tree, tint if desc.components == 3 else scalar, 0, role)
+layer = md.apply(ctx, tree)
+instance()[key] = .7
+assert bpy.ops.material.refresh_graph() == {'FINISHED'}
+for role in ('ao', 'opacity', 'coat'):
+    np.testing.assert_allclose(evaluate(role)[0, 0, 0], .7)
+for role in ('emission', 'tangent_normal', 'sheen_tint'):
+    np.testing.assert_allclose(evaluate(role)[0, 0, :3], (.5, .5, 1))
+tree.nodes.remove(sink)
+instance()[key] = .3
+before = set(bpy.data.images)
+try:
+    gp.regenerate_native(ctx, stack())
+except RuntimeError as err:
+    assert "original Designer outputs" in str(err)
+else:
+    raise AssertionError("Replaced a graph after an output was removed")
+assert set(bpy.data.images) == before
+np.testing.assert_allclose(evaluate('coat')[0, 0, 0], .7)
+print("PASS optional graph fields, control refresh and removed output refusal")

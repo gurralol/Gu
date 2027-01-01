@@ -222,7 +222,7 @@ def native_filter_input(layer, tile):
 def install_native(context, tree, stack, kind, overrides, channel, layer=None, effect=""):
     """Stage outputs away from visible paint, then commit a single native edit."""
     from types import SimpleNamespace
-    from . import material_stack_v2 as v2
+    from . import material_channels, material_stack_v2 as v2
     if kind not in {'material', 'fill', 'mask', 'filter'}:
         raise ValueError("Choose a material, filter, mask or channel fill for this native layer")
     mask = kind == 'mask'
@@ -244,17 +244,20 @@ def install_native(context, tree, stack, kind, overrides, channel, layer=None, e
             source = native_filter_input(layer, tile) if kind == 'filter' else None
             fields = channels(graph.evaluate(tree, size, size, overrides=overrides, source=source,
                                              outputs=channel if kind == 'fill' and channel else None))
-            if kind == 'material' and fields.keys() - set(v2.ROLES):
+            extra = (fields.keys() & material_channels.BUILTIN.keys()) if kind in {'fill', 'material'} else set()
+            if size*size*len(numbers)*(84 + 16*len(extra)) > 1024**3 and not mask:
+                raise ValueError("Generated fields exceed the 1 GiB material budget")
+            if kind == 'material' and fields.keys() - set(v2.ROLES) - extra:
                 raise ValueError("Select an individual standard channel for this graph")
             _write(layout, images, tile, fields, kind, channel)
         roles = ('mask',) if mask else ('color', 'roughness', 'metallic', 'height', 'signal')
-        if set(images) != set(roles):
+        if set(images) - extra != set(roles):
             raise ValueError("Use color, roughness, metallic or height on this layer")
         for image in images.values():
             image.update()
             image.pack()
         for role, image in images.items():
-            image['_gu_generated_field'] = role
+            image['_gu_generated_field'] = 'tangent_normal' if role == 'normal' else role
         owner = images[roles[-1]]
         owner['graph_source'] = tree
         owner['graph_kind'] = kind
@@ -268,7 +271,9 @@ def install_native(context, tree, stack, kind, overrides, channel, layer=None, e
         ids = ([0]*4 if mask else []) + [images[k].session_uid for k in roles]
         result = bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='GRAPH_MASK' if mask else 'GRAPH',
                                             name=tree.name, uid=layer.uid if layer else '',
-                                            source_uid=effect, graph_images=ids)
+                                            source_uid=effect, graph_images=ids,
+                                            graph_outputs=[images[k].session_uid if k in images else 0
+                                                           for k in material_channels.BUILTIN])
         if result != {'FINISHED'}:
             raise ValueError("Select an editable native paint material")
         return layer or native_layer(stack)

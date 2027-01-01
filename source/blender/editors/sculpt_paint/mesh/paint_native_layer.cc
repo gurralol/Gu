@@ -764,9 +764,50 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
   const std::string name = RNA_string_get(op.ptr, "name");
   const char *roles[] = {"color", "roughness", "metallic", "height", "signal"};
   const bool mask = RNA_enum_get(op.ptr, "action") == InstallGraphMask;
-  int ids[5];
+  /* Same order as material_channels.BUILTIN. Validate each staged role before attaching it. */
+  static constexpr struct {
+    const char *role;
+    float defaults[4];
+  } outputs[] = {
+      {"opacity", {1.0f, 1.0f, 1.0f, 1.0f}},
+      {"emission", {0.0f, 0.0f, 0.0f, 1.0f}},
+      {"tangent_normal", {0.5f, 0.5f, 1.0f, 1.0f}},
+      {"ao", {1.0f, 1.0f, 1.0f, 1.0f}},
+      {"specular", {0.5f, 0.5f, 0.5f, 1.0f}},
+      {"specular_tint", {1.0f, 1.0f, 1.0f, 1.0f}},
+      {"subsurface", {0.0f, 0.0f, 0.0f, 1.0f}},
+      {"subsurface_radius", {1.0f, 0.2f, 0.1f, 1.0f}},
+      {"subsurface_scale", {0.05f, 0.05f, 0.05f, 1.0f}},
+      {"subsurface_ior", {1.4f, 1.4f, 1.4f, 1.0f}},
+      {"subsurface_anisotropy", {0.0f, 0.0f, 0.0f, 1.0f}},
+      {"transmission", {0.0f, 0.0f, 0.0f, 1.0f}},
+      {"dispersion_scale", {0.0f, 0.0f, 0.0f, 1.0f}},
+      {"dispersion_abbe", {20.0f, 20.0f, 20.0f, 1.0f}},
+      {"thin_wall", {0.0f, 0.0f, 0.0f, 1.0f}},
+      {"ior", {1.5f, 1.5f, 1.5f, 1.0f}},
+      {"diffuse_roughness", {0.0f, 0.0f, 0.0f, 1.0f}},
+      {"anisotropic", {0.0f, 0.0f, 0.0f, 1.0f}},
+      {"anisotropic_rotation", {0.0f, 0.0f, 0.0f, 1.0f}},
+      {"tangent", {0.0f, 0.0f, 0.0f, 1.0f}},
+      {"coat", {0.0f, 0.0f, 0.0f, 1.0f}},
+      {"coat_roughness", {0.03f, 0.03f, 0.03f, 1.0f}},
+      {"coat_ior", {1.5f, 1.5f, 1.5f, 1.0f}},
+      {"coat_tint", {1.0f, 1.0f, 1.0f, 1.0f}},
+      {"coat_normal", {0.5f, 0.5f, 1.0f, 1.0f}},
+      {"sheen", {0.0f, 0.0f, 0.0f, 1.0f}},
+      {"sheen_roughness", {0.5f, 0.5f, 0.5f, 1.0f}},
+      {"sheen_tint", {1.0f, 1.0f, 1.0f, 1.0f}},
+      {"emission_strength", {0.0f, 0.0f, 0.0f, 1.0f}},
+      {"thin_film_thickness", {0.0f, 0.0f, 0.0f, 1.0f}},
+      {"thin_film_ior", {1.33f, 1.33f, 1.33f, 1.0f}},
+  };
+  constexpr int count = 5 + ARRAY_SIZE(outputs);
+  int ids[count]{};
   RNA_int_get_array(op.ptr, "graph_images", ids);
-  Image *images[5]{};
+  if (!mask) {
+    RNA_int_get_array(op.ptr, "graph_outputs", ids + 5);
+  }
+  Image *images[count]{};
   Set<int> numbers, used;
   for (const PaintStackItem &item : stack.items) {
     if (item.image && item.image->source == IMA_SRC_TILED) {
@@ -778,7 +819,10 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
   if (numbers.is_empty()) {
     numbers.add(1001);
   }
-  for (int i = mask ? 4 : 0; i < 5; i++) {
+  for (int i = mask ? 4 : 0; i < count; i++) {
+    if (i >= 5 && !ids[i]) {
+      continue;
+    }
     Image *image = images[i] = id_cast<Image *>(BKE_libblock_find_session_uid(&main, ID_IM, ids[i]));
     if (!image || image->id.lib || !used.add(ids[i]) || BKE_image_is_multiview(image) ||
         BKE_image_is_dirty(image) || image->alpha_mode != IMA_ALPHA_CHANNEL_PACKED ||
@@ -786,6 +830,11 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
         BLI_listbase_count(&image->tiles) != numbers.size())
     {
       return "Stage separate packed graph planes before applying";
+    }
+    if (i >= 5 && (!image->id.properties ||
+                   IDP_group_lookup_string(*image->id.properties, "_gu_generated_field") !=
+                       StringRef(outputs[i - 5].role))) {
+      return "Unexpected Designer output role";
     }
     ImageUser user{};
     BKE_imageuser_default(&user);
@@ -810,7 +859,10 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
   }
   const auto replace = [&](PaintStackItem **targets) {
     Set<ID *> previous;
-    for (int i = mask ? 4 : 0; i < 5; i++) {
+    for (int i = mask ? 4 : 0; i < count; i++) {
+      if (!images[i]) {
+        continue;
+      }
       ID *old = &targets[i]->image->id;
       id_us_plus(&images[i]->id);
       id_us_min(old);
@@ -866,7 +918,7 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
       if (item.kind == PAINT_STACK_TARGET && STREQ(item.parent_uid, effect->uid) &&
           source(item.image) == tree && (item.flags & Locked) && !BKE_image_is_dirty(item.image) &&
           !IDP_GetPropertyFromGroup_null(item.image->id.properties, "_gu_native_dabs")) {
-        PaintStackItem *targets[5]{};
+        PaintStackItem *targets[count]{};
         targets[4] = &item;
         replace(targets);
         return nullptr;
@@ -881,14 +933,27 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
     {
       return "Select an unlocked Designer layer";
     }
-    PaintStackItem *targets[5]{};
+    PaintStackItem *targets[count]{};
     for (PaintStackItem &item : stack.items) {
       if (item.kind != PAINT_STACK_TARGET) {
         continue;
       }
       const PaintStackItem *owner = find(stack, item.parent_uid);
-      if (owner->kind != PAINT_STACK_EFFECT || !STREQ(owner->role, "RASTER") ||
+      if (!owner || owner->kind != PAINT_STACK_EFFECT ||
           !STREQ(owner->parent_uid, layer->uid)) {
+        continue;
+      }
+      if (STREQ(item.role, "OUTPUT_IMAGE") && StringRef(owner->role).startswith("OUTPUT.")) {
+        for (int i = 5; i < count; i++) {
+          if (STREQ(owner->role + 7, outputs[i - 5].role)) {
+            if (targets[i]) {
+              return "Duplicate Designer output";
+            }
+            targets[i] = &item;
+          }
+        }
+      }
+      if (!STREQ(owner->role, "RASTER")) {
         continue;
       }
       for (int i = 0; i < 5; i++) {
@@ -897,8 +962,15 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
         }
       }
     }
-    for (PaintStackItem *target : targets) {
-      if (!target || BKE_image_is_dirty(target->image) || !(target->flags & Locked) ||
+    for (int i = 0; i < count; i++) {
+      PaintStackItem *target = targets[i];
+      if (!images[i] && !target) {
+        continue;
+      }
+      if (!images[i] || !target || !target->image) {
+        return "Restore the original Designer outputs before regenerating";
+      }
+      if (BKE_image_is_dirty(target->image) || !(target->flags & Locked) ||
           IDP_GetPropertyFromGroup_null(target->image->id.properties, "_gu_native_dabs")) {
         return "Restore the original generated fields before regenerating";
       }
@@ -946,6 +1018,29 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
           return error;
         }
       }
+    }
+    for (int i = 5; i < count; i++) {
+      if (!images[i]) {
+        continue;
+      }
+      const auto &output = outputs[i - 5];
+      PaintStackItem *channel = nullptr, *binding = nullptr, *target = nullptr;
+      if (const char *error = append(stack, PAINT_STACK_CHANNEL, output.role, layer->uid, nullptr,
+                                     output.role, nullptr, nullptr, channel)) {
+        return error;
+      }
+      const std::string role = std::string("OUTPUT.") + output.role;
+      if (const char *error = append(stack, PAINT_STACK_EFFECT, "", layer->uid, nullptr,
+                                     role.c_str(), nullptr, nullptr, binding)) {
+        return error;
+      }
+      std::copy_n(output.defaults, 4, binding->value);
+      if (const char *error = append(stack, PAINT_STACK_TARGET, output.role, binding->uid, nullptr,
+                                     "OUTPUT_IMAGE", images[i], nullptr, target)) {
+        return error;
+      }
+      target->flags |= Locked;
+      target->value[0] = 1;
     }
     return nullptr;
   };
@@ -1464,6 +1559,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_string(ot->srna, "name", "Paint", 64, "Name", "New item name");
   RNA_def_string(ot->srna, "source_uid", nullptr, 64, "Source", "Lower layer for an anchor");
   RNA_def_int_array(ot->srna, "graph_images", 5, nullptr, 0, INT_MAX, "Graph Fields", "", 0, INT_MAX);
+  RNA_def_int_array(ot->srna, "graph_outputs", 31, nullptr, 0, INT_MAX, "Material Fields", "", 0, INT_MAX);
   RNA_def_int(ot->srna, "asset_revision", 0, 0, INT_MAX, "Revision", "", 0, INT_MAX);
   RNA_def_int(ot->srna, "asset_material_uid", 0, 0, INT_MAX, "Asset Material", "", 0, INT_MAX);
   RNA_def_boolean(ot->srna, "pattern_mask", false, "Use Pattern as Mask", "");

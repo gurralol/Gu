@@ -193,7 +193,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2j Feed native color below a Designer filter to its graph, preserving upper layers and avoiding recursive filtering on refresh.
 - [x] 18.2k Install and regenerate Designer material and fill graphs on native layers, keeping local controls, editable coverage, history and masks independent.
 - [x] 18.2l Apply and refresh Designer masks on native paint layers without touching coverage, brush histories or unrelated effects.
-- [ ] 18.2m Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [x] 18.2m Install and refresh optional Designer material planes in one native transaction and preserve local coverage.
+- [ ] 18.2n Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -890,6 +891,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2j — Rebuilt Gu. native_designer and designer_paint passed. Straight linear filter inputs matched partial coverage math, repeated regeneration avoided feedback, edits below propagated while layers above stayed isolated, and empty input refused without leaking scratch images or replacing a prior revision. Filters currently need top-level placement.
 
 15.4v — native_raster and frozen import corpus passed. The legacy insertion operator makes a new material with new lower layer IDs, so the test captures the actual conversion source after insertion. Converted and reopened filter results matched the legacy composite, including regeneration and a subsequent lower opacity edit.
+
+18.2m — Rebuilt Gu. native_designer applied every optional built-in output in one graph, refreshed controls, sampled scalar, tint, emission and normal channels and rejected a missing output with unchanged images and results. designer_paint passed.
 
 ## Part II — Harden and optimize native sculpt layers
 
