@@ -72,6 +72,20 @@ for operation in ('BLUR', 'SHARPEN', 'FILL', 'COLOR', 'LEVELS'):
 assert edit('ANCHOR', owner.uid, channel='coverage', source_uid=base.uid) == destination
 effect = stack.entries[-1]
 assert effect.role == 'anchor.coverage' and effect.source_uid == base.uid
+assert edit('MASK_FOLDER', owner.uid, name='Detail') == destination
+folder = stack.entries[-1]
+assert folder.role == 'MASK.FOLDER'
+rejected('MOVE_MASK', destination.uid, source_uid=folder.uid)
+rejected('MASK_FOLDER', folder.uid)
+folder.locked = True
+rejected('MOVE_MASK', effect.uid, source_uid=folder.uid)
+folder.locked = False
+assert edit('MOVE_MASK', effect.uid, source_uid=folder.uid) == destination
+assert effect.parent_uid == folder.uid
+rejected('REMOVE_EFFECT', folder.uid)
+assert edit('MOVE_MASK', effect.uid) == destination
+assert effect.parent_uid == owner.uid
+assert edit('REMOVE_EFFECT', folder.uid) == destination
 rejected('ANCHOR', base.uid, channel='color', source_uid=owner.uid)
 rejected('ANCHOR', owner.uid, channel='missing', source_uid=base.uid)
 rejected('FILTER', owner.uid, channel='missing', effect='BLUR')

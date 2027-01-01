@@ -50,6 +50,10 @@ def exercise():
                                                   uid=uid, source_uid=layer.uid) == {'FINISHED'}
                 anchor = next(e for e in stack.entries if e.kind == 'REFERENCE')
                 assert bpy.ops.paint.native_layer(action='BREAKUP', uid=anchor.uid) == {'FINISHED'}
+                assert bpy.ops.paint.native_layer(action='MASK_FOLDER', uid=uid) == {'FINISHED'}
+                folder = stack.entries[-1]
+                assert bpy.ops.paint.native_layer(action='MOVE_MASK', uid=anchor.uid,
+                                                  source_uid=folder.uid) == {'FINISHED'}
                 selection = stack.add('EFFECT', name="Material ID", parent_uid=uid, role='MASK.MATERIAL_ID')
                 selection.value = (.5, 0, 0, 1)
                 source = stack.add('TARGET', image=target.image, parent_uid=selection.uid, role='MATERIAL_ID')

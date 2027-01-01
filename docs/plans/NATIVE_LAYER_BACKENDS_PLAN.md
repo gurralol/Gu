@@ -131,7 +131,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
 - [x] 18.3d Create procedural masks from native layer commands and Material Properties.
-- [ ] 18.3e Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [x] 18.3e Create mask folders and move masks into and out of them with native commands and panel controls.
+- [ ] 18.3f Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -648,6 +649,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.6c — All 29 native CTests passed. On RTX 4070 OpenGL and Vulkan, debug_value 17603 skipped the last read at 131px and 2048px. CPU fallback matched exactly after editing, source pixels were intact and the retry uploaded all 1 or 8 batches. Three CPU probes per batch detect missing reads and sampled differences only. This does not verify physical device loss.
 
 17.2d — native_filters matched legacy mask folders with a member preceding the folder, mixed anchors, blur, empty groups, hiding and all five operations. Verified removal refusal and exact reopen. native_anchor and native_mesh_maps passed. One folder level as in V2.
+
+18.3e — native_layer verified folder commands, lock and nesting rejection, stable selection and moving anchors. native_filters, native_duplicate and foreground native_ui passed, including a moved anchor with child breakup.
 
 ## Part II — Harden and optimize native sculpt layers
 

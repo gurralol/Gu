@@ -52,18 +52,16 @@ enum LayerAction {
   AddPaintEffect,
   AddNoise,
   AddGenerator,
+  AddFolder,
+  MoveMask,
 };
 
-static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, bool up)
+/* Move an entire subtree, preserving child order and external pointers. */
+static const char *move_subtree(MaterialPaintData &stack,
+                                PaintStackItem &layer,
+                                PaintStackItem *other,
+                                const bool after)
 {
-  PaintStackItem *other = up ? layer.next : layer.prev;
-  while (other && (other->kind != PAINT_STACK_LAYER || !STREQ(other->parent_uid, layer.parent_uid))) {
-    other = up ? other->next : other->prev;
-  }
-  if (!other) {
-    return "No adjacent layer in this group";
-  }
-  /* Reorder the two roots and their descendants, keeping all child pointers valid. */
   Vector<PaintStackItem *> original;
   Vector<PaintStackItem *> moving;
   for (PaintStackItem &item : stack.items) {
@@ -77,7 +75,7 @@ static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, b
   for (PaintStackItem *item : moving) {
     BLI_remlink(&stack.items, item);
   }
-  PaintStackItem *next = up ? other->next : other;
+  PaintStackItem *next = other && after ? other->next : other;
   for (PaintStackItem *item : moving) {
     BLI_insertlinkbefore(&stack.items, next, item);
   }
@@ -89,6 +87,18 @@ static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, b
     return error;
   }
   return nullptr;
+}
+
+static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, bool up)
+{
+  PaintStackItem *other = up ? layer.next : layer.prev;
+  while (other && (other->kind != PAINT_STACK_LAYER || !STREQ(other->parent_uid, layer.parent_uid))) {
+    other = up ? other->next : other->prev;
+  }
+  if (!other) {
+    return "No adjacent layer in this group";
+  }
+  return move_subtree(stack, layer, other, up);
 }
 
 }  // namespace
@@ -447,6 +457,39 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
   }
 
   /* Effects do not change the active paint canvas. */
+  if (action == AddFolder) {
+    PaintStackItem *folder = nullptr;
+    return append(stack, PAINT_STACK_EFFECT, name.c_str(), owner->uid, nullptr,
+                  "MASK.FOLDER", nullptr, nullptr, folder);
+  }
+  if (action == MoveMask) {
+    const bool anchor = owner->kind == PAINT_STACK_REFERENCE &&
+                        (STREQ(owner->role, "coverage") || StringRef(owner->role).startswith("anchor."));
+    const bool mask = owner->kind == PAINT_STACK_EFFECT &&
+                      StringRef(owner->role).startswith("MASK.") && !STREQ(owner->role, "MASK.FOLDER");
+    const PaintStackItem *parent = find(stack, owner->parent_uid);
+    if ((!anchor && !mask) || !parent || (parent->flags & Locked)) {
+      return "Select an unlocked mask effect";
+    }
+    const PaintStackItem *layer = parent->kind == PAINT_STACK_LAYER ?
+                                      parent : find(stack, parent->parent_uid);
+    const std::string folder = RNA_string_get(op.ptr, "source_uid");
+    const PaintStackItem *dest = folder.empty() ? layer : find(stack, folder.c_str());
+    if (!layer || layer->kind != PAINT_STACK_LAYER || (layer->flags & Locked) ||
+        !dest || dest == parent || (dest->flags & Locked) ||
+        (dest != layer && (dest->kind != PAINT_STACK_EFFECT ||
+                           !STREQ(dest->role, "MASK.FOLDER") || !STREQ(dest->parent_uid, layer->uid))))
+    {
+      return "Choose an unlocked mask folder on the same layer";
+    }
+    /* Append after existing members, including when the folder follows the mask. */
+    STRNCPY_UTF8(owner->parent_uid, dest->uid);
+    if (const char *error = move_subtree(stack, *owner, nullptr, false)) {
+      STRNCPY_UTF8(owner->parent_uid, parent->uid);
+      return error;
+    }
+    return nullptr;
+  }
   if (action == AddGenerator) {
     return add_generator(stack, *owner, RNA_string_get(op.ptr, "effect"));
   }
@@ -685,6 +728,8 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {AddGroup, "GROUP", 0, "Add Group", ""},
       {AddMask, "MASK", 0, "Add Mask", ""},
       {AddPaintEffect, "PAINT_MASK", 0, "Add Paint Mask Effect", ""},
+      {AddFolder, "MASK_FOLDER", 0, "Add Mask Folder", ""},
+      {MoveMask, "MOVE_MASK", 0, "Move Mask", "Append to a mask folder or the layer"},
       {AddGenerator, "GENERATOR", 0, "Add Procedural Mask", ""},
       {AddFilter, "FILTER", 0, "Add Filter", ""},
       {AddAnchor, "ANCHOR", 0, "Add Anchor", ""},

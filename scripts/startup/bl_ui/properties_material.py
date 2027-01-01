@@ -523,10 +523,19 @@ def draw_native_effects(layout, stack, layer):
     col.menu("MATERIAL_MT_native_generator", icon='TEXTURE')
     op = col.operator("paint.native_layer", text="Add Paint Mask Effect", icon='BRUSH_DATA')
     op.action, op.uid, op.name = 'PAINT_MASK', layer.uid, "Paint Mask"
+    op = col.operator("paint.native_layer", text="Add Mask Folder", icon='NEWFOLDER')
+    names = {e.name for e in stack.entries if e.parent_uid == layer.uid}
+    index = 1
+    while f"Mask Folder {index}" in names:
+        index += 1
+    op.action, op.uid, op.name = 'MASK_FOLDER', layer.uid, f"Mask Folder {index}"
     draw_native_effect_list(col, stack, layer)
 
 
 def draw_native_effect_list(col, stack, layer):
+    in_folder = layer.role == 'MASK.FOLDER'
+    root = layer.parent_uid if in_folder else layer.uid
+    folders = [e for e in stack.entries if e.parent_uid == root and e.role == 'MASK.FOLDER']
     for item in stack.entries:
         if item.parent_uid != layer.uid:
             continue
@@ -601,6 +610,14 @@ def draw_native_effect_list(col, stack, layer):
             settings.prop(item, 'mask_operation', text="Combine")
         if item.role == 'MASK.FOLDER':
             draw_native_effect_list(settings, stack, item)
+        elif anchor or target == 'MASK':
+            if in_folder:
+                op = settings.operator("paint.native_layer", text="Move Out of Folder")
+                op.action, op.uid = 'MOVE_MASK', item.uid
+            for folder in folders:
+                if folder != layer and not folder.locked:
+                    op = settings.operator("paint.native_layer", text="Move to " + folder.name)
+                    op.action, op.uid, op.source_uid = 'MOVE_MASK', item.uid, folder.uid
         if anchor or (mask_image and kind == 'MAP'):
             settings.prop(item, 'invert', text="Invert")
         for index, label in enumerate(labels):

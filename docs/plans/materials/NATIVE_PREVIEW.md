@@ -86,6 +86,10 @@ control how it interacts with earlier effects. A converted frozen reference
 has its own packed mask image. Its threshold, edge width, mix, strength and
 inversion remain editable. Its original pixels start locked.
 
+Use **Add Mask Folder** to combine masks before mixing them into the layer.
+Choose **Move to** on each mask in the order you want them applied. **Move
+Out of Folder** appends the mask to the layer. Empty a folder before removing it.
+
 Use **Add Procedural Mask** for noise, scratches, skin variation, pores,
 veins, scale ridges, fabric weave or wood grain. Frequency controls the
 spacing in UV space. Use a positive number up to 4096. Change the seed for
