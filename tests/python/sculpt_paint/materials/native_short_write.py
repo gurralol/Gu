@@ -55,12 +55,27 @@ def child(folder, mode, compress):
             assert bpy.ops.wm.save_as_mainfile(filepath=str(path), compress=compress) == {'FINISHED'}
             (folder / f'{revision}.json').write_text(json.dumps(sources()))
         return
+    if mode == 'retry':
+        # The previous save failed to rotate backups. The complete @ must survive a retry.
+        recovery = folder / 'painting.blend@'
+        assert bpy.ops.wm.open_mainfile(filepath=str(recovery), load_ui=False) == {'FINISHED'}
+        assert sources() == json.loads((folder / 'staged.json').read_text())
+        assert bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False) == {'FINISHED'}
+        data = bpy.context.object.active_material.native_paint
+        data.entries[0].opacity = .75
+        expected = sources()
+        assert bpy.ops.wm.save_mainfile(compress=compress) == {'FINISHED'}
+        assert bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False) == {'FINISHED'}
+        assert sources() == expected
+        assert bpy.ops.wm.open_mainfile(filepath=str(folder / 'painting.blend1'), load_ui=False) == {'FINISHED'}
+        assert sources() == json.loads((folder / '1.json').read_text())
+        return
     if mode == 'check':
         for name, revision in [('painting.blend', 1), ('painting.blend1', 0)]:
             assert bpy.ops.wm.open_mainfile(filepath=str(folder / name), load_ui=False) == {'FINISHED'}
             assert sources() == json.loads((folder / f'{revision}.json').read_text())
         return
-    assert mode in ('short', 'interrupt', 'footer')
+    assert mode in ('short', 'interrupt', 'footer', 'backup')
     assert bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False) == {'FINISHED'}
     stack = bpy.context.object.active_material.native_paint
     original = sources()
@@ -71,6 +86,17 @@ def child(folder, mode, compress):
             item.image.update()
     current = sources()
     assert original != current
+    if mode == 'backup':
+        prefs.save_version = 2
+        (folder / 'staged.json').write_text(json.dumps(current))
+        try:
+            result = bpy.ops.wm.save_mainfile(compress=compress)
+        except RuntimeError as err:
+            assert 'backup' in str(err).lower(), err
+        else:
+            assert result == {'CANCELLED'}, result
+        assert sources() == current and all(e.image.is_dirty for e in stack.entries if e.image)
+        return
     limit = 65536
     assert path.stat().st_size > limit
     if mode == 'footer':
@@ -124,6 +150,15 @@ def run(folder, compress):
 
     invoke('prepare')
     checkpoints = {name: (folder / name).read_bytes() for name in ('painting.blend', 'painting.blend1')}
+    # A prior recovery file or a link to the original must never be truncated in place.
+    staging = folder / 'painting.blend@'
+    os.link(folder / 'painting.blend', staging)
+    invoke('short')
+    assert (folder / 'painting.blend').read_bytes() == checkpoints['painting.blend']
+    assert staging.read_bytes() == checkpoints['painting.blend']
+    staging.unlink()
+    invoke('check')
+    print("PASS aliased staging file", compress, flush=True)
     modes = ['short', 'interrupt']
     if compress:
         modes.append('footer')
@@ -133,6 +168,20 @@ def run(folder, compress):
             assert (folder / name).read_bytes() == data, (mode, name)
         invoke('check')
         print("PASS clean process recovery", mode, "compressed", compress, flush=True)
+    # Force a real filesystem error while rotating the backup after a complete write.
+    staging.unlink(missing_ok=True)
+    blocked = folder / 'painting.blend2'
+    blocked.mkdir()
+    (blocked / 'keep').write_text('occupied')
+    invoke('backup')
+    for name, data in checkpoints.items():
+        assert (folder / name).read_bytes() == data
+    invoke('check')
+    staged = staging.read_bytes()
+    invoke('retry')
+    assert staging.read_bytes() == staged
+    assert (blocked / 'keep').read_text() == 'occupied'
+    print("PASS failed backup, independent recovery and retry", compress, flush=True)
 
 
 if '--' in sys.argv and sys.argv[sys.argv.index('--') + 1:][:1] == ['child']:

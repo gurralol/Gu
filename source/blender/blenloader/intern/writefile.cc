@@ -211,7 +211,7 @@ bool RawWriteWrap::open(const char *filepath)
 {
   int file;
 
-  file = BLI_open(filepath, O_BINARY + O_WRONLY + O_CREAT + O_TRUNC, 0666);
+  file = BLI_open(filepath, O_BINARY | O_WRONLY | O_CREAT | O_EXCL, 0666);
 
   if (file != -1) {
     file_handle = file;
@@ -2027,7 +2027,7 @@ static bool BLO_write_file_impl(Main *mainvar,
   BLI_assert(!BLI_path_is_rel(filepath));
   BLI_assert(BLI_path_is_abs_from_cwd(filepath));
 
-  char tempname[FILE_MAX + 1];
+  char tempname[FILE_MAX + 4];
 
   eBLO_WritePathRemap remap_mode = params->remap_mode;
   const bool use_save_versions = params->use_save_versions;
@@ -2040,7 +2040,7 @@ static bool BLO_write_file_impl(Main *mainvar,
    * into an asset file, which can result in data loss because the asset system will allow editing
    * this file from the UI, regenerating its content with just the asset and it dependencies. */
   if ((write_flags & G_FILE_ASSET_EDIT_FILE) && !mainvar->is_asset_edit_file) {
-    BKE_reportf(reports, RPT_ERROR, "Cannot save normal file (%s) as asset system file", tempname);
+    BKE_reportf(reports, RPT_ERROR, "Cannot save normal file (%s) as asset system file", filepath);
     return false;
   }
 
@@ -2051,13 +2051,17 @@ static bool BLO_write_file_impl(Main *mainvar,
 
   write_file_main_validate_pre(*mainvar, *params, reports);
 
-  /* Open temporary file, so we preserve the original in case we crash. */
+  /* A previous failed replacement can leave a complete recovery file at the usual
+   * path. Never truncate it or follow an alias to the project being protected. */
   SNPRINTF(tempname, "%s@", filepath);
-
-  if (ww.open(tempname) == false) {
-    BKE_reportf(
-        reports, RPT_ERROR, "Cannot open file %s for writing: %s", tempname, strerror(errno));
-    return false;
+  for (int attempt = 1; !ww.open(tempname); attempt++) {
+    const int error = errno;
+    if (error != EEXIST || attempt > 99 || !BLI_is_file(tempname)) {
+      BKE_reportf(
+          reports, RPT_ERROR, "Cannot open file %s for writing: %s", tempname, strerror(error));
+      return false;
+    }
+    SNPRINTF(tempname, "%s.%d@", filepath, attempt);
   }
 
   if (remap_mode == BLO_WRITE_PATH_REMAP_ABSOLUTE) {
@@ -2182,13 +2186,13 @@ static bool BLO_write_file_impl(Main *mainvar,
    * (move `.blend1` -> `.blend2`, `.blend` -> `.blend1` .. etc). */
   if (use_save_versions) {
     if (!do_history(filepath, reports)) {
-      BKE_report(reports, RPT_ERROR, "Version backup failed (file saved with @)");
+      BKE_reportf(reports, RPT_ERROR, "Version backup failed (file saved as %s)", tempname);
       return false;
     }
   }
 
   if (BLI_rename_overwrite(tempname, filepath) != 0) {
-    BKE_report(reports, RPT_ERROR, "Cannot change old file (file saved with @)");
+    BKE_reportf(reports, RPT_ERROR, "Cannot change old file (file saved as %s)", tempname);
     return false;
   }
 

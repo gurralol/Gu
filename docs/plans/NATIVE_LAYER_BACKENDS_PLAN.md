@@ -120,7 +120,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1b Preserve packed UDIM data when an added tile is missing or disk contains only a subset.
 - [x] 19.1c Force short writes during compressed and uncompressed overwrites. Verify exact source and backup recovery in separate processes after a failed and an interrupted save.
 - [x] 19.1d Protect render list publication during concurrent shader previews and GPU cleanup. Stress native material UI in fresh foreground processes.
-- [ ] 19.1e Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [x] 19.1e Preserve existing recovery files across retries, including a temporary path that aliases the last good revision. Exercise failed backup rotation in fresh processes.
+- [ ] 19.1f Protect the current project during final replacement. Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
 - [ ] 19.2c Meet 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
@@ -409,6 +410,14 @@ source once, including shared sources, multiple tiles and undo traversal.
 native_live reproduced the failure and passed after the fix, including
 undo, redo, reload, Cycles and EEVEE. Scalar, incremental and normal tests
 passed. Finding dependent materials still requires a scan of the material list.
+
+19.1e — A forced short write reproduced damage to the previous project when
+the temporary path was a hard link to it. Opening the staging file exclusively
+also preserves a completed recovery file left by a failed backup. A retry uses
+a numbered sibling and reports the actual recovery path on failure.
+native_short_write passed nine Linux trials covering both compression modes,
+interruption, a failed backup, independent reopen and retry. native_save and
+native_live passed. These checks cover process exit and file errors only.
 
 ## Part II — Harden and optimize native sculpt layers
 
