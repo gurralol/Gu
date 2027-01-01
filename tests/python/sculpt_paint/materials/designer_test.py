@@ -152,6 +152,10 @@ class DesignerTest(unittest.TestCase):
                 for key in native:
                     np.testing.assert_allclose(native[key], reference[key], atol=1e-6, err_msg=op)
             self.assertEqual(run.call_count, 15)
+        from bl_operators.material_graph import Profile
+        profiled = md.evaluate(t, 51, 37, profile=Profile())
+        for key in native:
+            np.testing.assert_array_equal(profiled[key], native[key])
         md.set_param(math, 'B', 0.)
         math.p_Operation = 'DIVIDE'
         with self.assertRaises(ValueError):
@@ -306,9 +310,14 @@ class DesignerTest(unittest.TestCase):
         md.output(t, remap, 0, 'height')
         profile = Profile()
         stats = {}
-        md.evaluate(t, profile=profile, stats=stats)
-        self.assertEqual(len(stats), 2)
-        md.evaluate(t, profile=profile, stats=stats)
+        from unittest.mock import patch
+        import _bpy
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            md.evaluate(t, profile=profile, stats=stats, cancel=lambda: False)
+            self.assertEqual(len(stats), 2)
+            self.assertEqual(run.call_count, 2)
+            md.evaluate(t, profile=profile, stats=stats)
+            self.assertEqual(run.call_count, 2)
         self.assertTrue(all(hit for _, hit in profile.timings.values()))
         remap.p_ToMin = .45
         actual = md.evaluate(t, profile=profile)

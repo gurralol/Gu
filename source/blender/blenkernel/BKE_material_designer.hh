@@ -30,24 +30,33 @@ struct Instruction {
   float4 params;
 };
 struct Field {
-  int width, height;
-  Array<float4> pixels;
+  int width, height, components;
+  Array<float> pixels;
+
+  float4 read(const int pixel) const
+  {
+    const float *data = &pixels[pixel * components];
+    if (components == 1) {
+      return float4(data[0]);
+    }
+    return components == 3 ? float4(float3(data), 0) : float4(data);
+  }
 
   float4 sample(const int2 pixel, const int2 extent, const bool repeat, const bool nearest) const
   {
     if (extent == int2(width, height)) {
-      return pixels[pixel.y * width + pixel.x];
+      return read(pixel.y * width + pixel.x);
     }
     const double2 coord = (double2(pixel) + .5) * (double2(width, height) / double2(extent));
     if (nearest) {
-      return pixels[int(coord.y) * width + int(coord.x)];
+      return read(int(coord.y) * width + int(coord.x));
     }
     const int2 base(math::floor(coord - .5));
     const float2 f(coord - .5 - double2(base));
     const auto at = [&](int x, int y) {
       x = repeat ? material_fields::wrap(x, width) : std::clamp(x, 0, width - 1);
       y = repeat ? material_fields::wrap(y, height) : std::clamp(y, 0, height - 1);
-      return pixels[y * width + x];
+      return read(y * width + x);
     };
     const auto row = [&](int y) {
       return at(base.x, y) * (1 - f.x) + at(base.x + 1, y) * f.x;

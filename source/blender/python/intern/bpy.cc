@@ -713,25 +713,22 @@ static PyObject *bpy_material_program(PyObject * /*self*/, PyObject *args)
         return nullptr;
       }
       if (buf.ndim != 3 || !buf.shape || buf.shape[0] < 1 || buf.shape[0] > 8192 ||
-          buf.shape[1] < 1 || buf.shape[1] > 8192 || buf.shape[2] != 4 ||
+          buf.shape[1] < 1 || buf.shape[1] > 8192 || !ELEM(buf.shape[2], 1, 3, 4) ||
           !buf.format || !STREQ(buf.format, "f") || buf.itemsize != sizeof(float) ||
-          buf.len != int64_t(buf.shape[0] * buf.shape[1]) * int64_t(sizeof(float4)) ||
+          buf.len != int64_t(buf.shape[0] * buf.shape[1] * buf.shape[2]) * int64_t(sizeof(float)) ||
           buf.len > budget || !PyBuffer_IsContiguous(&buf, 'C'))
       {
         PyBuffer_Release(&buf);
-        PyErr_SetString(PyExc_ValueError, "Expected contiguous float RGBA within the graph budget");
+        PyErr_SetString(PyExc_ValueError, "Expected contiguous scalar, vector or RGBA floats within the graph budget");
         return nullptr;
       }
       budget -= buf.len;
-      Field field{int(buf.shape[1]), int(buf.shape[0]), Array<float4>(buf.shape[0] * buf.shape[1])};
-      for (const int64_t pixel : field.pixels.index_range()) {
-        float values[4];
-        memcpy(values, static_cast<const char *>(buf.buf) + pixel * sizeof(values), sizeof(values));
-        field.pixels[pixel] = float4(values);
-      }
+      Field field{int(buf.shape[1]), int(buf.shape[0]), int(buf.shape[2]),
+                  Array<float>(buf.len / sizeof(float))};
+      memcpy(field.pixels.data(), buf.buf, buf.len);
       PyBuffer_Release(&buf);
-      for (const float4 &v : field.pixels) {
-        if (!(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::isfinite(v.w))) {
+      for (const float v : field.pixels) {
+        if (!std::isfinite(v)) {
           PyErr_SetString(PyExc_ValueError, "Expected finite material input pixels");
           return nullptr;
         }

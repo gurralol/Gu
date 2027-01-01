@@ -3,6 +3,7 @@
 from collections import Counter
 from hashlib import blake2b
 from time import perf_counter
+from types import SimpleNamespace
 from .material_cache import Budget
 from dataclasses import replace
 import math
@@ -100,7 +101,7 @@ class Profile:
         self.cache = Budget(budget)
         self.timings = {}
 
-    def operation(self, spec, ctx, data, params):
+    def operation(self, spec, ctx, data, params, compute):
         info = (spec.key, ctx.width, ctx.height, ctx.size, ctx.seed, ctx.wrap, ctx.budget, params)
         digest = blake2b(repr(info).encode(), digest_size=24)
         _fingerprint(digest, data)
@@ -114,7 +115,7 @@ class Profile:
         cached = self.cache.get(key)
         if cached is not None:
             return cached, True
-        result = spec.fn(ctx, data, params)
+        result = compute()
         self.cache.put(key, result, _bytes(result))
         return result, False
 
@@ -134,7 +135,7 @@ _NATIVE = _TONE | _NOISE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 
            'REMAP', 'CLAMP'}
 
 
-def native_fields(plan, ctx, overrides):
+def native_fields(plan, ctx, overrides, *, external=None):
     if (len(plan.sinks) > 256 or len(plan.steps) > 1024 or
             any(getattr(node, 'op', '') not in _NATIVE or
                 OPERATIONS[node.op].fn.__module__ not in {__package__ + '.material_sources',
@@ -153,6 +154,14 @@ def native_fields(plan, ctx, overrides):
 
     def operand(socket, parent):
         if parent:
+            if external is not None:
+                # The mixed graph scheduler already converted this socket to its
+                # destination type. Preserve scalar/vector widths at the C++ boundary.
+                field = np.ascontiguousarray(external[socket.name], dtype=np.float32)
+                inputs[socket] = (len(inputs), field)
+                return emit('IMAGE', params=(inputs[socket][0],))
+            if parent.kind in NUMERIC and socket.kind == 'MASK' and parent.kind != 'MASK':
+                return emit('CLAMP', registers[parent], params=(0, 1))
             if parent.kind in NUMERIC and socket.kind == 'COLOR':
                 return emit('GRAY', registers[parent])
             return registers[parent]
@@ -172,7 +181,7 @@ def native_fields(plan, ctx, overrides):
                 if op == 'IMAGE':
                     if not node.image:
                         raise ValueError(f"{node.name} · Choose an image for this node")
-                    field = pixels(node.image)
+                    field = ctx.image if external is not None else pixels(node.image)
                 elif op == 'SOURCE':
                     if ctx.source is None:
                         raise ValueError(f"{node.name} · Supply a source image for this graph")
@@ -181,6 +190,8 @@ def native_fields(plan, ctx, overrides):
                     if role not in ctx.maps:
                         raise ValueError(f"{node.name} · Bake or bind the {role} map for this graph")
                     field = ctx.maps[role]
+                if field.ndim != 3 or field.shape[2] != 4:
+                    raise ValueError(f"{node.name} · Expected an RGBA field")
                 inputs[key] = (len(inputs), np.ascontiguousarray(field, dtype=np.float32))
             result = emit('IMAGE', params=(inputs[key][0], ctx.wrap, role.endswith('_ID')))
             if op == 'MESH_MAP':
@@ -388,10 +399,21 @@ class Plan:
                     params = node_settings(node, overrides)
                     image = pixels(node.image) if node.op == 'IMAGE' and node.image else None
                     local = replace(ctx, image=resize(image, w, h, ctx.wrap))
+                    def compute():
+                        # Profiles need individual node timing, cache keys and cancellation
+                        # boundaries. Use the same kernels for supported parts of mixed graphs.
+                        if (profile or not cancel) and node.op in _NATIVE:
+                            stage = SimpleNamespace(steps={node: ports},
+                                                    sinks={port.name: port for port in node.outputs})
+                            result = native_fields(stage, local, overrides, external=data)
+                            if result is not None:
+                                return result
+                        return spec.fn(local, data, params)
+
                     if profile:
-                        result, hit = profile.operation(spec, local, data, params)
+                        result, hit = profile.operation(spec, local, data, params, compute)
                     else:
-                        result = spec.fn(local, data, params)
+                        result = compute()
             except (ValueError, ArithmeticError, MemoryError) as error:
                 raise ValueError(f"{node.name} · {error}") from error
             if profile:

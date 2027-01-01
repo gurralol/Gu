@@ -161,7 +161,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3aa Compile source images and mesh maps into native Designer fields, including seam wrapping, integer ID lookup and sculpt mask selection.
 - [x] 17.3ab Bind packed mesh and sculpt bake tiles to native Designer graph inputs with stale map refusal.
 - [x] 17.3ac Apply packed curvature and light maps in native full and quarter-size styles with editable relief and shadow tint.
-- [ ] 17.3ad Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3ad Run supported Designer preview and mixed-graph operations through native instructions with typed scalar and vector inputs, timed cache hits and cancellation.
+- [ ] 17.3ae Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -929,6 +930,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4z — native_mesh_maps compared a converted weathered group including artist-painted scratches against all four legacy channels, then changed wear, dirt, scale and seed and compared again. Frozen import corpus passed. Isolated or externally managed recipe groups still require separate conversion.
 
 19.1o — 155/155 broad CTests passed before registration, then both recovery CTests passed. The full five-process --character run in work/native14/facial-recovery retained the sculpted head, visible and hidden projects, backup, EXRs and Cycles frames. A real Soft Clay stroke was still editable after reopening. First visibility toggle captured sparse offsets, basis plus offsets reconstructed all positions exactly. Snapshot and subsequent paint edits preserved the captured layer. No spare GPU or physical latency rig is available. Device loss and pen-to-display timing remain unverified.
+
+17.3ad — Built Gu. All 14 Designer CTests passed. The foreground workspace pinned an output and retained a native cache hit after another branch changed, paused and resumed correctly. Profile tests counted native calls and verified scalar and vector parity. Unsupported node families and explicit unprofiled cancellation still use the reference path.
 
 ## Part II — Harden and optimize native sculpt layers
 
