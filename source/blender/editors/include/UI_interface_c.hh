@@ -39,6 +39,7 @@ struct Depsgraph;
 struct EnumPropertyItem;
 struct FileSelectParams;
 struct ID;
+struct Material;
 struct IDProperty;
 struct ImBuf;
 struct Image;
@@ -2861,6 +2862,9 @@ void template_light_linking_collection(
 
 void template_bone_collection_tree(Layout *layout, bContext *C);
 void template_grease_pencil_layer_tree(Layout *layout, bContext *C);
+
+/** Layers and groups of the native paint stack, with drag & drop and collapsible groups. */
+void template_material_paint_layers(Layout *layout, bContext *C, Material *material);
 
 void template_project_asset_libraries_tree(Layout *layout, bContext *C);
 

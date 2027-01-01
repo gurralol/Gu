@@ -18,9 +18,15 @@ project converter.
    returns when you go back to Color. To paint in 2D, open an Image Editor in
    Paint mode. It follows the selected canvas unless its image is pinned.
 3. Use the plus beside the layer list for a paint layer, fill, group, pattern,
-   stylization or stock material. Double-click a name to rename it, use the
-   arrows to reorder, and open the small menu to duplicate, group, lock, clip,
-   merge or flatten. With a group selected, new paint and fill layers go inside.
+   stylization or stock material. With a group selected, new paint and fill
+   layers go inside. Drag a row to reorder it. Drop it on the middle of a group
+   to move it inside, or on the empty rows to move it to the bottom. The text by
+   the pointer says where it will land, or why it can't go there. The arrows and
+   **Move to Group** in the small menu do the same without dragging. That menu
+   also opens with a right-click and can duplicate, lock, clip, merge or flatten.
+   Click the triangle to collapse a group. This is saved with the file. A dot
+   marks a collapsed group that holds the selected layer, and the brush keeps
+   painting on that layer. Double-click a name to rename it.
    Fill layers have checkboxes and values for each channel. They cannot be
    brushed directly. Use **Add Mask**, then draw to reveal and Ctrl-drag to
    hide. Brushing a fill in 3D offers the same choice.

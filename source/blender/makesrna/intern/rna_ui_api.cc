@@ -2787,6 +2787,13 @@ void RNA_api_ui_layout(StructRNA *srna)
   RNA_def_function_ui_description(func, "View of the active Grease Pencil layer tree");
   RNA_def_function_flag(func, FUNC_USE_CONTEXT);
 
+  func = RNA_def_function(
+      srna, "template_material_paint_layers", "template_material_paint_layers");
+  RNA_def_function_ui_description(func, "Tree of the native paint layers of a material");
+  RNA_def_function_flag(func, FUNC_USE_CONTEXT);
+  parm = RNA_def_pointer(func, "material", "Material", "", "Material that owns the layers");
+  RNA_def_parameter_flags(parm, PROP_NEVER_NULL, PARM_REQUIRED);
+
   func = RNA_def_function(srna, "template_node_tree_interface", "template_tree_interface");
   RNA_def_function_ui_description(func, "Show a node tree interface");
   RNA_def_function_flag(func, FUNC_USE_CONTEXT);

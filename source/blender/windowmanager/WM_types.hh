@@ -1317,6 +1317,7 @@ enum eWM_DragDataType : int8_t {
   WM_DRAG_NODE_TREE_INTERFACE,
   WM_DRAG_BONE_COLLECTION,
   WM_DRAG_SHAPE_KEY,
+  WM_DRAG_PAINT_LAYER,
 };
 
 enum eWM_DragFlags {
@@ -1373,6 +1374,12 @@ struct wmDragPath {
 struct wmDragGreasePencilLayer {
   GreasePencil *grease_pencil;
   GreasePencilLayerTreeNode *node;
+};
+
+/** A native paint layer or group. See #PaintStackItem. */
+struct wmDragPaintLayer {
+  uint32_t material_session_uid;
+  char uid[64];
 };
 
 using WMDropboxTooltipFunc = std::string (*)(bContext *C,

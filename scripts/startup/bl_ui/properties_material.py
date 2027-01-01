@@ -602,7 +602,9 @@ class MATERIAL_MT_native_parent(Menu):
         selected = native_selection(stack)
         if not selected:
             return
-        for group in [None, *(item for item in stack.entries if item.kind == 'GROUP')]:
+        groups = (item for item in stack.entries
+                  if item.kind == 'GROUP' and item.role not in {'GRAPH_MAPS', 'SCULPT_MAPS'})
+        for group in [None, *groups]:
             uid = group.uid if group else ""
             if uid in {selected.uid, selected.parent_uid}:
                 continue
@@ -890,21 +892,6 @@ def draw_native_style(layout, layer, controls):
 _CHANNELS = ('color', 'roughness', 'metallic', 'height')
 
 
-def native_rows(stack):
-    """Layers and groups from top to bottom with their depth. Mesh map groups are listed separately."""
-    children = {}
-    for entry in stack.entries:
-        if entry.kind in {'LAYER', 'GROUP'} and entry.role not in {'GRAPH_MAPS', 'SCULPT_MAPS'}:
-            children.setdefault(entry.parent_uid, []).append(entry)
-    rows = []
-    pending = [(entry, 0) for entry in children.get("", [])]
-    while pending:
-        item, depth = pending.pop()
-        rows.append((item, depth))
-        pending.extend((child, depth + 1) for child in children.get(item.uid, []))
-    return rows
-
-
 def native_channels(stack, layer):
     """Channels owned by a layer, each with its canvas when it has one."""
     targets = {e.parent_uid: e for e in stack.entries if e.kind == 'TARGET' and e.image}
@@ -937,55 +924,6 @@ def native_command(layout, action, text, uid="", icon='NONE', **settings):
     for key, value in settings.items():
         setattr(op, key, value)
     return op
-
-
-class MATERIAL_UL_native_layers(UIList):
-    def draw_item(self, _context, layout, stack, item, _icon, _active_data, _active_propname, _index):
-        row = layout.row(align=True)
-        parent = stack.entries.get(item.parent_uid)
-        depth = 0
-        while parent and depth < 6:
-            depth += 1
-            parent = stack.entries.get(parent.parent_uid)
-        if depth:
-            row.separator(factor=depth * 1.5)
-        row.prop(item, 'hidden', text="", icon='HIDE_ON' if item.hidden else 'HIDE_OFF', emboss=False)
-        body = row.row(align=True)
-        body.active = not item.hidden
-        color = next((e for e in stack.entries if e.kind == 'CHANNEL' and e.parent_uid == item.uid
-                      and e.role == 'color' and not e.locked), None) if item.fill else None
-        if item.kind == 'GROUP':
-            body.label(text="", icon='FILE_FOLDER')
-        elif color and not any(e.role.startswith('STYLE') for e in stack.entries if e.parent_uid == item.uid):
-            swatch = body.row(align=True)
-            swatch.scale_x = .35
-            swatch.prop(color, 'color', text="")
-        else:
-            body.label(text="", icon='SHADERFX' if item.fill else 'BRUSH_DATA')
-        body.prop(item, 'name', text="", emboss=False, translate=False)
-        if item.locked:
-            body.label(text="", icon='LOCKED')
-        mask = native_mask(stack, item) if item.kind == 'LAYER' else None
-        if mask:
-            op = body.operator('material.native_target', text="", icon='MOD_MASK',
-                               emboss=mask.uid == stack.active_uid, depress=mask.uid == stack.active_uid)
-            op.uid, op.channel = item.uid, 'mask'
-        value = body.row(align=True)
-        value.scale_x = .55
-        value.prop(item, 'opacity', text="", emboss=False)
-
-    def filter_items(self, _context, stack, propname):
-        entries = getattr(stack, propname)
-        index = {entry.uid: i for i, entry in enumerate(entries)}
-        shown = [index[item.uid] for item, _ in native_rows(stack)
-                 if self.filter_name.lower() in item.name.lower()]
-        flags = [0] * len(entries)
-        for i in shown:
-            flags[i] = self.bitflag_filter_item
-        order = [0] * len(entries)
-        for position, i in enumerate(shown + [i for i in range(len(entries)) if not flags[i]]):
-            order[i] = position
-        return flags, order
 
 
 class MATERIAL_MT_native_add(Menu):
@@ -1261,8 +1199,7 @@ def draw_native_paint(layout, context, material, *, compact=False):
 
     selected = native_selection(stack)
     row = layout.row()
-    row.template_list("MATERIAL_UL_native_layers", "popover" if compact else "", stack, "entries",
-                      stack, "active_index", rows=5)
+    row.column().template_material_paint_layers(material)
     col = row.column(align=True)
     col.menu("MATERIAL_MT_native_add", text="", icon='ADD')
     sub = col.column(align=True)
@@ -1411,7 +1348,6 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
 
 
 classes = (
-    MATERIAL_UL_native_layers,
     MATERIAL_MT_native_add,
     MATERIAL_MT_native_layer,
     MATERIAL_MT_native_effects,
