@@ -111,9 +111,30 @@ static bool rna_native_paint_editable(ID *id, ReportList *reports)
   return true;
 }
 
-static void rna_native_paint_init(ID *id, MaterialPaintData * /*stack*/, ReportList *reports, int size)
+static bool rna_native_paint_unlocked(ID *id, ReportList *reports)
 {
   if (!rna_native_paint_editable(id, reports)) {
+    return false;
+  }
+  if (bke::material_paint::set_locked(id_cast<Material *>(id)->native_paint)) {
+    BKE_report(reports, RPT_ERROR, bke::material_paint::set_locked_message);
+    return false;
+  }
+  return true;
+}
+
+static int rna_native_paint_item_editable(const PointerRNA *ptr, const char **r_info)
+{
+  if (bke::material_paint::set_locked(id_cast<Material *>(ptr->owner_id)->native_paint)) {
+    *r_info = N_("This material is locked. Unlock it first");
+    return 0;
+  }
+  return PROP_EDITABLE;
+}
+
+static void rna_native_paint_init(ID *id, MaterialPaintData * /*stack*/, ReportList *reports, int size)
+{
+  if (!rna_native_paint_unlocked(id, reports)) {
     return;
   }
   if (const char *error = bke::material_paint::initialize(*id_cast<Material *>(id), size)) {
@@ -134,7 +155,7 @@ static PaintStackItem *rna_native_paint_add(ID *id,
                                             Image *image,
                                             const char *uid)
 {
-  if (!rna_native_paint_editable(id, reports)) {
+  if (!rna_native_paint_unlocked(id, reports)) {
     return nullptr;
   }
   PaintStackItem *item;
@@ -153,7 +174,7 @@ static void rna_native_paint_remove(ID *id,
                                     ReportList *reports,
                                     PointerRNA *ptr)
 {
-  if (!rna_native_paint_editable(id, reports)) {
+  if (!rna_native_paint_unlocked(id, reports)) {
     return;
   }
   auto &item = *static_cast<PaintStackItem *>(ptr->data);
@@ -325,7 +346,7 @@ static int rna_native_paint_name_editable(const PointerRNA *ptr, const char **r_
   if (ELEM(item->kind, PAINT_STACK_LAYER, PAINT_STACK_GROUP) &&
       !(item->flags & bke::material_paint::Locked))
   {
-    return PROP_EDITABLE;
+    return rna_native_paint_item_editable(ptr, r_info);
   }
   *r_info = N_("Only unlocked layers and groups can be renamed");
   return 0;
@@ -361,6 +382,15 @@ static void rna_native_paint_flags_update(Main *bmain, Scene *scene, PointerRNA 
     BKE_texpaint_slot_refresh_cache(scene, material, nullptr);
   }
   rna_native_paint_update(bmain, scene, ptr);
+}
+
+static void rna_native_paint_lock_update(Main * /*bmain*/, Scene *scene, PointerRNA *ptr)
+{
+  Material *material = id_cast<Material *>(ptr->owner_id);
+  if (scene && material->native_paint.active_uid[0]) {
+    BKE_texpaint_slot_refresh_cache(scene, material, nullptr);
+  }
+  DEG_id_tag_update(&material->id, ID_RECALC_SHADING);
 }
 
 static void rna_Material_texpaint_begin(CollectionPropertyIterator *iter, PointerRNA *ptr)
@@ -1254,10 +1284,12 @@ static void rna_def_native_paint(BlenderRNA *brna)
   RNA_def_property_clear_flag(prop, PROP_EDITABLE);
   prop = RNA_def_property(srna, "opacity", PROP_FLOAT, PROP_FACTOR);
   RNA_def_property_range(prop, 0, 1);
+  RNA_def_property_editable_func(prop, "rna_native_paint_item_editable");
   RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
 
   prop = RNA_def_property(srna, "value", PROP_FLOAT, PROP_NONE);
   RNA_def_property_array(prop, 4);
+  RNA_def_property_editable_func(prop, "rna_native_paint_item_editable");
   RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
 
   /* Typed views of the same value for color and scalar fills. */
@@ -1266,11 +1298,13 @@ static void rna_def_native_paint(BlenderRNA *brna)
   RNA_def_property_array(prop, 3);
   RNA_def_property_range(prop, 0, 1);
   RNA_def_property_ui_text(prop, "Color", "Uniform color of this layer");
+  RNA_def_property_editable_func(prop, "rna_native_paint_item_editable");
   RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
   prop = RNA_def_property(srna, "factor", PROP_FLOAT, PROP_FACTOR);
   RNA_def_property_float_sdna(prop, nullptr, "value[0]");
   RNA_def_property_range(prop, 0, 1);
   RNA_def_property_ui_text(prop, "Value", "Uniform value of this channel");
+  RNA_def_property_editable_func(prop, "rna_native_paint_item_editable");
   RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
 
   prop = RNA_def_property(srna, "rotation", PROP_FLOAT, PROP_ANGLE);
@@ -1278,6 +1312,7 @@ static void rna_def_native_paint(BlenderRNA *brna)
       prop, "rna_native_paint_rotation_get", "rna_native_paint_rotation_set", nullptr);
   RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_ui_text(prop, "Rotation", "Rotation of this image or pattern");
+  RNA_def_property_editable_func(prop, "rna_native_paint_item_editable");
   RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
 
   static const EnumPropertyItem blends[] = {
@@ -1292,6 +1327,7 @@ static void rna_def_native_paint(BlenderRNA *brna)
   prop = RNA_def_property(srna, "blend", PROP_ENUM, PROP_NONE);
   RNA_def_property_enum_sdna(prop, nullptr, "blend");
   RNA_def_property_enum_items(prop, blends);
+  RNA_def_property_editable_func(prop, "rna_native_paint_item_editable");
   RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
   /* Mask operations use the blend slot on effect and anchor records. */
   static const EnumPropertyItem operations[] = {
@@ -1305,6 +1341,7 @@ static void rna_def_native_paint(BlenderRNA *brna)
   prop = RNA_def_property(srna, "mask_operation", PROP_ENUM, PROP_NONE);
   RNA_def_property_enum_sdna(prop, nullptr, "blend");
   RNA_def_property_enum_items(prop, operations);
+  RNA_def_property_editable_func(prop, "rna_native_paint_item_editable");
   RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
   for (const auto &[identifier, flag] : {
            std::pair{"hidden", bke::material_paint::Hidden},
@@ -1319,6 +1356,7 @@ static void rna_def_native_paint(BlenderRNA *brna)
   {
     prop = RNA_def_property(srna, identifier, PROP_BOOLEAN, PROP_NONE);
     RNA_def_property_boolean_sdna(prop, nullptr, "flags", flag);
+    RNA_def_property_editable_func(prop, "rna_native_paint_item_editable");
     RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_flags_update");
   }
   prop = RNA_def_property(srna, "is_expanded", PROP_BOOLEAN, PROP_NONE);
@@ -1356,6 +1394,13 @@ static void rna_def_native_paint(BlenderRNA *brna)
   RNA_def_property_flag(prop, PROP_CONTEXT_UPDATE);
   RNA_def_property_update(
       prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_active_index_update");
+  prop = RNA_def_property(srna, "locked", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_sdna(prop, nullptr, "flags", MATERIAL_PAINT_LOCKED);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_ui_text(
+      prop, "Lock Material Paint", "Protect all paint and layers of this material from changes");
+  RNA_def_property_ui_icon(prop, ICON_UNLOCKED, 1);
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_lock_update");
   prop = RNA_def_property(srna, "is_valid", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_boolean_funcs(prop, "rna_native_paint_valid_get", nullptr);
   RNA_def_property_clear_flag(prop, PROP_EDITABLE);

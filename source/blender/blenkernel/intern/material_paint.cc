@@ -81,8 +81,11 @@ PaintStackItem *find(const MaterialPaintData &stack, const char *uid)
   return nullptr;
 }
 
-static bool locked(const PaintStackItem *item)
+static bool locked(const MaterialPaintData &stack, const PaintStackItem *item)
 {
+  if (set_locked(stack)) {
+    return true;
+  }
   /* Only follow ancestors toward the start of the list, even for malformed files. */
   for (;;) {
     if (item->flags & Locked) {
@@ -112,7 +115,7 @@ Image *active_image(const MaterialPaintData &stack)
   if (!item || !item->image) {
     return nullptr;
   }
-  return locked(item) ? nullptr : item->image;
+  return locked(stack, item) ? nullptr : item->image;
 }
 
 Image *channel_image(const MaterialPaintData &stack, const StringRef role)
@@ -135,7 +138,7 @@ Image *channel_image(const MaterialPaintData &stack, const StringRef role)
     }
     for (const PaintStackItem &item : stack.items) {
       if (item.kind == PAINT_STACK_TARGET && STREQ(item.parent_uid, channel.uid)) {
-        return locked(&item) ? nullptr : item.image;
+        return locked(stack, &item) ? nullptr : item.image;
       }
     }
   }
@@ -145,7 +148,7 @@ Image *channel_image(const MaterialPaintData &stack, const StringRef role)
 bool image_locked(const MaterialPaintData &stack, const Image &image)
 {
   for (const PaintStackItem &item : stack.items) {
-    if (item.image == &image && (stack.version != format_version || locked(&item))) {
+    if (item.image == &image && (stack.version != format_version || locked(stack, &item))) {
       return true;
     }
   }
@@ -647,7 +650,7 @@ static const char *plan_move(const MaterialPaintData &stack,
                                  location == MoveLocation::Into   ? target :
                                  target->parent_uid[0]            ? find(stack, target->parent_uid) :
                                                                     nullptr;
-  if (locked(&item)) {
+  if (locked(stack, &item)) {
     return "Unlock the layer and its parents first";
   }
   for (const PaintStackItem *it = parent; it; it = find(stack, it->parent_uid)) {
@@ -655,7 +658,7 @@ static const char *plan_move(const MaterialPaintData &stack,
       return "Cannot move a group into itself";
     }
   }
-  if (parent && locked(parent)) {
+  if (parent && locked(stack, parent)) {
     return "Unlock the destination group first";
   }
 

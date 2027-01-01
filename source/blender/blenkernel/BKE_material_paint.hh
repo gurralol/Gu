@@ -48,6 +48,12 @@ void mark_sources_saved(Image &image);
 Image *active_image(const MaterialPaintData &stack);
 /** Unlocked canvas with this role on the layer of the active canvas, when a canvas is active. */
 Image *channel_image(const MaterialPaintData &stack, StringRef role);
+/** The whole texture set is protected, not only some layers. */
+inline bool set_locked(const MaterialPaintData &stack)
+{
+  return stack.flags & MATERIAL_PAINT_LOCKED;
+}
+inline constexpr const char *set_locked_message = "This material is locked. Unlock it first";
 bool image_locked(const MaterialPaintData &stack, const Image &image);
 
 /** All links point backwards. Parents and referenced sources must precede their consumers. */

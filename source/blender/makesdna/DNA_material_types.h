@@ -413,6 +413,12 @@ struct PaintStackItem {
   char _pad[4] = {};
 };
 
+/** #MaterialPaintData::flags. */
+enum eMaterialPaintFlag : int {
+  /** Nothing in this texture set can be painted or edited. */
+  MATERIAL_PAINT_LOCKED = 1 << 0,
+};
+
 struct MaterialPaintData {
   DNA_DEFINE_CXX_METHODS(MaterialPaintData)
 
@@ -421,6 +427,9 @@ struct MaterialPaintData {
   int resolution = 0;
   char active_uid[64] = {};
   ListBaseT<PaintStackItem> items = {nullptr, nullptr};
+  /** #eMaterialPaintFlag. */
+  int flags = 0;
+  char _pad[4] = {};
 };
 
 struct Material {

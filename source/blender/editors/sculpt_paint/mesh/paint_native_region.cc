@@ -841,6 +841,9 @@ const char *native_region_resolve(bContext *C,
     if (!selected[face] || !owners.add(mat)) {
       continue;
     }
+    if (bke::material_paint::set_locked(mat->native_paint)) {
+      return bke::material_paint::set_locked_message;
+    }
     Image *canvas = bke::material_paint::active_image(mat->native_paint);
     if (!canvas && !path.clone && path.stamp.placements.is_empty()) {
       return "Select an unlocked paint canvas on each texture set";

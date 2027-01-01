@@ -524,6 +524,7 @@ static const char *snapshot_copy(Main &main, Scene *scene, Material &source, con
   if (const char *error = copy_material_images(main, source, name, true, result, ids)) {
     return error;
   }
+  result->native_paint.flags &= ~MATERIAL_PAINT_LOCKED;
   if (revision > 0) {
     mark_revision(*result, revision);
   }
@@ -592,6 +593,7 @@ static const char *flatten_copy(
     return error;
   }
   MaterialPaintData &stack = result->native_paint;
+  stack.flags &= ~MATERIAL_PAINT_LOCKED;
   Vector<Image *> created;
   const auto bake = [&]() -> const char * {
     if (merge) {
@@ -2553,6 +2555,11 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
   }
   const auto action = LayerAction(RNA_enum_get(op->ptr, "action"));
   MaterialPaintData &stack = mat->native_paint;
+  /* Selecting and making independent copies leave the paint as it is. */
+  if (set_locked(stack) && !ELEM(action, Select, SnapshotCopy, MergeVisible, Flatten)) {
+    BKE_report(op->reports, RPT_ERROR, set_locked_message);
+    return OPERATOR_CANCELLED;
+  }
   if (action == Start) {
     if (const char *error = initialize(*mat, RNA_int_get(op->ptr, "resolution"))) {
       BKE_report(op->reports, RPT_ERROR, error);

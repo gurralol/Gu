@@ -18,6 +18,10 @@ project converter.
    start with 1001. Faces on a tile you left out show pink, and brushes skip
    them. To add tiles later, click the plus beside the resolution below the
    layers. Your paint stays as it is, and undo removes the new tiles.
+   An object with several materials also has **Start All Materials**. The material
+   list at the top then shows the size of each one, any problem, and a padlock.
+   Close the padlock to protect all paint and layers of that material. A brush
+   stroke can cross materials, and skips the locked ones.
 2. Paint in the 3D view. **Brush Paints On** decides what a stroke changes:
    Color, Roughness, Metallic, Height or the Mask. A plus means the canvas is
    created when you click it. Value channels show a slider. The brush color

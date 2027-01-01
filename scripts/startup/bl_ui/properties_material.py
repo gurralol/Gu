@@ -37,6 +37,8 @@ class MATERIAL_UL_matslots(UIList):
 
         if ma:
             layout.prop(ma, "name", text="", emboss=False, icon_value=icon)
+            from bl_operators.paint_sets import draw_row
+            draw_row(layout, ma)
         else:
             layout.label(text="", icon_value=icon)
 
@@ -1045,6 +1047,10 @@ class MATERIAL_MT_native_no_canvas(Menu):
         layout = self.layout
         layout.operator_context = 'EXEC_DEFAULT'
         stack = context.object.active_material.native_paint
+        if stack.locked:
+            layout.label(text="This material is locked", icon='LOCKED')
+            layout.prop(stack, "locked")
+            return
         item = native_selection(stack)
         owner = item
         while owner and not owner.locked:
@@ -1259,6 +1265,7 @@ def draw_native_paint(layout, context, material, *, compact=False):
     row = layout.row()
     row.column().template_material_paint_layers(material)
     col = row.column(align=True)
+    col.enabled = not stack.locked
     col.menu("MATERIAL_MT_native_add", text="", icon='ADD')
     sub = col.column(align=True)
     sub.enabled = bool(selected)
@@ -1270,14 +1277,20 @@ def draw_native_paint(layout, context, material, *, compact=False):
     sub.enabled = bool(selected)
     native_command(sub, 'UP', "", icon='TRIA_UP', selected=True)
     native_command(sub, 'DOWN', "", icon='TRIA_DOWN', selected=True)
-    if any(e.is_isolated_out for e in stack.entries):
+    if stack.locked:
+        # Everything that changes paint is left out. Selecting, previewing and exporting still work.
+        layout.prop(stack, "locked", text="Locked. Click to Unlock", toggle=True)
+        selected = None
+    elif any(e.is_isolated_out for e in stack.entries):
         native_command(layout, 'SHOW_ALL', "Show All Layers", icon='HIDE_ON')
 
     if not material.get("_gu_native_live_v1"):
         row = layout.row()
         row.label(text="Live preview is off", icon='INFO')
         row.operator("paint.native_publish", text="Show on Model").live = True
-    if not selected:
+    if stack.locked:
+        pass
+    elif not selected:
         layout.label(text="Add a layer to start", icon='INFO')
     else:
         layout.prop(selected, 'opacity', text="Opacity", slider=True)
@@ -1289,13 +1302,13 @@ def draw_native_paint(layout, context, material, *, compact=False):
     if compact:
         return
 
-    if any(e.role in {'GRAPH_MAPS', 'SCULPT_MAPS'} for e in stack.entries):
+    if not stack.locked and any(e.role in {'GRAPH_MAPS', 'SCULPT_MAPS'} for e in stack.entries):
         head, body = native_section(layout, "gu_native_maps")
         head.label(text="Mesh Maps")
         if body:
             draw_native_maps(body.column(align=True), stack)
     baseline = material.get('_gu_native_asset_v1')
-    if hasattr(baseline, 'get') and isinstance(baseline.get('revision'), int):
+    if not stack.locked and hasattr(baseline, 'get') and isinstance(baseline.get('revision'), int):
         head, body = native_section(layout, "gu_native_asset")
         head.label(text=f"Asset Revision {baseline['revision']}")
         if body:
@@ -1314,7 +1327,8 @@ def draw_native_paint(layout, context, material, *, compact=False):
     row = layout.row()
     row.label(text=f"{stack.resolution} × {stack.resolution} px"
               + (f", UV tiles {', '.join(map(str, tiles[:4]))}{'…' if len(tiles) > 4 else ''}" if tiles != [1001] else ""))
-    row.operator("material.native_tiles", text="", icon='ADD')
+    if not stack.locked:
+        row.operator("material.native_tiles", text="", icon='ADD')
 
 
 def draw_native_layer(layout, context, stack, layer, compact):
@@ -1380,17 +1394,6 @@ def draw_native_layer(layout, context, stack, layer, compact):
 
 def draw_material_layers(layout, context, material, *, viewport=False):
     obj = context.object
-    materials = {slot.material for slot in obj.material_slots if slot.material}
-    if len(materials) > 1 and any(not mat.native_paint.version for mat in materials):
-        head, body = layout.panel("native_setup_sets", default_closed=True)
-        head.label(text="Set Up Materials")
-        if body:
-            for mat in sorted(materials, key=lambda mat: mat.name):
-                if not mat.native_paint.version:
-                    row = body.row(align=True)
-                    row.prop(mat, 'paint_checked', text=mat.name, translate=False)
-                    row.prop(mat, 'paint_resolution', text="")
-            body.operator("material.set_batch")
     if material.native_paint.version:
         draw_native_paint(layout, context, material, compact=viewport)
         return
@@ -1409,6 +1412,10 @@ def draw_material_layers(layout, context, material, *, viewport=False):
     op = layout.operator("material.native_start", text="Start Painting", icon='TPAINT_HLT')
     op.resolution = material.paint_resolution
     op.tiles = material.paint_tiles
+    from bl_operators.paint_sets import waiting
+    others = len(waiting(obj))
+    if others > 1:
+        layout.operator("material.start_all", text=f"Start All {others} Materials").resolution = material.paint_resolution
 
 
 class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):

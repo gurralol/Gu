@@ -704,6 +704,9 @@ class SurfaceOperator:
         if not painted_stack(context):
             cls.poll_message_set("Start painting this material first")
             return False
+        if painted_stack(context).locked:
+            cls.poll_message_set("This material is locked")
+            return False
         return True
 
 

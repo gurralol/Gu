@@ -257,6 +257,10 @@ wmOperatorStatus tiles_exec(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, "Start painting on this material first");
     return OPERATOR_CANCELLED;
   }
+  if (bke::material_paint::set_locked(material->native_paint)) {
+    BKE_report(op->reports, RPT_ERROR, bke::material_paint::set_locked_message);
+    return OPERATOR_CANCELLED;
+  }
   Vector<int> tiles = bke::material_paint::tile_numbers(material->native_paint);
   const int64_t previous = tiles.size();
   if (const char *error = native_parse_tiles(RNA_string_get(op->ptr, "tiles"), tiles)) {

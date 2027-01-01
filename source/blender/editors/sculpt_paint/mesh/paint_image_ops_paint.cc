@@ -1044,6 +1044,15 @@ static bool offer_native_target(bContext *C)
   {
     return false;
   }
+  if (bke::material_paint::set_locked(mat->native_paint)) {
+    /* The stroke skips this texture set and can still reach the others. */
+    for (const int slot : IndexRange(1, ob->totcol)) {
+      const Material *other = BKE_object_material_get(ob, slot);
+      if (other && bke::material_paint::active_image(other->native_paint)) {
+        return false;
+      }
+    }
+  }
   bool uvs, has_mat, tex, stencil;
   if (ED_paint_proj_mesh_data_check(*CTX_data_scene(C), *ob, &uvs, &has_mat, &tex, &stencil) ||
       tex || !uvs || !has_mat)

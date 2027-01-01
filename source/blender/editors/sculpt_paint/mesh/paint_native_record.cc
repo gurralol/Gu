@@ -1152,6 +1152,10 @@ static wmOperatorStatus record_exec(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, "Select a local paint material");
     return OPERATOR_CANCELLED;
   }
+  if (bke::material_paint::set_locked(material->native_paint)) {
+    BKE_report(op->reports, RPT_ERROR, bke::material_paint::set_locked_message);
+    return OPERATOR_CANCELLED;
+  }
   if (const char *error = record(C, *op, *material, *object)) {
     BKE_report(op->reports, RPT_ERROR, error);
     return OPERATOR_CANCELLED;
