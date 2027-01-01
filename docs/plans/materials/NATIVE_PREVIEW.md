@@ -46,7 +46,9 @@ before any pixels change. The recorder uses circular dabs with brush radius,
 spacing, strength and pressure. Choose Line to join the press and release
 positions using the starting pressure. Space and Dots follow the drag.
 There is no brush preview during the drag.
-Patterned tips and other tools require ordinary painting.
+The 3D Viewport also accepts still image mask tips with View Plane mapping,
+fixed rotation and no mask pressure mapping. Choose Anchored and drag to
+set the stamp radius. Color textures still require ordinary painting.
 
 Viewport recording stores the projected coverage per texel at release. Changing
 the view, object or brush afterward does not move the stroke. For a gesture

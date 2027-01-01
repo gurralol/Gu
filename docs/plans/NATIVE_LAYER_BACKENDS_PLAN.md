@@ -80,7 +80,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.4d Migrate eligible legacy Draw and erase records on independent originals, including UV and projected histories. Verify byte-exact native replay before returning a converted copy.
 - [x] 16.4e Restore the recorded Image Editor canvas after undo and redo without changing unrelated or pinned editors.
 - [x] 16.4f Record straight lines in Image Editor and projected paint with brush-independent replay and cancellation.
-- [ ] 16.4g Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
+- [x] 16.4g Record image mask tips and anchored stamps on projected surfaces with frozen coverage.
+- [ ] 16.4h Move clone, textured stamps, paths and other surface tools onto native transactions. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -590,6 +591,12 @@ twelve dabs and could erase the previous path. Each gesture now starts
 empty. Escape, Ctrl erase, redo, replay after brush and view changes,
 and ordinary strokes after disarming passed. Lines use starting pressure
 and commit at release without an in-progress preview.
+
+16.4g — Projected recording now samples fixed View Plane image masks.
+A half-black stamp reduced coverage as expected, survived removal of its
+texture and replayed exactly after reopen. Missing images and random
+mapping were refused. Foreground anchored cancellation, detour, erase,
+undo, redo, brush change and disarm passed. Color textures remain pending.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -172,6 +172,37 @@ with bpy.context.temp_override(**ctx):
     record(stroke=[point], project=True, color=(.2, .5, .8))
     after = pixels()
     assert np.count_nonzero(after != before) > 40
+    record(action='TOGGLE')
+    np.testing.assert_array_equal(pixels(), before)
+    pattern = bpy.data.images.new("Half Mask", width=64, height=64)
+    values = np.ones((64, 64, 4), dtype=np.float32)
+    values[:, :32, :3] = 0
+    pattern.pixels.foreach_set(values.ravel())
+    pattern.update()
+    from bl_operators.material_shelf_io import equip_image
+    equip_image(bpy.context, pattern, dict(kind='stamp', title="Half Stamp"))
+    brush = bpy.context.tool_settings.image_paint.brush
+    tip = brush.mask_texture
+    assert tip.image == pattern
+    tip.image = None
+    rejected(stroke=[point], project=True)
+    tip.image = pattern
+    brush.mask_texture_slot.mask_map_mode = 'RANDOM'
+    rejected(stroke=[point], project=True)
+    brush.mask_texture_slot.mask_map_mode = 'VIEW_PLANE'
+    record(stroke=[point], project=True, color=(.2, .5, .8))
+    stamped = pixels()
+    coverage = stamped[:, 3::4].sum() / after[:, 3::4].sum()
+    assert .35 < coverage < .65, coverage
+    assert np.all(stamped[:, 3::4] <= after[:, 3::4])
+    brush.mask_texture = None
+    bpy.data.textures.remove(tip)
+    bpy.data.images.remove(pattern)
+    record(action='TOGGLE', index=1)
+    np.testing.assert_array_equal(pixels(), before)
+    record(action='TOGGLE', index=1)
+    np.testing.assert_array_equal(pixels(), stamped)
+    print("PASS projected image mask, invalid mapping and missing tip refusal, independent replay")
 mesh.use_paint_mask = False
 bpy.ops.paint.texture_paint_toggle()
 bpy.context.object.rotation_euler.y = .3
@@ -179,6 +210,9 @@ with tempfile.TemporaryDirectory() as folder:
     path = str(Path(folder) / "projection.blend")
     assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
     assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    np.testing.assert_array_equal(pixels(), stamped)
+    record(action='TOGGLE', index=1)
+    record(action='TOGGLE', index=0)
     np.testing.assert_array_equal(pixels(), after)
     rejected(action='EDIT', scale=2)
     record(action='EDIT', strength=.1)

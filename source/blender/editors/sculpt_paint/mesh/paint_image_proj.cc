@@ -58,6 +58,9 @@
 #include "DNA_scene_types.h"
 #include "DNA_screen_types.h"
 #include "DNA_space_types.h"
+#include "DNA_texture_types.h"
+
+#include "RE_texture.h"
 
 #include "BKE_attribute.h"
 #include "BKE_attribute.hh"
@@ -6647,10 +6650,20 @@ const char *paint_proj_record(bContext *C,
   ImagePaintSettings &settings = scene.toolsettings->imapaint;
   const Brush *brush = BKE_paint_brush(&settings.paint);
   if (!brush || brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW || brush->mtex.tex ||
-      brush->mask_mtex.tex || settings.mode != IMAGEPAINT_MODE_MATERIAL ||
+      settings.mode != IMAGEPAINT_MODE_MATERIAL ||
       !ED_paint_proj_mesh_data_check(scene, object, nullptr, nullptr, nullptr, nullptr))
   {
-    return "Select a plain Draw brush and a material canvas on a UV mesh";
+    return "Select a Draw brush without a color texture and a material canvas on a UV mesh";
+  }
+  const MTex &mask = brush->mask_mtex;
+  if (Tex *tex = mask.tex) {
+    if (mask.brush_map_mode != MTEX_MAP_MODE_VIEW || mask.brush_angle_mode ||
+        brush->mask_pressure || tex->type != TEX_IMAGE || tex->use_nodes || !tex->ima ||
+        !ELEM(tex->ima->source, IMA_SRC_FILE, IMA_SRC_GENERATED) ||
+        !BKE_image_has_ibuf(tex->ima, &tex->iuser))
+    {
+      return "Use a still image mask with View Plane mapping and fixed rotation and pressure";
+    }
   }
   CTX_data_ensure_evaluated_depsgraph(C);
   auto *handle = static_cast<ProjStrokeHandle *>(paint_proj_new_stroke(
@@ -6664,6 +6677,10 @@ const char *paint_proj_record(bContext *C,
   /* Retain the strongest sample at a seam for each dab. Each subsequent dab
    * accumulates over earlier coverage. Pixels are resolved once, on release. */
   using Texel = std::pair<Image *, int64_t>;
+  /* Sample relative to each resolved dab without changing the live paint
+   * cursor. Only coverage is saved, never a link to the current brush. */
+  ImagePool *pool = mask.tex ? BKE_image_pool_new() : nullptr;
+  const float c = std::cos(mask.rot), s = std::sin(mask.rot);
   Map<Texel, float> result;
   Map<Texel, float> stamp;
   const char *error = nullptr;
@@ -6702,7 +6719,22 @@ const char *paint_proj_record(bContext *C,
           const int tile = target.ima->source == IMA_SRC_TILED ? target.iuser.tile : 1001;
           const Texel key(target.ima, int64_t(tile) * area + pixel.y_px * stride + pixel.x_px);
           const float falloff = std::clamp((1 - d) * std::clamp(dab.z, 1.0f, 12.0f), 0.0f, 1.0f);
-          const float weight = falloff * dab.w * (float(pixel.mask) / 65535.0f);
+          float weight = falloff * dab.w * (float(pixel.mask) / 65535.0f);
+          if (mask.tex) {
+            const float2 delta = (float2(pixel.projCoSS) - point) / dab.z;
+            const float3 co(c * delta.x + s * delta.y, c * delta.y - s * delta.x, 0);
+            float4 rgba;
+            float intensity = 0;
+            RE_texture_evaluate(&mask, co, 0, pool, false, false, &intensity, rgba);
+            if (!std::isfinite(intensity)) {
+              error = "Invalid brush mask intensity";
+              break;
+            }
+            if (intensity <= 0) {
+              continue;
+            }
+            weight *= std::min(intensity, 1.0f);
+          }
           float &value = stamp.lookup_or_add(key, 0.0f);
           value = std::max(value, weight);
           if (stamp.size() > 1048576) {
@@ -6729,6 +6761,9 @@ const char *paint_proj_record(bContext *C,
       error = "Split the projected stroke into smaller parts";
       break;
     }
+  }
+  if (pool) {
+    BKE_image_pool_free(pool);
   }
   paint_proj_stroke_done(handle, nullptr);
   if (error || result.is_empty()) {

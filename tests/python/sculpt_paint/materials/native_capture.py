@@ -23,6 +23,7 @@ def exercise():
     ctx.preferences.experimental.use_3d_texture_paint = False
     project = '--3d' in sys.argv
     line = '--line' in sys.argv
+    stamp = '--stamp' in sys.argv
     if project:
         region = next(r for r in area.regions if r.type == 'WINDOW')
         with ctx.temp_override(area=area, region=region):
@@ -43,6 +44,16 @@ def exercise():
         assert bpy.ops.paint.native_record_draw.poll()
         if line:
             ctx.tool_settings.image_paint.brush.stroke_method = 'LINE'
+        if stamp:
+            from bl_operators.material_shelf_io import equip_image
+            assert project
+            pattern = bpy.data.images.new("Stamp", width=64, height=64)
+            values = np.ones((64, 64, 4), dtype=np.float32)
+            values[:, :32, :3] = 0
+            pattern.pixels.foreach_set(values.ravel())
+            pattern.update()
+            equip_image(ctx, pattern, dict(kind='stamp', title="Recorded Stamp"))
+            assert ctx.tool_settings.image_paint.brush.stroke_method == 'ANCHORED'
         ctx.tool_settings.image_paint.unified_paint_settings.color = (.8, .3, .1)
         bpy.ops.ed.undo_push(message="Before recording")
 
@@ -70,21 +81,21 @@ def exercise():
         assert not any(op.bl_idname == name for op in window.modal_operators)
 
     before = np.array(canvas().pixels[:])
-    yield from gesture(cancel=True, detour=line)
+    yield from gesture(cancel=True, detour=line or stamp)
     np.testing.assert_array_equal(canvas().pixels[:], before)
     assert '_gu_native_dabs' not in canvas()
     yield from gesture()
     first = np.array(canvas().pixels[:])
     assert np.any(first != before)
     assert canvas()['_gu_native_dabs']['count'] == 1
-    if line:
+    if line or stamp:
         assert bpy.ops.ed.undo() == {'FINISHED'}
         yield .45
         np.testing.assert_array_equal(canvas().pixels[:], before)
         yield from gesture(detour=True)
         np.testing.assert_array_equal(canvas().pixels[:], first)
         assert canvas()['_gu_native_dabs']['count'] == 1
-        print("PASS recorded line ignores cursor detour", flush=True)
+        print("PASS recorded", "stamp" if stamp else "line", "ignores cursor detour", flush=True)
     if not project:
         assert area.spaces.active.image == canvas()
     else:
@@ -99,7 +110,9 @@ def exercise():
     yield .45
     np.testing.assert_array_equal(canvas().pixels[:], erased)
     settings = ctx.tool_settings.image_paint.unified_paint_settings
-    if line:
+    if stamp:
+        ctx.tool_settings.image_paint.brush.mask_texture = None
+    if line or stamp:
         ctx.tool_settings.image_paint.brush.stroke_method = 'SPACE'
     settings.color = (0, 0, 1)
     settings.size = 31

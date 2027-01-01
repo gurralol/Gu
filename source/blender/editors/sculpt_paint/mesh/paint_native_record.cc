@@ -620,6 +620,8 @@ struct Capture {
   int count = 0;
   bool project;
   bool line;
+  bool anchored;
+  bool edge_to_edge;
 };
 
 static Material *capture_material(bContext *C)
@@ -671,6 +673,21 @@ static bool capture_sample(bContext *C, wmOperator &op, const wmEvent &event, co
     capture.last_pressure = pressure;
   }
   const float distance = math::distance(point, capture.last);
+  if (capture.anchored) {
+    if (!capture.count++) {
+      return true;
+    }
+    const float radius = capture.edge_to_edge ? distance * 0.5f : distance;
+    if (radius > 0) {
+      const float2 center = capture.edge_to_edge ? (point + capture.last) * 0.5f : capture.last;
+      PointerRNA dab;
+      RNA_collection_add(op.ptr, "stroke", &dab);
+      RNA_float_set_array(&dab, "mouse", center);
+      RNA_float_set(&dab, "size", radius);
+      RNA_float_set(&dab, "pressure", capture.pressure_alpha ? capture.last_pressure : 1);
+    }
+    return true;
+  }
   const View2D &view = CTX_wm_region(C)->v2d;
   while (capture.remaining <= distance) {
     if (++capture.count > max_dabs) {
@@ -717,7 +734,7 @@ static wmOperatorStatus capture_modal(bContext *C, wmOperator *op, const wmEvent
     return OPERATOR_CANCELLED;
   }
   const bool release = event->type == LEFTMOUSE && event->val == KM_RELEASE;
-  if ((release || (!capture.line && ELEM(event->type, MOUSEMOVE, INBETWEEN_MOUSEMOVE))) &&
+  if ((release || (!capture.line && !capture.anchored && ELEM(event->type, MOUSEMOVE, INBETWEEN_MOUSEMOVE))) &&
       !capture_sample(C, *op, *event, material->native_paint.resolution))
   {
     BKE_report(op->reports, RPT_ERROR, "Recorded stroke too long");
@@ -738,12 +755,15 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
   const Brush *brush = paint ? BKE_paint_brush(paint) : nullptr;
   if (!brush || brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW ||
       !ELEM(brush->blend, IMB_BLEND_MIX, IMB_BLEND_ERASE_ALPHA) || brush->mtex.tex ||
-      brush->mask_mtex.tex)
+      (brush->mask_mtex.tex && !CTX_wm_view3d(C)))
   {
     BKE_report(op->reports, RPT_ERROR, "Select a plain Draw brush or pause recording");
     return OPERATOR_CANCELLED;
   }
-  if (!ELEM(brush->stroke_method, BRUSH_STROKE_SPACE, BRUSH_STROKE_DOTS, BRUSH_STROKE_LINE)) {
+  const bool anchored = brush->stroke_method == BRUSH_STROKE_ANCHORED && CTX_wm_view3d(C);
+  if (!anchored &&
+      !ELEM(brush->stroke_method, BRUSH_STROKE_SPACE, BRUSH_STROKE_DOTS, BRUSH_STROKE_LINE))
+  {
     BKE_report(op->reports, RPT_ERROR, "Choose Space, Dots or Line for recorded strokes");
     return OPERATOR_CANCELLED;
   }
@@ -752,6 +772,8 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
   RNA_collection_clear(op->ptr, "stroke");
   Capture *capture = MEM_new<Capture>(__func__);
   capture->line = brush->stroke_method == BRUSH_STROKE_LINE;
+  capture->anchored = anchored;
+  capture->edge_to_edge = brush->flag & BRUSH_EDGE_TO_EDGE;
   op->customdata = capture;
   capture->project = CTX_wm_view3d(C) != nullptr;
   RNA_boolean_set(op->ptr, "project", capture->project);
@@ -766,6 +788,7 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
   RNA_boolean_set(op->ptr, "erase", (event->modifier & KM_CTRL) || brush->blend == IMB_BLEND_ERASE_ALPHA);
   capture_sample(C, *op, *event, material.native_paint.resolution);
   ED_workspace_status_text(C,
+                           anchored ? "Recording stamp | Release to apply | Esc to cancel" :
                            capture->line ? "Recording line | Release to apply | Esc to cancel" :
                                            "Recording dabs | Release to apply | Esc to cancel");
   WM_event_add_modal_handler(C, op);
