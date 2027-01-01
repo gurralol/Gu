@@ -20,6 +20,7 @@
 #  include "BLI_winstuff.hh"
 #endif
 
+#include "BLI_map.hh"
 #include "BLI_array.hh"
 #include "BLI_vector.hh"
 #include "BLI_linklist.hh"
@@ -346,6 +347,7 @@ struct ProjPaintState {
   int image_tot;
   /** Fail before the first dab if a participating native canvas cannot be used. */
   bool invalid_native_target;
+  bool record_only;
 
   /* The following are all updated for symmetry passes. */
   /** verts projected into floating point screen space. */
@@ -2042,6 +2044,16 @@ static ProjPixel *project_paint_uvpixel_init(const ProjPaintState *ps,
 
   BLI_assert(ps->pixel_sizeof == project_paint_pixel_sizeof(ps->brush_type));
   projPixel = static_cast<ProjPixel *>(BLI_memarena_alloc(arena, ps->pixel_sizeof));
+
+  /* Reading projected coverage has no pixel writes and no undo tiles. */
+  if (ps->record_only) {
+    copy_v2_v2(projPixel->projCoSS, pixelScreenCo);
+    projPixel->x_px = x_px;
+    projPixel->y_px = y_px;
+    projPixel->image_index = projima - ps->projImages;
+    projPixel->mask = ushort(mask * 65535);
+    return projPixel;
+  }
 
   /* calculate the undo tile offset of the pixel, used to store the original
    * pixel color and accumulated mask if any */
@@ -6619,6 +6631,116 @@ void paint_proj_stroke_done(void *ps_handle_p, wmPaintCursor *cursor)
     WM_paint_cursor_end(cursor);
   }
 }
+
+const char *paint_proj_record(bContext *C,
+                              ReportList *reports,
+                              Object &object,
+                              Image &image,
+                              const int resolution,
+                              const Span<float4> dabs,
+                              Vector<float4> &coverage)
+{
+  if (dabs.is_empty() || !CTX_wm_view3d(C) || !CTX_wm_region_view3d(C) ||
+      object.type != OB_MESH || !(object.mode & OB_MODE_TEXTURE_PAINT))
+  {
+    return "Select a textured mesh in the 3D viewport";
+  }
+  Scene &scene = *CTX_data_scene(C);
+  ImagePaintSettings &settings = scene.toolsettings->imapaint;
+  const Brush *brush = BKE_paint_brush(&settings.paint);
+  if (!brush || brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW || brush->mtex.tex ||
+      brush->mask_mtex.tex || settings.mode != IMAGEPAINT_MODE_MATERIAL ||
+      !ED_paint_proj_mesh_data_check(scene, object, nullptr, nullptr, nullptr, nullptr))
+  {
+    return "Select a plain Draw brush and a material canvas on a UV mesh";
+  }
+  CTX_data_ensure_evaluated_depsgraph(C);
+  auto *handle = static_cast<ProjStrokeHandle *>(paint_proj_new_stroke(
+      C, &object, dabs.first(), BrushStrokeMode::Normal, BrushSwitchMode::None, 0, reports));
+  if (!handle) {
+    return "Cannot initialize recorded projection";
+  }
+  const int64_t area = int64_t(resolution) * resolution;
+  /* Retain the strongest sample at a seam for each dab. Each subsequent dab
+   * accumulates over earlier coverage. Pixels are resolved once, on release. */
+  Map<int64_t, float> result;
+  Map<int64_t, float> stamp;
+  const char *error = nullptr;
+  for (const float4 &dab : dabs) {
+    stamp.clear();
+    for (int view = 0; view < handle->ps_views_tot; view++) {
+      ProjPaintState *ps = handle->ps_views[view];
+      ps->record_only = true;
+      ps->brush_size = dab.z;
+      const float2 point(dab.x, dab.y);
+      if (!project_bucket_iter_init(ps, point)) {
+        continue;
+      }
+      int index;
+      rctf bounds;
+      while (project_bucket_iter_next(ps, &index, &bounds, point)) {
+        if (ps->bucketFlags[index] == PROJ_BUCKET_NULL) {
+          rctf clip = bounds;
+          clip.xmin -= PROJ_PIXEL_TOLERANCE;
+          clip.xmax += PROJ_PIXEL_TOLERANCE;
+          clip.ymin -= PROJ_PIXEL_TOLERANCE;
+          clip.ymax += PROJ_PIXEL_TOLERANCE;
+          project_bucket_init(ps, 0, index, &clip, &bounds);
+        }
+        for (LinkNode *node = ps->bucketRect[index]; node; node = node->next) {
+          const auto &pixel = *static_cast<const ProjPixel *>(node->link);
+          const ProjPaintImage &target = ps->projImages[pixel.image_index];
+          const float d = math::distance(point, float2(pixel.projCoSS)) / dab.z;
+          if (d >= 1 || !pixel.mask) {
+            continue;
+          }
+          if (target.ima != &image) {
+            error = "Keep recorded strokes on a single canvas";
+            break;
+          }
+          const int tile = image.source == IMA_SRC_TILED ? target.iuser.tile : 1001;
+          const int64_t key = int64_t(tile) * area + pixel.y_px * resolution + pixel.x_px;
+          const float falloff = std::clamp((1 - d) * std::clamp(dab.z, 1.0f, 12.0f), 0.0f, 1.0f);
+          const float weight = falloff * dab.w * (float(pixel.mask) / 65535.0f);
+          float &value = stamp.lookup_or_add(key, 0.0f);
+          value = std::max(value, weight);
+          if (stamp.size() > 1048576) {
+            error = "Split the projected stroke into smaller parts";
+            break;
+          }
+        }
+        if (error) {
+          break;
+        }
+      }
+      if (error) {
+        break;
+      }
+    }
+    if (error) {
+      break;
+    }
+    for (const auto entry : stamp.items()) {
+      float &value = result.lookup_or_add(entry.key, 0.0f);
+      value += (1 - value) * entry.value;
+    }
+    if (result.size() > 1048576) {
+      error = "Split the projected stroke into smaller parts";
+      break;
+    }
+  }
+  paint_proj_stroke_done(handle, nullptr);
+  if (error || result.is_empty()) {
+    return error ? error : "No visible surface on the active canvas";
+  }
+  coverage.reserve(result.size());
+  for (const auto entry : result.items()) {
+    const int64_t pixel = entry.key % area;
+    coverage.append(float4(pixel % resolution, pixel / resolution, entry.key / area, entry.value));
+  }
+  return nullptr;
+}
+
 /* use project paint to re-apply an image */
 static wmOperatorStatus texture_paint_camera_project_exec(bContext *C, wmOperator *op)
 {

@@ -51,6 +51,9 @@ namespace {
 constexpr char history_key[] = "_gu_native_dabs";
 constexpr int max_records = 2048;
 constexpr int max_dabs = 32768;
+/** A zero scale identifies frozen projected texels (x, y, tile, coverage).
+ * Unlike UV dabs these can change strength, but cannot change radius. */
+constexpr int max_projected_pixels = 1048576;
 
 enum Action { Draw, Toggle, Edit, Arm };
 constexpr char arm_key[] = "_gu_record_canvas";
@@ -69,7 +72,7 @@ enum Field { Red, Green, Blue, Strength, Erase, Enabled, Scale, HeaderSize };
 static bool valid_stroke(const Span<float> record)
 {
   const int64_t length = record.size() - HeaderSize;
-  if (length <= 0 || length % 4 || length > max_dabs * 4 ||
+  if (length <= 0 || length % 4 || length > max_projected_pixels * 4 ||
       !std::all_of(record.begin(), record.end(), [](const float x) { return std::isfinite(x); }))
   {
     return false;
@@ -79,7 +82,20 @@ static bool valid_stroke(const Span<float> record)
       return false;
     }
   }
-  if (record[Scale] <= 0 || record[Scale] > 16) {
+  if (record[Scale] == 0) {
+    for (int i = HeaderSize; i < record.size(); i += 4) {
+      if (record[i] < 0 || record[i] >= 8192 || std::floor(record[i]) != record[i] ||
+          record[i + 1] < 0 || record[i + 1] >= 8192 || std::floor(record[i + 1]) != record[i + 1] ||
+          record[i + 2] < 1001 || record[i + 2] > IMA_UDIM_MAX ||
+          std::floor(record[i + 2]) != record[i + 2] ||
+          record[i + 3] < 0 || record[i + 3] > 1)
+      {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (length > max_dabs * 4 || record[Scale] < 0.001f || record[Scale] > 16) {
     return false;
   }
   for (int i = HeaderSize; i < record.size(); i += 4) {
@@ -101,10 +117,15 @@ static const char *read_records(const IDProperty &history, Vector<Span<float>> &
   if (count < 0 || count > max_records) {
     return "Invalid stroke count";
   }
+  int64_t total = 0;
   for (int i = 0; i < count; i++) {
     const IDProperty *item = IDP_GetPropertyFromGroup(&history, std::to_string(i));
     if (!item || item->type != IDP_ARRAY || item->subtype != IDP_FLOAT || item->len < HeaderSize) {
       return "Missing stroke data";
+    }
+    total += item->len;
+    if (total > (64LL << 20)) {
+      return "Stroke records exceed the 256 MiB budget";
     }
     const Span<float> record(IDP_array_float_get(item), item->len);
     if (!valid_stroke(record)) {
@@ -115,14 +136,19 @@ static const char *read_records(const IDProperty &history, Vector<Span<float>> &
   return nullptr;
 }
 
-static const char *change_record(wmOperator &op, IDProperty &history)
+static const char *change_record(wmOperator &op,
+                                 IDProperty &history,
+                                 const Span<float4> projected)
 {
   const int count = *IDP_group_lookup_int(history, "count");
   const Action action = Action(RNA_enum_get(op.ptr, "action"));
   const int index = RNA_int_get(op.ptr, "index");
   if (action == Draw) {
-    const int length = RNA_collection_length(op.ptr, "stroke");
-    if (length < 1 || length > max_dabs || count >= max_records) {
+    const int length = projected.is_empty() ? RNA_collection_length(op.ptr, "stroke") :
+                                              int(projected.size());
+    if (length < 1 || length > (projected.is_empty() ? max_dabs : max_projected_pixels) ||
+        count >= max_records)
+    {
       return "Use 1 to 32768 dabs per stroke and up to 2048 strokes";
     }
     IDPropertyTemplate value{};
@@ -139,14 +165,20 @@ static const char *change_record(wmOperator &op, IDProperty &history)
     record[Erase] = RNA_boolean_get(op.ptr, "erase");
     record[Enabled] = 1;
     record[Scale] = RNA_float_get(op.ptr, "scale");
-    int i = HeaderSize;
-    RNA_BEGIN (op.ptr, sample, "stroke") {
-      RNA_float_get_array(&sample, "mouse", record + i);
-      record[i + 2] = RNA_float_get(&sample, "size");
-      record[i + 3] = RNA_float_get(&sample, "pressure");
-      i += 4;
+    if (!projected.is_empty()) {
+      record[Scale] = 0;
+      memcpy(record + HeaderSize, projected.data(), projected.size_in_bytes());
     }
-    RNA_END;
+    else {
+      int i = HeaderSize;
+      RNA_BEGIN (op.ptr, sample, "stroke") {
+        RNA_float_get_array(&sample, "mouse", record + i);
+        record[i + 2] = RNA_float_get(&sample, "size");
+        record[i + 3] = RNA_float_get(&sample, "pressure");
+        i += 4;
+      }
+      RNA_END;
+    }
     IDP_int_set(IDP_GetPropertyFromGroup(&history, "count"), count + 1);
     return nullptr;
   }
@@ -160,7 +192,12 @@ static const char *change_record(wmOperator &op, IDProperty &history)
   }
   else {
     record[Strength] = RNA_float_get(op.ptr, "strength");
-    record[Scale] = RNA_float_get(op.ptr, "scale");
+    if (record[Scale] != 0) {
+      record[Scale] = RNA_float_get(op.ptr, "scale");
+    }
+    else if (RNA_float_get(op.ptr, "scale") != 1) {
+      return "Projected coverage has a fixed radius";
+    }
   }
   return nullptr;
 }
@@ -181,6 +218,12 @@ static void replay(MutableSpan<T> pixels,
     }
     ink.fill(0);
     for (int i = HeaderSize; i < record.size(); i += 4) {
+      if (record[Scale] == 0) {
+        if (int(record[i + 2]) == tile && record[i] < size && record[i + 1] < size) {
+          ink[int(record[i + 1]) * size + int(record[i])] = record[i + 3] * record[Strength];
+        }
+        continue;
+      }
       const float2 center = (float2(record.data() + i) - origin) * size - 0.5f;
       const float radius = record[i + 2] * record[Scale];
       const float strength = record[i + 3] * record[Strength];
@@ -342,6 +385,33 @@ static const char *record(bContext *C, wmOperator &op, Material &material, Objec
   if (!count || count > (1LL << 30) / 52) {
     return "Recorded paint exceeds the 1 GiB pixel budget";
   }
+  Vector<float4> projection;
+  if (RNA_enum_get(op.ptr, "action") == Draw && RNA_boolean_get(op.ptr, "project")) {
+    if (RNA_collection_length(op.ptr, "stroke") > max_dabs) {
+      return "Too many projected dabs";
+    }
+    Vector<float4> dabs;
+    RNA_BEGIN (op.ptr, sample, "stroke") {
+      float2 point;
+      RNA_float_get_array(&sample, "mouse", point);
+      dabs.append(float4(point.x, point.y, RNA_float_get(&sample, "size"),
+                         RNA_float_get(&sample, "pressure")));
+    }
+    RNA_END;
+    for (const float4 &dab : dabs) {
+      if (!std::isfinite(dab.x) || !std::isfinite(dab.y) || !std::isfinite(dab.z) ||
+          !std::isfinite(dab.w) || dab.z <= 0 || dab.z > 8192 || dab.w < 0 || dab.w > 1 ||
+          std::abs(dab.x) > 1e6f || std::abs(dab.y) > 1e6f)
+      {
+        return "Invalid projected sample";
+      }
+    }
+    if (const char *error = paint_proj_record(
+            C, op.reports, object, *image, stack.resolution, dabs, projection))
+    {
+      return error;
+    }
+  }
   Main &main = *CTX_data_main(C);
   Image *candidate = native_copy_canvas(main, *image);
   if (!candidate) {
@@ -365,7 +435,7 @@ static const char *record(bContext *C, wmOperator &op, Material &material, Objec
     id_us_min(&base->id);
   }
   const auto stage = [&]() -> const char * {
-    if (const char *error = change_record(op, *history)) {
+    if (const char *error = change_record(op, *history, projection)) {
       return error;
     }
     Vector<Span<float>> after;
@@ -430,22 +500,31 @@ struct Capture {
   float2 last;
   float last_pressure;
   int count = 0;
+  bool project;
 };
 
 static Material *capture_material(bContext *C)
 {
   const SpaceImage *space = CTX_wm_space_image(C);
-  if (!space || space->mode != SI_MODE_PAINT || !space->image) {
+  if (!space && !CTX_wm_view3d(C)) {
     return nullptr;
   }
   Object *object = CTX_data_active_object(C);
   Material *material = object ? BKE_object_material_get(object, object->actcol) : nullptr;
-  if (!material || !armed(*material) ||
-      bke::material_paint::active_image(material->native_paint) != space->image)
-  {
+  if (!material || !armed(*material)) {
     return nullptr;
   }
-  return material;
+  Image *image = bke::material_paint::active_image(material->native_paint);
+  if (!image) {
+    return nullptr;
+  }
+  if (space) {
+    return space->mode == SI_MODE_PAINT && image == space->image ? material : nullptr;
+  }
+  return object->type == OB_MESH && (object->mode & OB_MODE_TEXTURE_PAINT) &&
+                 CTX_data_scene(C)->toolsettings->imapaint.mode == IMAGEPAINT_MODE_MATERIAL ?
+             material :
+             nullptr;
 }
 
 static bool capture_poll(bContext *C)
@@ -479,9 +558,14 @@ static bool capture_sample(bContext *C, wmOperator &op, const wmEvent &event, co
     const float2 pos = capture.last + t * (point - capture.last);
     const float weight = capture.last_pressure + t * (pressure - capture.last_pressure);
     const float radius = capture.radius * (capture.pressure_size ? weight : 1);
-    float2 uv, edge;
-    ui::view2d_region_to_view(&view, pos.x, pos.y, &uv.x, &uv.y);
-    ui::view2d_region_to_view(&view, pos.x + radius, pos.y, &edge.x, &edge.y);
+    float2 uv = pos;
+    float size_px = radius;
+    if (!capture.project) {
+      float2 edge;
+      ui::view2d_region_to_view(&view, pos.x, pos.y, &uv.x, &uv.y);
+      ui::view2d_region_to_view(&view, pos.x + radius, pos.y, &edge.x, &edge.y);
+      size_px = std::abs(edge.x - uv.x) * size;
+    }
     capture.remaining += capture.spacing;
     if (radius <= 0 || !weight) {
       continue;
@@ -489,7 +573,7 @@ static bool capture_sample(bContext *C, wmOperator &op, const wmEvent &event, co
     PointerRNA dab;
     RNA_collection_add(op.ptr, "stroke", &dab);
     RNA_float_set_array(&dab, "mouse", uv);
-    RNA_float_set(&dab, "size", std::abs(edge.x - uv.x) * size);
+    RNA_float_set(&dab, "size", size_px);
     RNA_float_set(&dab, "pressure", capture.pressure_alpha ? weight : 1);
   }
   capture.remaining -= distance;
@@ -504,7 +588,8 @@ static wmOperatorStatus capture_modal(bContext *C, wmOperator *op, const wmEvent
   Material *material = capture_material(C);
   if (ELEM(event->type, EVT_ESCKEY, RIGHTMOUSE, WINDEACTIVATE) || !material ||
       material->id.session_uid != capture.material_uid ||
-      CTX_wm_space_image(C)->image->id.session_uid != capture.image_uid)
+      bool(CTX_wm_view3d(C)) != capture.project ||
+      bke::material_paint::active_image(material->native_paint)->id.session_uid != capture.image_uid)
   {
     capture_cancel(C, op);
     return OPERATOR_CANCELLED;
@@ -532,12 +617,14 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
       !ELEM(brush->blend, IMB_BLEND_MIX, IMB_BLEND_ERASE_ALPHA) || brush->mtex.tex ||
       brush->mask_mtex.tex)
   {
-    BKE_report(op->reports, RPT_ERROR, "Select a plain Draw brush or pause UV recording");
+    BKE_report(op->reports, RPT_ERROR, "Select a plain Draw brush or pause recording");
     return OPERATOR_CANCELLED;
   }
   Capture *capture = MEM_new<Capture>(__func__);
   op->customdata = capture;
-  capture->image_uid = CTX_wm_space_image(C)->image->id.session_uid;
+  capture->project = CTX_wm_view3d(C) != nullptr;
+  RNA_boolean_set(op->ptr, "project", capture->project);
+  capture->image_uid = bke::material_paint::active_image(material.native_paint)->id.session_uid;
   capture->material_uid = material.id.session_uid;
   capture->radius = BKE_brush_radius_get(paint, brush);
   capture->spacing = std::max(0.5f, 0.02f * capture->radius * brush->spacing);
@@ -547,7 +634,7 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
   RNA_float_set(op->ptr, "strength", BKE_brush_alpha_get(paint, brush));
   RNA_boolean_set(op->ptr, "erase", (event->modifier & KM_CTRL) || brush->blend == IMB_BLEND_ERASE_ALPHA);
   capture_sample(C, *op, *event, material.native_paint.resolution);
-  ED_workspace_status_text(C, "Recording UV dabs | Release to apply | Esc to cancel");
+  ED_workspace_status_text(C, "Recording dabs | Release to apply | Esc to cancel");
   WM_event_add_modal_handler(C, op);
   return OPERATOR_RUNNING_MODAL;
 }
@@ -557,7 +644,7 @@ static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEven
 void PAINT_OT_native_record(wmOperatorType *ot)
 {
   static const EnumPropertyItem actions[] = {
-      {Arm, "ARM", 0, "Record UV Strokes", "Toggle Image Editor recording for this canvas"},
+      {Arm, "ARM", 0, "Record Strokes", "Toggle recording for this canvas"},
       {Draw, "DRAW", 0, "Record", "Commit resolved UV stamps on the active canvas"},
       {Toggle, "TOGGLE", 0, "Toggle", "Mute or enable a recorded stroke"},
       {Edit, "EDIT", 0, "Edit", "Set recorded stroke strength and radius scale"},
@@ -573,6 +660,7 @@ void PAINT_OT_native_record(wmOperatorType *ot)
   RNA_def_int(ot->srna, "index", 0, 0, max_records - 1, "Index", "Stroke index", 0, max_records - 1);
   RNA_def_float(ot->srna, "strength", 1, 0, 1, "Strength", "Stroke strength", 0, 1);
   RNA_def_float(ot->srna, "scale", 1, 0.001f, 16, "Scale", "Radius multiplier", 0.1f, 4);
+  RNA_def_boolean(ot->srna, "project", false, "Project", "Resolve screen dabs against visible faces");
   RNA_def_boolean(ot->srna, "erase", false, "Erase", "Remove coverage");
   static const float white[3] = {1, 1, 1};
   RNA_def_float_color(ot->srna, "color", 3, white, 0, 1, "Color", "Source image color", 0, 1);
@@ -581,7 +669,7 @@ void PAINT_OT_native_record(wmOperatorType *ot)
 void PAINT_OT_native_record_draw(wmOperatorType *ot)
 {
   PAINT_OT_native_record(ot);
-  ot->name = "Record UV Stroke";
+  ot->name = "Record Stroke";
   ot->idname = "PAINT_OT_native_record_draw";
   ot->invoke = capture_invoke;
   ot->poll = capture_poll;

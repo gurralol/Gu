@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Foreground, --enable-event-simulate. Exercise the Image Paint keymap and native recording."""
+import sys
 import traceback
 
 import bpy
@@ -20,9 +21,17 @@ def exercise():
     assert bpy.ops.paint.native_layer(action='START', resolution=128) == {'FINISHED'}
     assert bpy.ops.paint.native_record(action='ARM') == {'FINISHED'}
     ctx.preferences.experimental.use_3d_texture_paint = False
-    area.type = 'IMAGE_EDITOR'
-    area.spaces.active.image = canvas()
-    area.spaces.active.mode = 'PAINT'
+    project = '--3d' in sys.argv
+    if project:
+        region = next(r for r in area.regions if r.type == 'WINDOW')
+        with ctx.temp_override(area=area, region=region):
+            bpy.ops.view3d.view_axis(type='FRONT')
+            bpy.ops.view3d.view_selected()
+        bpy.ops.paint.texture_paint_toggle()
+    else:
+        area.type = 'IMAGE_EDITOR'
+        area.spaces.active.image = canvas()
+        area.spaces.active.mode = 'PAINT'
     yield .6
     region = next(r for r in area.regions if r.type == 'WINDOW')
     with ctx.temp_override(area=area, region=region):
@@ -65,7 +74,10 @@ def exercise():
     first = np.array(canvas().pixels[:])
     assert np.any(first != before)
     assert canvas()['_gu_native_dabs']['count'] == 1
-    assert area.spaces.active.image == canvas()
+    if not project:
+        assert area.spaces.active.image == canvas()
+    else:
+        assert canvas()['_gu_native_dabs']['0'][6] == 0
     yield from gesture(erase=True)
     erased = np.array(canvas().pixels[:])
     assert np.any(erased[3::4] < first[3::4])
@@ -77,7 +89,12 @@ def exercise():
     np.testing.assert_array_equal(canvas().pixels[:], erased)
     settings = ctx.tool_settings.image_paint.unified_paint_settings
     settings.color = (0, 0, 1)
-    settings.size = 5
+    settings.size = 31
+    if project:
+        with ctx.temp_override(area=area, region=region):
+            bpy.ops.view3d.view_axis(type='RIGHT')
+        ctx.object.rotation_euler.z += .2
+        yield .5
     assert bpy.ops.paint.native_record(action='TOGGLE', index=1) == {'FINISHED'}
     np.testing.assert_array_equal(canvas().pixels[:], first)
     assert bpy.ops.paint.native_record(action='ARM') == {'FINISHED'}
@@ -85,7 +102,8 @@ def exercise():
     yield from gesture(ordinary=True)
     assert np.any(np.array(canvas().pixels[:]) != first)
     assert canvas()['_gu_native_dabs']['count'] == 2
-    print("PASS Image Editor recording, cancel, Ctrl erase, undo, redo, brush change and disarm", flush=True)
+    print("PASS", "Projection" if project else "Image Editor",
+          "recording, cancel, Ctrl erase, undo, redo, brush change and disarm", flush=True)
 
 
 def step():

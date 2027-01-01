@@ -74,7 +74,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [ ] 16.3e Capture source tiles and metadata in one undo transaction across materials and channels. Test replay, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
 - [x] 16.4a Store immutable UV dab records on native canvases and rebuild from an independent packed base. Verify edit, toggle, undo, redo, cold reopen and rejection of changed pixels.
 - [x] 16.4b Capture Image Editor brush drags as native UV dab records. Check cancellation, independent later brush changes, replay and ordinary painting when disarmed.
-- [ ] 16.4c Move projection, replay and surface painting tools onto the same transaction API. Exercise clone, projection, stamps, paths, restrictions and editable stroke records. Verify that changing a brush later cannot alter an old stroke.
+- [x] 16.4c Use Blender projection to record visible surface coverage, including selection, seam bleed and depth tests. Replay independently of later view, brush and object changes.
+- [ ] 16.4d Move clone, textured stamps, paths and other surface tools onto native transactions. Migrate eligible legacy histories. Exercise restrictions, replay and brush independence.
 
 ### 17. Deliver one native evaluator
 
@@ -302,6 +303,16 @@ native_ui, native_record, native_layer and native_sparse passed. Recording is
 opt-in. Stamps use simple radial coverage and commit on release. Textured
 tips and live in-progress preview are pending. The 97-test suite also passed
 on the preceding sparse canvas build.
+
+16.4c — native_capture passed foreground drags, Escape, erasing, undo, redo,
+different brush settings and ordinary painting in both editors. Changing the
+view and object transform preserved exact projected replay. native_record
+passed empty selection refusal, a selected front face, changed strength and
+exact cold replay. Fixed a headless region matrix update crash found by this
+test. native_layer, native_sparse, native_live and native_scalar also passed.
+Projection uses Blender face buckets and stores up to 1,048,576 resolved texels
+on one canvas per gesture. Falloff is circular and projected radius is fixed.
+Cross-material recording, textured stamps and interactive previews remain open.
 
 ## Part II — Harden and optimize native sculpt layers
 

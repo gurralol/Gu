@@ -612,10 +612,10 @@ def draw_native_paint(layout, context, material):
         parent = stack.entries.get(active.parent_uid)
         if active.kind == 'MASK' or (parent and parent.role == 'color'):
             armed = material.get("_gu_record_canvas") == active.uid
-            layout.operator("paint.native_record", text="Record UV Strokes", icon='REC',
+            layout.operator("paint.native_record", text="Record Strokes", icon='REC',
                             depress=armed).action = 'ARM'
             if armed:
-                layout.label_multiline(text="Draw in the Image Editor. Release to apply. Ctrl erases.")
+                layout.label_multiline(text="Draw in the viewport or Image Editor. Release to apply. Ctrl erases.")
             history = active.image.get("_gu_native_dabs")
             if hasattr(history, 'get') and history.get("version") == 1:
                 count = history.get('count', 0)

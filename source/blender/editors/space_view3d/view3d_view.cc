@@ -10,6 +10,7 @@
 
 #include "BLI_linklist.hh"
 #include "BLI_listbase.hh"
+#include "BLI_math_geom_c.hh"
 #include "BLI_math_matrix_c.hh"
 #include "BLI_math_rotation_c.hh"
 #include "BLI_math_vector_c.hh"
@@ -33,6 +34,7 @@
 
 #include "UI_resources.hh"
 
+#include "GPU_context.hh"
 #include "GPU_matrix.hh"
 #include "GPU_select.hh"
 #include "GPU_state.hh"
@@ -364,6 +366,20 @@ void view3d_winmatrix_set(const Depsgraph *depsgraph,
   }
   else {
     viewplane = full_viewplane;
+  }
+
+  /* Scripted screen-space projection can update a region in background mode
+   * without a GPU matrix stack. Only the region needs the resulting matrix. */
+  if (!GPU_context_active_get()) {
+    const auto projection = is_ortho ? orthographic_m4 : perspective_m4;
+    projection(rv3d->winmat,
+               viewplane.xmin,
+               viewplane.xmax,
+               viewplane.ymin,
+               viewplane.ymax,
+               clipsta,
+               clipend);
+    return;
   }
 
   if (is_ortho) {

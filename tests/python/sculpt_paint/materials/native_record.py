@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Native editable UV records, explicit checkpoints, foreign edits and replay."""
 from pathlib import Path
+import sys
 import tempfile
 
 import bpy
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+from steel_test import view
 
 
 def data():
@@ -132,3 +136,55 @@ active().tiles[1].pixels[7] = .42
 active().update()
 rejected(action='TOGGLE')
 print("PASS all-or-nothing recorded dabs across UDIMs")
+
+# Screen-space dabs resolve against visible selected faces once, independent of
+# later selection, transforms, brush changes and the availability of a viewport.
+bpy.ops.wm.read_factory_settings()
+bpy.context.preferences.experimental.use_3d_texture_paint = False
+assert bpy.ops.paint.native_layer(action='START', resolution=256) == {'FINISHED'}
+mesh = bpy.context.object.data
+mesh.use_paint_mask = True
+with bpy.context.temp_override(**view()):
+    bpy.ops.view3d.view_axis(type='FRONT')
+    bpy.ops.view3d.view_selected()
+bpy.ops.paint.texture_paint_toggle()
+data().select(data().active_uid)
+ctx = view()
+with bpy.context.temp_override(**ctx):
+    assert bpy.ops.brush.asset_activate(
+        asset_library_type='ESSENTIALS',
+        relative_asset_identifier='brushes/essentials_brushes-mesh_texture.blend/Brush/Paint Hard'
+    ) == {'FINISHED'}
+region = ctx['region']
+point = dict(mouse=(region.width / 2, region.height / 2), size=100, pressure=.7)
+before = pixels()
+with bpy.context.temp_override(**ctx):
+    ctx["area"].spaces.active.region_3d.update()
+    for face in mesh.polygons:
+        face.select = False
+    mesh.update()
+    bpy.context.view_layer.update()
+    rejected(stroke=[point], project=True)
+    for face in mesh.polygons:
+        face.select = face.normal.y < -.9
+    mesh.update()
+    bpy.context.view_layer.update()
+    record(stroke=[point], project=True, color=(.2, .5, .8))
+    after = pixels()
+    assert np.count_nonzero(after != before) > 40
+mesh.use_paint_mask = False
+bpy.ops.paint.texture_paint_toggle()
+bpy.context.object.rotation_euler.y = .3
+with tempfile.TemporaryDirectory() as folder:
+    path = str(Path(folder) / "projection.blend")
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    np.testing.assert_array_equal(pixels(), after)
+    rejected(action='EDIT', scale=2)
+    record(action='EDIT', strength=.1)
+    assert pixels()[:, 3::4].sum() < after[:, 3::4].sum()
+    record(action='EDIT', strength=1)
+    np.testing.assert_array_equal(pixels(), after)
+    record(action='TOGGLE')
+    np.testing.assert_array_equal(pixels(), before)
+print("PASS projected face selection, strength, fixed radius, toggle and independent cold replay")

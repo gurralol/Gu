@@ -514,6 +514,14 @@ void paint_proj_stroke(const bContext *C,
                        float distance,
                        float size);
 void paint_proj_redraw(const bContext *C, void *ps_handle_p, bool final);
+/** Sample projection geometry without touching image pixels or the image undo stack. */
+const char *paint_proj_record(bContext *C,
+                              ReportList *reports,
+                              Object &object,
+                              Image &image,
+                              int resolution,
+                              Span<float4> dabs,
+                              Vector<float4> &coverage);
 void paint_proj_stroke_done(void *ps_handle_p, wmPaintCursor *cursor);
 
 void paint_brush_color_get(const Paint *paint,

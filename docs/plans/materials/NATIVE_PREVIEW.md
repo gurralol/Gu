@@ -27,14 +27,19 @@ existing painting workflow available.
    Flatten keeps the baked canvases. Both support standard channels and sparse
    tiles with available sources. Check the original before discarding any copy.
 
-## Recorded strokes in the Image Editor
+## Recorded strokes
 
-On a color canvas or mask choose **Record UV Strokes**. Open the same image in
-the Image Editor in Paint mode. Use a simple Draw brush such as Paint Hard,
+On a color canvas or mask choose **Record Strokes**. Use Texture Paint in
+the 3D Viewport or open the same image in the Image Editor in Paint mode. Use a simple Draw brush such as Paint Hard,
 drag to paint and release to apply. Ctrl erases. Escape cancels the gesture
 before any pixels change. The recorder uses circular dabs with brush radius,
 spacing, strength and pressure. It has no brush preview during the drag.
 Patterned tips and other tools require ordinary painting.
+
+Viewport recording stores the projected coverage per texel at release. Changing
+the view, object or brush afterward does not move the stroke. Project onto one
+canvas per gesture and stay within 1,048,576 affected texels. Strength edits
+are available on either type of stroke. Radius edits require Image Editor dabs.
 
 Expand **Recorded Strokes** to toggle individual gestures. The replay check
 compares the canvas against the packed original with its prior strokes applied.
