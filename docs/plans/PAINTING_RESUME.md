@@ -7,13 +7,13 @@ rules. Split large steps before coding. Record what works in the installed local
 build, what still blocks painting and the next step after each session.
 
 **Phase A ships with only the native Gu painting backend.** Keep the core
-workflow below. Omit unsupported extras and their controls, even if they existed
-before. Feature parity, old project conversion and backward compatibility are
-out of scope. Leave existing artwork untouched.
+workflow below. Temporarily omit controls for unfinished features and carry
+every planned feature forward to Phase B. Old project conversion and backward
+compatibility remain out of scope. Leave existing artwork untouched.
 
 ## A — Finish everyday painting and remove the old backend
 
-Work through A1–A5 before returning to optional features.
+Work through A1–A5 before starting the rest of the feature list.
 Use one small UV-unwrapped model with two materials for the entire walkthrough.
 Start with a fresh profile and Developer Extras off. Only fix gaps found in
 existing controls. Reuse the native commands and shared panels.
@@ -41,23 +41,46 @@ existing controls. Reuse the native commands and shared panels.
 
 **First usable build.** Complete A1–A5 through the interface with Developer Extras
 off. Fix lost edits, wrong targets, invisible strokes, crashes and dead ends.
-Provide the local build, a short start guide and a list of omitted features.
-No optional feature delays removal or requires a replacement.
+Provide the local build, a short start guide and a list of deferred features.
+For each planned feature omitted in A, record its original plan step and the
+Phase B task that will deliver it. This keeps the first build usable while
+the rest of the work proceeds.
 
-## B — Optional native additions based on actual use
+## B — Complete every planned painting feature
 
-Choose additions from artist feedback. Any item can be dropped. Never bring
-back the old backend to support it.
+The full feature scope comes from [Painting](PAINTING_PLAN.md) sections 1–13,
+[Materials](MATERIALS_PLAN.md) and [Native layer backends](NATIVE_LAYER_BACKENDS_PLAN.md)
+Part I. Artist feedback can change the order. Every planned painting feature
+must work natively by the end of B. Keep the old backend removed.
 
-- Multi-tile setup and batch workflows. Verify painting across tile boundaries,
-  save, reopen and export before exposing controls.
-- Custom smart materials, masks and library updates. Review the paused 18.2z
-  recipe work only if needed. Keep any recipe parser independent of old project
-  conversion and evaluation. Test undo, independent instances and offline reopen.
-- Additional Designer, mesh map, sculpt-driven, procedural and delivery features
-  from 17.3aw and 18.2aa. Check only the workflows included in the build.
+1. **B1 — Reconcile the original plans.** Check each feature against the
+   installed Phase A build, including previously completed steps that depended
+   on the old backend. For each, record the native entry point and passing
+   check or open a numbered implementation task. Include all A4 omissions.
+   The groups below organize the work without limiting its scope.
+2. **B2 — Painting and texture sets.** Finish brush controls, dynamics, mixing,
+   previews, multichannel painting, masks, layers, projection and reprojection.
+   Complete consecutive and custom UDIMs, cross-tile strokes, multi-material
+   editing and batch setup. Verify 2D and 3D workflows and shortcuts (18.3p).
+3. **B3 — Materials and libraries.** Finish custom smart materials and masks,
+   asset creation, shelf and browser workflows, independent instances, local
+   overrides, update, replace, reset, disconnect and offline reopen (18.2z,
+   18.2aa). Keep recipe handling independent of old project conversion.
+4. **B4 — Procedural authoring.** Complete Designer, mesh maps, generators,
+   filters, anchors, surface patterns, sculpt-driven masks and stylization.
+   Verify editing, deformation, regeneration and rebaking (17.3aw).
+5. **B5 — Integration and delivery.** Finish every remaining UI and scripting
+   entry point, preview, inspection, merge, flatten, baking, rendering, export,
+   portable project and delivery workflow (18.2aa, 18.3p). Check that output
+   matches the saved revision and editable sources survive reopening.
 
-## C — Polish, stress testing and release
+**Phase B is complete** when every feature in B1 has a working native path and
+a passing functional check, with no deferred features left. Run the full Part I
+character walkthrough across materials and UDIMs, including offline reopen,
+hidden masks, undo, rendering and export. Resolve any missing functionality
+before moving to C.
+
+## C — Polish and optimization
 
 - Refine spacing, icons, tooltips, shortcuts and responsiveness using feedback
   from real projects. Fix data loss or painting blockers immediately in any phase.

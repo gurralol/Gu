@@ -11,15 +11,17 @@ step into lettered commits before starting it. Never push or promote automatical
 
 Follow the [artist workflow plan](PAINTING_RESUME.md). Phase A includes
 19.4a–b before the first usable build. Remove the old Gu painting backend
-entirely. Omit unsupported extras without fallbacks. Phase B feature lists
-are optional, including 18.2z and any remaining extras in 17.3aw and 18.2aa.
+entirely. Defer unsupported features without fallbacks. Phase B must complete
+all planned painting features, including every Phase A omission and all remaining
+workflows in 17.3aw, 18.2 and 18.3. Verify the original Painting and Materials
+plans against the native build before Phase C polish and optimization.
 Legacy project conversion and backward compatibility are out of scope.
 Native save, reopen and recovery checks remain required.
 
 ## The artist's acceptance test
 
-Use A1–A5 for the beta. For the extended release walkthrough below, exercise
-only supported features. Use two single-tile materials if UDIM setup is absent.
+Use A1–A5 for the beta. Two single-tile materials suffice for Phase A.
+Phase B requires the full walkthrough below, including multi-tile painting.
 
 Paint a character across materials and UV tiles. Put scratches on a separate layer,
 drive roughness from them, erase part of a mask, hide the layer, save and quit.
