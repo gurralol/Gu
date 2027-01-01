@@ -458,3 +458,38 @@ def shelf_masks():
 
 
 shelf_masks()
+
+
+def smart_presets():
+    from bl_operators import material_generators as gen
+    from backend_corpus import maps
+    for preset, (name, rows) in gen.SMART.items():
+        bpy.ops.wm.read_factory_settings()
+        ctx = bpy.context
+        obj = ctx.object
+        obj.rotation_euler = (.17, -.22, .45)
+        obj.scale = (-1.25, .78, 1.5)
+        reference = gen.make(ctx, 'smart', preset, insert=False, resolution=64)
+        expected = dict(maps(reference))
+        mat = obj.active_material = bpy.data.materials.new("Native")
+        mat.node_tree.nodes.clear()
+        op = bpy.ops.paint.native_layer
+        assert op(action='START', resolution=64) == {'FINISHED'}
+        stack = mat.native_paint
+        assert gen.make(ctx, 'smart', preset, insert=True) == mat
+        group = next(e for e in stack.entries if e.role == preset)
+        assert group.name == name
+        members = [e for e in stack.entries if e.parent_uid == group.uid and e.kind == 'LAYER']
+        assert [e.name for e in members] == [r[0] for r in rows]
+        for role, data in expected.items():
+            value = evaluate(role)
+            if data.shape[-1] == 2:
+                value = value[..., (0, 3)]
+            np.testing.assert_allclose(value, data, atol=1e-5, rtol=0, err_msg=name+' '+role)
+        members[0].opacity = .25
+        assert np.any(evaluate('color') != expected['color'])
+        assert not mat.node_tree.nodes
+        print("PASS editable native", name)
+
+
+smart_presets()

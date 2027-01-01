@@ -306,6 +306,13 @@ def make_smart(context, preset, insert, resolution):
     if preset not in SMART:
         raise ValueError("Unavailable material recipe")
     name, rows = SMART[preset]
+    current = recipe.target(context).active_material
+    if insert and current and current.native_paint.version:
+        required = set(roles('smart', preset))
+        if any('AO' in GENERATORS[key].optional for row in rows for key in row[4]) and any(
+                e.role == 'AO' for e in current.native_paint.entries):
+            required.add('AO')
+        return recipe.native_recipe(context, current, 'SHELF_MATERIAL', required=required, effect=preset)
     with recipe.destination(context, name, insert, resolution) as mat:
         stack = mat.paint_stack
         bind(context, stack, roles('smart', preset))

@@ -242,7 +242,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2v Insert all 16 core pattern presets as native editable color layers using UV or bound object coordinates.
 - [x] 18.2w Load shelf map sets into independent native Designer layers with editable metallic and signed height. Regenerate after disconnecting the source library.
 - [x] 18.2x Route the six stock generator and six mask shelf presets through native effects with preflighted mesh maps and world transforms.
-- [ ] 18.2y Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [x] 18.2y Install the remaining five core smart materials as editable native groups and compare each of their four channels.
+- [ ] 18.2z Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -1070,6 +1071,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2w — library_motifs loaded a 32 px packed map set into a shader-free 64 px project. All four outputs matched before and after the asset was moved offline and the file reopened. Regeneration after a local metallic override reached 0.25.
 
 18.2x — All 12 shelf masks matched reference alpha within 1e-5 on a rotated, mirrored and non-uniformly scaled cube. Selection was preserved without shader nodes. native_mesh_maps passed the existing sparse, world-space, UV and steel checks. The command consumes the existing geometry bake service or prebound packed maps.
+
+18.2y — All four fields of brass, leather, stone, pottery and wood matched CPU references within 1e-5 on mirrored, rotated and scaled geometry. Group order, names and changes to base opacity passed without shader nodes. native_mesh_maps and generators_test also passed the steel and mask cases.
 
 ## Part II — Harden and optimize native sculpt layers
 

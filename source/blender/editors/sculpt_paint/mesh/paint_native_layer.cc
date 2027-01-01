@@ -84,6 +84,7 @@ enum LayerAction {
   AddOutput,
   BindSurface,
   ShelfMask,
+  ShelfMaterial,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -1292,6 +1293,12 @@ struct ShelfInputs {
       bool uv;
     };
     static constexpr Preset presets[] = {
+        {"RUNOFF", "Runoff", Normal, .62f, .2f, 0, true},
+        {"CHIPS", "Paint Chips", Curvature, .59f, .035f, 0, true},
+        {"EXPOSE", "Metal Exposure", Curvature, .61f, .12f, 0, true},
+        {"SCRATCH", "Scratches", Count, .28f, .3f, 0, true},
+        {"PORES", "Pores", Count, .5f, .55f, 0, true},
+        {"WOOD", "Wood Grain", Count, .5f, .55f, 0, true},
         {"EDGE", "Edge Band", Curvature, .59f, .075f, 0, false},
         {"RECESS", "Recess Depth", Cavity, .16f, .15f, 0, false},
         {"SLOPE", "Slope", Normal, .78f, .42f, 0, false},
@@ -1312,7 +1319,8 @@ struct ShelfInputs {
         break;
       }
     }
-    if (!preset || !images[preset->map]) {
+    if (!preset || (preset->map != Count && !images[preset->map]) ||
+        (kind == "RUNOFF" && !images[Position])) {
       return "Select a supported shelf preset with current mesh maps";
     }
     const std::string role = std::string("MASK.") + preset->key;
@@ -1343,10 +1351,17 @@ struct ShelfInputs {
       target->value[2] = 1;
       return nullptr;
     };
-    if (const char *error = input(preset->map)) {
-      return error;
+    if (preset->map != Count) {
+      if (const char *error = input(preset->map)) {
+        return error;
+      }
     }
-    if (kind == "DUST" && images[AO]) {
+    if (kind == "RUNOFF") {
+      if (const char *error = input(Position)) {
+        return error;
+      }
+    }
+    if (ELEM(kind, "DUST", "RUNOFF") && images[AO]) {
       if (const char *error = input(AO)) {
         return error;
       }
@@ -1379,6 +1394,95 @@ struct ShelfInputs {
       return control("BREAKUP", kind == "EDGE_BREAK" ? uv : float4(8, seed, 0, 0), preset->breakup);
     }
     return nullptr;
+  }
+
+  const char *material(MaterialPaintData &stack, PaintStackItem &sibling, const StringRef key,
+                       PaintStackItem *&selected) const
+  {
+    struct Layer {
+      const char *name;
+      float3 color;
+      float roughness, metallic, height;
+      const char *effects[2];
+    };
+    struct Recipe {
+      const char *key;
+      const char *name;
+      Layer layers[4];
+    };
+    /* Versioned core values. Compare with the legacy pack in native_mesh_maps. */
+    static const Recipe recipes[] = {
+      {"offline-smart-002", "Tarnished Brass", {
+          {"Burnished brass", {0.76f, 0.46f, 0.125f}, 0.29f, 1.0f, 0.0f, {}},
+          {"Verdigris", {0.047f, 0.21f, 0.155f}, 0.88f, 0.04f, 0.043f, {"OXIDE"}},
+          {"Dark deposits", {0.042f, 0.018f, 0.008f}, 0.73f, 0.1f, 0.025f, {"DIRT"}},
+          {"Polished edges", {0.93f, 0.69f, 0.25f}, 0.2f, 1.0f, -0.03f, {"EXPOSE"}},
+      }},
+      {"offline-smart-003", "Worn Satchel Leather", {
+          {"Oiled hide", {0.17f, 0.044f, 0.017f}, 0.49f, 0.0f, 0.0f, {}},
+          {"Pitted grain", {0.11f, 0.018f, 0.009f}, 0.78f, 0.0f, -0.014f, {"PORES"}},
+          {"Faded seams", {0.46f, 0.22f, 0.074f}, 0.71f, 0.0f, 0.028f, {"SEAM"}},
+          {"Crease dye", {0.05f, 0.01f, 0.004f}, 0.57f, 0.0f, -0.02f, {"DIRT"}},
+      }},
+      {"offline-smart-004", "Dusty Stone", {
+          {"Limestone", {0.38f, 0.32f, 0.24f}, 0.76f, 0.0f, 0.0f, {}},
+          {"Mineral veins", {0.19f, 0.145f, 0.092f}, 0.61f, 0.0f, -0.014f, {"STREAKS"}},
+          {"Deposits", {0.14f, 0.096f, 0.049f}, 0.87f, 0.0f, 0.01f, {"DIRT"}},
+          {"Chalk dust", {0.69f, 0.59f, 0.43f}, 0.94f, 0.0f, 0.027f, {"DUST"}},
+      }},
+      {"offline-smart-005", "Glazed Pottery", {
+          {"Fired clay", {0.42f, 0.105f, 0.055f}, 0.81f, 0.0f, 0.0f, {}},
+          {"Celadon glaze", {0.045f, 0.28f, 0.22f}, 0.18f, 0.0f, 0.04f, {"ELEVATION"}},
+          {"Glaze drips", {0.032f, 0.153f, 0.125f}, 0.15f, 0.0f, 0.06f, {"RUNOFF", "ELEVATION"}},
+          {"Glaze chips", {0.59f, 0.34f, 0.2f}, 0.73f, 0.0f, -0.05f, {"CHIPS"}},
+      }},
+      {"offline-smart-006", "Hand-Painted Wood", {
+          {"Heartwood", {0.19f, 0.062f, 0.022f}, 0.56f, 0.0f, 0.0f, {}},
+          {"Growth rings", {0.36f, 0.14f, 0.037f}, 0.43f, 0.0f, 0.014f, {"WOOD"}},
+          {"Cuts", {0.074f, 0.023f, 0.008f}, 0.72f, 0.0f, -0.03f, {"SCRATCH"}},
+          {"Dry brush", {0.54f, 0.29f, 0.084f}, 0.41f, 0.0f, 0.022f, {"HIGHLIGHT", "WOOD"}},
+      }},
+    };
+    for (const Recipe &recipe : recipes) {
+      if (recipe.key != key) {
+        continue;
+      }
+      PaintStackItem *folder = nullptr;
+      if (const char *error = append(stack, PAINT_STACK_GROUP, recipe.name, sibling.parent_uid,
+                                     nullptr, recipe.key, nullptr, nullptr, folder)) {
+        return error;
+      }
+      int seed = 7;
+      for (const Layer &layer : recipe.layers) {
+        if (const char *error = append(stack, PAINT_STACK_LAYER, layer.name, folder->uid,
+                                       nullptr, nullptr, nullptr, nullptr, selected)) {
+          return error;
+        }
+        selected->flags = Fill;
+        const float3 values[] = {layer.color, float3(layer.roughness), float3(layer.metallic),
+                                 float3(layer.height)};
+        const char *channels[] = {"color", "roughness", "metallic", "height"};
+        for (int i = 0; i < 4; i++) {
+          PaintStackItem *channel = nullptr;
+          if (const char *error = append(stack, PAINT_STACK_CHANNEL, "", selected->uid, nullptr,
+                                         channels[i], nullptr, nullptr, channel)) {
+            return error;
+          }
+          std::copy_n(&values[i].x, 3, channel->value);
+        }
+        for (const char *effect : layer.effects) {
+          if (effect) {
+            if (const char *error = mask(stack, *selected, effect, seed,
+                                         std::max(.00001f, float(double(reference) / 25)))) {
+              return error;
+            }
+          }
+        }
+        seed += 17;
+      }
+      return move_subtree(stack, *folder, &sibling, true);
+    }
+    return "Unknown core smart material";
   }
 };
 
@@ -1868,7 +1972,7 @@ static const char *edit_layer(bContext *C, Object &object, Material &material, w
   PaintStackItem *selected = nullptr;
   Image *created = nullptr;
   const auto create = [&]() -> const char * {
-    if (action == ShelfMask) {
+    if (ELEM(action, ShelfMask, ShelfMaterial)) {
       for (PaintStackItem *item = owner; item; item = find(stack, item->parent_uid)) {
         if (item->flags & (Hidden | Locked)) {
           return "Show and unlock the selected layer and its parents";
@@ -1880,6 +1984,9 @@ static const char *edit_layer(bContext *C, Object &object, Material &material, w
       ShelfInputs inputs;
       if (const char *error = inputs.read(main, stack, object, op)) {
         return error;
+      }
+      if (action == ShelfMaterial) {
+        return inputs.material(stack, *owner, RNA_string_get(op.ptr, "effect"), selected);
       }
       selected = find(stack, stack.active_uid);
       if (!selected) {
@@ -2186,7 +2293,7 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, error);
     return OPERATOR_CANCELLED;
   }
-  if (ELEM(action, InstallGraph, InstallGraphMask, BindGraphMap, BindSurface, ShelfMask) ||
+  if (ELEM(action, InstallGraph, InstallGraphMask, BindGraphMap, BindSurface, ShelfMask, ShelfMaterial) ||
       (action == AddFill && RNA_boolean_get(op->ptr, "pattern_fill"))) {
     DEG_relations_tag_update(CTX_data_main(C));
   }
@@ -2223,6 +2330,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {ResetAsset, "RESET_ASSET", 0, "Reset Asset Settings", "Restore the last revision's settings"},
       {DisconnectAsset, "LOCAL_ASSET", 0, "Make Local", "Forget the library settings baseline"},
       {SnapshotCopy, "SNAPSHOT", 0, "Snapshot to Copy", ""},
+      {ShelfMaterial, "SHELF_MATERIAL", 0, "Add Smart Material", ""},
       {ShelfMask, "SHELF_MASK", 0, "Add Shelf Mask", ""},
       {BindSurface, "BIND_SURFACE", 0, "Bind Pattern Coordinates", ""},
       {BindGraphMap, "BIND_MAP", 0, "Bind Mesh Map", ""},
