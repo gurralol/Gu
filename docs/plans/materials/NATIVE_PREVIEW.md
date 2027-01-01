@@ -54,6 +54,16 @@ project converter.
    scratches and more, 18 in all. Both read the shape of the mesh. The maps
    are made the first time, for all UV tiles, and reused until the mesh changes.
    Adding tiles makes them again. Maps you bound by hand need binding again.
+   **Image** in the plus beside the layer list adds a layer from an image file
+   or from an image already in the file. The image button beside a channel of a
+   fill layer uses an image for that channel, and **Image Mask** in the plus
+   beside Effects shows the layer where the image is bright. An image with
+   transparency masks by its transparency. Gu keeps its own copy, so you can
+   move or delete the original. Open **Color · Image** under Effects to place
+   it: **UV** follows the UV map, **From Above** projects it straight down and
+   **Box** projects it from all sides without visible seams. Repeat, size,
+   position and rotation are below. Click the image name to swap the image and
+   keep the placement. Normal maps cannot be used this way yet.
 4. Standard Principled materials show the paint automatically. For a custom
    shader, choose **Show on Model**. The **More** menu holds Inspect Channel,
    Save Material Asset, Bind Mesh Map, **Reconnect Live Preview**, **Use Fixed

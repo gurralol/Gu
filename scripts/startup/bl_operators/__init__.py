@@ -41,6 +41,7 @@ _modules = [
     "paint_library",
     "material_workspace",
     "paint_palette",
+    "paint_images",
     "paint_surface",
     "presets",
     "references",

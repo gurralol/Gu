@@ -468,20 +468,64 @@ const char *native_surface_bind(bContext *C,
   using namespace bke::material_paint;
   MaterialPaintData &stack = material.native_paint;
   PaintStackItem *source = find(stack, uid);
-  if (!source || source->kind != PAINT_STACK_EFFECT ||
-      !StringRef(source->role).startswith("SURFACE.") || !channel_pattern(source->role)) {
-    return "Select an editable surface pattern";
+  /* Image fills use the same coordinates, with a size and offset of their own. */
+  const bool fill = source && source->kind == PAINT_STACK_EFFECT &&
+                    StringRef(source->role).endswith(".UV_FILL");
+  if (!fill && (!source || source->kind != PAINT_STACK_EFFECT ||
+                !StringRef(source->role).startswith("SURFACE.") || !channel_pattern(source->role)))
+  {
+    return "Select an editable surface pattern or image";
+  }
+  PaintStackItem *texture = nullptr;
+  for (PaintStackItem &item : stack.items) {
+    if (STREQ(item.parent_uid, source->uid) && STREQ(item.role, "UV_TEXTURE")) {
+      texture = &item;
+    }
+  }
+  if (fill && !texture) {
+    return "Missing fill image";
   }
   for (const PaintStackItem *item = source; item; item = find(stack, item->parent_uid)) {
     if (item->flags & Locked) {
       return "Unlock the pattern and its parent layers";
     }
   }
+  Main &main = *CTX_data_main(C);
+  Set<ID *> retired;
+  const auto retire = [&](Image &image) {
+    if (!image.id.lib && !image.id.us &&
+        IDP_GetPropertyFromGroup_null(image.id.properties, "_gu_surface_binding"))
+    {
+      retired.add(&image.id);
+    }
+  };
+  /* An image fill only keeps the maps that its projection reads. */
+  const auto remove_binding = [&](const StringRef role) {
+    for (PaintStackItem &item : stack.items) {
+      if (STREQ(item.parent_uid, source->uid) && role == item.role) {
+        Image *image = item.image;
+        if (!remove(stack, item) && image) {
+          retire(*image);
+        }
+        break;
+      }
+    }
+  };
   if (mapping == 0) {
-    source->value[3] = 0;
+    if (fill) {
+      remove_binding("PROJECTION_COORDS");
+      remove_binding("PROJECTION_NORMALS");
+      texture->value[2] = 0;
+      if (!retired.is_empty()) {
+        BKE_id_multi_delete(&main, retired);
+      }
+    }
+    else {
+      source->value[3] = 0;
+    }
     return nullptr;
   }
-  if (object.type != OB_MESH || !(source->value[0] >= .0001f)) {
+  if (object.type != OB_MESH || (!fill && !(source->value[0] >= .0001f))) {
     return "Choose a mesh and a valid pattern size";
   }
   if (id_cast<Mesh *>(object.data)->active_uv_map_name().is_empty()) {
@@ -505,12 +549,12 @@ const char *native_surface_bind(bContext *C,
   const Span<int> faces = mesh->corner_tri_faces();
   const int count = mapping == 3 ? 2 : 1;
   const int size = stack.resolution;
-  const float limit = std::min(1.0e8f, source->value[0] * 1.0e6f);
-  Main &main = *CTX_data_main(C);
+  const float limit = fill ? 1.0e6f : std::min(1.0e8f, source->value[0] * 1.0e6f);
   Set<int> numbers;
   PaintStackItem *original = nullptr;
   PaintStackItem *targets[2] = {};
-  const char *roles[] = {"SURFACE_COORDS", "SURFACE_NORMALS"};
+  const char *roles[] = {fill ? "PROJECTION_COORDS" : "SURFACE_COORDS",
+                         fill ? "PROJECTION_NORMALS" : "SURFACE_NORMALS"};
   for (PaintStackItem &item : stack.items) {
     if (item.image && item.image->source == IMA_SRC_TILED) {
       for (const ImageTile &tile : item.image->tiles) {
@@ -633,6 +677,7 @@ const char *native_surface_bind(bContext *C,
     return nullptr;
   };
   const char *error = stage();
+  const bool first_binding = !targets[0];
   Vector<PaintStackItem *> added;
   for (int i = 0; !error && i < count; i++) {
     if (!targets[i]) {
@@ -654,24 +699,39 @@ const char *native_surface_bind(bContext *C,
     }
     return error;
   }
-  Set<ID *> retired;
   for (int i = 0; i < count; i++) {
     IDP_AddToGroup(IDP_EnsureProperties(&images[i]->id), IDP_NewInt(1, "_gu_surface_binding"));
     if (targets[i]->image != images[i]) {
-      ID *old = &targets[i]->image->id;
-      id_us_min(old);
-      if (!old->lib && !old->us && IDP_GetPropertyFromGroup_null(old->properties, "_gu_surface_binding")) {
-        retired.add(old);
-      }
+      Image *old = targets[i]->image;
+      id_us_min(&old->id);
       targets[i]->image = images[i];
+      retire(*old);
     }
     else {
       id_us_min(&images[i]->id);
     }
     targets[i]->flags |= Locked;
   }
+  if (fill && mapping == 2) {
+    remove_binding("PROJECTION_NORMALS");
+  }
   if (!retired.is_empty()) {
     BKE_id_multi_delete(&main, retired);
+  }
+  if (fill) {
+    if (first_binding) {
+      /* The image covers the largest side of the object once. */
+      float3 low(FLT_MAX), high(-FLT_MAX);
+      for (const float3 &position : positions) {
+        low = math::min(low, position);
+        high = math::max(high, position);
+      }
+      targets[0]->value[0] = std::max(math::reduce_max(high - low), .001f);
+      targets[0]->value[1] = 0;
+      targets[0]->value[2] = 4;
+    }
+    texture->value[2] = mapping;
+    return nullptr;
   }
   if (original) {
     original->flags |= Hidden;

@@ -16,12 +16,7 @@ tree (480a65ac58f). Plan checkmarks were not accepted as evidence.
 
 Everyday painting works. The largest gaps are:
 
-1. **No tools panel for finished engine work.** Polygon fill, decals, stamps,
-   clone, stitches, smart masks and five smart materials all run, but an artist
-   has no button for them.
-2. **One brush stroke paints one channel.**
-3. **Images cannot be added as fills.**
-4. **The library, smart material creation, mesh baking and Designer are gone.**
+1. **The library, smart material creation, mesh baking and Designer are gone.**
    Their old source is kept in `tools/painting/phase_b` as reference.
 
 Some steps ticked in the [native plan](NATIVE_LAYER_BACKENDS_PLAN.md) therefore
@@ -35,7 +30,7 @@ describe engine work only. This applies to 16.4o–16.4aa and most of 18.2b–18
    five maps they need on single-tile materials.
 3. **B2.3 and B2.4:** polygon fill, then decals, stamps, clone and paths. The
    engine is ready; the work is the viewport tools.
-4. **B2.5 to B2.11:** image fills first, then the rest.
+4. **B2.7 to B2.11:** the rest of the layer tools.
 5. **B4.1 and B4.2:** mesh baking and sculpt inputs, before custom smart
    materials, which depend on the maps.
 6. **B5.1 and B5.2:** inspection and export formats.
@@ -96,7 +91,7 @@ day. "Ran" means a one-off check for this audit.
 | UDIM canvases: painting, layers, live output and export. Start Painting uses the tiles of the UVs or a typed list, and tiles can be added later | P10.5, M13.1 | `native_tiles`, `native_sparse`, `bl_paint_stack_multi_udim`. Start, paint, add a tile and undo in a window | B2.5 |
 | 18 smart masks such as edge wear, dirt, dust and runoff | P8.5, P8.7, M7.2–7.5, 18.2x | Done: Smart Mask menu, maps made and reused automatically on one tile. `native_smart` and a window check | B3.1 |
 | Five core smart materials: brass, leather, stone, pottery, wood | M7.5, 18.2y | Done: Smart Material menu. `native_smart` and a window check | B3.1 |
-| Image textures as fills, masks or patterns. The evaluator reads them; no native command creates them | M5.7, 17.2e, 17.3r | Code only: `UV_FILL` in `material_paint.cc:313`, no `UV_FILL` in `paint_native_layer.cc` | B2.6 |
+| Image textures as fills, channel values, masks or patterns, placed by UV, from above or box | M5.7, 17.2e, 17.3r | Done: Image in the layer, channel, mask and pattern menus. `native_images`, layer, mask and box placement in a window | B2.6 |
 
 ### Partly works
 

@@ -331,6 +331,23 @@ static int rna_native_paint_name_editable(const PointerRNA *ptr, const char **r_
   return 0;
 }
 
+/** Image fills store their rotation on the texture, surface patterns on the effect. */
+static float *rna_native_paint_rotation(PointerRNA *ptr)
+{
+  auto *item = static_cast<PaintStackItem *>(ptr->data);
+  return &item->value[STREQ(item->role, "UV_TEXTURE") ? 0 : 2];
+}
+
+static float rna_native_paint_rotation_get(PointerRNA *ptr)
+{
+  return *rna_native_paint_rotation(ptr);
+}
+
+static void rna_native_paint_rotation_set(PointerRNA *ptr, const float value)
+{
+  *rna_native_paint_rotation(ptr) = value;
+}
+
 static void rna_native_paint_update(Main *bmain, Scene *scene, PointerRNA *ptr)
 {
   bke::material_paint::refresh_live(*id_cast<Material *>(ptr->owner_id));
@@ -1254,6 +1271,13 @@ static void rna_def_native_paint(BlenderRNA *brna)
   RNA_def_property_float_sdna(prop, nullptr, "value[0]");
   RNA_def_property_range(prop, 0, 1);
   RNA_def_property_ui_text(prop, "Value", "Uniform value of this channel");
+  RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
+
+  prop = RNA_def_property(srna, "rotation", PROP_FLOAT, PROP_ANGLE);
+  RNA_def_property_float_funcs(
+      prop, "rna_native_paint_rotation_get", "rna_native_paint_rotation_set", nullptr);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop, "Rotation", "Rotation of this image or pattern");
   RNA_def_property_update(prop, NC_MATERIAL | ND_SHADING, "rna_native_paint_update");
 
   static const EnumPropertyItem blends[] = {

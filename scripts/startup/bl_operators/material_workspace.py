@@ -151,6 +151,12 @@ class MATERIAL_OT_native_tiles(bpy.types.Operator):
         by_hand = refresh_maps(context, mat)
         if by_hand:
             self.report({'WARNING'}, "Bind these mesh maps again to cover the new tiles: " + ", ".join(by_hand))
+        from .paint_images import bindings
+        for uid, mapping in list(bindings(mat.native_paint)):
+            try:
+                bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='BIND_SURFACE', uid=uid, mapping=mapping)
+            except RuntimeError as error:
+                self.report({'WARNING'}, str(error).removeprefix("Error: ").strip())
         publish_live(self, mat)
         sync()
         return {'FINISHED'}

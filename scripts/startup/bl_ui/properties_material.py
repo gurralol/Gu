@@ -543,6 +543,7 @@ class MATERIAL_MT_native_pattern(Menu):
     bl_label = "Add Channel Pattern"
 
     def draw(self, context):
+        from bl_operators.paint_images import covered
         from bl_operators.surface_patterns import UV_KINDS, KINDS, CHANNEL_LABELS
         stack = context.object.active_material.native_paint
         layer = native_selection(stack)
@@ -562,6 +563,9 @@ class MATERIAL_MT_native_pattern(Menu):
         for mask in (False, True):
             col = row.column()
             col.label(text="Use as Mask" if mask else "Low to High")
+            if not mask and covered(stack, layer.uid, channel.role):
+                col.label(text="An image covers this channel")
+                continue
             for source in sources:
                 label = CHANNEL_LABELS.get(source.role.split('.')[-1], source.name)
                 op = col.operator("paint.native_layer", text="Link " + label, icon='LINKED')
@@ -569,6 +573,10 @@ class MATERIAL_MT_native_pattern(Menu):
                 op.pattern_mask, op.source_uid = mask, source.uid
             if sources:
                 col.separator()
+            opened = col.column()
+            opened.operator_context = 'INVOKE_DEFAULT'
+            op = opened.operator("material.native_image", text="Image...", icon='IMAGE_DATA')
+            op.target, op.uid, op.channel = 'PATTERN_MASK' if mask else 'PATTERN', layer.uid, channel.role
             for key, label in choices:
                 op = col.operator("paint.native_layer", text=label)
                 op.action, op.uid, op.channel = 'PATTERN', layer.uid, channel.role
@@ -658,6 +666,13 @@ def draw_native_pattern(col, stack, item):
     settings.active = not item.hidden
     if live:
         mode = {0: "UV", 1: "Bound UV", 2: "Object", 3: "Triplanar"}.get(item.value[3], "Unknown")
+        if kind == 'IMAGE':
+            from bl_operators.paint_images import image_entry
+            source = image_entry(stack, item)
+            row = settings.row(align=True)
+            row.context_pointer_set("native_image_effect", item)
+            row.menu("MATERIAL_MT_native_image", icon='IMAGE_DATA', translate=False,
+                     text=source.image.name if source and source.image else "Missing Image")
         settings.label(text=mode, icon='UV')
         bind = settings.row(align=True)
         bind.enabled = not item.locked
@@ -665,9 +680,10 @@ def draw_native_pattern(col, stack, item):
             op = bind.operator("paint.native_layer", text=label)
             op.action, op.uid, op.mapping = 'BIND_SURFACE', item.uid, mapping
         settings.prop(item, 'value', index=0, text="Size")
-        settings.prop(item, 'value', index=1, text="Seed (integer)")
+        if kind != 'IMAGE':
+            settings.prop(item, 'value', index=1, text="Seed (integer)")
         if kind in FUR | SCALES:
-            settings.prop(item, 'value', index=2, text="Rotation (rad)")
+            settings.prop(item, 'rotation')
         original = next((e for e in stack.entries
                          if e.parent_uid == item.uid and e.role == 'SURFACE_ORIGINAL'), None)
         if original:
@@ -732,11 +748,8 @@ def draw_native_effect_list(col, stack, layer):
             title = f"{source.name} · {(kind or 'coverage').title()}"
             labels = ("Threshold", "Width", "Edge", "Mix") if kind else ("Threshold", "Width", "Edge")
         elif item.kind == 'EFFECT' and kind == 'UV_FILL':
-            source = next((e for e in stack.entries if e.parent_uid == item.uid and e.role == 'UV_TEXTURE'), None)
-            mode = source.value[2] if source else 0
-            name = {0: "UV", 1: "Alternate UV", 2: "Object", 3: "Triplanar"}.get(mode, "Unknown")
-            title = f"{target.title()} · {name} Fill"
-            labels = ("Tile U", "Tile V", "Offset X", "Offset Y")
+            title = f"{'Mask' if target == 'MASK' else target.replace('_', ' ').title()} · Image"
+            labels = ()
         elif item.kind == 'EFFECT' and kind in _NATIVE_FILTERS:
             title = f"{target.title()} · {kind.title()}"
             labels = _NATIVE_FILTERS[kind]
@@ -757,20 +770,8 @@ def draw_native_effect_list(col, stack, layer):
         settings.active = not item.hidden
         settings.prop(item, 'opacity', text="Strength" if anchor else "Mix", slider=True)
         if kind == 'UV_FILL':
-            if source and source.image:
-                settings.label(text=source.image.name, translate=False)
-                settings.prop(source, 'value', index=0, text="Rotation (rad)")
-                settings.prop(source, 'value', index=1, text="Repeat 0, Mirror 1, Clamp 2")
-                if mode in {2, 3}:
-                    coords = next((e for e in stack.entries
-                                   if e.parent_uid == item.uid and e.role == 'PROJECTION_COORDS'), None)
-                    if coords:
-                        settings.prop(coords, 'value', index=0, text="Size")
-                        if mode == 3:
-                            settings.prop(coords, 'value', index=1, text="Offset Z")
-                            settings.prop(coords, 'value', index=2, text="Blend Sharpness")
-            else:
-                settings.label(text="Missing UV texture", icon='ERROR')
+            from bl_operators.paint_images import draw_mapping
+            draw_mapping(settings, stack, item)
         if kind == 'CURVE':
             points = sorted((e for e in stack.entries if e.parent_uid == item.uid and e.role == 'CURVE_POINT'),
                             key=lambda e: e.value[0])
@@ -959,6 +960,10 @@ class MATERIAL_MT_native_add(Menu):
         native_command(layout, 'FILL', "Fill Layer", parent, 'SNAP_FACE', name=native_name(stack, "Fill"))
         native_command(layout, 'GROUP', "Group", parent, 'FILE_FOLDER', name=native_name(stack, "Group"))
         layout.separator()
+        row = layout.row()
+        if parent:
+            row.context_pointer_set("native_image_group", selected)
+        row.menu("MATERIAL_MT_native_image", text="Image", icon='IMAGE_DATA')
         layout.menu("MATERIAL_MT_native_pattern_layer", text="Pattern", icon='TEXTURE')
         native_command(layout, 'STYLE', "Stylization", icon='SHADERFX', name=native_name(stack, "Stylization"))
         layout.menu("MATERIAL_MT_smart_material", text="Smart Material", icon='MATERIAL')
@@ -994,6 +999,9 @@ class MATERIAL_MT_native_effects(Menu):
         if not layer or layer.kind != 'LAYER':
             return
         layout.menu("MATERIAL_MT_smart_mask", text="Smart Mask", icon='MOD_MASK')
+        row = layout.row()
+        row.context_pointer_set("native_image_layer", layer)
+        row.menu("MATERIAL_MT_native_image", text="Image Mask", icon='IMAGE_DATA')
         layout.menu("MATERIAL_MT_native_generator", text="Procedural Mask", icon='TEXTURE')
         layout.menu("MATERIAL_MT_native_filter", text="Filter", icon='SHADERFX')
         layout.menu("MATERIAL_MT_native_anchor", text="Follow Another Layer", icon='LINKED')
@@ -1103,6 +1111,9 @@ def draw_native_target(layout, context, stack, layer):
             body.template_color_picker(owner, 'color', value_slider=True)
 
 
+VECTORS = {'normal', 'tangent_normal', 'tangent', 'coat_normal', 'subsurface_radius'}
+
+
 def draw_native_fill(layout, stack, layer):
     col = layout.column(align=True)
     col.enabled = not layer.locked
@@ -1114,18 +1125,30 @@ def draw_native_fill(layout, stack, layer):
         name.alignment = 'LEFT'
         name.operator('material.native_use_channel', text=native_label(channel), emboss=False,
                       icon='CHECKBOX_DEHLT' if channel.locked else 'CHECKBOX_HLT').uid = channel.uid
+        mapped = next((e for e in stack.entries if e.parent_uid == layer.uid and e.kind == 'EFFECT'
+                       and e.role == channel.role + '.UV_FILL'), None)
         if channel.locked:
             row.label(text="")
+        elif mapped:
+            from bl_operators.paint_images import image_entry
+            source = image_entry(stack, mapped)
+            row.context_pointer_set("native_image_effect", mapped)
+            row.menu("MATERIAL_MT_native_image", icon='IMAGE_DATA', translate=False,
+                     text=source.image.name if source and source.image else "Missing Image")
+            continue
         elif channel.role == 'color' or channel.role.endswith('_tint') or channel.role == 'emission':
             row.prop(channel, 'color', text="")
         elif channel.role in {'roughness', 'metallic'}:
             row.prop(channel, 'factor', text="", slider=True)
-        elif channel.role in {'normal', 'tangent_normal', 'tangent', 'coat_normal', 'subsurface_radius'}:
+        elif channel.role in VECTORS:
             values = row.row(align=True)
             for index in range(3):
                 values.prop(channel, 'value', index=index, text="")
         else:
             row.prop(channel, 'value', index=0, text="")
+        if not channel.locked and channel.role not in VECTORS:
+            row.context_pointer_set("native_image_channel", channel)
+            row.menu("MATERIAL_MT_native_image", text="", icon='IMAGE_DATA')
 
 
 def draw_native_channels(layout, stack, layer):
