@@ -88,6 +88,43 @@ def test(folder):
     print("PASS failed overwrite, retry, Save Copy and previous revision")
 
 
+def history(folder):
+    # Occupied backup paths must not be renamed or replaced, even when empty.
+    path = folder / 'history.blend'
+    one = folder / 'history.blend1'
+    two = folder / 'history.blend2'
+    bpy.context.preferences.filepaths.save_version = 2
+    stack = bpy.context.object.active_material.native_paint
+    image = next(e.image for e in stack.entries if e.image)
+    assert bpy.ops.wm.save_as_mainfile(filepath=str(path)) == {'FINISHED'}
+    first = path.read_bytes()
+    one.mkdir()
+    (one / 'document').write_text('untouched')
+    image.pixels[0] = 1
+    image.update()
+    assert_rejected(bpy.ops.wm.save_mainfile)
+    assert not two.exists() and (one / 'document').read_text() == 'untouched'
+    assert path.read_bytes() == first and image.is_dirty
+    (one / 'document').unlink()
+    one.rmdir()
+    # Retry twice, retaining the staged version until the user can inspect it.
+    staged = folder / 'history.blend@'
+    recovery = staged.read_bytes()
+    assert bpy.ops.wm.save_mainfile() == {'FINISHED'}
+    second = path.read_bytes()
+    assert second != first and one.read_bytes() == first
+    image.pixels[0] = .25
+    image.update()
+    assert bpy.ops.wm.save_mainfile() == {'FINISHED'}
+    assert one.read_bytes() == second and two.read_bytes() == first
+    assert staged.read_bytes() == recovery
+    assert bpy.ops.wm.open_mainfile(filepath=str(staged), load_ui=False) == {'FINISHED'}
+    stack = bpy.context.object.active_material.native_paint
+    assert next(e.image for e in stack.entries if e.image).pixels[0] == 1
+    print("PASS occupied backup, rollback and two-version history")
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         test(Path(tmp))
+        history(Path(tmp))

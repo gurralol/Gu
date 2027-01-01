@@ -121,7 +121,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1c Force short writes during compressed and uncompressed overwrites. Verify exact source and backup recovery in separate processes after a failed and an interrupted save.
 - [x] 19.1d Protect render list publication during concurrent shader previews and GPU cleanup. Stress native material UI in fresh foreground processes.
 - [x] 19.1e Preserve existing recovery files across retries, including a temporary path that aliases the last good revision. Exercise failed backup rotation in fresh processes.
-- [ ] 19.1f Protect the current project during final replacement. Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [x] 19.1f Keep the project path valid during final replacement where atomic exchange is supported. Exercise history rotation, refusal and rollback on Linux.
+- [ ] 19.1g Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
 - [ ] 19.2c Meet 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
@@ -418,6 +419,18 @@ a numbered sibling and reports the actual recovery path on failure.
 native_short_write passed nine Linux trials covering both compression modes,
 interruption, a failed backup, independent reopen and retry. native_save and
 native_live passed. These checks cover process exit and file errors only.
+
+19.1f — Reproduced a save moving a directory named like a backup and
+its contents. The writer refuses directory collisions and uses atomic
+exchange for replacement with backups on supported Linux filesystems.
+native_save verified a blocked history, exact rollback and two backup
+revisions. Linux native_short_write -- --faults passed compressed and plain
+saves. After forced process exit between exchange and history rotation the
+new revision opened at the project path and the previous one at its temporary
+sibling. Injected ENOSPC after fallback rotation restored the previous project.
+Export, sparse and publication checks passed. Other platforms remain untested.
+The fallback still has a process-exit window with the previous file at .blend1.
+No machine power failure or actual disk exhaustion was simulated.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Run manually in background Gu on Linux. Only disposable child processes have file limits."""
+"""Run manually in background Gu on Linux. Add -- --faults for strace rename failures.
+
+Only disposable child processes have resource limits or injected filesystem errors.
+"""
 import errno
 import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -55,6 +59,12 @@ def child(folder, mode, compress):
             assert bpy.ops.wm.save_as_mainfile(filepath=str(path), compress=compress) == {'FINISHED'}
             (folder / f'{revision}.json').write_text(json.dumps(sources()))
         return
+    if mode == 'inspect':
+        assert bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False) == {'FINISHED'}
+        assert sources() == json.loads((folder / 'staged.json').read_text())
+        assert bpy.ops.wm.open_mainfile(filepath=str(folder / 'painting.blend@'), load_ui=False) == {'FINISHED'}
+        assert sources() == json.loads((folder / '1.json').read_text())
+        return
     if mode == 'retry':
         # The previous save failed to rotate backups. The complete @ must survive a retry.
         recovery = folder / 'painting.blend@'
@@ -75,7 +85,7 @@ def child(folder, mode, compress):
             assert bpy.ops.wm.open_mainfile(filepath=str(folder / name), load_ui=False) == {'FINISHED'}
             assert sources() == json.loads((folder / f'{revision}.json').read_text())
         return
-    assert mode in ('short', 'interrupt', 'footer', 'backup')
+    assert mode in ('short', 'interrupt', 'footer', 'backup', 'fallback', 'exchange')
     assert bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False) == {'FINISHED'}
     stack = bpy.context.object.active_material.native_paint
     original = sources()
@@ -86,13 +96,14 @@ def child(folder, mode, compress):
             item.image.update()
     current = sources()
     assert original != current
-    if mode == 'backup':
-        prefs.save_version = 2
+    if mode in ('backup', 'fallback', 'exchange'):
+        if mode == 'backup':
+            prefs.save_version = 2
         (folder / 'staged.json').write_text(json.dumps(current))
         try:
             result = bpy.ops.wm.save_mainfile(compress=compress)
         except RuntimeError as err:
-            assert 'backup' in str(err).lower(), err
+            assert ('backup' if mode == 'backup' else 'cannot change old file') in str(err).lower(), err
         else:
             assert result == {'CANCELLED'}, result
         assert sources() == current and all(e.image.is_dirty for e in stack.entries if e.image)
@@ -142,10 +153,29 @@ def run(folder, compress):
         command = [bpy.app.binary_path, '-b', '--factory-startup', '--offline-mode',
                    '--disable-autoexec', '-t', '2', '-noaudio', '--python-exit-code', '1',
                    '-P', str(Path(__file__).resolve()), '--', 'child', str(folder), mode, str(int(compress))]
+        if mode in ('fallback', 'exchange'):
+            trace = folder / 'rename.log'
+            command = ['strace', '-qq', '-o', str(trace), '-e', 'trace=rename,renameat2'] + command
+            if mode == 'fallback':
+                # Reject atomic exchange, then fail publication after the backup rename.
+                command[1:1] = ['-e', 'inject=renameat2:error=EOPNOTSUPP:when=1',
+                                '-e', 'inject=rename:error=ENOSPC:when=2']
+            else:
+                # Exit after exchange, as the previous project is about to become .blend1.
+                command[1:1] = ['-e', 'inject=rename:error=ENOSPC:signal=SIGKILL:when=1']
         result = subprocess.run(command, env={**os.environ, 'TMPDIR': str(folder),
                                 'BLENDER_USER_CONFIG': str(folder / 'config')}, cwd=folder,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
         expected = -signal.SIGXFSZ if mode == 'interrupt' else 0
+        if mode in ('fallback', 'exchange'):
+            log = trace.read_text()
+            assert 'RENAME_EXCHANGE' in log, log
+            if mode == 'fallback':
+                assert 'ENOSPC' in log and 'INJECTED' in log, log
+                assert 'EOPNOTSUPP' in log and 'RENAME_NOREPLACE' in log, log
+            else:
+                assert 'RENAME_EXCHANGE) = 0' in log and 'killed by SIGKILL' in log, log
+                expected = -signal.SIGKILL
         assert result.returncode == expected, (mode, result.returncode, result.stdout[-2000:])
 
     invoke('prepare')
@@ -182,6 +212,19 @@ def run(folder, compress):
     assert staging.read_bytes() == staged
     assert (blocked / 'keep').read_text() == 'occupied'
     print("PASS failed backup, independent recovery and retry", compress, flush=True)
+    if '--faults' in sys.argv:
+        assert shutil.which('strace')
+        staging.unlink()
+        invoke('prepare')
+        original = (folder / 'painting.blend').read_bytes()
+        invoke('fallback')
+        assert (folder / 'painting.blend').read_bytes() == original
+        assert staging.is_file()
+        staging.unlink()
+        invoke('exchange')
+        assert staging.read_bytes() == original
+        invoke('inspect')
+        print("PASS ENOSPC during fallback and exit after atomic exchange", compress, flush=True)
 
 
 if '--' in sys.argv and sys.argv[sys.argv.index('--') + 1:][:1] == ['child']:

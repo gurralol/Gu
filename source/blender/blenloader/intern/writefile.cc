@@ -1917,7 +1917,7 @@ static bool write_file_handle(Main *mainvar,
  * Do reverse file history: `.blend1` -> `.blend2`, `.blend` -> `.blend1` ... etc.
  * \return True on success.
  */
-static bool do_history(const char *filepath, ReportList *reports)
+static bool do_history(const char *filepath, const char *previous, ReportList *reports)
 {
   /* Add 2 because version number maximum is double-digits. */
   char filepath_tmp1[FILE_MAX + 2], filepath_tmp2[FILE_MAX + 2];
@@ -1937,7 +1937,9 @@ static bool do_history(const char *filepath, ReportList *reports)
     if (BLI_exists(filepath_tmp1)) {
       SNPRINTF(filepath_tmp2, "%s%d", filepath, version_number);
 
-      if (BLI_rename_overwrite(filepath_tmp1, filepath_tmp2)) {
+      if (BLI_is_dir(filepath_tmp1) || BLI_is_dir(filepath_tmp2) ||
+          BLI_rename_overwrite(filepath_tmp1, filepath_tmp2))
+      {
         BKE_report(reports, RPT_ERROR, "Unable to make version backup");
         return false;
       }
@@ -1946,15 +1948,73 @@ static bool do_history(const char *filepath, ReportList *reports)
   }
 
   /* Needed when `version_number == 1`. */
-  if (BLI_exists(filepath)) {
+  if (BLI_exists(previous)) {
     SNPRINTF(filepath_tmp1, "%s%d", filepath, version_number);
 
-    if (BLI_rename_overwrite(filepath, filepath_tmp1)) {
+    if (BLI_is_dir(filepath_tmp1) || BLI_rename_overwrite(previous, filepath_tmp1)) {
       BKE_report(reports, RPT_ERROR, "Unable to make version backup");
       return false;
     }
   }
 
+  return true;
+}
+
+/** Publish the completed file. Keep both versions recoverable on failure. */
+static bool write_file_replace(const char *filepath,
+                               const char *tempname,
+                               const bool use_save_versions,
+                               ReportList *reports)
+{
+  if (BLI_is_dir(filepath)) {
+    BKE_reportf(reports, RPT_ERROR, "Destination is a directory (file saved as %s)", tempname);
+    return false;
+  }
+
+  const bool history = use_save_versions && U.versions > 0;
+  const bool replacing = history && BLI_exists(filepath);
+#if defined(__linux__) && defined(RENAME_EXCHANGE)
+  /* With backups enabled the usual pair of renames leaves a window where the
+   * project has no name. Exchange both files in one operation where supported.
+   * If interrupted before rotation the previous project remains at tempname. */
+  if (replacing) {
+    if (renameat2(AT_FDCWD, tempname, AT_FDCWD, filepath, RENAME_EXCHANGE) == 0) {
+      if (do_history(filepath, tempname, reports)) {
+        return true;
+      }
+      if (renameat2(AT_FDCWD, tempname, AT_FDCWD, filepath, RENAME_EXCHANGE) != 0) {
+        BKE_reportf(reports,
+                    RPT_ERROR,
+                    "Could not roll back save. Previous project remains at %s",
+                    tempname);
+        return false;
+      }
+      BKE_reportf(reports, RPT_ERROR, "Version backup failed (file saved as %s)", tempname);
+      return false;
+    }
+    if (!ELEM(errno, EINVAL, ENOSYS, EOPNOTSUPP)) {
+      BKE_reportf(reports, RPT_ERROR, "Cannot change old file (file saved as %s)", tempname);
+      return false;
+    }
+  }
+#endif
+
+  if (history && !do_history(filepath, filepath, reports)) {
+    BKE_reportf(reports, RPT_ERROR, "Version backup failed (file saved as %s)", tempname);
+    return false;
+  }
+  if (BLI_rename_overwrite(tempname, filepath) != 0) {
+    if (replacing) {
+      /* Do not overwrite another file that appeared after backup rotation. */
+      char previous[FILE_MAX + 2];
+      SNPRINTF(previous, "%s1", filepath);
+      if (BLI_rename(previous, filepath) != 0) {
+        BKE_reportf(reports, RPT_ERROR, "Previous project remains at %s", previous);
+      }
+    }
+    BKE_reportf(reports, RPT_ERROR, "Cannot change old file (file saved as %s)", tempname);
+    return false;
+  }
   return true;
 }
 
@@ -2182,17 +2242,7 @@ static bool BLO_write_file_impl(Main *mainvar,
     return false;
   }
 
-  /* File save to temporary file was successful, now do reverse file history
-   * (move `.blend1` -> `.blend2`, `.blend` -> `.blend1` .. etc). */
-  if (use_save_versions) {
-    if (!do_history(filepath, reports)) {
-      BKE_reportf(reports, RPT_ERROR, "Version backup failed (file saved as %s)", tempname);
-      return false;
-    }
-  }
-
-  if (BLI_rename_overwrite(tempname, filepath) != 0) {
-    BKE_reportf(reports, RPT_ERROR, "Cannot change old file (file saved as %s)", tempname);
+  if (!write_file_replace(filepath, tempname, use_save_versions, reports)) {
     return false;
   }
 
