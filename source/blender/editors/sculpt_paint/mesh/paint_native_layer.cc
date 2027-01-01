@@ -32,6 +32,7 @@
 #include "WM_types.hh"
 
 #include "../paint_intern.hh"
+#include "paint_native_region.hh"
 
 namespace blender {
 namespace {
@@ -80,6 +81,7 @@ enum LayerAction {
   InstallGraphMask,
   BindGraphMap,
   AddOutput,
+  BindSurface,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -2000,7 +2002,10 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
     WM_event_add_notifier(C, NC_MATERIAL | ND_SHADING, nullptr);
     return OPERATOR_FINISHED;
   }
-  const char *error = ELEM(action, UpdateAsset, ResetAsset, DisconnectAsset) ?
+  const char *error = action == BindSurface ?
+                          native_surface_bind(C, *ob, *mat, RNA_string_get(op->ptr, "uid").c_str(),
+                                              RNA_enum_get(op->ptr, "mapping")) :
+                      ELEM(action, UpdateAsset, ResetAsset, DisconnectAsset) ?
                           apply_revision(*CTX_data_main(C), *mat, *op, action) :
                           edit_layer(*CTX_data_main(C), stack, *op);
   if (error) {
@@ -2011,7 +2016,7 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, error);
     return OPERATOR_CANCELLED;
   }
-  if (ELEM(action, InstallGraph, InstallGraphMask, BindGraphMap)) {
+  if (ELEM(action, InstallGraph, InstallGraphMask, BindGraphMap, BindSurface)) {
     DEG_relations_tag_update(CTX_data_main(C));
   }
   BKE_texpaint_slot_refresh_cache(CTX_data_scene(C), mat, ob);
@@ -2047,6 +2052,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {ResetAsset, "RESET_ASSET", 0, "Reset Asset Settings", "Restore the last revision's settings"},
       {DisconnectAsset, "LOCAL_ASSET", 0, "Make Local", "Forget the library settings baseline"},
       {SnapshotCopy, "SNAPSHOT", 0, "Snapshot to Copy", ""},
+      {BindSurface, "BIND_SURFACE", 0, "Bind Pattern Coordinates", ""},
       {BindGraphMap, "BIND_MAP", 0, "Bind Mesh Map", ""},
       {InstallGraphMask, "GRAPH_MASK", 0, "Install Designer Mask", ""},
       {InstallGraph, "GRAPH", 0, "Install Designer Fields", ""},
@@ -2079,6 +2085,13 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   ot->description = "Edit a native material paint stack";
   ot->exec = native_layer_exec;
   ot->flag = OPTYPE_UNDO | OPTYPE_INTERNAL;
+  static const EnumPropertyItem mappings[] = {
+      {0, "UV", 0, "UV", ""},
+      {2, "OBJECT", 0, "Object", ""},
+      {3, "TRIPLANAR", 0, "Triplanar", ""},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  RNA_def_enum(ot->srna, "mapping", mappings, 2, "Coordinates", "Bind evaluated mesh coordinates");
   RNA_def_enum(ot->srna, "action", actions, AddPaint, "Action", "Layer command");
   RNA_def_int(ot->srna, "resolution", 2048, 32, 8192, "Resolution", "Canvas size", 32, 8192);
   RNA_def_string(ot->srna, "uid", nullptr, 64, "Item", "Edited item or parent identifier");

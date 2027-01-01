@@ -5,6 +5,7 @@
 #include "BKE_attribute.hh"
 #include "BKE_context.hh"
 #include "BKE_image.hh"
+#include "BKE_idprop.hh"
 #include "BKE_library.hh"
 #include "BKE_lib_id.hh"
 #include "BKE_material.hh"
@@ -455,6 +456,229 @@ static const char *rasterize(const Mesh &mesh,
   return !ids.role && region.fill.is_empty() ? "Selected region has no covered paint texels" : nullptr;
 }
 }  // namespace
+
+/** Resolve mesh inputs at the paint texel centers. A rebind is explicit because
+ * one material can be shared by objects with different evaluated geometry. */
+const char *native_surface_bind(bContext *C,
+                                Object &object,
+                                Material &material,
+                                const char *uid,
+                                const int mapping)
+{
+  using namespace bke::material_paint;
+  MaterialPaintData &stack = material.native_paint;
+  PaintStackItem *source = find(stack, uid);
+  if (!source || source->kind != PAINT_STACK_EFFECT ||
+      !StringRef(source->role).startswith("SURFACE.") || !channel_pattern(source->role)) {
+    return "Select an editable surface pattern";
+  }
+  for (const PaintStackItem *item = source; item; item = find(stack, item->parent_uid)) {
+    if (item->flags & Locked) {
+      return "Unlock the pattern and its parent layers";
+    }
+  }
+  if (mapping == 0) {
+    source->value[3] = 0;
+    return nullptr;
+  }
+  if (object.type != OB_MESH || !(source->value[0] >= .0001f)) {
+    return "Choose a mesh and a valid pattern size";
+  }
+  if (id_cast<Mesh *>(object.data)->active_uv_map_name().is_empty()) {
+    return "Select the paint UV map";
+  }
+  const Object *evaluated = DEG_get_evaluated(CTX_data_ensure_evaluated_depsgraph(C), &object);
+  const Mesh *mesh = evaluated ? BKE_object_get_evaluated_mesh(evaluated) : nullptr;
+  if (!mesh) {
+    return "Cannot evaluate the pattern mesh";
+  }
+  const auto attrs = mesh->attributes();
+  const auto uv = attrs.lookup<float2>(mesh->active_uv_map_name(), bke::AttrDomain::Corner);
+  if (!uv || !uv.varray.is_span()) {
+    return "Select the paint UV map";
+  }
+  const auto slots = *attrs.lookup_or_default<int>("material_index", bke::AttrDomain::Face, 0);
+  const Span<float2> coords = uv.varray.get_internal_span();
+  const Span<float3> positions = mesh->vert_positions();
+  const Span<int> verts = mesh->corner_verts();
+  const Span<int3> tris = mesh->corner_tris();
+  const Span<int> faces = mesh->corner_tri_faces();
+  const int count = mapping == 3 ? 2 : 1;
+  const int size = stack.resolution;
+  const float limit = std::min(1.0e8f, source->value[0] * 1.0e6f);
+  Main &main = *CTX_data_main(C);
+  Set<int> numbers;
+  PaintStackItem *original = nullptr;
+  PaintStackItem *targets[2] = {};
+  const char *roles[] = {"SURFACE_COORDS", "SURFACE_NORMALS"};
+  for (PaintStackItem &item : stack.items) {
+    if (item.image && item.image->source == IMA_SRC_TILED) {
+      for (const ImageTile &tile : item.image->tiles) {
+        numbers.add(tile.tile_number);
+      }
+    }
+    if (STREQ(item.parent_uid, source->uid)) {
+      if (STREQ(item.role, "SURFACE_ORIGINAL")) {
+        original = &item;
+      }
+      for (int i = 0; i < count; i++) {
+        if (STREQ(item.role, roles[i])) {
+          targets[i] = &item;
+        }
+      }
+    }
+  }
+  if (int64_t(size) * size * count * std::max<int64_t>(1, numbers.size()) > (1LL << 26)) {
+    return "Surface bindings exceed the 1 GiB image budget";
+  }
+
+  Image *images[2] = {};
+  const auto stage = [&]() -> const char * {
+    const float clear[4] = {};
+    for (int i = 0; i < count; i++) {
+      if (const char *error = create_canvas(main, stack, roles[i], true, true, clear, images[i])) {
+        return error;
+      }
+      images[i]->alpha_mode = IMA_ALPHA_CHANNEL_PACKED;
+    }
+    bool covered = false;
+    const Span<float3> normals = count == 2 ? mesh->corner_normals() : Span<float3>();
+    for (const ImageTile &tile : images[0]->tiles) {
+      const int number = tile.tile_number;
+      const double2 origin((number - 1001) % 10, (number - 1001) / 10);
+      ImageUser user{};
+      BKE_imageuser_default(&user);
+      user.tile = number;
+      ImBuf *buffers[2] = {};
+      float4 *pixels[2] = {};
+      const auto raster = [&]() -> const char * {
+        for (int i = 0; i < count; i++) {
+          buffers[i] = BKE_image_acquire_ibuf(images[i], &user, nullptr);
+          if (!buffers[i] || !buffers[i]->float_data() || buffers[i]->x != size ||
+              buffers[i]->y != size || buffers[i]->channels != 4) {
+            return "Cannot allocate a surface binding tile";
+          }
+          pixels[i] = reinterpret_cast<float4 *>(buffers[i]->float_data_for_write());
+        }
+        for (const int index : tris.index_range()) {
+          const int slot = slots[faces[index]];
+          if (slot < 0 || slot >= object.totcol || BKE_object_material_get(&object, slot + 1) != &material) {
+            continue;
+          }
+          const int3 tri = tris[index];
+          const auto point = [&](int corner) { return (double2(coords[corner]) - origin) * size - .5; };
+          const double2 a = point(tri.x), b = point(tri.y), c = point(tri.z);
+          const double2 u = b - a, v = c - a;
+          const double det = u.x * v.y - u.y * v.x;
+          if (!std::isfinite(det)) {
+            return "Invalid UV coordinates";
+          }
+          if (std::abs(det) < 1e-10) {
+            continue;
+          }
+          const double2 lo = math::min(a, math::min(b, c));
+          const double2 hi = math::max(a, math::max(b, c));
+          const int2 start(math::clamp(math::ceil(lo), double2(0), double2(size)));
+          const int2 end(math::clamp(math::floor(hi) + 1.0, double2(0), double2(size)));
+          for (int y = start.y; y < end.y; y++) {
+            for (int x = start.x; x < end.x; x++) {
+              const double2 d = double2(x, y) - a;
+              const double p = (d.x * v.y - d.y * v.x) / det;
+              const double q = (u.x * d.y - u.y * d.x) / det;
+              if (std::min({p, q, 1 - p - q}) < -1e-7) {
+                continue;
+              }
+              const float3 w(1 - p - q, p, q);
+              const auto interpolate = [&](float3 x, float3 y, float3 z) {
+                return w.x * x + w.y * y + w.z * z;
+              };
+              const float3 pos = interpolate(positions[verts[tri.x]], positions[verts[tri.y]],
+                                             positions[verts[tri.z]]);
+              if (!(std::abs(pos.x) <= limit && std::abs(pos.y) <= limit && std::abs(pos.z) <= limit)) {
+                return "Invalid object coordinates for this pattern size";
+              }
+              const int pixel = y * size + x;
+              pixels[0][pixel] = float4(pos, 1);
+              if (count == 2) {
+                const float3 n = interpolate(normals[tri.x], normals[tri.y], normals[tri.z]);
+                if (!(math::length_squared(n) > 1e-12f && math::length_squared(n) < 2)) {
+                  return "Invalid triplanar normal";
+                }
+                pixels[1][pixel] = float4(math::normalize(n), 1);
+              }
+              covered = true;
+            }
+          }
+        }
+        return nullptr;
+      };
+      const char *error = raster();
+      for (int i = 0; i < count; i++) {
+        if (buffers[i]) {
+          BKE_image_release_ibuf(images[i], buffers[i], nullptr);
+        }
+      }
+      if (error) {
+        return error;
+      }
+    }
+    if (!covered) {
+      return "No UV coverage for this material on the paint tiles";
+    }
+    for (int i = 0; i < count; i++) {
+      if (!BKE_image_memorypack(images[i])) {
+        return "Cannot pack surface binding";
+      }
+    }
+    return nullptr;
+  };
+  const char *error = stage();
+  Vector<PaintStackItem *> added;
+  for (int i = 0; !error && i < count; i++) {
+    if (!targets[i]) {
+      error = append(stack, PAINT_STACK_TARGET, roles[i], uid, nullptr, roles[i], images[i],
+                     nullptr, targets[i]);
+      if (!error) {
+        added.append(targets[i]);
+      }
+    }
+  }
+  if (error) {
+    for (PaintStackItem *item : added) {
+      remove(stack, *item);
+    }
+    for (Image *image : images) {
+      if (image) {
+        BKE_id_free(&main, image);
+      }
+    }
+    return error;
+  }
+  Set<ID *> retired;
+  for (int i = 0; i < count; i++) {
+    IDP_AddToGroup(IDP_EnsureProperties(&images[i]->id), IDP_NewInt(1, "_gu_surface_binding"));
+    if (targets[i]->image != images[i]) {
+      ID *old = &targets[i]->image->id;
+      id_us_min(old);
+      if (!old->lib && !old->us && IDP_GetPropertyFromGroup_null(old->properties, "_gu_surface_binding")) {
+        retired.add(old);
+      }
+      targets[i]->image = images[i];
+    }
+    else {
+      id_us_min(&images[i]->id);
+    }
+    targets[i]->flags |= Locked;
+  }
+  if (!retired.is_empty()) {
+    BKE_id_multi_delete(&main, retired);
+  }
+  if (original) {
+    original->flags |= Hidden;
+  }
+  source->value[3] = mapping;
+  return nullptr;
+}
 
 const char *native_region_resolve(bContext *C,
                                   wmOperator &op,

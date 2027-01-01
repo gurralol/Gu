@@ -346,3 +346,76 @@ def image_migration():
 
 
 image_migration()
+
+
+def rebind():
+    import tempfile
+    bpy.ops.wm.read_factory_settings()
+    obj = bpy.context.object
+    mat = obj.active_material
+    mesh = bpy.data.meshes.new("Binding")
+    mesh.from_pydata([(-1, -1, .2), (2, -1, .2), (2, 1, .2), (-1, 1, .2)], [], [(0, 1, 2, 3)])
+    mesh.materials.append(mat)
+    obj.data = mesh
+    uv = mesh.uv_layers.new()
+    for corner, point in zip(uv.uv, ((0, 0), (3, 0), (3, 1), (0, 1))):
+        corner.vector = point
+    stack = mat.native_paint
+    stack.initialize(resolution=32)
+    layer = stack.add('LAYER')
+    layer.fill = True
+    channel = stack.add('CHANNEL', role='color', parent_uid=layer.uid)
+    channel.value = (1, 1, 1, 1)
+    image = bpy.data.images.new("Tiles", 32, 32, tiled=True, alpha=True)
+    image.filepath_raw = "//Binding.<UDIM>.png"
+    with bpy.context.temp_override(edit_image=image):
+        bpy.ops.image.tile_add(number=1003, width=32, height=32, fill=True, alpha=True)
+    for tile in image.tiles:
+        tile.pixels[:4] = (1, 1, 1, 1)
+    image.update()
+    image.pack()
+    stack.add('TARGET', image=image, parent_uid=channel.uid)
+    op = bpy.ops.paint.native_layer
+    assert op(action='PATTERN', uid=layer.uid, channel='color', effect='SURFACE.WOOD') == {'FINISHED'}
+    source = next(item for item in stack.entries if item.role == 'SURFACE.WOOD')
+    bind = dict(action='BIND_SURFACE', uid=source.uid)
+    assert op(**bind, mapping='OBJECT') == {'FINISHED'}
+    target = next(item for item in stack.entries if item.role == 'SURFACE_COORDS')
+    assert [t.number for t in target.image.tiles] == [1001, 1003]
+    for i, tile in enumerate(target.image.tiles):
+        np.testing.assert_allclose(tile.pixels[:4], (-1+2*i+1/64, -1+1/32, .2, 1), atol=1e-6)
+    result = evaluate('color')
+    assert np.ptp(result[..., 0]) > .01
+    before = len(bpy.data.images)
+    for vertex in mesh.vertices:
+        vertex.co.z += .45
+    mesh.update()
+    assert op(**bind, mapping='OBJECT') == {'FINISHED'}
+    assert np.any(evaluate('color') != result)
+    assert len(bpy.data.images) == before
+    assert op(**bind, mapping='TRIPLANAR') == {'FINISHED'}
+    normal = next(item for item in stack.entries if item.role == 'SURFACE_NORMALS')
+    np.testing.assert_allclose(normal.image.tiles[1].pixels[:4], (0, 0, 1, 1), atol=1e-6)
+    saved = {n: evaluate('color', tile=n) for n in (1001, 1003)}
+    before = set(bpy.data.images)
+    mesh.uv_layers.remove(uv)
+    mesh.update()
+    bpy.context.view_layer.update()
+    assert len(mesh.uv_layers) == 0
+    try:
+        op(**bind, mapping='OBJECT')
+    except RuntimeError as err:
+        assert 'UV' in str(err)
+    else:
+        raise AssertionError("Rebound without UVs")
+    assert set(bpy.data.images) == before and source.value[3] == 3
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'binding.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+        for n, data in saved.items():
+            np.testing.assert_array_equal(evaluate('color', tile=n), data)
+    print("PASS object and triplanar rebinding, deformation, sparse tiles, rollback and reload")
+
+
+rebind()

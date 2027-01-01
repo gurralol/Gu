@@ -191,7 +191,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3as Execute Designer tone, detail, palette, grain, fibers, lighting and bristles in C++ with deterministic source seeds.
 - [x] 17.3at Route cancellable evaluation through native Designer kernels and isolate the test reference.
 - [x] 17.3au Resolve Oil preset drift against the existing integration tolerance for native bristle marks.
-- [ ] 17.3av Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3av Rebind surface pattern object coordinates and triplanar normals from evaluated geometry on all paint tiles. Preserve saved sources on failure.
+- [ ] 17.3aw Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -1052,6 +1053,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 19.1s — Native flatten and animation passed. Unrelated material keys survive, opacity animation remains valid on hidden merge sources and animated visibility is refused before allocating images. Tested active actions, NLA strips and drivers.
 
 18.2u — Core contrast, palette, edge, bands, grain and rake filters matched the reference on fractional coverage with Python filtering disabled. Regeneration at zero amount and empty input cleanup passed. 28 Designer tests, both style integration tests and 15 Designer CTests passed. The preceding wide run passed all 158 cases.
+
+17.3av — Rebinding object and triplanar patterns on 1001 and 1003 matched known coordinates and normals. Deformation changed pigment. Repeated binds initially leaked an unused image, now only unshared generated inputs are retired. Missing UVs preserved existing planes and cold reopen matched both tiles exactly. native_patterns, native_surface_patterns and native_record passed. Binding samples covered centers without a Cycles margin.
 
 ## Part II — Harden and optimize native sculpt layers
 

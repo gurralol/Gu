@@ -24,6 +24,11 @@ struct PaintRegion {
   const char *clone_source_uid = nullptr;
 };
 
+const char *native_surface_bind(bContext *C,
+                                Object &object,
+                                Material &material,
+                                const char *uid,
+                                int mapping);
 void native_region_properties(wmOperatorType *ot);
 const char *native_region_resolve(bContext *C,
                                   wmOperator &op,
