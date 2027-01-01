@@ -180,3 +180,30 @@ simulated drag on one layer. Draw completion precedes presentation. This
 test cannot determine tablet latency, physically displayed FPS or the
 response of a deep stack of procedural layers. Run the separate drag
 cancellation test to check live pixels before release.
+
+## Repeated ordinary painting controls (19.3d)
+
+Eleven isolated foreground processes ran sequentially without an overlapping
+build on the 19.2c test binary. Each repeated the legacy interactive workload
+on a fresh project. The table compares each process median with the original
+90310ea9631b result on the same GPU, driver and backend. Each median covers
+five warm strokes through swap. The pooled figure includes all warm strokes.
+
+| Legacy control | Baseline ms | Run medians ms | Pooled median ms | Worst change |
+| --- | ---: | --- | ---: | ---: |
+| 2K color | 86.35 | 88.22, 90.14, 84.54, 88.02, 86.94 | 88.02 | +4.39% |
+| 2K four channels | 84.59 | 87.83, 89.05, 88.20 | 88.20 | +5.26% |
+| 4K color | 301.74 | 298.76, 303.28, 300.43 | 300.52 | +0.51% |
+
+Run the following command separately for each resolution and channel count.
+It checks the device, workload and five samples and returns failure if any
+run median is over the limit.
+
+```bash
+python3 tests/python/sculpt_paint/materials/compare_controls.py \
+    baseline/interactive-2048-4.json trial-*/interactive-2048-4.json
+```
+
+All pooled medians were within 5%. The second four-channel process exceeded
+the limit. The older binary was unavailable for alternating paired trials,
+so the cause of the variance remains unresolved.

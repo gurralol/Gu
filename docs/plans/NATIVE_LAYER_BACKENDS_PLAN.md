@@ -133,7 +133,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
 - [x] 19.3b Compare sparse edits and dense rewrites across save and reopen, reusing clean packed tiles.
 - [x] 19.3c Compare ordinary painting and I/O to 14.3. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
-- [ ] 19.3d Resolve the run-to-run variation at 2K and verify ordinary painting consistently stays within 5% of baseline.
+- [x] 19.3d Repeat each ordinary painting control in fresh processes. Report and flag individual run medians over the 5% regression limit.
+- [ ] 19.3e Resolve the remaining variation at 2K and verify ordinary painting consistently stays within 5% of baseline.
 - [ ] 19.4 Make native painting the sole production path for supported stacks. Remove generated per-layer shader construction, Python compositing and duplicate runtime state. Retain isolated import and recovery tooling. Repeat the full suite with legacy evaluation unavailable. Document compatibility, backups, recovery and release measurements.
 
 14.2 — Created and cold-verified `work/native14/corpus2` on Gu Release with `materials/backend_corpus.py -- --save DIR` and `-- --verify DIR`. Keep this local corpus immutable. The generator is committed. Source hashes, layer state, V1 portable asset, masks, artist link, CPU maps and Cycles comparison passed. The broken link and missing UDIM produced the expected diagnostics. The mixed fixture checks sculpt stack presence. Full sculpt contributions are covered separately in Part II.
@@ -468,6 +469,12 @@ damaged tile. Save Copy preserved its bytes and the exact edit on 1001, and
 the intact original still passed. Save, export and foreground panel stress
 passed. This manual check covers the active material and tests decodability
 and dimensions. It cannot detect arbitrary changes to otherwise valid pixels.
+
+19.3d — [Ordinary controls](materials/NATIVE_BASELINE.md). The new
+comparison flagged one of eleven fresh runs. All five 2K single and three
+4K single medians passed. One of three 2K four-channel runs exceeded the
+original by 5.26%. The older executable was unavailable for paired trials.
+The performance requirement remains open.
 
 ## Part II — Harden and optimize native sculpt layers
 
