@@ -772,6 +772,18 @@ def draw_native_paint(layout, context, material):
     command(row, 'MERGE', "Merge to Copy", name="Merged")
     command(row, 'FLATTEN', "Flatten to Copy", name="Flattened")
     layout.operator("paint.native_check_sources", icon='FILE_REFRESH')
+    row = layout.row(align=True)
+    row.operator_context = 'INVOKE_DEFAULT'
+    op = row.operator("paint.native_evaluate", text="Inspect Channel", icon='IMAGE_DATA')
+    name = "Paint Preview"
+    index = 1
+    while name in bpy.data.images:
+        name = f"Paint Preview {index}"
+        index += 1
+    op.output = name
+    op.reuse = False
+    op.block = 128
+    row.operator("paint.native_export", text="Export EXR", icon='EXPORT')
     layout.operator("material.portable_project", icon='PACKAGE')
 
 

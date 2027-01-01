@@ -20,6 +20,7 @@
 #include "IMB_imbuf_types.hh"
 #include "RNA_access.hh"
 #include "RNA_define.hh"
+#include "WM_api.hh"
 #include "WM_types.hh"
 
 #include "../paint_intern.hh"
@@ -219,6 +220,9 @@ static wmOperatorStatus native_evaluate_exec(bContext *C, wmOperator *op)
   if (!existing) {
     id_us_min(&image->id);
   }
+  if (op->flag & OP_IS_INVOKE) {
+    BKE_reportf(op->reports, RPT_INFO, "Choose %s in the Image Editor", image->id.name + 2);
+  }
   return OPERATOR_FINISHED;
 }
 
@@ -227,6 +231,9 @@ void PAINT_OT_native_evaluate(wmOperatorType *ot)
   ot->name = "Evaluate Paint Channel";
   ot->idname = "PAINT_OT_native_evaluate";
   ot->description = "Composite a native stack tile into a disposable float image";
+  ot->invoke = [](bContext *C, wmOperator *op, const wmEvent *) {
+    return WM_operator_props_dialog_popup(C, op, 400, "Inspect Paint Channel", "Create Image");
+  };
   ot->exec = native_evaluate_exec;
   ot->flag = OPTYPE_INTERNAL;
   RNA_def_string(ot->srna, "output", "Composite", 63, "Output", "New image name");

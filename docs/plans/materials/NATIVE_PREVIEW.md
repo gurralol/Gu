@@ -148,6 +148,11 @@ layers. Collection checks the stored images of inactive materials too.
 Pack all tiles of a partially packed image before collecting. Verify the
 copy with the original library unavailable before moving your working file.
 
+Use **Inspect Channel** in Material Properties to evaluate a channel and tile at
+full resolution. Select the new image by name in the Image Editor. Each inspection
+suggests an unused name. Use **Export EXR** with a new absolute directory to
+write all maps without replacing an earlier delivery.
+
 The shader can be disconnected throughout painting and export. To inspect the
 active material in Gu's Python console, supply a new image name and an unused
 absolute directory. Export writes EXR maps including height and derived normals.

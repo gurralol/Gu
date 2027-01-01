@@ -18,6 +18,7 @@
 #include "IMB_imbuf_types.hh"
 #include "RNA_access.hh"
 #include "RNA_define.hh"
+#include "WM_api.hh"
 #include "WM_types.hh"
 
 #include "../paint_intern.hh"
@@ -88,6 +89,10 @@ static wmOperatorStatus export_exec(bContext *C, wmOperator *op)
   }
   char output[FILE_MAX];
   RNA_string_get(op->ptr, "directory", output);
+  if (!output[0]) {
+    BKE_report(op->reports, RPT_ERROR, "Choose a new absolute directory for paint maps");
+    return OPERATOR_CANCELLED;
+  }
   BLI_path_slash_rstrip(output);
   if (!BLI_path_is_abs_from_cwd(output) || strlen(output) > FILE_MAX - 140 || BLI_exists(output)) {
     BKE_report(op->reports, RPT_ERROR, "Choose a new absolute directory for paint maps");
@@ -109,6 +114,7 @@ static wmOperatorStatus export_exec(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, error ? error : "Could not publish paint maps");
     return OPERATOR_CANCELLED;
   }
+  BKE_reportf(op->reports, RPT_INFO, "Exported paint maps to %s", output);
   return OPERATOR_FINISHED;
 }
 
@@ -119,6 +125,9 @@ void PAINT_OT_native_export(wmOperatorType *ot)
   ot->name = "Export Paint Maps";
   ot->idname = "PAINT_OT_native_export";
   ot->description = "Write full-precision premultiplied channel contributions to a new folder";
+  ot->invoke = [](bContext *C, wmOperator *op, const wmEvent *) {
+    return WM_operator_props_dialog_popup(C, op, 420, "Export Paint Maps", "Export EXR");
+  };
   ot->exec = export_exec;
   ot->flag = OPTYPE_INTERNAL;
   RNA_def_string_dir_path(ot->srna, "directory", nullptr, FILE_MAX, "Folder", "New output folder");

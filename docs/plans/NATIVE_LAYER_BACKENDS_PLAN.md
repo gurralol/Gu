@@ -144,7 +144,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3d Create procedural masks from native layer commands and Material Properties.
 - [x] 18.3e Create mask folders and move masks into and out of them with native commands and panel controls.
 - [x] 18.3f Create and edit native response curves in Material Properties with point insertion and removal.
-- [ ] 18.3g Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
+- [x] 18.3g Expose full-resolution native EXR export and tile inspection in Material Properties with explicit output names.
+- [ ] 18.3h Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks, retaining legacy graph fixtures for migration tests.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -687,6 +688,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 16.4l — Foreground Clone passed in both editors with cancellation, exact undo and redo. Projected self-clone replayed exactly after moving the source cursor and object. native_record, native_record_editors and the full five-process recovery scenario passed. Projected cursor samples require an sRGB byte destination. Clone layer mapping remains unsupported.
 
 18.2b — Portable Project now checks stored sources on inactive native materials and rejects partially packed tile sets. The moved offline copy retained hidden dirty edits, recovered an external UV fill by digest, matched the pre-collection output exactly and exported matching EXRs. Native sources, sparse export and foreground UI passed.
+
+18.3g — Foreground Material Properties dialogs passed cancellation and confirmation. Confirmed independent Image Editor output and export on disk. Sparse EXR readback, rollback, transformed dirty blocks and preview protection passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

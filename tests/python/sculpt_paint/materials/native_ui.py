@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Foreground Material Properties checks on a native-only material."""
+from pathlib import Path
 import sys
+import tempfile
 import time
 import traceback
 import bpy
@@ -72,6 +74,23 @@ def exercise():
         assert bpy.ops.paint.native_layer(action='SELECT', uid=layer.uid) == {'FINISHED'}
         assert stack.active_uid == target.uid
         assert not mat.node_tree.nodes
+        with tempfile.TemporaryDirectory() as tmp:
+            maps = Path(tmp) / 'maps'
+            for command, args in ((bpy.ops.paint.native_export, dict(directory=str(maps))),
+                                  (bpy.ops.paint.native_evaluate, dict(output='Ink check', channel='roughness'))):
+                for key in ('ESC', 'RET'):
+                    with ctx.temp_override(area=area):
+                        assert command('INVOKE_DEFAULT', **args) == {'RUNNING_MODAL'}
+                    yield .3
+                    for value in ('PRESS', 'RELEASE'):
+                        ctx.window.event_simulate(type=key, value=value)
+                    yield .4
+                    if 'directory' in args:
+                        assert (maps / 'color.exr').exists() == (key == 'RET')
+                    else:
+                        assert ('Ink check' in bpy.data.images) == (key == 'RET')
+            assert stack.active_uid == target.uid and not mat.node_tree.nodes
+            print("PASS inspect and export dialogs, cancellation and confirmation", flush=True)
         if '--stress' in sys.argv:
             # Distinct owners force shader preview workers to publish new renders.
             # Keep the event loop servicing redraw and GPU cleanup meanwhile.
