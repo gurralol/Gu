@@ -505,6 +505,60 @@ def map_tiles(stack, role):
         yield number, image
 
 
+def projection_mode(stack, effect):
+    obj = stack.source_object
+    uv = effect.uv_map or (obj.data.uv_layers.active.name if obj and obj.data.uv_layers.active else '')
+    if effect.mapping == 'UV' and uv and uv == stack.uv_map:
+        return 0
+    if not obj or not obj.data.uv_layers.active or obj.data.uv_layers.active.name != stack.uv_map:
+        raise ValueError(f"{effect.name} requires the original active UV map")
+    if not any(slot.material == stack.id_data for slot in obj.material_slots):
+        raise ValueError(f"{effect.name} requires the original material assignment")
+    if effect.mapping == 'UV':
+        if not uv or uv not in obj.data.uv_layers:
+            raise ValueError(f"{effect.name} requires the alternate UV map")
+        return 1
+    if min(axis.xyz.length for axis in obj.matrix_world.col[:3]) < 1e-8:
+        raise ValueError(f"{effect.name} requires nonzero object scale")
+    return 2 if effect.mapping == 'OBJECT' else 3
+
+
+def projection_map(stack, uv_name, normals):
+    """Bind the legacy mesh at import. Keep transformations and texture sampling editable."""
+    import numpy as np
+    from bl_operators import paint_maps
+    obj = stack.source_object
+    mesh = obj.data
+    slots = {i for i, slot in enumerate(obj.material_slots) if slot.material == stack.id_data}
+    axes = np.linalg.norm(np.asarray(obj.matrix_world, np.float32)[:3, :3], axis=0)
+    size = stack.resolution
+    image = paint_stack.new_canvas(stack, 'Projection Normals' if normals else 'Projection Coordinates',
+                                   floating=True)
+    try:
+        image.alpha_mode = 'CHANNEL_PACKED'
+        for tile in paint_stack.tile_numbers(stack):
+            values = np.zeros((size, size, 4), np.float32)
+            for y, x, tri, weights in paint_maps.fragments(mesh, slots, size, tile):
+                if uv_name:
+                    uv = mesh.uv_layers[uv_name].uv
+                    data = weights @ np.array([uv[i].vector[:] for i in tri.loops])
+                elif normals:
+                    data = (weights @ np.array([mesh.corner_normals[i].vector[:] for i in tri.loops])) / axes
+                else:
+                    data = (weights @ np.array([mesh.vertices[i].co[:] for i in tri.vertices])) * axes
+                values[y, x, :data.shape[1]] = data
+                values[y, x, 3] = 1
+            if not np.isfinite(values).all():
+                raise ValueError("Invalid projection data")
+            paint_stack.tile_buffer(image, tile).pixels.foreach_set(values.ravel())
+        image.update()
+        image.pack()
+        return image
+    except Exception:
+        bpy.data.images.remove(image)
+        raise
+
+
 def copy_map(stack, role):
     """Combine legacy per-tile IDs without color conversion or alpha association."""
     import numpy as np
@@ -686,17 +740,17 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
                 except ValueError as error:
                     yield str(error)
                 continue
-            if effect.version == 1 and effect.kind == 'FILL' and effect.mapping == 'UV':
-                obj = stack.source_object
-                uv = effect.uv_map or (obj.data.uv_layers.active.name if obj and obj.data.uv_layers.active else '')
-                if not uv or uv != stack.uv_map:
-                    yield f"{effect.name} requires the stack UV map"
+            if effect.version == 1 and effect.kind == 'FILL' and effect.mapping in {'UV', 'OBJECT', 'TRIPLANAR'}:
+                try:
+                    projection_mode(stack, effect)
+                except ValueError as error:
+                    yield str(error)
                 image = effect.texture
                 if (not image or not image.packed_files or image.is_missing or image.is_dirty or
                         image.source not in {'FILE', 'GENERATED'} or image.channels != 4 or
                         not all(image.size) or '_gu_history' in image):
                     yield f"{effect.name} requires a packed single UV texture"
-                if not all(isfinite(x) and abs(x) <= 10000 for x in (*effect.tiling, *effect.offset[:2])):
+                if not all(isfinite(x) and abs(x) <= 10000 for x in (*effect.tiling, *effect.offset)):
                     yield f"{effect.name} has an invalid UV transform"
                 continue
             if effect.version == 1 and effect.kind == 'CURVE':
@@ -838,7 +892,7 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                     folder.opacity = effect.mix
                     folder.mask_operation = effect.operation
                     continue
-                if effect.kind == 'FILL' and effect.mapping == 'UV':
+                if effect.kind == 'FILL' and effect.mapping in {'UV', 'OBJECT', 'TRIPLANAR'}:
                     prefix = 'MASK' if effect.target == 'MASK' else effect.channel
                     op = native.add('EFFECT', name=effect.name, parent_uid=owner,
                                     role=prefix + '.UV_FILL', uid=effect.uid)
@@ -848,8 +902,19 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                     op.hidden = not effect.enabled
                     target = native.add('TARGET', image=duplicate(effect.texture), parent_uid=op.uid,
                                         role='UV_TEXTURE', uid=key(op.uid, 'texture'))
-                    target.value = (effect.angle, ('REPEAT', 'MIRROR', 'CLAMP').index(effect.address), 0, 0)
+                    mode = projection_mode(legacy, effect)
+                    target.value = (effect.angle, ('REPEAT', 'MIRROR', 'CLAMP').index(effect.address), mode, 0)
                     target.locked = True
+                    if mode:
+                        uv = effect.uv_map if mode == 1 else ''
+                        for normals in ((False, True) if mode == 3 else (False,)):
+                            role = 'PROJECTION_NORMALS' if normals else 'PROJECTION_COORDS'
+                            if (role, uv) not in maps:
+                                maps[role, uv] = projection_map(legacy, uv, normals)
+                            aux = native.add('TARGET', image=maps[role, uv], parent_uid=op.uid,
+                                             role=role, uid=key(op.uid, role))
+                            aux.value = (effect.size, effect.offset[2], effect.sharpness, 0)
+                            aux.locked = True
                     continue
                 params = filter_parameters(effect)
                 if params is not None:

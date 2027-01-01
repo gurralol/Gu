@@ -2,6 +2,7 @@
 
 /** Deterministic reference compositor for native paint canvases. */
 
+#include <atomic>
 #include <bit>
 
 #include "BKE_global.hh"
@@ -439,6 +440,9 @@ struct UVFill {
   float3 sample(const float2 uv) const
   {
     const float2 coord = transform(uv);
+    if (!(std::abs(coord.x) < 1e9f && std::abs(coord.y) < 1e9f)) {
+      return float3(NAN);
+    }
     const double x = double(coord.x) * width - 0.5;
     const double y = double(coord.y) * height - 0.5;
     const int64_t ix = int64_t(std::floor(x)), iy = int64_t(std::floor(y));
@@ -599,14 +603,64 @@ struct EffectCompiler {
     {
       return "Missing UV fill pixels";
     }
-    const UVFill fill{{buf->float_data(), buf->byte_data()},
+    UVFill fill{{buf->float_data(), buf->byte_data()},
                       buf->x, buf->y, int(address),
                       !buf->float_data() && STREQ(texture->image->colorspace_settings.name, "sRGB"),
                       float2(item.value + 2), float2(item.value), std::cos(angle), std::sin(angle)};
     const int size = stack.resolution;
+    const float mode = texture->value[2];
+    if (!(mode == 0 || mode == 1 || mode == 2 || mode == 3)) {
+      return "Unknown fill projection";
+    }
+    const bool alternate = mode == 1, object = mode >= 2, triplanar = mode == 3;
+    Plane coords, normals;
+    const PaintStackItem *binding = child(stack, item, PAINT_STACK_TARGET, "PROJECTION_COORDS");
+    const PaintStackItem *blend = child(stack, item, PAINT_STACK_TARGET, "PROJECTION_NORMALS");
+    if (bool(binding) != (mode != 0) || bool(blend) != triplanar ||
+        (binding && !load_plane(pool, *binding->image, tile, size, coords)) ||
+        (blend && !load_plane(pool, *blend->image, tile, size, normals)))
+    {
+      return "Missing or inconsistent paint projection maps";
+    }
+    const float scale = binding ? binding->value[0] : 1;
+    const float sharpness = binding ? binding->value[2] : 1;
+    if (object && (!(scale >= 1e-5f) || !std::isfinite(scale) ||
+                   !std::isfinite(binding->value[1]) || !(sharpness >= 0.1f && sharpness <= 16)))
+    {
+      return "Invalid projection size, offset or sharpness";
+    }
+    const float3 offset(item.value[2], item.value[3], binding ? binding->value[1] : 0);
+    if (object) {
+      fill.offset = float2(-0.5f);
+    }
+    std::atomic<bool> invalid = false;
+    const auto sample = [&](const int64_t i) -> float3 {
+      if (!binding) {
+        return fill.sample((float2(i % size, i / size) + 0.5f) / float(size));
+      }
+      if (coords.alpha(i) <= 0) {
+        return float3(0);
+      }
+      const float3 p = coords.data_rgb(i);
+      if (alternate) {
+        return fill.sample(p.xy());
+      }
+      const float3 q = (p - offset) / scale;
+      if (!triplanar) {
+        return fill.sample(q.xy());
+      }
+      const float3 n = math::abs(normals.data_rgb(i));
+      const float3 w = math::pow(n / std::max(math::reduce_max(n), 1e-16f), sharpness);
+      return (fill.sample(float2(q.y, q.z)) * w.x + fill.sample(float2(q.x, q.z)) * w.y +
+              fill.sample(q.xy()) * w.z) / std::max(math::reduce_add(w), 1e-16f);
+    };
     threading::parallel_for(pixels.index_range(), 4096, [&](const IndexRange range) {
       for (const int64_t i : range) {
-        const float3 color = fill.sample((float2(i % size, i / size) + 0.5f) / float(size));
+        const float3 color = sample(i);
+        if (!std::isfinite(color.x) || !std::isfinite(color.y) || !std::isfinite(color.z)) {
+          invalid = true;
+          return;
+        }
         const float gray = math::dot(color, float3(0.2126f, 0.7152f, 0.0722f));
         Pixel value;
         if constexpr (std::is_same_v<Pixel, float>) {
@@ -618,7 +672,7 @@ struct EffectCompiler {
         pixels[i] += item.opacity * (value - pixels[i]);
       }
     });
-    return nullptr;
+    return invalid ? "Invalid projected texture coordinate or pixel" : nullptr;
   }
 
   const char *channel_filters(const PaintStackItem &layer, const StringRef role, Pass &pass)
@@ -1731,6 +1785,11 @@ static const char *refresh_tile(const MaterialPaintData &stack,
      * Clip translated copies in pixel space before rounding to whole blocks. */
     const int repeat = periodic ? 1 : 0;
     const Vector<rcti> regions = changes.modified_regions();
+    if (mapped && item.value[2] != 0) {
+      /* A projected texel can occur anywhere on the mesh, including disconnected islands. */
+      full = true;
+      continue;
+    }
     if (mapped) {
       /* A transformed source can repeat across the entire output. Test blocks
        * in output space, including wrapped copies of any downstream halo. */

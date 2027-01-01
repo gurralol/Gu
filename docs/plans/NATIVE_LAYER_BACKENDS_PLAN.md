@@ -100,7 +100,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.2c Compile ordered, chained coverage and channel anchors, including clipped sources, edge bands and mixed operations.
 - [x] 17.2d Evaluate ordered mask folders with independent child filters, anchors and blend controls, including migration and reload.
 - [x] 17.2e Support transformed bilinear UV image fills on masks and channel values, with repeat, mirror and clamp addressing.
-- [ ] 17.2f Finish channel effects, transformed sampling footprints and invalidation for global operations.
+- [x] 17.2f Finish channel effects, transformed sampling footprints and invalidation for global operations.
 - [x] 17.3a Port uniform fills, levels, color, blur and sharpen on ordered masks and channel values. Compare edge clamping and wrapping against the original evaluator.
 - [x] 17.3b Read painted and frozen mask sources as independent native canvases. Test raw alpha, threshold, edge, blend and cache invalidation through migration and reopen.
 - [x] 17.3c Migrate packed scalar mesh maps as native mask inputs. Include threshold, valid-UV alpha, inversion, edge and sparse tiles. Refuse stale inputs.
@@ -716,6 +716,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.6d — [Six-process GPU recovery](materials/NATIVE_BASELINE.md) passed for recorded strokes on Vulkan and OpenGL with CPU-only and GPU cold reopens after a suppressed read. Native GPU, record, save and storage tests passed. Physical device loss remains unverified.
 
 17.3l — Tested all 21 baked generator masks on two tiles including mirrored nonuniform scale and rotation against legacy CPU output, then saved and reopened. Singular transforms refused at import and evaluation. Group, storage, filter, anchor and corpus tests passed. World coordinates bind to the explicitly supplied matrix. Later object movement does not rebind the material automatically.
+
+17.2f — All five mask and channel filters plus uniform, alternate UV, object and triplanar fills matched CPU references. Coordinates and corner normals are packed once per binding, with editable projection and texture values. Three scattered brush edits with wrapped blur matched full results after conservative global invalidation. Regular UV edits retained partial updates. Mesh maps, export, storage, UI and foreground jobs passed. Mesh binding is fixed at import.
 
 ## Part II — Harden and optimize native sculpt layers
 

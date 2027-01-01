@@ -153,3 +153,49 @@ with tempfile.TemporaryDirectory() as folder:
     assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
     np.testing.assert_array_equal(evaluate('color'), previous)
 print("PASS ordered mask and channel filters, linked motifs, signed height, wrapping and reload")
+
+
+def projected_fills():
+    bpy.ops.wm.read_factory_settings(use_empty=False)
+    obj = bpy.context.object
+    obj.scale = (-1.25, .6, 1.4)
+    for polygon in obj.data.polygons:
+        polygon.use_smooth = True
+    uv = obj.data.uv_layers.new(name="Alternate")
+    for item in uv.uv:
+        item.vector = (item.vector.y*.78, item.vector.x*.95)
+    bpy.context.view_layer.update()
+    mat = obj.active_material
+    stack = mat.paint_stack
+    stack.resolution = 64
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    layer = stack.active
+    layer.fill = True
+    texture = bpy.data.images.new("Projection", 13, 7, alpha=True)
+    texture.pixels.foreach_set(np.random.default_rng(59).random(13*7*4, dtype=np.float32))
+    texture.update()
+    texture.pack()
+    for channel, mode in (('MASK', 'UV'), ('color', 'OBJECT'), ('color', 'TRIPLANAR')):
+        add_effect(layer, mode, kind='FILL', mapping=mode, texture=texture,
+                   target='MASK' if channel == 'MASK' else 'LAYER', channel='color',
+                   uv_map=uv.name, tiling=(-1.2, 1.3), offset=(.17, -.22, .31),
+                   angle=.35, size=1.8, mix=.65, sharpness=2.3, address='MIRROR')
+    reference = dict(maps(mat))['color']
+    copy = native_import.convert_copy(mat)
+    obj.active_material = copy
+    entries = copy.native_paint.entries
+    coords = [item for item in entries if item.role == 'PROJECTION_COORDS']
+    assert len(coords) == 3 and coords[1].image == coords[2].image != coords[0].image
+    np.testing.assert_allclose(evaluate('color', 13), reference, atol=1e-5, rtol=0)
+    coords[-1].value[2] = .45
+    changed = evaluate('color')
+    assert np.max(abs(changed - reference)) > .01
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder)/'mapped.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+        np.testing.assert_array_equal(evaluate('color'), changed)
+    print("PASS alternate UV, object and triplanar projections, editable blend and reload")
+
+
+projected_fills()

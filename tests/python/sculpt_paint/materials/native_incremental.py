@@ -118,6 +118,23 @@ def test(folder):
             before = after
     assert changed, "No transformed paint edit reached the output"
     print("PASS transformed UV dirty blocks, negative tiling and wrapped blur", changed)
+    size = stack().resolution
+    coords = bpy.data.images.new("Projection", size, size, alpha=True, float_buffer=True)
+    data = rng.random((size, size, 4), dtype=np.float32)
+    data[..., 3] = 1
+    coords.pixels.foreach_set(data.ravel())
+    coords.update()
+    binding = stack().add('TARGET', parent_uid=fill.uid, image=coords, role='PROJECTION_COORDS')
+    binding.value = (1, 0, 1, 0)
+    texture.value = (.34, 0, 2, 0)
+    before = pixels(check())
+    for x, y in rng.uniform(.35, .65, (3, 2)):
+        events = samples(lambda u, v: (region.width * (x + .06 * u), region.height * y), 'line', 20)
+        paint(view(), events)
+        after = pixels(check())
+        assert np.any(after != before)
+        before = after
+    print("PASS scattered projection invalidation with wrapped blur")
     path = str(folder / "preview.blend")
     assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
     assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}

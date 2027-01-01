@@ -124,6 +124,13 @@ For world-space generators, pass `world_matrix=obj.matrix_world.copy()` to
 matrix stays fixed across later object transforms and shared instances.
 Rebind when changing the reference pose. A zero scale axis prevents conversion.
 
+For alternate UV, object and triplanar fills, conversion binds the mesh to
+packed coordinates at the current resolution. The source texture remains
+separate. Adjust tiling, rotation, addressing, offset, size and triplanar
+sharpness in the layer. Reconvert from the original mesh after a topology
+or UV change. A source change refreshes the entire projected tile because
+one texel can appear on many disconnected islands.
+
 Use **Add Breakup** on an anchor or threshold mask to vary the signal before
 thresholding. Scale must be at least 0.01. Seed must be a whole number from
 0 to 16,777,215. Set Breakup to zero to disable the noise.

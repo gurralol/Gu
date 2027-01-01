@@ -269,7 +269,7 @@ static const char *validate_item(const PaintStackItem &item,
       }
       break;
     case PAINT_STACK_TARGET:
-      if (STREQ(item.role, "UV_TEXTURE") !=
+      if (ELEM(StringRef(item.role), "UV_TEXTURE", "PROJECTION_COORDS", "PROJECTION_NORMALS") !=
           (parent && parent->kind == PAINT_STACK_EFFECT && StringRef(parent->role).endswith(".UV_FILL")))
       {
         return "Mapped fills require a UV texture";
@@ -318,7 +318,12 @@ const char *validate(const MaterialPaintData &stack)
     }
     if (item.kind == PAINT_STACK_TARGET) {
       const auto kind = generator::kind(*seen.lookup(item.parent_uid));
-      if (generator::accumulation(kind)) {
+      if (ELEM(StringRef(item.role), "UV_TEXTURE", "PROJECTION_COORDS", "PROJECTION_NORMALS")) {
+        if (!inputs.add({item.parent_uid, item.role})) {
+          return "Duplicate projection input";
+        }
+      }
+      else if (generator::accumulation(kind)) {
         const StringRef role(item.role);
         if (!(ELEM(role, "NORMAL", "AO") ||
               (generator::needs_position(kind) && role == "POSITION")) ||
