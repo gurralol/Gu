@@ -91,7 +91,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.2a Evaluate nested and isolated groups, masks, clipping and blends in stack order. Test group boundaries and disabled masks.
 - [x] 17.2b Port linked periodic UV patterns, layer adjustments and direct coverage anchors with edge sampling across blocks.
 - [x] 17.2c Compile ordered, chained coverage and channel anchors, including clipped sources, edge bands and mixed operations.
-- [ ] 17.2d Finish channel effects, transformed sampling footprints and invalidation for global operations.
+- [x] 17.2d Evaluate ordered mask folders with independent child filters, anchors and blend controls, including migration and reload.
+- [ ] 17.2e Finish channel effects, transformed sampling footprints and invalidation for global operations.
 - [x] 17.3a Port uniform fills, levels, color, blur and sharpen on ordered masks and channel values. Compare edge clamping and wrapping against the original evaluator.
 - [x] 17.3b Read painted and frozen mask sources as independent native canvases. Test raw alpha, threshold, edge, blend and cache invalidation through migration and reopen.
 - [x] 17.3c Migrate packed scalar mesh maps as native mask inputs. Include threshold, valid-UV alpha, inversion, edge and sparse tiles. Refuse stale inputs.
@@ -645,6 +646,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 19.1l — native_storage passed. Made the linked material and each image local, edited and hid a layer and reopened in a separate offline process without the library. Verified exact target and mask pixels, identities, visibility, editability and unchanged library data. Material localization alone retains linked images.
 
 17.6c — All 29 native CTests passed. On RTX 4070 OpenGL and Vulkan, debug_value 17603 skipped the last read at 131px and 2048px. CPU fallback matched exactly after editing, source pixels were intact and the retry uploaded all 1 or 8 batches. Three CPU probes per batch detect missing reads and sampled differences only. This does not verify physical device loss.
+
+17.2d — native_filters matched legacy mask folders with a member preceding the folder, mixed anchors, blur, empty groups, hiding and all five operations. Verified removal refusal and exact reopen. native_anchor and native_mesh_maps passed. One folder level as in V2.
 
 ## Part II — Harden and optimize native sculpt layers
 

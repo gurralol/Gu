@@ -455,6 +455,11 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
   }
   if (ELEM(action, RemoveEffect, AddNoise)) {
     const PaintStackItem *layer = find(stack, owner->parent_uid);
+    if (layer && layer->kind == PAINT_STACK_EFFECT && STREQ(layer->role, "MASK.FOLDER") &&
+        !(layer->flags & Locked))
+    {
+      layer = find(stack, layer->parent_uid);
+    }
     if (!layer || layer->kind != PAINT_STACK_LAYER || (layer->flags & Locked) ||
         !ELEM(owner->kind, PAINT_STACK_EFFECT, PAINT_STACK_REFERENCE))
     {
@@ -478,6 +483,9 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
       if (STREQ(item.parent_uid, owner->uid)) {
         children.append(&item);
       }
+    }
+    if (STREQ(owner->role, "MASK.FOLDER") && !children.is_empty()) {
+      return "Remove mask folder members first";
     }
     for (const PaintStackItem &item : stack.items) {
       if (STREQ(item.source_uid, owner->uid)) {

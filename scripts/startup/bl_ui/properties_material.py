@@ -523,6 +523,10 @@ def draw_native_effects(layout, stack, layer):
     col.menu("MATERIAL_MT_native_generator", icon='TEXTURE')
     op = col.operator("paint.native_layer", text="Add Paint Mask Effect", icon='BRUSH_DATA')
     op.action, op.uid, op.name = 'PAINT_MASK', layer.uid, "Paint Mask"
+    draw_native_effect_list(col, stack, layer)
+
+
+def draw_native_effect_list(col, stack, layer):
     for item in stack.entries:
         if item.parent_uid != layer.uid:
             continue
@@ -535,7 +539,10 @@ def draw_native_effects(layout, stack, layer):
             'MASK.EXPOSE', 'MASK.OXIDE', 'MASK.DUST', 'MASK.SNOW', 'MASK.MUD', 'MASK.MOSS',
             'MASK.ELEVATION', 'MASK.STREAKS', 'MASK.RUNOFF'}
         procedural = item.kind == 'EFFECT' and target == 'MASK' and kind in _NATIVE_GENERATORS
-        if mask_image or procedural:
+        if item.kind == 'EFFECT' and item.role == 'MASK.FOLDER':
+            title = item.name
+            labels = ()
+        elif mask_image or procedural:
             title = item.name
             anchor = kind not in {'PAINT', 'MAP'}
             labels = ("Threshold", "Width", "Edge", "Mix") if anchor else ()
@@ -590,8 +597,10 @@ def draw_native_effects(layout, stack, layer):
                     op.action, op.uid = 'SELECT', canvas.uid
             else:
                 settings.label(text="Missing mask source", icon='ERROR')
-        if anchor or mask_image or (target == 'MASK' and kind == 'FILL'):
+        if anchor or mask_image or (target == 'MASK' and kind in {'FILL', 'FOLDER'}):
             settings.prop(item, 'mask_operation', text="Combine")
+        if item.role == 'MASK.FOLDER':
+            draw_native_effect_list(settings, stack, item)
         if anchor or (mask_image and kind == 'MAP'):
             settings.prop(item, 'invert', text="Invert")
         for index, label in enumerate(labels):

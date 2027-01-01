@@ -856,6 +856,37 @@ struct EffectCompiler {
       if (!STREQ(item.parent_uid, layer.uid) || item.flags & Hidden) {
         continue;
       }
+      if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "MASK.FOLDER")) {
+        if (!item.opacity) {
+          continue;
+        }
+        if (item.blend < 0 || item.blend > 4 || !std::isfinite(item.opacity)) {
+          return "Invalid mask folder settings";
+        }
+        MaskField members;
+        if (const char *error = mask(item, members)) {
+          return error;
+        }
+        if (!members) {
+          continue;
+        }
+        const bool first = !result;
+        if (first) {
+          result = allocate();
+          if (!result) {
+            return "Paint mask folder exceeds the memory budget";
+          }
+        }
+        threading::parallel_for(result->index_range(), 4096, [&](const IndexRange range) {
+          for (const int64_t i : range) {
+            const float previous = first ? 1.0f : (*result)[i];
+            const float value = (*members)[i];
+            const float combined = first ? value : combine_mask(item.blend, previous, value);
+            (*result)[i] = previous + item.opacity * (combined - previous);
+          }
+        });
+        continue;
+      }
       if (filter::kind(item) != filter::Kind::None && StringRef(item.role).startswith("MASK.")) {
         if (item.opacity) {
           if (const char *error = mask_filter(item, result)) {
@@ -990,7 +1021,7 @@ const char *EffectCompiler::compile(const StringRef role,
   }
   for (const PaintStackItem &item : stack.items) {
     if (item.kind == PAINT_STACK_EFFECT &&
-        !ELEM(StringRef(item.role), "ADJUST", "BREAKUP", "UV_SETTINGS", "BOUNDS") &&
+        !ELEM(StringRef(item.role), "ADJUST", "BREAKUP", "UV_SETTINGS", "BOUNDS", "MASK.FOLDER") &&
         !is_image_mask(item) && generator::kind(item) == generator::Kind::None &&
         motif_kind(item.role) == Motif::None && filter::kind(item) == filter::Kind::None)
     {

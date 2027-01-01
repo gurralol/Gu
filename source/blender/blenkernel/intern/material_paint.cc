@@ -162,6 +162,24 @@ static const char *validate_item(const PaintStackItem &item,
   if ((item.kind == PAINT_STACK_REFERENCE) != bool(item.source_uid[0])) {
     return "Only references require a source identifier";
   }
+  const bool in_folder = parent && parent->kind == PAINT_STACK_EFFECT &&
+                         STREQ(parent->role, "MASK.FOLDER");
+  if (in_folder) {
+    if (!((item.kind == PAINT_STACK_EFFECT && StringRef(item.role).startswith("MASK.") &&
+           !STREQ(item.role, "MASK.FOLDER")) ||
+          (item.kind == PAINT_STACK_REFERENCE &&
+           (STREQ(item.role, "coverage") || StringRef(item.role).startswith("anchor.")))))
+    {
+      return "Mask folders accept only mask effects and anchors";
+    }
+    /* Anchor order is relative to the owning layer, even for a late folder. */
+    parent = seen.lookup(parent->parent_uid);
+  }
+  if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "MASK.FOLDER") &&
+      (!parent || parent->kind != PAINT_STACK_LAYER))
+  {
+    return "Mask folders require a layer";
+  }
   if (item.kind == PAINT_STACK_REFERENCE &&
       (STREQ(item.role, "coverage") || StringRef(item.role).startswith("anchor.")))
   {

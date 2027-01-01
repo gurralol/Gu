@@ -379,7 +379,7 @@ BAKED_GENERATORS = {
 
 
 def map_input(effect):
-    if (effect.version != 1 or effect.mask_group or effect.target != 'MASK' or
+    if (effect.version != 1 or effect.target != 'MASK' or
             effect.anchor_uid or effect.frozen):
         return None
     if effect.kind == 'GENERATOR' and effect.generator in (BAKED_GENERATORS.keys() | UV_GENERATORS):
@@ -484,7 +484,18 @@ def issues(material, *, reference_size=None, bounds=None):
         if not layer.uid or layer.uid in ids:
             yield f"{layer.name} has a missing or duplicate identity"
         ids.add(layer.uid)
+        folders = set()
         for effect in layer.effects:
+            if effect.kind == 'FOLDER':
+                if (effect.version != 1 or effect.target != 'MASK' or
+                        not effect.mask_group or effect.mask_group in folders):
+                    yield f"{layer.name} has an invalid or duplicate mask folder"
+                folders.add(effect.mask_group)
+        for effect in layer.effects:
+            if effect.kind == 'FOLDER':
+                continue
+            if effect.mask_group and (effect.target != 'MASK' or effect.mask_group not in folders):
+                yield f"{effect.name} requires a valid mask folder"
             mapped = map_input(effect)
             if mapped:
                 try:
@@ -508,9 +519,9 @@ def issues(material, *, reference_size=None, bounds=None):
                 except ValueError as error:
                     yield str(error)
                 continue
-            if effect.version == 1 and not effect.mask_group and filter_parameters(effect) is not None:
+            if effect.version == 1 and filter_parameters(effect) is not None:
                 continue
-            if (effect.version == 1 and effect.target == 'MASK' and not effect.mask_group and
+            if (effect.version == 1 and effect.target == 'MASK' and
                     effect.frozen and effect.kind in {'PAINT', 'SOURCE'}):
                 image = effect.frozen
                 if (image.is_dirty or not image.packed_files or image.is_missing or
@@ -518,7 +529,7 @@ def issues(material, *, reference_size=None, bounds=None):
                     yield f"{effect.name} requires an independent packed mask"
                 continue
             source = next((e for e in stack.layers if e.uid == effect.anchor_uid), None)
-            if (not source or effect.kind != 'SOURCE' or effect.mask_group or effect.frozen or
+            if (not source or effect.kind != 'SOURCE' or effect.frozen or
                     effect.anchor_channel not in ('coverage', *paint_stack.CHANNELS) or
                     effect.target != 'MASK' or effect.version != 1):
                 yield f"{layer.name} needs advanced effect support"
@@ -607,11 +618,27 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None):
                                         uid=key(layer.uid, 'target/' + role))
                     if layer == legacy.active and image == paint_stack.layer_canvas(layer):
                         native.select(target.uid)
-            for effect in layer.effects:
+            # Folder placement and member order are independent in legacy stacks.
+            ordered = []
+            for root in layer.effects:
+                if root.kind == 'FOLDER':
+                    ordered.append((root, item.uid))
+                    ordered.extend((child, root.uid) for child in layer.effects
+                                   if child.kind != 'FOLDER' and child.mask_group == root.mask_group)
+                elif not root.mask_group:
+                    ordered.append((root, item.uid))
+            for effect, owner in ordered:
+                if effect.kind == 'FOLDER':
+                    folder = native.add('EFFECT', name=effect.name, parent_uid=owner,
+                                        role='MASK.FOLDER', uid=effect.uid)
+                    folder.hidden = not effect.enabled
+                    folder.opacity = effect.mix
+                    folder.mask_operation = effect.operation
+                    continue
                 params = filter_parameters(effect)
                 if params is not None:
                     prefix = 'MASK' if effect.target == 'MASK' else effect.channel
-                    op = native.add('EFFECT', name=effect.name, parent_uid=item.uid,
+                    op = native.add('EFFECT', name=effect.name, parent_uid=owner,
                                     role=prefix + '.' + effect.kind, uid=effect.uid)
                     op.value = (*params, 0)
                     op.opacity = effect.mix
@@ -620,10 +647,10 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None):
                     continue
                 mapped = map_input(effect)
                 if mapped in UV_GENERATORS:
-                    anchor = native.add('EFFECT', name=effect.name, parent_uid=item.uid,
+                    anchor = native.add('EFFECT', name=effect.name, parent_uid=owner,
                                         role='MASK.' + mapped, uid=effect.uid)
                 elif effect.frozen or mapped:
-                    anchor = native.add('EFFECT', name=effect.name, parent_uid=item.uid,
+                    anchor = native.add('EFFECT', name=effect.name, parent_uid=owner,
                                         role='MASK.' + (mapped or effect.kind), uid=effect.uid)
                     map_role = BAKED_GENERATORS.get(mapped, effect.map_role) if mapped else ''
                     if mapped:
@@ -663,7 +690,7 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None):
                         anchor.hidden = not effect.enabled
                         continue
                 else:
-                    anchor = native.add('REFERENCE', name=effect.name, parent_uid=item.uid,
+                    anchor = native.add('REFERENCE', name=effect.name, parent_uid=owner,
                                         role="anchor." + effect.anchor_channel, uid=effect.uid,
                                         source_uid=effect.anchor_uid)
                 if mapped in UV_GENERATORS or mapped in MAPPED_DETAILS:

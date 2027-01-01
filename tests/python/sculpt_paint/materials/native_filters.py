@@ -55,6 +55,13 @@ for channel in ('MASK', 'color', 'roughness', 'height'):
     add('COLOR', contrast=1.35, exposure=.14, saturation=.7, mix=.71)
     add('BLUR', radius=5, mix=.68)
     add('SHARPEN', radius=2, amount=1.4, mix=.62)
+# Member order can be independent of the folder's position.
+add_effect(layer, 'Inset', kind='FILL', mask_group='detail', value=.36, mix=.67)
+add_effect(layer, 'Inset source', anchor_uid=bottom.uid, mask_group='detail', operation='MAX')
+add_effect(layer, 'Inset blur', kind='BLUR', mask_group='detail', radius=3)
+folder_id = add_effect(layer, 'Detail', kind='FOLDER', mask_group='detail',
+                       operation='SUBTRACT', mix=.58).uid
+add_effect(layer, 'Empty', kind='FOLDER', mask_group='empty', operation='SUBTRACT')
 previous = None
 for wrap in (False, True):
     for effect in layer.effects:
@@ -74,6 +81,25 @@ for wrap in (False, True):
     obj.active_material = mat
 
 obj.active_material = copy
+folder = copy.native_paint.entries[folder_id]
+folder.hidden = True
+layer.effects['Detail'].enabled = False
+hidden = evaluate('color')
+assert np.any(hidden != previous)
+np.testing.assert_allclose(hidden, dict(maps(mat))['color'], atol=1e-5, rtol=0)
+folder.hidden = False
+layer.effects['Detail'].enabled = True
+for op in ('MULTIPLY', 'ADD', 'MAX', 'REPLACE', 'SUBTRACT'):
+    folder.mask_operation = op
+    layer.effects['Detail'].operation = op
+    np.testing.assert_allclose(evaluate('color'), dict(maps(mat))['color'], atol=1e-5, rtol=0)
+try:
+    bpy.ops.paint.native_layer(action='REMOVE_EFFECT', uid=folder_id)
+except RuntimeError as err:
+    assert 'members' in str(err)
+else:
+    raise AssertionError('Deleted a populated folder')
+np.testing.assert_array_equal(evaluate('color'), previous)
 effect = next(e for e in copy.native_paint.entries if e.role == 'MASK.BLUR')
 effect.hidden = True
 assert np.any(evaluate('color') != previous)
