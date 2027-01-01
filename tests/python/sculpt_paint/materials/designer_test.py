@@ -245,6 +245,25 @@ class DesignerTest(unittest.TestCase):
             for key in ('orm', 'normal'):
                 np.testing.assert_allclose(data[key], ref[key], atol=1e-6, rtol=0)
 
+    def test_native_motifs(self):
+        from unittest.mock import patch
+        from bl_operators.material_motifs import PROFILES
+        import _bpy
+        t = self.tree
+        src = md.add(t, 'CONSTANT', Value=.12)
+        for i, key in enumerate(PROFILES):
+            direction = ('HORIZONTAL', 'VERTICAL', 'RISING', 'FALLING')[i % 4]
+            node = md.add(t, 'MOTIF', Profile=key, Columns=5, Rows=7, Direction=direction,
+                          Bend=.17, Twist=-.24, Stagger=.37)
+            md.link(t, src, 0, node, 0)
+            md.output(t, node, 0, key)
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            native = md.evaluate(t, 51, 37)
+            reference = md.evaluate(t, 51, 37, cancel=lambda: False)
+            errors = {key: float(np.max(np.abs(native[key] - reference[key]))) for key in native}
+            self.assertLessEqual(max(errors.values()), 1e-5, sorted(errors.items(), key=lambda p: -p[1])[:10])
+            self.assertEqual(run.call_count, 1)
+
     def test_native_distribution(self):
         from unittest.mock import patch
         import _bpy

@@ -128,7 +128,7 @@ _OP = {name: index for index, name in enumerate("""
     NORMALIZE LENGTH SCALAR_PORT
     NOISE DIRECTIONAL FRACTAL CLOUDS GRUNGE CELLS CELL_EDGE CELL_ID PATTERN
     GRAY RAMP CURVE GRADIENT SELECT_COLOR SWATCH HUE ADJUST IMAGE
-    COMPONENT COMBINE SET_ALPHA BLEND MASK_COMBINE HEIGHT_WEIGHT CROSSFADE WEATHER_WEIGHT WEATHER AFFINE POLAR MAPPED NORMAL_BLEND SHAPE SHAPE_MASK EDGE_DETECT RELIEF HEIGHT_NORMAL CURVATURE HEIGHT_AO
+    COMPONENT COMBINE SET_ALPHA BLEND MASK_COMBINE HEIGHT_WEIGHT CROSSFADE WEATHER_WEIGHT WEATHER AFFINE POLAR MAPPED NORMAL_BLEND SHAPE SHAPE_MASK MOTIF EDGE_DETECT RELIEF HEIGHT_NORMAL CURVATURE HEIGHT_AO
     GAUSSIAN_BLUR SHARPEN HIGH_PASS CAVITY DIRECTIONAL_BLUR SLOPE_BLUR
     WARP DIRECTIONAL_WARP VECTOR_WARP DISPLACE SWIRL
     DISTANCE INSIDE OUTSIDE DILATE ERODE OUTLINE BEVEL COMPONENTS FLOOD_FILL
@@ -147,7 +147,7 @@ _NEIGHBORHOOD = _LABELS | _MORPHOLOGY | _FILTERS | {key + '_COLOR' for key in _F
 _ISLANDS = {'ISLAND_RANDOM', 'ISLAND_BOUNDS', 'ISLAND_CENTROID', 'ISLAND_GRADIENT', 'ISLAND_COLOR'}
 _GRID = {'BRICK', 'TILE_GENERATOR', 'TILE_SAMPLER', 'WEAVE', 'SPLATTER'}
 _SPATIAL = _GRID | {'HISTOGRAM'} | _ISLANDS | _NEIGHBORHOOD | _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
-_NATIVE = {'NORMAL_BLEND', 'SHAPE', 'SDF'} | _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
+_NATIVE = {'NORMAL_BLEND', 'SHAPE', 'SDF', 'MOTIF'} | _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
 
 
@@ -158,6 +158,7 @@ def native_fields(plan, ctx, overrides, *, external=None):
                 OPERATIONS[node.op].fn.__module__ not in {__package__ + '.material_sources',
                                                           __package__ + '.material_noise',
                                                           __package__ + '.material_shapes',
+                                                          __package__ + '.material_motifs',
                                                           __package__ + '.material_distribution',
                                                           __package__ + '.material_tone',
                                                           __package__ + '.material_transforms',
@@ -401,6 +402,12 @@ def native_fields(plan, ctx, overrides, *, external=None):
         elif op in {'BLEND', 'ALPHA'}:
             modes = ('MIX', 'MULTIPLY', 'SCREEN', 'OVERLAY', 'ADD', 'SUBTRACT', 'MIN', 'MAX', 'DIFFERENCE')
             result = emit('BLEND', *args, params=(modes.index(p.get('Mode', 'MIX')), p['Opacity']))
+        elif op == 'MOTIF':
+            from .material_motifs import PROFILES
+            direction = ('HORIZONTAL', 'VERTICAL', 'RISING', 'FALLING').index(p['Direction'])
+            controls = emit('CONSTANT', params=(p['Bend'], p['Twist'], p['Stagger'], direction))
+            result = emit(op, args[0], controls, params=(p['Columns'], p['Rows'], p['Width'],
+                                                         PROFILES.index(p['Profile'])))
         elif op in {'SHAPE', 'SDF'}:
             unit = min(ctx.width, ctx.height)
             if op == 'SHAPE':

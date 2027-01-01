@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "BKE_material_fields.hh"
+#include "BKE_material_motifs.hh"
 #include "BLI_array.hh"
 #include "BLI_math_vector.hh"
 #include "BLI_span.hh"
@@ -23,7 +24,7 @@ enum class Op {
   VectorSubtract, VectorMultiply, Cross, Dot, Normalize, Length, ScalarPort,
   Noise, Directional, Fractal, Clouds, Grunge, Cells, CellEdge, CellID, Pattern,
   Gray, Ramp, Curve, Gradient, SelectColor, Swatch, Hue, Adjust, Image, Component, Combine, SetAlpha, Blend, MaskCombine,
-  HeightWeight, Crossfade, WeatherWeight, Weather, Affine, Polar, Mapped, NormalBlend, Shape, ShapeMask,
+  HeightWeight, Crossfade, WeatherWeight, Weather, Affine, Polar, Mapped, NormalBlend, Shape, ShapeMask, Motif,
   Edge, Relief, HeightNormal, Curvature, HeightAO,
   Gaussian, Sharpen, HighPass, Cavity, DirectionalBlur, SlopeBlur,
   Warp, DirectionalWarp, VectorWarp, Displace, Swirl,
@@ -192,6 +193,7 @@ inline float4 execute(const Instruction &inst, const float4 a, const float4 b,
   const float4 p = inst.params;
   const float x = a.x, y = b.x;
   switch (inst.op) {
+    case Op::Motif: return float4(motif(uv, a.x, p, b));
     case Op::Shape: {
       const float dx = pixel.x + a.x, dy = pixel.y + a.y;
       return float4(distance(Primitive(int(p.x)), b.x * dx + b.y * dy, b.x * dy - b.y * dx,
@@ -1151,6 +1153,10 @@ inline const char *evaluate(const Span<Instruction> program,
   for (const int64_t i : program.index_range()) {
     const Instruction &op = program[i];
     const float4 p = op.params;
+    if (op.op == Op::Motif && !(p.x >= 1 && p.x <= 512 && p.y >= 1 && p.y <= 512 &&
+                                p.z > 0 && p.w >= 0 && p.w <= int(ReliefProfile::Chip))) {
+      return "Invalid material motif";
+    }
     if (op.op == Op::Shape && !(p.x >= 0 && p.x <= 4 && p.z > 0)) {
       return "Invalid material shape";
     }
