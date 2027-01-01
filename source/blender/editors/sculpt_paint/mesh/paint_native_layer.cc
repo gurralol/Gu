@@ -781,7 +781,8 @@ static const char *add_effect(MaterialPaintData &stack,
 static const char *add_pattern(MaterialPaintData &stack,
                                PaintStackItem &layer,
                                const std::string &role,
-                               wmOperator &op)
+                               wmOperator &op,
+                               const bool preset = false)
 {
   if (layer.kind != PAINT_STACK_LAYER || !has_channel(stack, layer, role) ||
       vector_channel(role) || role.size() > 58)
@@ -796,7 +797,7 @@ static const char *add_pattern(MaterialPaintData &stack,
       return "Remove the current pattern link on this channel first";
     }
   }
-  const std::string uid = RNA_string_get(op.ptr, "source_uid");
+  const std::string uid = preset ? "" : RNA_string_get(op.ptr, "source_uid");
   const std::string effect = RNA_string_get(op.ptr, "effect");
   PaintStackItem *source = nullptr;
   if (!uid.empty()) {
@@ -831,7 +832,7 @@ static const char *add_pattern(MaterialPaintData &stack,
     }
     return error;
   }
-  link->value[0] = link->value[1] = link->value[2] = 0;
+  link->value[0] = link->value[1] = link->value[2] = preset ? .023f : 0;
   return nullptr;
 }
 
@@ -1514,8 +1515,10 @@ static const char *update_steel(MaterialPaintData &stack, PaintStackItem &folder
   return nullptr;
 }
 
-static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &op)
+static const char *edit_layer(bContext *C, Object &object, Material &material, wmOperator &op)
 {
+  Main &main = *CTX_data_main(C);
+  MaterialPaintData &stack = material.native_paint;
   auto action = LayerAction(RNA_enum_get(op.ptr, "action"));
   if (action == BindGraphMap) {
     return bind_graph_map(main, stack, op);
@@ -1832,6 +1835,20 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
         return nullptr;
       }
       if (action == AddFill) {
+        if (RNA_boolean_get(op.ptr, "pattern_fill")) {
+          if (const char *error = add_pattern(stack, *owner, "color", op, true)) {
+            return error;
+          }
+          const PaintStackItem &link = *stack.items.last();
+          PaintStackItem *pattern = find(stack, link.source_uid);
+          if (StringRef(pattern->role).startswith("SURFACE.")) {
+            if (const char *error = native_surface_bind(C, object, material, pattern->uid, 2)) {
+              return error;
+            }
+            created = stack.items.last()->image;
+            id_us_plus(&created->id);
+          }
+        }
         const std::string above = RNA_string_get(op.ptr, "source_uid");
         if (!above.empty()) {
           PaintStackItem *sibling = find(stack, above.c_str());
@@ -2007,7 +2024,7 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
                                               RNA_enum_get(op->ptr, "mapping")) :
                       ELEM(action, UpdateAsset, ResetAsset, DisconnectAsset) ?
                           apply_revision(*CTX_data_main(C), *mat, *op, action) :
-                          edit_layer(*CTX_data_main(C), stack, *op);
+                          edit_layer(C, *ob, *mat, *op);
   if (error) {
     if (action == Start) {
       stack.version = 0;
@@ -2016,7 +2033,8 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, error);
     return OPERATOR_CANCELLED;
   }
-  if (ELEM(action, InstallGraph, InstallGraphMask, BindGraphMap, BindSurface)) {
+  if (ELEM(action, InstallGraph, InstallGraphMask, BindGraphMap, BindSurface) ||
+      (action == AddFill && RNA_boolean_get(op->ptr, "pattern_fill"))) {
     DEG_relations_tag_update(CTX_data_main(C));
   }
   BKE_texpaint_slot_refresh_cache(CTX_data_scene(C), mat, ob);
@@ -2112,6 +2130,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
   RNA_def_float(ot->srna, "roughness", 0.5f, 0, 1, "Roughness", "", 0, 1);
   RNA_def_float(ot->srna, "metallic", 0, 0, 1, "Metallic", "", 0, 1);
   RNA_def_float(ot->srna, "height", 0, -FLT_MAX, FLT_MAX, "Height", "", -1, 1);
+  RNA_def_boolean(ot->srna, "pattern_fill", false, "Use Shelf Pattern", "");
   RNA_def_boolean(ot->srna, "pattern_mask", false, "Use Pattern as Mask", "");
   RNA_def_string(ot->srna, "effect", "LEVELS", 32, "Effect", "Native filter or generator type");
   RNA_def_float(ot->srna, "range_max", 1, 0.0001f, 1e6f, "White Value", "", 0, 1000);

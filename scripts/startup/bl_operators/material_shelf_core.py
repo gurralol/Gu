@@ -123,6 +123,19 @@ def apply(context, path, item, *, insert, resolution):
                           not 1 <= i <= {'base': 12, 'pattern': 16, 'filter': 6}[kind]):
         raise ValueError("Choose an available core material, pattern or filter")
     old = context.object.active_material
+    if kind == 'pattern' and insert and old and old.native_paint.version:
+        from .material_graph_paint import native_layer
+        from .surface_patterns import UV_KEYS
+        layer = native_layer(old.native_paint)
+        if not layer:
+            raise ValueError("Select a native paint layer before inserting")
+        key = PATTERNS[i-1]
+        effect = key if key in UV_KEYS else 'SURFACE.' + key
+        if bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action='FILL', name=item['title'],
+                                      uid=layer.parent_uid, source_uid=layer.uid, pattern_fill=True,
+                                      effect=effect, color=(.75, .75, .75, 1)) != {'FINISHED'}:
+            raise ValueError("Cannot insert the shelf pattern")
+        return old
     if kind == 'filter' and insert and old and old.native_paint.version:
         return native_filter(context, item['title'], i)
     if kind == 'filter' and not (insert and old and old.paint_stack.active):

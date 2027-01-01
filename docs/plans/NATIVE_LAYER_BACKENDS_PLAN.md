@@ -239,7 +239,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2s Publish and disconnect vector and Boolean shader channels with typed defaults.
 - [x] 18.2t Compose authored tangent and coat normals through Normal Map adapters while preserving height and artist links.
 - [x] 18.2u Apply the six core shelf filters to native stacks as editable Designer stages. Preserve source coverage, presets and seeds.
-- [ ] 18.2v Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [x] 18.2v Insert all 16 core pattern presets as native editable color layers using UV or bound object coordinates.
+- [ ] 18.2w Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -1061,6 +1062,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.3o — Isolated foreground native_ui drew the new commands on the shader-free patterned layer, without Python errors. Inspect and export dialogs passed cancellation and confirmation.
 
 19.2h — Six isolated event runs passed pixel assertions on Vulkan. Median callback rates ranged from 111.83 to 210.38 per second. Worst p95 event to draw was 8.28 ms. See materials/NATIVE_BASELINE.md. Physical device timing remains unverified.
+
+18.2v — All 16 shelf patterns produced varying signals within the low and high color range on a 128 px cube without shader nodes. An invalid sibling after coordinate generation left no new images or entries. At 32 px the sparse fur footprint missed the cube samples. Native surface bindings and layer commands also passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

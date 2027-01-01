@@ -294,3 +294,42 @@ def layer_commands():
 
 
 layer_commands()
+
+
+def shelf_patterns():
+    from bl_operators import material_shelf_core as core
+    from bl_operators.surface_patterns import UV_KEYS
+    bpy.ops.wm.read_factory_settings()
+    ctx = bpy.context
+    mat = ctx.object.active_material
+    mat.node_tree.nodes.clear()
+    stack = mat.native_paint
+    assert bpy.ops.paint.native_layer(action='START', resolution=128) == {'FINISHED'}
+    for i, name in enumerate(core.PATTERNS, 1):
+        asset = dict(kind='pattern', id=f'offline-pattern-{i:03d}', features=[core.FEATURE], title=name)
+        assert core.apply(ctx, None, asset, insert=True, resolution=128) == mat
+        layer = stack.entries[stack.active_uid]
+        assert layer.name == name and layer.fill
+        children = [e for e in stack.entries if e.parent_uid == layer.uid]
+        source = next(e for e in children if e.kind == 'EFFECT')
+        ref = next(e for e in children if e.kind == 'REFERENCE')
+        assert ref.source_uid == source.uid and ref.role == 'color'
+        assert source.role == (name if name in UV_KEYS else 'SURFACE.'+name)
+        assert source.value[3] == (0 if name in UV_KEYS else 2)
+        pixels = evaluate('color')
+        assert np.min(pixels[..., 0]) >= .0229 and np.max(pixels[..., 0]) <= .7501, name
+        assert np.ptp(pixels[..., 0]) > .001, name
+    before = len(stack.entries), stack.active_uid, set(bpy.data.images)
+    try:
+        bpy.ops.paint.native_layer(action='FILL', pattern_fill=True, effect='SURFACE.WOOD',
+                                   source_uid='missing')
+    except RuntimeError as err:
+        assert 'same group' in str(err)
+    else:
+        raise AssertionError("Invalid placement accepted")
+    assert before == (len(stack.entries), stack.active_uid, set(bpy.data.images))
+    assert not mat.node_tree.nodes
+    print("PASS 16 editable shelf patterns, object and UV fills, insertion rollback without shader nodes")
+
+
+shelf_patterns()
