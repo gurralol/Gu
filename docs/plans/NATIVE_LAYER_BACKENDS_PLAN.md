@@ -162,7 +162,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2f Implement native template image overrides, preserve independent overrides during migration and verify sampling and missing tiles.
 - [x] 18.2g Save standalone material assets from independent native snapshots, including dirty hidden canvases and editable recorded history.
 - [x] 18.2h Apply versioned native asset settings with three-way local overrides, offline reset, disconnect and structural conflict checks.
-- [ ] 18.2i Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [x] 18.2i Audit transitive standalone asset dependencies including custom properties and animation references.
+- [ ] 18.2j Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -780,6 +781,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2h — Native asset, pattern, layer and foreground UI checks passed. Versioned exports preserved local channel components, strokes and extra layers while accepting upstream changes. Rejected corruption of the last entry, older revision and changed structure before mutation. Undo, redo, offline reset and disconnect passed. Settings updates keep local images and exclude unrelated ID properties. Legacy smart recipes remain separate.
 
 19.1m — Both native asset CTests passed. Seed 17419 compared source and appended asset, 18 operations, hidden pixels, replay originals, records, item metadata and two outputs exactly. Six processes tested compressed and uncompressed saves, offline edits, malformed span refusal in memory and separate current and backup reads.
+
+18.2i — Reproduced false success with an unpacked image in nested custom properties. Both native asset tests passed after auditing ID relationships. A nested unpacked image and an object referenced from an action are refused without writing files. A local action survives append. External sequences and dependencies outside the supported ID types require making the asset self-contained.
 
 ## Part II — Harden and optimize native sculpt layers
 

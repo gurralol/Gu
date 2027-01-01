@@ -33,6 +33,21 @@ def exercise(folder):
     assert dirty.is_dirty
     before = {i.session_uid: i.users for i in bpy.data.images}
     count = len(bpy.data.materials)
+    # Extra ID properties and references from animation escape manual
+    # enumeration of the paint stack and the material node tree.
+    extra = bpy.data.images.new("External dependency", width=4, height=4)
+    mat['nested'] = {'reference': extra}
+    assert bpy.ops.material.paint_write_asset(directory=str(folder)) == {'CANCELLED'}
+    del mat['nested']
+    bpy.data.images.remove(extra)
+    anim = mat.animation_data_create()
+    action = bpy.data.actions.new("Asset animation")
+    anim.action = action
+    action['target'] = obj
+    assert bpy.ops.material.paint_write_asset(directory=str(folder)) == {'CANCELLED'}
+    del action['target']
+    assert not list(folder.iterdir())
+    assert action.users == 1
     # A missing destination and a canvas edited outside its recording must
     # fail after snapshot creation without keeping any temporary IDs.
     assert bpy.ops.material.paint_write_asset(directory=str(folder / 'missing')) == {'CANCELLED'}
@@ -54,6 +69,7 @@ def exercise(folder):
         dest.materials = available.materials
     copy, = dest.materials
     assert copy != mat and copy.asset_data
+    assert copy.animation_data.action and copy.animation_data.action != action
     obj.active_material = copy
     local = copy.native_paint
     assert local.is_valid and local.active_uid == active_uid

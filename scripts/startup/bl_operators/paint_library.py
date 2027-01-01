@@ -7,6 +7,13 @@ import bpy
 
 
 def check_dependencies(material):
+    # Follow the same ID links as the file writer, including ID properties,
+    # embedded trees and driver targets. Invert once, even for cyclic graphs.
+    dependencies = {}
+    if material.native_paint.version:
+        for target, owners in bpy.data.user_map().items():
+            for owner in owners:
+                dependencies.setdefault(owner, []).append(target)
     seen = set()
     todo = [material]
     while todo:
@@ -14,10 +21,18 @@ def check_dependencies(material):
         if datablock in seen:
             continue
         seen.add(datablock)
+        for target in dependencies.get(datablock, ()):
+            if not isinstance(target, (bpy.types.Action, bpy.types.Image, bpy.types.NodeTree,
+                                       bpy.types.Material, bpy.types.Text, bpy.types.Texture)):
+                raise ValueError("Cannot make this dependency standalone: " + target.name_full)
+            todo.append(target)
         if datablock.library:
             raise ValueError("Make linked dependencies local before exporting")
         if isinstance(datablock, bpy.types.Image):
-            if datablock.is_dirty or not datablock.packed_files:
+            if (datablock.is_dirty or not datablock.packed_files or
+                    (material.native_paint.version and
+                     (datablock.source in {'MOVIE', 'SEQUENCE'} or
+                      len(datablock.packed_files) < len(datablock.tiles)))):
                 raise ValueError("Pack and save the image first: " + datablock.name)
         if isinstance(datablock, bpy.types.NodeTree):
             for node in datablock.nodes:
