@@ -269,6 +269,12 @@ static const char *validate_item(const PaintStackItem &item,
       }
       break;
     case PAINT_STACK_TARGET:
+      if (parent && parent->kind == PAINT_STACK_GROUP && STREQ(parent->role, "SCULPT_MAPS")) {
+        if (!ELEM(StringRef(item.role), "sculpt_relief", "sculpt_tangent", "sculpt_cavity", "sculpt_wear")) {
+          return "Unknown sculpt map";
+        }
+        break;
+      }
       if (ELEM(StringRef(item.role), "PATTERN_IMAGE", "PATTERN_REFERENCE") &&
           (!parent || parent->kind != PAINT_STACK_EFFECT || !STREQ(parent->role, "SURFACE.IMAGE")))
       {
@@ -321,6 +327,7 @@ const char *validate(const MaterialPaintData &stack)
   /* Each of these inputs has exactly one slot in an evaluation pass. Never
    * silently choose the first of two authored sources. */
   Set<std::pair<StringRef, StringRef>> channels;
+  Set<StringRef> sculpt_maps;
   Set<StringRef> masks, targets, adjustments, breakup, uv_settings, bounds;
   Set<std::pair<StringRef, StringRef>> inputs;
   Map<StringRef, const PaintStackItem *> seen;
@@ -342,7 +349,15 @@ const char *validate(const MaterialPaintData &stack)
       return "Duplicate mask on a paint layer";
     }
     if (item.kind == PAINT_STACK_TARGET) {
-      const auto kind = generator::kind(*seen.lookup(item.parent_uid));
+      const PaintStackItem &owner = *seen.lookup(item.parent_uid);
+      if (owner.kind == PAINT_STACK_GROUP && STREQ(owner.role, "SCULPT_MAPS")) {
+        if (!sculpt_maps.add(item.role)) {
+          return "Duplicate sculpt map";
+        }
+        seen.add_new(item.uid, &item);
+        continue;
+      }
+      const auto kind = generator::kind(owner);
       if (ELEM(StringRef(item.role), "UV_TEXTURE", "PROJECTION_COORDS", "PROJECTION_NORMALS",
                "SURFACE_COORDS", "SURFACE_NORMALS", "SURFACE_FLOW", "SURFACE_CONTROLS",
                "SURFACE_ORIGINAL", "LOCAL_MASK", "PATTERN_IMAGE", "PATTERN_REFERENCE")) {

@@ -66,7 +66,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4m Migrate live and baked whole-layer patterns, local controls and per-channel intensities with graph checks.
 - [x] 15.4n Import packed pattern images, audit their shader sampling and invalidate original margins when source pixels change.
 - [x] 15.4o Preserve independent V1 pigment, coverage and exact finished style images with optional native recalculation.
-- [ ] 15.4p Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4p Retain sculpt relief, tangents, cavity and wear with packed UDIM sources, signatures and full precision native export.
+- [ ] 15.4q Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -816,6 +817,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.3k — Native STYLE command, undo and redo restored exact color arrays. Foreground panel and menus rendered without Python exceptions in a shader-free project. Inspection and EXR dialogs passed. Style settings currently use indexed float controls.
 
 15.4o — Frozen V1 Paint fixture converted without shader nodes. All four outputs matched frozen maps within 1e-5. Style pixels matched exactly. Recalculation changed brush placement and toggling back restored all components before and after reload. Style, surface and import suites passed. Map-dependent styles remain guarded.
+
+15.4p — Frozen V1 Relief paint channels matched within 1e-5 on both tiles. All eight sculpt maps and reloaded EXRs matched the reference arrays exactly. Export refused a stale source without leaving a directory. Export, groups and asset regressions passed. These are stored snapshots with original signatures, not automatic rebakes after mesh changes.
 
 ## Part II — Harden and optimize native sculpt layers
 

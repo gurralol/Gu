@@ -238,6 +238,56 @@ def frozen_style(folder):
     print("PASS immutable V1 Paint reference, all channels and original style pixels")
 
 
+def frozen_sculpt(folder):
+    import numpy as np
+    from native_eval import evaluate
+    assert bpy.ops.wm.open_mainfile(filepath=str(folder / 'v1.blend'), load_ui=False) == {'FINISHED'}
+    mat = bpy.data.materials['V1 Relief']
+    obj = bpy.context.object
+    assert obj.active_material == mat
+    converted = native_import.convert_copy(mat, detach=True)
+    obj.active_material = converted
+    converted.node_tree.nodes.clear()
+    stack = converted.native_paint
+    for entry in mat.paint_stack.sculpt_maps:
+        item = next(e for e in stack.entries if e.name == entry.name)
+        assert item.image != entry.image and item.locked
+        assert item.hidden == entry.stale
+        assert item.image['_gu_sculpt_signature'] == entry.signature
+        assert item.image['_gu_sculpt_padding'] == mat.paint_stack.sculpt_padding
+    with tempfile.TemporaryDirectory() as output:
+        path = str(Path(output) / 'sculpt.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        directory = Path(output) / 'Export'
+        assert bpy.ops.paint.native_export(directory=str(directory)) == {'FINISHED'}
+        assert len(list(directory.glob('sculpt_*.exr'))) == 8
+        from native_export import export
+        local = bpy.context.object.active_material.native_paint
+        signal = next(e for e in local.entries if e.role == 'sculpt_wear')
+        signal.hidden = True
+        export(Path(output) / 'Stale', success=False)
+        assert not (Path(output) / 'Stale').exists()
+        signal.hidden = False
+        with np.load(folder / 'V1 Relief.npz') as fixture:
+            for name in fixture.files:
+                role, tile = name.split('-')
+                channel = role.lower().replace(" ", "_")
+                actual = evaluate(channel, tile=int(tile))
+                expected = fixture[name]
+                if role.startswith('Sculpt '):
+                    np.testing.assert_array_equal(actual.ravel(), expected.ravel())
+                    img = bpy.data.images.load(str(directory / f'{channel}.{tile}.exr'))
+                    np.testing.assert_array_equal(img.pixels[:], expected.ravel())
+                    bpy.data.images.remove(img)
+                else:
+                    if expected.shape[-1] == 2:
+                        actual = actual[..., (0, 3)]
+                    np.testing.assert_allclose(actual, expected, atol=1e-5, rtol=0, err_msg=name)
+    print("PASS immutable V1 Relief, two tiles, eight sculpt EXRs and all paint maps")
+
+
 if __name__ == '__main__':
     test(Path(sys.argv[-1]).resolve())
     frozen_style(Path(sys.argv[-1]).resolve() / 'v1')
+    frozen_sculpt(Path(sys.argv[-1]).resolve() / 'v1')

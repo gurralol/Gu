@@ -878,6 +878,13 @@ def draw_native_paint(layout, context, material):
     for item in reversed(list(stack.entries)):
         if item.kind not in {'LAYER', 'GROUP'}:
             continue
+        if item.role == 'SCULPT_MAPS':
+            box = layout.box()
+            box.label(text="Saved Sculpt Maps", icon='SCULPTMODE_HLT')
+            for entry in stack.entries:
+                if entry.parent_uid == item.uid and entry.image:
+                    box.label(text=entry.name, icon='ERROR' if entry.hidden else 'IMAGE_DATA')
+            continue
         row = layout.row(align=True)
         if item.parent_uid:
             row.separator()

@@ -938,6 +938,16 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
         original_inputs(material)
     except ValueError as error:
         yield str(error)
+    seen_sculpt = set()
+    for entry in stack.sculpt_maps:
+        image = entry.image
+        if (entry.name not in {'Sculpt Relief', 'Sculpt Wear', 'Sculpt Cavity', 'Sculpt Tangent'} or
+                entry.name in seen_sculpt or not image or not image.is_float or
+                image.is_missing or image.is_dirty or image.library or
+                paint_stack.image_tiles(image) != tuple(paint_stack.tile_numbers(stack)) or
+                len(image.packed_files) != len(paint_stack.image_tiles(image))):
+            yield f"{entry.name} needs independent packed sculpt tiles"
+        seen_sculpt.add(entry.name)
     yield from group_issues(stack)
     ids = {group_id(group) for group in stack.groups}
     for layer in stack.layers:
@@ -1358,6 +1368,20 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                 mask.invert = layer.invert_mask
                 if layer == legacy.active and layer.mask == paint_stack.layer_canvas(layer):
                     native.select(mask.uid)
+        if legacy.sculpt_maps:
+            group = native.add('GROUP', name='Sculpt Maps', role='SCULPT_MAPS',
+                               uid=key('maps', 'sculpt'))
+            group.locked = True
+            for entry in legacy.sculpt_maps:
+                role = entry.name.lower().replace(" ", "_")
+                image = duplicate(entry.image)
+                image['_gu_sculpt_signature'] = entry.signature
+                image['_gu_sculpt_padding'] = legacy.sculpt_padding
+                image['_gu_sculpt_normal'] = legacy.normal_convention
+                target = native.add('TARGET', name=entry.name, role=role, image=image,
+                                    uid=key(group.uid, role), parent_uid=group.uid)
+                target.hidden = entry.stale
+                target.locked = True
         if not native.is_valid or not native.active_uid:
             raise ValueError("No matching paint target")
         for entry in native.entries:

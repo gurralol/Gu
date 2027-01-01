@@ -8,6 +8,7 @@
 #include "BKE_material.hh"
 #include "BLI_array.hh"
 #include "BLI_math_vector.hh"
+#include "BKE_material_paint.hh"
 #include "BKE_material_paint_eval.hh"
 #include "BKE_report.hh"
 #include "BLI_fileops.hh"
@@ -381,6 +382,25 @@ static const char *export_tiles(Material &material,
     return error;
   }
   roles.append("normal");
+  if (const char *error = bke::material_paint::validate(stack)) {
+    return error;
+  }
+  for (const PaintStackItem &item : stack.items) {
+    if (item.kind != PAINT_STACK_TARGET ||
+        bke::material_paint::find(stack, item.parent_uid)->kind != PAINT_STACK_GROUP ||
+        !STREQ(bke::material_paint::find(stack, item.parent_uid)->role, "SCULPT_MAPS")) {
+      continue;
+    }
+    if (item.flags & bke::material_paint::Hidden) {
+      return "Refresh stale sculpt maps before exporting";
+    }
+    for (const char *role : roles) {
+      if (STREQ(role, item.role)) {
+        return "Sculpt map collides with a channel";
+      }
+    }
+    roles.append(item.role);
+  }
   Set<int> numbers;
   bool tiled = false;
   for (const PaintStackItem &item : stack.items) {

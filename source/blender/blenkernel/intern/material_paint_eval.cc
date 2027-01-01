@@ -1919,6 +1919,23 @@ static const char *evaluate_impl(const MaterialPaintData &stack,
   std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
                                                                   BKE_image_pool_free);
   Vector<Pass> passes;
+  if (role.startswith("sculpt_")) {
+    for (const PaintStackItem &item : stack.items) {
+      if (item.kind != PAINT_STACK_TARGET || role != item.role ||
+          find(stack, item.parent_uid)->kind != PAINT_STACK_GROUP ||
+          !STREQ(find(stack, item.parent_uid)->role, "SCULPT_MAPS")) {
+        continue;
+      }
+      Plane plane;
+      if (!load_plane(pool.get(), *item.image, tile, size, plane) || !plane.floats) {
+        return "Unavailable sculpt map or tile";
+      }
+      for (const int64_t i : output.index_range()) {
+        output[i] = float4(plane.floats + i * 4);
+      }
+      return nullptr;
+    }
+  }
   const StringRef input = normal ? StringRef("height") : role;
   if (const char *error = compile_passes(stack, input, tile, pool.get(), passes)) {
     return error;
