@@ -85,7 +85,7 @@ def child(folder, mode, compress):
             assert bpy.ops.wm.open_mainfile(filepath=str(folder / name), load_ui=False) == {'FINISHED'}
             assert sources() == json.loads((folder / f'{revision}.json').read_text())
         return
-    assert mode in ('short', 'interrupt', 'footer', 'backup', 'fallback', 'exchange')
+    assert mode in ('short', 'interrupt', 'footer', 'backup', 'fallback', 'exchange', 'prepare_exit', 'denied')
     assert bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False) == {'FINISHED'}
     stack = bpy.context.object.active_material.native_paint
     original = sources()
@@ -96,6 +96,46 @@ def child(folder, mode, compress):
             item.image.update()
     current = sources()
     assert original != current
+    if mode == 'prepare_exit':
+        # Staging a noisy 2K PNG takes substantially longer than the CPU timer.
+        # Only arm after save_pre is reached. Verify the phase in the parent.
+        mat = bpy.data.materials.new('Packing')
+        mat.use_fake_user = True
+        data = mat.native_paint
+        data.initialize(resolution=2048)
+        layer = data.add('LAYER')
+        channel = data.add('CHANNEL', role='color', parent_uid=layer.uid)
+        image = bpy.data.images.new('Checkpoint', 2048, 2048, alpha=True)
+        data.add('TARGET', image=image, parent_uid=channel.uid)
+        image.pixels.foreach_set(np.random.default_rng(815).random(len(image.pixels), dtype=np.float32))
+        image.update()
+        assert image.is_dirty
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        signal.signal(signal.SIGPROF, signal.SIG_DFL)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGPROF])
+
+        def arm(*args):
+            (folder / 'preparing').touch()
+            signal.setitimer(signal.ITIMER_PROF, .12)
+
+        bpy.app.handlers.save_pre.append(arm)
+        bpy.ops.wm.save_mainfile(compress=compress)
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        raise AssertionError('Save finished before the interruption')
+    if mode == 'denied':
+        permissions = folder.stat().st_mode & 0o777
+        try:
+            folder.chmod(0o500)
+            try:
+                status = bpy.ops.wm.save_mainfile(compress=compress)
+            except RuntimeError as err:
+                assert 'permission' in str(err).lower() or 'writable' in str(err).lower(), err
+            else:
+                assert status == {'CANCELLED'}, status
+        finally:
+            folder.chmod(permissions)
+        assert sources() == current and all(e.image.is_dirty for e in stack.entries if e.image)
+        return
     if mode in ('backup', 'fallback', 'exchange'):
         if mode == 'backup':
             prefs.save_version = 2
@@ -166,7 +206,7 @@ def run(folder, compress):
         result = subprocess.run(command, env={**os.environ, 'TMPDIR': str(folder),
                                 'BLENDER_USER_CONFIG': str(folder / 'config')}, cwd=folder,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
-        expected = -signal.SIGXFSZ if mode == 'interrupt' else 0
+        expected = {'interrupt': -signal.SIGXFSZ, 'prepare_exit': -signal.SIGPROF}.get(mode, 0)
         if mode in ('fallback', 'exchange'):
             log = trace.read_text()
             assert 'RENAME_EXCHANGE' in log, log
@@ -189,11 +229,18 @@ def run(folder, compress):
     staging.unlink()
     invoke('check')
     print("PASS aliased staging file", compress, flush=True)
-    modes = ['short', 'interrupt']
+    modes = ['prepare_exit', 'short', 'interrupt']
+    if os.geteuid() != 0:
+        modes.insert(0, 'denied')
+    else:
+        print("SKIP read-only directory under root", flush=True)
     if compress:
         modes.append('footer')
     for mode in modes:
         invoke(mode)
+        if mode == 'prepare_exit':
+            assert (folder / 'preparing').exists()
+            assert not list(folder.glob('painting.blend*@')), 'Process exited after file creation'
         for name, data in checkpoints.items():
             assert (folder / name).read_bytes() == data, (mode, name)
         invoke('check')

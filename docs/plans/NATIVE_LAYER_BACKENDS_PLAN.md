@@ -128,7 +128,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1f Keep the project path valid during final replacement where atomic exchange is supported. Exercise history rotation, refusal and rollback on Linux.
 - [x] 19.1g Add a read-only check for the stored paint sources, including hidden layers. Verify missing external files, corrupted packed tiles and intact sibling recovery.
 - [x] 19.1h Separate the intentional image decoder failure from ordinary source round trips in CTest. Retain strict error handling on the valid cases.
-- [ ] 19.1i Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [x] 19.1i Interrupt a save during CPU preparation before file creation and test a read-only project directory. Verify both disk revisions in clean processes.
+- [ ] 19.1j Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
 - [x] 19.2c Measure simulated foreground brush events through viewport redraw during live painting at 2K and 4K. Verify all connected outputs.
@@ -501,6 +502,13 @@ and fractional IDs were refused. Material ID edits survived reopening.
 The first new fixture kept invalid RNA wrappers across collection growth.
 Reacquiring entries after creation passed guarded allocation. Foreground
 controls, breakup, filters and anchor tests passed. No dynamic rebake yet.
+
+19.1i — Both compression modes passed real directory write denial and
+forced exit after save_pre but before file creation on a noisy 2K canvas.
+The test bounds the phase without identifying an exact instruction inside
+the encoder. The project and backup were unchanged byte for byte and opened
+in fresh processes. Work newer than the last successful save can be lost on
+exit. The independent mixed autosave check passed after 60.16 s on this build.
 
 ## Part II — Harden and optimize native sculpt layers
 
