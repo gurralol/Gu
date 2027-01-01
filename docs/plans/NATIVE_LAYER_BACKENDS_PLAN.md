@@ -2,19 +2,24 @@
 
 Work on `gu`. Build and test in `~/Projects/build_gu`. This is the continuation of
 [Painting](PAINTING_PLAN.md) and [Sculpting](SCULPTING_PLAN.md). Finish painting
-through 19.4 before starting sculpting at 24.1. Each checkbox is one buildable,
+through 19.4c before starting sculpting at 24.1. Each checkbox is one buildable,
 tested commit. Prefix it with `Painting: <step>` or `Sculpting: <step>`, tick it in
 that commit and record test results and outstanding limitations here. Split a large
 step into lettered commits before starting it. Never push or promote automatically.
 
 ## New-project beta scope
 
-Native painting is the default for fresh single-tile materials in Gu. Legacy
-painting project conversion and backward compatibility are outside Part I.
-Existing readers and frozen comparisons can remain as development tools.
-Recovery and save/reopen checks for native projects remain required.
+Follow the [artist workflow plan](PAINTING_RESUME.md). Phase A includes
+19.4a–b before the first usable build. Remove the old Gu painting backend
+entirely. Omit unsupported extras without fallbacks. Phase B feature lists
+are optional, including 18.2z and any remaining extras in 17.3aw and 18.2aa.
+Legacy project conversion and backward compatibility are out of scope.
+Native save, reopen and recovery checks remain required.
 
 ## The artist's acceptance test
+
+Use A1–A5 for the beta. For the extended release walkthrough below, exercise
+only supported features. Use two single-tile materials if UDIM setup is absent.
 
 Paint a character across materials and UV tiles. Put scratches on a separate layer,
 drive roughness from them, erase part of a mask, hide the layer, save and quit.
@@ -268,7 +273,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.3n Add native optional channels to paint and fill layers with shader routing, amount, range and canvas selection.
 - [x] 18.3o Expose UV, object and triplanar binding commands on native surface patterns.
 - [x] 18.3beta Default to native painting in new single-tile material and texture set setup without Developer Extras. Follow the active native canvas in the workspace.
-- [ ] 18.3p Switch the remaining UI and scripting API to native commands. Keep existing labels, shortcuts and selection behavior. Replace tests that inspect generated per-layer nodes with observable output checks.
+- [ ] 18.3p Route supported UI and scripting actions to native commands. Remove unsupported actions and shortcuts. Replace tests that inspect generated per-layer nodes with observable output checks.
 - [x] 18.4 Prove independence by deleting the adapter in a disposable project, then editing, undoing, saving, reopening and exporting. Reconnect and verify renders. Assert constant shader node count as layers grow with a fixed set of outputs.
 
 ### 19. Qualify and complete the replacement
@@ -307,7 +312,9 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.3c Compare ordinary painting and I/O to 14.3. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
 - [x] 19.3d Repeat each ordinary painting control in fresh processes. Report and flag individual run medians over the 5% regression limit.
 - [x] 19.3e Resolve the remaining variation at 2K and verify ordinary painting consistently stays within 5% of baseline.
-- [ ] 19.4 Make native painting the sole production path for supported stacks. Remove generated per-layer shader construction, Python compositing and duplicate runtime state. Retain native recovery tooling. Repeat the full suite with legacy evaluation unavailable. Document compatibility, backups, recovery and release measurements.
+- [ ] 19.4a Phase A. Remove legacy setup, operators, menus, shortcuts and fallback routes. Verify supported actions use native commands and excluded features are absent.
+- [ ] 19.4b Phase A. Delete the old Gu painting backend, generated per-layer shader construction, Python compositing and duplicate runtime state. Verify clean startup, ordinary Blender painting and the native artist walkthrough including save and reopen.
+- [ ] 19.4c Phase C. Repeat the full applicable suite on the native-only build. Document backups, native recovery and release measurements.
 
 18.3beta — Local Gu background tests native_default.py and delivery_sets.py passed. Verified default setup with Developer Extras off, with and without shader nodes, native canvas lookup, independent resolutions, existing stack preservation and explicit legacy projection. No foreground or full-suite rerun. Multi-tile setup still uses the labeled legacy command.
 
