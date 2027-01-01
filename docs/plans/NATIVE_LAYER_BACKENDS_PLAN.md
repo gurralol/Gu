@@ -189,7 +189,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.1j Run one cold-process recovery scenario combining a projected gesture across materials and UDIMs, mask erasing, hidden sources, undo, redo, live outputs, rendering, EXR export and the previous backup.
 - [x] 19.1k Verify Save Copy isolation and repeated switching among revisions with identical paint identities.
 - [x] 19.1l Verify making a linked material and its native canvases local, editing one and reopening independently of the library.
-- [ ] 19.1m Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
+- [x] 19.1m Replay seeded paths, row fills and linked procedural edits across standalone asset moves, offline revisions, malformed inputs and independent backups.
+- [ ] 19.1n Complete the remaining recovery matrix below. Add automatic regression coverage for every failure. Require exact authored data and metadata round trips and no unexplained visual differences. Resolve all supported migration cases before cutover.
 - [x] 19.2a Profile dense native sRGB evaluation, remove repeated per-component color conversions and compare output and timing.
 - [x] 19.2b Benchmark projected 128 px strokes and incremental native channel refresh for 1, 8, 20 and 50 layers at 2K and 4K plus sparse 8K UDIMs. Verify outputs and separate brush, undo, preview and full evaluation.
 - [x] 19.2c Measure simulated foreground brush events through viewport redraw during live painting at 2K and 4K. Verify all connected outputs.
@@ -777,6 +778,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 18.2g — 45 native, library and stack CTests plus foreground UI passed. Standalone asset write retained hidden dirty pixels and independent recorded originals after append and offline reopen. Missing destination and conflicting replay both left no asset, temporary IDs or user-count changes. Pack external dependencies first.
 
 18.2h — Native asset, pattern, layer and foreground UI checks passed. Versioned exports preserved local channel components, strokes and extra layers while accepting upstream changes. Rejected corruption of the last entry, older revision and changed structure before mutation. Undo, redo, offline reset and disconnect passed. Settings updates keep local images and exclude unrelated ID properties. Legacy smart recipes remain separate.
+
+19.1m — Both native asset CTests passed. Seed 17419 compared source and appended asset, 18 operations, hidden pixels, replay originals, records, item metadata and two outputs exactly. Six processes tested compressed and uncompressed saves, offline edits, malformed span refusal in memory and separate current and backup reads.
 
 ## Part II — Harden and optimize native sculpt layers
 

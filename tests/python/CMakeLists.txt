@@ -2464,6 +2464,11 @@ if(TEST_SRC_DIR_EXISTS)
   )
 
   add_blender_test(
+    bl_material_paint_native_asset_recovery
+    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/native_asset_recovery.py
+  )
+
+  add_blender_test(
     bl_material_paint_native_asset
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/native_asset.py
   )
