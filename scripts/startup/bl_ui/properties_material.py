@@ -533,7 +533,7 @@ def draw_native_effects(layout, stack, layer):
             'MASK.RECESS', 'MASK.DIRT', 'MASK.MATERIAL_ID', 'MASK.THICKNESS', 'MASK.SLOPE',
             'MASK.DIRECTIONAL', 'MASK.HIGHLIGHT', 'MASK.EDGE_BREAK', 'MASK.SEAM', 'MASK.CHIPS',
             'MASK.EXPOSE', 'MASK.OXIDE', 'MASK.DUST', 'MASK.SNOW', 'MASK.MUD', 'MASK.MOSS',
-            'MASK.ELEVATION'}
+            'MASK.ELEVATION', 'MASK.STREAKS', 'MASK.RUNOFF'}
         procedural = item.kind == 'EFFECT' and target == 'MASK' and kind in _NATIVE_GENERATORS
         if mask_image or procedural:
             title = item.name
@@ -561,8 +561,8 @@ def draw_native_effects(layout, stack, layer):
         settings = box.column(align=True)
         settings.active = not item.hidden
         settings.prop(item, 'opacity', text="Strength" if anchor else "Mix", slider=True)
-        accumulation = kind in {'DUST', 'SNOW', 'MUD', 'MOSS'}
-        if procedural or (mask_image and (accumulation or kind in {'HIGHLIGHT', 'CHIPS', 'EXPOSE', 'SEAM', 'OXIDE'})):
+        accumulation = kind in {'DUST', 'SNOW', 'MUD', 'MOSS', 'RUNOFF'}
+        if procedural or (mask_image and (accumulation or kind in {'HIGHLIGHT', 'CHIPS', 'EXPOSE', 'SEAM', 'OXIDE', 'STREAKS'})):
             uv = next((e for e in stack.entries if e.parent_uid == item.uid and e.role == 'UV_SETTINGS'), None)
             if uv:
                 settings.prop(uv, 'value', index=0, text="Frequency")
@@ -581,7 +581,7 @@ def draw_native_effects(layout, stack, layer):
                             settings.label(text=source.image.name, icon='IMAGE_DATA', translate=False)
                     if kind == 'MATERIAL_ID':
                         settings.prop(canvas, 'value', index=0, text="Material ID")
-                    elif accumulation or kind in {'SLOPE', 'DIRECTIONAL', 'HIGHLIGHT', 'ELEVATION'}:
+                    elif accumulation or kind in {'SLOPE', 'DIRECTIONAL', 'HIGHLIGHT', 'ELEVATION', 'STREAKS'}:
                         for index, axis in enumerate("XYZ"):
                             settings.prop(canvas, 'value', index=index, text="Direction " + axis)
                 else:

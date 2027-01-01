@@ -26,6 +26,7 @@ bool is_baked_generator(const PaintStackItem &item)
 {
   if (generator::accumulation(generator::kind(item)) ||
       ELEM(generator::kind(item),
+           generator::Kind::Streaks,
            generator::Kind::Chips,
            generator::Kind::Expose,
            generator::Kind::Oxide,
@@ -192,7 +193,7 @@ static const char *validate_item(const PaintStackItem &item,
   }
   if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "BOUNDS")) {
     if (!parent || parent->kind != PAINT_STACK_EFFECT ||
-        !(STREQ(parent->role, "MASK.ELEVATION") || generator::needs_position(generator::kind(*parent))))
+        !(STREQ(parent->role, "MASK.ELEVATION") || generator::needs_bounds(generator::kind(*parent))))
     {
       return "Bounds require a position mask";
     }

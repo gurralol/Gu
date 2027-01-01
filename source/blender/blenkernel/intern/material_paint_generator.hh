@@ -26,6 +26,8 @@ enum class Kind {
   Snow,
   Mud,
   Moss,
+  Runoff,
+  Streaks,
 };
 
 inline Kind kind(const PaintStackItem &item)
@@ -37,6 +39,12 @@ inline Kind kind(const PaintStackItem &item)
     }
     if (role == "MASK.SNOW") {
       return Kind::Snow;
+    }
+    if (role == "MASK.STREAKS") {
+      return Kind::Streaks;
+    }
+    if (role == "MASK.RUNOFF") {
+      return Kind::Runoff;
     }
     if (role == "MASK.MUD") {
       return Kind::Mud;
@@ -89,12 +97,18 @@ inline Kind kind(const PaintStackItem &item)
 
 inline bool accumulation(const Kind kind)
 {
-  return kind == Kind::Dust || kind == Kind::Snow || kind == Kind::Mud || kind == Kind::Moss;
+  return kind == Kind::Dust || kind == Kind::Snow || kind == Kind::Runoff ||
+         kind == Kind::Mud || kind == Kind::Moss;
+}
+
+inline bool needs_bounds(const Kind kind)
+{
+  return kind == Kind::Mud || kind == Kind::Moss;
 }
 
 inline bool needs_position(const Kind kind)
 {
-  return kind == Kind::Mud || kind == Kind::Moss;
+  return needs_bounds(kind) || kind == Kind::Runoff;
 }
 
 }  // namespace blender::bke::material_paint::generator

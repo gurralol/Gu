@@ -98,6 +98,8 @@ Dust and snow also use normals. Mud and moss need both normals and position.
 These four masks use ambient occlusion when present. Refresh stale tiles
 before conversion. For elevation, mud and moss, pass `bounds=(dx, dy, dz)`
 to `convert_copy` using the local bounding box extents along each axis.
+Directional streaks use packed positions. Runoff also needs packed normals
+and uses occlusion if available. Set direction in local object space.
 
 Use **Add Breakup** on an anchor or threshold mask to vary the signal before
 thresholding. Scale must be at least 0.01. Seed must be a whole number from

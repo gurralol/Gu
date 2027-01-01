@@ -562,6 +562,18 @@ struct EffectCompiler {
     Plane position;
     Plane ao;
     double3 axis = double3(0);
+    float3 along = float3(0);
+    float3 across = float3(0);
+
+    float streaks(const int64_t i, const float frequency, const float seed) const
+    {
+      const float3 p = (position.empty() ? primary : position).data_rgb(i);
+      const float x = math::dot(p, across);
+      const float y = math::dot(p, along);
+      const float phase = x * frequency * float(M_PI) * 2 + seed;
+      return 0.5f + 0.19f * std::sin(phase + std::sin(y * 4)) +
+             0.2f * std::sin(phase * 2.37f) + 0.09f * std::cos(phase * 4.14f + 3 * y);
+    }
 
     float elevation(const int64_t i) const
     {
@@ -615,9 +627,9 @@ struct EffectCompiler {
       second.emplace(
           size, tile, frequency * (oxide ? 2.5 : 4.0), (seed + (oxide ? 37 : 13)) % 16777216);
     }
-    else if (generator::accumulation(kind)) {
+    else if (generator::accumulation(kind) && kind != Kind::Runoff) {
       first.emplace(size, tile, frequency * 1.7, seed);
-      if (generator::needs_position(kind)) {
+      if (generator::needs_bounds(kind)) {
         second.emplace(size, tile, frequency * 0.38, (seed + 51) % 16777216);
       }
     }
@@ -638,9 +650,17 @@ struct EffectCompiler {
     const auto fract = [](const double x) { return x - std::floor(x); };
     const auto square = [](const double x) { return x * x; };
     const auto sample = [&](const int64_t i) -> float {
+      if (kind == Kind::Streaks) {
+        return maps.streaks(i, float(frequency), seed_value);
+      }
       if (generator::accumulation(kind)) {
         const float up = (*field)[i];
         const float occlusion = maps.ao.empty() ? 0.0f : 1.0f - maps.ao.scalar(i, false);
+        if (kind == Kind::Runoff) {
+          const float wall = 1 - std::abs(2 * up - 1);
+          return maps.streaks(i, float(frequency), seed_value) * (0.42f + wall * 0.58f) +
+                 occlusion * 0.18f;
+        }
         const float fine = 0.5f + (*first)[i];
         if (kind == Kind::Dust) {
           return up * 0.73f + occlusion * 0.23f + fine * 0.27f;
@@ -762,7 +782,7 @@ struct EffectCompiler {
         }
       }
     }
-    if (elevation || generator::needs_position(kind)) {
+    if (elevation || generator::needs_bounds(kind)) {
       const PaintStackItem *bounds = child(stack, item, PAINT_STACK_EFFECT, "BOUNDS");
       if (!bounds) {
         return "Missing position bounds";
@@ -775,12 +795,20 @@ struct EffectCompiler {
       }
       maps.axis /= std::max(length, 1e-8);
     }
-    if (slope || directional) {
+    if (slope || directional || kind == generator::Kind::Streaks || elevation) {
       const float length = math::length(axis);
       if (!std::isfinite(length) || length <= 1e-8f) {
         return "Choose a finite nonzero mask direction";
       }
       axis /= length;
+      if (ELEM(kind, generator::Kind::Streaks, generator::Kind::Runoff)) {
+        const float3 a = math::abs(axis);
+        float3 base(0);
+        base[a.x <= a.y && a.x <= a.z ? 0 : a.y <= a.z ? 1 : 2] = 1;
+        const float3 side = math::cross(axis, base);
+        maps.along = axis;
+        maps.across = side + math::cross(axis, side) * 0.37f;
+      }
     }
     const float selected = target->value[0];
     if (selection && (!std::isfinite(selected) || selected < 0 || selected > 16777215 ||

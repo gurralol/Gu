@@ -124,7 +124,7 @@ def generators(folder, with_ao):
             item.stale = False
     direction = (.3, -.4, .8)
     keys = ('EDGE', 'WEAR', 'RECESS', 'DIRT', 'THICKNESS', 'EDGE_BREAK', 'CHIPS', 'EXPOSE',
-            'OXIDE', 'SEAM', 'HIGHLIGHT', 'DUST', 'SNOW', 'MUD', 'MOSS', 'ELEVATION',
+            'OXIDE', 'SEAM', 'HIGHLIGHT', 'DUST', 'SNOW', 'MUD', 'MOSS', 'ELEVATION', 'STREAKS', 'RUNOFF',
             'SLOPE', 'DIRECTIONAL', 'MATERIAL_ID')
     for i, key in enumerate(keys):
         material_generators.attach(layer, key, selection=3, strength=.85, seed=10+i, scale=3.9,
@@ -214,7 +214,7 @@ def generators(folder, with_ao):
         entries[uid].hidden = False
         np.testing.assert_array_equal(evaluate('height', tile=1011), reference)
         entries[uid].hidden = True
-    print("PASS nineteen editable baked generators, sparse UVs, local radius refusal and cold reload")
+    print("PASS twenty-one editable baked generators, sparse UVs, local radius refusal and cold reload")
 
 
 def uv_masks(folder):

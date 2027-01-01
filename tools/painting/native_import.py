@@ -354,22 +354,22 @@ def uv_settings(effect, reference_size):
     return high, effect.seed, effect.angle, frequency - high
 
 
-ACCUMULATION = {'DUST', 'SNOW', 'MUD', 'MOSS'}
+ACCUMULATION = {'DUST', 'SNOW', 'MUD', 'MOSS', 'RUNOFF'}
 POSITION_MASKS = {'ELEVATION', 'MUD', 'MOSS'}
-DIRECTION_MASKS = {'SLOPE', 'DIRECTIONAL', 'HIGHLIGHT', 'ELEVATION'} | ACCUMULATION
-MAPPED_DETAILS = {'CHIPS', 'EXPOSE', 'OXIDE', 'SEAM', 'HIGHLIGHT'} | ACCUMULATION
+DIRECTION_MASKS = {'SLOPE', 'DIRECTIONAL', 'HIGHLIGHT', 'ELEVATION', 'STREAKS'} | ACCUMULATION
+MAPPED_DETAILS = {'CHIPS', 'EXPOSE', 'OXIDE', 'SEAM', 'HIGHLIGHT', 'STREAKS'} | ACCUMULATION
 
 
 def extra_maps(stack, mapped):
     if mapped in ACCUMULATION:
-        if mapped in POSITION_MASKS:
+        if mapped == 'RUNOFF' or mapped in POSITION_MASKS:
             yield 'POSITION'
         if any(m.name == 'AO' or m.name.startswith('AO.') for m in stack.maps):
             yield 'AO'
 
 
 BAKED_GENERATORS = {
-    **dict.fromkeys(ACCUMULATION, 'NORMAL'), 'ELEVATION': 'POSITION',
+    **dict.fromkeys(ACCUMULATION, 'NORMAL'), 'ELEVATION': 'POSITION', 'STREAKS': 'POSITION',
     'CHIPS': 'CURVATURE', 'EXPOSE': 'CURVATURE', 'OXIDE': 'CAVITY', 'SEAM': 'CURVATURE',
     'EDGE_BREAK': 'CURVATURE', 'HIGHLIGHT': 'NORMAL',
     'SLOPE': 'NORMAL', 'DIRECTIONAL': 'NORMAL',
