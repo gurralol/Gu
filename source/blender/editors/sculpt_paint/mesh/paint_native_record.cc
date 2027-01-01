@@ -7,7 +7,10 @@
 #include <algorithm>
 #include <cmath>
 
+#include "BKE_brush.hh"
 #include "BKE_context.hh"
+#include "BKE_paint.hh"
+#include "BKE_paint_types.hh"
 #include "BKE_idprop.hh"
 #include "BKE_image.hh"
 #include "BKE_lib_id.hh"
@@ -21,10 +24,17 @@
 #include "BLI_math_vector.hh"
 #include "DEG_depsgraph.hh"
 #include "DEG_depsgraph_build.hh"
+#include "DNA_brush_types.h"
 #include "DNA_image_types.h"
+#include "DNA_scene_types.h"
+#include "DNA_screen_types.h"
+#include "DNA_space_types.h"
 #include "DNA_material_types.h"
 #include "DNA_object_types.h"
 #include "ED_image.hh"
+#include "ED_screen.hh"
+#include "UI_view2d.hh"
+#include "IMB_imbuf.hh"
 #include "IMB_imbuf_types.hh"
 #include "IMB_partial_update.hh"
 #include "RNA_access.hh"
@@ -42,7 +52,15 @@ constexpr char history_key[] = "_gu_native_dabs";
 constexpr int max_records = 2048;
 constexpr int max_dabs = 32768;
 
-enum Action { Draw, Toggle, Edit };
+enum Action { Draw, Toggle, Edit, Arm };
+constexpr char arm_key[] = "_gu_record_canvas";
+
+static bool armed(const Material &material)
+{
+  const auto &stack = material.native_paint;
+  return stack.version && stack.active_uid[0] && material.id.properties &&
+         IDP_group_lookup_string(*material.id.properties, arm_key) == StringRef(stack.active_uid);
+}
 
 /** Saved arrays contain a header and repeated UV, radius in pixels, pressure quadruplets.
  * Store the resolved color and stamp parameters, never pointers into a mutable brush. */
@@ -297,6 +315,12 @@ static const char *record(bContext *C, wmOperator &op, Material &material, Objec
   if (IDP_GetPropertyFromGroup_null(image->id.properties, "_gu_history")) {
     return "Keep legacy stroke history separate";
   }
+  if (RNA_enum_get(op.ptr, "action") == Arm) {
+    const char *target = armed(material) ? "" : item->uid;
+    IDP_ReplaceInGroup(IDP_EnsureProperties(&material.id), IDP_NewString(target, arm_key));
+    WM_event_add_notifier(C, NC_MATERIAL | ND_SHADING, &material);
+    return nullptr;
+  }
   const IDProperty *prior = IDP_GetPropertyFromGroup_null(image->id.properties, history_key);
   Vector<Span<float>> before;
   Image *base = nullptr;
@@ -393,11 +417,147 @@ static wmOperatorStatus record_exec(bContext *C, wmOperator *op)
   return OPERATOR_FINISHED;
 }
 
+/* Keep all samples private to the modal operator. Escape, a file switch or a
+ * changed target can discard the drag without writing to an image. */
+struct Capture {
+  uint32_t material_uid;
+  uint32_t image_uid;
+  float radius;
+  float spacing;
+  float remaining = 0;
+  bool pressure_size;
+  bool pressure_alpha;
+  float2 last;
+  float last_pressure;
+  int count = 0;
+};
+
+static Material *capture_material(bContext *C)
+{
+  const SpaceImage *space = CTX_wm_space_image(C);
+  if (!space || space->mode != SI_MODE_PAINT || !space->image) {
+    return nullptr;
+  }
+  Object *object = CTX_data_active_object(C);
+  Material *material = object ? BKE_object_material_get(object, object->actcol) : nullptr;
+  if (!material || !armed(*material) ||
+      bke::material_paint::active_image(material->native_paint) != space->image)
+  {
+    return nullptr;
+  }
+  return material;
+}
+
+static bool capture_poll(bContext *C)
+{
+  return capture_material(C) && CTX_wm_region(C) && CTX_wm_region(C)->regiontype == RGN_TYPE_WINDOW;
+}
+
+static void capture_cancel(bContext *C, wmOperator *op)
+{
+  MEM_delete(static_cast<Capture *>(op->customdata));
+  op->customdata = nullptr;
+  ED_workspace_status_text(C, nullptr);
+}
+
+static bool capture_sample(bContext *C, wmOperator &op, const wmEvent &event, const int size)
+{
+  Capture &capture = *static_cast<Capture *>(op.customdata);
+  const float pressure = WM_event_tablet_data(&event, nullptr, nullptr);
+  const float2 point(event.mval[0], event.mval[1]);
+  if (!capture.count) {
+    capture.last = point;
+    capture.last_pressure = pressure;
+  }
+  const float distance = math::distance(point, capture.last);
+  const View2D &view = CTX_wm_region(C)->v2d;
+  while (capture.remaining <= distance) {
+    if (++capture.count > max_dabs) {
+      return false;
+    }
+    const float t = distance > 0 ? capture.remaining / distance : 0;
+    const float2 pos = capture.last + t * (point - capture.last);
+    const float weight = capture.last_pressure + t * (pressure - capture.last_pressure);
+    const float radius = capture.radius * (capture.pressure_size ? weight : 1);
+    float2 uv, edge;
+    ui::view2d_region_to_view(&view, pos.x, pos.y, &uv.x, &uv.y);
+    ui::view2d_region_to_view(&view, pos.x + radius, pos.y, &edge.x, &edge.y);
+    capture.remaining += capture.spacing;
+    if (radius <= 0 || !weight) {
+      continue;
+    }
+    PointerRNA dab;
+    RNA_collection_add(op.ptr, "stroke", &dab);
+    RNA_float_set_array(&dab, "mouse", uv);
+    RNA_float_set(&dab, "size", std::abs(edge.x - uv.x) * size);
+    RNA_float_set(&dab, "pressure", capture.pressure_alpha ? weight : 1);
+  }
+  capture.remaining -= distance;
+  capture.last = point;
+  capture.last_pressure = pressure;
+  return true;
+}
+
+static wmOperatorStatus capture_modal(bContext *C, wmOperator *op, const wmEvent *event)
+{
+  Capture &capture = *static_cast<Capture *>(op->customdata);
+  Material *material = capture_material(C);
+  if (ELEM(event->type, EVT_ESCKEY, RIGHTMOUSE, WINDEACTIVATE) || !material ||
+      material->id.session_uid != capture.material_uid ||
+      CTX_wm_space_image(C)->image->id.session_uid != capture.image_uid)
+  {
+    capture_cancel(C, op);
+    return OPERATOR_CANCELLED;
+  }
+  if (ELEM(event->type, MOUSEMOVE, INBETWEEN_MOUSEMOVE, LEFTMOUSE) &&
+      !capture_sample(C, *op, *event, material->native_paint.resolution))
+  {
+    BKE_report(op->reports, RPT_ERROR, "Recorded stroke too long");
+    capture_cancel(C, op);
+    return OPERATOR_CANCELLED;
+  }
+  if (event->type == LEFTMOUSE && event->val == KM_RELEASE) {
+    capture_cancel(C, op);
+    return record_exec(C, op);
+  }
+  return OPERATOR_RUNNING_MODAL;
+}
+
+static wmOperatorStatus capture_invoke(bContext *C, wmOperator *op, const wmEvent *event)
+{
+  Material &material = *capture_material(C);
+  Paint *paint = BKE_paint_get_active_from_context(C);
+  const Brush *brush = paint ? BKE_paint_brush(paint) : nullptr;
+  if (!brush || brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_DRAW ||
+      !ELEM(brush->blend, IMB_BLEND_MIX, IMB_BLEND_ERASE_ALPHA) || brush->mtex.tex ||
+      brush->mask_mtex.tex)
+  {
+    BKE_report(op->reports, RPT_ERROR, "Select a plain Draw brush or pause UV recording");
+    return OPERATOR_CANCELLED;
+  }
+  Capture *capture = MEM_new<Capture>(__func__);
+  op->customdata = capture;
+  capture->image_uid = CTX_wm_space_image(C)->image->id.session_uid;
+  capture->material_uid = material.id.session_uid;
+  capture->radius = BKE_brush_radius_get(paint, brush);
+  capture->spacing = std::max(0.5f, 0.02f * capture->radius * brush->spacing);
+  capture->pressure_size = BKE_brush_use_size_pressure(brush);
+  capture->pressure_alpha = BKE_brush_use_alpha_pressure(brush);
+  RNA_float_set_array(op->ptr, "color", BKE_brush_color_get(paint, brush));
+  RNA_float_set(op->ptr, "strength", BKE_brush_alpha_get(paint, brush));
+  RNA_boolean_set(op->ptr, "erase", (event->modifier & KM_CTRL) || brush->blend == IMB_BLEND_ERASE_ALPHA);
+  capture_sample(C, *op, *event, material.native_paint.resolution);
+  ED_workspace_status_text(C, "Recording UV dabs | Release to apply | Esc to cancel");
+  WM_event_add_modal_handler(C, op);
+  return OPERATOR_RUNNING_MODAL;
+}
+
 }  // namespace
 
 void PAINT_OT_native_record(wmOperatorType *ot)
 {
   static const EnumPropertyItem actions[] = {
+      {Arm, "ARM", 0, "Record UV Strokes", "Toggle Image Editor recording for this canvas"},
       {Draw, "DRAW", 0, "Record", "Commit resolved UV stamps on the active canvas"},
       {Toggle, "TOGGLE", 0, "Toggle", "Mute or enable a recorded stroke"},
       {Edit, "EDIT", 0, "Edit", "Set recorded stroke strength and radius scale"},
@@ -416,6 +576,18 @@ void PAINT_OT_native_record(wmOperatorType *ot)
   RNA_def_boolean(ot->srna, "erase", false, "Erase", "Remove coverage");
   static const float white[3] = {1, 1, 1};
   RNA_def_float_color(ot->srna, "color", 3, white, 0, 1, "Color", "Source image color", 0, 1);
+}
+
+void PAINT_OT_native_record_draw(wmOperatorType *ot)
+{
+  PAINT_OT_native_record(ot);
+  ot->name = "Record UV Stroke";
+  ot->idname = "PAINT_OT_native_record_draw";
+  ot->invoke = capture_invoke;
+  ot->poll = capture_poll;
+  ot->cancel = capture_cancel;
+  ot->modal = capture_modal;
+  ot->flag |= OPTYPE_BLOCKING;
 }
 
 }  // namespace blender

@@ -609,6 +609,30 @@ def draw_native_paint(layout, context, material):
             draw_native_effects(layout, stack, selected)
     if active and active.image:
         layout.label(text=active.image.name, icon='IMAGE_DATA', translate=False)
+        parent = stack.entries.get(active.parent_uid)
+        if active.kind == 'MASK' or (parent and parent.role == 'color'):
+            armed = material.get("_gu_record_canvas") == active.uid
+            layout.operator("paint.native_record", text="Record UV Strokes", icon='REC',
+                            depress=armed).action = 'ARM'
+            if armed:
+                layout.label_multiline(text="Draw in the Image Editor. Release to apply. Ctrl erases.")
+            history = active.image.get("_gu_native_dabs")
+            if hasattr(history, 'get') and history.get("version") == 1:
+                count = history.get('count', 0)
+                if isinstance(count, int) and 0 < count <= 2048:
+                    head, body = layout.panel("gu_native_history", default_closed=True)
+                    head.label(text=f"Recorded Strokes ({count})")
+                    if body:
+                        for index in reversed(range(count)):
+                            record = history.get(str(index))
+                            if not hasattr(record, '__len__') or len(record) < 7:
+                                body.label(text="Damaged record", icon='ERROR')
+                                continue
+                            row = body.row(align=True)
+                            label = "Erase" if record[4] else "Draw"
+                            op = row.operator('paint.native_record', text=f"{index + 1} · {label}",
+                                              icon='HIDE_OFF' if record[5] else 'HIDE_ON')
+                            op.action, op.index = 'TOGGLE', index
     if material.get("_gu_native_live_v1"):
         layout.label_multiline(text="Live output refreshes after strokes and layer edits.", icon='INFO')
     else:

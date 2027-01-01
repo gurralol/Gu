@@ -378,6 +378,10 @@ def listen(enable):
         for ctrl in (False, True):
             item = km.keymap_items.new("material.record_draw", 'LEFTMOUSE', 'PRESS', ctrl=ctrl, head=True)
             _keys.append((km, item))
+            if hasattr(bpy.types, "PaintStackItem"):
+                item = km.keymap_items.new("paint.native_record_draw", 'LEFTMOUSE', 'PRESS',
+                                           ctrl=ctrl, head=True)
+                _keys.append((km, item))
 
 
 classes += (MATERIAL_OT_record_draw,)

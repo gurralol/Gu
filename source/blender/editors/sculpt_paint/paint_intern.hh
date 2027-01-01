@@ -540,6 +540,7 @@ void PAINT_OT_image_paint(wmOperatorType *ot);
 void PAINT_OT_native_evaluate(wmOperatorType *ot);
 Image *native_copy_canvas(Main &main, Image &image);
 void PAINT_OT_native_record(wmOperatorType *ot);
+void PAINT_OT_native_record_draw(wmOperatorType *ot);
 void PAINT_OT_native_layer(wmOperatorType *ot);
 void PAINT_OT_native_schedule(wmOperatorType *ot);
 void PAINT_OT_native_publish(wmOperatorType *ot);

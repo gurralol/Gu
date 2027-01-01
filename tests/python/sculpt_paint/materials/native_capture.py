@@ -1,0 +1,103 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Foreground, --enable-event-simulate. Exercise the Image Paint keymap and native recording."""
+import traceback
+
+import bpy
+import numpy as np
+
+
+def canvas():
+    stack = bpy.context.object.active_material.native_paint
+    return stack.entries[stack.active_uid].image
+
+
+def exercise():
+    ctx = bpy.context
+    window = ctx.window
+    area = next(a for a in ctx.screen.areas if a.type == 'VIEW_3D')
+    mat = ctx.object.active_material
+    mat.node_tree.nodes.clear()
+    assert bpy.ops.paint.native_layer(action='START', resolution=128) == {'FINISHED'}
+    assert bpy.ops.paint.native_record(action='ARM') == {'FINISHED'}
+    ctx.preferences.experimental.use_3d_texture_paint = False
+    area.type = 'IMAGE_EDITOR'
+    area.spaces.active.image = canvas()
+    area.spaces.active.mode = 'PAINT'
+    yield .6
+    region = next(r for r in area.regions if r.type == 'WINDOW')
+    with ctx.temp_override(area=area, region=region):
+        assert bpy.ops.brush.asset_activate(
+            asset_library_type='ESSENTIALS',
+            relative_asset_identifier='brushes/essentials_brushes-mesh_texture.blend/Brush/Paint Hard'
+        ) == {'FINISHED'}
+        assert bpy.ops.paint.native_record_draw.poll()
+        ctx.tool_settings.image_paint.unified_paint_settings.color = (.8, .3, .1)
+        bpy.ops.ed.undo_push(message="Before recording")
+
+    def send(kind, value='NOTHING', dx=0, ctrl=False):
+        window.event_simulate(type=kind, value=value, x=region.x + region.width // 2 + dx,
+                              y=region.y + region.height // 2, ctrl=ctrl)
+
+    def gesture(*, cancel=False, erase=False, ordinary=False):
+        send('MOUSEMOVE', dx=-25)
+        yield .2
+        send('LEFTMOUSE', 'PRESS', -25, erase)
+        yield .2
+        name = 'PAINT_OT_image_paint' if ordinary else 'PAINT_OT_native_record_draw'
+        operators = [op.bl_idname for op in window.modal_operators]
+        assert name in operators, operators
+        for dx in range(-20, 26, 5):
+            send('MOUSEMOVE', dx=dx, ctrl=erase)
+        yield .3
+        if cancel:
+            send('ESC', 'PRESS')
+            send('ESC', 'RELEASE')
+            yield .2
+        send('LEFTMOUSE', 'RELEASE', 25, erase)
+        yield .45
+        assert not any(op.bl_idname == name for op in window.modal_operators)
+
+    before = np.array(canvas().pixels[:])
+    yield from gesture(cancel=True)
+    np.testing.assert_array_equal(canvas().pixels[:], before)
+    assert '_gu_native_dabs' not in canvas()
+    yield from gesture()
+    first = np.array(canvas().pixels[:])
+    assert np.any(first != before)
+    assert canvas()['_gu_native_dabs']['count'] == 1
+    assert area.spaces.active.image == canvas()
+    yield from gesture(erase=True)
+    erased = np.array(canvas().pixels[:])
+    assert np.any(erased[3::4] < first[3::4])
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    yield .45
+    np.testing.assert_array_equal(canvas().pixels[:], first)
+    assert bpy.ops.ed.redo() == {'FINISHED'}
+    yield .45
+    np.testing.assert_array_equal(canvas().pixels[:], erased)
+    settings = ctx.tool_settings.image_paint.unified_paint_settings
+    settings.color = (0, 0, 1)
+    settings.size = 5
+    assert bpy.ops.paint.native_record(action='TOGGLE', index=1) == {'FINISHED'}
+    np.testing.assert_array_equal(canvas().pixels[:], first)
+    assert bpy.ops.paint.native_record(action='ARM') == {'FINISHED'}
+    yield .4
+    yield from gesture(ordinary=True)
+    assert np.any(np.array(canvas().pixels[:]) != first)
+    assert canvas()['_gu_native_dabs']['count'] == 2
+    print("PASS Image Editor recording, cancel, Ctrl erase, undo, redo, brush change and disarm", flush=True)
+
+
+def step():
+    try:
+        return next(test)
+    except StopIteration:
+        pass
+    except Exception:
+        traceback.print_exc()
+    bpy.ops.wm.quit_blender()
+
+
+bpy.context.preferences.view.show_splash = False
+test = exercise()
+bpy.app.timers.register(step, first_interval=1, persistent=True)

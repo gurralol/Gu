@@ -73,7 +73,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 16.3d Reject incomplete projection gestures before painting if a participating native canvas is unavailable or resized. Preserve every other target and accept a repaired gesture.
 - [ ] 16.3e Capture source tiles and metadata in one undo transaction across materials and channels. Test replay, tool switching and closing a file during refinement. A reopened file starts a fresh undo history.
 - [x] 16.4a Store immutable UV dab records on native canvases and rebuild from an independent packed base. Verify edit, toggle, undo, redo, cold reopen and rejection of changed pixels.
-- [ ] 16.4b Move live brush capture, replay and surface painting tools onto the same transaction API. Exercise clone, projection, stamps, paths, restrictions and editable stroke records. Verify that changing a brush later cannot alter an old stroke.
+- [x] 16.4b Capture Image Editor brush drags as native UV dab records. Check cancellation, independent later brush changes, replay and ordinary painting when disarmed.
+- [ ] 16.4c Move projection, replay and surface painting tools onto the same transaction API. Exercise clone, projection, stamps, paths, restrictions and editable stroke records. Verify that changing a brush later cannot alter an old stroke.
 
 ### 17. Deliver one native evaluator
 
@@ -292,6 +293,15 @@ kept the image count bounded across edits. native_layer, native_duplicate,
 native_sparse and frozen imports passed. Legacy histories now explicitly
 require migration. Full-image replay is bounded to 1 GiB of staging pixels.
 Interactive capture, projection and old history conversion are separate tasks.
+
+16.4b — Record UV Strokes and the Image Paint keymap invoke a native
+modal operator on selected color and mask targets. The foreground
+native_capture test passed drag, Escape, Ctrl erase, undo and redo, changing
+the current brush before replay, and ordinary strokes after disarming.
+native_ui, native_record, native_layer and native_sparse passed. Recording is
+opt-in. Stamps use simple radial coverage and commit on release. Textured
+tips and live in-progress preview are pending. The 97-test suite also passed
+on the preceding sparse canvas build.
 
 ## Part II — Harden and optimize native sculpt layers
 

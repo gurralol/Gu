@@ -27,6 +27,22 @@ existing painting workflow available.
    Flatten keeps the baked canvases. Both support standard channels and sparse
    tiles with available sources. Check the original before discarding any copy.
 
+## Recorded strokes in the Image Editor
+
+On a color canvas or mask choose **Record UV Strokes**. Open the same image in
+the Image Editor in Paint mode. Use a simple Draw brush such as Paint Hard,
+drag to paint and release to apply. Ctrl erases. Escape cancels the gesture
+before any pixels change. The recorder uses circular dabs with brush radius,
+spacing, strength and pressure. It has no brush preview during the drag.
+Patterned tips and other tools require ordinary painting.
+
+Expand **Recorded Strokes** to toggle individual gestures. The replay check
+compares the canvas against the packed original with its prior strokes applied.
+If other edits changed those pixels, further replay is refused. Use a separate
+layer for ordinary strokes if you want to keep editing the history. Recorded
+edits replace the image assigned to the native target. A separate reference
+to an earlier image still shows that earlier revision.
+
 ## Filters and anchors
 
 In the selected layer, **Add Filter** offers a column for the layer mask and
