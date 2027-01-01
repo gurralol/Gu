@@ -153,7 +153,7 @@ struct Pattern {
   Motif kind;
   Plane baked;
   pattern::Kind surface;
-  float seed, spacing;
+  float seed, spacing, angle;
   int size;
   int tile;
   float frequency;
@@ -171,7 +171,7 @@ struct Pattern {
     const float u = (tile - 1001) % 10 + (float(pixel % size) + 0.5f) / size;
     const float v = (tile - 1001) / 10 + (float(pixel / size) + 0.5f) / size;
     if (kind == Motif::Surface) {
-      const float signal = pattern::sample(surface, float3(u, v, 0) / spacing, seed);
+      const float signal = pattern::sample(surface, float3(u, v, 0) / spacing, seed, angle);
       return invert ? 1 - strength * signal : (1 - strength) + strength * signal;
     }
     const float x = std::sin(u * frequency);
@@ -1336,6 +1336,7 @@ const char *EffectCompiler::compile(const StringRef role,
           pass.pattern.surface = pattern::kind(source.role);
           pass.pattern.spacing = source.value[0];
           pass.pattern.seed = source.value[1];
+          pass.pattern.angle = source.value[2];
           if (source.value[0] < .0001f || source.value[1] < 0 || source.value[1] > 16777215 ||
               std::floor(source.value[1]) != source.value[1] || source.value[3] != 0)
           {

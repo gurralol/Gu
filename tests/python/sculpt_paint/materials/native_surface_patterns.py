@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from native_eval import evaluate
 
 KINDS = ('NOISE', 'FBM', 'RIDGED', 'GRAIN', 'WRINKLE', 'WHITE', 'VORONOI', 'CELLS',
-         'VEINS', 'CRACKS', 'WOOD', 'ROCK', 'BARK')
+         'VEINS', 'CRACKS', 'WOOD', 'ROCK', 'BARK', 'PORES', 'FUR', 'STRANDS', 'CLUMPS',
+         'FISH', 'REPTILE', 'HEX', 'IRREGULAR')
 
 
 def check(kind):
@@ -29,13 +30,13 @@ def check(kind):
     channel = stack.add('CHANNEL', role='color', parent_uid=layer.uid)
     channel.value = (1, 1, 1, 1)
     source = stack.add('EFFECT', role='SURFACE.' + kind, parent_uid=layer.uid)
-    source.value = (.293, 13, 0, 0)
+    source.value = (.293, 13, .32, 0)
     ref = stack.add('REFERENCE', role='color', parent_uid=layer.uid, source_uid=source.uid)
     ref.value = (0, 0, 0, 1)
     actual = evaluate('color')[..., 0]
     np.testing.assert_array_equal(evaluate('color', 7)[..., 0], actual)
     params = SimpleNamespace(kind=kind, mapping='UV', uv_map='', size=source.value[0],
-                             seed=13, angle=0, image=None)
+                             seed=13, angle=source.value[2], image=None)
     group = surface_patterns.pattern_group(layer, params)
     # zbuf.cc bakes at (.501, .502). Explicitly sample texel centers in
     # the independent shader to remove the bake rasterizer's subpixel bias.
