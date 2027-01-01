@@ -83,6 +83,27 @@ def exercise():
     np.testing.assert_array_equal(bpy.data.images['SignalResult'].pixels[:], evaluate('color').ravel())
     ref.hidden = True
     print("PASS independent baked signal snapshot, budget and stale rejection", flush=True)
+    pattern = stack.add('EFFECT', parent_uid=layer.uid, role='SURFACE.IMAGE')
+    pattern.value = (.25, 0, 0, 0)
+    stamp = bpy.data.images.new("Small", 31, 9, alpha=True, is_data=True)
+    stamp.pixels.foreach_set(np.random.default_rng(42).random(len(stamp.pixels), dtype=np.float32))
+    stamp.update()
+    stamp.pack()
+    stack.add('TARGET', role='PATTERN_IMAGE', parent_uid=pattern.uid, image=stamp)
+    link = stack.add('REFERENCE', role='color.mask', parent_uid=layer.uid, source_uid=pattern.uid)
+    assert schedule(output='PatternStale') == {'FINISHED'}
+    stamp.pixels[0] = 1 - stamp.pixels[0]
+    stamp.update()
+    yield .45
+    assert 'PatternStale' not in bpy.data.images
+    assert schedule(output='PatternResult') == {'FINISHED'}
+    start = time.monotonic()
+    while 'PatternResult' not in bpy.data.images:
+        assert time.monotonic() - start < 8
+        yield .05
+    np.testing.assert_array_equal(bpy.data.images['PatternResult'].pixels[:], evaluate('color').ravel())
+    link.hidden = True
+    print("PASS independent small image pattern snapshot and stale rejection", flush=True)
     assert schedule(output='Pending') == {'FINISHED'}
     path = str(folder / 'second.blend')
     assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}

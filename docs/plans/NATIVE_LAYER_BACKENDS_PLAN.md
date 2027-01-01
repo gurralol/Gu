@@ -131,7 +131,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3o Use the shared native surface pattern kernels for all procedural channel families including pores, fur and scale rotation.
 - [x] 17.3p Evaluate bound UV, object and triplanar patterns with packed flow, scale and density controls.
 - [x] 17.3q Evaluate layer patterns with a local control mask, independent channel responses and raw clipping coverage.
-- [ ] 17.3r Sample packed grayscale image patterns with repeat addressing, linear interpolation and object or triplanar projections.
+- [x] 17.3r Sample packed grayscale image patterns with repeat addressing, linear interpolation and object or triplanar projections.
 - [ ] 17.3s Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
@@ -796,6 +796,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4m — Native surface patterns, filters and frozen corpus conversion passed. Whole-layer object wood with a varying mesh control mask, signed height, inversion and intensity matched all four maps before and after Bake Pattern. Edited both the native size and the baked coverage. Mesh attributes are captured at conversion and require rebinding after geometry changes.
 
 18.3j — Pattern command, surface migration and foreground popup tests passed. Created a grouped wood layer, refused unsupported sources atomically, changed independent responses, hid one response and duplicated the mask. Live layers use a fill base when their pattern is disabled. Prior wide rerun passed 152 of 152.
+
+17.3r — Native pattern, surface pattern, source and foreground job tests passed. Repeated 7 by 3 float samples matched independent bilinear values within 1e-6. A 31 by 9 byte image in a 512 square job was copied at its own dimensions. Editing it rejected the pending job and the new result matched synchronous evaluation exactly.
 
 ## Part II — Harden and optimize native sculpt layers
 

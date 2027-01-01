@@ -42,6 +42,7 @@
 #include "GPU_state.hh"
 #include "GPU_storage_buffer.hh"
 
+#include "IMB_colormanagement.hh"
 #include "IMB_imbuf_types.hh"
 #include "IMB_partial_update.hh"
 
@@ -154,7 +155,17 @@ bool channel_pattern(const StringRef role)
   return motif_kind(role) != Motif::None;
 }
 
+struct ImageSignal {
+  Plane plane;
+  int width, height;
+  bool srgb;
+  float3 luminance;
+
+  float sample(float2 uv) const;
+};
+
 struct Pattern {
+  ImageSignal image;
   Motif kind;
   Plane baked, coords, normals, flow, controls;
   int mapping;
@@ -181,6 +192,9 @@ struct Pattern {
       const float3 direction = flow.empty() ? float3(0) : flow.data_rgb(pixel);
       const float3 control = controls.empty() ? float3(0) : controls.data_rgb(pixel);
       const auto evaluate = [&](const float3 position) {
+        if (surface == pattern::Kind::Image) {
+          return image.sample(position.xy() / spacing);
+        }
         return pattern::sample(surface, position / spacing, seed, angle, direction, control.x, control.y);
       };
       float signal = 0;
@@ -514,6 +528,12 @@ struct UVFill {
     return (1 - fy) * row(iy) + fy * row(iy + 1);
   }
 };
+
+float ImageSignal::sample(const float2 uv) const
+{
+  const UVFill texture{plane, width, height, 0, srgb, float2(0), float2(1), 1, 0};
+  return std::clamp(math::dot(texture.sample(uv), luminance), 0.0f, 1.0f);
+}
 
 /* Resolve earlier layers independently of the output being composited. Cache each
  * signal once per compilation. A snapshot owns the finished fields and never holds
@@ -1411,10 +1431,44 @@ const char *EffectCompiler::compile(const StringRef role,
           {
             return "Missing or invalid surface pattern binding";
           }
+          bool use_original = true;
+          if (pattern.surface == pattern::Kind::Image) {
+            ImageUser user{};
+            BKE_imageuser_default(&user);
+            const auto buffer = [&](const PaintStackItem *item) -> const ImBuf * {
+              if (!item || item->image->source == IMA_SRC_TILED || BKE_image_is_multiview(item->image)) {
+                return nullptr;
+              }
+              return BKE_image_pool_acquire_ibuf(item->image, &user, pool);
+            };
+            const PaintStackItem *image = child(stack, source, PAINT_STACK_TARGET, "PATTERN_IMAGE");
+            const ImBuf *buf = buffer(image);
+            if (!buf || buf->channels != 4 || buf->x < 1 || buf->y < 1 ||
+                !(buf->float_data() || buf->byte_data())) {
+              return "Missing or invalid image pattern";
+            }
+            const char *space = image->image->colorspace_settings.name;
+            if (!ELEM(StringRef(space), "sRGB", "Non-Color", "Linear Rec.709")) {
+              return "Unsupported image pattern color space";
+            }
+            pattern.image = {{buf->float_data(), buf->byte_data()}, buf->x, buf->y,
+                             !buf->float_data() && STREQ(space, "sRGB"), {}};
+            IMB_colormanagement_get_luminance_coefficients(pattern.image.luminance);
+            /* A packed input can be edited in place, even between file loads. */
+            const PaintStackItem *saved = child(stack, source, PAINT_STACK_TARGET, "PATTERN_REFERENCE");
+            const ImBuf *ref = buffer(saved);
+            use_original = ref && ref->x == buf->x && ref->y == buf->y && ref->channels == 4 &&
+                           STREQ(space, saved->image->colorspace_settings.name) &&
+                           (buf->float_data() ?
+                                ref->float_data() && !memcmp(buf->float_data(), ref->float_data(),
+                                                            size_t(buf->x) * buf->y * 4 * sizeof(float)) :
+                                !ref->float_data() && ref->byte_data() &&
+                                    !memcmp(buf->byte_data(), ref->byte_data(), size_t(buf->x) * buf->y * 4));
+          }
           /* Cycles applies adjacent-face margins after shading. Preserve those texels at
            * the original parameters. Edited settings evaluate the bound surface directly. */
           const PaintStackItem *original = child(stack, source, PAINT_STACK_TARGET, "SURFACE_ORIGINAL");
-          if (original && !(original->flags & Hidden) && float4(original->value) == float4(source.value)) {
+          if (use_original && original && !(original->flags & Hidden) && float4(original->value) == float4(source.value)) {
             if (!load_plane(pool, *original->image, tile, size, pattern.baked)) {
               return "Missing original surface pattern";
             }
@@ -1862,7 +1916,8 @@ static const char *dirty_blocks(const MaterialPaintData &stack,
       return "Paint output cannot be its own input";
     }
     ImBuf *source = BKE_image_pool_acquire_ibuf(item.image, &user, pool.get());
-    const bool mapped = STREQ(item.role, "UV_TEXTURE");
+    const bool repeated = ELEM(StringRef(item.role), "PATTERN_IMAGE", "PATTERN_REFERENCE");
+    const bool mapped = repeated || STREQ(item.role, "UV_TEXTURE");
     if (!source || (!mapped && (source->x != size || source->y != size))) {
       full = true;
       continue;
@@ -1883,7 +1938,7 @@ static const char *dirty_blocks(const MaterialPaintData &stack,
      * Clip translated copies in pixel space before rounding to whole blocks. */
     const int repeat = periodic ? 1 : 0;
     const Vector<rcti> regions = changes.modified_regions();
-    if (mapped && item.value[2] != 0) {
+    if (repeated || (mapped && item.value[2] != 0)) {
       /* A projected texel can occur anywhere on the mesh, including disconnected islands. */
       full = true;
       continue;
@@ -2275,21 +2330,27 @@ const char *snapshot_create(const MaterialPaintData &stack,
   for (Pass &pass : snapshot->passes) {
     for (Plane *plane : {&pass.source, &pass.mask, &pass.pattern.baked, &pass.pattern.coords,
                          &pass.pattern.normals, &pass.pattern.flow, &pass.pattern.controls,
-                         &pass.local_mask, &pass.coverage.baked, &pass.coverage.coords,
+                         &pass.pattern.image.plane, &pass.coverage.image.plane, &pass.local_mask, &pass.coverage.baked, &pass.coverage.coords,
                          &pass.coverage.normals, &pass.coverage.flow, &pass.coverage.controls}) {
       if (plane->empty()) {
         continue;
       }
-      remaining -= count * (plane->floats ? 16 : 4);
+      int64_t elements = count;
+      for (const ImageSignal *signal : {&pass.pattern.image, &pass.coverage.image}) {
+        if (plane == &signal->plane) {
+          elements = int64_t(signal->width) * signal->height;
+        }
+      }
+      remaining -= elements * (plane->floats ? 16 : 4);
       if (remaining < 0) {
         return "Paint sources exceed the job memory budget";
       }
       if (plane->floats) {
-        snapshot->floats.append(Array<float, 0>(Span<float>(plane->floats, count * 4)));
+        snapshot->floats.append(Array<float, 0>(Span<float>(plane->floats, elements * 4)));
         *plane = {snapshot->floats.last().data(), nullptr};
       }
       else {
-        snapshot->bytes.append(Array<uint8_t, 0>(Span<uint8_t>(plane->bytes, count * 4)));
+        snapshot->bytes.append(Array<uint8_t, 0>(Span<uint8_t>(plane->bytes, elements * 4)));
         *plane = {nullptr, snapshot->bytes.last().data()};
       }
     }

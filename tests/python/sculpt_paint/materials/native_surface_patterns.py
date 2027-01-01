@@ -252,3 +252,40 @@ def whole_layer():
 
 
 whole_layer()
+
+
+def image_signal():
+    bpy.ops.wm.read_factory_settings()
+    mat = bpy.context.object.active_material
+    mat.node_tree.nodes.clear()
+    stack = mat.native_paint
+    stack.initialize(resolution=32)
+    layer = stack.add('LAYER')
+    layer.fill = True
+    stack.add('CHANNEL', role='color', parent_uid=layer.uid).value = (1, 1, 1, 1)
+    source = stack.add('EFFECT', role='SURFACE.IMAGE', parent_uid=layer.uid)
+    source.value = (.25, 0, 0, 0)
+    signal = bpy.data.images.new("Periodic ramp", 7, 3, alpha=True, float_buffer=True, is_data=True)
+    pixels = np.random.default_rng(16).random((3, 7), dtype=np.float32)
+    rgba = np.ones((3, 7, 4), dtype=np.float32)
+    rgba[..., :3] = pixels[..., None]
+    signal.pixels.foreach_set(rgba.ravel())
+    signal.pack()
+    stack.add('TARGET', role='PATTERN_IMAGE', image=signal, parent_uid=source.uid)
+    stack.add('REFERENCE', role='color.mask', parent_uid=layer.uid, source_uid=source.uid)
+    assert bpy.ops.paint.native_check_sources() == {'FINISHED'}
+    y, x = np.indices((32, 32))
+    u, v = (x+.5) * 7/8 - .5, (y+.5) * 3/8 - .5
+    i, j = np.floor(u).astype(int), np.floor(v).astype(int)
+    expected = sum(pixels[(j+b) % 3, (i+a) % 7] * (1-abs(u-i-a)) * (1-abs(v-j-b))
+                   for a in range(2) for b in range(2))
+    original = evaluate('color')
+    np.testing.assert_allclose(original[..., 3], expected, atol=1e-6)
+    np.testing.assert_array_equal(evaluate('color', 7), original)
+    signal.pixels[0] = 1 - signal.pixels[0]
+    signal.update()
+    assert np.any(evaluate('color') != original)
+    print("PASS 7 by 3 repeated image pattern, edited source and irregular blocks")
+
+
+image_signal()

@@ -676,7 +676,7 @@ static const char *add_pattern(MaterialPaintData &stack,
     }
   }
   else {
-    if (!channel_pattern(effect) || effect == "BAKED_PATTERN") {
+    if (!channel_pattern(effect) || ELEM(StringRef(effect), "BAKED_PATTERN", "SURFACE.IMAGE")) {
       return "Choose a supported procedural channel pattern";
     }
     const bool surface = StringRef(effect).startswith("SURFACE.");
@@ -987,7 +987,7 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
       }
       if (action == AddPatternLayer) {
         const std::string effect = RNA_string_get(op.ptr, "effect");
-        if (!StringRef(effect).startswith("SURFACE.") || !channel_pattern(effect)) {
+        if (!StringRef(effect).startswith("SURFACE.") || !channel_pattern(effect) || effect == "SURFACE.IMAGE") {
           return "Choose a supported surface pattern";
         }
         PaintStackItem *source = nullptr;

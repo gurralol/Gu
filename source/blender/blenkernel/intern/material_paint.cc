@@ -269,13 +269,18 @@ static const char *validate_item(const PaintStackItem &item,
       }
       break;
     case PAINT_STACK_TARGET:
+      if (ELEM(StringRef(item.role), "PATTERN_IMAGE", "PATTERN_REFERENCE") &&
+          (!parent || parent->kind != PAINT_STACK_EFFECT || !STREQ(parent->role, "SURFACE.IMAGE")))
+      {
+        return "Image pattern inputs require an image source";
+      }
       if (STREQ(item.role, "LOCAL_MASK") &&
           (!parent || parent->kind != PAINT_STACK_EFFECT ||
            (!STREQ(parent->role, "BAKED_PATTERN") && !StringRef(parent->role).startswith("SURFACE."))))
       {
         return "A local control mask requires a layer pattern";
       }
-      if (!STREQ(item.role, "LOCAL_MASK") &&
+      if (!ELEM(StringRef(item.role), "LOCAL_MASK", "PATTERN_IMAGE", "PATTERN_REFERENCE") &&
           ELEM(StringRef(item.role), "SURFACE_COORDS", "SURFACE_NORMALS", "SURFACE_FLOW",
                "SURFACE_CONTROLS", "SURFACE_ORIGINAL") !=
           (parent && parent->kind == PAINT_STACK_EFFECT && StringRef(parent->role).startswith("SURFACE.")))
@@ -333,7 +338,7 @@ const char *validate(const MaterialPaintData &stack)
       const auto kind = generator::kind(*seen.lookup(item.parent_uid));
       if (ELEM(StringRef(item.role), "UV_TEXTURE", "PROJECTION_COORDS", "PROJECTION_NORMALS",
                "SURFACE_COORDS", "SURFACE_NORMALS", "SURFACE_FLOW", "SURFACE_CONTROLS",
-               "SURFACE_ORIGINAL", "LOCAL_MASK")) {
+               "SURFACE_ORIGINAL", "LOCAL_MASK", "PATTERN_IMAGE", "PATTERN_REFERENCE")) {
         if (!inputs.add({item.parent_uid, item.role})) {
           return "Duplicate projection input";
         }
@@ -425,7 +430,7 @@ const char *append(MaterialPaintData &stack,
       void *lock;
       ImBuf *buffer = BKE_image_acquire_ibuf(image, &user, &lock);
       float_canvas |= buffer && buffer->float_data();
-      const bool mapped = kind == PAINT_STACK_TARGET && STREQ(role, "UV_TEXTURE");
+      const bool mapped = kind == PAINT_STACK_TARGET && ELEM(StringRef(role), "UV_TEXTURE", "PATTERN_IMAGE", "PATTERN_REFERENCE");
       const bool valid = buffer && (mapped ? image->source != IMA_SRC_TILED &&
                                                 !BKE_image_is_multiview(image) && buffer->channels == 4 :
                                             buffer->x == stack.resolution && buffer->y == stack.resolution);

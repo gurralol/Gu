@@ -15,7 +15,7 @@ enum class Kind { None, Pores, Noise, Image, Fur, FBM, Voronoi, Ridged, White, W
 inline Kind kind(const StringRef role)
 {
   static constexpr const char *names[] = {
-      "", "PORES", "NOISE", "", "FUR", "FBM", "VORONOI", "RIDGED", "WHITE", "WRINKLE",
+      "", "PORES", "NOISE", "IMAGE", "FUR", "FBM", "VORONOI", "RIDGED", "WHITE", "WRINKLE",
       "GRAIN", "FISH", "REPTILE", "HEX", "IRREGULAR", "STRANDS", "CLUMPS", "VEINS", "CRACKS",
       "CELLS", "BARK", "ROCK", "WOOD"};
   if (!role.startswith("SURFACE.") || role.size() <= 8) {
