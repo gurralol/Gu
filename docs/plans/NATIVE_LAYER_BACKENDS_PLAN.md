@@ -113,7 +113,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.1b Share sparse output generation with flatten. Verify UDIM publication, missing-tile rollback and cold reload.
 - [x] 18.1c Connect enabled signed height to a reversible Bump input. Keep live scheduling, coverage and existing normals consistent across file reloads.
 - [x] 18.1d Protect shader keyframes, NLA and drivers during publish and disconnect while keeping upstream animation working.
-- [ ] 18.1e Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
+- [x] 18.1e Restore edited shader defaults on disconnect and refuse conflicting edits before changing any output.
+- [ ] 18.1f Publish versioned output textures with correct UV, UDIM, mip and object-instance behavior. Provide a reversible shader connection that preserves existing inputs. Verify Cycles and EEVEE, final render resolution, animation and background renders without a viewport.
 - [x] 18.2a Export standard and sparse tiled EXR maps from native data to a new directory without a shader.
 - [ ] 18.2b Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
@@ -566,6 +567,12 @@ paint nodes. Upstream animated RGB and roughness stayed connected through
 save and reopen. Frame 1 and 10 rendered the expected color change in
 Cycles and EEVEE. The original source link and keyed values survived
 disconnect. This covers shader animation, not animation of native layers.
+
+18.1e — Reproduced lost shader defaults on disconnect. The adapter
+records each unlinked original and preserves edits on either side.
+Conflicting edits or ambiguous older defaults leave the graph intact.
+Republish, reopen, color alpha, roughness and metallic tests passed,
+including Cycles, EEVEE and all 28 native CTests.
 
 ## Part II — Harden and optimize native sculpt layers
 

@@ -217,6 +217,59 @@ def height_output(folder):
     print("PASS signed height, coverage, existing normal, live reload and render", engines)
 
 
+def defaults(folder):
+    mat = bpy.context.object.active_material = bpy.data.materials.new('Defaults')
+    assert edit(action='START', resolution=32) == {'FINISHED'}
+    shader().inputs['Base Color'].default_value = (.1, .2, .3, 1)
+    assert publish() == {'FINISHED'}
+
+    def base(name):
+        mix = shader().inputs[name].links[0].from_node
+        key = 'A_Color' if name == 'Base Color' else 'A_Float'
+        return next(s for s in mix.inputs if s.identifier == key)
+
+    color = (.4, .5, .6, .7)
+    base('Base Color').default_value = color
+    shader().inputs['Metallic'].default_value = .3
+    base('Roughness').default_value = .25
+    shader().inputs['Roughness'].default_value = .75
+    assert publish() == {'FINISHED'}
+    path = str(folder / "defaults.blend")
+    assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
+    assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
+    before = outputs()
+    try:
+        publish(disconnect=True)
+    except RuntimeError as err:
+        assert 'Roughness' in str(err)
+    else:
+        raise AssertionError("Conflicting shader edits lost on disconnect")
+    assert outputs() == before
+    np.testing.assert_allclose(shader().inputs['Base Color'].default_value, (.1, .2, .3, 1))
+    np.testing.assert_allclose(base('Base Color').default_value, color)
+    assert base('Roughness').default_value == .25
+    assert shader().inputs['Roughness'].default_value == .75
+    shader().inputs['Roughness'].default_value = .5
+    assert publish(disconnect=True) == {'FINISHED'}
+    np.testing.assert_allclose(shader().inputs['Base Color'].default_value, color)
+    np.testing.assert_allclose(shader().inputs['Metallic'].default_value, .3)
+    assert shader().inputs['Roughness'].default_value == .25
+    assert publish() == {'FINISHED'}
+    # Older connections have no baseline. Never guess which side to discard.
+    old = base('Metallic')
+    del old.node['_gu_paint_original_default']
+    old.default_value = .82
+    try:
+        publish(disconnect=True)
+    except RuntimeError as err:
+        assert 'Metallic' in str(err)
+    else:
+        raise AssertionError("Replaced an ambiguous legacy value")
+    old.default_value = shader().inputs['Metallic'].default_value
+    assert publish(disconnect=True) == {'FINISHED'}
+    print("PASS edited defaults, conflict rollback, older connections and reload")
+
+
 def animation(folder):
     mat = bpy.context.object.active_material = bpy.data.materials.new('Animated')
     tree = mat.node_tree
@@ -292,3 +345,4 @@ if __name__ == '__main__':
         tiled(Path(tmp))
         height_output(Path(tmp))
         animation(Path(tmp))
+        defaults(Path(tmp))

@@ -52,6 +52,7 @@ struct OutputChannel {
   bNodeSocket *input = nullptr;
   Image *staged = nullptr;
   Image *prior = nullptr;
+  bool restore_default = false;
 };
 
 static int marker(const IDProperty *props)
@@ -187,6 +188,42 @@ static const char *stage(Main &main, const MaterialPaintData &stack, OutputChann
   return BKE_image_memorypack(image) ? nullptr : "Could not pack paint output";
 }
 
+static constexpr char original_default[] = "_gu_paint_original_default";
+
+static MutableSpan<float> socket_default(bNodeSocket &socket)
+{
+  if (socket.type == SOCK_RGBA) {
+    return {static_cast<bNodeSocketValueRGBA *>(socket.default_value)->value, 4};
+  }
+  BLI_assert(socket.type == SOCK_FLOAT);
+  return {&static_cast<bNodeSocketValueFloat *>(socket.default_value)->value, 1};
+}
+
+/* The artist can edit either the coverage mix or the original Principled
+ * socket while connected. Resolve all channels before removing any nodes. */
+static bool resolve_default(OutputChannel &channel)
+{
+  if (!channel.mix || channel.bump || artist_input(channel)->link) {
+    return true;
+  }
+  const Span<float> shader = socket_default(*channel.input);
+  const Span<float> base = socket_default(*artist_input(channel));
+  if (base == shader) {
+    return true;
+  }
+  const auto original = IDP_group_lookup_float_array(
+      *channel.mix->prop, original_default, shader.size());
+  if (!original) {
+    /* Older files have no record of which value changed. */
+    return false;
+  }
+  if (base == *original) {
+    return true;
+  }
+  channel.restore_default = shader == *original;
+  return channel.restore_default;
+}
+
 static void connect(bContext *C, bNodeTree &tree, bNode &shader, OutputChannel &channel)
 {
   if (channel.texture) {
@@ -225,14 +262,15 @@ static void connect(bContext *C, bNodeTree &tree, bNode &shader, OutputChannel &
     bke::node_remove_link(&tree, *old);
     bke::node_add_link(tree, *node, *socket, channel.bump ? *channel.bump : *channel.mix, *base);
   }
-  else if (channel.id == 1) {
-    auto *dst = static_cast<bNodeSocketValueRGBA *>(base->default_value);
-    const auto *src = static_cast<bNodeSocketValueRGBA *>(channel.input->default_value);
-    std::copy_n(src->value, 4, dst->value);
-  }
   else if (!channel.bump) {
-    static_cast<bNodeSocketValueFloat *>(base->default_value)->value =
-        static_cast<bNodeSocketValueFloat *>(channel.input->default_value)->value;
+    const Span<float> original = socket_default(*channel.input);
+    socket_default(*base).copy_from(original);
+    IDPropertyTemplate value{};
+    value.array.type = IDP_FLOAT;
+    value.array.len = original.size();
+    IDProperty *saved = IDP_New(IDP_ARRAY, &value, original_default);
+    std::copy(original.begin(), original.end(), IDP_array_float_get(saved));
+    IDP_AddToGroup(channel.mix->prop, saved);
   }
   bke::node_add_link(tree, *channel.texture,
                      *bke::node_find_socket(*channel.texture, SOCK_OUT, "Alpha"_ustr),
@@ -261,6 +299,9 @@ static void disconnect(Main &main, bNodeTree &tree, bNode &shader, OutputChannel
 {
   if (!channel.mix) {
     return;
+  }
+  if (channel.restore_default) {
+    socket_default(*channel.input).copy_from(socket_default(*artist_input(channel)));
   }
   bNodeLink *old = artist_input(channel)->link;
   bNode *node = old ? old->fromnode : nullptr;
@@ -294,7 +335,7 @@ static bool animation_conflict(bNodeTree &tree,
         }
       }
     }
-    else if (!channel.mix && !channel.input->link) {
+    if (channel.restore_default || (!disconnecting && !channel.mix && !channel.input->link)) {
       const PointerRNA ptr = RNA_pointer_create_discrete(&tree.id, RNA_NodeSocket, channel.input);
       paths.append(*RNA_path_from_ID_to_struct(&ptr) + ".default_value");
     }
@@ -371,11 +412,18 @@ static wmOperatorStatus publish_exec(bContext *C, wmOperator *op)
       BKE_report(op->reports, RPT_ERROR, "Edited paint connection, leaving shader intact");
       return OPERATOR_CANCELLED;
     }
+    if (remove && !resolve_default(channel)) {
+      BKE_reportf(op->reports,
+                  RPT_ERROR,
+                  "Conflicting %s values. Match the shader and Paint Coverage inputs before disconnecting",
+                  channel.socket);
+      return OPERATOR_CANCELLED;
+    }
   }
   if (animation_conflict(tree, channels, remove)) {
     BKE_report(op->reports,
                RPT_ERROR,
-               remove ? "Move animation off the paint nodes before disconnecting" :
+               remove ? "Move animation off affected inputs before disconnecting" :
                         "Connect an animated source node to the shader input before publishing");
     return OPERATOR_CANCELLED;
   }

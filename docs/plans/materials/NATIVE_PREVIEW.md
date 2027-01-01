@@ -23,6 +23,10 @@ existing painting workflow available.
    **Live** again if you unlock height after the first connection. Use
    **Publish** for a fixed snapshot. **Disconnect** restores the original links
    on an intact adapter. Edited or shared output images suspend live refresh.
+   For unlinked color, roughness or metallic inputs, disconnect preserves edits
+   to either the original socket or the Paint Coverage base. If both changed
+   differently, set them to the same desired value before disconnecting.
+   Older connections may also require matching the values manually.
    Check the output after scripting direct pixel edits or changing dependencies.
    For animated shader inputs, connect an animated source node before publishing.
    Direct animation on an unlinked input blocks publication. Move any animation
