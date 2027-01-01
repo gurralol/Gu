@@ -219,6 +219,30 @@ def native_filter_input(layer, tile):
         bpy.data.images.remove(image)
 
 
+def native_maps(stack, roles, tile):
+    """Snapshot one tile from the material's packed, explicitly bound mesh bakes."""
+    from .paint_stack import tile_buffer
+    groups = {item.uid for item in stack.entries if item.kind == 'GROUP' and item.role == 'GRAPH_MAPS'}
+    inputs = {item.role: item for item in stack.entries
+              if item.kind == 'TARGET' and item.parent_uid in groups}
+    result = {}
+    for role in roles:
+        item = inputs.get(role)
+        image = item.image if item and not item.hidden else None
+        if (not image or not image.is_float or image.is_dirty or image.is_missing or
+                len(image.packed_files) != len(image.tiles)):
+            raise ValueError(f"Bind a current packed {role} map for tile {tile}")
+        source = tile_buffer(image, tile)
+        if source.size[:] != (stack.resolution, stack.resolution) or source.channels != 4:
+            raise ValueError(f"Rebake {role} on tile {tile} at {stack.resolution} px")
+        data = np.empty((stack.resolution, stack.resolution, 4), dtype=np.float32)
+        source.pixels.foreach_get(data.ravel())
+        if not np.isfinite(data).all():
+            raise ValueError(f"Invalid {role} values on tile {tile}")
+        result[role] = data
+    return result
+
+
 def install_native(context, tree, stack, kind, overrides, channel, layer=None, effect=""):
     """Stage outputs away from visible paint, then commit a single native edit."""
     from types import SimpleNamespace
@@ -233,7 +257,9 @@ def install_native(context, tree, stack, kind, overrides, channel, layer=None, e
     numbers = sorted({t.number for e in stack.entries if e.image and e.image.source == 'TILED'
                       for t in e.image.tiles}) or [1001]
     size = stack.resolution
-    if size*size*len(numbers)*(16 if mask else 84) > 1024**3:
+    inputs = graph.required_maps(tree)
+    input_bytes = size*size*16*len(inputs)
+    if input_bytes + size*size*len(numbers)*(16 if mask else 84) > 1024**3:
         raise ValueError("Generated fields exceed the 1 GiB material budget")
     layout = SimpleNamespace(tiles=[SimpleNamespace(number=n) for n in numbers],
                              version=2, layers=[], resolution=size)
@@ -243,9 +269,10 @@ def install_native(context, tree, stack, kind, overrides, channel, layer=None, e
         for tile in numbers:
             source = native_filter_input(layer, tile) if kind == 'filter' else None
             fields = channels(graph.evaluate(tree, size, size, overrides=overrides, source=source,
+                                             maps=native_maps(stack, inputs, tile),
                                              outputs=channel if kind == 'fill' and channel else None))
             extra = (fields.keys() & material_channels.BUILTIN.keys()) if kind in {'fill', 'material'} else set()
-            if size*size*len(numbers)*(84 + 16*len(extra)) > 1024**3 and not mask:
+            if input_bytes + size*size*len(numbers)*(84 + 16*len(extra)) > 1024**3 and not mask:
                 raise ValueError("Generated fields exceed the 1 GiB material budget")
             if kind == 'material' and fields.keys() - set(v2.ROLES) - extra:
                 raise ValueError("Select an individual standard channel for this graph")

@@ -269,6 +269,16 @@ static const char *validate_item(const PaintStackItem &item,
       }
       break;
     case PAINT_STACK_TARGET:
+      if (parent && parent->kind == PAINT_STACK_GROUP && STREQ(parent->role, "GRAPH_MAPS")) {
+        const StringRef role(item.role);
+        if (!ELEM(role, "AO", "CURVATURE", "CAVITY", "COVERAGE", "POSITION", "NORMAL",
+                  "WORLD_NORMAL", "BENT_NORMAL", "THICKNESS", "HEIGHT", "DISPLACEMENT") &&
+            !ELEM(role, "MATERIAL_ID", "OBJECT_ID", "ATTRIBUTE", "SCULPT_MASK", "SCULPT_RELIEF",
+                  "SCULPT_COLOR", "LIGHT")) {
+          return "Unknown Designer input map";
+        }
+        break;
+      }
       if (parent && parent->kind == PAINT_STACK_GROUP && STREQ(parent->role, "SCULPT_MAPS")) {
         if (!ELEM(StringRef(item.role), "sculpt_relief", "sculpt_tangent", "sculpt_cavity", "sculpt_wear")) {
           return "Unknown sculpt map";
@@ -332,7 +342,7 @@ const char *validate(const MaterialPaintData &stack)
   /* Each of these inputs has exactly one slot in an evaluation pass. Never
    * silently choose the first of two authored sources. */
   Set<std::pair<StringRef, StringRef>> channels;
-  Set<StringRef> sculpt_maps;
+  Set<StringRef> input_maps;
   Set<StringRef> masks, targets, adjustments, breakup, uv_settings, bounds;
   Set<std::pair<StringRef, StringRef>> inputs;
   Map<StringRef, const PaintStackItem *> seen;
@@ -370,9 +380,9 @@ const char *validate(const MaterialPaintData &stack)
     }
     if (item.kind == PAINT_STACK_TARGET) {
       const PaintStackItem &owner = *seen.lookup(item.parent_uid);
-      if (owner.kind == PAINT_STACK_GROUP && STREQ(owner.role, "SCULPT_MAPS")) {
-        if (!sculpt_maps.add(item.role)) {
-          return "Duplicate sculpt map";
+      if (owner.kind == PAINT_STACK_GROUP && ELEM(StringRef(owner.role), "SCULPT_MAPS", "GRAPH_MAPS")) {
+        if (!input_maps.add(item.role)) {
+          return "Duplicate input map";
         }
         seen.add_new(item.uid, &item);
         continue;

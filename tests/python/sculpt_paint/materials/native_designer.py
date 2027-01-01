@@ -234,3 +234,37 @@ else:
 assert set(bpy.data.images) == before
 np.testing.assert_allclose(evaluate('coat')[0, 0, 0], .7)
 print("PASS optional graph fields, control refresh and removed output refusal")
+
+# A packed sculpt-layer mask survives without the originating sculpt object.
+from bl_operators import paint_maps
+bpy.ops.wm.read_factory_settings()
+ctx.object.active_material.node_tree.nodes.clear()
+assert bpy.ops.paint.native_layer(action='START', resolution=64) == {'FINISHED'}
+assert bpy.ops.paint.native_layer(action='FILL', color=(1., .5, .2, 1)) == {'FINISHED'}
+tree = md.new("Sculpt paint")
+md.output(tree, md.add(tree, "MESH_MAP", Role='SCULPT_MASK'), 'Value', 'mask')
+group = stack().add('GROUP', role='GRAPH_MAPS')
+data = np.full((64, 64, 4), .25, dtype=np.float32)
+data[:, 32:, 0] = .6
+field = paint_maps.packed_map("Baked mask", data, channel_packed=True)
+binding = stack().add('TARGET', role='SCULPT_MASK', parent_uid=group.uid, image=field)
+binding.locked = True
+md.apply(ctx, tree, kind='mask')
+effect = next(e for e in stack().entries if e.role == 'MASK.GRAPH')
+np.testing.assert_allclose(evaluate('color')[..., 3], data[..., 0])
+binding.hidden = True
+try:
+    gp.regenerate_native(ctx, stack(), effect.uid)
+except ValueError as err:
+    assert 'SCULPT_MASK' in str(err)
+else:
+    raise AssertionError("Used a stale sculpt mask")
+binding.hidden = False
+with tempfile.TemporaryDirectory() as folder:
+    path = str(Path(folder) / 'sculpt-mask.blend')
+    effect_id = effect.uid
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path)
+    gp.regenerate_native(ctx, stack(), effect_id)
+    np.testing.assert_allclose(evaluate('color')[..., 3], data[..., 0])
+print("PASS packed sculpt mask, stale map rejection, reload and graph regeneration")
