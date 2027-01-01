@@ -76,11 +76,14 @@ enum Field { Red, Green, Blue, Strength, Erase, Enabled, Scale, HeaderSize };
  * Older readers reject the history instead of interpreting colors as dabs. */
 constexpr float clone_scale = -1;
 constexpr int clone_stride = 7;
+/* Version three adds horizontal runs (start, row, tile, length) for solid fills. */
+constexpr float run_scale = -2;
 
 static bool valid_stroke(const Span<float> record, const int version)
 {
   const int64_t length = record.size() - HeaderSize;
-  const bool clone = version == 2 && record[Scale] == clone_scale;
+  const bool clone = version >= 2 && record[Scale] == clone_scale;
+  const bool runs = version >= 3 && record[Scale] == run_scale;
   const int stride = clone ? clone_stride : 4;
   if (length <= 0 || length % stride || length > max_projected_pixels * stride ||
       !std::all_of(record.begin(), record.end(), [](const float x) { return std::isfinite(x); }))
@@ -92,7 +95,7 @@ static bool valid_stroke(const Span<float> record, const int version)
       return false;
     }
   }
-  if (record[Scale] == 0 || clone) {
+  if (record[Scale] == 0 || clone || runs) {
     for (int i = HeaderSize; i < record.size(); i += stride) {
       if (clone && (record[Erase] || math::reduce_min(float3(record.data() + i + 4)) < 0 ||
                     math::reduce_max(float3(record.data() + i + 4)) > 1))
@@ -103,7 +106,9 @@ static bool valid_stroke(const Span<float> record, const int version)
           record[i + 1] < 0 || record[i + 1] >= 8192 || std::floor(record[i + 1]) != record[i + 1] ||
           record[i + 2] < 1001 || record[i + 2] > IMA_UDIM_MAX ||
           std::floor(record[i + 2]) != record[i + 2] ||
-          record[i + 3] < 0 || record[i + 3] > 1)
+          (runs ? (record[i + 3] < 1 || record[i + 3] != std::floor(record[i + 3]) ||
+                   record[i] + record[i + 3] > 8192) :
+                  (record[i + 3] < 0 || record[i + 3] > 1)))
       {
         return false;
       }
@@ -128,7 +133,7 @@ static const char *read_records(const IDProperty &history, Vector<Span<float>> &
   const int version = history.type == IDP_GROUP ?
                           IDP_group_lookup_int(history, "version").value_or(0) :
                           0;
-  if (!ELEM(version, 1, 2)) {
+  if (!ELEM(version, 1, 2, 3)) {
     return "Unknown recorded stroke format";
   }
   const int count = IDP_group_lookup_int(history, "count").value_or(-1);
@@ -187,7 +192,9 @@ static const char *change_record(wmOperator &op,
     record[Scale] = RNA_float_get(op.ptr, "scale");
     if (!colors.is_empty()) {
       BLI_assert(colors.size() == projected.size());
-      IDP_int_set(IDP_GetPropertyFromGroup(&history, "version"), 2);
+      if (*IDP_group_lookup_int(history, "version") < 2) {
+        IDP_int_set(IDP_GetPropertyFromGroup(&history, "version"), 2);
+      }
       record[Scale] = clone_scale;
       const float3 tint = RNA_boolean_get(op.ptr, "clone") ? float3(1) : float3(record);
       for (const int64_t i : colors.index_range()) {
@@ -198,7 +205,11 @@ static const char *change_record(wmOperator &op,
       }
     }
     else if (!projected.is_empty()) {
-      record[Scale] = 0;
+      const bool runs = RNA_int_get(op.ptr, "region_face") >= 0;
+      if (runs) {
+        IDP_int_set(IDP_GetPropertyFromGroup(&history, "version"), 3);
+      }
+      record[Scale] = runs ? run_scale : 0;
       memcpy(record + HeaderSize, projected.data(), projected.size_in_bytes());
     }
     else {
@@ -273,6 +284,19 @@ static void replay(MutableSpan<T> pixels,
         }
       }
     };
+    if (record[Scale] == run_scale) {
+      const float3 color = mask ? float3(1) : float3(record.data());
+      for (int i = HeaderSize; i < record.size(); i += 4) {
+        if (int(record[i + 2]) != tile) {
+          continue;
+        }
+        const int offset = int(record[i + 1]) * size + int(record[i]);
+        for (int j = 0; j < int(record[i + 3]); j++) {
+          blend(offset + j, color, record[Strength]);
+        }
+      }
+      continue;
+    }
     if (record[Scale] == clone_scale) {
       for (int i = HeaderSize; i < record.size(); i += clone_stride) {
         const float amount = record[i + 3] * record[Strength];
@@ -352,6 +376,30 @@ static const char *rebuild_tiles(Image &original,
                                   const Span<Span<float>> before,
                                   const Span<Span<float>> after)
 {
+  for (const Span<Span<float>> history : {before, after}) {
+    for (const Span<float> record : history) {
+      if (record[Scale] != run_scale) {
+        continue;
+      }
+      int tile = -1, end = 0;
+      for (int i = HeaderSize; i < record.size(); i += 4) {
+        const int number = int(record[i + 2]);
+        const int offset = int(record[i + 1]) * size + int(record[i]);
+        if (number != tile) {
+          const ImageTile *source = BKE_image_get_tile(&original, number);
+          if (!source || source->tile_number != number || number < tile) {
+            return "Invalid region tile order";
+          }
+          tile = number;
+          end = 0;
+        }
+        if (offset < end || record[i] + record[i + 3] > size || record[i + 1] >= size) {
+          return "Invalid region row interval";
+        }
+        end = offset + int(record[i + 3]);
+      }
+    }
+  }
   if (BLI_listbase_count(&original.tiles) != BLI_listbase_count(&current.tiles)) {
     return "The recorded tile layout has changed";
   }

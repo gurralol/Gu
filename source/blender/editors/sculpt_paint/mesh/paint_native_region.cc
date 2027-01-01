@@ -183,22 +183,33 @@ static const char *rasterize(const Mesh &mesh,
             continue;
           }
           uint8_t &flags = seen[y * size + x];
-          const float4 texel(x, y, number, 1);
-          if (replace && !(flags & 1)) {
-            region.clear.append(texel);
-            flags |= 1;
-            limit--;
-          }
           const int index = y * size + x;
           const bool match = !map || (map[index].w > 0 && map[index].x == ids.value);
-          if (match && selected[face] && !(flags & 2)) {
-            region.fill.append(texel);
-            flags |= 2;
-            limit--;
+          flags |= replace ? 1 : 0;
+          flags |= match && selected[face] ? 2 : 0;
+        }
+      }
+    }
+    /* Store each contiguous row interval once, independent of face order and overlap. */
+    for (const int flag : {1, 2}) {
+      if (flag == 1 && !replace) {
+        continue;
+      }
+      Vector<float4> &runs = flag == 1 ? region.clear : region.fill;
+      for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size;) {
+          if (!(seen[y * size + x] & flag)) {
+            x++;
+            continue;
           }
-          if (limit < 0) {
+          const int start = x++;
+          while (x < size && (seen[y * size + x] & flag)) {
+            x++;
+          }
+          if (--limit < 0) {
             return "Split the fill into smaller regions";
           }
+          runs.append(float4(start, y, number, x - start));
         }
       }
     }

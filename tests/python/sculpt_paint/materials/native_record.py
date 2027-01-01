@@ -447,3 +447,48 @@ assert not any(other.entries[other.active_uid].image.pixels[3::4])
 id_map(0, 'OBJECT_ID', 12)
 rejected(**pick, region_id_role='OBJECT_ID')
 print("PASS baked ID matching, invalid coverage, missing and ambiguous maps, clear-only set, replay")
+
+# Region runs must not downgrade the history when followed by a sampled-color record.
+record(stroke=first)
+record(region_face=0)
+bpy.ops.paint.texture_paint_toggle()
+with bpy.context.temp_override(**view()):
+    assert bpy.ops.brush.asset_activate(
+        asset_library_type='ESSENTIALS',
+        relative_asset_identifier='brushes/essentials_brushes-mesh_texture.blend/Brush/Clone'
+    ) == {'FINISHED'}
+settings = bpy.context.tool_settings.image_paint
+settings.clone_image = active()
+record(clone=True, stroke=[dict(mouse=(.05, .2), size=3, pressure=1)])
+history = active()['_gu_native_dabs']
+assert history['version'] == 3
+runs = history[str(history['count'] - 2)]
+assert runs[6] == -2
+runs[10] = 33
+rejected(action='TOGGLE', index=0)
+runs[10] = 6
+runs[12] = runs[8]
+rejected(action='TOGGLE', index=0)
+
+bpy.ops.wm.read_factory_settings()
+obj = bpy.context.object
+bpy.ops.mesh.primitive_plane_add()
+bpy.context.object.data.materials.append(obj.active_material)
+assert bpy.ops.paint.native_layer(action='START', resolution=2048) == {'FINISHED'}
+record(region_face=0, region_replace=True, strength=.5)
+history = active()['_gu_native_dabs']
+assert history['count'] == 2 and len(history['1']) == 7 + 4*2048
+buffer = np.empty(2048 * 2048 * 4, dtype=np.float32)
+active().pixels.foreach_get(buffer)
+assert np.allclose(buffer[3::4], .5, atol=1/255)
+with tempfile.TemporaryDirectory() as directory:
+    path = str(Path(directory) / "region.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path)
+    record(action='TOGGLE', index=1)
+    active().pixels.foreach_get(buffer)
+    assert not np.any(buffer[3::4])
+    record(action='TOGGLE', index=1)
+    active().pixels.foreach_get(buffer)
+    assert np.allclose(buffer[3::4], .5, atol=1/255)
+print("PASS full 2K two-record Replace, compact history, reload, malformed runs and clone coexistence")

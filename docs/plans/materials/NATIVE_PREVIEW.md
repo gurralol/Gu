@@ -86,6 +86,9 @@ island or material slot. Hidden faces stop the flood. Across Texture Sets
 requires independent, unlocked canvases. Replace clears visible coverage
 on affected sets before applying the fill. The clear and fill are separate
 recordings and undo together. Shared UV texels receive strength once.
+Solid fills store up to 1,048,576 horizontal runs per operation. A full
+2K Replace uses 4,096 runs. These version 3 histories require a build with
+row replay support. Keep the original file when moving between builds.
 For **Baked ID**, each participating set needs a packed float map with
 the selected role (Material ID or Object ID). Multiple effects may share
 one map. Picks outside coverage or ambiguous sources cancel the fill.

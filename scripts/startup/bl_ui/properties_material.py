@@ -756,7 +756,7 @@ def draw_native_paint(layout, context, material):
             if armed:
                 layout.label_multiline(text="Draw in the viewport or Image Editor. Release to apply. Ctrl erases.")
             history = active.image.get("_gu_native_dabs")
-            if hasattr(history, 'get') and history.get("version") in (1, 2):
+            if hasattr(history, 'get') and history.get("version") in (1, 2, 3):
                 count = history.get('count', 0)
                 if isinstance(count, int) and 0 < count <= 2048:
                     head, body = layout.panel("gu_native_history", default_closed=True)
