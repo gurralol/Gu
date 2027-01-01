@@ -202,7 +202,7 @@ def map_input(effect):
         return None
     if effect.kind == 'MAP':
         return 'MAP'
-    if effect.kind == 'SOURCE' and effect.map_role in {'AO', 'CAVITY', 'CURVATURE'} and not effect.noise:
+    if effect.kind == 'SOURCE' and effect.map_role in {'AO', 'CAVITY', 'CURVATURE'}:
         return 'LEVEL_MAP'
     return None
 
@@ -288,7 +288,7 @@ def issues(material):
             if effect.version == 1 and not effect.mask_group and filter_parameters(effect) is not None:
                 continue
             if (effect.version == 1 and effect.target == 'MASK' and not effect.mask_group and
-                    effect.frozen and (effect.kind == 'PAINT' or (effect.kind == 'SOURCE' and not effect.noise))):
+                    effect.frozen and effect.kind in {'PAINT', 'SOURCE'}):
                 image = effect.frozen
                 if (image.is_dirty or not image.packed_files or image.is_missing or
                         (effect.kind == 'SOURCE' and '_gu_history' in image)):
@@ -297,7 +297,7 @@ def issues(material):
             source = next((e for e in stack.layers if e.uid == effect.anchor_uid), None)
             if (not source or effect.kind != 'SOURCE' or effect.mask_group or effect.frozen or
                     effect.anchor_channel not in ('coverage', *paint_stack.CHANNELS) or
-                    effect.target != 'MASK' or effect.noise or effect.version != 1):
+                    effect.target != 'MASK' or effect.version != 1):
                 yield f"{layer.name} needs advanced effect support"
         if (layer.pattern.kind != 'NONE' or layer.baked_mask or
                 layer.pigment or layer.raster or layer.is_filter or layer.material_outputs):
@@ -429,6 +429,11 @@ def convert_copy(material, *, detach=True):
                 anchor.value = (effect.threshold, effect.width, effect.edge_width, effect.mix)
                 anchor.invert = effect.invert
                 anchor.hidden = not effect.enabled
+                if effect.noise:
+                    noise = native.add('EFFECT', parent_uid=anchor.uid, role='BREAKUP',
+                                       name='Breakup', uid=key(anchor.uid, 'breakup'))
+                    noise.value = (effect.scale, effect.seed, 0, 0)
+                    noise.opacity = effect.noise
             if layer.exposure or layer.saturation != 1 or layer.roughness_offset:
                 adjustment = native.add('EFFECT', parent_uid=item.uid, role="ADJUST",
                                         uid=key(layer.uid, 'adjust'))

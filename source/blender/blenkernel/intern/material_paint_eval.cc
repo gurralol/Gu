@@ -42,6 +42,7 @@
 #include "IMB_partial_update.hh"
 
 #include "material_paint_filter.hh"
+#include "material_paint_noise.hh"
 
 namespace blender::bke::material_paint {
 
@@ -619,6 +620,20 @@ struct EffectCompiler {
           return error;
         }
       }
+      std::optional<MaskNoise> noise;
+      float amount = 0;
+      if (const PaintStackItem *settings = child(stack, item, PAINT_STACK_EFFECT, "BREAKUP")) {
+        if (!(settings->flags & Hidden) && settings->opacity) {
+          const float scale = settings->value[0], seed = settings->value[1];
+          if (!std::isfinite(seed) || !std::isfinite(scale) || seed < 0 || seed > 16777215 ||
+              std::floor(seed) != seed || scale < 0.01f || tile < 1001)
+          {
+            return "Invalid mask noise scale or seed";
+          }
+          noise.emplace(stack.resolution, tile, scale, uint32_t(seed));
+          amount = settings->opacity;
+        }
+      }
       const bool first = !result;
       if (first) {
         result = allocate();
@@ -629,6 +644,9 @@ struct EffectCompiler {
       threading::parallel_for(result->index_range(), 4096, [&](const IndexRange range) {
         for (const int64_t i : range) {
           float value = (*input)[i];
+          if (noise) {
+            value += amount * (*noise)[i];
+          }
           if (direct_map) {
             value = std::clamp(value, 0.0f, 1.0f);
             if (item.flags & Invert) {
@@ -671,7 +689,8 @@ const char *EffectCompiler::compile(const StringRef role,
     }
   }
   for (const PaintStackItem &item : stack.items) {
-    if (item.kind == PAINT_STACK_EFFECT && !STREQ(item.role, "ADJUST") && !is_image_mask(item) &&
+    if (item.kind == PAINT_STACK_EFFECT &&
+        !ELEM(StringRef(item.role), "ADJUST", "BREAKUP") && !is_image_mask(item) &&
         motif_kind(item.role) == Motif::None && filter::kind(item) == filter::Kind::None)
     {
       return "Unsupported paint operation";

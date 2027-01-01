@@ -65,6 +65,10 @@ control how it interacts with earlier effects. A converted frozen reference
 has its own packed mask image. Its threshold, edge width, mix, strength and
 inversion remain editable. Its original pixels start locked.
 
+Use **Add Breakup** on an anchor or threshold mask to vary the signal before
+thresholding. Scale must be at least 0.01. Seed must be a whole number from
+0 to 16,777,215. Set Breakup to zero to disable the noise.
+
 Conversion can copy current packed mesh maps, including sparse tiles. Native
 effects use the red channel for the signal and alpha for valid UV coverage.
 These maps are snapshots of the original bake. Recheck them when the model

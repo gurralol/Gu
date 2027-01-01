@@ -50,6 +50,7 @@ enum LayerAction {
   AddAnchor,
   RemoveEffect,
   AddPaintEffect,
+  AddNoise,
 };
 
 static const char *move_layer(MaterialPaintData &stack, PaintStackItem &layer, bool up)
@@ -399,35 +400,54 @@ static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &
   if (ELEM(action, AddFilter, AddAnchor)) {
     return add_effect(stack, *owner, role, op, action == AddAnchor);
   }
-  if (action == RemoveEffect) {
+  if (ELEM(action, RemoveEffect, AddNoise)) {
     const PaintStackItem *layer = find(stack, owner->parent_uid);
     if (!layer || layer->kind != PAINT_STACK_LAYER || (layer->flags & Locked) ||
         !ELEM(owner->kind, PAINT_STACK_EFFECT, PAINT_STACK_REFERENCE))
     {
       return "Select an effect on an unlocked layer";
     }
-    if (owner->kind == PAINT_STACK_EFFECT &&
-        ELEM(StringRef(owner->role), "MASK.PAINT", "MASK.SOURCE", "MASK.MAP", "MASK.LEVEL_MAP"))
-    {
-      PaintStackItem *target = nullptr;
-      for (PaintStackItem &item : stack.items) {
-        if (STREQ(item.source_uid, owner->uid)) {
-          return "Remove dependent paint items first";
-        }
-        if (STREQ(item.parent_uid, owner->uid)) {
-          target = &item;
-        }
+    if (action == AddNoise) {
+      PaintStackItem *settings = nullptr;
+      if (const char *error = append(stack, PAINT_STACK_EFFECT, "Breakup", owner->uid, nullptr,
+                                     "BREAKUP", nullptr, nullptr, settings))
+      {
+        return error;
       }
-      if (target) {
-        if (const char *error = remove(stack, *target)) {
-          return error;
-        }
-        if (!stack.active_uid[0]) {
-          STRNCPY_UTF8(stack.active_uid, layer->uid);
+      settings->value[0] = 8;
+      settings->value[1] = 7;
+      settings->opacity = .25f;
+      return nullptr;
+    }
+    /* Reject external dependents before detaching the first source. */
+    Vector<PaintStackItem *> children;
+    for (PaintStackItem &item : stack.items) {
+      if (STREQ(item.parent_uid, owner->uid)) {
+        children.append(&item);
+      }
+    }
+    for (const PaintStackItem &item : stack.items) {
+      if (STREQ(item.source_uid, owner->uid)) {
+        return "Remove dependent paint items first";
+      }
+      for (const PaintStackItem *child : children) {
+        if (STREQ(item.source_uid, child->uid) || STREQ(item.parent_uid, child->uid)) {
+          return "Remove dependent paint items first";
         }
       }
     }
-    return remove(stack, *owner);
+    for (PaintStackItem *child : children) {
+      if (const char *error = remove(stack, *child)) {
+        return error;
+      }
+    }
+    if (const char *error = remove(stack, *owner)) {
+      return error;
+    }
+    if (!stack.active_uid[0]) {
+      STRNCPY_UTF8(stack.active_uid, layer->uid);
+    }
+    return nullptr;
   }
   PaintStackItem *last = stack.items.last();
   PaintStackItem *selected = nullptr;
@@ -606,6 +626,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {AddPaintEffect, "PAINT_MASK", 0, "Add Paint Mask Effect", ""},
       {AddFilter, "FILTER", 0, "Add Filter", ""},
       {AddAnchor, "ANCHOR", 0, "Add Anchor", ""},
+      {AddNoise, "BREAKUP", 0, "Add Mask Breakup", ""},
       {RemoveEffect, "REMOVE_EFFECT", 0, "Remove Effect", ""},
       {AddCanvas, "CANVAS", 0, "Add Channel Canvas", ""},
       {Select, "SELECT", 0, "Select", ""},

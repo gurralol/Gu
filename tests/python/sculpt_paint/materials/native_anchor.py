@@ -33,6 +33,7 @@ top.color = (1, 0, 0)
 anchor = v2.add_effect(top, 'Edge', anchor_uid=bottom.uid)
 for width, radius, inverse in ((0, 0, False), (.35, 3, False), (.5, 2, True)):
     anchor.width = width
+    anchor.noise = .25 if radius else 0
     anchor.edge_width = radius
     anchor.invert = inverse
     anchor.strength = .62

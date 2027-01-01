@@ -44,7 +44,7 @@ frozen = source("Frozen", True)
 frozen.alpha_mode = 'PREMUL'
 base = add_effect(layer, "Paint", kind='PAINT', frozen=paint, mix=.48)
 reference = add_effect(layer, "Frozen", kind='SOURCE', frozen=frozen, strength=.85, threshold=.45,
-                       width=.18, mix=.73, operation='SUBTRACT', invert=True, edge_width=5)
+                       width=.18, mix=.73, noise=.39, scale=12.3, seed=103, operation='SUBTRACT', invert=True, edge_width=5)
 layer.edit_effect = base.uid
 expected = dict(maps(mat))
 copy = native_import.convert_copy(mat)

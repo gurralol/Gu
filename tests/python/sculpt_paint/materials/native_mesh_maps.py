@@ -42,7 +42,8 @@ def test(tiles, folder):
             entry.stale = False
             originals[role, number] = values.ravel()
     add = material_stack_v2.add_effect
-    add(layer, "Wear", map_role='CURVATURE', strength=.8, threshold=.65, width=.45, edge_width=3)
+    add(layer, "Wear", map_role='CURVATURE', strength=.8, threshold=.65, width=.45,
+        edge_width=3, noise=.71, seed=7, scale=9.6)
     add(layer, "Cavities", map_role='CAVITY', threshold=.35, width=0, invert=True, operation='ADD', mix=.63)
     add(layer, "AO", kind='MAP', map_role='AO', invert=True, mix=.8)
     add(layer, "AO twice", kind='MAP', map_role='AO', mix=.2, operation='MAX')

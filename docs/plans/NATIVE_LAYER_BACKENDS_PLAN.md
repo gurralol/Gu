@@ -89,7 +89,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3a Port uniform fills, levels, color, blur and sharpen on ordered masks and channel values. Compare edge clamping and wrapping against the original evaluator.
 - [x] 17.3b Read painted and frozen mask sources as independent native canvases. Test raw alpha, threshold, edge, blend and cache invalidation through migration and reopen.
 - [x] 17.3c Migrate packed scalar mesh maps as native mask inputs. Include threshold, valid-UV alpha, inversion, edge and sparse tiles. Refuse stale inputs.
-- [ ] 17.3d Port procedural sources, generators, remaining filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3d Preserve seeded mask breakup across anchors, frozen sources and mesh maps. Match the legacy two-band signal for arbitrary seeds and sparse UDIM coordinates.
+- [ ] 17.3e Port procedural sources, generators, remaining filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [ ] 17.4c Carry dirty regions through transformed pattern dependencies, render scheduling and export caches.
@@ -370,6 +371,14 @@ maps were refused. Save and reopen reproduced output exactly. native_ui
 --stress, native_mask_images, native_anchor, native_filters, native_layer
 and native_sparse passed. This covers stored bakes. Geometry changes need
 rebaking and live geometry dependencies remain open.
+
+17.3d — Native breakup generates the same two-band field from a scale
+and seed without importing a texture. native_breakup matched 15 seed and tile
+cases within 1e-6 including seeds 0 and 16777215. Invalid seeds and duplicate
+settings were refused. Cache, visibility, removal, save and reload passed.
+native_mesh_maps, native_mask_images and native_anchor matched the legacy
+effects with noise enabled. native_ui --stress, native_history_import,
+native_layer, native_sparse and native_filters passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

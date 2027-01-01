@@ -553,6 +553,15 @@ def draw_native_effects(layout, stack, layer):
             settings.prop(item, 'invert', text="Invert")
         for index, label in enumerate(labels):
             settings.prop(item, 'value', index=index, text=label)
+        if anchor:
+            noise = next((e for e in stack.entries if e.parent_uid == item.uid and e.role == 'BREAKUP'), None)
+            if noise:
+                settings.prop(noise, 'opacity', text="Breakup", slider=True)
+                settings.prop(noise, 'value', index=0, text="Scale")
+                settings.prop(noise, 'value', index=1, text="Seed")
+            else:
+                op = settings.operator("paint.native_layer", text="Add Breakup")
+                op.action, op.uid = 'BREAKUP', item.uid
 
 
 def draw_native_paint(layout, context, material):

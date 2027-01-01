@@ -164,6 +164,16 @@ static const char *validate_item(const PaintStackItem &item,
   if (item.image && !ELEM(item.kind, PAINT_STACK_TARGET, PAINT_STACK_MASK)) {
     return "Only masks and targets can own image sources";
   }
+  if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "BREAKUP")) {
+    if (!parent || !((parent->kind == PAINT_STACK_REFERENCE &&
+                      (STREQ(parent->role, "coverage") || StringRef(parent->role).startswith("anchor."))) ||
+                     (parent->kind == PAINT_STACK_EFFECT &&
+                      ELEM(StringRef(parent->role), "MASK.SOURCE", "MASK.LEVEL_MAP"))))
+    {
+      return "Breakup requires a threshold mask";
+    }
+    return nullptr;
+  }
   switch (item.kind) {
     case PAINT_STACK_GROUP:
     case PAINT_STACK_LAYER:
@@ -183,7 +193,9 @@ static const char *validate_item(const PaintStackItem &item,
       }
       break;
     case PAINT_STACK_TARGET:
-      if (!parent || !ELEM(parent->kind, PAINT_STACK_CHANNEL, PAINT_STACK_EFFECT)) {
+      if (!parent || !ELEM(parent->kind, PAINT_STACK_CHANNEL, PAINT_STACK_EFFECT) ||
+          (parent->kind == PAINT_STACK_EFFECT && STREQ(parent->role, "BREAKUP")))
+      {
         return "Paint targets require a channel or effect";
       }
       break;
@@ -207,7 +219,7 @@ const char *validate(const MaterialPaintData &stack)
   /* Each of these inputs has exactly one slot in an evaluation pass. Never
    * silently choose the first of two authored sources. */
   Set<std::pair<StringRef, StringRef>> channels;
-  Set<StringRef> masks, targets, adjustments;
+  Set<StringRef> masks, targets, adjustments, breakup;
   Map<StringRef, const PaintStackItem *> seen;
   for (const PaintStackItem &item : stack.items) {
     if (const char *error = validate_item(item, seen)) {
@@ -221,6 +233,11 @@ const char *validate(const MaterialPaintData &stack)
     }
     if (item.kind == PAINT_STACK_TARGET && !targets.add(item.parent_uid)) {
       return "Duplicate canvas on a paint channel";
+    }
+    if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "BREAKUP") &&
+        !breakup.add(item.parent_uid))
+    {
+      return "Duplicate mask breakup";
     }
     if (item.kind == PAINT_STACK_EFFECT && STREQ(item.role, "ADJUST") &&
         !adjustments.add(item.parent_uid))

@@ -189,6 +189,7 @@ set(SRC
   intern/material_paint.cc
   intern/material_paint_eval.cc
   intern/material_paint_filter.hh
+  intern/material_paint_noise.hh
   intern/mball.cc
   intern/mball_tessellate.cc
   intern/mesh.cc

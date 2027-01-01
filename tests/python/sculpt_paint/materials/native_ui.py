@@ -46,6 +46,8 @@ def exercise():
                     assert bpy.ops.paint.native_layer(action='FILTER', uid=uid, effect=kind) == {'FINISHED'}
                 assert bpy.ops.paint.native_layer(action='ANCHOR', channel='coverage',
                                                   uid=uid, source_uid=layer.uid) == {'FINISHED'}
+                anchor = next(e for e in stack.entries if e.kind == 'REFERENCE')
+                assert bpy.ops.paint.native_layer(action='BREAKUP', uid=anchor.uid) == {'FINISHED'}
             elif action != 'PAINT':
                 assert bpy.ops.paint.native_layer(action=action) == {'FINISHED'}
             drawn.clear()
