@@ -287,7 +287,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.2e Measure quarter-size native stylization from a 2K project including composite and preview image allocation.
 - [x] 19.2f Measure a complete native Designer field chain at 2K against the previous CPU evaluator and compare pixels.
 - [x] 19.2g Reduce repeated lattice work in the Designer benchmark. Verify exact pixel parity and measure preview and full-size timings.
-- [ ] 19.2h Meet 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
+- [x] 19.2h Repeat the six synthetic live painting benchmarks on the expanded native engine. Distinguish event callbacks from presented frames.
+- [ ] 19.2i Meet 60 FPS single-channel 2K, 30 FPS single-channel 4K and four-channel 2K with a 128 px brush. Require preview under 100 ms and quarter-size 2K styling under one second. Report physical input and visible redraw separately from synthetic timings.
 - [x] 19.3a Verify a continuous 30-minute edit and reload session with bounded memory for native projection, evaluation, undo, redo and reload.
 - [x] 19.3b Compare sparse edits and dense rewrites across save and reopen, reusing clean packed tiles.
 - [x] 19.3c Compare ordinary painting and I/O to 14.3. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
@@ -1058,6 +1059,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3av — Rebinding object and triplanar patterns on 1001 and 1003 matched known coordinates and normals. Deformation changed pigment. Repeated binds initially leaked an unused image, now only unshared generated inputs are retired. Missing UVs preserved existing planes and cold reopen matched both tiles exactly. native_patterns, native_surface_patterns and native_record passed. Binding samples covered centers without a Cycles margin.
 
 18.3o — Isolated foreground native_ui drew the new commands on the shader-free patterned layer, without Python errors. Inspect and export dialogs passed cancellation and confirmation.
+
+19.2h — Six isolated event runs passed pixel assertions on Vulkan. Median callback rates ranged from 111.83 to 210.38 per second. Worst p95 event to draw was 8.28 ms. See materials/NATIVE_BASELINE.md. Physical device timing remains unverified.
 
 ## Part II — Harden and optimize native sculpt layers
 

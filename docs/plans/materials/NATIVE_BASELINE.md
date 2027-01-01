@@ -323,3 +323,26 @@ compared with 364.53 ms for the reference. Both resolutions matched exactly.
 These figures cover fused evaluation and output allocation only. The interactive
 profiler uses separate node calls. Its cache, packing, drawing and physical
 input latency are outside this measurement.
+
+## Foreground live painting repeat (19.2h)
+
+Repeated the 19.2c matrix on Gu through 61436db52b8, binary label
+c10a9f1e3e8b, Vulkan, RTX 4070, driver 580.196.11. Each cell used a fresh
+profile, a 1024 × 768 window, four threads and a simulated 128 px Gouache
+drag on a single native layer. All six processes checked source and live
+coverage and the enabled scalar channels after release. Each contributed
+78 timed events after 26 warmup events.
+
+| Shading | Resolution | Channels | Median redraws/s | Event to draw p95 ms | Event to next timer p95 ms | Draw interval p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Solid | 2K | 1 | 210.38 | 3.16 | 7.19 | 7.29 |
+| Solid | 2K | 4 | 176.70 | 3.00 | 8.70 | 8.80 |
+| Solid | 4K | 1 | 170.88 | 3.23 | 8.57 | 8.46 |
+| Material Preview | 2K | 1 | 138.91 | 5.98 | 11.13 | 11.23 |
+| Material Preview | 2K | 4 | 111.83 | 8.28 | 13.30 | 13.06 |
+| Material Preview | 4K | 1 | 133.44 | 5.89 | 10.83 | 10.94 |
+
+Every median callback rate exceeded the target for its case. The slowest
+case was four channels in 2K Material Preview. POST_PIXEL timing ends
+before presentation. Physical pen input, display latency, actual displayed
+frame rate and deep procedural stacks remain outside this measurement.
