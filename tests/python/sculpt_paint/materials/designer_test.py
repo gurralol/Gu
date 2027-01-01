@@ -245,6 +245,34 @@ class DesignerTest(unittest.TestCase):
             for key in ('orm', 'normal'):
                 np.testing.assert_allclose(data[key], ref[key], atol=1e-6, rtol=0)
 
+    def test_native_warp(self):
+        from unittest.mock import patch
+        import _bpy
+        t = self.tree
+        src = md.add(t, 'SOURCE')
+        split = md.add(t, 'SPLIT')
+        md.link(t, src, 0, split, 0)
+        uv = md.add(t, 'COORDINATES', Space='CENTERED')
+        for op, params in [('WARP', dict(Strength=-4.5)), ('DIRECTIONAL_WARP', dict(Angle=26.)),
+                           ('SWIRL', dict(CenterX=.4, Radius=.83)), ('DISPLACE', dict(Strength=-1.)),
+                           ('VECTOR_WARP', dict(Strength=16384.))]:
+            for suffix in ('', '_COLOR'):
+                node = md.add(t, op+suffix, **params)
+                md.link(t, src if suffix else split, 0, node, 0)
+                if op in {'WARP', 'DIRECTIONAL_WARP'}:
+                    md.link(t, split, 2, node, 1)
+                elif op != 'SWIRL':
+                    md.link(t, uv, 0, node, 1)
+                md.output(t, node, 0, op+suffix)
+        pixels = np.random.default_rng(815).random((17, 33, 4), dtype='f')
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            for wrap in (True, False):
+                native = md.evaluate(t, 33, 17, wrap=wrap, source=pixels)
+                reference = md.evaluate(t, 33, 17, wrap=wrap, source=pixels, cancel=lambda: False)
+                for key in native:
+                    np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
+            self.assertEqual(run.call_count, 26)
+
     def test_native_neighborhood(self):
         from unittest.mock import patch
         import _bpy

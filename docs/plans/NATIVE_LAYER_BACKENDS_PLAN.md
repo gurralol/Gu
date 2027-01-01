@@ -176,7 +176,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3ah Evaluate Designer affine, mirror, crop, repeat and polar transforms in parallel on native fields.
 - [x] 17.3ai Share normal reorientation with Designer and port height derivatives, edge, relief, curvature and horizon AO.
 - [x] 17.3aj Port separable blur, sharpen, high pass, cavity, directional and slope blur to bounded native stages.
-- [ ] 17.3ak Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3ak Move height, vector and directional warp, UV displacement and swirl to native scalar and RGBA stages.
+- [ ] 17.3al Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -995,6 +996,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3ai — 18 Designer tests, group round trip, graph paint, native evaluation, raster and normal refresh passed. OpenGL and DirectX, meter scaling, wrap and clamp and 13 pixel AO matched reference within 1e-5.
 
 17.3aj — 19 unit tests and 15 Designer CTests passed. Seventeen filter cases at 33×17 covered radius zero, color alpha, pixel and physical scaling, each slope mode, clamp and wrap. The extra separable buffer counts against the program budget.
+
+17.3ak — 20 graph unit cases and 15 Designer CTests passed. All ten distortion variants matched at 1e-5 with and without wrapping, including signed displacement and a 16384 pixel vector warp.
 
 ## Part II — Harden and optimize native sculpt layers
 

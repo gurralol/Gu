@@ -130,13 +130,15 @@ _OP = {name: index for index, name in enumerate("""
     GRAY RAMP CURVE GRADIENT SELECT_COLOR SWATCH HUE ADJUST IMAGE
     COMPONENT COMBINE SET_ALPHA BLEND MASK_COMBINE HEIGHT_WEIGHT CROSSFADE WEATHER_WEIGHT WEATHER AFFINE POLAR MAPPED NORMAL_BLEND EDGE_DETECT RELIEF HEIGHT_NORMAL CURVATURE HEIGHT_AO
     GAUSSIAN_BLUR SHARPEN HIGH_PASS CAVITY DIRECTIONAL_BLUR SLOPE_BLUR
+    WARP DIRECTIONAL_WARP VECTOR_WARP DISPLACE SWIRL
 """.split())}
 _NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
 _TONE = {'LEVELS', 'SCAN', 'RANGE_SELECT', 'CURVES', 'GRADIENT_MAP', 'PALETTE', 'COLOR_ADJUST'}
 _COMPOSITE = {'SPLIT', 'COMBINE', 'ALPHA', 'BLEND', 'MASK_COMBINE'}
 _BUNDLES = {'PACK_ORM', 'BUNDLE', 'HEIGHT_BLEND', 'OVERRIDE', 'UNPACK', 'WEATHER'}
 _DERIVATIVES = {'EDGE_DETECT', 'RELIEF', 'HEIGHT_NORMAL', 'CURVATURE', 'HEIGHT_AO'}
-_FILTERS = {'GAUSSIAN_BLUR', 'SHARPEN', 'HIGH_PASS', 'DIRECTIONAL_BLUR', 'SLOPE_BLUR'}
+_DISTORT = {'WARP', 'DIRECTIONAL_WARP', 'VECTOR_WARP', 'DISPLACE', 'SWIRL'}
+_FILTERS = _DISTORT | {'GAUSSIAN_BLUR', 'SHARPEN', 'HIGH_PASS', 'DIRECTIONAL_BLUR', 'SLOPE_BLUR'}
 _NEIGHBORHOOD = _FILTERS | {key + '_COLOR' for key in _FILTERS} | {'CAVITY'}
 _SPATIAL = _NEIGHBORHOOD | _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
 _NATIVE = {'NORMAL_BLEND'} | _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
@@ -245,6 +247,16 @@ def native_fields(plan, ctx, overrides, *, external=None):
                 if field is None:
                     raise ValueError(f"{node.name} · Connect a {key} source")
                 inputs[key] = (len(inputs), np.ascontiguousarray(field, dtype=np.float32))
+            kind = op.removesuffix('_COLOR')
+            if kind in _DISTORT:
+                center = -1
+                strength = p['Strength']
+                if kind == 'SWIRL':
+                    strength = math.radians(strength)
+                    center = emit('CONSTANT', params=(p['CenterX']*ctx.width-.5, p['CenterY']*ctx.height-.5,
+                                                      p['Radius']*min(ctx.width, ctx.height)))
+                registers[node.outputs[0]] = emit(kind, center, params=(0, ctx.wrap, strength, p.get('Angle', 0)))
+                continue
             value = p.get('Strength', 1)
             if p.get('Units') == 'METERS':
                 value *= ctx.width / ctx.size

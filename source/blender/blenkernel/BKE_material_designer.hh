@@ -24,7 +24,8 @@ enum class Op {
   Gray, Ramp, Curve, Gradient, SelectColor, Swatch, Hue, Adjust, Image, Component, Combine, SetAlpha, Blend, MaskCombine,
   HeightWeight, Crossfade, WeatherWeight, Weather, Affine, Polar, Mapped, NormalBlend,
   Edge, Relief, HeightNormal, Curvature, HeightAO,
-  Gaussian, Sharpen, HighPass, Cavity, DirectionalBlur, SlopeBlur, Count
+  Gaussian, Sharpen, HighPass, Cavity, DirectionalBlur, SlopeBlur,
+  Warp, DirectionalWarp, VectorWarp, Displace, Swirl, Count
 };
 
 struct Instruction {
@@ -495,6 +496,59 @@ inline const char *neighborhood(const Instruction &op,
   return invalid ? "Invalid material filter result" : nullptr;
 }
 
+inline float4 distort(const Span<Field> fields, const Instruction &op, const int2 xy, const float4 a)
+{
+  const Field &src = fields[0];
+  const float4 p = op.params;
+  const auto bound = [&](int v, int size) {
+    return p.y ? material_fields::wrap(v, size) : std::clamp(v, 0, size - 1);
+  };
+  const auto at = [&](int x, int y) {
+    return bound(y, src.height) * src.width + bound(x, src.width);
+  };
+  double2 pos(xy);
+  if (op.op == Op::Swirl) {
+    const float2 center(a.x, a.y);
+    const float2 offset = float2(xy) - center;
+    const float factor = std::max(1.0f - std::hypot(offset.x, offset.y) / a.z, 0.0f);
+    const float theta = factor * factor * p.z;
+    const float c = std::cos(theta), s = std::sin(theta);
+    pos = double2(center.x + c * offset.x - s * offset.y,
+                  center.y + s * offset.x + c * offset.y);
+  }
+  else {
+    const Field &driver = fields[1];
+    const auto value = [&](int x, int y) { return double(driver.read(at(x, y)).x); };
+    if (op.op == Op::Warp) {
+      pos += double2(value(xy.x + 1, xy.y) - value(xy.x - 1, xy.y),
+                     value(xy.x, xy.y + 1) - value(xy.x, xy.y - 1)) * (.5 * p.z);
+    }
+    else if (op.op == Op::DirectionalWarp) {
+      const double angle = double(p.w) * (M_PI / 180.0);
+      pos += double2(std::cos(angle), std::sin(angle)) * (value(xy.x, xy.y) * p.z);
+    }
+    else {
+      const float4 v = driver.read(at(xy.x, xy.y));
+      const double2 scale = op.op == Op::Displace ? double2(src.width, src.height) : double2(1);
+      pos += double2(v.x, v.y) * scale * double(p.z);
+    }
+  }
+  if (!std::isfinite(pos.x) || !std::isfinite(pos.y)) {
+    return float4(NAN);
+  }
+  /* Reduce before integer conversion, even for large signed displacement maps. */
+  const auto reduce = [&](double x, int size) {
+    return p.y ? std::fmod(x, double(size)) : std::clamp(x, 0.0, double(size - 1));
+  };
+  pos = double2(reduce(pos.x, src.width), reduce(pos.y, src.height));
+  const int2 low(math::floor(pos));
+  const float2 f(pos - double2(low));
+  const auto row = [&](int y) {
+    return src.read(at(low.x, y)) * (1 - f.x) + src.read(at(low.x + 1, y)) * f.x;
+  };
+  return row(low.y) * (1 - f.y) + row(low.y + 1) * f.y;
+}
+
 inline const char *evaluate(const Span<Instruction> program,
                             const int width,
                             const int height,
@@ -525,6 +579,13 @@ inline const char *evaluate(const Span<Instruction> program,
         return "Invalid material derivative input";
       }
     }
+    if (op.op >= Op::Warp &&
+        (p.x != 0 || (op.op != Op::Swirl &&
+                      (fields.size() != 2 || fields[1].width != width || fields[1].height != height)) ||
+         (op.op == Op::Swirl && (op.a < 0 || op.a >= i || program[op.a].op != Op::Constant ||
+                                 !(program[op.a].params.z > 0))))) {
+      return "Invalid material distortion inputs";
+    }
     if ((op.op == Op::Pattern && !(p.x >= 0 && p.x <= 3)) ||
         (op.op >= Op::Noise && op.op <= Op::Cells &&
          !(p.x >= 1 && p.x <= 512 && p.y >= 1 && p.y <= (op.op <= Op::Directional ? 32 : 8) &&
@@ -546,7 +607,7 @@ inline const char *evaluate(const Span<Instruction> program,
     }
   }
   for (const Instruction &op : program) {
-    if (op.op >= Op::Gaussian) {
+    if (op.op >= Op::Gaussian && op.op <= Op::SlopeBlur) {
       if (program.size() != 1 || outputs.size() != 1 || op.params.x != 0) {
         return "Isolate neighborhood filters before evaluation";
       }
@@ -563,7 +624,8 @@ inline const char *evaluate(const Span<Instruction> program,
       const float2 uv = (float2(xy) + .5f) / float2(width, height);
       for (const int64_t i : program.index_range()) {
         const Instruction &op = program[i];
-        const float4 result = op.op >= Op::Edge ? derivative(fields[int(op.params.x)], op, xy) :
+        const float4 result = op.op >= Op::Warp ? distort(fields, op, xy, registers[op.a + 1]) :
+            op.op >= Op::Edge ? derivative(fields[int(op.params.x)], op, xy) :
             op.op == Op::Mapped ?
             fields[int(op.params.x)].mapped(float2(registers[op.a + 1].x, registers[op.a + 1].y),
                                              op.params.y != 0, op.params.z != 0) :
