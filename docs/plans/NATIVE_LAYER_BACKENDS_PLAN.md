@@ -60,7 +60,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4g Migrate animated scalar channels, linked pattern response and adjustment keys. Verify channel replication and interpolation.
 - [x] 15.4h Audit procedural signal wiring, response parameters and channel constants before migration.
 - [x] 15.4i Carry output templates and inclusion settings into converted copies. Preserve set locks and reject unresolved export overrides.
-- [ ] 15.4j Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4j Migrate packed baked channel patterns and their source settings, audit shader identity and compare linked channels.
+- [ ] 15.4k Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -750,6 +751,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 16.4u — The dense path benchmark matched all three prior 512 px RGBA hashes. Median edits fell from 172/1506/878 ms to 20/29/32 ms for trails/stitches/ribbons. At 2K the same transactions completed in 355/491/562 ms. Native paths and record tests passed.
 
 17.3m — Native patterns, filters and incremental tests passed. Packed alpha produced matching range and inverted mask values at full size and block sizes 1, 7 and 16 before and after source edits. A missing signal was refused.
+
+15.4j — Packed PORES migration matched every channel after original image edits and shader removal. Recipe kind, mapping, UV map, size, seed and angle survived. Edited image identity was refused. Frozen V1/V2 corpus, native animation and mesh maps passed. Live procedural regeneration remains separate.
 
 ## Part II — Harden and optimize native sculpt layers
 

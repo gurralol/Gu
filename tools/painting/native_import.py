@@ -89,6 +89,11 @@ def audit_layer_inputs(stack, managed):
 
         def pattern_signal(owner, settings):
             prefix = 'uv_' + owner + '_'
+            if settings.baked:
+                texture = require(prefix + 'baked', 'TEX_IMAGE')
+                if texture.image != settings.baked:
+                    raise ValueError(f"{layer.name} has an edited baked signal")
+                return texture.outputs['Alpha']
             coords = require(prefix + 'coords', 'TEX_COORD')
             split = require(prefix + 'split', 'SEPXYZ')
             check(split.inputs[0], coords.outputs['UV'])
@@ -192,7 +197,7 @@ def audit_layer_inputs(stack, managed):
             owner = paint_stack.pattern_owner(layer, role)
             source_settings = getattr(layer, owner + '_settings')
             prefix = 'uv_' + role + '_'
-            if source_settings.pattern in surface_patterns.UV_KEYS:
+            if source_settings.pattern in surface_patterns.UV_KEYS or source_settings.baked:
                 signal = pattern_signal(owner, source_settings)
                 strength = require(prefix + 'strength', 'MATH', 'MULTIPLY_ADD')
                 check(strength.inputs[0], signal)
@@ -778,7 +783,22 @@ def issues(material, *, reference_size=None, bounds=None, world_matrix=None):
             yield f"{layer.name} needs procedural layer support"
         for role in paint_stack.CHANNELS:
             settings = getattr(layer, role + '_settings')
-            if settings.pattern not in surface_patterns.UV_KEYS | {'NONE'} or settings.image or settings.baked:
+            if settings.baked and settings.pattern in paint_stack.SURFACE_KINDS - {'IMAGE'} and not settings.image:
+                image = settings.baked
+                if (not image.is_float or '_gu_history' in image or
+                        len(settings.uv_map.encode()) >= 128 or
+                        len(image.packed_files) != len(paint_stack.image_tiles(image))):
+                    yield f"{layer.name} needs all packed float tiles and valid baked settings"
+                else:
+                    import numpy as np
+                    for number in paint_stack.image_tiles(image):
+                        tile = paint_stack.tile_buffer(image, number)
+                        samples = np.empty(tile.size[0] * tile.size[1] * 4, dtype=np.float32)
+                        tile.pixels.foreach_get(samples)
+                        alpha = samples[3::4]
+                        if not np.all((alpha >= 0) & (alpha <= 1)):
+                            yield f"{layer.name} has invalid signal coverage on tile {number}"
+            elif settings.pattern not in surface_patterns.UV_KEYS | {'NONE'} or settings.image or settings.baked:
                 yield f"{layer.name} has a {role} pattern"
         for image in paint_stack.layer_images(layer):
             if image and "_gu_history" in image:
@@ -1013,6 +1033,14 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
                     effect = native.add('EFFECT', name=role, parent_uid=item.uid, role=settings.pattern,
                                         uid=key(layer.uid, 'pattern/' + role))
                     effect.value = (settings.scale, 0, 0, 0)
+                elif settings.baked:
+                    effect = native.add('EFFECT', name=settings.pattern, parent_uid=item.uid,
+                                        role='BAKED_PATTERN', uid=key(layer.uid, 'pattern/' + role))
+                    mapping = ('OBJECT', 'TRIPLANAR', 'UV').index(settings.mapping)
+                    effect.value = (settings.size, settings.seed, settings.angle, mapping)
+                    target = native.add('TARGET', name=settings.uv_map, image=duplicate(settings.baked),
+                                        parent_uid=effect.uid, role='SIGNAL', uid=key(effect.uid, 'signal'))
+                    target.locked = True
             for role in paint_stack.CHANNELS:
                 owner = paint_stack.pattern_owner(layer, role)
                 if getattr(layer, owner + '_settings').pattern == 'NONE':

@@ -148,3 +148,49 @@ def baked_signal():
 
 
 baked_signal()
+
+
+def convert_baked():
+    from bl_operators import paint_stack
+    bpy.ops.wm.read_factory_settings()
+    mat = bpy.context.object.active_material
+    mat.paint_stack.resolution = 32
+    assert bpy.ops.material.paint_stack_setup(editable=True) == {'FINISHED'}
+    layer = mat.paint_stack.active
+    layer.fill = True
+    layer.lock_height = False
+    layer.height = -.23
+    layer.low_height = .39
+    settings = layer.color_settings
+    settings.pattern, settings.mapping, settings.uv_map = 'PORES', 'UV', 'Paint UV'
+    settings.size, settings.seed, settings.angle = .45, 3321, 1.5
+    settings.strength = .62
+    image = paint_stack.new_canvas(mat.paint_stack, "Surface bake", floating=True)
+    pixels = np.random.default_rng(42).random(32*32*4, dtype=np.float32)
+    image.pixels.foreach_set(pixels)
+    image.update()
+    image.pack()
+    settings.baked = image
+    layer.height_settings.pattern_source = 'color'
+    layer.height_settings.invert_pattern = True
+    layer.height_settings.use_pattern_as_mask = True
+    expected = dict(maps(mat))
+    node = next(n for n in mat.node_tree.nodes if n.get('paint_role') == 'uv_color_baked')
+    node.image = layer.coverage
+    assert any('edited' in error for error in native_import.issues(mat))
+    node.image = image
+    copy = native_import.convert_copy(mat)
+    bpy.context.object.active_material = copy
+    copy.node_tree.nodes.clear()
+    effect = next(e for e in copy.native_paint.entries if e.role == 'BAKED_PATTERN')
+    assert effect.name == 'PORES'
+    np.testing.assert_allclose(effect.value, (.45, 3321, 1.5, 2))
+    texture = next(e for e in copy.native_paint.entries if e.role == 'SIGNAL')
+    assert texture.name == 'Paint UV' and texture.image != image and texture.image.packed_file
+    image.pixels.foreach_set(np.zeros_like(pixels))
+    for role, value in expected.items():
+        compare(role, value)
+    print("PASS packed channel migration, source settings, edited link rejection and shader deletion")
+
+
+convert_baked()
