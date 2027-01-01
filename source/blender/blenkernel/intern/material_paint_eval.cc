@@ -234,7 +234,7 @@ static bool is_image_mask(const PaintStackItem &item)
 {
   return is_baked_generator(item) ||
          (item.kind == PAINT_STACK_EFFECT &&
-          ELEM(StringRef(item.role), "MASK.PAINT", "MASK.SOURCE", "MASK.MAP", "MASK.LEVEL_MAP"));
+          ELEM(StringRef(item.role), "MASK.PAINT", "MASK.GRAPH", "MASK.SOURCE", "MASK.MAP", "MASK.LEVEL_MAP"));
 }
 
 static float combine_mask(const int operation, const float previous, const float value)
@@ -1292,7 +1292,7 @@ struct EffectCompiler {
       }
       const bool legacy = STREQ(item.role, "coverage");
       const bool direct_map = STREQ(item.role, "MASK.MAP");
-      const bool raw = direct_map || STREQ(item.role, "MASK.PAINT");
+      const bool raw = direct_map || ELEM(StringRef(item.role), "MASK.PAINT", "MASK.GRAPH");
       const float mix = raw ? item.opacity : (legacy ? 1 : item.value[3]);
       const float threshold = item.value[0], width = item.value[1];
       if (!std::isfinite(threshold) || !std::isfinite(width) || width < 0 ||

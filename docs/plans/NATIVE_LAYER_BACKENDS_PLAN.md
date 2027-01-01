@@ -187,8 +187,9 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 18.2g Save standalone material assets from independent native snapshots, including dirty hidden canvases and editable recorded history.
 - [x] 18.2h Apply versioned native asset settings with three-way local overrides, offline reset, disconnect and structural conflict checks.
 - [x] 18.2i Audit transitive standalone asset dependencies including custom properties and animation references.
-- [ ] 18.2j Install and regenerate Designer material and fill graphs on native layers, keeping local controls, editable coverage, history and masks independent.
-- [x] 18.2k Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [ ] 18.2j Route previews, inspection, baking, export, portable assets, library updates and delivery through the native engine. Exercise the [Materials workflows](MATERIALS_PLAN.md), including smart material overrides and disconnected library sources. Compare outputs to the same committed revision.
+- [x] 18.2k Install and regenerate Designer material and fill graphs on native layers, keeping local controls, editable coverage, history and masks independent.
+- [x] 18.2l Apply and refresh Designer masks on native paint layers without touching coverage, brush histories or unrelated effects.
 - [x] 18.3a Expose native setup and core commands in an opt-in experimental Material panel with explicit shader publication.
 - [x] 18.3b Document experimental access, safe test projects, migration and recovery limits.
 - [x] 18.3c Expose native filter and anchor creation, editing and removal in Material Painting. Preserve the active paint target and test refusal on invalid edits.
@@ -875,6 +876,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4t — native_raster copied a nested Designer definition and exposed control, matched four channels, regenerated a local override and rechecked the original maps exactly. Frozen import corpus passed. Mesh-dependent definitions, filters, masks and optional output graphs still require integration. Conversion refuses to detach unsupported instances.
 
 19.1n — Seed 22491. Four independent offline factory processes created a compressed hidden graph and erasure, replaced a parameter with one of identical label, attempted regeneration, saved uncompressed, checked the new file and regenerated the prior .blend1. Identity, local value, history and all pixels matched. Unresolved controls now block refresh without allocating or overwriting images. native_designer also passed.
+
+18.2l — Rebuilt Gu. native_designer, native_designer_recovery and designer_paint passed, including mask control edits, strength, unchanged local material control, missing control refusal and sparse tile reload. The pre-mask broader suite passed 155/155. Corrected the 18.2k checkbox label to match the graph material commit. The broad workflow gate 18.2j remains open.
 
 ## Part II — Harden and optimize native sculpt layers
 

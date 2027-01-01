@@ -69,6 +69,7 @@ enum LayerAction {
   AddPatternLayer,
   AddStyle,
   InstallGraph,
+  InstallGraphMask,
 };
 
 /* Move an entire subtree, preserving child order and external pointers. */
@@ -762,6 +763,7 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
   const std::string uid = RNA_string_get(op.ptr, "uid");
   const std::string name = RNA_string_get(op.ptr, "name");
   const char *roles[] = {"color", "roughness", "metallic", "height", "signal"};
+  const bool mask = RNA_enum_get(op.ptr, "action") == InstallGraphMask;
   int ids[5];
   RNA_int_get_array(op.ptr, "graph_images", ids);
   Image *images[5]{};
@@ -776,14 +778,14 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
   if (numbers.is_empty()) {
     numbers.add(1001);
   }
-  for (int i = 0; i < 5; i++) {
+  for (int i = mask ? 4 : 0; i < 5; i++) {
     Image *image = images[i] = id_cast<Image *>(BKE_libblock_find_session_uid(&main, ID_IM, ids[i]));
     if (!image || image->id.lib || !used.add(ids[i]) || BKE_image_is_multiview(image) ||
         BKE_image_is_dirty(image) || image->alpha_mode != IMA_ALPHA_CHANNEL_PACKED ||
         BLI_listbase_count(&image->packedfiles) != numbers.size() ||
         BLI_listbase_count(&image->tiles) != numbers.size())
     {
-      return "Stage five separate packed graph planes before applying";
+      return "Stage separate packed graph planes before applying";
     }
     ImageUser user{};
     BKE_imageuser_default(&user);
@@ -805,6 +807,72 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
   ID *tree = source(images[4]);
   if (!tree || GS(tree->name) != ID_NT) {
     return "Missing Designer graph";
+  }
+  const auto replace = [&](PaintStackItem **targets) {
+    Set<ID *> previous;
+    for (int i = mask ? 4 : 0; i < 5; i++) {
+      ID *old = &targets[i]->image->id;
+      id_us_plus(&images[i]->id);
+      id_us_min(old);
+      targets[i]->image = images[i];
+      if (!old->lib && IDP_GetPropertyFromGroup_null(old->properties, "_gu_generated_field")) {
+        previous.add(old);
+      }
+    }
+    /* Retain fields shared with other materials, pinned as assets or kept by the artist. */
+    Set<ID *> retired;
+    for (ID *old : previous) {
+      if (old->us == 0) {
+        retired.add(old);
+      }
+    }
+    if (!retired.is_empty()) {
+      BKE_id_multi_delete(&main, retired);
+    }
+  };
+  if (mask) {
+    PaintStackItem *layer = find(stack, uid.c_str());
+    if (!layer || layer->kind != PAINT_STACK_LAYER || (layer->flags & Locked)) {
+      return "Select an unlocked paint layer for the mask";
+    }
+    const std::string effect_id = RNA_string_get(op.ptr, "source_uid");
+    if (effect_id.empty()) {
+      PaintStackItem *effect = nullptr, *target = nullptr;
+      if (const char *error = append(stack, PAINT_STACK_EFFECT, name.c_str(), uid.c_str(), nullptr,
+                                     "MASK.GRAPH", nullptr, nullptr, effect)) {
+        return error;
+      }
+      if (const char *error = append(stack, PAINT_STACK_TARGET, "Generated Mask", effect->uid,
+                                     nullptr, nullptr, images[4], nullptr, target)) {
+        remove(stack, *effect);
+        return error;
+      }
+      target->flags |= Locked;
+      return nullptr;
+    }
+    const PaintStackItem *effect = find(stack, effect_id.c_str());
+    if (!effect || !STREQ(effect->role, "MASK.GRAPH") || effect->kind != PAINT_STACK_EFFECT ||
+        (effect->flags & Locked)) {
+      return "Restore the original Designer mask";
+    }
+    const PaintStackItem *parent = find(stack, effect->parent_uid);
+    if (parent && STREQ(parent->role, "MASK.FOLDER") && !(parent->flags & Locked)) {
+      parent = find(stack, parent->parent_uid);
+    }
+    if (parent != layer) {
+      return "Choose the layer that owns this mask";
+    }
+    for (PaintStackItem &item : stack.items) {
+      if (item.kind == PAINT_STACK_TARGET && STREQ(item.parent_uid, effect->uid) &&
+          source(item.image) == tree && (item.flags & Locked) && !BKE_image_is_dirty(item.image) &&
+          !IDP_GetPropertyFromGroup_null(item.image->id.properties, "_gu_native_dabs")) {
+        PaintStackItem *targets[5]{};
+        targets[4] = &item;
+        replace(targets);
+        return nullptr;
+      }
+    }
+    return "Missing or changed Designer mask";
   }
   if (!uid.empty()) {
     PaintStackItem *layer = find(stack, uid.c_str());
@@ -838,26 +906,7 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
     if (source(targets[4]->image) != tree) {
       return "Restore the original Designer graph";
     }
-    Set<ID *> previous;
-    for (int i = 0; i < 5; i++) {
-      ID *old = &targets[i]->image->id;
-      id_us_plus(&images[i]->id);
-      id_us_min(old);
-      targets[i]->image = images[i];
-      if (!old->lib && IDP_GetPropertyFromGroup_null(old->properties, "_gu_generated_field")) {
-        previous.add(old);
-      }
-    }
-    /* Retain fields shared with other materials, pinned as assets or kept by the artist. */
-    Set<ID *> retired;
-    for (ID *old : previous) {
-      if (old->us == 0) {
-        retired.add(old);
-      }
-    }
-    if (!retired.is_empty()) {
-      BKE_id_multi_delete(&main, retired);
-    }
+    replace(targets);
     return nullptr;
   }
   PaintStackItem *last = stack.items.last(), *canvas = nullptr;
@@ -917,7 +966,7 @@ static const char *install_graph(Main &main, MaterialPaintData &stack, wmOperato
 static const char *edit_layer(Main &main, MaterialPaintData &stack, wmOperator &op)
 {
   auto action = LayerAction(RNA_enum_get(op.ptr, "action"));
-  if (action == InstallGraph) {
+  if (ELEM(action, InstallGraph, InstallGraphMask)) {
     return install_graph(main, stack, op);
   }
   if (action == Start) {
@@ -1346,7 +1395,7 @@ static wmOperatorStatus native_layer_exec(bContext *C, wmOperator *op)
     BKE_report(op->reports, RPT_ERROR, error);
     return OPERATOR_CANCELLED;
   }
-  if (action == InstallGraph) {
+  if (ELEM(action, InstallGraph, InstallGraphMask)) {
     DEG_relations_tag_update(CTX_data_main(C));
   }
   BKE_texpaint_slot_refresh_cache(CTX_data_scene(C), mat, ob);
@@ -1382,6 +1431,7 @@ void PAINT_OT_native_layer(wmOperatorType *ot)
       {ResetAsset, "RESET_ASSET", 0, "Reset Asset Settings", "Restore the last revision's settings"},
       {DisconnectAsset, "LOCAL_ASSET", 0, "Make Local", "Forget the library settings baseline"},
       {SnapshotCopy, "SNAPSHOT", 0, "Snapshot to Copy", ""},
+      {InstallGraphMask, "GRAPH_MASK", 0, "Install Designer Mask", ""},
       {InstallGraph, "GRAPH", 0, "Install Designer Fields", ""},
       {AddStyle, "STYLE", 0, "Add Stylization Layer", ""},
       {AddPatternLayer, "PATTERN_LAYER", 0, "Add Pattern Layer", ""},

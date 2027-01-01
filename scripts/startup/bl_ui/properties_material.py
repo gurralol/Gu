@@ -677,7 +677,7 @@ def draw_native_effect_list(col, stack, layer):
         target, _, kind = item.role.partition('.')
         anchor = item.kind == 'REFERENCE' and (target == 'anchor' or item.role == 'coverage')
         mask_image = item.kind == 'EFFECT' and item.role in {
-            'MASK.SOURCE', 'MASK.PAINT', 'MASK.MAP', 'MASK.LEVEL_MAP', 'MASK.EDGE', 'MASK.WEAR',
+            'MASK.SOURCE', 'MASK.PAINT', 'MASK.GRAPH', 'MASK.MAP', 'MASK.LEVEL_MAP', 'MASK.EDGE', 'MASK.WEAR',
             'MASK.RECESS', 'MASK.DIRT', 'MASK.MATERIAL_ID', 'MASK.THICKNESS', 'MASK.SLOPE',
             'MASK.DIRECTIONAL', 'MASK.HIGHLIGHT', 'MASK.EDGE_BREAK', 'MASK.SEAM', 'MASK.CHIPS',
             'MASK.EXPOSE', 'MASK.OXIDE', 'MASK.DUST', 'MASK.SNOW', 'MASK.MUD', 'MASK.MOSS',
@@ -692,7 +692,7 @@ def draw_native_effect_list(col, stack, layer):
             labels = ()
         elif mask_image or procedural:
             title = item.name
-            anchor = kind not in {'PAINT', 'MAP'}
+            anchor = kind not in {'PAINT', 'MAP', 'GRAPH'}
             labels = ("Threshold", "Width", "Edge", "Mix") if anchor else ()
         elif anchor:
             source = stack.entries.get(item.source_uid)
@@ -769,7 +769,10 @@ def draw_native_effect_list(col, stack, layer):
             sources = [e for e in stack.entries if e.parent_uid == item.uid and e.kind == 'TARGET']
             canvas = next((e for e in sources if not accumulation or e.role == 'NORMAL'), None)
             if canvas and canvas.image:
-                if kind != 'PAINT':
+                if kind == 'GRAPH':
+                    from bl_operators import material_graph_paint
+                    material_graph_paint.draw_instance(settings, canvas.image, item.uid)
+                elif kind != 'PAINT':
                     for source in sources:
                         if source.image:
                             settings.label(text=source.image.name, icon='IMAGE_DATA', translate=False)

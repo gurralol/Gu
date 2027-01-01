@@ -120,3 +120,36 @@ assert held != instance() and held.use_fake_user
 for number in (1001, 1003):
     np.testing.assert_allclose(evaluate('color', tile=number)[0, 0], (.6, .1875, .1875, .75))
 print("PASS sparse Designer tiles, refresh and retained user copy")
+
+# A mask is a separate graph instance on the selected layer.
+mask_tree = md.new("Fade")
+node = md.add(mask_tree, 'CONSTANT', Value=.6)
+mask_key = md.expose(node, 'Value', name="Mix", minimum=0, maximum=1).uid
+md.output(mask_tree, node, 0, 'mask')
+layer = md.apply(ctx, mask_tree, kind='mask')
+effect = next(e for e in stack().entries if e.role == 'MASK.GRAPH')
+color_before = np.array((.6, .1875, .1875, .75))
+uid = stack().active_uid
+for tile in (1001, 1003):
+    np.testing.assert_allclose(evaluate('color', tile=tile)[0, 0], color_before*.6, atol=1e-6)
+graph_mask = gp.native_instance(stack(), layer, effect.uid)
+graph_mask[mask_key] = .25
+assert bpy.ops.material.refresh_graph(effect=effect.uid) == {'FINISHED'}
+assert stack().active_uid == uid and instance()[key] == .25
+effect.opacity = .5
+for tile in (1001, 1003):
+    np.testing.assert_allclose(evaluate('color', tile=tile)[0, 0], color_before*.625, atol=1e-6)
+node.controls.clear()
+try:
+    gp.regenerate_native(ctx, stack(), effect.uid)
+except ValueError as error:
+    assert 'missing graph controls' in str(error)
+else:
+    raise AssertionError("Removed mask override lost")
+with tempfile.TemporaryDirectory() as folder:
+    path = str(Path(folder) / 'masked.blend')
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path)
+    for tile in (1001, 1003):
+        np.testing.assert_allclose(evaluate('color', tile=tile)[0, 0], color_before*.625, atol=1e-6)
+print("PASS native sparse graph mask, edits, independent strength, missing control refusal and reload")
