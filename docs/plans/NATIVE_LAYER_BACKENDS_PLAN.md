@@ -82,7 +82,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 15.4ac Audit and migrate live optional scalar and color shader chains with their original inputs.
 - [x] 15.4ad Convert live tangent, subsurface radius and Thin Wall outputs while preserving typed shader defaults.
 - [x] 15.4ae Audit live Normal Map nodes, underlying geometry and bump links and migrate verified inputs.
-- [ ] 15.4af Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
+- [x] 15.4af Migrate packed baked ambient occlusion as the base of optional AO outputs and preserve coverage across tiles.
+- [ ] 15.4ag Expand conversion to procedural and animated stacks with the corresponding evaluation and adapter steps. Audit remaining pattern and effect internals and require fixture parity before cutover.
 
 ### 16. Replace stroke routing and layer editing
 
@@ -977,6 +978,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 15.4ae — Live normal and coat canvases retained coverage and upstream normal wiring, altered strength was rejected and immutable corpus passed. Refuse legacy DirectX textures with conflicting live shader and export conventions.
 
 18.3n — All 31 optional channels passed fill and canvas creation, selection, packed format checks and duplicate refusal. Native Designer, raster, UI menu and both foreground export and inspection dialogs passed.
+
+15.4af — Packed AO over white and authored AO matched legacy evaluation on single and sparse tiles before and after reload. Stale inputs refused on both paths. Native mesh maps, raster and evaluation passed.
 
 ## Part II — Harden and optimize native sculpt layers
 

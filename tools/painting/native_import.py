@@ -1147,7 +1147,7 @@ def optional_output(stack, layer, output):
                     for tile in paint_stack.image_tiles(image))):
             raise ValueError(f"{layer.name} requires a packed byte canvas for {output.label}")
     if output.name == 'ao' and any(m.name.split('.')[0] == 'AO' for m in stack.maps):
-        raise ValueError("A baked AO base needs a separate binding")
+        tuple(map_tiles(stack, 'AO'))
     if output.source == 'IMAGE':
         image = output.image
         if (not image or not image.packed_files or image.library or image.is_missing or image.is_dirty or
@@ -1539,6 +1539,8 @@ def convert_copy(material, *, detach=True, reference_size=None, bounds=None, wor
             if layer.get('gu_surface_tool') == 'STAMP':
                 duplicate(layer.coverage)['_gu_native_stamp'] = stamp_recipe(layer)
             for output in layer.material_outputs:
+                if output.name == 'ao' and any(m.name.split('.')[0] == 'AO' for m in legacy.maps):
+                    graph_maps.add('AO')
                 add_output(native, legacy, layer, output, duplicate)
                 if designer:
                     role = 'tangent_normal' if output.name == 'normal' else output.name

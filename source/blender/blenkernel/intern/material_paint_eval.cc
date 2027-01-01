@@ -1457,6 +1457,25 @@ const char *EffectCompiler::compile(const StringRef requested,
         base.opacity = 1;
         base.value = float3(item.value);
         passes.append(base);
+        /* Legacy material AO starts with the mesh bake over white. Only
+         * covered texels contribute, before applying authored AO layers. */
+        if (role == "ao") {
+          for (const PaintStackItem &group : stack.items) {
+            if (group.kind != PAINT_STACK_GROUP || !STREQ(group.role, "GRAPH_MAPS")) {
+              continue;
+            }
+            if (const auto *map = child(stack, group, PAINT_STACK_TARGET, "AO")) {
+              Pass baked{};
+              if (map->flags & Hidden || !load_plane(pool, *map->image, tile, size, baked.source)) {
+                return "Restore the baked ambient occlusion map";
+              }
+              baked.opacity = 1;
+              baked.independent = true;
+              passes.append(baked);
+              break;
+            }
+          }
+        }
         break;
       }
     }

@@ -50,8 +50,18 @@ def test(tiles, folder):
     entry.stale = True
     assert any("CAVITY" in msg for msg in native_import.issues(mat))
     entry.stale = False
+    from bl_operators import material_channels
+    output = material_channels.add_output(layer, 'ao')
+    output.scalar, output.amount = .34, .55
+    ao = stack.maps[map_key('AO', tiles[-1])]
+    ao.stale = True
+    assert any("AO" in msg for msg in native_import.issues(mat))
+    ao.stale = False
     reference = {}
     for number in tiles:
+        fields = material_eval.evaluate_all(stack, tile=number)
+        material_channels.evaluate(stack, number, fields)
+        reference['ao', number] = np.concatenate(fields['ao'], -1)
         for role in ('color', 'height'):
             values, alpha = material_eval.evaluate(stack, role, tile=number, backend='CPU')
             reference[role, number] = np.concatenate((values, alpha), -1)
@@ -62,7 +72,7 @@ def test(tiles, folder):
     for (role, number), expected in reference.items():
         data = saved[role, number] = evaluate(role, 13, tile=number)
         np.testing.assert_array_equal(evaluate(role, tile=number), data)
-        if role == 'height':
+        if role in {'height', 'ao'}:
             data = data[..., (0, 3)]
         np.testing.assert_allclose(data, expected, rtol=0, atol=1e-5)
     sources = {}
@@ -76,6 +86,17 @@ def test(tiles, folder):
             assert item.image != stack.maps[map_key(item.role, number)].image
             np.testing.assert_array_equal(tile_buffer(item.image, number).pixels[:], originals[item.role, number])
     assert len(sources) == 3
+    native = copy.native_paint
+    mesh_ao = next(e for e in native.entries if e.role == 'AO' and
+                   native.entries[e.parent_uid].role == 'GRAPH_MAPS')
+    mesh_ao.hidden = True
+    try:
+        evaluate('ao')
+    except RuntimeError as err:
+        assert 'ambient occlusion' in str(err)
+    else:
+        raise AssertionError("Stale AO silently replaced")
+    mesh_ao.hidden = False
     path = str(folder / "maps.blend")
     assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}
     assert bpy.ops.wm.open_mainfile(filepath=path, load_ui=False) == {'FINISHED'}
