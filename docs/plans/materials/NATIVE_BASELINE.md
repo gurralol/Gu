@@ -231,3 +231,20 @@ texture readback. The transfer waits for GPU completion and invalidates
 noncoherent mappings before copying. The seven Python GPU tests passed
 on each backend, including a 4 MiB read, overwrite and repeat read.
 No device reset or allocation failure was induced.
+
+### Ordinary painting repeat after Vulkan readback changes
+
+The release build reported 1afaa3128890 and included the pending 92e37b3af7f
+readback changes. Three isolated foreground launches per case used the same
+GPU and driver as 90310ea9631b. Each launch measured five warm strokes of
+65 samples. Times below are milliseconds for the whole synthetic stroke.
+
+| Size and channels | Control | Run medians | Pooled median | Slowest change |
+| --- | ---: | --- | ---: | ---: |
+| 2048 × 4 | 84.59 | 85.19, 84.33, 82.22 | 84.33 | +0.71% |
+| 2048 × 1 | 86.35 | 86.04, 84.14, 84.16 | 84.26 | −0.35% |
+| 4096 × 1 | 301.74 | 293.45, 292.74, 291.55 | 292.74 | −2.75% |
+
+All nine passed the 5% regression limit in compare_controls.py. The earlier
+outlier did not recur. These runs cannot establish its cause or measure
+physical brush latency. Repeat on the final production build.

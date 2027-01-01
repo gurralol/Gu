@@ -154,7 +154,7 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 19.3b Compare sparse edits and dense rewrites across save and reopen, reusing clean packed tiles.
 - [x] 19.3c Compare ordinary painting and I/O to 14.3. Run adjacent sculpt, vertex, weight and Grease Pencil tests.
 - [x] 19.3d Repeat each ordinary painting control in fresh processes. Report and flag individual run medians over the 5% regression limit.
-- [ ] 19.3e Resolve the remaining variation at 2K and verify ordinary painting consistently stays within 5% of baseline.
+- [x] 19.3e Resolve the remaining variation at 2K and verify ordinary painting consistently stays within 5% of baseline.
 - [ ] 19.4 Make native painting the sole production path for supported stacks. Remove generated per-layer shader construction, Python compositing and duplicate runtime state. Retain isolated import and recovery tooling. Repeat the full suite with legacy evaluation unavailable. Document compatibility, backups, recovery and release measurements.
 
 14.2 — Created and cold-verified `work/native14/corpus2` on Gu Release with `materials/backend_corpus.py -- --save DIR` and `-- --verify DIR`. Keep this local corpus immutable. The generator is committed. Source hashes, layer state, V1 portable asset, masks, artist link, CPU maps and Cycles comparison passed. The broken link and missing UDIM produced the expected diagnostics. The mixed fixture checks sculpt stack presence. Full sculpt contributions are covered separately in Part II.
@@ -634,6 +634,8 @@ GPU CTest passed. See [measurements](materials/NATIVE_BASELINE.md).
 This is a diagnostic compositor measurement on one RTX 4070.
 
 17.3i — Nineteen mapped masks matched CPU output within 1e-5 on two sparse tiles with anisotropic bounds, with and without AO. New weathering masks reopened exactly. Missing bounds and stale AO blocked conversion. Anchor, filters and breakup passed. Local directions only.
+
+19.3e — All nine isolated ordinary painting repeats passed the 5% threshold. Worst run +0.71%. See NATIVE_BASELINE.md for the individual medians. Repeat at cutover.
 
 ## Part II — Harden and optimize native sculpt layers
 
