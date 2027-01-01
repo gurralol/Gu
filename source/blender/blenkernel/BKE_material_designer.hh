@@ -23,7 +23,7 @@ enum class Op {
   VectorSubtract, VectorMultiply, Cross, Dot, Normalize, Length, ScalarPort,
   Noise, Directional, Fractal, Clouds, Grunge, Cells, CellEdge, CellID, Pattern,
   Gray, Ramp, Curve, Gradient, SelectColor, Swatch, Hue, Adjust, Image, Component, Combine, SetAlpha, Blend, MaskCombine,
-  HeightWeight, Crossfade, WeatherWeight, Weather, Affine, Polar, Mapped, NormalBlend,
+  HeightWeight, Crossfade, WeatherWeight, Weather, Affine, Polar, Mapped, NormalBlend, Shape, ShapeMask,
   Edge, Relief, HeightNormal, Curvature, HeightAO,
   Gaussian, Sharpen, HighPass, Cavity, DirectionalBlur, SlopeBlur,
   Warp, DirectionalWarp, VectorWarp, Displace, Swirl,
@@ -156,12 +156,48 @@ struct Output {
   MutableSpan<float> data;
 };
 
+enum class Primitive { Rectangle, Ellipse, Polygon, Star, Capsule };
+
+inline float distance(const Primitive kind, float x, float y, float w, float h,
+                      float radius, float sides, float inner)
+{
+  const float size = std::min(w, h);
+  if (kind == Primitive::Rectangle) {
+    const float r = std::min(radius, size);
+    const float a = std::abs(x) - (w - r), b = std::abs(y) - (h - r);
+    return std::hypot(std::max(a, 0.0f), std::max(b, 0.0f)) + std::min(std::max(a, b), 0.0f) - r;
+  }
+  if (kind == Primitive::Capsule) {
+    return std::hypot(x - std::clamp(x, size - w, w - size),
+                      y - std::clamp(y, size - h, h - size)) - size;
+  }
+  const float radial = std::hypot(x / w, y / h);
+  if (kind == Primitive::Ellipse) {
+    const float gradient = std::hypot(x / (w * w), y / (h * h));
+    return (radial - 1) * (gradient > 0 ? radial / gradient : size);
+  }
+  const float step = float(M_PI / sides);
+  float sector = std::fmod(std::atan2(y / h, x / w) + step, 2 * step);
+  const float angle = std::abs((sector < 0 ? sector + 2 * step : sector) - step);
+  const float ratio = kind == Primitive::Polygon ? std::cos(step) : inner;
+  const float u = radial * std::cos(angle) - 1, v = radial * std::sin(angle);
+  const float du = ratio * std::cos(step) - 1, dv = ratio * std::sin(step);
+  const float t = std::clamp((u * du + v * dv) / (du * du + dv * dv), 0.0f, 1.0f);
+  return std::copysign(std::hypot(u - t * du, v - t * dv), u * dv - v * du) * size;
+}
+
 inline float4 execute(const Instruction &inst, const float4 a, const float4 b,
-                      const float4 c, const float2 uv, material_fields::GradientCache &gradients)
+                      const float4 c, const float2 uv, const int2 pixel, material_fields::GradientCache &gradients)
 {
   const float4 p = inst.params;
   const float x = a.x, y = b.x;
   switch (inst.op) {
+    case Op::Shape: {
+      const float dx = pixel.x + a.x, dy = pixel.y + a.y;
+      return float4(distance(Primitive(int(p.x)), b.x * dx + b.y * dy, b.x * dy - b.y * dx,
+                             a.z, a.w, b.z, b.w, p.y) / p.z);
+    }
+    case Op::ShapeMask: return float4(std::clamp(.5f - a.x * p.x, 0.0f, 1.0f));
     case Op::NormalBlend: {
       const float3 sign(1, p.y, 1);
       const float3 base = normalized((a.xyz() * 2 - 1) * sign);
@@ -951,6 +987,9 @@ inline const char *evaluate(const Span<Instruction> program,
   for (const int64_t i : program.index_range()) {
     const Instruction &op = program[i];
     const float4 p = op.params;
+    if (op.op == Op::Shape && !(p.x >= 0 && p.x <= 4 && p.z > 0)) {
+      return "Invalid material shape";
+    }
     if ((op.op == Op::Component && !(p.x >= 0 && p.x <= 3 && p.x == std::floor(p.x))) ||
         ((op.op == Op::Blend || op.op == Op::MaskCombine) &&
          !(p.x >= 0 && p.x <= (op.op == Op::Blend ? 8 : 5) && p.x == std::floor(p.x) &&
@@ -1044,7 +1083,7 @@ inline const char *evaluate(const Span<Instruction> program,
                                              op.params.y != 0, op.params.z != 0) :
             op.op == Op::Image ?
             fields[int(op.params.x)].sample(xy, int2(width, height), op.params.y != 0, op.params.z != 0) :
-            execute(op, registers[op.a + 1], registers[op.b + 1], registers[op.c + 1], uv, gradients);
+            execute(op, registers[op.a + 1], registers[op.b + 1], registers[op.c + 1], uv, xy, gradients);
         if (!(std::isfinite(result.x) && std::isfinite(result.y) &&
               std::isfinite(result.z) && std::isfinite(result.w))) {
           invalid = true;

@@ -245,6 +245,31 @@ class DesignerTest(unittest.TestCase):
             for key in ('orm', 'normal'):
                 np.testing.assert_allclose(data[key], ref[key], atol=1e-6, rtol=0)
 
+    def test_native_shapes(self):
+        from unittest.mock import patch
+        import _bpy
+        t = self.tree
+        shapes = []
+        for shape in ('RECTANGLE', 'ELLIPSE', 'POLYGON', 'STAR', 'CAPSULE'):
+            node = md.add(t, 'SHAPE', Shape=shape, Width=.61, Height=.32, Rotation=17.,
+                          CenterX=.92, CenterY=.04, Radius=.08, Sides=7)
+            for port in node.outputs:
+                md.output(t, node, port.name, shape + port.name)
+            shapes.append(node)
+        for op in ('UNION', 'INTERSECTION', 'DIFFERENCE'):
+            node = md.add(t, 'SDF', Operation=op)
+            md.link(t, shapes[1], 1, node, 0)
+            md.link(t, shapes[3], 1, node, 1)
+            for port in node.outputs:
+                md.output(t, node, port.name, op + port.name)
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            for wrap in (True, False):
+                native = md.evaluate(t, 51, 37, wrap=wrap)
+                reference = md.evaluate(t, 51, 37, wrap=wrap, cancel=lambda: False)
+                for key in native:
+                    np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
+            self.assertEqual(run.call_count, 2)
+
     def test_native_histogram(self):
         from unittest.mock import patch
         import _bpy

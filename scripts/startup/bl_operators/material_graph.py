@@ -128,7 +128,7 @@ _OP = {name: index for index, name in enumerate("""
     NORMALIZE LENGTH SCALAR_PORT
     NOISE DIRECTIONAL FRACTAL CLOUDS GRUNGE CELLS CELL_EDGE CELL_ID PATTERN
     GRAY RAMP CURVE GRADIENT SELECT_COLOR SWATCH HUE ADJUST IMAGE
-    COMPONENT COMBINE SET_ALPHA BLEND MASK_COMBINE HEIGHT_WEIGHT CROSSFADE WEATHER_WEIGHT WEATHER AFFINE POLAR MAPPED NORMAL_BLEND EDGE_DETECT RELIEF HEIGHT_NORMAL CURVATURE HEIGHT_AO
+    COMPONENT COMBINE SET_ALPHA BLEND MASK_COMBINE HEIGHT_WEIGHT CROSSFADE WEATHER_WEIGHT WEATHER AFFINE POLAR MAPPED NORMAL_BLEND SHAPE SHAPE_MASK EDGE_DETECT RELIEF HEIGHT_NORMAL CURVATURE HEIGHT_AO
     GAUSSIAN_BLUR SHARPEN HIGH_PASS CAVITY DIRECTIONAL_BLUR SLOPE_BLUR
     WARP DIRECTIONAL_WARP VECTOR_WARP DISPLACE SWIRL
     DISTANCE INSIDE OUTSIDE DILATE ERODE OUTLINE BEVEL COMPONENTS FLOOD_FILL
@@ -146,7 +146,7 @@ _LABELS = {'COMPONENTS', 'FLOOD_FILL'}
 _NEIGHBORHOOD = _LABELS | _MORPHOLOGY | _FILTERS | {key + '_COLOR' for key in _FILTERS} | {'CAVITY'}
 _ISLANDS = {'ISLAND_RANDOM', 'ISLAND_BOUNDS', 'ISLAND_CENTROID', 'ISLAND_GRADIENT', 'ISLAND_COLOR'}
 _SPATIAL = {'HISTOGRAM'} | _ISLANDS | _NEIGHBORHOOD | _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
-_NATIVE = {'NORMAL_BLEND'} | _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
+_NATIVE = {'NORMAL_BLEND', 'SHAPE', 'SDF'} | _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
 
 
@@ -156,6 +156,7 @@ def native_fields(plan, ctx, overrides, *, external=None):
                  (external is None or getattr(node, 'op', '') not in _SPATIAL)) or
                 OPERATIONS[node.op].fn.__module__ not in {__package__ + '.material_sources',
                                                           __package__ + '.material_noise',
+                                                          __package__ + '.material_shapes',
                                                           __package__ + '.material_tone',
                                                           __package__ + '.material_transforms',
                                                           __package__ + '.material_filters_nodes'}
@@ -381,6 +382,35 @@ def native_fields(plan, ctx, overrides, *, external=None):
         elif op in {'BLEND', 'ALPHA'}:
             modes = ('MIX', 'MULTIPLY', 'SCREEN', 'OVERLAY', 'ADD', 'SUBTRACT', 'MIN', 'MAX', 'DIFFERENCE')
             result = emit('BLEND', *args, params=(modes.index(p.get('Mode', 'MIX')), p['Opacity']))
+        elif op in {'SHAPE', 'SDF'}:
+            unit = min(ctx.width, ctx.height)
+            if op == 'SHAPE':
+                kind = ('RECTANGLE', 'ELLIPSE', 'POLYGON', 'STAR', 'CAPSULE').index(p['Shape'])
+                w, h = p['Width']*ctx.width*.5, p['Height']*ctx.height*.5
+                angle = math.radians(p['Rotation'])
+                c, s = math.cos(angle), math.sin(angle)
+                control = emit('CONSTANT', params=(c, s, p['Radius']*unit, p['Sides']))
+
+                def copies(center, size, extent):
+                    yield center
+                    if ctx.wrap and center < extent:
+                        yield center + size
+                    if ctx.wrap and center + extent > size:
+                        yield center - size
+
+                distance = None
+                for tx in copies(p['CenterX']*ctx.width, ctx.width, abs(c)*w + abs(s)*h + p['Feather']):
+                    for ty in copies(p['CenterY']*ctx.height, ctx.height, abs(s)*w + abs(c)*h + p['Feather']):
+                        box = emit('CONSTANT', params=(.5-tx, .5-ty, w, h))
+                        d = emit('SHAPE', box, control, params=(kind, p['Inner'], unit))
+                        distance = d if distance is None else emit('MIN', distance, d)
+            else:
+                a, b = args
+                if p['Operation'] == 'DIFFERENCE':
+                    b = emit('SUBTRACT', -1, b)
+                distance = emit('MIN' if p['Operation'] == 'UNION' else 'MAX', a, b)
+            registers[node.outputs[1]] = distance
+            result = emit('SHAPE_MASK', distance, params=(unit / p['Feather'],))
         elif op == 'NORMAL_BLEND':
             result = emit(op, *args, params=(p['Strength'], -1 if p['Format'] == 'DIRECTX' else 1))
         elif op == 'MASK_COMBINE':

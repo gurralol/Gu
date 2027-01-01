@@ -181,7 +181,8 @@ tests. This is a static baseline. Runtime comparisons follow in 14.2 and 14.3.
 - [x] 17.3am Label connected components and flood fill with exact 32-bit region identities across seams.
 - [x] 17.3an Compute island centroids, bounds, gradients, random fields and average or generated colors with full integer labels.
 - [x] 17.3ao Move histogram reduction, visualization, normalization and equalization to a budgeted native graph stage.
-- [ ] 17.3ap Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
+- [x] 17.3ap Compile five analytic shapes and signed distance combinations with periodic copies and feathered masks.
+- [ ] 17.3aq Port remaining procedural sources, generators, filters and stylization in independently tested families. Share kernels across Designer, viewport, baking and export. Verify object-dependent mapping, live surface patterns and sculpt-driven masks. Preserve procedural editability.
 - [x] 17.4a Replace whole-image polling on native diagnostic previews with source revisions and dirty rectangles. Invalidate on external edits, image reload, undo and dependency changes. Compare randomized incremental edits against full recomputation after every operation, including cache eviction and disabled caching.
 - [x] 17.4b Refresh live shader images incrementally on stroke completion, layer changes, undo, redo and file writes. Check multiple tiles, replay and edited outputs.
 - [x] 17.4c Use a derivative halo for tangent normals and invalidate only affected wrapped regions. Check incremental normals, brush boundaries and undo against full results.
@@ -1010,6 +1011,8 @@ This is a diagnostic compositor measurement on one RTX 4070.
 17.3an — 23 graph tests and 15 Designer CTests passed. Compared wrapped and unwrapped island outputs, seam crossings and empty labels. Random values matched exactly for adjacent labels above 2^24 and the maximum uint32 label.
 
 17.3ao — 24 Designer cases and 15 CTests passed. All three histogram modes and both output ports matched exactly on flat and signed data with 2, 17 and 1024 bins.
+
+17.3ap — 25 graph tests and 15 Designer CTests passed. All shape mask and distance outputs matched within 1e-5 for rotated, off-center and wrapped primitives, union, intersection and subtraction.
 
 ## Part II — Harden and optimize native sculpt layers
 
