@@ -25,7 +25,8 @@ enum class Op {
   HeightWeight, Crossfade, WeatherWeight, Weather, Affine, Polar, Mapped, NormalBlend,
   Edge, Relief, HeightNormal, Curvature, HeightAO,
   Gaussian, Sharpen, HighPass, Cavity, DirectionalBlur, SlopeBlur,
-  Warp, DirectionalWarp, VectorWarp, Displace, Swirl, Count
+  Warp, DirectionalWarp, VectorWarp, Displace, Swirl,
+  Distance, Inside, Outside, Dilate, Erode, Outline, Bevel, Count
 };
 
 struct Instruction {
@@ -549,6 +550,121 @@ inline float4 distort(const Span<Field> fields, const Instruction &op, const int
   return row(low.y) * (1 - f.y) + row(low.y + 1) * f.y;
 }
 
+/* Exact squared Euclidean distances. Sweep the rows, then find the lower
+ * envelope of the vertical parabolas. Process opposite polarities separately
+ * to keep only one scratch image. A periodic axis uses the center copy. */
+inline const char *morphology(const Instruction &op, const Field &src, Output &out, int64_t budget)
+{
+  const int w = src.width, h = src.height;
+  const bool wrap = op.params.y != 0;
+  const float threshold = op.params.z, scale = op.params.w;
+  if (out.components != 1 || src.components != 1 || !std::isfinite(threshold) ||
+      !(std::isfinite(scale) && scale >= 0)) {
+    return "Invalid material distance inputs";
+  }
+  const auto inside = [&](int i) { return src.pixels[i] >= threshold; };
+  const bool first = inside(0);
+  bool uniform = true;
+  for (int i = 1; i < w * h; i++) {
+    if (inside(i) != first) {
+      uniform = false;
+      break;
+    }
+  }
+  const auto result = [&](float distance) {
+    switch (op.op) {
+      case Op::Distance: return distance * scale;
+      case Op::Inside: return std::max(0.0f, distance) * scale;
+      case Op::Outside: return std::max(0.0f, -distance) * scale;
+      case Op::Outline: return float(!uniform && std::abs(distance) <= scale);
+      default: break;
+    }
+    if (uniform || !scale) {
+      return float(distance > 0);
+    }
+    if (op.op == Op::Bevel) {
+      const float t = std::clamp((distance - .5f) / scale, 0.0f, 1.0f);
+      return t * t * (3 - 2 * t);
+    }
+    return float(op.op == Op::Erode ? distance > scale : distance >= -scale);
+  };
+  if (uniform) {
+    out.data.fill(result(std::hypot(float(w), float(h)) * (first ? 1 : -1)));
+    return nullptr;
+  }
+  const int lines = wrap ? 3 * h : h;
+  budget -= int64_t(w) * h * sizeof(int);
+  const int64_t per_lane = int64_t(lines) * (sizeof(int) + sizeof(double));
+  if (budget < per_lane) {
+    return "Insufficient working memory for material distance";
+  }
+  const int lanes = int(std::min<int64_t>({w, 32, budget / per_lane}));
+  Array<int> row(w * h), sites(lanes * lines);
+  Array<double> starts(lanes * lines);
+  for (bool target : {true, false}) {
+    threading::parallel_for(IndexRange(h), 8, [&](IndexRange rows) {
+      for (int y : rows) {
+        const int offset = y * w;
+        int distance = w;
+        for (int x = wrap ? -w : 0; x < w; x++) {
+          distance = inside(offset + (x < 0 ? x + w : x)) == target ? 0 : std::min(w, distance + 1);
+          if (x >= 0) {
+            row[offset + x] = distance;
+          }
+        }
+        distance = w;
+        for (int x = (wrap ? 2 * w : w) - 1; x >= 0; x--) {
+          distance = inside(offset + (x >= w ? x - w : x)) == target ? 0 : std::min(w, distance + 1);
+          if (x < w) {
+            row[offset + x] = std::min(row[offset + x], distance);
+          }
+        }
+      }
+    });
+    threading::parallel_for(IndexRange(lanes), 1, [&](IndexRange workers) {
+      for (int lane : workers) {
+        int *site = sites.data() + lane * lines;
+        double *start = starts.data() + lane * lines;
+        for (int x = lane; x < w; x += lanes) {
+          const auto dx = [&](int y) { return row[(y % h) * w + x]; };
+          int top = -1;
+          for (int y = 0; y < lines; y++) {
+            const int d = dx(y);
+            if (d == w) {
+              continue;
+            }
+            double begin = -1e20;
+            while (top >= 0) {
+              const int j = site[top], previous = dx(j);
+              begin = .5 * (y + j + double(d * d - previous * previous) / (y - j));
+              if (begin > start[top]) {
+                break;
+              }
+              top--;
+            }
+            site[++top] = y;
+            start[top] = begin;
+          }
+          int k = 0;
+          for (int y = 0; y < h; y++) {
+            const int i = y * w + x;
+            if (inside(i) == target) {
+              continue;
+            }
+            const int query = wrap ? y + h : y;
+            while (k < top && start[k + 1] <= query) {
+              k++;
+            }
+            const int a = dx(site[k]), b = query - site[k];
+            out.data[i] = result(std::sqrt(float(a * a + b * b)) * (target ? -1 : 1));
+          }
+        }
+      }
+    });
+  }
+  return nullptr;
+}
+
 inline const char *evaluate(const Span<Instruction> program,
                             const int width,
                             const int height,
@@ -579,7 +695,7 @@ inline const char *evaluate(const Span<Instruction> program,
         return "Invalid material derivative input";
       }
     }
-    if (op.op >= Op::Warp &&
+    if (op.op >= Op::Warp && op.op <= Op::Swirl &&
         (p.x != 0 || (op.op != Op::Swirl &&
                       (fields.size() != 2 || fields[1].width != width || fields[1].height != height)) ||
          (op.op == Op::Swirl && (op.a < 0 || op.a >= i || program[op.a].op != Op::Constant ||
@@ -607,11 +723,12 @@ inline const char *evaluate(const Span<Instruction> program,
     }
   }
   for (const Instruction &op : program) {
-    if (op.op >= Op::Gaussian && op.op <= Op::SlopeBlur) {
+    if (op.op >= Op::Distance || (op.op >= Op::Gaussian && op.op <= Op::SlopeBlur)) {
       if (program.size() != 1 || outputs.size() != 1 || op.params.x != 0) {
         return "Isolate neighborhood filters before evaluation";
       }
-      return neighborhood(op, fields, outputs[0], budget);
+      return op.op >= Op::Distance ? morphology(op, fields[0], outputs[0], budget) :
+                                    neighborhood(op, fields, outputs[0], budget);
     }
   }
   std::atomic<bool> invalid = false;

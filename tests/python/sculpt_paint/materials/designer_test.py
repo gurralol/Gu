@@ -245,6 +245,33 @@ class DesignerTest(unittest.TestCase):
             for key in ('orm', 'normal'):
                 np.testing.assert_allclose(data[key], ref[key], atol=1e-6, rtol=0)
 
+    def test_native_distance(self):
+        from unittest.mock import patch
+        import _bpy
+        t = self.tree
+        src = md.add(t, 'SOURCE')
+        split = md.add(t, 'SPLIT')
+        md.link(t, src, 0, split, 0)
+        cases = [('DISTANCE', dict(Mode=mode)) for mode in ('SIGNED', 'INSIDE', 'OUTSIDE')]
+        cases += [('BEVEL', dict(Width=.12, Units='METERS')), ('DILATE', dict(Width=2.)),
+                  ('ERODE', dict(Width=1.)), ('OUTLINE', dict(Width=1.42))]
+        for i, (op, params) in enumerate(cases):
+            node = md.add(t, op, **params)
+            md.link(t, split, 0, node, 0)
+            md.output(t, node, 0, 'distance' + str(i))
+        image = np.zeros((17, 33, 4), dtype='f')
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            for pixels in (image, 1-image, np.random.default_rng(815).random(image.shape, dtype='f')):
+                if pixels is image:
+                    pixels[0, 0] = 1
+                    pixels[3:9, 14:31] = 1
+                for wrap in (True, False):
+                    native = md.evaluate(t, 33, 17, wrap=wrap, source=pixels)
+                    reference = md.evaluate(t, 33, 17, wrap=wrap, source=pixels, cancel=lambda: False)
+                    for key in native:
+                        np.testing.assert_allclose(native[key], reference[key], atol=1e-6, rtol=0, err_msg=key)
+            self.assertEqual(run.call_count, 54)
+
     def test_native_warp(self):
         from unittest.mock import patch
         import _bpy
