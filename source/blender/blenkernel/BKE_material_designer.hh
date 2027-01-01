@@ -28,7 +28,7 @@ enum class Op {
   Gaussian, Sharpen, HighPass, Cavity, DirectionalBlur, SlopeBlur,
   Warp, DirectionalWarp, VectorWarp, Displace, Swirl,
   Distance, Inside, Outside, Dilate, Erode, Outline, Bevel, Components, Flood,
-  IslandRandom, IslandBounds, IslandCentroid, IslandGradient, IslandColor, Histogram, Count
+  IslandRandom, IslandBounds, IslandCentroid, IslandGradient, IslandColor, Histogram, Grid, Count
 };
 
 struct Instruction {
@@ -973,6 +973,170 @@ inline const char *histogram(const Instruction &op, const Field &src, MutableSpa
   return nullptr;
 }
 
+/* Each stamp has a stable grid identity. Periodic copies compete by rank,
+ * then coverage and relief, independent of the order in which they arrive. */
+inline const char *distribution(Span<Instruction> program, Span<Field> fields,
+                                MutableSpan<Output> outputs, int64_t budget)
+{
+  if (program.size() != 5 || program.last().params.x != 0) {
+    return "Invalid material grid";
+  }
+  for (const Instruction &op : program.take_front(4)) {
+    if (op.op != Op::Constant) {
+      return "Expected constant grid settings";
+    }
+  }
+  const float4 grid = program[0].params, jitter = program[1].params;
+  const float4 stamp = program[2].params, key = program[3].params;
+  const float4 params = program.last().params;
+  const bool wrap = params.y, sampler = params.z == 1, weave = params.z == 2;
+  const bool random = key.z;
+  if (!(grid.x >= 1 && grid.x <= 128 && grid.y >= 1 && grid.y <= 128 &&
+        grid.z >= .01f && grid.z <= 2 && grid.w >= 0 && grid.w <= 1 &&
+        jitter.x >= 0 && jitter.x <= 1 && std::abs(jitter.y) <= 360 &&
+        std::abs(jitter.z) <= 180 && jitter.w >= 0 && jitter.w <= 1 &&
+        stamp.x >= 0 && stamp.x <= 5 && stamp.y >= 0 && stamp.y <= 1 &&
+        stamp.z >= 0 && stamp.z <= 1 && stamp.w >= 1 && stamp.w <= 8 &&
+        key.x >= 0 && key.x <= 65535 && key.y >= 0 && key.y <= 65535) ||
+      fields.size() != (sampler ? 3 : 2) || outputs.size() != (weave ? 4 : 3)) {
+    return "Invalid material grid inputs";
+  }
+  const int w = fields[0].width, h = fields[0].height;
+  for (const Field &field : fields) {
+    if (field.width != w || field.height != h || field.components != 1 || field.ids) {
+      return "Expected scalar material grid fields";
+    }
+  }
+  for (Output &out : outputs) {
+    if (out.components != 1) {
+      return "Expected scalar material grid outputs";
+    }
+    out.data.fill(0);
+  }
+  const int cols = int(grid.x), rows = int(grid.y), cells = cols * rows;
+  if (budget < int64_t(w) * h * 4 + cells * 12) {
+    return "Insufficient working memory for material grid";
+  }
+  const int run = int(stamp.w);
+  const uint32_t seed = uint32_t(key.x) | (uint32_t(key.y) << 16);
+  const double sx = double(w) / cols, sy = double(h) / rows;
+  Array<int> depth(w * h, 0), rank(cells);
+  const auto variation = [&](int i, int stream) {
+    return double(material_fields::variation(i % cols, i / cols, seed, stream));
+  };
+  if (random) {
+    Array<int> order(cells);
+    Array<float> scores(cells);
+    for (int i = 0; i < cells; i++) {
+      order[i] = i;
+      scores[i] = float(variation(i, 6));
+    }
+    std::sort(order.begin(), order.end(), [&](int a, int b) {
+      return scores[a] == scores[b] ? a < b : scores[a] < scores[b];
+    });
+    for (int i = 0; i < cells; i++) {
+      rank[order[i]] = i + 1;
+    }
+  }
+  const auto copies = [&](double center, double radius, int size, auto fn) {
+    const int first = wrap ? int(std::floor((-radius - center) / size)) + 1 : 0;
+    const int last = wrap ? int(std::ceil((size + radius - center) / size)) - 1 : 0;
+    for (int k = first; k <= last; k++) {
+      const double origin = center + k * size;
+      fn(k, float(.5 - origin), std::max(0, int(std::floor(origin - radius))),
+         std::min(size, int(std::ceil(origin + radius))));
+    }
+  };
+  MutableSpan<float> height = outputs[0].data, coverage = outputs[1].data, ids = outputs[2].data;
+  const auto saturate = [](float t) { return std::clamp(t, 0.0f, 1.0f); };
+  for (int i = 0; i < cells; i++) {
+    const int col = i % cols, row = i / cols;
+    const double cx = (col + .5 + (row % 2) * grid.w + (variation(i, 1) - .5) * jitter.x) * sx;
+    const double cy = (row + .5 + (variation(i, 2) - .5) * jitter.x) * sy;
+    const int px = wrap ? int(cx) % w : std::min(w - 1, int(cx));
+    const int py = wrap ? int(cy) % h : std::min(h - 1, int(cy));
+    if (variation(i, 3) >= fields[0].pixels[py * w + px]) {
+      continue;
+    }
+    const double r = .5 * grid.z * (1 - variation(i, 4) * jitter.w);
+    const double angle = (jitter.y + (variation(i, 5) * 2 - 1) * jitter.z) * M_PI / 180;
+    const float c = float(std::cos(angle)), s = float(std::sin(angle));
+    const double extent = (std::abs(std::cos(angle)) + std::abs(std::sin(angle))) * r;
+    const float scale = float(std::min(sx, sy) * r);
+    const int crossing = material_fields::wrap(col - row, 2 * run);
+    copies(cx, sx * extent + .5, w, [&](int kx, float ox, int x0, int x1) {
+      copies(cy, sy * extent + .5, h, [&](int ky, float oy, int y0, int y1) {
+        const int priority = random ? rank[i] :
+            (row + (4 + ky) * rows) * (8 * cols) + col + (4 + kx) * cols + 1;
+        for (int y = y0; y < y1; y++) {
+          const float v = (y + oy) / float(sy * r);
+          for (int x = x0; x < x1; x++) {
+            const int index = y * w + x;
+            if (priority < depth[index]) {
+              continue;
+            }
+            const float u = (x + ox) / float(sx * r);
+            const float a = c * u + s * v, b = c * v - s * u;
+            float mask, z = 1;
+            if (weave || sampler) {
+              mask = saturate((1 - std::max(std::abs(a), std::abs(b))) * scale + .5f);
+              if (sampler) {
+                mask *= saturate(fields[2].mapped(float2(a, b) * .5f + .5f, false, false).x);
+              }
+              else {
+                const bool horizontal = crossing < run;
+                const float along = horizontal ? a : b, across = horizontal ? b : a;
+                const int step = horizontal ? crossing : 2 * run - 1 - crossing;
+                const auto profile = [&](float t) {
+                  t /= .94f;
+                  return std::sqrt(std::max(0.0f, 1 - t * t));
+                };
+                const float phase = (2 * step + along + 1) / run - 1;
+                z = std::max(.25f * profile(along),
+                             (.76f + .24f * std::cos(float(M_PI) * phase)) * profile(across));
+                mask *= saturate((.94f - std::min(std::abs(a), std::abs(b))) * scale + .5f);
+              }
+            }
+            else {
+              const bool scale_shape = stamp.x == 5;
+              const float d = scale_shape ? std::hypot(a * (1.17f - .38f * b), b) - 1 :
+                  distance(Primitive(int(stamp.x)), a, b, 1, 1, stamp.y, 6, 1);
+              mask = saturate(.5f - d * scale);
+              if (stamp.z) {
+                z = saturate(-d / stamp.z);
+              }
+              if (scale_shape) {
+                z *= .6f - .34f * b + .06f * std::cos(8 * a);
+              }
+            }
+            if (mask > 0 && (priority > depth[index] || mask > coverage[index] ||
+                             (mask == coverage[index] && z > height[index]))) {
+              depth[index] = priority;
+              coverage[index] = mask;
+              height[index] = z;
+              ids[index] = float(i + 1);
+              if (weave) {
+                outputs[3].data[index] = float(crossing >= run);
+              }
+            }
+          }
+        }
+      });
+    });
+  }
+  for (int i : coverage.index_range()) {
+    coverage[i] *= saturate(fields[1].pixels[i]);
+    height[i] *= coverage[i];
+    if (!coverage[i]) {
+      ids[i] = 0;
+      if (weave) {
+        outputs[3].data[i] = 0;
+      }
+    }
+  }
+  return nullptr;
+}
+
 inline const char *evaluate(const Span<Instruction> program,
                             const int width,
                             const int height,
@@ -1033,6 +1197,9 @@ inline const char *evaluate(const Span<Instruction> program,
         out.index >= program.size() || out.data.size() != count * out.components) {
       return "Invalid material output";
     }
+  }
+  if (program.last().op == Op::Grid) {
+    return distribution(program, fields, outputs, budget);
   }
   if (program.last().op == Op::Histogram) {
     if (program.size() != 1 || program.last().params.x != 0) {

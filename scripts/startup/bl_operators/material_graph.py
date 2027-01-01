@@ -132,7 +132,7 @@ _OP = {name: index for index, name in enumerate("""
     GAUSSIAN_BLUR SHARPEN HIGH_PASS CAVITY DIRECTIONAL_BLUR SLOPE_BLUR
     WARP DIRECTIONAL_WARP VECTOR_WARP DISPLACE SWIRL
     DISTANCE INSIDE OUTSIDE DILATE ERODE OUTLINE BEVEL COMPONENTS FLOOD_FILL
-    ISLAND_RANDOM ISLAND_BOUNDS ISLAND_CENTROID ISLAND_GRADIENT ISLAND_COLOR HISTOGRAM
+    ISLAND_RANDOM ISLAND_BOUNDS ISLAND_CENTROID ISLAND_GRADIENT ISLAND_COLOR HISTOGRAM GRID
 """.split())}
 _NOISE = {'NOISE', 'DIRECTIONAL', 'FRACTAL', 'CLOUDS', 'GRUNGE', 'CELLS', 'PATTERN'}
 _TONE = {'LEVELS', 'SCAN', 'RANGE_SELECT', 'CURVES', 'GRADIENT_MAP', 'PALETTE', 'COLOR_ADJUST'}
@@ -145,7 +145,8 @@ _MORPHOLOGY = {'DISTANCE', 'DILATE', 'ERODE', 'OUTLINE', 'BEVEL'}
 _LABELS = {'COMPONENTS', 'FLOOD_FILL'}
 _NEIGHBORHOOD = _LABELS | _MORPHOLOGY | _FILTERS | {key + '_COLOR' for key in _FILTERS} | {'CAVITY'}
 _ISLANDS = {'ISLAND_RANDOM', 'ISLAND_BOUNDS', 'ISLAND_CENTROID', 'ISLAND_GRADIENT', 'ISLAND_COLOR'}
-_SPATIAL = {'HISTOGRAM'} | _ISLANDS | _NEIGHBORHOOD | _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
+_GRID = {'BRICK', 'TILE_GENERATOR', 'TILE_SAMPLER', 'WEAVE', 'SPLATTER'}
+_SPATIAL = _GRID | {'HISTOGRAM'} | _ISLANDS | _NEIGHBORHOOD | _DERIVATIVES | {'TRANSFORM', 'MIRROR', 'CROP', 'REPEAT', 'POLAR'}
 _NATIVE = {'NORMAL_BLEND', 'SHAPE', 'SDF'} | _BUNDLES | _TONE | _NOISE | _COMPOSITE | {'IMAGE', 'SOURCE', 'MESH_MAP', 'CONSTANT', 'COLOR', 'UV', 'COORDINATES', 'MATH', 'VECTOR_MATH', 'COMPARE', 'SWITCH',
            'REMAP', 'CLAMP'}
 
@@ -157,6 +158,7 @@ def native_fields(plan, ctx, overrides, *, external=None):
                 OPERATIONS[node.op].fn.__module__ not in {__package__ + '.material_sources',
                                                           __package__ + '.material_noise',
                                                           __package__ + '.material_shapes',
+                                                          __package__ + '.material_distribution',
                                                           __package__ + '.material_tone',
                                                           __package__ + '.material_transforms',
                                                           __package__ + '.material_filters_nodes'}
@@ -248,6 +250,23 @@ def native_fields(plan, ctx, overrides, *, external=None):
     for node, ports in plan.steps.items():
         p = node_settings(node, overrides)
         op = node.op
+        if op in _GRID:
+            for name in ('Density', 'Mask', 'Pattern'):
+                if name in external:
+                    if external[name] is None:
+                        raise ValueError(f"{node.name} · Connect a grayscale source to {name}")
+                    inputs[name] = (len(inputs), np.ascontiguousarray(external[name], dtype=np.float32))
+            seed = int(ctx.seed) + p['Seed']
+            shape = ('RECTANGLE', 'ELLIPSE', 'HEXAGON', 'STAR', 'CAPSULE', 'SCALE').index(p.get('Shape', 'RECTANGLE'))
+            emit('CONSTANT', params=(p['Columns'], p['Rows'], p['Scale'], p['Offset']))
+            emit('CONSTANT', params=(p['Scatter'], p['Rotation'], p['RotationJitter'], p['ScaleJitter']))
+            emit('CONSTANT', params=(shape, p.get('Radius', 0), p.get('Bevel', 0), p.get('Twill', 1)))
+            emit('CONSTANT', params=(seed & 65535, (seed >> 16) & 65535, p['Order'] == 'RANDOM'))
+            kind = 1 if op == 'TILE_SAMPLER' else 2 if op == 'WEAVE' else 0
+            index = emit('GRID', params=(0, ctx.wrap, kind))
+            for port in node.outputs:
+                registers[port] = index
+            continue
         if op == 'HISTOGRAM':
             inputs[node] = (0, np.ascontiguousarray(external['Value'], dtype=np.float32))
             mode = ('EQUALIZE', 'NORMALIZE', 'ORIGINAL').index(p['Mode'])

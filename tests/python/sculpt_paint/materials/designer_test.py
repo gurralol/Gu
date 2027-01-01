@@ -245,6 +245,36 @@ class DesignerTest(unittest.TestCase):
             for key in ('orm', 'normal'):
                 np.testing.assert_allclose(data[key], ref[key], atol=1e-6, rtol=0)
 
+    def test_native_distribution(self):
+        from unittest.mock import patch
+        import _bpy
+        t = self.tree
+        src = md.add(t, 'SOURCE')
+        split = md.add(t, 'SPLIT')
+        md.link(t, src, 0, split, 0)
+        cases = [('BRICK', {}), ('TILE_SAMPLER', {}), ('SPLATTER', dict(Shape='SCALE')),
+                 ('WEAVE', dict(Twill=3)), ('TILE_GENERATOR', dict(Shape='HEXAGON')),
+                 ('TILE_GENERATOR', dict(Shape='CAPSULE')), ('SPLATTER', dict(Shape='ELLIPSE'))]
+        for i, (op, params) in enumerate(cases):
+            node = md.add(t, op, Columns=5, Rows=7, Scale=1.48, Rotation=13., Scatter=.42, **params)
+            md.link(t, split, 0, node, 'Density')
+            md.link(t, split, 1, node, 'Mask')
+            if op == 'TILE_SAMPLER':
+                md.link(t, split, 2, node, 'Pattern')
+            for port in node.outputs:
+                md.output(t, node, port.name, op + str(i) + port.name)
+        pixels = np.random.default_rng(814).random((53, 75, 4), dtype='f')
+        with patch.object(_bpy, '_material_program', wraps=_bpy._material_program) as run:
+            for wrap in (True, False):
+                native = md.evaluate(t, 75, 53, wrap=wrap, source=pixels)
+                reference = md.evaluate(t, 75, 53, wrap=wrap, source=pixels, cancel=lambda: False)
+                for key in native:
+                    if key.endswith('ID'):
+                        np.testing.assert_array_equal(native[key], reference[key], err_msg=key)
+                    else:
+                        np.testing.assert_allclose(native[key], reference[key], atol=1e-5, rtol=0, err_msg=key)
+            self.assertEqual(run.call_count, 18)
+
     def test_native_shapes(self):
         from unittest.mock import patch
         import _bpy
