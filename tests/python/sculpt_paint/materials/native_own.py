@@ -266,6 +266,49 @@ def choose():
         assert cancelled(bpy.ops.material.library_use, key=key('rust'))
 
 
+def brushes():
+    """A brush is saved with its stamp, and can be used after the original is gone."""
+    with Own() as own:
+        bpy.ops.object.mode_set(mode='TEXTURE_PAINT')
+        paint_settings = bpy.context.tool_settings.image_paint
+        image = bpy.data.images.new("Star", 32, 32, alpha=True)
+        image.pixels[:] = [.5]*32*32*4
+        image.pack()
+        texture = bpy.data.textures.new("Star", type='IMAGE')
+        texture.image = image
+        brush = paint_settings.brush.copy()
+        brush.name = "Star Brush"
+        brush.asset_mark()
+        brush.mask_texture, brush.stroke_method, brush.use_unified_size = texture, 'ANCHORED', False
+        brush.size = 77
+        assert bpy.ops.brush.asset_activate(
+            asset_library_type='LOCAL', relative_asset_identifier='Brush/Star Brush') == {'FINISHED'}
+        counts = [len(getattr(bpy.data, name)) for name in ('brushes', 'textures', 'images')]
+        assert bpy.ops.material.library_save_brush(title="My Star") == {'FINISHED'}
+        assert counts == [len(getattr(bpy.data, name)) for name in ('brushes', 'textures', 'images')]
+        assert paint_settings.brush == brush and brush.name == "Star Brush"
+        item = own.check_files()['my-star']
+        assert item['kind'] == 'brush' and [i['role'] for i in item['images']] == ['tip_mask']
+        # The current brush can itself come from a library.
+        use('my-star')
+        assert paint_settings.brush.name == "My Star" and paint_settings.brush.size == 77
+        assert paint_settings.brush.mask_texture.image.packed_file
+        assert bpy.ops.material.library_save_brush(title="Again") == {'FINISHED'}
+        assert len(own.check_files()['again']['images']) == 1
+        # The brushes of Gu keep their tip and picture.
+        for name in ("Chalk", "Ink"):
+            assert bpy.ops.brush.asset_activate(
+                asset_library_type='ESSENTIALS',
+                relative_asset_identifier='brushes/blendphys_stylized.blend/Brush/' + name) == {'FINISHED'}
+            contrast = paint_settings.brush.texture_paint_settings.grain_contrast
+            assert bpy.ops.material.library_save_brush(title="My " + name) == {'FINISHED'}
+            assert len(own.check_files()['my-' + name.lower()]['images']) == 1
+            use('my-' + name.lower())
+            assert paint_settings.brush.name == "My " + name
+            assert paint_settings.brush.texture_paint_settings.grain_contrast == contrast
+            assert paint_settings.brush.mask_texture.image.packed_file
+
+
 def share():
     """The library becomes one file that another computer can add, also after it changed."""
     with Own() as own:
@@ -321,7 +364,7 @@ def recipe():
 
 if __name__ == '__main__':
     tests = dict(roundtrip=roundtrip, painting=painting, masks=masks, update=update, choose=choose, recipe=recipe,
-                 share=share)
+                 brushes=brushes, share=share)
     for name in sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else tests:
         tests[name]()
         print("PASS", name)

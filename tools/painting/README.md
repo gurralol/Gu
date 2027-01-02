@@ -11,7 +11,8 @@ The Image Editor has the same tabs in Paint mode. Hold the mouse over a picture 
 | Blend | **Soft Blender** for smooth borders. **Bristle Blender** for streaky ones. **Wet Paint** adds color that mixes with what is below |
 | Erase | **Soft Eraser** to fade out. **Dry Eraser** to scratch paint away. The stock erasers are here too |
 
-Use Duplicate Asset to keep a custom version in your own asset library. The first version of the brushes is still
+To keep a brush you changed, choose **Save to My Brushes...** in the brush menu. It gets a **My Brushes** tab in the
+shelf, and is part of My Library when you share that. The first version of the brushes is still
 there: open the menu at the left of the tabs and turn on **Stylized Painting → Earlier Versions**. Files that use
 Tapered Ink, Crosshatch, Flat Bristle and the other old names find them there.
 

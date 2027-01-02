@@ -116,14 +116,10 @@ control an artist can reach and a passing check.
 - [x] B3.3 Material shelf with search, favorites, preview and drag and drop.
 - [x] B3.4 Create smart materials and masks from layers, with independent instances, replace, update and reset.
 - [x] B3.5 Publish materials and masks to a local library, and share it as one file. The item types for Designer
-      graphs stay free. Saving brushes is part of the brush library plan, see below.
+      graphs stay free. Saving brushes came with the brush library, see `BRUSHES_PLAN.md`.
 - [ ] B3.6 Optional online libraries.
 
-Notes for the brush library plan. Saving the current brush was finished with a passing background test, then set
-aside. It is on the local branch `wip/painting-b3.5-save-brush` and was never opened in a window. It adds
-`material.library_save_brush` and `brush_picture` to `paint_own.py`, a button to `paint_shelf.py` and the test
-`brushes` to `native_own.py`. All of these are in `scripts/startup/bl_operators/` and
-`tests/python/sculpt_paint/materials/`. Brush work can reuse:
+Notes for more brush work, see `BRUSHES_PLAN.md`. It can reuse:
 
 - `paint_shelf.py`: the asset shelf popover, categories, search, favorites, recent items, click and drag, and
   `equip`, which puts a stamp, decal or surface texture on a copy of the current brush.

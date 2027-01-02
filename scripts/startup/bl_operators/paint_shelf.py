@@ -624,9 +624,12 @@ def draw_items(layout, context, label, keys):
 
 def draw_save(layout, context):
     layer = selected_layer(painted(context).native_paint)
+    row = layout.row(align=True)
     if layer:
-        layout.operator("material.library_save", text=rpt_("Save {:s} for Reuse...").format(layer.name),
-                        icon='FILE_TICK', translate=False).kind = 'smart'
+        row.operator("material.library_save", text=rpt_("Save {:s} for Reuse...").format(layer.name),
+                     icon='FILE_TICK', translate=False).kind = 'smart'
+    if context.mode == 'PAINT_TEXTURE':
+        row.operator("material.library_save_brush", text="Save Brush...", icon='BRUSH_DATA')
 
 
 def draw_library(layout, context):

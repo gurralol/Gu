@@ -59,6 +59,10 @@ class VIEW3D_MT_brush_context_menu(Menu):
             layout.label(text="No brush selected", icon='STATUS_INFO')
             return
 
+        if context.mode == 'PAINT_TEXTURE' or getattr(context.space_data, "ui_mode", "") == 'PAINT':
+            layout.operator("material.library_save_brush", text="Save to My Brushes...", icon='FILE_TICK')
+            layout.separator()
+
         if brush.library and brush.library.is_editable:
             layout.operator("brush.asset_save_as", text="Duplicate Asset...", icon='DUPLICATE')
             layout.operator("brush.asset_delete", text="Delete Asset")

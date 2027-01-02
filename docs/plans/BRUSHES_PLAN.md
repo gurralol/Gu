@@ -8,7 +8,8 @@ Gustav chose the looks and approved building on 2027-01-02.
 - [x] 1. **The twenty brushes.** Merge, rename, improve and add brushes, with pictures painted by the brushes
       themselves under drawn tools, and tabs for the groups at the front of the shelf. The first versions stay in
       a group of their own, so older files find their brushes.
-- [ ] 2. **Save your own brushes** in the personal library, next to materials and masks.
+- [x] 2. **Save your own brushes** in the personal library, next to materials and masks, with a My Brushes tab
+      in the shelf. Save Brush... is in the Material Library section, and Save to My Brushes... in the brush menu.
 - [ ] 3. **Themed packs** with the best of the 80 older brushes in the material library. Ask before starting.
 
 ## Decisions

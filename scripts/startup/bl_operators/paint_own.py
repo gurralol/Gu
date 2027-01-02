@@ -17,7 +17,7 @@ from . import material_pack as packs, paint_packs, paint_smart
 
 FOLDER = 'own'
 NAME = "My Library"
-CATALOGS = {'smart': NAME + "/Smart Materials", 'mask': NAME + "/Masks"}
+CATALOGS = {'smart': NAME + "/Smart Materials", 'mask': NAME + "/Masks", 'brush': NAME + "/My Brushes"}
 
 
 # Files
@@ -223,6 +223,36 @@ def photograph(context, size=1024):
     return values.reshape(size, size, 4)[..., :3]
 
 
+def brush_picture(brush, size=1024, small=256):
+    """What the brush shows in its own shelf, or else its tip."""
+    import numpy as np
+    for block in (brush, brush.texture or brush.mask_texture):
+        preview = block.preview if block else None
+        if block == brush and preview and min(preview.image_size) >= 64:
+            width, height = preview.image_size
+            values = np.empty(width*height*4, np.float32)
+            preview.image_pixels_float.foreach_get(values)
+        elif block != brush and getattr(block, 'image', None) and min(block.image.size) > 0:
+            width, height = block.image.size
+            values = paint_smart.pixels_of(block.image)
+        else:
+            continue
+        values = values.reshape(height, width, 4)
+        values = values[np.arange(small)*height//small][:, np.arange(small)*width//small]
+        if values[..., 3].max() > 0:
+            values = values[..., :3]*values[..., 3:] + .12*(1-values[..., 3:])
+            break
+    else:
+        # A round tip with the hardness of the brush.
+        axis = (np.arange(small)+.5)/small*2-1
+        distance = np.hypot(*np.meshgrid(axis, axis))/.8
+        hard = min(brush.hardness, .97)
+        tip = np.clip((1-distance)/(1-hard), 0, 1)
+        values = np.repeat((.12 + .75*tip*tip*(3-2*tip))[..., None], 3, axis=2)
+    values = (np.clip(values, 0, 1)*255).astype(np.uint8)
+    return values.repeat(size//small, axis=0).repeat(size//small, axis=1)
+
+
 # Operators
 
 def source_item(context, mat, uid):
@@ -362,6 +392,70 @@ class MATERIAL_OT_library_save(bpy.types.Operator):
                      source=names.get(row['source'], "")) for row in rows]
 
 
+class MATERIAL_OT_library_save_brush(bpy.types.Operator):
+    """Save the current brush with its settings, texture and stamp. It appears in the My Brushes tab of the brush shelf"""
+    bl_idname = "material.library_save_brush"
+    bl_label = "Save Brush to My Library"
+
+    title: StringProperty(name="Name", maxlen=60, options={'SKIP_SAVE'})
+
+    @classmethod
+    def poll(cls, context):
+        return bool(context.tool_settings.image_paint and context.tool_settings.image_paint.brush)
+
+    def invoke(self, context, _event):
+        self.title = context.tool_settings.image_paint.brush.name[:60]
+        return context.window_manager.invoke_props_dialog(self, width=320, confirm_text="Save")
+
+    def draw(self, _context):
+        draw_name(self.layout, self)
+
+    def execute(self, context):
+        title = self.title.strip()
+        if not title:
+            self.report({'WARNING'}, "Enter a name")
+            return {'CANCELLED'}
+        source = context.tool_settings.image_paint.brush
+        made = []
+
+        def local(block):
+            copy = paint_smart.duplicate(block) if isinstance(block, bpy.types.Image) else block.copy()
+            made.append(copy)
+            if copy.asset_data:
+                copy.asset_clear()
+            if isinstance(copy, bpy.types.Image):
+                # The picture is packed, and where it came from means nothing elsewhere.
+                copy.filepath_raw = ""
+                for file in copy.packed_files:
+                    file.filepath = ""
+            return copy
+        try:
+            picture = brush_picture(source)
+            brush = local(source)
+            for key in list(brush.keys()):
+                if key.startswith("paint_stamp_"):
+                    del brush[key]
+            for name in ('texture', 'mask_texture'):
+                if texture := getattr(brush, name):
+                    texture = local(texture)
+                    setattr(brush, name, texture)
+                    if getattr(texture, 'image', None):
+                        texture.image = local(texture.image)
+            set_preview(brush, picture, len(picture))
+            key = store(context, brush, 'brush', title, detail=encode(picture, len(picture)))
+        except (RuntimeError, ValueError, OSError, MemoryError) as error:
+            self.report({'WARNING'}, str(error).removeprefix("Error: ").strip())
+            return {'CANCELLED'}
+        finally:
+            bpy.data.batch_remove(made)
+        from .paint_shelf import used
+        used(key)
+        for shelf in ("VIEW3D_AST_brush_texture_paint", "IMAGE_AST_brush_paint"):
+            context.preferences.asset_shelf_tab_add(shelf, CATALOGS['brush'])
+        self.report({'INFO'}, rpt_("{:s} is in the My Brushes tab").format(title))
+        return {'FINISHED'}
+
+
 class MATERIAL_OT_library_share(bpy.types.Operator):
     """Save My Library as one ZIP file. Use Add Materials on another computer to get everything in it"""
     bl_idname = "material.library_share"
@@ -491,5 +585,5 @@ def draw_used(layout, context):
     row.operator("material.library_renew", text="Reset to Library", icon='LOOP_BACK').reset = True
 
 
-classes = (MATERIAL_OT_library_save, MATERIAL_OT_library_share, MATERIAL_OT_library_discard,
-           MATERIAL_OT_library_renew)
+classes = (MATERIAL_OT_library_save, MATERIAL_OT_library_save_brush, MATERIAL_OT_library_share,
+           MATERIAL_OT_library_discard, MATERIAL_OT_library_renew)

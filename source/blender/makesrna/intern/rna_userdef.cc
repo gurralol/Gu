@@ -821,6 +821,17 @@ static void rna_userdef_script_directory_remove(ReportList *reports, PointerRNA 
   USERDEF_TAG_DIRTY;
 }
 
+static void rna_userdef_asset_shelf_tab_add(const char *shelf, const char *catalog_path)
+{
+  if (!shelf[0] || !catalog_path[0]) {
+    return;
+  }
+  if (BKE_preferences_asset_shelf_settings_ensure_catalog_path_enabled(&U, shelf, catalog_path)) {
+    U.runtime.is_dirty = true;
+    WM_main_add_notifier(NC_SPACE | ND_REGIONS_ASSET_SHELF, nullptr);
+  }
+}
+
 static bUserAssetLibrary *rna_userdef_asset_library_new(const bContext *C,
                                                         ReportList *reports,
                                                         const char *name,
@@ -8188,6 +8199,15 @@ void RNA_def_userdef(BlenderRNA *brna)
   srna = RNA_def_struct(brna, "Preferences", nullptr);
   RNA_def_struct_sdna(srna, "UserDef");
   RNA_def_struct_ui_text(srna, "Preferences", "Global preferences");
+
+  FunctionRNA *func = RNA_def_function(srna, "asset_shelf_tab_add", "rna_userdef_asset_shelf_tab_add");
+  RNA_def_function_flag(func, FUNC_NO_SELF);
+  RNA_def_function_ui_description(func, "Show a catalog as a tab in an asset shelf");
+  PropertyRNA *parm = RNA_def_string(
+      func, "shelf", nullptr, 0, "Shelf", "Identifier of the asset shelf type");
+  RNA_def_parameter_flags(parm, PropertyFlag(0), PARM_REQUIRED);
+  parm = RNA_def_string(func, "catalog_path", nullptr, 0, "Catalog Path", "");
+  RNA_def_parameter_flags(parm, PropertyFlag(0), PARM_REQUIRED);
 
   prop = RNA_def_property(srna, "active_section", PROP_ENUM, PROP_NONE);
   RNA_def_property_enum_sdna(prop, nullptr, "space_data.section_active");
