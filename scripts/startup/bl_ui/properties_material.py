@@ -9,6 +9,14 @@ from rna_prop_ui import PropertyPanel
 from bpy_extras.node_utils import find_node_input
 
 from bl_ui.space_properties import PropertiesAnimationMixin
+from bl_ui.utils import PresetPanel
+
+
+class MATERIAL_PT_paint_export_presets(PresetPanel, Panel):
+    bl_label = "Saved Export Settings"
+    preset_subdir = "material_paint_export"
+    preset_operator = "script.execute_preset"
+    preset_add_operator = "material.paint_export_preset"
 
 
 class MATERIAL_MT_context_menu(Menu):
@@ -1574,6 +1582,7 @@ class MATERIAL_PT_paint_stack(MaterialButtonsPanel, Panel):
 
 
 classes = (
+    MATERIAL_PT_paint_export_presets,
     MATERIAL_MT_smart_mask,
     MATERIAL_MT_smart_material,
     MATERIAL_MT_native_add,

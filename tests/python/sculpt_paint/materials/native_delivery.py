@@ -50,7 +50,7 @@ def fill(mat, **roles):
     assert bpy.ops.paint.native_layer(action='FILL', name="Fill") == {'FINISHED'}
     uid = stack.active_uid
     for role, value in roles.items():
-        if role not in {'roughness', 'metallic'}:
+        if role not in {'color', 'height', 'roughness', 'metallic'}:
             assert bpy.ops.paint.native_layer(action='OUTPUT', uid=uid, name=role, channel=role) == {'FINISHED'}
         entry = next(e for e in stack.entries if e.parent_uid == uid and e.role == role)
         entry.locked = False
@@ -290,9 +290,129 @@ def tiles():
     run(mat, ["1001-BaseColor.png", "1002-BaseColor.png"])
 
 
+def custom():
+    """Files with chosen names and channels. They start with those of the last preset."""
+    mat, _, settings = scene()
+    fill(mat, color=(.5, .2, .1), roughness=ROUGH, metallic=METAL, height=.2)
+    reference = {}
+    for preset in ('PBR', 'GLTF', 'UNREAL', 'UNITY', 'HDRP', 'COLOR', 'HEIGHT'):
+        settings.files.clear()
+        settings.directory, settings.preset = tempfile.mkdtemp(), preset
+        reference = run(mat)
+        previous = settings.format
+        settings.directory, settings.preset = tempfile.mkdtemp(), 'CUSTOM'
+        assert settings.format == previous
+        copy = run(mat, reference)
+        for name in reference:
+            np.testing.assert_array_equal(copy[name], reference[name], err_msg=preset+name)
+    settings.files.clear()
+    refused("Add a file")
+    settings.format = 'PNG16'
+    for _ in range(3):
+        assert bpy.ops.material.paint_export_file() == {'FINISHED'}
+    assert [item.name for item in settings.files] == ["Texture1", "Texture2", "Texture3"]
+    assert bpy.ops.material.paint_export_file(index=1) == {'FINISHED'}
+    first, second = settings.files
+    first.name, first.content = "Gloss", '!roughness'
+    second.name, second.content = "Mix", 'PACKED'
+    second.red, second.green, second.blue, second.alpha = 'metallic', 'black', 'white', '!roughness'
+    settings.directory = tempfile.mkdtemp()
+    maps = run(mat, ["My_Paint_Gloss.png", "My_Paint_Mix.png"])
+    near(maps["My_Paint_Gloss.png"], (1-ROUGH,)*3+(1,), 1e-4)
+    near(maps["My_Paint_Mix.png"], (METAL, 0, 1, 1-ROUGH), 1e-4)
+    assert {"Height"} <= set(paint_export.plan(bpy.context, mat).left)
+    second.name = "Gloss"
+    refused("Two files")
+    second.name = " "
+    refused("name")
+
+
+def saved():
+    """Export settings can be kept and used for another material."""
+    mat, _, settings = scene()
+    settings.preset = 'UNITY'
+    settings.preset = 'CUSTOM'
+    settings.files[0].name, settings.padding, settings.format, settings.versions = "Albedo", 5, 'TGA', True
+    names = [(f.name, f.content, f.red, f.alpha) for f in settings.files]
+    directory = settings.directory
+    assert bpy.ops.material.paint_export_preset(name="Studio") == {'FINISHED'}
+    path = bpy.utils.preset_find("Studio", "material_paint_export")
+    settings.files.clear()
+    settings.preset, settings.padding, settings.versions, settings.directory = 'PBR', 16, False, "//other"
+    assert bpy.ops.script.execute_preset(filepath=path, menu_idname="MATERIAL_PT_paint_export_presets") == {'FINISHED'}
+    assert [(f.name, f.content, f.red, f.alpha) for f in settings.files] == names
+    assert (settings.preset, settings.padding, settings.format, settings.versions) == ('CUSTOM', 5, 'TGA', True)
+    assert settings.directory == "//other" != directory
+    assert bpy.ops.material.paint_export_preset(name="Studio", remove_name=True) == {'FINISHED'}
+    assert not os.path.exists(path)
+
+
+def versions():
+    """Each export gets its own folder, and a failed one leaves nothing behind."""
+    mat, node, settings = scene()
+    settings.preset, settings.versions = 'GLTF', True
+    os.mkdir(os.path.join(settings.directory, "v007"))
+    os.mkdir(os.path.join(settings.directory, "valley"))
+    for name in ("v008", "v009"):
+        assert bpy.ops.material.paint_export() == {'FINISHED'}
+        assert len(os.listdir(os.path.join(settings.directory, name))) == 3
+    noise = mat.node_tree.nodes.new('ShaderNodeTexNoise')
+    mix = next(l.from_node for l in mat.node_tree.links if l.to_socket == node.inputs['Metallic'])
+    mat.node_tree.links.new(noise.outputs[0], next(s for s in mix.inputs
+                                                   if s.name == 'A' and s.type == 'VALUE' and s.enabled))
+    refused("Turn off Fill")
+    assert sorted(os.listdir(settings.directory)) == ["v007", "v008", "v009", "valley"]
+
+
+def batch():
+    """Several materials in one go, each with its own paint and the same settings."""
+    mat, _, settings = scene()
+    fill(mat, color=(1, 0, 0))
+    first = bpy.context.object
+    bpy.ops.mesh.primitive_plane_add()
+    second = bpy.context.object
+    for name, tiles_, color in (("Green", "", (0, 1, 0)), ("Blue", "1001 1002", (0, 0, 1))):
+        other = bpy.data.materials.new(name)
+        second.data.materials.append(other)
+        second.active_material_index = len(second.material_slots)-1
+        assert bpy.ops.material.native_start(resolution=SIZE, tiles=tiles_) == {'FINISHED'}
+        fill(other, color=color)
+    second.data.materials.append(bpy.data.materials.new("Not Painted"))
+    second.data.materials.append(mat)
+    bpy.context.view_layer.objects.active = first
+    settings.preset, settings.scope, settings.pattern = 'COLOR', 'OBJECTS', "{map}"
+    first.select_set(False)
+    second.select_set(False)
+    refused("Select objects")
+    first.select_set(True)
+    maps = run(mat, ["BaseColor.png"])
+    near(maps["BaseColor.png"][..., :3], (1, 0, 0), 1/255)
+    settings.directory = tempfile.mkdtemp()
+    second.select_set(True)
+    everything = ["Blue_BaseColor.1001.png", "Blue_BaseColor.1002.png", "Green_BaseColor.png", "My_Paint_BaseColor.png"]
+    maps = run(mat, everything)
+    for name, color in (("Blue", (0, 0, 1)), ("Green", (0, 1, 0)), ("My_Paint", (1, 0, 0))):
+        for file in (file for file in maps if file.startswith(name)):
+            near(maps[file][..., :3], color, 1/255)
+    first.select_set(False)
+    second.select_set(False)
+    settings.scope, settings.directory = 'FILE', tempfile.mkdtemp()
+    run(mat, everything)
+    # One material that fails stops all files, and is named.
+    green = bpy.data.materials["Green"]
+    node = next(n for n in green.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    noise = green.node_tree.nodes.new('ShaderNodeTexNoise')
+    mix = next(l.from_node for l in green.node_tree.links if l.to_socket == node.inputs['Base Color'])
+    green.node_tree.links.new(noise.outputs[1], next(s for s in mix.inputs
+                                                     if s.name == 'A' and s.type == 'RGBA' and s.enabled))
+    settings.directory = tempfile.mkdtemp()
+    refused("Green: ")
+    assert not os.listdir(settings.directory)
+
+
 if __name__ == "__main__":
     chosen = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
-    for check in (formats, presets, shade, extras, unused, names, existing, tiles):
+    for check in (formats, presets, shade, extras, unused, names, existing, tiles, custom, saved, versions, batch):
         if not chosen or check.__name__ in chosen:
             check()
             print("PASS", check.__name__, flush=True)

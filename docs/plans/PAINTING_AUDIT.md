@@ -9,8 +9,8 @@ tree (480a65ac58f). Plan checkmarks were not accepted as evidence.
 | --- | --- | --- | --- | --- |
 | Works | 21 | 20 | 47 | Reachable in the interface, with a check |
 | Engine only | 10 | 10 | 0 | The native engine has it, but no panel, menu or tool does |
-| Partly works | 7 | 9 | 0 | Usable with important pieces missing |
-| Removed | 20 | 20 | 11 | Worked in the old backend, has no native replacement |
+| Partly works | 7 | 9 | 1 | Usable with important pieces missing |
+| Removed | 20 | 20 | 10 | Worked in the old backend, has no native replacement |
 | Never done | 3 | 3 | 3 | Reviews and hardware checks that were never run |
 | **Total** | **61** | **61** | **61** | Related plan steps are grouped into one feature |
 
@@ -148,7 +148,7 @@ absent from the installed build. All were removed in 5e55fee3af3 or 5a4ca1641ff.
 | Designer templates, groups, exchange and batch tools | M10 | `designer_template`, `graph_extract` | B4.4 |
 | Sculpt masks, relief, strokes and color driving paint | M6.7, M15.1, 15.4p | `paint_sculpt_transfer` | B4.2, optional |
 | Garment, recorded wear, pose and shared-pattern inputs | M15.2–15.5 | `input_layer`, `record_wear`, `shared_pattern` | B4.7 |
-| Delivery templates, baked shader output and versioned folders | M13.5, M13.6 | `export_template`, `template_map` | B5.3 |
+| Delivery templates, baked shader output and versioned folders | M13.5, M13.6 | Partly. Batch export, custom files, saved settings and version folders work, with checks in `native_delivery` and in a window. Baked shader output is missing (B5.6) | B5.3, B5.6 |
 | Portable project collection and relink | M13.7 | `portable_project` | B5.4 |
 | Scripting for bake, validate, publish and batch export | M10.4 | Modules now only in `tools/painting/phase_b` | B5.5 |
 

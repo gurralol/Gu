@@ -198,6 +198,11 @@ project converter.
     It is a layer that changes how everything below looks. Your paint stays as
     it is. Pick another style at the top of its settings, or use Opacity or a
     mask to limit it. **Convert to Paint** makes it a normal layer to paint on.
+14. **Export Textures** can write several materials in one go. Set **Export** to
+    **Selected Objects** or **All Materials**; they all use the settings shown.
+    **For: Custom** lets you choose the files and what goes in red, green, blue
+    and alpha. The button beside it saves the settings for other projects, and
+    **New Folder Each Time** keeps earlier exports in v001, v002 and so on.
 
 ## Beta limits and recovery
 
