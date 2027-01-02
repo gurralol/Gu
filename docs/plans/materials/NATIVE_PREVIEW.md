@@ -211,10 +211,9 @@ project converter.
 
 - Use local meshes and materials. Group or layer deletion requires unlocked
   layers, no incoming anchors and no animated paint channels on the material.
-- The full shelf and Designer, sculpt-to-paint transfer,
-  packaging and template exports are pending in
-  [Phase B](../PAINTING_RESUME.md). Weathered Painted Steel and texture export
-  are available now. Painting in a standard Blender image remains available.
+- Designer, sculpt-to-paint transfer, online libraries and baking the finished
+  look into a texture are still open in [the plan](../PAINTING_RESUME.md).
+  216 items of the material packs need Designer and stay hidden until then.
 - Keep versioned backups. If saving fails, keep Gu open. Check available disk
   space, destination permissions and **Check Stored Paint Sources** diagnostics. Restore
   missing images, save to a fresh path and verify that copy before closing.
