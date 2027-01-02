@@ -184,7 +184,7 @@ struct Canvas {
           const int offset = y * width + x;
           ushort &value = coverage[offset];
           value = ushort(dab.coverage(value, mask));
-          pixels[offset] = float4(math::interpolate(paper, pigment, value / 65535.0f), 1);
+          pixels[offset] = float4(math::interpolate(paper, pigment, dab.pigment(value / 65535.0f)), 1);
         }
       }
       previous = point.xy;

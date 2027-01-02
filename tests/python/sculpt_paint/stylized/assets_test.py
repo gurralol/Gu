@@ -50,10 +50,29 @@ def main():
     source_file = Path(__file__).resolve().parents[4] / 'assets' / LIBRARY
     with bpy.data.libraries.load(str(source_file), assets_only=True) as (source, target):
         names = list(source.brushes)
-    assert len(names) == 20
+        target.brushes = source.brushes
+    groups = {}
+    for line in (source_file.parents[1] / 'blender_assets.cats.txt').read_text().splitlines():
+        uid, _, path = line.partition(':')
+        groups[uid] = path.partition(':')[0].rpartition('/')[2]
+    found = {}
+    for brush in target.brushes:
+        found.setdefault(groups[brush.asset_data.catalog_id], set()).add(brush.name)
+    assert found.pop('Earlier Versions') >= {
+        # Files from before the five groups use these.
+        'Flat Bristle', 'Dry Scumble', 'Tapered Ink', 'Crosshatch', 'Stipple', 'Speckle', 'Textured Smudge',
+        'Wet Filbert', 'Loaded Bristle', 'Gouache (Earlier)'}
+    assert found == {
+        'Paint': {'Gouache', 'Oil Paint', 'Filbert', 'Palette Knife', 'Dry Brush', 'Watercolor', 'Soft Glaze'},
+        'Line': {'Ink', 'Chisel', 'Pencil', 'Edge Highlight'},
+        'Texture': {'Chalk', 'Spatter', 'Hatching', 'Sponge'},
+        'Blend': {'Soft Blender', 'Bristle Blender', 'Wet Paint'},
+        'Erase': {'Soft Eraser', 'Dry Eraser'},
+    }
     for name in names:
         ctx, image, transform = setup(512, False, True, 128)
-        if name in {'Textured Smudge', 'Wet Filbert', 'Loaded Bristle', 'Soft Blender', 'Dry Scumble'}:
+        if name in {'Textured Smudge', 'Wet Filbert', 'Loaded Bristle', 'Soft Blender', 'Dry Scumble',
+                    'Bristle Blender', 'Wet Paint'}:
             paint(ctx, samples(transform, 'line', 96))
         brush = activate(ctx, name)
         assert brush.preview.image_size[:] == (256, 256)
@@ -64,8 +83,39 @@ def main():
         assert changed > 100, name
 
 
+def response():
+    """Grain contrast leaves clear gaps, wet edges are darker than the middle, in both editors."""
+    for projected in (False, True):
+        for floating in (False, True):
+            values = {}
+            for key, options in dict(plain={}, grain=dict(grain_strength=1, grain_scale=.2, grain_mapping='CANVAS'),
+                                     sharp=dict(grain_strength=1, grain_scale=.2, grain_mapping='CANVAS',
+                                                grain_contrast=.9),
+                                     wet=dict(wet_edges=1)).items():
+                ctx, image, transform = setup(512, floating, projected, 128)
+                brush = activate(ctx, 'Soft Glaze')
+                settings = brush.texture_paint_settings
+                settings.use_flow_pressure = settings.use_spacing_compensation = False
+                settings.use_build_up = key == 'wet'
+                settings.flow, settings.opacity = 1, .5
+                for name, value in options.items():
+                    setattr(settings, name, value)
+                before = pixels(image)
+                paint(ctx, samples(transform, 'line', 128))
+                change = (before - pixels(image)).reshape(-1, 4)[:, 0]
+                values[key] = change
+            plain = values['plain']
+            solid = plain > .95*plain.max()
+            between = {key: np.mean(abs(values[key][solid]/plain[solid] - .5) < .35) for key in ('grain', 'sharp')}
+            assert between['sharp'] < .7*between['grain'], (projected, floating, between)
+            # Most of the stroke gets lighter and the edge keeps the full opacity.
+            assert np.median(values['wet'][solid]/plain[solid]) < .5, (projected, floating)
+            assert values['wet'][~solid].max() > .9*plain.max(), (projected, floating)
+
+
 if __name__ == '__main__':
     main()
+    response()
     reference = scatter(107)
     np.testing.assert_array_equal(reference, scatter(107))
     assert np.count_nonzero(reference != scatter(108)) > 100

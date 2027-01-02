@@ -1850,6 +1850,39 @@ void blo_do_versions_userdef(UserDef *userdef)
     }
   }
 
+  if (!USER_VERSION_ATLEAST(503, 35)) {
+    /* Put the painting brushes of Gu before the tabs that are enabled already. */
+    for (const char *shelf : {"VIEW3D_AST_brush_texture_paint", "IMAGE_AST_brush_paint"}) {
+      Vector<std::string> enabled;
+      if (const bUserAssetShelfSettings *settings = BKE_preferences_asset_shelf_settings_get(
+              userdef, shelf))
+      {
+        for (const AssetCatalogPathLink &link : settings->enabled_catalog_paths) {
+          enabled.append(link.path);
+        }
+      }
+      for (const std::string &path : enabled) {
+        BKE_preferences_asset_shelf_settings_disable_catalog_path(userdef, shelf, path.c_str());
+      }
+      const StringRef group = "Brushes/Mesh Texture Paint/Stylized Painting";
+      for (const char *path : {"Brushes/Mesh Texture Paint/Stylized Painting/Paint",
+                               "Brushes/Mesh Texture Paint/Stylized Painting/Line",
+                               "Brushes/Mesh Texture Paint/Stylized Painting/Texture",
+                               "Brushes/Mesh Texture Paint/Stylized Painting/Blend",
+                               "Brushes/Mesh Texture Paint/Erase"})
+      {
+        BKE_preferences_asset_shelf_settings_ensure_catalog_path_enabled(userdef, shelf, path);
+      }
+      for (const std::string &path : enabled) {
+        /* The old groups have new names, and the tabs above show what was in them. */
+        if (!StringRef(path).startswith(group)) {
+          BKE_preferences_asset_shelf_settings_ensure_catalog_path_enabled(
+              userdef, shelf, path.c_str());
+        }
+      }
+    }
+  }
+
   /**
    * Always bump subversion in BKE_blender_version.h when adding versioning
    * code here, and wrap it inside a USER_VERSION_ATLEAST check.

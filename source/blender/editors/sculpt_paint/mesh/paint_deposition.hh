@@ -59,6 +59,7 @@ inline imbuf::PaintDeposition paint_deposition_get(const Brush &brush,
     dab.grain_mapping = settings.grain_mapping;
     dab.grain_frequency = (settings.grain_mapping == 2 ? 512.0f : 1.0f) /
                           (1.0f + 31.0f * settings.grain_scale);
+    dab.grain_contrast = settings.grain_contrast;
     return dab;
   }
   if (!paint_deposition_enabled(brush)) {
@@ -86,7 +87,9 @@ inline imbuf::PaintDeposition paint_deposition_get(const Brush &brush,
           true,
           settings.grain_strength,
           frequency,
-          settings.grain_mapping};
+          settings.grain_mapping,
+          settings.grain_contrast,
+          settings.wet_edges};
 }
 
 }  // namespace blender

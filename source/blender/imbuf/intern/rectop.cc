@@ -954,6 +954,9 @@ void IMB_rectblend(ImBuf *dbuf,
                   uchar mask_src[4];
 
                   *dmr = mask;
+                  if (deposition) {
+                    mask = deposition->pigment(mask / 65535.0f) * 65535.0f;
+                  }
 
                   mask_src[0] = src[0];
                   mask_src[1] = src[1];
@@ -1071,6 +1074,9 @@ void IMB_rectblend(ImBuf *dbuf,
 
                 if (mask > *dmr) {
                   *dmr = mask;
+                  if (deposition) {
+                    mask = deposition->pigment(mask / 65535.0f) * 65535.0f;
+                  }
 
                   if (mode == IMB_BLEND_INTERPOLATE) {
                     blend_color_interpolate_float(drf, orf, srf, mask / 65535.0f);

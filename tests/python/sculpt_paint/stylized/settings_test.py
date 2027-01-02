@@ -19,6 +19,8 @@ def check():
     settings.use_opacity_pressure = True
     settings.use_spacing_compensation = True
     settings.use_build_up = False
+    assert settings.grain_contrast == settings.wet_edges == 0
+    settings.grain_contrast, settings.wet_edges = .25, .75
     assert brush.flow == sculpt_flow
     other = brush.copy()
     other.texture_paint_settings.flow = 2
@@ -32,6 +34,7 @@ def check():
         data = target.brushes[0].texture_paint_settings
         assert data.flow == .125 and data.opacity == .625
         assert data.use_deposition and not data.use_build_up
+        assert data.grain_contrast == .25 and data.wet_edges == .75
         assert data.use_flow_pressure and data.use_opacity_pressure and data.use_spacing_compensation
     path = Path(__file__).resolve().parents[4] / "assets/brushes/essentials_brushes-mesh_texture.blend"
     with bpy.data.libraries.load(str(path)) as (source, target):

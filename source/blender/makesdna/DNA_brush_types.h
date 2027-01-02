@@ -252,6 +252,8 @@ struct BrushTexturePaintSettings {
   char grain_mapping = 0;
   char color_per_stroke = 0;
   char _pad = 0;
+  float grain_contrast = 0.0f;
+  float wet_edges = 0.0f;
 };
 
 /** Max number of propagation steps for automasking settings. */

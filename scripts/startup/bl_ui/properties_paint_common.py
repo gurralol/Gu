@@ -272,6 +272,7 @@ def draw_texture_dynamics(layout, brush, mode, *, sections=None):
         panel.prop(settings, "use_build_up")
         if settings.use_build_up and brush.stroke_method == 'SPACE':
             panel.prop(settings, "use_spacing_compensation")
+        panel.prop(settings, "wet_edges")
         row = panel.row(align=True)
         row.operator_context = 'INVOKE_REGION_WIN'
         row.operator("paint.texture_brush_preview", text="Preview Stroke", icon='PREVIEW_RANGE')
@@ -316,6 +317,7 @@ def draw_texture_dynamics(layout, brush, mode, *, sections=None):
     if panel:
         panel.prop(settings, "grain_strength")
         panel.prop(settings, "grain_scale")
+        panel.prop(settings, "grain_contrast")
         panel.prop(settings, "grain_mapping")
         if mode == 'PAINT_2D' and settings.grain_mapping == 'OBJECT':
             panel.label(text="Object grain uses canvas coordinates in 2D")
@@ -1772,6 +1774,7 @@ def draw_paint_behavior(container, context, brush, mode, settings, *, grouped=Fa
         container.prop(mixing, "grain_strength", text="Smudge Grain")
         if mixing.grain_strength:
             container.prop(mixing, "grain_scale")
+            container.prop(mixing, "grain_contrast")
             container.prop(mixing, "grain_mapping")
             if mode == 'PAINT_2D' and mixing.grain_mapping == 'OBJECT':
                 container.label(text="Object grain uses canvas coordinates in 2D")

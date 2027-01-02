@@ -1,43 +1,37 @@
 # Stylized Painting
 
-In Texture Paint, open the brush shelf and select **Mesh Texture Paint → Stylized Painting**.
-Choose **Shape** for broad strokes, **Texture** for grain and marks, **Detail** for linework,
-or **Blend** for washes and smudging.
-The shelf can filter by active tool. Switch to Smear or clear **By Active Tool** to find
-Textured Smudge. The same assets are available in the Image Editor in Paint mode.
-Use Duplicate Asset to keep a custom version in your own asset library.
+In Texture Paint, the brush shelf below the viewport starts with the brushes of Gu in five tabs.
+The Image Editor has the same tabs in Paint mode. Hold the mouse over a picture to read what the brush is for.
 
-## Choosing a brush
+| Tab | Brushes |
+| --- | --- |
+| Paint | **Gouache** for flat, solid color. **Oil Paint** for streaks and visible bristles. **Filbert** for soft, rounded forms. **Palette Knife** for hard planes. **Dry Brush** for broken color. **Watercolor** for thin washes with darker edges. **Soft Glaze** for smooth tints |
+| Line | **Ink** for solid lines. **Chisel** for calligraphic ones. **Pencil** for sketching. **Edge Highlight** for worn, lit edges |
+| Texture | **Chalk** for dusty shading. **Spatter** for drops. **Hatching** for rows of strokes. **Sponge** for stone, rust and plaster |
+| Blend | **Soft Blender** for smooth borders. **Bristle Blender** for streaky ones. **Wet Paint** adds color that mixes with what is below |
+| Erase | **Soft Eraser** to fade out. **Dry Eraser** to scratch paint away. The stock erasers are here too |
 
-| Task | Start with | Try next |
-| --- | --- | --- |
-| Block out planes | Gouache | Turn Palette Knife across the edge for angular shapes |
-| Paint skin | Filbert | Build thin passes of Soft Glaze over cheeks and eyelids |
-| Indicate grain | Flat Bristle | Drag Dry Brush along the fibers with a lighter color |
-| Vary a smooth area | Watercolor | Add small Chalk patches where the light turns |
-| Blend edges | Textured Smudge | Restore directional highlights with Oil Paint |
-| Draw folds | Chisel | Add fine lines with Tapered Ink |
-| Describe a bevel | Edge Highlight | Break up the shadow side with Crosshatch |
-| Wear a surface | Stipple | Add isolated flecks with Speckle |
+Use Duplicate Asset to keep a custom version in your own asset library. The first version of the brushes is still
+there: open the menu at the left of the tabs and turn on **Stylized Painting → Earlier Versions**. Files that use
+Tapered Ink, Crosshatch, Flat Bristle and the other old names find them there.
 
-A mask controls where color lands. The color swatch still determines the pigment.
-Raked tips follow a stroke, so drag them to see their shape. The small mark at the
-top of each thumbnail shows the isolated tip. The curve illustrates the preset using
-a synthetic pressure ramp. Smudge moves existing paint and needs a color boundary.
+Two settings in **Brush → Advanced** make most of the difference between the brushes. **Grain Contrast** breaks grain
+into clear specks and gaps, as chalk does on rough paper. **Wet Edges** gathers paint along the edge of a stroke.
 
 ## Rebuilding the library
 
-Use a factory-startup Gu binary. From the repository root run
+`brushes.py` holds the groups, names and settings, and `tips.py` draws the tips. `thumbnails.py` paints each picture
+with the brush itself and puts the drawing of its tool from `tools/` on top. Run brushes.py, thumbnails.py and
+brushes.py again with a factory-startup Gu binary from the repository root:
 
 ```sh
 blender -b --factory-startup --python-exit-code 1 -P tools/painting/brushes.py -- /tmp/stylized.blend
+blender -b --factory-startup --python-exit-code 1 -P tools/painting/thumbnails.py -- /tmp/stylized.blend
+blender -b --factory-startup --python-exit-code 1 -P tools/painting/brushes.py -- /tmp/stylized.blend
 ```
 
-This generates the tips, packs them into the brushes, renders swatches, writes a
-standalone library and reloads it to check the data. Install the verified file as
-`assets/brushes/blendphys_stylized.blend`. The catalog UUID must match the entry
-in `assets/blender_assets.cats.txt`. Use the normal Blender install target to copy
-both into the versioned datafiles directory. Restart Blender after replacing assets.
+Copy the result to `assets/brushes/blendphys_stylized.blend` and run the install target. The groups must match
+`assets/blender_assets.cats.txt`. Restart Gu after replacing assets. Shelf pictures are cached by file time.
 
 ## Evaluation
 
@@ -113,9 +107,8 @@ Opacity separately from paint opacity. The cursor follows rake and tip compressi
 ## Mixing on a painted surface
 
 Choose **Blend** and switch to Smear. Try **Soft Blender** on a hard color
-boundary, **Wet Filbert** to pull color along a curve, **Loaded Bristle** to
-introduce a new hue, or **Dry Scumble** for a broken top coat. The original
-**Textured Smudge** still uses ordinary Smear.
+boundary, **Wet Paint** to introduce a new hue that mixes in, or **Bristle Blender**
+for a streaky transition, which uses ordinary Smear.
 
 In Advanced, **Mix Pigment** enables the following controls.
 

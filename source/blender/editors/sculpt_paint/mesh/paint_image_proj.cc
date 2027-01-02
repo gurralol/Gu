@@ -6187,6 +6187,9 @@ static void do_projectpaint_thread(TaskPool *__restrict /*pool*/, void *ph_v)
               if (mask_short > *projPixel->mask_accum) {
                 *projPixel->mask_accum = mask_short;
                 mask = mask_short * (1.0f / 65535.0f);
+                if (ps->deposition.enabled) {
+                  mask = ps->deposition.pigment(mask);
+                }
               }
               else {
                 /* Go onto the next pixel */

@@ -510,8 +510,9 @@ class MATERIAL_OT_library_favorite(LibraryItem, bpy.types.Operator):
 
 
 class VIEW3D_AST_paint_library(bpy.types.AssetShelf):
-    # Only used in a popover, so the brush shelf of the viewport stays as it is.
-    bl_space_type = 'EMPTY'
+    # Only used in a popover, which ignores the type. An empty type would let this take the place of
+    # the brush shelf in the viewport, so name an editor that has no shelf.
+    bl_space_type = 'PREFERENCES'
     bl_options = {'STORE_ENABLED_CATALOGS_IN_PREFERENCES'}
     bl_activate_operator = "MATERIAL_OT_library_drag"
     bl_drag_operator = "MATERIAL_OT_library_drag"

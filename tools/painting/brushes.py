@@ -7,22 +7,117 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from tips import masks
-from preview import thumbnail
+from tips import masks, newer
+
+# Made by thumbnails.py.
+THUMBNAILS = Path(__file__).parent / 'thumbnails'
 
 
 CATALOGS = {
-    "Shape": ("c3607201-bd4e-5c05-94d5-7e79e00da504",
-              ['Gouache', 'Palette Knife', 'Filbert', 'Oil Paint']),
-    "Texture": ("5c8552c8-b41b-5de1-bdbd-5018ec5d19ea",
-              ['Flat Bristle', 'Dry Brush', 'Chalk', 'Crosshatch', 'Stipple', 'Speckle']),
-    "Detail": ("5b77541b-0ddd-5bcb-b492-8556a7fa1556",
-              ['Chisel', 'Tapered Ink', 'Edge Highlight']),
-    "Blend": ("ac7182e0-150f-5a46-88e3-39d2828aeb09",
-              ['Soft Glaze', 'Watercolor', 'Textured Smudge', 'Soft Blender',
-               'Wet Filbert', 'Loaded Bristle', 'Dry Scumble']),
+    "Paint": "c3607201-bd4e-5c05-94d5-7e79e00da504",
+    "Line": "5b77541b-0ddd-5bcb-b492-8556a7fa1556",
+    "Texture": "5c8552c8-b41b-5de1-bdbd-5018ec5d19ea",
+    "Blend": "ac7182e0-150f-5a46-88e3-39d2828aeb09",
+    # The erasers share the group of the stock erasers.
+    "Erase": "63415de5-6391-412a-8cc5-419a11180480",
+    "Earlier Versions": "9ba61e36-1945-4bd4-91d7-b4a50ee9c6a0",
 }
-CATEGORY = {name: key for key, (_, names) in CATALOGS.items() for name in names}
+
+# The library in the order of the plan, with what each brush is for. Soft Blender is
+# still the first version, which the tables below CURRENT describe.
+LIBRARY = {
+    "Paint": {
+        'Gouache': "Block in flat, solid color",
+        'Oil Paint': "Paint streaky color with visible bristles",
+        'Filbert': "Model soft, rounded forms",
+        'Palette Knife': "Lay hard, angular planes with a crisp edge",
+        'Dry Brush': "Drag broken color over the paint below",
+        'Watercolor': "Wash thin color that gathers at the edges",
+        'Soft Glaze': "Tint and shade in smooth, see-through layers",
+    },
+    "Line": {
+        'Ink': "Draw solid lines that get thinner with less pressure",
+        'Chisel': "Draw calligraphic lines, thick one way and thin the other",
+        'Pencil': "Sketch with a grainy line",
+        'Edge Highlight': "Pick out edges with a thin, broken highlight",
+    },
+    "Texture": {
+        'Chalk': "Shade with a dusty, grainy stroke",
+        'Spatter': "Scatter drops of paint. Press harder for larger ones",
+        'Hatching': "Shade with a row of thin strokes. Cross them for a darker tone",
+        'Sponge': "Dab on blotchy texture for stone, rust and plaster",
+    },
+    "Blend": {
+        'Soft Blender': "Soften the border between colors",
+        'Bristle Blender': "Drag colors into each other in streaks",
+        'Wet Paint': "Add color that mixes with the paint below",
+    },
+    "Erase": {
+        'Soft Eraser': "Fade paint out softly",
+        'Dry Eraser': "Scratch paint away in streaks",
+    },
+}
+GROUP = {name: group for group, brushes in LIBRARY.items() for name in brushes}
+
+
+def brush(size, spacing, flow=1, opacity=1, *, kind='DRAW', size_pressure=False, flow_pressure=True, build_up=False,
+          rake=False, random=False, strength=1, jitter=0, blend='MIX', **settings):
+    return dict(size=size, spacing=spacing, flow=flow, opacity=opacity, kind=kind, size_pressure=size_pressure,
+                flow_pressure=flow_pressure, build_up=build_up, rake=rake, random=random, strength=strength,
+                jitter=jitter, blend=blend, settings=settings)
+
+
+CURRENT = {
+    'Gouache': brush(48, 4, .92, .97, build_up=True, size_jitter=.05,
+                     grain_mapping='CANVAS', grain_strength=.12, grain_scale=.12),
+    'Filbert': brush(44, 3, .42, .92, size_pressure=True, build_up=True, rake=True, direction_smoothing=.16,
+                     tilt_influence=.18),
+    'Dry Brush': brush(60, 4, .96, .96, rake=True, direction_smoothing=.1,
+                       grain_mapping='CANVAS', grain_strength=.62, grain_scale=.07, grain_contrast=.70),
+    'Oil Paint': brush(56, 5, .97, .97, size_pressure=True, rake=True, direction_smoothing=.13, flow_jitter=.05),
+    'Palette Knife': brush(64, 2, size_pressure=True, flow_pressure=False, rake=True, direction_smoothing=.25),
+    'Watercolor': brush(76, 6, .30, .62, build_up=True, size_jitter=.10, wet_edges=.85,
+                        grain_mapping='CANVAS', grain_strength=.45, grain_scale=.9),
+    'Soft Glaze': brush(80, 6, .22, .55, build_up=True),
+    'Ink': brush(12, 3, size_pressure=True, flow_pressure=False, start_taper=.05, end_taper=.07, speed_size=.09),
+    'Chisel': brush(36, 2, flow_pressure=False, tilt_influence=.32),
+    'Pencil': brush(9, 8, .62, .95, build_up=True, tilt_influence=.2, size_jitter=.12,
+                    grain_mapping='CANVAS', grain_strength=1, grain_scale=.04, grain_contrast=.68),
+    'Edge Highlight': brush(22, 4, .95, .95, size_pressure=True, rake=True, direction_smoothing=.09,
+                            grain_mapping='CANVAS', grain_strength=.95, grain_scale=.12, grain_contrast=.75),
+    'Chalk': brush(46, 9, .36, .94, build_up=True, size_jitter=.08,
+                   grain_mapping='CANVAS', grain_strength=1, grain_scale=.08, grain_contrast=.70),
+    'Spatter': brush(84, 34, size_pressure=True, flow_pressure=False, random=True, jitter=.16, size_jitter=.35),
+    'Hatching': brush(52, 19, .95, .95, rake=True, direction_smoothing=.4, size_jitter=.10, flow_jitter=.25),
+    'Sponge': brush(72, 35, .96, .96, random=True, size_jitter=.22, jitter=.08),
+    'Bristle Blender': brush(52, 5, kind='SMEAR', size_pressure=True, rake=True, strength=.85),
+    'Wet Paint': brush(54, 7, .20, kind='MIXER', size_pressure=True, rake=True, strength=.8, wet_mix=.72,
+                       wet_persistence=.80, wet_paint_radius_factor=.45, grain_mapping='CANVAS',
+                       grain_strength=.10, grain_scale=.12),
+    'Soft Eraser': brush(64, 6, .22, 1, build_up=True, blend='ERASE_ALPHA'),
+    'Dry Eraser': brush(60, 5, .95, .95, rake=True, blend='ERASE_ALPHA', direction_smoothing=.1,
+                        grain_mapping='CANVAS', grain_strength=.5, grain_scale=.07, grain_contrast=.7),
+}
+
+# What each brush of the first version is called now. Files that use one keep finding it here.
+EARLIER = {
+    'Flat Bristle': 'Oil Paint',
+    'Dry Scumble': 'Dry Brush',
+    'Tapered Ink': 'Ink',
+    'Crosshatch': 'Hatching',
+    'Stipple': 'Spatter',
+    'Speckle': 'Spatter',
+    'Textured Smudge': 'Bristle Blender',
+    'Wet Filbert': 'Wet Paint',
+    'Loaded Bristle': 'Wet Paint',
+    **{name: name for name in ('Gouache', 'Oil Paint', 'Filbert', 'Palette Knife', 'Dry Brush', 'Watercolor',
+                               'Soft Glaze', 'Chisel', 'Edge Highlight', 'Chalk')},
+}
+
+
+def earlier_name(name):
+    return name + " (Earlier)" if name in GROUP else name
+
 
 # Diameter, spacing, strength, pressure size, pressure strength, rake, buildup, description.
 PRESETS = {
@@ -94,32 +189,8 @@ DYNAMICS = {
 }
 
 
-def make_brush(name, tip):
-    diameter, spacing, strength, size_pressure, alpha_pressure, rake, buildup, description = PRESETS[name]
-    brush = bpy.data.brushes.new(name, mode='TEXTURE_PAINT')
-    brush.image_brush_type = 'SMEAR' if name in MIXERS or name == 'Textured Smudge' else 'DRAW'
-    brush.size = diameter
-    brush.spacing = spacing
-    brush.strength = strength
-    brush.use_pressure_size = size_pressure
-    brush.use_pressure_strength = alpha_pressure
-    brush.curve_distance_falloff_preset = 'CONSTANT'
-    brush.use_accumulate = buildup
-    if name in DEPOSITION:
-        dep = brush.texture_paint_settings
-        dep.use_deposition = True
-        dep.flow, dep.opacity, dep.use_flow_pressure, dep.use_build_up = DEPOSITION[name]
-        dep.use_spacing_compensation = dep.use_build_up
-        for key, value in DYNAMICS[name].items():
-            setattr(dep, key, value)
-    if name in MIXERS:
-        dep = brush.texture_paint_settings
-        dep.use_deposition = True
-        (brush.wet_mix, brush.wet_persistence, brush.wet_paint_radius_factor,
-         brush.flow, dep.grain_strength, dep.grain_scale) = MIXERS[name]
-        dep.grain_mapping = 'CANVAS'
-    brush.stroke_method = 'SPACE'
-
+def tip_texture(brush, tip, *, rake, random):
+    name = brush.name
     image = bpy.data.images.new(name + " Tip", tip.shape[1], tip.shape[0], alpha=False)
     image.colorspace_settings.name = 'Non-Color'
     rgba = np.ones((*tip.shape, 4), dtype=np.float32)
@@ -139,45 +210,126 @@ def make_brush(name, tip):
     if rake:
         # Blender rake adds a quarter turn. These masks run along local X.
         slot.angle = 1.5 * np.pi
-    if name in {'Stipple', 'Speckle'}:
+    if random:
         slot.use_random = True
-        slot.random_angle = np.pi
-        brush.jitter = .23 if name == 'Speckle' else .08
+        slot.random_angle = np.pi if random is True else random
+
+
+def publish(brush, group, description):
     brush.asset_mark()
     brush.asset_data.description = description
-    category = CATEGORY[name]
-    brush.asset_data.catalog_id = CATALOGS[category][0]
-    rotation = "Rake" if rake else "Random" if slot.use_random else "Fixed"
-    for tag in ("Stylized Painting", category, rotation):
+    brush.asset_data.catalog_id = CATALOGS[group]
+    slot = brush.mask_texture_slot
+    rotation = "Rake" if slot.use_rake else "Random" if slot.use_random else "Fixed"
+    for tag in ("Stylized Painting", group, rotation):
         brush.asset_data.tags.new(tag)
-    preview = brush.preview_ensure()
-    preview.image_size = (256, 256)
-    preview.image_pixels_float[:] = thumbnail(brush, tip).ravel()
+    picture = THUMBNAILS / (brush.name + ".png")
+    if picture.is_file():
+        image = bpy.data.images.load(str(picture))
+        image.alpha_mode = 'CHANNEL_PACKED'
+        assert image.size[:] == (256, 256), picture
+        preview = brush.preview_ensure()
+        preview.image_size = (256, 256)
+        pixels = np.empty(256*256*4, dtype=np.float32)
+        image.pixels.foreach_get(pixels)
+        preview.image_pixels_float[:] = pixels
+        bpy.data.images.remove(image)
+
+
+def new_brush(name, kind, size, spacing, strength, size_pressure, strength_pressure):
+    brush = bpy.data.brushes.new(name, mode='TEXTURE_PAINT')
+    brush.image_brush_type = kind
+    brush.size = size
+    brush.spacing = spacing
+    brush.strength = strength
+    brush.use_pressure_size = size_pressure
+    brush.use_pressure_strength = strength_pressure
+    brush.curve_distance_falloff_preset = 'CONSTANT'
+    brush.stroke_method = 'SPACE'
+    return brush
+
+
+def make_brush(name, tip):
+    options = CURRENT[name]
+    mixer = options['kind'] == 'MIXER'
+    smear = mixer or options['kind'] == 'SMEAR'
+    brush = new_brush(name, 'SMEAR' if smear else 'DRAW', options['size'], options['spacing'], options['strength'],
+                      options['size_pressure'], smear or options['flow_pressure'])
+    brush.blend = options['blend']
+    brush.jitter = options['jitter']
+    settings = brush.texture_paint_settings
+    settings.use_deposition = mixer or not smear
+    if mixer:
+        brush.flow = options['flow']
+    elif not smear:
+        settings.flow, settings.opacity = options['flow'], options['opacity']
+        settings.use_flow_pressure = options['flow_pressure']
+        settings.use_build_up = settings.use_spacing_compensation = options['build_up']
+    for key, value in options['settings'].items():
+        setattr(brush if key.startswith('wet_') and key != 'wet_edges' else settings, key, value)
+    tip_texture(brush, tip, rake=options['rake'], random=options['random'])
+    publish(brush, GROUP[name], LIBRARY[GROUP[name]][name])
+    return brush
+
+
+def make_first(name, tip):
+    """A brush as it was in the first version of the library."""
+    diameter, spacing, strength, size_pressure, alpha_pressure, rake, buildup, description = PRESETS[name]
+    earlier = name in EARLIER
+    brush = new_brush(earlier_name(name) if earlier else name,
+                      'SMEAR' if name in MIXERS or name == 'Textured Smudge' else 'DRAW',
+                      diameter, spacing, strength, size_pressure, alpha_pressure)
+    brush.use_accumulate = buildup
+    if name in DEPOSITION:
+        dep = brush.texture_paint_settings
+        dep.use_deposition = True
+        dep.flow, dep.opacity, dep.use_flow_pressure, dep.use_build_up = DEPOSITION[name]
+        dep.use_spacing_compensation = dep.use_build_up
+        for key, value in DYNAMICS[name].items():
+            setattr(dep, key, value)
+    if name in MIXERS:
+        dep = brush.texture_paint_settings
+        dep.use_deposition = True
+        (brush.wet_mix, brush.wet_persistence, brush.wet_paint_radius_factor,
+         brush.flow, dep.grain_strength, dep.grain_scale) = MIXERS[name]
+        dep.grain_mapping = 'CANVAS'
+    if name in {'Stipple', 'Speckle'}:
+        brush.jitter = .23 if name == 'Speckle' else .08
+    tip_texture(brush, tip, rake=rake, random=name in {'Stipple', 'Speckle'})
+    if earlier:
+        publish(brush, "Earlier Versions", "Earlier version of " + EARLIER[name] + ". " + description)
+    else:
+        publish(brush, GROUP[name], LIBRARY[GROUP[name]][name])
     return brush
 
 
 def write(path):
-    brushes = {make_brush(name, tip) for name, tip in masks() if name in PRESETS}
-    assert len(brushes) == len(PRESETS)
+    brushes = {make_first(name, tip) for name, tip in masks()}
+    brushes |= {make_brush(name, tip) for name, tip in masks(newer)}
+    groups = {brush.name: next(key for key, uid in CATALOGS.items() if uid == brush.asset_data.catalog_id)
+              for brush in brushes}
+    assert {name for name, group in groups.items() if group in LIBRARY} == GROUP.keys()
+    assert all(groups[name] == group for name, group in GROUP.items())
+    assert {earlier_name(name) for name in EARLIER} == groups.keys() - GROUP.keys()
     bpy.data.libraries.write(str(path), brushes, fake_user=True, compress=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     with bpy.data.libraries.load(str(path), assets_only=True) as (source, target):
-        assert set(source.brushes) == PRESETS.keys(), source.brushes
+        assert set(source.brushes) == groups.keys(), source.brushes
         target.brushes = source.brushes
     for brush in target.brushes:
-        category = CATEGORY[brush.name]
-        assert brush.use_paint_image and brush.asset_data.catalog_id == CATALOGS[category][0]
-        assert category in brush.asset_data.tags
-        assert brush.texture_paint_settings.use_deposition == (brush.name in DEPOSITION or brush.name in MIXERS)
-        if brush.name in MIXERS:
-            assert brush.image_brush_type == 'SMEAR'
-            dep = brush.texture_paint_settings
-            np.testing.assert_allclose((brush.wet_mix, brush.wet_persistence, brush.wet_paint_radius_factor,
-                                        brush.flow, dep.grain_strength, dep.grain_scale), MIXERS[brush.name])
-        for key, value in DYNAMICS.get(brush.name, {}).items():
-            actual = getattr(brush.texture_paint_settings, key)
-            assert actual == value if isinstance(value, str) else np.isclose(actual, value)
-        assert brush.preview.image_size[:] == (256, 256)
+        assert brush.use_paint_image and brush.asset_data.catalog_id == CATALOGS[groups[brush.name]]
+        assert groups[brush.name] in brush.asset_data.tags
+        if brush.name in CURRENT:
+            options = CURRENT[brush.name]
+            assert brush.blend == options['blend'] and brush.size == options['size']
+            for key, value in options['settings'].items():
+                owner = brush if key.startswith('wet_') and key != 'wet_edges' else brush.texture_paint_settings
+                actual = getattr(owner, key)
+                assert actual == value if isinstance(value, str) else np.isclose(actual, value), (brush.name, key)
+        if (THUMBNAILS / (brush.name + ".png")).is_file():
+            assert brush.preview.image_size[:] == (256, 256)
+        else:
+            print("No thumbnail:", brush.name)
         if brush.mask_texture_slot.use_rake:
             assert np.isclose(brush.mask_texture_slot.angle, 1.5 * np.pi)
         image = brush.mask_texture.image

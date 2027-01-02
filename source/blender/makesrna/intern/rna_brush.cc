@@ -2747,6 +2747,18 @@ static void rna_def_brush_texture_paint_settings(BlenderRNA *brna)
                            "Grain cell size relative to the tip");
   RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
 
+  prop = RNA_def_property(srna, "grain_contrast", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_range(prop, 0.0f, 1.0f);
+  RNA_def_property_ui_text(prop, "Grain Contrast",
+                           "Break the grain into clear specks and gaps, like chalk on rough paper");
+  RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
+
+  prop = RNA_def_property(srna, "wet_edges", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_range(prop, 0.0f, 1.0f);
+  RNA_def_property_ui_text(prop, "Wet Edges",
+                           "Gather paint along the edge of the stroke, like drying watercolor");
+  RNA_def_property_update(prop, 0, "rna_BrushSettings_update");
+
   prop = RNA_def_property(srna, "start_taper", PROP_FLOAT, PROP_FACTOR);
   RNA_def_property_range(prop, 0.0f, 1.0f);
   RNA_def_property_ui_text(prop, "Start Taper",
