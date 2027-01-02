@@ -7,9 +7,9 @@ tree (480a65ac58f). Plan checkmarks were not accepted as evidence.
 
 | Status | First check | Corrected | Now | Meaning |
 | --- | --- | --- | --- | --- |
-| Works | 21 | 20 | 41 | Reachable in the interface, with a check |
+| Works | 21 | 20 | 42 | Reachable in the interface, with a check |
 | Engine only | 10 | 10 | 0 | The native engine has it, but no panel, menu or tool does |
-| Partly works | 7 | 9 | 1 | Usable with important pieces missing |
+| Partly works | 7 | 9 | 0 | Usable with important pieces missing |
 | Removed | 20 | 20 | 16 | Worked in the old backend, has no native replacement |
 | Never done | 3 | 3 | 3 | Reviews and hardware checks that were never run |
 | **Total** | **61** | **61** | **61** | Related plan steps are grouped into one feature |
@@ -122,7 +122,7 @@ day. "Ran" means a one-off check for this audit.
 | Several texture sets at once | M13.2, B2 | Done: start all materials together, with resolution, tiles, problems and a lock in the material list. Strokes cross materials and skip locked ones. `native_sets` and a window check | B2.9 |
 | Mesh maps | P8.1–8.4, M6 | Done: Mesh Maps section with Multires, high-poly, collection and cage sources, progress, missed areas and out of date hints. `native_bake` and a window check | B4.1 |
 | Channel inspection | P6.6, M5.9 | Done: Show menu with each channel, the selected layer, its mask, a UV checker and the mesh maps, plus a neutral light. Drawn over the viewport only. `native_view` and a window check | B5.1 |
-| Export formats and presets | P10.3, P10.4, M13.3, M13.4 | EXR only. The engine can pack channels (one map run), but PNG, TGA and engine presets have no native route | B5.2 |
+| Export formats and presets | P10.3, P10.4, M13.3, M13.4 | Done: Export Textures writes PNG, 16-bit PNG, TGA and EXR, with packed presets for glTF, Unreal and Unity and a list of the file names first. `native_delivery` and a window check. Not opened in the other programs | B5.2 |
 
 ### Removed with the old backend
 

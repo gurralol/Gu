@@ -628,50 +628,61 @@ static bool constant_input(bNodeSocket *input, const MutableSpan<float> result)
 
 const char *paint_material_bases(Material &material, PaintMaterialBases &result)
 {
+  static constexpr const char *connected =
+      "The material has textures or nodes below the paint, which cannot be exported yet. "
+      "Turn off Fill Unpainted Areas to export only the paint";
   if (!material.nodetree) {
-    return "Material Channels requires a Principled shader";
+    return "Fill Unpainted Areas needs a Principled shader. Turn it off to export only the paint";
   }
   bNodeTree &tree = *material.nodetree;
   tree.ensure_topology_cache();
   const Span<bNode *> shaders = tree.nodes_by_type("ShaderNodeBsdfPrincipled"_ustr);
   if (shaders.size() != 1 || shaders.first()->is_muted()) {
-    return "Material Channels requires one active Principled shader";
+    return "Fill Unpainted Areas needs one Principled shader. Turn it off to export only the "
+           "paint";
   }
   bNode &shader = *shaders.first();
   OutputChannel channels[] = {{1, "color", "Base Color"},
                               {2, "roughness", "Roughness"},
                               {3, "metallic", "Metallic"},
-                              {4, "height", "Normal"}};
-  for (OutputChannel &channel : channels) {
+                              {4, "height", "Normal"},
+                              {5, "shader.emission", "Emission Color"},
+                              {6, "shader.opacity", "Alpha"}};
+  const MutableSpan<float> values[] = {{result.color, 3},
+                                       {&result.roughness, 1},
+                                       {&result.metallic, 1},
+                                       {},
+                                       {result.emission, 3},
+                                       {&result.opacity, 1}};
+  for (const int i : IndexRange(int(std::size(channels)))) {
+    OutputChannel &channel = channels[i];
     if (!inspect(tree, shader, channel) || !resolve_default(channel)) {
-      return "Check the paint adapter and original shader inputs";
+      return "The paint connections in the shader were changed. Use Reconnect Live Preview in the "
+             "More menu, or turn off Fill Unpainted Areas";
     }
     bNodeSocket *base = channel.mix ? artist_input(channel) : channel.input;
     if (channel.id == 4) {
       if (base->link) {
-        return "Choose Bake Shader for linked normals";
+        return connected;
       }
       continue;
     }
-    float *scalar = channel.id == 2 ? &result.roughness : &result.metallic;
-    MutableSpan<float> value = bke::material_paint::color_channel(channel.role) ? MutableSpan<float>(result.color, 3) :
-                                                MutableSpan<float>(scalar, 1);
     if (channel.mix && !base->link && !channel.restore_default) {
       /* Ignore the generated mix link when the underlying default wins. */
+      MutableSpan<float> value = values[i];
       value.copy_from(socket_default(*channel.input).take_front(value.size()));
     }
-    else if (!constant_input(base, value)) {
-      return "Choose Bake Shader for non-constant Principled inputs";
+    else if (!constant_input(base, values[i])) {
+      return connected;
     }
   }
+  /* The strength scales painted emission too, so it only matters where nothing is painted. */
   float strength;
-  if (!constant_input(bke::node_find_socket(shader, SOCK_IN, "Alpha"_ustr), {&result.opacity, 1}) ||
-      !constant_input(bke::node_find_socket(shader, SOCK_IN, "Emission Strength"_ustr), {&strength, 1}) ||
-      !constant_input(bke::node_find_socket(shader, SOCK_IN, "Emission Color"_ustr), {result.emission, 3}))
+  if (constant_input(bke::node_find_socket(shader, SOCK_IN, "Emission Strength"_ustr),
+                     {&strength, 1}))
   {
-    return "Choose Bake Shader for non-constant opacity or emission";
+    result.emission *= strength;
   }
-  result.emission *= strength;
   return nullptr;
 }
 

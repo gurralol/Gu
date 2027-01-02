@@ -1,6 +1,6 @@
 # Native painting — finish the artist workflow first
 
-**Phase A, the B1 check, B2, B3.1, B4.1 and B5.1 are complete. Next: B5.2, export formats. B4.2 is optional, and Designer (B4.3 and B4.4) is a later project.**
+**Phase A, the B1 check, B2, B3.1, B4.1, B5.1 and B5.2 are complete. Next: B3.2, the material library. B4.2 is optional, and Designer (B4.3 and B4.4) is a later project.**
 See the [feature check](PAINTING_AUDIT.md) for what works and what is missing.
 See the [artist guide](materials/NATIVE_PREVIEW.md) and [implementation checks](NATIVE_LAYER_BACKENDS_PLAN.md).
 Use the numbered steps and commit rules in Part I. Keep Phase A usable through
@@ -124,7 +124,7 @@ control an artist can reach and a passing check.
 **B5 — Integration and delivery**
 
 - [x] B5.1 Channel solo, mask overlay, checker and neutral light in the viewport.
-- [ ] B5.2 PNG, TGA and EXR export with packed presets and filename preview.
+- [x] B5.2 PNG, TGA and EXR export with packed presets and filename preview.
 - [ ] B5.3 Delivery templates, baked shader output and versioned folders.
 - [ ] B5.4 Collect, audit and relink portable projects.
 - [ ] B5.5 Python commands for bake, validate, publish and batch export.

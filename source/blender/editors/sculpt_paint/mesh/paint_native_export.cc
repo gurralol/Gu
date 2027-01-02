@@ -15,6 +15,7 @@
 #include "BLI_listbase.hh"
 #include "BLI_path_utils.hh"
 #include "BLI_set.hh"
+#include "BLI_task.hh"
 #include "BLI_uuid.hh"
 #include "DNA_image_types.h"
 #include "DNA_material_types.h"
@@ -319,14 +320,66 @@ static const char *pack_map(Main &main,
   return nullptr;
 }
 
+enum class PackFormat { PNG8, PNG16, TGA, EXR };
+
+/* The pixels are final. No writer may convert colors or divide by alpha, because packed maps store
+ * unrelated values in the four channels. */
+static const char *write_map(const Span<float4> pixels,
+                             const int size,
+                             const PackFormat format,
+                             const bool use_alpha,
+                             const char *filepath)
+{
+  const bool bytes = ELEM(format, PackFormat::PNG8, PackFormat::TGA);
+  std::unique_ptr<ImBuf, decltype(&IMB_freeImBuf)> buffer(
+      IMB_allocImBuf(size, size, bytes ? ImBufFlags::ByteData : ImBufFlags::FloatData),
+      IMB_freeImBuf);
+  if (!buffer || !(bytes ? bool(buffer->byte_data()) : bool(buffer->float_data()))) {
+    return "Not enough memory to write the texture";
+  }
+  if (bytes) {
+    uchar4 *data = reinterpret_cast<uchar4 *>(buffer->byte_data_for_write());
+    threading::parallel_for(pixels.index_range(), 4096, [&](const IndexRange range) {
+      for (const int64_t i : range) {
+        for (const int c : IndexRange(4)) {
+          data[i][c] = uchar(std::lround(std::clamp(pixels[i][c], 0.0f, 1.0f) * 255.0f));
+        }
+      }
+    });
+  }
+  else {
+    MutableSpan<float4> data(reinterpret_cast<float4 *>(buffer->float_data_for_write()),
+                             pixels.size());
+    threading::parallel_for(pixels.index_range(), 4096, [&](const IndexRange range) {
+      for (const int64_t i : range) {
+        data[i] = format == PackFormat::EXR ? pixels[i] :
+                                             math::clamp(pixels[i], float4(0.0f), float4(1.0f));
+      }
+    });
+  }
+  buffer->color_mode = use_alpha ? ImColorMode::RGBA : ImColorMode::RGB;
+  buffer->ftype = format == PackFormat::EXR ? IMB_FTYPE_OPENEXR :
+                  format == PackFormat::TGA ? IMB_FTYPE_TGA :
+                                              IMB_FTYPE_PNG;
+  buffer->foptions.compress = 15;
+  if (format == PackFormat::PNG16) {
+    buffer->foptions.flag |= PNG_16BIT;
+  }
+  if (!IMB_save_image(buffer.get(), filepath, bytes ? ImBufFlags::ByteData : ImBufFlags::FloatData)) {
+    return "Could not write the texture. Check the folder and the free space";
+  }
+  return nullptr;
+}
+
 static wmOperatorStatus pack_exec(bContext *C, wmOperator *op)
 {
   Main *main = CTX_data_main(C);
   const int uid = RNA_int_get(op->ptr, "material_uid");
   Material *material = id_cast<Material *>(BKE_libblock_find_session_uid(main, ID_MA, uid));
   const std::string name = RNA_string_get(op->ptr, "output");
-  if (!material || !material->native_paint.version || name.empty() ||
-      BKE_libblock_find_name(main, ID_IM, name.c_str()))
+  const std::string filepath = RNA_string_get(op->ptr, "filepath");
+  if (!material || !material->native_paint.version ||
+      (filepath.empty() && (name.empty() || BKE_libblock_find_name(main, ID_IM, name.c_str()))))
   {
     return OPERATOR_CANCELLED;
   }
@@ -347,6 +400,23 @@ static wmOperatorStatus pack_exec(bContext *C, wmOperator *op)
   const int size = material->native_paint.resolution;
   if (size <= 0 || size > 8192) {
     return OPERATOR_CANCELLED;
+  }
+  if (!filepath.empty()) {
+    Array<float4> pixels(int64_t(size) * size);
+    const char *error = pack_map(
+        *main, *material, use_bases ? &bases : nullptr, bake, op->ptr, pixels);
+    if (!error) {
+      error = write_map(pixels,
+                        size,
+                        PackFormat(RNA_enum_get(op->ptr, "format")),
+                        RNA_boolean_get(op->ptr, "use_alpha"),
+                        filepath.c_str());
+    }
+    if (error) {
+      BKE_report(op->reports, RPT_ERROR, error);
+      return OPERATOR_CANCELLED;
+    }
+    return OPERATOR_FINISHED;
   }
   const float clear[4] = {};
   Image *image = BKE_image_add_generated(
@@ -498,6 +568,17 @@ void PAINT_OT_native_pack_map(wmOperatorType *ot)
   RNA_def_boolean(ot->srna, "material_channels", false, "Material Channels", "");
   RNA_def_int(ot->srna, "bake_uid", 0, 0, INT_MAX, "Bake", "Optional Cycles result", 0, INT_MAX);
   RNA_def_string(ot->srna, "output", nullptr, 63, "Output", "New image name");
+  static const EnumPropertyItem formats[] = {
+      {int(PackFormat::PNG8), "PNG8", 0, "PNG", ""},
+      {int(PackFormat::PNG16), "PNG16", 0, "PNG 16-bit", ""},
+      {int(PackFormat::TGA), "TGA", 0, "TGA", ""},
+      {int(PackFormat::EXR), "EXR", 0, "EXR", ""},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  RNA_def_string_file_path(
+      ot->srna, "filepath", nullptr, FILE_MAX, "File", "Write this file instead of a new image");
+  RNA_def_enum(ot->srna, "format", formats, int(PackFormat::PNG8), "Format", "");
+  RNA_def_boolean(ot->srna, "use_alpha", true, "Alpha", "Write four channels");
   RNA_def_int(ot->srna, "tile", 1001, 1001, 2000, "Tile", "", 1001, 2000);
   for (const char *name : {"red", "green", "blue", "alpha"}) {
     RNA_def_string(ot->srna, name, "constant", 128, name, "Channel route");

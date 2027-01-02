@@ -159,9 +159,16 @@ project converter.
 
 7. Save a numbered .blend in a new location. Close and reopen it in this
    build. Reveal a hidden layer and check the mask before doing a long session.
-   Undo history starts over on reopen. **Export Textures** writes color, roughness,
-   metallic, height and normal maps to a new directory. Keep the .blend for
-   editable layers. **Save Material Asset** writes a separate packed revision.
+   Undo history starts over on reopen. Keep the .blend for editable layers.
+   **Save Material Asset** writes a separate packed revision.
+8. Open **Export Textures** to use the paint in another program. Choose the
+   program under **For**, and a folder. The list shows the files you will get,
+   and a note names painted channels that the preset leaves out. Press
+   **Export**, or Esc to stop. Files with the same names are only replaced
+   when you tick **Replace Existing Files**, and only once all new files are
+   ready. Materials with textures or nodes below the paint need
+   **Fill Unpainted Areas** turned off. **Export Raw Channels** in the **More**
+   menu writes every channel as EXR to a new folder.
 
 ## Beta limits and recovery
 
@@ -169,7 +176,7 @@ project converter.
   layers, no incoming anchors and no animated paint channels on the material.
 - The full shelf and Designer, sculpt-to-paint transfer,
   packaging and template exports are pending in
-  [Phase B](../PAINTING_RESUME.md). Weathered Painted Steel and EXR export
+  [Phase B](../PAINTING_RESUME.md). Weathered Painted Steel and texture export
   are available now. Painting in a standard Blender image remains available.
 - Keep versioned backups. If saving fails, keep Gu open. Check available disk
   space, destination permissions and **Check Stored Paint Sources** diagnostics. Restore

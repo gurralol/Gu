@@ -1028,6 +1028,7 @@ class MATERIAL_MT_native_more(Menu):
                          if name not in bpy.data.images)
         op.reuse = False
         op.block = min(128, stack.resolution)
+        layout.operator("paint.native_export", text="Export Raw Channels...", icon='EXPORT')
         layout.operator('material.paint_write_asset', icon='ASSET_MANAGER')
         layout.operator('material.bind_native_map', text="Bind Mesh Map...", icon='MESH_DATA')
         layout.separator()
@@ -1299,7 +1300,8 @@ def draw_native_view(layout, context, stack):
         if not selected or selected.kind != 'LAYER':
             layout.label(text="Select a layer to see where it shows", icon='INFO')
     elif paint.view != 'CHECKER' and paint.view not in native_maps(stack):
-        if not any(e.kind == 'CHANNEL' and e.role == paint.view for e in stack.entries):
+        from bl_operators.paint_export import channels
+        if paint.view not in channels(stack):
             layout.label(text="Checks: nothing painted here yet", icon='INFO')
 
 
@@ -1403,6 +1405,11 @@ def draw_native_paint(layout, context, material, *, compact=False):
         if body:
             draw_bake(body, context, material)
             draw_native_maps(body.column(align=True), stack)
+    head, body = native_section(layout, "gu_native_export")
+    head.label(text="Export Textures")
+    if body:
+        from bl_operators.paint_export import draw_export
+        draw_export(body, context, material)
     baseline = material.get('_gu_native_asset_v1')
     if not stack.locked and hasattr(baseline, 'get') and isinstance(baseline.get('revision'), int):
         head, body = native_section(layout, "gu_native_asset")
@@ -1416,7 +1423,6 @@ def draw_native_paint(layout, context, material, *, compact=False):
     layout.separator()
     row = layout.row(align=True)
     row.operator_context = 'INVOKE_DEFAULT'
-    row.operator("paint.native_export", text="Export Textures", icon='EXPORT')
     row.menu("MATERIAL_MT_native_more")
     from bl_operators.material_workspace import stack_tiles
     tiles = stack_tiles(stack)
