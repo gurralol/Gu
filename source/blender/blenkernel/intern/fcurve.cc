@@ -85,6 +85,7 @@ void BKE_fcurve_free(FCurve *fcu)
   /* Free curve data. */
   MEM_SAFE_DELETE(fcu->bezt);
   MEM_SAFE_DELETE(fcu->fpt);
+  MEM_SAFE_DELETE(fcu->physics_offsets);
 
   /* Free RNA-path, as this were allocated when getting the path string. */
   MEM_SAFE_DELETE(fcu->rna_path_ptr);
@@ -140,6 +141,7 @@ FCurve *BKE_fcurve_copy(const FCurve *fcu)
   /* Copy curve data. */
   fcu_d->bezt = MEM_dupalloc(fcu_d->bezt);
   fcu_d->fpt = MEM_dupalloc(fcu_d->fpt);
+  fcu_d->physics_offsets = MEM_dupalloc(fcu_d->physics_offsets);
 
   /* Copy rna-path. */
   fcu_d->rna_path_ptr = MEM_dupalloc(fcu_d->rna_path_ptr);
@@ -2393,6 +2395,20 @@ static float fcurve_eval_samples(const FCurve *fcu, const FPoint *fpts, float ev
 /** \name F-Curve - Evaluation
  * \{ */
 
+/** Offset that the physics keys add to the curve, zero outside of their range. */
+static float fcurve_physics_offset(const FCurve *fcu, const float evaltime)
+{
+  const float position = evaltime - fcu->physics_offsets_start;
+  const int last = fcu->physics_offsets_num - 1;
+  if (position <= 0.0f || position >= float(last)) {
+    return 0.0f;
+  }
+  const int index = int(position);
+  return interpf(fcu->physics_offsets[std::min(index + 1, last)],
+                 fcu->physics_offsets[index],
+                 position - float(index));
+}
+
 /* Evaluate and return the value of the given F-Curve at the specified frame ("evaltime")
  * NOTE: this is also used for drivers.
  */
@@ -2416,6 +2432,10 @@ static float evaluate_fcurve_ex(const FCurve *fcu, float evaltime, float cvalue)
   }
   else if (fcu->fpt) {
     cvalue = fcurve_eval_samples(fcu, fcu->fpt, devaltime);
+  }
+
+  if (fcu->physics_offsets) {
+    cvalue += fcurve_physics_offset(fcu, devaltime);
   }
 
   /* Evaluate modifiers. */
@@ -2637,6 +2657,9 @@ void BKE_fcurve_blend_write_data(BlendWriter *writer, FCurve *fcu)
   if (fcu->fpt) {
     writer->write_struct_array(fcu->totvert, fcu->fpt);
   }
+  if (fcu->physics_offsets) {
+    writer->write_float_array(fcu->physics_offsets_num, fcu->physics_offsets);
+  }
 
   if (fcu->rna_path_ptr) {
     writer->write_string(fcu->rna_path_ptr);
@@ -2684,6 +2707,9 @@ void BKE_fcurve_blend_read_data(BlendDataReader *reader, FCurve *fcu)
   }
   if (fcu->fpt) {
     BLO_read_array_and_validate_size(reader, &fcu->fpt, &fcu->totvert);
+  }
+  if (fcu->physics_offsets) {
+    BLO_read_array_and_validate_size(reader, &fcu->physics_offsets, &fcu->physics_offsets_num);
   }
 
   /* rna path */

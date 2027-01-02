@@ -486,6 +486,14 @@ SingleKeyingResult insert_vert_fcurve(FCurve *fcu,
       if (0 < a && a < (fcu->totvert - 1) && (flag & INSERTKEY_OVERWRITE_FULL) == 0) {
         subdivide_nonauto_handles(fcu, bezt, bezt - 1, bezt + 1);
       }
+
+      /* A key between physics keys must not silently end their motion. */
+      if (0 < a && a < (fcu->totvert - 1) && BEZKEYTYPE(bezt) == BEZT_KEYTYPE_KEYFRAME &&
+          BEZKEYTYPE(bezt - 1) == BEZT_KEYTYPE_PHYSICS)
+      {
+        BEZKEYTYPE_LVALUE(bezt) = BEZT_KEYTYPE_PHYSICS;
+        bezt->weight = (bezt - 1)->weight;
+      }
     }
   }
 

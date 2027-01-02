@@ -359,6 +359,12 @@ static void vicon_keytype_generated_draw(
   vicon_keytype_draw_wrapper(x, y, w, h, alpha, BEZT_KEYTYPE_GENERATED, KEYFRAME_HANDLE_NONE);
 }
 
+static void vicon_keytype_physics_draw(
+    float x, float y, float w, float h, float alpha, const uchar * /*mono_rgba[4]*/)
+{
+  vicon_keytype_draw_wrapper(x, y, w, h, alpha, BEZT_KEYTYPE_PHYSICS, KEYFRAME_HANDLE_NONE);
+}
+
 static void vicon_handletype_free_draw(
     float x, float y, float w, float h, float alpha, const uchar * /*mono_rgba[4]*/)
 {
@@ -956,6 +962,7 @@ static void init_internal_icons()
   def_internal_vicon(ICON_KEYTYPE_JITTER_VEC, vicon_keytype_jitter_draw);
   def_internal_vicon(ICON_KEYTYPE_MOVING_HOLD_VEC, vicon_keytype_moving_hold_draw);
   def_internal_vicon(ICON_KEYTYPE_GENERATED_VEC, vicon_keytype_generated_draw);
+  def_internal_vicon(ICON_KEYTYPE_PHYSICS_VEC, vicon_keytype_physics_draw);
 
   def_internal_vicon(ICON_HANDLETYPE_FREE_VEC, vicon_handletype_free_draw);
   def_internal_vicon(ICON_HANDLETYPE_ALIGNED_VEC, vicon_handletype_aligned_draw);

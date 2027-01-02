@@ -372,6 +372,15 @@ struct FCurve {
   /** Total number of points which define the curve (i.e. size of arrays in FPoints). */
   unsigned int totvert = 0;
 
+  /** Number of #physics_offsets. */
+  int physics_offsets_num = 0;
+  /**
+   * Result of the #BEZT_KEYTYPE_PHYSICS keys: one offset per frame that is added to the curve,
+   * starting at #physics_offsets_start. Null without such keys.
+   */
+  float *physics_offsets = nullptr;
+  float physics_offsets_start = 0.0f;
+
   /**
    * Index of active keyframe in #bezt for numerical editing in the interface. A value of
    * #FCURVE_ACTIVE_KEYFRAME_NONE indicates that the FCurve has no active keyframe.

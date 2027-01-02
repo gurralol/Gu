@@ -17,6 +17,7 @@
 
 #include "DNA_constraint_types.h"
 #include "DNA_modifier_types.h"
+#include "DNA_scene_types.h"
 
 #include "ED_outliner.hh"
 
@@ -802,6 +803,48 @@ static bool rna_Object_update_from_editmode(Object *ob, Main *bmain)
   return result;
 }
 
+static void rna_Object_pose_matrices_over_time(Object *ob,
+                                               Main *bmain,
+                                               ReportList *reports,
+                                               Scene *scene,
+                                               ViewLayer *view_layer,
+                                               const int frame_start,
+                                               const int frame_end,
+                                               float **r_matrices,
+                                               int *r_matrices_num)
+{
+  *r_matrices = nullptr;
+  *r_matrices_num = 0;
+  if (ob->type != OB_ARMATURE || !ob->pose) {
+    BKE_report(reports, RPT_ERROR, "Only armature objects are supported");
+    return;
+  }
+  if (frame_end < frame_start || frame_end - frame_start > 20000) {
+    BKE_report(reports, RPT_ERROR, "Invalid frame range");
+    return;
+  }
+
+  /* A graph of its own, so the scene and poses without keys stay as they are. */
+  Depsgraph *depsgraph = DEG_graph_new(bmain, scene, view_layer, DAG_EVAL_VIEWPORT);
+  ID *ids[1] = {&ob->id};
+  DEG_graph_build_from_ids(depsgraph, Span<ID *>(ids, 1));
+
+  const int frames_num = frame_end - frame_start + 1;
+  const int bones_num = BLI_listbase_count(&ob->pose->chanbase);
+  *r_matrices_num = frames_num * bones_num * 16;
+  *r_matrices = MEM_new_array_zeroed<float>(std::max(*r_matrices_num, 1), __func__);
+  float (*matrix)[4] = reinterpret_cast<float (*)[4]>(*r_matrices);
+  for (int frame = frame_start; frame <= frame_end; frame++) {
+    DEG_evaluate_on_framechange(depsgraph, float(frame));
+    const Object *ob_eval = DEG_get_evaluated(depsgraph, ob);
+    for (const bPoseChannel &pchan : ob_eval->pose->chanbase) {
+      mul_m4_m4m4(matrix, ob_eval->object_to_world().ptr(), pchan.pose_mat);
+      matrix += 4;
+    }
+  }
+  DEG_graph_free(depsgraph);
+}
+
 }  // namespace blender
 
 #else /* RNA_RUNTIME */
@@ -827,6 +870,27 @@ void RNA_api_object(StructRNA *srna)
       {0, nullptr, 0, nullptr, nullptr},
   };
 #  endif
+
+  func = RNA_def_function(srna, "pose_matrices_over_time", "rna_Object_pose_matrices_over_time");
+  RNA_def_function_ui_description(
+      func,
+      "World matrices of all pose bones on each frame, column by column. "
+      "Does not change the current frame or pose");
+  RNA_def_function_flag(func, FUNC_USE_MAIN | FUNC_USE_REPORTS);
+  parm = RNA_def_pointer(func, "scene", "Scene", "", "");
+  RNA_def_parameter_flags(parm, PROP_NEVER_NULL, PARM_REQUIRED);
+  parm = RNA_def_pointer(func, "view_layer", "ViewLayer", "", "");
+  RNA_def_parameter_flags(parm, PROP_NEVER_NULL, PARM_REQUIRED);
+  parm = RNA_def_int(
+      func, "frame_start", 0, MINAFRAME, MAXFRAME, "Start Frame", "", MINAFRAME, MAXFRAME);
+  RNA_def_parameter_flags(parm, PropertyFlag(0), PARM_REQUIRED);
+  parm = RNA_def_int(
+      func, "frame_end", 0, MINAFRAME, MAXFRAME, "End Frame", "", MINAFRAME, MAXFRAME);
+  RNA_def_parameter_flags(parm, PropertyFlag(0), PARM_REQUIRED);
+  parm = RNA_def_float_array(
+      func, "matrices", 1, nullptr, -FLT_MAX, FLT_MAX, "Matrices", "", -FLT_MAX, FLT_MAX);
+  RNA_def_parameter_flags(parm, PROP_DYNAMIC, ParameterFlag(0));
+  RNA_def_function_output(func, parm);
 
   /* Special wrapper to access the base selection value */
   func = RNA_def_function(srna, "select_get", "rna_Object_select_get");

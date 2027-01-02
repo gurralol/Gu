@@ -237,6 +237,11 @@ enum eBezTriple_KeyframeType : char {
    * and the tool re-run.
    */
   BEZT_KEYTYPE_GENERATED = 5,
+  /**
+   * The body's weight shapes the motion from this key to the next one. The result is stored in
+   * #FCurve::physics_offsets, the key itself stays as posed.
+   */
+  BEZT_KEYTYPE_PHYSICS = 6,
 };
 
 /* *************** CHARINFO **************** */

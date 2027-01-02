@@ -82,6 +82,10 @@ void draw_keyframe_shape(const float x,
     case BEZT_KEYTYPE_GENERATED:
       size *= 0.75;
       break;
+
+    case BEZT_KEYTYPE_PHYSICS:
+      size *= 1.1f;
+      break;
   }
 
   uchar fill_col[4];
@@ -114,6 +118,12 @@ void draw_keyframe_shape(const float x,
         ui::theme::get_color_3ubv(sel ? TH_KEYTYPE_GENERATED_SELECT : TH_KEYTYPE_GENERATED,
                                   fill_col);
         break;
+      case BEZT_KEYTYPE_PHYSICS: {
+        /* Not a theme color yet. */
+        const uchar3 color = sel ? uchar3(205, 170, 255) : uchar3(140, 90, 230);
+        copy_v3_v3_uchar(fill_col, color);
+        break;
+      }
     }
 
     /* For effects like graying out protected/muted channels. The theme RNA/UI doesn't allow users
@@ -260,6 +270,7 @@ static void draw_keylist_block_gpencil(const DrawKeylistUIData *ctx,
       size *= 0.8f;
       break;
     case BEZT_KEYTYPE_EXTREME:
+    case BEZT_KEYTYPE_PHYSICS:
       break;
   }
 

@@ -412,6 +412,11 @@ static void graph_panel_key_properties(const bContext *C, Panel *panel)
       interpolation_col.prop(&bezt_ptr, "easing", UI_ITEM_NONE, std::nullopt, ICON_NONE);
     }
 
+    if (BEZKEYTYPE(bezt) == BEZT_KEYTYPE_PHYSICS) {
+      layout.column(false).prop(
+          &bezt_ptr, "physics_strength", ui::ITEM_R_SLIDER, std::nullopt, ICON_NONE);
+    }
+
     /* easing extra */
     switch (bezt->ipo) {
       case BEZT_IPO_BACK: {

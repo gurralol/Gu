@@ -112,6 +112,11 @@ const EnumPropertyItem rna_enum_beztriple_keyframe_type_items[] = {
      ICON_KEYTYPE_GENERATED_VEC,
      "Generated",
      "A key generated automatically by a tool, not manually created"},
+    {BEZT_KEYTYPE_PHYSICS,
+     "PHYSICS",
+     ICON_KEYTYPE_PHYSICS_VEC,
+     "Physics",
+     "The body's weight shapes the motion of the hips from this key to the next"},
     {0, nullptr, 0, nullptr, nullptr},
 };
 
@@ -1271,6 +1276,23 @@ static void rna_FModifierEnvelope_points_remove(
   point->invalidate();
 }
 
+static bool rna_FCurve_has_physics_offsets_get(PointerRNA *ptr)
+{
+  return static_cast<const FCurve *>(ptr->data)->physics_offsets != nullptr;
+}
+
+static float rna_FKeyframe_physics_strength_get(PointerRNA *ptr)
+{
+  const BezTriple *bezt = static_cast<const BezTriple *>(ptr->data);
+  return std::clamp(1.0f - bezt->weight, 0.0f, 1.0f);
+}
+
+static void rna_FKeyframe_physics_strength_set(PointerRNA *ptr, const float value)
+{
+  BezTriple *bezt = static_cast<BezTriple *>(ptr->data);
+  bezt->weight = 1.0f - std::clamp(value, 0.0f, 1.0f);
+}
+
 static void rna_Keyframe_update(Main *bmain, Scene * /*scene*/, PointerRNA *ptr)
 {
   rna_tag_animation_update(bmain, ptr->owner_id);
@@ -2378,8 +2400,19 @@ static void rna_def_fkeyframe(BlenderRNA *brna)
   prop = RNA_def_property(srna, "type", PROP_ENUM, PROP_NONE);
   RNA_def_property_enum_sdna(prop, nullptr, "hide");
   RNA_def_property_enum_items(prop, rna_enum_beztriple_keyframe_type_items);
-  RNA_def_property_ui_text(prop, "Type", "Type of keyframe (for visual purposes only)");
+  RNA_def_property_ui_text(prop, "Type", "Type of keyframe. Only Physics changes the motion");
   RNA_def_property_translation_context(prop, BLT_I18NCONTEXT_ID_ACTION);
+  RNA_def_property_update(prop, NC_ANIMATION | ND_KEYFRAME_PROP, "rna_Keyframe_update");
+
+  prop = RNA_def_property(srna, "physics_strength", PROP_FLOAT, PROP_FACTOR);
+  RNA_def_property_float_funcs(
+      prop, "rna_FKeyframe_physics_strength_get", "rna_FKeyframe_physics_strength_set", nullptr);
+  RNA_def_property_range(prop, 0.0f, 1.0f);
+  RNA_def_property_float_default(prop, 1.0f);
+  RNA_def_property_ui_text(prop,
+                           "Physics Strength",
+                           "How much weight shapes the motion from this Physics key to the next. "
+                           "Zero keeps the animated curve");
   RNA_def_property_update(prop, NC_ANIMATION | ND_KEYFRAME_PROP, "rna_Keyframe_update");
 
   prop = RNA_def_property(srna, "easing", PROP_ENUM, PROP_NONE);
@@ -2740,6 +2773,12 @@ static void rna_def_fcurve(BlenderRNA *brna)
                            "Empty",
                            "True if the curve contributes no animation due to lack of "
                            "keyframes or useful modifiers, and should be deleted");
+
+  prop = RNA_def_property(srna, "has_physics_offsets", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  RNA_def_property_boolean_funcs(prop, "rna_FCurve_has_physics_offsets_get", nullptr);
+  RNA_def_property_ui_text(
+      prop, "Has Physics Offsets", "The result of Physics keys is added to this curve");
 
   /* Collections */
   prop = RNA_def_property(srna, "sampled_points", PROP_COLLECTION, PROP_NONE);

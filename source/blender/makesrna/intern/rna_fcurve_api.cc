@@ -20,10 +20,15 @@
 
 #ifdef RNA_RUNTIME
 
+#  include <algorithm>
 #  include <cstddef>
+
+#  include "MEM_guardedalloc.h"
 
 #  include "BKE_fcurve.hh"
 #  include "BKE_report.hh"
+
+#  include "DEG_depsgraph.hh"
 
 #  include "WM_api.hh"
 
@@ -87,6 +92,27 @@ static void rna_FCurve_bake(FCurve *fcu,
   const BakeCurveRemove remove_existing = BakeCurveRemove(remove_existing_as_int);
   bake_fcurve(fcu, {start_frame, end_frame}, step, remove_existing);
   WM_main_add_notifier(NC_ANIMATION | ND_ANIMCHAN | NA_EDITED, nullptr);
+}
+
+static void rna_FCurve_physics_offsets_set(ID *id,
+                                           FCurve *fcu,
+                                           Main *bmain,
+                                           const float start,
+                                           const float *offsets,
+                                           const int offsets_num,
+                                           const bool update_pose)
+{
+  MEM_SAFE_DELETE(fcu->physics_offsets);
+  fcu->physics_offsets_num = 0;
+  fcu->physics_offsets_start = start;
+  if (offsets_num > 0) {
+    fcu->physics_offsets = MEM_new_array_uninitialized<float>(offsets_num, __func__);
+    std::copy_n(offsets, offsets_num, fcu->physics_offsets);
+    fcu->physics_offsets_num = offsets_num;
+  }
+  DEG_id_tag_update_ex(
+      bmain, id, update_pose ? ID_RECALC_ANIMATION : ID_RECALC_ANIMATION_NO_FLUSH);
+  WM_main_add_notifier(NC_ANIMATION | ND_KEYFRAME | NA_EDITED, nullptr);
 }
 
 }  // namespace blender
@@ -169,6 +195,31 @@ void RNA_api_fcurves(StructRNA *srna)
                int(animrig::BakeCurveRemove::IN_RANGE),
                "Remove Options",
                "Choose which keys should be automatically removed by the bake");
+
+  func = RNA_def_function(srna, "physics_offsets_set", "rna_FCurve_physics_offsets_set");
+  RNA_def_function_ui_description(func,
+                                  "Set the result of the Physics keys, one offset per frame that "
+                                  "is added to the curve. An empty list removes it");
+  RNA_def_function_flag(func, FUNC_USE_SELF_ID | FUNC_USE_MAIN);
+  parm = RNA_def_float(func,
+                       "start",
+                       0,
+                       -FLT_MAX,
+                       FLT_MAX,
+                       "Start",
+                       "Frame of the first offset",
+                       -FLT_MAX,
+                       FLT_MAX);
+  RNA_def_parameter_flags(parm, PropertyFlag(0), PARM_REQUIRED);
+  parm = RNA_def_float_array(
+      func, "offsets", 1, nullptr, -FLT_MAX, FLT_MAX, "Offsets", "", -FLT_MAX, FLT_MAX);
+  RNA_def_parameter_flags(parm, PROP_DYNAMIC, PARM_REQUIRED);
+  RNA_def_boolean(func,
+                  "update_pose",
+                  true,
+                  "Update Pose",
+                  "Evaluate the animation on the current frame again. This discards pose changes "
+                  "that have no keys");
 }
 
 void RNA_api_drivers(StructRNA * /*srna*/)

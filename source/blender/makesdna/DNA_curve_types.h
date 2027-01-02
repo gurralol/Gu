@@ -84,7 +84,11 @@ struct BezTriple {
   float vec[3][3];
   /** Tilt in 3D View. */
   float tilt;
-  /** Used for softbody goal weight. */
+  /**
+   * Used for softbody goal weight.
+   * For #FCurve keys of type #BEZT_KEYTYPE_PHYSICS this is one minus the physics strength,
+   * so that the default of zero means full strength.
+   */
   float weight;
   /** For bevel tapering & modifiers. */
   float radius;

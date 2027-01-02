@@ -1209,8 +1209,8 @@ static void draw_fcurve(bAnimContext *ac, SpaceGraph *sipo, ARegion *region, bAn
 
     const bool draw_extrapolation = (sipo->flag & SIPO_NO_DRAW_EXTRAPOLATION) == 0;
     /* draw F-Curve */
-    if ((fcu->modifiers.first_) || (fcu->flag & FCURVE_INT_VALUES)) {
-      /* draw a curve affected by modifiers or only allowed to have integer values
+    if ((fcu->modifiers.first_) || (fcu->flag & FCURVE_INT_VALUES) || fcu->physics_offsets) {
+      /* draw a curve affected by modifiers, physics keys or only allowed to have integer values
        * by sampling it at various small-intervals over the visible region
        */
       /* We have to do this mapping dance since the keyframes were remapped but the F-modifier

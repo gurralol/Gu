@@ -522,7 +522,11 @@ static void nupdate_ak_bezt(ActKeyColumn *ak, void *data)
 
   /* For keyframe type, 'proper' keyframes have priority over breakdowns
    * (and other types for now). */
-  if (BEZKEYTYPE(bezt) == BEZT_KEYTYPE_KEYFRAME) {
+  if (ELEM(BEZT_KEYTYPE_PHYSICS, BEZKEYTYPE(bezt), ak->key_type)) {
+    /* Physics keys change the motion, so always show them. */
+    ak->key_type = BEZT_KEYTYPE_PHYSICS;
+  }
+  else if (BEZKEYTYPE(bezt) == BEZT_KEYTYPE_KEYFRAME) {
     ak->key_type = BEZT_KEYTYPE_KEYFRAME;
   }
 

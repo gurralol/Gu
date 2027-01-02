@@ -1449,6 +1449,18 @@ static short set_keytype_generated(KeyframeEditData * /*ked*/, BezTriple *bezt)
   return 0;
 }
 
+static short set_keytype_physics(KeyframeEditData * /*ked*/, BezTriple *bezt)
+{
+  if (bezt->f2 & SELECT) {
+    if (BEZKEYTYPE(bezt) != BEZT_KEYTYPE_PHYSICS) {
+      /* Full strength. */
+      bezt->weight = 0.0f;
+    }
+    BEZKEYTYPE_LVALUE(bezt) = BEZT_KEYTYPE_PHYSICS;
+  }
+  return 0;
+}
+
 KeyframeEditFunc ANIM_editkeyframes_keytype(const eBezTriple_KeyframeType keyframe_type)
 {
   switch (keyframe_type) {
@@ -1469,6 +1481,9 @@ KeyframeEditFunc ANIM_editkeyframes_keytype(const eBezTriple_KeyframeType keyfra
 
     case BEZT_KEYTYPE_GENERATED:
       return set_keytype_generated;
+
+    case BEZT_KEYTYPE_PHYSICS:
+      return set_keytype_physics;
   }
 
   BLI_assert_unreachable();

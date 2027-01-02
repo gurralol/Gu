@@ -1191,6 +1191,11 @@ add_blender_test(
 )
 
 add_blender_test(
+  bl_animation_physics_keys
+  --python ${CMAKE_CURRENT_LIST_DIR}/bl_animation_physics_keys.py
+)
+
+add_blender_test(
   bl_animation_pose_slide
   --python ${CMAKE_CURRENT_LIST_DIR}/bl_animation_pose_slide.py
 )

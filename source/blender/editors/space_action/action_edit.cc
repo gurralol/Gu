@@ -1816,6 +1816,37 @@ static void setkeytype_action_keys(bAnimContext *ac, eBezTriple_KeyframeType mod
 
 /* ------------------- */
 
+static void set_physics_strength_action_keys(bAnimContext *ac, const float strength)
+{
+  ListBaseT<bAnimListElem> anim_data = {nullptr, nullptr};
+  const eAnimFilter_Flags filter = ANIMFILTER_DATA_VISIBLE | ANIMFILTER_LIST_VISIBLE |
+                                   ANIMFILTER_FOREDIT | ANIMFILTER_NODUPLIS |
+                                   ANIMFILTER_FCURVESONLY;
+  ANIM_animdata_filter(ac, &anim_data, filter, ac->data, ac->datatype);
+  for (bAnimListElem &ale : anim_data) {
+    FCurve *fcu = static_cast<FCurve *>(ale.key_data);
+    if (!fcu->bezt) {
+      continue;
+    }
+    for (BezTriple &bezt : MutableSpan(fcu->bezt, fcu->totvert)) {
+      if ((bezt.f2 & SELECT) && BEZKEYTYPE(&bezt) == BEZT_KEYTYPE_PHYSICS) {
+        bezt.weight = 1.0f - strength;
+      }
+    }
+  }
+  ANIM_animdata_freelist(&anim_data);
+}
+
+static bool actkeys_keytype_poll_property(const bContext * /*C*/,
+                                          wmOperator *op,
+                                          const PropertyRNA *prop)
+{
+  if (STREQ(RNA_property_identifier(prop), "physics_strength")) {
+    return RNA_enum_get(op->ptr, "type") == BEZT_KEYTYPE_PHYSICS;
+  }
+  return true;
+}
+
 static wmOperatorStatus actkeys_keytype_exec(bContext *C, wmOperator *op)
 {
   bAnimContext ac;
@@ -1832,6 +1863,9 @@ static wmOperatorStatus actkeys_keytype_exec(bContext *C, wmOperator *op)
 
   const int mode = RNA_enum_get(op->ptr, "type");
   setkeytype_action_keys(&ac, eBezTriple_KeyframeType(mode));
+  if (mode == BEZT_KEYTYPE_PHYSICS) {
+    set_physics_strength_action_keys(&ac, RNA_float_get(op->ptr, "physics_strength"));
+  }
 
   /* set notifier that keyframe properties have changed */
   WM_event_add_notifier(C, NC_ANIMATION | ND_KEYFRAME_PROP, nullptr);
@@ -1850,12 +1884,23 @@ void ACTION_OT_keyframe_type(wmOperatorType *ot)
   ot->invoke = WM_menu_invoke;
   ot->exec = actkeys_keytype_exec;
   ot->poll = ED_operator_action_active;
+  ot->poll_property = actkeys_keytype_poll_property;
 
   /* flags */
   ot->flag = OPTYPE_REGISTER | OPTYPE_UNDO;
 
   /* id-props */
   ot->prop = RNA_def_enum(ot->srna, "type", rna_enum_beztriple_keyframe_type_items, 0, "Type", "");
+  PropertyRNA *prop = RNA_def_float_factor(ot->srna,
+                                           "physics_strength",
+                                           1.0f,
+                                           0.0f,
+                                           1.0f,
+                                           "Strength",
+                                           "How much weight shapes the motion",
+                                           0.0f,
+                                           1.0f);
+  RNA_def_property_flag(prop, PROP_SKIP_SAVE);
 }
 
 /** \} */
