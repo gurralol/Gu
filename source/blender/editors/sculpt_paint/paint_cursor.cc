@@ -1058,6 +1058,15 @@ static bool paint_cursor_context_init(bContext *C,
 
   pcontext.is_stroke_active = paint_runtime.stroke_active;
 
+  if (pcontext.mode == PaintMode::Texture3D && pcontext.cursor_type == PaintCursorDrawingType::Cursor2D)
+  {
+    const ImagePaintSettings &settings = CTX_data_tool_settings(C)->imapaint;
+    if (!(settings.flag & IMAGEPAINT_PROJECT_FROM_VIEW)) {
+      pcontext.surface = PaintSurface::create(pcontext.vc,
+                                              !(settings.flag & IMAGEPAINT_PROJECT_BACKFACE));
+    }
+  }
+
   return true;
 }
 
@@ -1089,6 +1098,36 @@ static void paint_update_mouse_cursor(PaintCursorContext &pcontext)
   }
 }
 
+/** The circle as it lies on the surface, in window space. Flat when it is off the mesh. */
+static void paint_draw_surface_circle(const PaintCursorContext &pcontext, const float radius)
+{
+  const float2 origin(pcontext.region->winrct.xmin, pcontext.region->winrct.ymin);
+  const std::optional<SurfaceDab> dab = pcontext.surface ?
+                                            pcontext.surface->sample(
+                                                pcontext.translation - origin, radius) :
+                                            std::nullopt;
+  constexpr int segments = 64;
+  std::array<float2, segments> points;
+  bool visible = dab.has_value();
+  for (int i = 0; i < segments && visible; i++) {
+    const float angle = float(i) * float(2 * M_PI / segments);
+    const float2 offset = float2(std::cos(angle), std::sin(angle)) * radius;
+    visible = ED_view3d_project_float_global(
+                  pcontext.region, dab->world(offset), points[i], V3D_PROJ_TEST_CLIP_NEAR) ==
+              V3D_PROJ_RET_OK;
+  }
+  if (!visible) {
+    imm_draw_circle_wire_2d(
+        pcontext.pos, pcontext.translation[0], pcontext.translation[1], radius, 40);
+    return;
+  }
+  immBegin(GPU_PRIM_LINE_LOOP, segments);
+  for (const float2 &point : points) {
+    immVertex2fv(pcontext.pos, point + origin);
+  }
+  immEnd();
+}
+
 static void paint_draw_2D_view_brush_cursor_default(PaintCursorContext &pcontext)
 {
   immUniformColor3fvAlpha(pcontext.outline_col, pcontext.outline_alpha);
@@ -1096,18 +1135,14 @@ static void paint_draw_2D_view_brush_cursor_default(PaintCursorContext &pcontext
 
   /* Draw brush outline. */
   if (paint_runtime->stroke_active && BKE_brush_use_size_pressure(pcontext.brush)) {
-    imm_draw_circle_wire_2d(pcontext.pos,
-                            pcontext.translation[0],
-                            pcontext.translation[1],
-                            pcontext.final_radius * paint_runtime->size_pressure_value,
-                            40);
+    paint_draw_surface_circle(pcontext,
+                              pcontext.final_radius * paint_runtime->size_pressure_value);
     /* Outer at half alpha. */
     immUniformColor3fvAlpha(pcontext.outline_col, pcontext.outline_alpha * 0.5f);
   }
 
   GPU_line_width(1.0f);
-  imm_draw_circle_wire_2d(
-      pcontext.pos, pcontext.translation[0], pcontext.translation[1], pcontext.final_radius, 40);
+  paint_draw_surface_circle(pcontext, pcontext.final_radius);
 }
 
 static void paint_draw_2D_view_brush_cursor(PaintCursorContext &pcontext)

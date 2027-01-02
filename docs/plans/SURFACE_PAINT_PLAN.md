@@ -9,7 +9,7 @@ Gustav approved this plan on 2027-01-02.
 - [x] 1. **Paint on the surface.** Measure each dab on the mesh instead of on the screen, for all channels
       and mirrored painting. Average the direction of the surface under the brush around edges.
       Done when a dab on a wall tilted 70° is as round as one painted straight on.
-- [ ] 2. **Lay the circle on the surface**, also during a stroke. Done when the edge of the paint matches
+- [x] 2. **Lay the circle on the surface**, also during a stroke. Done when the edge of the paint matches
       the circle on flat, tilted and curved surfaces, and it stays smooth on a dense mesh.
 - [ ] 3. **Space the dabs along the surface**, with flow, scatter and tapered ends. Done when a stroke
       running away from the camera has even dabs from start to end.

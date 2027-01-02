@@ -19,6 +19,8 @@
 
 #include "ED_view3d.hh"
 
+#include "mesh/paint_surface.hh"
+
 namespace blender::ed::sculpt_paint {
 enum class PaintCursorDrawingType {
   Curve,
@@ -60,6 +62,9 @@ struct PaintCursorContext {
   float3 location = float3(0.0f);
   float3 scene_space_location = float3(0.0f);
   float3 normal = float3(0.0f);
+
+  /** For texture paint, the surface that the brush lies on. */
+  std::optional<PaintSurface> surface;
 
   /* Cursor main colors. */
   float3 outline_col = float3(0.0f);
