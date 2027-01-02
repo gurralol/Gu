@@ -1,0 +1,189 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The brush lies on the surface, so dabs keep their shape where the mesh tilts away."""
+import math
+from pathlib import Path
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+sys.path.insert(0, str(Path(__file__).parent))
+from native_brush import view
+
+SIZE = 512
+
+
+def square(matrix, offset=(0, 0), scale=1.0):
+    """Corners and UVs of a 2 x 2 wall with the same texel size in both directions."""
+    corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+    return ([matrix @ Vector((x, 0, z)) for x, z in corners],
+            [((x + 1)/2*scale + offset[0], (z + 1)/2*scale + offset[1]) for x, z in corners])
+
+
+def scene(walls, *, persp=False, object_scale=(1, 1, 1)):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.preferences.experimental.use_3d_texture_paint = False
+    points, uvs = [], []
+    for matrix, offset, scale in walls:
+        co, uv = square(matrix, offset, scale)
+        points += co
+        uvs += uv
+    shrink = Matrix.Diagonal([1/s for s in object_scale])
+    mesh = bpy.data.meshes.new("Wall")
+    mesh.from_pydata([shrink @ p for p in points], [], [range(i, i + 4) for i in range(0, len(points), 4)])
+    layer = mesh.uv_layers.new(name="UVMap")
+    layer.uv.foreach_set('vector', np.array(uvs, dtype=np.float32).ravel())
+    obj = bpy.data.objects.new("Wall", mesh)
+    obj.scale = object_scale
+    bpy.context.collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    ctx = view()
+    region = ctx['area'].spaces.active.region_3d
+    region.view_rotation = Matrix.Rotation(math.radians(90), 3, 'X').to_quaternion()
+    region.view_location = (0, 0, 0)
+    region.view_distance = 6
+    region.view_perspective = 'PERSP' if persp else 'ORTHO'
+    region.update()
+    bpy.ops.paint.texture_paint_toggle()
+    bpy.ops.paint.add_texture_paint_slot(type='BASE_COLOR', slot_type='IMAGE', name="Canvas", width=SIZE,
+                                         height=SIZE, alpha=True, color=(0, 0, 0, 1), generated_type='BLANK')
+    ctx = view()
+    with bpy.context.temp_override(**ctx):
+        brush(ctx)
+    return ctx, bpy.data.images["Canvas"]
+
+
+def brush(ctx, name="Paint Hard", size=60):
+    assert bpy.ops.brush.asset_activate(
+        asset_library_type='ESSENTIALS',
+        relative_asset_identifier='brushes/essentials_brushes-mesh_texture.blend/Brush/' + name) == {'FINISHED'}
+    paint = bpy.context.tool_settings.image_paint
+    paint.unified_paint_settings.size = size
+    paint.unified_paint_settings.color = (1, 1, 1)
+    paint.unified_paint_settings.strength = 1
+    paint.brush.use_pressure_size = False
+    return paint.brush
+
+
+def dab(ctx, at=(0, 0, 0), radius=30, path=None):
+    """Paint at points in the world."""
+    from bpy_extras.view3d_utils import location_3d_to_region_2d
+    region = ctx['region']
+    events = []
+    for i, point in enumerate(path or [at]):
+        xy = tuple(location_3d_to_region_2d(region, ctx['area'].spaces.active.region_3d, Vector(point)))
+        events.append(dict(name="", mouse=xy, mouse_event=xy, is_start=i == 0, location=(0, 0, 0), pressure=1,
+                           size=radius, time=i, x_tilt=0, y_tilt=0))
+    with bpy.context.temp_override(**ctx):
+        assert bpy.ops.paint.image_paint(stroke=events) == {'FINISHED'}
+
+
+def red(image):
+    data = np.empty(len(image.pixels), dtype=np.float32)
+    image.pixels.foreach_get(data)
+    return data.reshape(SIZE, SIZE, -1)[..., 0]
+
+
+def shape(mask):
+    """Center, and the lengths of the long and short axis, in texels."""
+    y, x = np.nonzero(mask > .5)
+    assert len(x) > 30, len(x)
+    points = np.stack((x, y))
+    spread = np.sqrt(np.linalg.eigvalsh(np.cov(points)))*2
+    return points.mean(1), spread[1], spread[0]
+
+
+def tilted(degrees, axis='Z'):
+    return Matrix.Rotation(math.radians(degrees), 3, axis)
+
+
+def check_round():
+    ctx, image = scene([(tilted(0), (0, 0), 1)])
+    dab(ctx)
+    _, size, other = shape(red(image))
+    assert size/other < 1.03
+    for persp in (False, True):
+        for axis in 'ZX':
+            for degrees in (40, 70, 78):
+                ctx, image = scene([(tilted(degrees, axis), (0, 0), 1)], persp=persp)
+                dab(ctx)
+                center, long, short = shape(red(image))
+                assert long/short < 1.04, (persp, axis, degrees, long/short)
+                np.testing.assert_allclose(center, SIZE/2, atol=1.5)
+                if not persp:
+                    np.testing.assert_allclose(long, size, rtol=.04)
+    # The setting brings the old stretched dab back.
+    ctx, image = scene([(tilted(70), (0, 0), 1)])
+    bpy.context.tool_settings.image_paint.use_follow_surface = False
+    dab(ctx)
+    _, long, short = shape(red(image))
+    assert long/short > 2.5, long/short
+
+
+def check_scaled_object():
+    ctx, image = scene([(tilted(60), (0, 0), 1)], object_scale=(1.6, .8, 1.2))
+    dab(ctx)
+    _, long, short = shape(red(image))
+    assert long/short < 1.04, long/short
+
+
+def check_mirror():
+    left = Matrix.Scale(-1, 3, (1, 0, 0))
+    wall = tilted(60)
+    # Two walls that mirror each other, side by side in the UV map.
+    points, _ = square(wall @ Matrix.Scale(.45, 3))
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.preferences.experimental.use_3d_texture_paint = False
+    points = [p + Vector((.6, 0, 0)) for p in points]
+    mirrored = [left @ p for p in points]
+    mesh = bpy.data.meshes.new("Wall")
+    mesh.from_pydata(points + mirrored, [], [(0, 1, 2, 3), (7, 6, 5, 4)])
+    uv = [(.05, .05), (.45, .05), (.45, .45), (.05, .45)]
+    other = [(x + .5, y + .5) for x, y in uv]
+    mesh.uv_layers.new(name="UVMap").uv.foreach_set(
+        'vector', np.array(uv + other[::-1], dtype=np.float32).ravel())
+    mesh.use_mirror_x = True
+    obj = bpy.data.objects.new("Wall", mesh)
+    bpy.context.collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    ctx = view()
+    region = ctx['area'].spaces.active.region_3d
+    region.view_rotation = Matrix.Rotation(math.radians(90), 3, 'X').to_quaternion()
+    region.view_location = (0, 0, 0)
+    region.view_distance = 4
+    region.view_perspective = 'ORTHO'
+    region.update()
+    bpy.ops.paint.texture_paint_toggle()
+    bpy.ops.paint.add_texture_paint_slot(type='BASE_COLOR', slot_type='IMAGE', name="Canvas", width=SIZE,
+                                         height=SIZE, alpha=True, color=(0, 0, 0, 1), generated_type='BLANK')
+    ctx = view()
+    with bpy.context.temp_override(**ctx):
+        brush(ctx)
+    dab(ctx, (.6, 0, 0), 12)
+    data = red(bpy.data.images["Canvas"])
+    half = SIZE//2
+    first, second = data[:half, :half], data[half:, half:]
+    for part in (first, second):
+        _, long, short = shape(part)
+        assert long/short < 1.1, long/short
+    assert abs(np.count_nonzero(first) - np.count_nonzero(second)) < .03*np.count_nonzero(first)
+
+
+def check_edge():
+    """With the cursor just off the mesh, the brush still paints what it touches."""
+    ctx, image = scene([(tilted(0), (0, 0), 1)])
+    dab(ctx, (1.02, 0, 0))
+    off_mesh = np.count_nonzero(red(image) > .5)
+    assert off_mesh > 30, off_mesh
+
+
+CHECKS = dict(round=check_round, scaled=check_scaled_object, mirror=check_mirror, edge=check_edge)
+
+if __name__ == "__main__":
+    chosen = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else CHECKS
+    for name in chosen or CHECKS:
+        CHECKS[name]()
+        print("PASS", name, flush=True)

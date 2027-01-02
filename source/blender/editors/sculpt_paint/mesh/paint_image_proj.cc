@@ -58,6 +58,7 @@
 #include "DNA_scene_types.h"
 #include "DNA_screen_types.h"
 #include "DNA_space_types.h"
+#include "paint_surface.hh"
 #include "paint_limit.hh"
 #include "paint_native_tip.hh"
 
@@ -319,6 +320,13 @@ struct ProjPaintState {
   BrushSwitchMode brush_switch_mode;
 
   float brush_size;
+  /** The brush lies on the surface. Pixels then also store their position on the object. */
+  bool use_surface;
+  /** Set for each dab. Empty while the brush is off the mesh, which paints from the view. */
+  std::optional<ed::sculpt_paint::SurfaceDab> dab;
+  /** From object space to the offset from the dab center, see #SurfaceDab::local. */
+  float3x3 dab_matrix;
+  float3 dab_offset;
   Object *ob;
   /* for symmetry, we need to store modified object matrix */
   float obmat[4][4];
@@ -758,6 +766,52 @@ static float VecZDepthPersp(
   /* done mimicking barycentric_weights_v2() */
 
   return (v1[2] * w_tmp[0]) + (v2[2] * w_tmp[1]) + (v3[2] * w_tmp[2]);
+}
+
+/** Pixels need their position on the object, not only on the screen. */
+static bool project_use_object_position(const ProjPaintState *ps)
+{
+  return ps->use_surface || ps->brush->mtex.brush_map_mode == MTEX_MAP_MODE_3D ||
+         ps->brush->mask_mtex.brush_map_mode == MTEX_MAP_MODE_3D ||
+         (ps->deposition.grain_mapping == 2 && ps->deposition.grain_strength > 0.0f);
+}
+
+static void project_dab_set(ProjPaintState *ps, const ed::sculpt_paint::SurfaceDab *dab)
+{
+  ps->dab.reset();
+  if (!ps->use_surface || !dab) {
+    return;
+  }
+  /* Symmetry mirrors the object, so the same dab lands on the mirrored side. */
+  const float4x4 to_world(ps->obmat);
+  const float3x3 to_dab = math::transpose(dab->axes) * dab->scale;
+  ps->dab = *dab;
+  ps->dab_matrix = to_dab * float3x3(to_world);
+  ps->dab_offset = to_dab * (to_world.location() - dab->center);
+}
+
+/** Squared distance from the center of the brush, in pixels. */
+static float project_dab_distance_sq(const ProjPaintState *ps,
+                                     const ProjPixel &pixel,
+                                     const float2 &center,
+                                     float3 &r_local)
+{
+  if (!ps->dab) {
+    r_local = float3(float2(pixel.projCoSS) - center, 0.0f);
+  }
+  else {
+    r_local = ps->dab_matrix * float3(pixel.worldCoSS) + ps->dab_offset;
+  }
+  return math::length_squared(r_local);
+}
+
+/** Position within the brush image. Unroll surfaces that bend away from the brush, so that an
+ * image wraps around them instead of being smeared. */
+static float2 project_dab_image_offset(const float3 &local)
+{
+  const float2 flat = local.xy();
+  const float length = math::length(flat);
+  return length > 1e-4f ? flat * (math::length(local) / length) : flat;
 }
 
 /* Return the top-most face index that the screen space coord 'pt' touches (or -1) */
@@ -2104,6 +2158,9 @@ static ProjPixel *project_paint_uvpixel_init(const ProjPaintState *ps,
   /* Reading projected coverage has no pixel writes and no undo tiles. */
   if (ps->record_only) {
     copy_v2_v2(projPixel->projCoSS, pixelScreenCo);
+    if (ps->use_surface) {
+      copy_v3_v3(projPixel->worldCoSS, world_spaceCo);
+    }
     projPixel->x_px = x_px;
     projPixel->y_px = y_px;
     projPixel->image_index = projima - ps->projImages;
@@ -2156,10 +2213,7 @@ static ProjPixel *project_paint_uvpixel_init(const ProjPaintState *ps,
   }
 
   /* Screen-space unclamped, we could keep its z and w values but don't need them at the moment. */
-  if (ps->brush->mtex.brush_map_mode == MTEX_MAP_MODE_3D ||
-      ps->brush->mask_mtex.brush_map_mode == MTEX_MAP_MODE_3D ||
-      (ps->deposition.grain_mapping == 2 && ps->deposition.grain_strength > 0.0f))
-  {
+  if (project_use_object_position(ps)) {
     copy_v3_v3(projPixel->worldCoSS, world_spaceCo);
   }
 
@@ -3261,10 +3315,7 @@ static void project_paint_face_init(const ProjPaintState *ps,
   /* for convenience only, these will be assigned to tri_uv[0],1,2 or tri_uv[0],2,3 */
   float *uv1co, *uv2co, *uv3co;
   float pixelScreenCo[4];
-  const bool do_3d_mapping = ps->brush->mtex.brush_map_mode == MTEX_MAP_MODE_3D ||
-                             ps->brush->mask_mtex.brush_map_mode == MTEX_MAP_MODE_3D ||
-                             (ps->deposition.grain_mapping == 2 &&
-                              ps->deposition.grain_strength > 0.0f);
+  const bool do_3d_mapping = project_use_object_position(ps);
 
   /* Image-space bounds. */
   rcti bounds_px;
@@ -5223,6 +5274,34 @@ static bool project_image_refresh_tagged(ProjPaintState *ps)
   return redraw;
 }
 
+/** Screen bounds of a box around the dab. With perspective, the near side can reach further than
+ * the radius of the brush. */
+static void project_dab_bounds(const ProjPaintState *ps,
+                               const float radius,
+                               float r_min[2],
+                               float r_max[2])
+{
+  const float4x4 to_screen(ps->rv3d->persmat);
+  const float3x3 camera = math::normalize(float3x3(float4x4(ps->rv3d->viewinv)));
+  const float reach = radius / ps->dab->scale;
+  float2 low(FLT_MAX), high(-FLT_MAX);
+  for (const int i : IndexRange(8)) {
+    const float3 corner = camera * (float3(i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1) *
+                                    reach);
+    const float4 clip = to_screen * float4(ps->dab->center + corner, 1.0f);
+    if (!ps->is_ortho && clip.w <= ps->clip_start) {
+      copy_v2_v2(r_min, ps->screenMin);
+      copy_v2_v2(r_max, ps->screenMax);
+      return;
+    }
+    const float2 point = (clip.xy() / clip.w + 1.0f) * 0.5f * float2(ps->winx, ps->winy);
+    low = math::min(low, point);
+    high = math::max(high, point);
+  }
+  copy_v2_v2(r_min, low);
+  copy_v2_v2(r_max, high);
+}
+
 /* run this per painting onto each mouse location */
 static bool project_bucket_iter_init(ProjPaintState *ps, const float mval_f[2])
 {
@@ -5243,6 +5322,10 @@ static bool project_bucket_iter_init(ProjPaintState *ps, const float mval_f[2])
 
     max_brush[0] = mval_f[0] + radius;
     max_brush[1] = mval_f[1] + radius;
+
+    if (ps->dab) {
+      project_dab_bounds(ps, radius, min_brush, max_brush);
+    }
 
     /* offset to make this a valid bucket index */
     project_paint_bucket_bounds(ps, min_brush, max_brush, ps->bucketMin, ps->bucketMax);
@@ -5284,7 +5367,7 @@ static bool project_bucket_iter_next(ProjPaintState *ps,
       /* Use bucket_bounds for #project_bucket_isect_circle and #project_bucket_init. */
       project_bucket_bounds(ps, bucket_x, bucket_y, bucket_bounds);
 
-      if ((ps->source != PROJ_SRC_VIEW) ||
+      if ((ps->source != PROJ_SRC_VIEW) || ps->dab ||
           project_bucket_isect_circle(mval, float(diameter * diameter), bucket_bounds))
       {
         *bucket_index = bidx;
@@ -5674,6 +5757,12 @@ static void copy_original_alpha_channel(ProjPaintState *ps, ProjPixel *pixel, bo
   }
 }
 
+/** Stencils and repeating textures are placed on the screen, independent of the brush. */
+static bool project_image_from_view(const MTex &mtex)
+{
+  return ELEM(mtex.brush_map_mode, MTEX_MAP_MODE_STENCIL, MTEX_MAP_MODE_TILED);
+}
+
 /* Run this for single and multi-threaded painting. */
 static void do_projectpaint_thread(TaskPool *__restrict /*pool*/, void *ph_v)
 {
@@ -5909,7 +5998,8 @@ static void do_projectpaint_thread(TaskPool *__restrict /*pool*/, void *ph_v)
 
         projPixel = static_cast<ProjPixel *>(node->link);
 
-        dist_sq = len_squared_v2v2(projPixel->projCoSS, pos);
+        float3 local;
+        dist_sq = project_dab_distance_sq(ps, *projPixel, float2(pos), local);
 
         /* Faster alternative to `dist < radius` without a #sqrtf. */
         if (dist_sq <= brush_radius_sq) {
@@ -5920,6 +6010,9 @@ static void do_projectpaint_thread(TaskPool *__restrict /*pool*/, void *ph_v)
           if (falloff > 0.0f) {
             float texrgb[3];
             float mask;
+            /* Images that belong to the brush lie on the surface with it. */
+            const float2 image_offset = project_dab_image_offset(local);
+            const float2 image_co = float2(pos) + image_offset;
 
             /* Extra mask for normal, layer stencil, etc. */
             float custom_mask = float(projPixel->mask) * (1.0f / 65535.0f);
@@ -5937,9 +6030,7 @@ static void do_projectpaint_thread(TaskPool *__restrict /*pool*/, void *ph_v)
                 point = float3(pixel % width, pixel / width, 0.0f);
               }
               else {
-                point = float3(projPixel->projCoSS[0] - pos[0],
-                               projPixel->projCoSS[1] - pos[1],
-                               0.0f);
+                point = float3(image_offset, 0.0f);
               }
               custom_mask *= ps->deposition.grain(point);
             }
@@ -5958,8 +6049,13 @@ static void do_projectpaint_thread(TaskPool *__restrict /*pool*/, void *ph_v)
                                                   pool);
               }
               else {
-                texmask = BKE_brush_sample_masktex(
-                    ps->paint, ps->brush, projPixel->projCoSS, thread_index, pool);
+                texmask = BKE_brush_sample_masktex(ps->paint,
+                                                   ps->brush,
+                                                   project_image_from_view(brush->mask_mtex) ?
+                                                       float2(projPixel->projCoSS) :
+                                                       image_co,
+                                                   thread_index,
+                                                   pool);
               }
               CLAMP(texmask, 0.0f, 1.0f);
               custom_mask *= texmask;
@@ -5977,8 +6073,9 @@ static void do_projectpaint_thread(TaskPool *__restrict /*pool*/, void *ph_v)
                 copy_v3_v3(samplecos, projPixel->worldCoSS);
               }
               else {
-                copy_v2_v2(samplecos, projPixel->projCoSS);
-                samplecos[2] = 0.0f;
+                samplecos = float3(project_image_from_view(*mtex) ? float2(projPixel->projCoSS) :
+                                                                    image_co,
+                                   0.0f);
               }
 
               /* NOTE: for clone and smear,
@@ -6409,6 +6506,7 @@ static void paint_proj_stroke_ps(const bContext * /*C*/,
 
 void paint_proj_stroke(const bContext *C,
                        void *ps_handle_p,
+                       const ed::sculpt_paint::SurfaceDab *dab,
                        const float prev_pos[2],
                        const float pos[2],
                        const bool eraser,
@@ -6449,6 +6547,7 @@ void paint_proj_stroke(const bContext *C,
 
   for (i = 0; i < ps_handle->ps_views_tot; i++) {
     ProjPaintState *ps = ps_handle->ps_views[i];
+    project_dab_set(ps, dab);
     paint_proj_stroke_ps(C, ps_handle_p, prev_pos, pos, eraser, pressure, distance, size, ps);
   }
 }
@@ -6661,6 +6760,8 @@ void *paint_proj_new_stroke(bContext *C,
 
     ps->source = (ps->brush_type == IMAGE_PAINT_BRUSH_TYPE_FILL) ? PROJ_SRC_VIEW_FILL :
                                                                    PROJ_SRC_VIEW;
+    ps->use_surface = ps->source == PROJ_SRC_VIEW && ps->rv3d &&
+                      !(settings->imapaint.flag & IMAGEPAINT_PROJECT_FROM_VIEW);
     project_image_refresh_tagged(ps);
 
     /* re-use! */

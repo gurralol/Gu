@@ -1586,6 +1586,14 @@ static void rna_def_image_paint(BlenderRNA *brna)
   RNA_def_property_ui_text(prop, "Cull", "Ignore faces pointing away from the view (faster)");
   RNA_def_property_update(prop, NC_SCENE | ND_TOOLSETTINGS, nullptr);
 
+  prop = RNA_def_property(srna, "use_follow_surface", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_negative_sdna(prop, nullptr, "flag", IMAGEPAINT_PROJECT_FROM_VIEW);
+  RNA_def_property_ui_text(prop,
+                           "Follow Surface",
+                           "Lay the brush on the surface, so that strokes keep their shape where "
+                           "the mesh tilts away. Turn off to paint straight from the view");
+  RNA_def_property_update(prop, NC_SCENE | ND_TOOLSETTINGS, nullptr);
+
   prop = RNA_def_property(srna, "use_normal_falloff", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_boolean_negative_sdna(prop, nullptr, "flag", IMAGEPAINT_PROJECT_FLAT);
   RNA_def_property_ui_text(prop, "Normal", "Paint most on faces pointing towards the view");

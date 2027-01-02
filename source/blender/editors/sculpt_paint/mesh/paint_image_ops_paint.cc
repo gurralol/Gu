@@ -54,6 +54,7 @@
 #include "image_paint_intern.hh"
 #include "paint_deposition.hh"
 #include "mesh_paint.hh"
+#include "paint_surface.hh"
 #include "sculpt_automask.hh"
 #include "sculpt_intern.hh"
 
@@ -463,6 +464,8 @@ struct TexturePaintStroke final : public PaintStroke {
   /** One for each painted channel. */
   Vector<void *> strokes_;
   wmPaintCursor *cursor_ = nullptr;
+  /** Empty when painting from the view. */
+  std::optional<PaintSurface> surface_;
 
  public:
   TexturePaintStroke(bContext *C, wmOperator *op, const wmEvent *event)
@@ -516,9 +519,14 @@ void TexturePaintStroke::update_step(wmOperator *op, const StrokeStep &stroke_st
     ED_image_undo_restore(ustack->step_init);
   }
 
+  std::optional<SurfaceDab> dab;
+  if (surface_) {
+    dab = surface_->sample(mouse, size);
+  }
   for (void *stroke : strokes_) {
     paint_proj_stroke(evil_C,
                       stroke,
+                      dab ? &*dab : nullptr,
                       this->gradient_data.prev_mouse,
                       mouse,
                       eraser,
@@ -563,6 +571,7 @@ void TexturePaintStroke::done(const bool is_cancel, const bool /*stroke_started*
     for (void *stroke : strokes_) {
       paint_proj_stroke(evil_C,
                         stroke,
+                        nullptr,
                         gradient_data.start_mouse,
                         gradient_data.prev_mouse,
                         this->stroke_flipped(),
@@ -652,6 +661,12 @@ bool TexturePaintStroke::test_start(wmOperator *op, const float2 mouse)
   }
   if (strokes_.is_empty()) {
     return false;
+  }
+  if (brush->image_brush_type != IMAGE_PAINT_BRUSH_TYPE_FILL &&
+      !(settings->imapaint.flag & IMAGEPAINT_PROJECT_FROM_VIEW))
+  {
+    surface_ = PaintSurface::create(this->vc,
+                                    !(settings->imapaint.flag & IMAGEPAINT_PROJECT_BACKFACE));
   }
 
   if ((brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_FILL) &&

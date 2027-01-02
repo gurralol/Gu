@@ -1302,6 +1302,8 @@ enum eImagePaint_Flag : short {
   IMAGEPAINT_PROJECT_LAYER_CLONE = 1 << 7,
   IMAGEPAINT_PROJECT_LAYER_STENCIL = 1 << 8,
   IMAGEPAINT_PROJECT_LAYER_STENCIL_INV = 1 << 9,
+  /** Paint from the view, instead of laying the brush on the surface. */
+  IMAGEPAINT_PROJECT_FROM_VIEW = 1 << 10,
 };
 ENUM_OPERATORS(eImagePaint_Flag)
 

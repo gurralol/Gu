@@ -74,6 +74,7 @@ class PaintModeData;
 struct PaintStroke;
 struct PaintSample;
 struct StrokeCache;
+struct SurfaceDab;
 }  // namespace ed::sculpt_paint
 
 namespace ocio {
@@ -523,8 +524,10 @@ void *paint_proj_new_stroke(bContext *C,
                             int stroke_seed,
                             const PaintChannelStroke &channel,
                             ReportList *reports);
+/** \param dab: Where the brush lies on the surface. Null paints from the view. */
 void paint_proj_stroke(const bContext *C,
                        void *ps_handle_p,
+                       const ed::sculpt_paint::SurfaceDab *dab,
                        const float prev_pos[2],
                        const float pos[2],
                        bool eraser,
