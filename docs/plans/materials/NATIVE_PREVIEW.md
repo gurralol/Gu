@@ -181,6 +181,16 @@ project converter.
     size and placement of all its images. Stamps and decals go on the current
     brush: click and drag on the model to place one. Lights only change the
     viewport. The star keeps an item under **Favorites**.
+11. To reuse your own work, select a layer or group and press **Save … for
+    Reuse** in the Material Library section. It gets a picture of your model and
+    appears under My Library, ready for any other model. Masks and mesh maps are
+    made again for that model. What you painted by hand is only saved when you
+    turn on **Include Painting**, because it follows the UV map. **Layer Options**
+    also has **Save Mask to My Library** for a layer with masks.
+12. A group that came from the library stays fully editable. Save it again with
+    **Replace** to make a new version. Other models then show **Update from
+    Library**, which keeps the changes you made there. **Reset to Library** drops
+    those changes and keeps the painting.
 
 ## Beta limits and recovery
 

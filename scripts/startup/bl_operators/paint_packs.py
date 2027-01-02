@@ -32,6 +32,8 @@ def location():
 
 
 def title(uid):
+    if uid.startswith('my-library-'):
+        return "My Library"
     return uid.removeprefix('paint-').replace('-', ' ').replace('_', ' ').title()
 
 
@@ -154,6 +156,8 @@ def copy(source, parent):
     if shutil.disk_usage(parent).free < needed + 256 * 1024**2:
         raise ValueError(rpt_("Not enough disk space. {:d} MB is needed").format(needed // 1024**2 + 256))
     with opened(source, parent) as root:
+        if (parent / ('.material-pack-' + packs._identifier(packs._load(root / 'pack.json')['id'])) / 'own').exists():
+            raise ValueError("This is your own library, which is already here")
         result = packs.ensure(root, parent)
     try:
         (result.parent / SOURCE).write_text(str(source), encoding='utf-8')
@@ -380,11 +384,12 @@ def draw_packs(layout, context):
         row.label(text=rpt_("{:s} is damaged").format(title(uid)) if error else
                   rpt_("{:s}, {:d} items").format(title(uid), count),
                   icon='ERROR' if error else 'ASSET_MANAGER', translate=False)
-        if error:
+        if error and root.name != 'own':
             row.operator("material.pack_add", text="Repair", icon='FILE_REFRESH').repair = uid
         elif not library.enabled:
             row.prop(library, "enabled", text="Turned Off", toggle=True)
-        row.operator("material.pack_remove", text="", icon='X').uid = uid
+        if root.name != 'own':
+            row.operator("material.pack_remove", text="", icon='X').uid = uid
     if _adding:
         layout.progress(text=_adding[0], factor=_adding[1], translate=False)
         return

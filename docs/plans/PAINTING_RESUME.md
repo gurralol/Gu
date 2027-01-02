@@ -1,6 +1,6 @@
 # Native painting — finish the artist workflow first
 
-**Phase A, the B1 check, B2, B3.1, B4.1, B5.1, B5.2, B3.2 and B3.3 are complete. Next: B3.4, own smart materials. B4.2 is optional, and Designer (B4.3 and B4.4) is a later project.**
+**Phase A, the B1 check, B2, B3.1, B4.1, B5.1, B5.2, B3.2, B3.3 and B3.4 are complete. Next: B3.5, brushes in the personal library. B4.2 is optional, and Designer (B4.3 and B4.4) is a later project.**
 See the [feature check](PAINTING_AUDIT.md) for what works and what is missing.
 See the [artist guide](materials/NATIVE_PREVIEW.md) and [implementation checks](NATIVE_LAYER_BACKENDS_PLAN.md).
 Use the numbered steps and commit rules in Part I. Keep Phase A usable through
@@ -112,7 +112,7 @@ control an artist can reach and a passing check.
 - [x] B3.1 Menus for the 18 smart masks and five core smart materials, with automatic maps.
 - [x] B3.2 Restore pack validation, install and repair. This also fixes `bl_material_library_ledger` and the library tools.
 - [x] B3.3 Material shelf with search, favorites, preview and drag and drop.
-- [ ] B3.4 Create smart materials and masks from layers, with independent instances, replace, update and reset.
+- [x] B3.4 Create smart materials and masks from layers, with independent instances, replace, update and reset.
 - [ ] B3.5 Publish materials, masks and brushes to a local library. Keep an item type free for Designer graphs.
 - [ ] B3.6 Optional online libraries.
 

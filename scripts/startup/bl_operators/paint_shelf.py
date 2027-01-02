@@ -14,14 +14,14 @@ import bpy.utils.previews
 from bpy.app.translations import pgettext_rpt as rpt_
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, StringProperty
 
-from . import material_pack as packs, paint_images, paint_packs, paint_view
+from . import material_pack as packs, paint_images, paint_own, paint_packs, paint_smart, paint_view
 
 # What each kind is stored as. Other kinds need the Designer and stay hidden until it exists.
-TYPES = {'base': 'MATERIAL', 'stamp': 'IMAGE', 'decal': 'IMAGE', 'grunge': 'IMAGE',
+TYPES = {'base': 'MATERIAL', 'smart': 'MATERIAL', 'mask': 'MATERIAL', 'stamp': 'IMAGE', 'decal': 'IMAGE', 'grunge': 'IMAGE',
          'brush': 'BRUSH', 'environment': 'WORLD'}
 GROUPS = {'MATERIAL': ('Material', 'materials'), 'IMAGE': ('Image', 'images'), 'BRUSH': ('Brush', 'brushes'),
           'WORLD': ('World', 'worlds')}
-ICONS = {'base': 'MATERIAL', 'stamp': 'IMAGE_ALPHA', 'decal': 'IMAGE_DATA', 'grunge': 'TEXTURE',
+ICONS = {'base': 'MATERIAL', 'smart': 'MATERIAL', 'mask': 'MOD_MASK', 'stamp': 'IMAGE_ALPHA', 'decal': 'IMAGE_DATA', 'grunge': 'TEXTURE',
          'brush': 'BRUSH_DATA', 'environment': 'WORLD'}
 MAPS = {'color', 'roughness', 'height'}
 # The height maps of a material store this much relief around a middle gray.
@@ -309,6 +309,16 @@ def use(context, key, *, add=False):
         insert_material(context, root, item, swap=bool(before))
         message = rpt_("Swapped the material for {:s}. Drag it in to add another layer") if before else \
             rpt_("Added {:s} as a layer")
+    elif kind == 'smart':
+        before = None if add else replaceable(painted(context))
+        with loaded(root, item) as source:
+            paint_smart.insert(context, painted(context), source, key, item['version'], swap=before or "")
+        message = rpt_("Swapped the material for {:s}. Drag it in to add another one") if before else \
+            rpt_("Added {:s}. Open the group to change its layers")
+    elif kind == 'mask':
+        with loaded(root, item) as source:
+            paint_smart.insert_mask(context, painted(context), source)
+        message = rpt_("Added the mask {:s}")
     elif kind == 'environment':
         light(context, root, item)
         message = rpt_("The viewport is lit by {:s}. Renders do not change")
@@ -325,16 +335,36 @@ def use(context, key, *, add=False):
     return message.format(title)
 
 
+def replaceable(mat):
+    """Smart material of the selected layer that was not changed yet, so that another can be tried."""
+    uid = paint_own.used_group(mat)
+    entry = mat.native_paint.entries.get(uid)
+    return uid if entry and not entry.hidden and paint_smart.untouched(mat, uid) else None
+
+
+def swappable(context, kind):
+    """The layer or group that a click replaces."""
+    mat = painted(context)
+    if kind == 'base':
+        return tried(mat.native_paint)
+    if kind == 'smart' and (uid := replaceable(mat)):
+        return mat.native_paint.entries[uid]
+    return None
+
+
 def destination(context, kind, *, add=False):
     """What using an item of this kind will change, in words."""
-    if kind == 'base':
+    if kind in {'base', 'smart'}:
         stack = painted(context).native_paint
-        if not add and (layer := tried(stack)):
+        if not add and (layer := swappable(context, kind)):
             return rpt_("Swap with {:s}").format(layer.name)
         layer = selected_layer(stack)
         if layer and layer.kind == 'GROUP':
             return rpt_("Add inside {:s}").format(layer.name)
         return rpt_("Add above {:s}").format(layer.name) if layer else rpt_("Add as a layer")
+    if kind == 'mask':
+        layer = selected_layer(painted(context).native_paint)
+        return rpt_("Mask {:s}").format(layer.name) if layer else rpt_("Mask the selected layer")
     return {'environment': rpt_("Light the viewport"), 'brush': rpt_("Paint with this brush"),
             'decal': rpt_("Place with the brush"), 'stamp': rpt_("Place with the brush"),
             'grunge': rpt_("Paint with this texture")}.get(kind, "")
@@ -419,7 +449,7 @@ class MATERIAL_OT_library_drag(LibraryItem, bpy.types.Operator):
                                               area.y <= event.mouse_y < area.y+area.height):
                 continue
             region = next(r for r in area.regions if r.type == 'WINDOW')
-            if self.item['kind'] != 'base':
+            if self.item['kind'] not in {'base', 'smart', 'mask'}:
                 return True
             view = area.spaces.active.region_3d
             xy = event.mouse_x-region.x, event.mouse_y-region.y
@@ -508,12 +538,15 @@ class VIEW3D_AST_paint_library(bpy.types.AssetShelf):
             return
         kind = asset.metadata['material_paint_kind']
         layout.operator("material.library_use", text=destination(context, kind), translate=False).key = key
-        if kind == 'base' and tried(painted(context).native_paint):
+        if swappable(context, kind):
             op = layout.operator("material.library_use", text=destination(context, kind, add=True), translate=False)
             op.key, op.add = key, True
         favorite = key in choices()['favorites']
         layout.operator("material.library_favorite", icon='SOLO_ON' if favorite else 'SOLO_OFF',
                         text="Remove from Favorites" if favorite else "Add to Favorites").key = key
+        if paint_own.is_own(Path(library.path)):
+            layout.separator()
+            layout.operator("material.library_discard", icon='TRASH').key = key
 
 
 # Panel
@@ -531,9 +564,28 @@ def cached(context, key):
         try:
             item = find(context, key)[2]
             _items[root, key] = item['title'], item['kind'], (root / item['path']).with_name('detail.png')
+            _versions[key] = item['version']
         except (ValueError, OSError):
             _items[root, key] = None
     return _items[root, key]
+
+
+_versions = {}
+
+
+def version(context, key):
+    """Newest version of an item, or None when it is not available."""
+    return _versions.get(key) if cached(context, key) else None
+
+
+def forget_pictures():
+    """Read items and pictures again after the personal library changed."""
+    global _icons
+    _items.clear()
+    _versions.clear()
+    if _icons is not None:
+        bpy.utils.previews.remove(_icons)
+        _icons = None
 
 
 def picture(key, path):
@@ -569,15 +621,24 @@ def draw_items(layout, context, label, keys):
                      icon='SOLO_ON' if key in favorites else 'SOLO_OFF').key = key
 
 
+def draw_save(layout, context):
+    layer = selected_layer(painted(context).native_paint)
+    if layer:
+        layout.operator("material.library_save", text=rpt_("Save {:s} for Reuse...").format(layer.name),
+                        icon='FILE_TICK', translate=False).kind = 'smart'
+
+
 def draw_library(layout, context):
     """Favorites and recent items first, and the packs in a section of their own."""
     if not paint_packs.libraries(context):
         paint_packs.draw_packs(layout, context)
+        draw_save(layout, context)
         return
     row = layout.row()
     row.scale_y = 1.3
     row.operator("wm.call_asset_shelf_popover", text="Browse Materials", icon='ASSET_MANAGER').name = SHELF
     data = choices()
+    draw_save(layout, context)
     draw_items(layout, context, "Favorites", data['favorites'])
     recent = [key for key in data['recent'] if key not in data['favorites']][:6]
     draw_items(layout, context, "Recent", recent)

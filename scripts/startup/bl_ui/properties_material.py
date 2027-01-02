@@ -992,6 +992,12 @@ class MATERIAL_MT_native_layer(Menu):
             if item.kind == 'LAYER':
                 layout.prop(item, 'clip', text="Clip to Layer Below")
             layout.separator()
+            layout.operator("material.library_save", text="Save to My Library...", icon='ASSET_MANAGER').kind = 'smart'
+            from bl_operators import paint_smart
+            if item.kind == 'LAYER' and paint_smart.mask_roots(stack, item):
+                layout.operator("material.library_save", text="Save Mask to My Library...",
+                                icon='MOD_MASK').kind = 'mask'
+            layout.separator()
         native_command(layout, 'MERGE', "Merge Visible to New Material", name="Merged")
         native_command(layout, 'FLATTEN', "Flatten to New Material", name="Flattened")
 
@@ -1397,6 +1403,8 @@ def draw_native_paint(layout, context, material, *, compact=False):
         layout.label(text="Add a layer to start", icon='INFO')
     else:
         layout.prop(selected, 'opacity', text="Opacity", slider=True)
+        from bl_operators.paint_own import draw_used
+        draw_used(layout, context)
     if selected and selected.kind == 'GROUP':
         if selected.role == 'STEEL':
             draw_native_steel(layout, stack, selected)

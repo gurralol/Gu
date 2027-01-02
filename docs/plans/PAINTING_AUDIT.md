@@ -7,10 +7,10 @@ tree (480a65ac58f). Plan checkmarks were not accepted as evidence.
 
 | Status | First check | Corrected | Now | Meaning |
 | --- | --- | --- | --- | --- |
-| Works | 21 | 20 | 44 | Reachable in the interface, with a check |
+| Works | 21 | 20 | 45 | Reachable in the interface, with a check |
 | Engine only | 10 | 10 | 0 | The native engine has it, but no panel, menu or tool does |
 | Partly works | 7 | 9 | 0 | Usable with important pieces missing |
-| Removed | 20 | 20 | 14 | Worked in the old backend, has no native replacement |
+| Removed | 20 | 20 | 13 | Worked in the old backend, has no native replacement |
 | Never done | 3 | 3 | 3 | Reviews and hardware checks that were never run |
 | **Total** | **61** | **61** | **61** | Related plan steps are grouped into one feature |
 
@@ -138,9 +138,9 @@ absent from the installed build. All were removed in 5e55fee3af3 or 5a4ca1641ff.
 | Flow, scale and density brushes on paint patterns. They remain in Sculpt Mode | S4.2, S4.3 | `paint.pattern_control` refuses outside Sculpt Mode (`surface_patterns.py:386`) | B4.5 |
 | Pattern baking and pattern thumbnails for layers | P12.2, P12.3, S5.2 | `pattern_bake`, `channel_pattern_bake` | B4.5 |
 | Change resolution, UV transfer and reprojection | M11.7–11.9 | Done: Change Resolution and Transfer Paint, always on a copy. `native_transfer` and a window check | B2.11 |
-| Material shelf, search, favorites, drag and drop | L2–L4, M5.1 | Done for 670 of the 970 items: materials, stamps, decals, surface textures, brushes and lights. `native_library` and a window check. Another 216 items are Designer graphs (B4.3), 40 are old versions of masks, filters and patterns that Gu has built in, and 44 smart material recipes belong to B3.4 | B3.3 |
+| Material shelf, search, favorites, drag and drop | L2–L4, M5.1 | Done for 714 of the 970 items: materials, smart materials, stamps, decals, surface textures, brushes and lights. `native_library` and a window check. Another 216 items are Designer graphs (B4.3), and 40 are old versions of masks, filters and patterns that Gu has built in | B3.3 |
 | Material packs: validate, install, repair | L1, L5.4, L5.5 | Done: Material Library section with Add Materials, Check Files, Repair and remove. `native_packs`, three `bl_material_pack` cases and a window check | B3.2 |
-| Create smart materials and masks; instances, replace, update | M3.1, M7.6, M7.7 | `paint_create_smart`, `paint_instance` | B3.4 |
+| Create smart materials and masks; instances, replace, update | M3.1, M7.6, M7.7 | Done. Layers, groups and masks are saved to My Library and used on any model, with swap, update and reset. The 44 ready-made recipes work too. `native_own` and a window check | B3.4 |
 | Publish graphs, brushes and materials to a library | L5.1–5.3, M8.10 | `publish_asset`, `designer_publish_set` | B3.5 |
 | Online libraries | L6 | `hosted_library`, `browser_enqueue` | B3.6 |
 | Material Designer editor, previews and parameters | M8 | `designer_new`, `SCENE_PT_designer`. C++ kernels remain | B4.3 |

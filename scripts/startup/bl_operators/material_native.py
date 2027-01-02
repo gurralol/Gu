@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Native painting UI settings, mesh inputs and stock weathered steel."""
+from contextlib import contextmanager
 from typing import NamedTuple
 
 import bpy
+from bpy.app.translations import pgettext_rpt as rpt_
 from bpy.props import EnumProperty, StringProperty
 
 class Channel(NamedTuple):
@@ -109,6 +111,7 @@ class MATERIAL_OT_bind_native_map(bpy.types.Operator):
 
 
 MAPS = ('CURVATURE', 'CAVITY', 'AO')
+AUTOMATIC_MAPS = (*MAPS, 'NORMAL', 'POSITION')
 DEFAULT_COLOR = (.035, .23, .24)
 
 
@@ -168,15 +171,13 @@ def refresh_maps(context, mat):
     return by_hand
 
 
-def native_recipe(context, mat, action, *, required=None, **settings):
-    """Stage destination bakes before installing the group or wear mask."""
+@contextmanager
+def mesh_maps(context, mat, roles):
+    """Maps of the painted mesh by name. Uses bound maps and current automatic maps before making new ones."""
     from .material_workspace import stack_tiles
     from .paint_maps import packed_tiles, rasterize_tiles
     obj = target(context)
     stack = mat.native_paint
-    layer = native_layer(stack)
-    if not layer:
-        raise ValueError("Select a native paint layer")
     numbers = stack_tiles(stack)
     groups = {item.uid for item in stack.entries if item.kind == 'GROUP' and item.role == 'GRAPH_MAPS'}
     bound = {item.role: item for item in stack.entries if item.parent_uid in groups}
@@ -184,45 +185,57 @@ def native_recipe(context, mat, action, *, required=None, **settings):
     context.view_layer.update()
     evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
     mesh = None
-    created = []
-    roles = MAPS if required is None else (*MAPS, 'NORMAL', 'POSITION')
-    ids = [0]*len(roles)
-    if required is None:
-        required = MAPS if action == 'STEEL' else MAPS[:1]
-        settings['recipe_maps'] = ids
-    else:
-        settings.update(shelf_maps=ids, reference_size=max(obj.dimensions),
-                        extent=tuple(abs(x-y) for x, y in zip(obj.bound_box[6], obj.bound_box[0])))
+    created, result = [], {}
     try:
-        for index, role in enumerate(roles):
-            if role not in required:
-                continue
+        for role in sorted(roles):
             if role in bound:
                 entry = bound[role]
                 if not entry.image or entry.hidden:
                     raise ValueError(f"Bind a current {role} map")
-                image = entry.image
-            else:
-                if mesh is None:
-                    mesh = evaluated.to_mesh()
-                    signature = map_signature(mesh, slots, stack.resolution, numbers)
-                image = next((item.image for item in stack.entries if item.image and item.role == role
-                              and item.image.get("gu_map_signature") == signature), None)
-                if image is None:
-                    image = packed_tiles(role, rasterize_tiles(mesh, slots, stack.resolution, role, numbers))
-                    image["gu_map_signature"] = signature
-                    created.append(image)
-            ids[index] = image.session_uid
-        if bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action=action,
-                                      uid=layer.uid, **settings) != {'FINISHED'}:
-            raise ValueError("Cannot install the native recipe")
-        return mat
+                result[role] = entry.image
+                continue
+            if role not in AUTOMATIC_MAPS:
+                raise ValueError(rpt_("Bake the {:s} map under Mesh Maps first").format(
+                    role.replace('_', ' ').title()))
+            if mesh is None:
+                mesh = evaluated.to_mesh()
+                signature = map_signature(mesh, slots, stack.resolution, numbers)
+            image = next((item.image for item in stack.entries if item.image and item.role == role
+                          and item.image.get("gu_map_signature") == signature), None)
+            if image is None:
+                image = packed_tiles(role, rasterize_tiles(mesh, slots, stack.resolution, role, numbers))
+                image["gu_map_signature"] = signature
+                created.append(image)
+            result[role] = image
+        yield result
     finally:
         if mesh is not None:
             evaluated.to_mesh_clear()
         for image in created:
             if not image.users:
                 bpy.data.images.remove(image)
+
+
+def native_recipe(context, mat, action, *, required=None, **settings):
+    """Stage destination bakes before installing the group or wear mask."""
+    obj = target(context)
+    layer = native_layer(mat.native_paint)
+    if not layer:
+        raise ValueError("Select a native paint layer")
+    roles = MAPS if required is None else AUTOMATIC_MAPS
+    if required is None:
+        required = MAPS if action == 'STEEL' else MAPS[:1]
+        name = 'recipe_maps'
+    else:
+        name = 'shelf_maps'
+        settings.update(reference_size=max(obj.dimensions),
+                        extent=tuple(abs(x-y) for x, y in zip(obj.bound_box[6], obj.bound_box[0])))
+    with mesh_maps(context, mat, set(required)) as images:
+        settings[name] = [images[role].session_uid if role in images else 0 for role in roles]
+        if bpy.ops.paint.native_layer('EXEC_DEFAULT', False, action=action,
+                                      uid=layer.uid, **settings) != {'FINISHED'}:
+            raise ValueError("Cannot install the native recipe")
+        return mat
 
 
 class MATERIAL_OT_apply_steel(bpy.types.Operator):
