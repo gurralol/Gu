@@ -91,8 +91,8 @@ project converter.
    position and rotation are below. Click the image name to swap the image and
    keep the placement. Normal maps cannot be used this way yet.
 4. Standard Principled materials show the paint automatically. For a custom
-   shader, choose **Show on Model**. The **More** menu holds Inspect Channel,
-   Save Material Asset, Bind Mesh Map, **Reconnect Live Preview**, **Use Fixed
+   shader, choose **Show on Model**. The **More** menu holds
+   **Channel to Image**, which writes one channel into a new image, Save Material Asset, Bind Mesh Map, **Reconnect Live Preview**, **Use Fixed
    Snapshot** and **Disconnect from Shader**. Adding or enabling height
    reconnects automatically.
    Disconnect restores the original links on an intact adapter. Edited or
@@ -132,6 +132,16 @@ project converter.
    count too, but not the objects or textures that a modifier uses. If some of the
    surface finds no detail, turn on **Set Reach** under **Options**, or use an
    inflated copy of the mesh as the **Cage**. Collection instances are not read.
+   **Show**, at the top of Material Painting, changes what you see on the model
+   while you paint. It never changes the material, the file's textures or a
+   render. Pick one channel, such as **Roughness**, to see it without light.
+   Small dark checks mean that nothing is painted there. Mid gray is flat in
+   Height. **Highlight Layer** tints the area of the selected layer red, and
+   **Layer Mask** shows it in black and white, without the layer's opacity.
+   **UV Checker** shows stretched UVs, and each baked mesh map can be shown too.
+   Click the cross to return to the material. Viewport overlays must be on. The
+   sun button beside it lights the model with a soft gray studio instead of the
+   lights of your scene. Click it again for the light you had before.
    **Change Resolution:** click the size under the layers, such as 2048 × 2048 px,
    and choose a new one. Larger paint does not get sharper, but new strokes do.
    **Transfer Paint** in the **More** menu moves the paint to another UV map of

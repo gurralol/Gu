@@ -509,6 +509,7 @@ class ShaderModule {
   StaticShader paint_region_face = shader_clippable("overlay_paint_face");
   StaticShader paint_region_vert = shader_clippable("overlay_paint_point");
   StaticShader paint_limit = shader_clippable("overlay_paint_limit");
+  StaticShader paint_view = shader_clippable("overlay_paint_view");
   StaticShader paint_texture = shader_clippable("overlay_paint_texture");
   StaticShader paint_weight = shader_clippable("overlay_paint_weight");
   /* TODO(fclem): Specialization constant. */

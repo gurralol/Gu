@@ -12,6 +12,10 @@
 
 #include "BLT_translation.hh"
 
+#include "BLI_index_range.hh"
+
+#include "BKE_material_paint_eval.hh"
+
 #include "RNA_define.hh"
 #include "RNA_enum_types.hh"
 
@@ -1674,6 +1678,47 @@ static void rna_def_image_paint(BlenderRNA *brna)
                            0);
   RNA_def_property_range(prop, 512, 16384);
   RNA_def_property_subtype(prop, PROP_PIXEL);
+
+  /* Filled once from the registered channels and mesh maps. */
+  static EnumPropertyItem view_items[int(std::size(bke::material_paint::shader_channels)) +
+                                     int(std::size(bke::material_paint::mesh_map_roles)) + 5];
+  {
+    int count = 0;
+    view_items[count++] = {
+        IMAGEPAINT_VIEW_MATERIAL, "MATERIAL", 0, "Material", "The shaded material"};
+    for (const int i : IndexRange(int(std::size(bke::material_paint::shader_channels)))) {
+      const char *role = bke::material_paint::shader_channels[i].role;
+      view_items[count++] = {
+          i + 1, role, 0, role, "Only this channel. Checks show where nothing is painted"};
+    }
+    view_items[count++] = {IMAGEPAINT_VIEW_LAYER,
+                           "LAYER",
+                           0,
+                           "Highlight Layer",
+                           "Tint the area that the selected layer covers"};
+    view_items[count++] = {IMAGEPAINT_VIEW_LAYER_MASK,
+                           "LAYER_MASK",
+                           0,
+                           "Layer Mask",
+                           "White where the selected layer shows, black where it is hidden"};
+    view_items[count++] = {IMAGEPAINT_VIEW_CHECKER,
+                           "CHECKER",
+                           0,
+                           "UV Checker",
+                           "Squares that reveal stretched UVs and different texture sizes"};
+    for (const int i : IndexRange(int(std::size(bke::material_paint::mesh_map_roles)))) {
+      const char *role = bke::material_paint::mesh_map_roles[i];
+      view_items[count++] = {IMAGEPAINT_VIEW_MAPS + i, role, 0, role, "This mesh map"};
+    }
+    view_items[count] = {0, nullptr, 0, nullptr, nullptr};
+  }
+  prop = RNA_def_property(srna, "view", PROP_ENUM, PROP_NONE);
+  RNA_def_property_enum_sdna(prop, nullptr, "view");
+  RNA_def_property_enum_items(prop, view_items);
+  RNA_def_property_override_flag(prop, PROPOVERRIDE_OVERRIDABLE_LIBRARY);
+  RNA_def_property_ui_text(
+      prop, "Show", "What painted materials show in the viewport. Renders do not change");
+  RNA_def_property_update(prop, NC_SPACE | ND_SPACE_VIEW3D, nullptr);
 
   prop = RNA_def_property(srna, "mode", PROP_ENUM, PROP_NONE);
   RNA_def_property_flag(prop, PROP_CONTEXT_UPDATE);

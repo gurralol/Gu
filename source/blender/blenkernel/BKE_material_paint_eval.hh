@@ -2,6 +2,11 @@
 
 #pragma once
 
+#include <string>
+
+#include "BLI_array.hh"
+#include "DNA_vec_types.h"
+
 #include <memory>
 
 #include "BLI_function_ref.hh"
@@ -141,6 +146,27 @@ const char *refresh_preview(const MaterialPaintData &stack,
                             ImBuf &buffer,
                             bool create,
                             int &r_changed_blocks);
+
+/** Where one layer shows with its masks, without its opacity. */
+struct LayerView {
+  std::string settings;
+  int64_t revision = -1;
+  Array<float> pixels;
+};
+/** Evaluate again only where something changed. The region is empty when nothing did. */
+const char *refresh_layer_view(const MaterialPaintData &stack,
+                               const PaintStackItem &layer,
+                               int tile,
+                               LayerView &view,
+                               rcti &r_changed);
+
+/** Mesh maps that can be shown on the model. Only append. */
+inline constexpr const char *mesh_map_roles[] = {
+    "AO", "CURVATURE", "CAVITY", "THICKNESS", "POSITION", "NORMAL", "WORLD_NORMAL",
+    "BENT_NORMAL", "HEIGHT", "MATERIAL_ID", "OBJECT_ID", "ATTRIBUTE",
+};
+/** The image that the shader reads for a channel, by its one-based position. Null without one. */
+Image *live_output(const Material &material, int channel);
 
 /** Owned output textures are disposable. Losing the adapter never prevents editing sources. */
 inline constexpr char live_tag[] = "_gu_native_live_v1";

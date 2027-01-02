@@ -1345,6 +1345,16 @@ struct PaintChannelSettings {
 };
 
 /** Texture/Image Editor. */
+/** #ImagePaintSettings::view, above the numbers of channels. */
+enum eImagePaint_View {
+  IMAGEPAINT_VIEW_MATERIAL = 0,
+  IMAGEPAINT_VIEW_LAYER_MASK = 1000,
+  IMAGEPAINT_VIEW_LAYER = 1001,
+  IMAGEPAINT_VIEW_CHECKER = 1002,
+  /** Baked mesh maps follow in the order of #mesh_map_roles. */
+  IMAGEPAINT_VIEW_MAPS = 1100,
+};
+
 struct ImagePaintSettings {
   Paint paint;
 
@@ -1370,7 +1380,9 @@ struct ImagePaintSettings {
   float dither = 0;
   /** Display texture interpolation method. */
   eImagePaint_Interpolation interp = IMAGEPAINT_INTERP_LINEAR;
-  char _pad[4] = {};
+  /** What painted materials show in the viewport. Zero for the shaded material, the position in
+   * #shader_channels for one channel, or #eImagePaint_View. */
+  int view = 0;
   /** Offset of clone image from canvas in Image editor. */
   float clone_offset[2] = {};
   /** Transparency for drawing of clone image in Image editor. */

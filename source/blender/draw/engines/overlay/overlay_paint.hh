@@ -11,8 +11,12 @@
 #include "BKE_image.hh"
 #include "BKE_image_gpu.hh"
 #include "BKE_material.hh"
+#include "BKE_material_paint.hh"
+#include "BKE_material_paint_eval.hh"
 #include "BKE_paint.hh"
 #include "BKE_scene.hh"
+
+#include "BLI_rect.hh"
 
 #include "DEG_depsgraph_query.hh"
 
@@ -53,6 +57,26 @@ class Paints : Overlay {
   PassSimple paint_mask_ps_ = {"paint_mask_ps_"};
   /* Stripes on the part of a painted material that its brushes skip. */
   PassSimple paint_limit_ps_ = {"paint_limit_ps_"};
+  /* One channel, mask or map of painted materials instead of the shaded surface. */
+  PassSimple paint_view_ps_ = {"paint_view_ps_"};
+
+  /** Matches the modes in overlay_paint_view_frag.glsl. */
+  enum class ViewMode { Color, Data, Signed, Vector, Mask, Layer, Checker, Empty };
+
+  /** The evaluated mask of one layer and tile. Kept while it is shown. */
+  struct MaskTexture {
+    bke::material_paint::LayerView view;
+    gpu::Texture *texture = nullptr;
+
+    ~MaskTexture()
+    {
+      GPU_TEXTURE_FREE_SAFE(texture);
+    }
+  };
+  Map<std::pair<uint32_t, int>, std::unique_ptr<MaskTexture>> masks_;
+  int view_ = 0;
+  /** Bound by views without an image. */
+  Texture view_dummy_tx_ = {"view_dummy_tx"};
 
   bool show_weight_ = false;
   bool show_wires_ = false;
@@ -85,6 +109,14 @@ class Paints : Overlay {
     weight_ps_.init();
     paint_mask_ps_.init();
     paint_limit_ps_.init();
+    paint_view_ps_.init();
+    view_ = enabled_ && state.ctx_mode == CTX_MODE_PAINT_TEXTURE &&
+                    state.scene->toolsettings->imapaint.mode == IMAGEPAINT_MODE_MATERIAL ?
+                state.scene->toolsettings->imapaint.view :
+                int(IMAGEPAINT_VIEW_MATERIAL);
+    if (!ELEM(view_, IMAGEPAINT_VIEW_LAYER, IMAGEPAINT_VIEW_LAYER_MASK)) {
+      masks_.clear();
+    }
 
     if (!enabled_) {
       return;
@@ -196,6 +228,18 @@ class Paints : Overlay {
       limit_pass.bind_ubo(DRW_CLIPPING_UBO_SLOT, &res.clip_planes_buf);
       limit_pass.push_constant("opacity", state.overlay.texture_paint_mode_opacity);
 
+      view_dummy_tx_.ensure_2d(
+          gpu::TextureFormat::UNORM_8_8_8_8, int2(1), GPU_TEXTURE_USAGE_SHADER_READ);
+      auto &view_pass = paint_view_ps_;
+      view_pass.state_set(view_ == IMAGEPAINT_VIEW_LAYER ?
+                              (DRW_STATE_WRITE_COLOR | DRW_STATE_DEPTH_LESS_EQUAL |
+                               DRW_STATE_BLEND_ALPHA) :
+                              (DRW_STATE_WRITE_COLOR | DRW_STATE_DEPTH_LESS_EQUAL),
+                          state.clipping_plane_count);
+      view_pass.shader_set(res.shaders->paint_view.get());
+      view_pass.bind_ubo(OVERLAY_GLOBALS_SLOT, &res.globals_buf);
+      view_pass.bind_ubo(DRW_CLIPPING_UBO_SLOT, &res.clip_planes_buf);
+
       const ImagePaintSettings &paint_settings = state.scene->toolsettings->imapaint;
       show_paint_mask_ = paint_settings.stencil &&
                          (paint_settings.flag & IMAGEPAINT_PROJECT_LAYER_STENCIL);
@@ -293,6 +337,9 @@ class Paints : Overlay {
           paint_mask_ps_.draw(geom, manager.unique_handle(ob_ref));
         }
         if (state.scene->toolsettings->imapaint.mode == IMAGEPAINT_MODE_MATERIAL) {
+          if (view_ != IMAGEPAINT_VIEW_MATERIAL) {
+            view_sync(manager, ob_ref, state);
+          }
           limit_sync(manager, ob_ref);
         }
         break;
@@ -336,6 +383,7 @@ class Paints : Overlay {
     }
     GPU_framebuffer_bind(framebuffer);
     manager.submit(weight_ps_, view);
+    manager.submit(paint_view_ps_, view);
     manager.submit(paint_mask_ps_, view);
     manager.submit(paint_limit_ps_, view);
     /* TODO(fclem): Draw this onto the line frame-buffer to get wide-line and anti-aliasing.
@@ -344,6 +392,182 @@ class Paints : Overlay {
   }
 
  private:
+  void view_draw(Manager &manager,
+                 const ObjectRef &ob_ref,
+                 gpu::Batch *batch,
+                 const ViewMode mode,
+                 gpu::Texture *map,
+                 const int tile = 0)
+  {
+    auto &sub = paint_view_ps_.sub("View");
+    sub.bind_texture("view_map", map);
+    sub.push_constant("view_mode", int(mode));
+    sub.push_constant("view_tiled", tile != 0);
+    sub.push_constant("tile_offset",
+                      tile ? float2((tile - 1001) % 10, (tile - 1001) / 10) : float2(0.0f));
+    if (mode != ViewMode::Layer) {
+      /* The surface below is antialiased and this is not. Cover its soft edge first. */
+      for (const float2 offset : {float2(-1, -1), float2(1, -1), float2(-1, 1), float2(1, 1)}) {
+        sub.push_constant("pixel_offset", offset);
+        sub.draw(batch, manager.unique_handle(ob_ref));
+      }
+    }
+    sub.push_constant("pixel_offset", float2(0.0f));
+    sub.draw(batch, manager.unique_handle(ob_ref));
+  }
+
+  void view_image(Manager &manager,
+                  const ObjectRef &ob_ref,
+                  gpu::Batch *batch,
+                  const ViewMode mode,
+                  blender::Image &image)
+  {
+    const bool tiled = image.source == IMA_SRC_TILED;
+    for (const ImageTile &tile : image.tiles) {
+      ImageUser user;
+      BKE_imageuser_default(&user);
+      user.tile = tile.tile_number;
+      if (gpu::Texture *map = BKE_image_acquire_gpu_texture(&image, &user)) {
+        DRW_manager_get()->hold_texture(map);
+        view_draw(manager, ob_ref, batch, mode, map, tiled ? tile.tile_number : 0);
+      }
+      if (!tiled) {
+        break;
+      }
+    }
+  }
+
+  /** The edited material is read, because evaluated copies do not know which texels changed. */
+  void view_layer(Manager &manager,
+                  const ObjectRef &ob_ref,
+                  gpu::Batch *batch,
+                  const ViewMode mode,
+                  const Material &material)
+  {
+    const MaterialPaintData &stack = material.native_paint;
+    const PaintStackItem *layer = bke::material_paint::find(stack, stack.active_uid);
+    while (layer && layer->kind != PAINT_STACK_LAYER) {
+      layer = bke::material_paint::find(stack, layer->parent_uid);
+    }
+    if (!layer) {
+      return;
+    }
+    const Vector<int> tiles = bke::material_paint::tile_numbers(stack);
+    const bool tiled = tiles.size() > 1 || tiles.first() != 1001;
+    for (const int tile : tiles) {
+      std::unique_ptr<MaskTexture> &mask = masks_.lookup_or_add_cb(
+          {material.id.session_uid, tile}, []() { return std::make_unique<MaskTexture>(); });
+      rcti changed;
+      if (bke::material_paint::refresh_layer_view(stack, *layer, tile, mask->view, changed)) {
+        continue;
+      }
+      const int width = BLI_rcti_size_x(&changed), height = BLI_rcti_size_y(&changed);
+      const int size = stack.resolution;
+      if (width > 0 && mask->texture && GPU_texture_width(mask->texture) == size &&
+          width < size)
+      {
+        /* A stroke only touches a part, which keeps large canvases responsive. */
+        GPU_texture_update_sub(mask->texture,
+                               GPU_DATA_FLOAT,
+                               &mask->view.pixels[int64_t(changed.ymin) * size + changed.xmin],
+                               changed.xmin,
+                               changed.ymin,
+                               0,
+                               width,
+                               height,
+                               1,
+                               size);
+      }
+      else if (width > 0) {
+        GPU_TEXTURE_FREE_SAFE(mask->texture);
+        mask->texture = GPU_texture_create_2d("paint_layer_mask",
+                                              stack.resolution,
+                                              stack.resolution,
+                                              1,
+                                              gpu::TextureFormat::SFLOAT_16,
+                                              GPU_TEXTURE_USAGE_SHADER_READ,
+                                              mask->view.pixels.data());
+        if (mask->texture) {
+          GPU_texture_filter_mode(mask->texture, true);
+        }
+      }
+      if (mask->texture) {
+        view_draw(manager, ob_ref, batch, mode, mask->texture, tiled ? tile : 0);
+      }
+    }
+  }
+
+  void view_sync(Manager &manager, const ObjectRef &ob_ref, const State &state)
+  {
+    using namespace bke::material_paint;
+    Object *ob = ob_ref.object;
+    const Mesh &mesh = DRW_object_get_data_for_drawing<Mesh>(*ob);
+    if (mesh.active_uv_map_name().is_empty()) {
+      return;
+    }
+    Span<gpu::Batch *> batches;
+    for (const int slot : IndexRange(ob->totcol)) {
+      Material *material = BKE_object_material_get_eval(ob, slot + 1);
+      if (!material || !material->native_paint.version) {
+        continue;
+      }
+      if (batches.is_empty()) {
+        batches = DRW_cache_mesh_surface_texpaint_get(ob);
+      }
+      if (slot >= batches.size() || !batches[slot]) {
+        continue;
+      }
+      gpu::Batch *batch = batches[slot];
+      if (view_ == IMAGEPAINT_VIEW_CHECKER) {
+        view_draw(manager, ob_ref, batch, ViewMode::Checker, view_dummy_tx_);
+        continue;
+      }
+      if (ELEM(view_, IMAGEPAINT_VIEW_LAYER, IMAGEPAINT_VIEW_LAYER_MASK)) {
+        view_layer(manager,
+                   ob_ref,
+                   batch,
+                   view_ == IMAGEPAINT_VIEW_LAYER ? ViewMode::Layer : ViewMode::Mask,
+                   *DEG_get_original(material));
+        continue;
+      }
+      blender::Image *image = nullptr;
+      ViewMode mode = ViewMode::Data;
+      if (view_ >= IMAGEPAINT_VIEW_MAPS) {
+        const int map = view_ - IMAGEPAINT_VIEW_MAPS;
+        if (map >= int(std::size(mesh_map_roles))) {
+          continue;
+        }
+        const MaterialPaintData &stack = DEG_get_original(material)->native_paint;
+        for (const PaintStackItem &item : stack.items) {
+          if (item.kind == PAINT_STACK_TARGET && STREQ(item.role, mesh_map_roles[map])) {
+            const PaintStackItem *group = find(stack, item.parent_uid);
+            if (group && STREQ(group->role, "GRAPH_MAPS")) {
+              image = item.image;
+            }
+          }
+        }
+        mode = ViewMode::Vector;
+      }
+      else if (view_ <= int(std::size(shader_channels))) {
+        const StringRef role = shader_channels[view_ - 1].role;
+        image = live_output(*DEG_get_original(material), view_);
+        mode = color_channel(role)  ? ViewMode::Color :
+               vector_channel(role) ? ViewMode::Vector :
+               role == "height"     ? ViewMode::Signed :
+                                      ViewMode::Data;
+      }
+      /* The evaluated material is not updated by every change to the layers or connections, so the
+       * image was looked up in the edited one. */
+      image = image ? DEG_get_evaluated(state.depsgraph, image) : nullptr;
+      if (image) {
+        view_image(manager, ob_ref, batch, mode, *image);
+      }
+      else {
+        view_draw(manager, ob_ref, batch, ViewMode::Empty, view_dummy_tx_);
+      }
+    }
+  }
+
   void limit_sync(Manager &manager, const ObjectRef &ob_ref)
   {
     Object *ob = ob_ref.object;

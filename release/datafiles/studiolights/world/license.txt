@@ -13,3 +13,5 @@ Originals used for each HDRI:
 
 1K resolution of each was taken, and compressed with oiiotool:
 oiiotool input.exr --ch R,G,B -d float --compression dwab:300 --clamp:min=0.0:max=32000.0 -o output.exr
+
+Neutral (neutral.exr) was made for Gu from plain gray gradients. It is also CC0.

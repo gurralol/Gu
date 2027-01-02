@@ -1023,7 +1023,7 @@ class MATERIAL_MT_native_more(Menu):
         material = context.object.active_material
         stack = material.native_paint
         layout.operator_context = 'INVOKE_DEFAULT'
-        op = layout.operator("paint.native_evaluate", text="Inspect Channel...", icon='IMAGE_DATA')
+        op = layout.operator("paint.native_evaluate", text="Channel to Image...", icon='IMAGE_DATA')
         op.output = next(name for name in (f"Paint Preview {i}" if i else "Paint Preview" for i in range(10000))
                          if name not in bpy.data.images)
         op.reuse = False
@@ -1224,6 +1224,85 @@ def draw_native_marks(layout, stack):
             layout.operator("paint.surface_edit", text=f"Edit {label}", icon='CURVE_BEZCURVE').index = index
 
 
+def native_maps(stack):
+    """Mesh maps with an image, by role."""
+    groups = {e.uid for e in stack.entries if e.role == 'GRAPH_MAPS'}
+    return {e.role: e for e in stack.entries if e.kind == 'TARGET' and e.parent_uid in groups and e.image}
+
+
+def native_view_name(stack, view):
+    from bl_operators.paint_bake import LABELS
+    names = {'MATERIAL': "Material", 'LAYER': "Highlight Layer", 'LAYER_MASK': "Layer Mask",
+             'CHECKER': "UV Checker"}
+    if view in names:
+        return names[view]
+    if view in native_maps(stack):
+        return LABELS.get(view, view.replace('_', ' ').title())
+    channel = next((e for e in stack.entries if e.kind == 'CHANNEL' and e.role == view), None)
+    return native_label(channel) if channel else view.replace('_', ' ').title()
+
+
+class MATERIAL_MT_native_view(Menu):
+    """Show one part of the paint on the model. Renders and files do not change"""
+    bl_label = "Show"
+
+    def draw(self, context):
+        layout = self.layout
+        stack = context.object.active_material.native_paint
+        paint = context.tool_settings.image_paint
+        known = paint.bl_rna.properties['view'].enum_items
+
+        def item(layout, view, icon='NONE'):
+            layout.prop_enum(paint, "view", view, text=native_view_name(stack, view), icon=icon)
+
+        item(layout, 'MATERIAL', 'MATERIAL')
+        layout.separator()
+        layout.label(text="One Channel")
+        used = {e.role for e in stack.entries if e.kind == 'CHANNEL'}
+        for role in dict.fromkeys((*_CHANNELS, *(i.identifier for i in known if i.identifier in used))):
+            item(layout, role)
+        layout.separator()
+        layout.label(text="Selected Layer")
+        item(layout, 'LAYER', 'OVERLAY')
+        item(layout, 'LAYER_MASK', 'MOD_MASK')
+        layout.separator()
+        layout.label(text="Mesh")
+        item(layout, 'CHECKER', 'UV')
+        for role in native_maps(stack):
+            if role in known:
+                item(layout, role)
+
+
+def draw_native_view(layout, context, stack):
+    """What the viewport shows while painting, and a way back to the material."""
+    from bl_operators.paint_view import neutral, viewport
+    paint = context.tool_settings.image_paint
+    space = viewport(context)
+    row = layout.row(align=True)
+    shown = paint.view != 'MATERIAL'
+    row.alert = shown
+    row.menu("MATERIAL_MT_native_view", text=f"Show: {native_view_name(stack, paint.view)}",
+             icon='HIDE_OFF', translate=False)
+    if shown:
+        row.prop_enum(paint, "view", 'MATERIAL', text="", icon='X')
+    row = row.row(align=True)
+    row.alert = False
+    row.operator("material.paint_neutral_light", text="", icon='LIGHT_SUN', depress=bool(space and neutral(space)))
+    if not shown:
+        return
+    if space and not space.overlay.show_overlays:
+        row = layout.row()
+        row.label(text="Viewport overlays are off", icon='INFO')
+        row.prop(space.overlay, "show_overlays", text="Turn On", toggle=True)
+    elif paint.view in {'LAYER', 'LAYER_MASK'}:
+        selected = native_selection(stack)
+        if not selected or selected.kind != 'LAYER':
+            layout.label(text="Select a layer to see where it shows", icon='INFO')
+    elif paint.view != 'CHECKER' and paint.view not in native_maps(stack):
+        if not any(e.kind == 'CHANNEL' and e.role == paint.view for e in stack.entries):
+            layout.label(text="Checks: nothing painted here yet", icon='INFO')
+
+
 def draw_native_maps(layout, stack):
     for group in stack.entries:
         if group.role not in {'GRAPH_MAPS', 'SCULPT_MAPS'}:
@@ -1271,6 +1350,9 @@ def draw_native_paint(layout, context, material, *, compact=False):
     elif context.image_paint_object and context.tool_settings.image_paint.mode != 'MATERIAL':
         op = layout.operator("wm.context_set_enum", text="Paint on Layers", icon='TPAINT_HLT')
         op.data_path, op.value = "tool_settings.image_paint.mode", 'MATERIAL'
+
+    if context.mode == 'PAINT_TEXTURE' and context.tool_settings.image_paint.mode == 'MATERIAL':
+        draw_native_view(layout, context, stack)
 
     selected = native_selection(stack)
     row = layout.row()
@@ -1455,6 +1537,7 @@ classes = (
     MATERIAL_MT_native_layer,
     MATERIAL_MT_native_effects,
     MATERIAL_MT_native_more,
+    MATERIAL_MT_native_view,
     MATERIAL_MT_native_no_canvas,
     MATERIAL_MT_native_generator,
     MATERIAL_MT_native_revision,

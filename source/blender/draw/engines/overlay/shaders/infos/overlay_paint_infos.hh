@@ -126,6 +126,34 @@ CREATE_INFO_VARIANT(overlay_paint_limit_clipped, overlay_paint_limit, drw_clippe
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name OVERLAY_shader_paint_view.
+ *
+ * Used in Texture Paint mode to show one channel, mask or map without the material.
+ * \{ */
+
+GPU_SHADER_CREATE_INFO(overlay_paint_view)
+DO_STATIC_COMPILATION()
+VERTEX_IN(0, float3, pos)
+VERTEX_IN(1, float2, au) /* Active UV map. */
+VERTEX_OUT(overlay_paint_texture_iface)
+SAMPLER(0, sampler2D, view_map)
+PUSH_CONSTANT(float2, tile_offset)
+PUSH_CONSTANT(bool, view_tiled)
+PUSH_CONSTANT(int, view_mode)
+PUSH_CONSTANT(float2, pixel_offset)
+FRAGMENT_OUT(0, float4, frag_color)
+VERTEX_SOURCE("overlay_paint_view_vert.glsl")
+FRAGMENT_SOURCE("overlay_paint_view_frag.glsl")
+ADDITIONAL_INFO(draw_view)
+ADDITIONAL_INFO(draw_modelmat)
+ADDITIONAL_INFO(draw_globals)
+GPU_SHADER_CREATE_END()
+
+CREATE_INFO_VARIANT(overlay_paint_view_clipped, overlay_paint_view, drw_clipped)
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name OVERLAY_shader_paint_weight.
  *
  * Used to display Vertex Weights.

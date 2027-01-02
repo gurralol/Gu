@@ -43,6 +43,7 @@ _modules = [
     "paint_palette",
     "paint_images",
     "paint_surface",
+    "paint_view",
     "presets",
     "references",
     "render",
@@ -83,6 +84,7 @@ def register():
         paint_sets,
         paint_limit,
         paint_transfer,
+        paint_view,
         paint_bake,
         paint_surface,
         surface_patterns,
@@ -101,6 +103,7 @@ def register():
     paint_sets.register()
     paint_limit.register()
     paint_transfer.register()
+    paint_view.register()
     paint_bake.register()
     material_workspace.listen(True)
 
@@ -116,6 +119,7 @@ def unregister():
         paint_sets,
         paint_limit,
         paint_transfer,
+        paint_view,
         paint_bake,
         paint_surface,
         surface_patterns,
@@ -128,6 +132,7 @@ def unregister():
     paint_sets.unregister()
     paint_limit.unregister()
     paint_transfer.unregister()
+    paint_view.unregister()
     paint_bake.unregister()
     paint_surface.unregister()
     material_native.unregister()

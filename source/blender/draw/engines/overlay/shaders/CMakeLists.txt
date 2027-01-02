@@ -81,6 +81,7 @@ set(SRC_GLSL_VERT
   overlay_paint_face_vert.glsl
   overlay_paint_point_vert.glsl
   overlay_paint_limit_vert.glsl
+  overlay_paint_view_vert.glsl
   overlay_paint_texture_vert.glsl
   overlay_paint_weight_vert.glsl
   overlay_paint_wire_vert.glsl
@@ -119,6 +120,7 @@ set(SRC_GLSL_FRAG
   overlay_outline_prepass_frag.glsl
   overlay_outline_prepass_gpencil_frag.glsl
   overlay_paint_limit_frag.glsl
+  overlay_paint_view_frag.glsl
   overlay_paint_texture_frag.glsl
   overlay_paint_weight_frag.glsl
   overlay_particle_frag.glsl

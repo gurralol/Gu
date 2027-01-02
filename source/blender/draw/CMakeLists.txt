@@ -637,7 +637,9 @@ set(SHADER_SRC_OVERLAY
   engines/overlay/shaders/overlay_paint_face_vert.glsl
   engines/overlay/shaders/overlay_paint_point_vert.glsl
   engines/overlay/shaders/overlay_paint_limit_frag.glsl
+  engines/overlay/shaders/overlay_paint_view_frag.glsl
   engines/overlay/shaders/overlay_paint_limit_vert.glsl
+  engines/overlay/shaders/overlay_paint_view_vert.glsl
   engines/overlay/shaders/overlay_paint_texture_frag.glsl
   engines/overlay/shaders/overlay_paint_texture_vert.glsl
   engines/overlay/shaders/overlay_paint_weight_frag.glsl

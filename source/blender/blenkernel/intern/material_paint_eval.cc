@@ -767,6 +767,47 @@ struct EffectCompiler {
     return nullptr;
   }
 
+  /** Coverage of a layer for display, without opacity, groups and the layer that it is clipped to. */
+  const char *shown(const PaintStackItem &layer,
+                    const int block,
+                    const Span<uint8_t> dirty,
+                    MutableSpan<float> result)
+  {
+    Vector<Pass> passes;
+    if (const char *error = compile("color", passes, &layer)) {
+      return error;
+    }
+    if (passes.size() != 1) {
+      result.fill(0.0f);
+      return nullptr;
+    }
+    Pass &pass = passes.first();
+    pass.raster_coverage |= bool(pass.raster);
+    pass.disabled = false;
+    pass.amount = 1;
+    pass.inverse = false;
+    pass.pattern.kind = Motif::None;
+    pass.flags &= ~PaintRGB;
+    pass.opacity = 1;
+    const int size = stack.resolution;
+    const int side = (size + block - 1) / block;
+    threading::parallel_for(dirty.index_range(), 1, [&](const IndexRange range) {
+      for (const int64_t i : range) {
+        if (!dirty[i]) {
+          continue;
+        }
+        const int x0 = int(i % side) * block, y0 = int(i / side) * block;
+        for (int y = y0; y < std::min(y0 + block, size); y++) {
+          for (int x = x0; x < std::min(x0 + block, size); x++) {
+            const int64_t pixel = int64_t(y) * size + x;
+            result[pixel] = composite_pixel(passes, pixel, true, false).w;
+          }
+        }
+      }
+    });
+    return nullptr;
+  }
+
   /* Square dilation is separable. The field extends across block boundaries, but
    * never wraps to a different UV island on the opposite edge of the tile. */
   const char *outer_band(MaskField &field, const int radius)
@@ -2357,7 +2398,7 @@ static const char *dirty_blocks(const MaterialPaintData &stack,
                                 const StringRef role,
                                 const int tile,
                                 const int block,
-                                Image &image,
+                                const Image *image,
                                 const TilePreview *state,
                                 bool &full,
                                 Array<uint8_t> &dirty)
@@ -2391,7 +2432,7 @@ static const char *dirty_blocks(const MaterialPaintData &stack,
     if (!item.image) {
       continue;
     }
-    if (item.image == &image) {
+    if (item.image == image) {
       return "Paint output cannot be its own input";
     }
     ImBuf *source = BKE_image_pool_acquire_ibuf(item.image, &user, pool.get());
@@ -2523,7 +2564,7 @@ static const char *refresh_tile(const MaterialPaintData &stack,
   bool full = create || !state || state->settings != key;
   const int side = (size + block - 1) / block;
   Array<uint8_t> dirty;
-  if (const char *error = dirty_blocks(stack, role, tile, block, image, state, full, dirty)) {
+  if (const char *error = dirty_blocks(stack, role, tile, block, &image, state, full, dirty)) {
     return error;
   }
   r_changed_blocks = std::count(dirty.begin(), dirty.end(), uint8_t(1));
@@ -2670,7 +2711,7 @@ const char *evaluate_delivery(Material &material,
     return evaluate(stack, role, tile, block, output, strength);
   }
   Array<uint8_t> dirty;
-  if (const char *error = dirty_blocks(stack, role, tile, block, image, state, full, dirty)) {
+  if (const char *error = dirty_blocks(stack, role, tile, block, &image, state, full, dirty)) {
     return error;
   }
   if (!dirty.as_span().contains(1)) {
@@ -2721,6 +2762,73 @@ static const char *refresh_live_stack(Material &material,
         return "Cannot pack updated live paint image";
       }
       image.runtime->paint_preview->needs_pack = false;
+    }
+  }
+  return nullptr;
+}
+
+Image *live_output(const Material &material, const int channel)
+{
+  if (!material.nodetree || !material.native_paint.version ||
+      !marker(material.id.properties, live_tag))
+  {
+    return nullptr;
+  }
+  for (const bNode &node : material.nodetree->nodes) {
+    if (marker(node.prop, output_tag) == channel && node.id && GS(node.id->name) == ID_IM) {
+      return id_cast<Image *>(node.id);
+    }
+  }
+  return nullptr;
+}
+
+const char *refresh_layer_view(const MaterialPaintData &stack,
+                               const PaintStackItem &layer,
+                               const int tile,
+                               LayerView &view,
+                               rcti &r_changed)
+{
+  r_changed = {0, 0, 0, 0};
+  if (const char *error = validate(stack)) {
+    return error;
+  }
+  const int size = stack.resolution;
+  const int64_t count = int64_t(size) * size;
+  const TilePreview state{settings_key(stack, layer.uid, tile, 0), view.revision};
+  bool full = view.pixels.size() != count || state.settings != view.settings;
+  const int block = std::min(size, 128);
+  Array<uint8_t> dirty;
+  if (const char *error = dirty_blocks(
+          stack, "coverage", tile, block, nullptr, &state, full, dirty))
+  {
+    return error;
+  }
+  if (!dirty.as_span().contains(1)) {
+    return nullptr;
+  }
+  std::unique_ptr<ImagePool, decltype(&BKE_image_pool_free)> pool(BKE_image_pool_new(),
+                                                                  BKE_image_pool_free);
+  int64_t budget = 2LL << 30;
+  EffectCompiler compiler{stack, tile, pool.get(), budget, {}, {}};
+  if (view.pixels.size() != count) {
+    view.pixels.reinitialize(count);
+  }
+  if (const char *error = compiler.shown(layer, block, dirty, view.pixels)) {
+    /* Part of the pixels may have changed. */
+    view.settings.clear();
+    return error;
+  }
+  view.settings = state.settings;
+  view.revision = IMB_partial_update_changeset_id_current();
+  const int side = (size + block - 1) / block;
+  r_changed = {size, 0, size, 0};
+  for (const int i : dirty.index_range()) {
+    if (dirty[i]) {
+      const int x = (i % side) * block, y = (i / side) * block;
+      r_changed.xmin = std::min(r_changed.xmin, x);
+      r_changed.ymin = std::min(r_changed.ymin, y);
+      r_changed.xmax = std::max(r_changed.xmax, std::min(x + block, size));
+      r_changed.ymax = std::max(r_changed.ymax, std::min(y + block, size));
     }
   }
   return nullptr;
@@ -2936,7 +3044,7 @@ const char *snapshot_live(Material &material,
     if (state && state->settings == settings_key(stack, shader_channels[i].evaluation, tile, 4)) {
       bool full = false;
       if (const char *error = dirty_blocks(
-              stack, shader_channels[i].evaluation, tile, 128, image, state, full, snapshot->dirty))
+              stack, shader_channels[i].evaluation, tile, 128, &image, state, full, snapshot->dirty))
       {
         return error;
       }
