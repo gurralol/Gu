@@ -3575,6 +3575,16 @@ static void project_paint_face_init(const ProjPaintState *ps,
             interp_v3_v3v3(edge_verts_inset_clip[1], insetCos[fidx1], insetCos[fidx2], fac2);
 
             if (pixel_bounds_uv(seam_subsection, ibuf->x, ibuf->y, &bounds_px)) {
+              if (tinf.pjima->ima->source == IMA_SRC_TILED) {
+                /* Only single images repeat. Past the border of a tile the bleed would wrap to the
+                 * opposite side, which can be visible on another part of the mesh. */
+                const int tile = tinf.pjima->iuser.tile - 1001;
+                const int left = (tile % 10) * ibuf->x, bottom = (tile / 10) * ibuf->y;
+                bounds_px.xmin = std::max(bounds_px.xmin, left);
+                bounds_px.ymin = std::max(bounds_px.ymin, bottom);
+                bounds_px.xmax = std::min(bounds_px.xmax, left + ibuf->x);
+                bounds_px.ymax = std::min(bounds_px.ymax, bottom + ibuf->y);
+              }
               /* bounds between the seam rect and the uvspace bucket pixels */
 
               has_isect = 0;
