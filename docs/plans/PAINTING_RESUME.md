@@ -1,6 +1,8 @@
 # Native painting — finish the artist workflow first
 
-**Phase A, the B1 check, B2, B3.1, B4.1, B5.1, B5.2, B3.2 to B3.5, B4.6 and B5.3 are complete. Next: B5.5, scripting, then a simple B5.4. Saving brushes moved to the brush library plan. B4.2 is optional, and Designer (B4.3 and B4.4) is a later project.**
+**Phase A, the B1 check, B2, B3.1 to B3.5, B4.1, B4.6, B5.1 to B5.3 and B5.5 are complete.** Open: B5.4, B5.6 (baking the
+finished look), the optional B3.6 and B4.2, and Designer (B4.3 and B4.4), which is a later project. Saving brushes
+moved to the brush library plan.
 See the [feature check](PAINTING_AUDIT.md) for what works and what is missing.
 See the [artist guide](materials/NATIVE_PREVIEW.md) and [implementation checks](NATIVE_LAYER_BACKENDS_PLAN.md).
 Use the numbered steps and commit rules in Part I. Keep Phase A usable through
@@ -143,7 +145,7 @@ aside. It is on the local branch `wip/painting-b3.5-save-brush` and was never op
 - [x] B5.3 Export several materials at once, custom export files, saved export settings and versioned folders.
       Baked shader output is its own task, B5.6.
 - [ ] B5.4 Collect, audit and relink portable projects.
-- [ ] B5.5 Python commands for bake, validate, publish and batch export.
+- [x] B5.5 Python commands for bake, validate, publish and batch export. See [Painting from a script](materials/PAINTING_SCRIPTS.md).
 - [ ] B5.6 Bake the finished look of a material, with its nodes and the light of the scene, into a texture. The C++
       packer already accepts such a bake (`bake_uid`). The old code is `bake` in `material_delivery_sources.py`.
 
