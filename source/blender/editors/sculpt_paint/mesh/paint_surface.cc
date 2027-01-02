@@ -39,6 +39,13 @@ float SurfaceDab::turn(const float2 &screen_direction) const
                         float(2 * M_PI));
 }
 
+float SurfaceDab::turn_rake(const float rotation) const
+{
+  /* Images point up along the stroke. */
+  const float heading = rotation - float(M_PI_2);
+  return this->turn(float2(std::cos(heading), std::sin(heading)));
+}
+
 std::optional<PaintSurface> PaintSurface::create(const ViewContext &vc, const bool cull)
 {
   if (!vc.obact || vc.obact->type != OB_MESH || !vc.rv3d || !vc.region || !vc.v3d) {

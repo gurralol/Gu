@@ -459,9 +459,64 @@ static int load_tex_cursor(Paint *paint, Brush *br, float zoom)
 
 /* Draw an overlay that shows what effect the brush's texture will
  * have on brush strength. */
+static float paint_overlay_radius(const Paint &paint, const Brush &brush, const float zoom)
+{
+  return paint.runtime->draw_anchored ? paint.runtime->anchored_size :
+                                        BKE_brush_radius_get(&paint, &brush) * zoom;
+}
+
+/** Width of a flattened brush tip compared to its length. */
+static float paint_silhouette_aspect(const bke::PaintRuntime &paint_runtime, const Brush &brush)
+{
+  const auto &settings = brush.texture_paint_settings;
+  return paint_runtime.stroke_active ?
+             paint_runtime.texture_tip_aspect :
+             std::max(0.05f, 1.0f - settings.tip_flattening * (settings.use_tip_pressure ? 0 : 1));
+}
+
+/**
+ * Draw an image of the brush on the surface. Small cells follow the perspective.
+ * \param transform: Rotation and scale of the image within the brush.
+ */
+static void paint_draw_surface_image(const uint pos,
+                                     const uint tex_coord,
+                                     const ARegion *region,
+                                     const SurfaceDab &dab,
+                                     const float radius,
+                                     const float2x2 &transform)
+{
+  constexpr int cells = 8;
+  std::array<std::array<float2, cells + 1>, cells + 1> points;
+  for (const int y : IndexRange(cells + 1)) {
+    for (const int x : IndexRange(cells + 1)) {
+      const float2 offset = transform * (float2(x, y) * (2.0f / cells) - 1.0f) * radius;
+      if (ED_view3d_project_float_global(
+              region, dab.world(offset), points[y][x], V3D_PROJ_TEST_CLIP_NEAR) !=
+          V3D_PROJ_RET_OK)
+      {
+        return;
+      }
+    }
+  }
+  immBegin(GPU_PRIM_TRIS, cells * cells * 6);
+  for (const int y : IndexRange(cells)) {
+    for (const int x : IndexRange(cells)) {
+      for (const int2 corner :
+           {int2(0, 0), int2(1, 0), int2(1, 1), int2(0, 0), int2(1, 1), int2(0, 1)})
+      {
+        const int2 cell = int2(x, y) + corner;
+        immAttr2fv(tex_coord, float2(cell) / float(cells));
+        immVertex2fv(pos, points[cell.y][cell.x]);
+      }
+    }
+  }
+  immEnd();
+}
+
 static bool paint_draw_tex_overlay(Paint *paint,
                                    Brush *brush,
                                    ViewContext *vc,
+                                   const SurfaceDab *dab,
                                    int x,
                                    int y,
                                    float zoom,
@@ -496,7 +551,31 @@ static bool paint_draw_tex_overlay(Paint *paint,
     GPU_color_mask(true, true, true, true);
     GPU_depth_test(GPU_DEPTH_NONE);
 
-    if (mtex->brush_map_mode == MTEX_MAP_MODE_VIEW) {
+    const bool on_surface = dab && mtex->brush_map_mode == MTEX_MAP_MODE_VIEW;
+    float2x2 surface_transform = float2x2::identity();
+    if (on_surface) {
+      float rotation = primary ? paint_runtime->brush_rotation : paint_runtime->brush_rotation_sec;
+      if (paint_runtime->draw_anchored || mtex->brush_angle_mode & MTEX_ANGLE_RAKE) {
+        rotation += dab->turn_rake(rotation);
+      }
+      surface_transform = math::from_rotation<float2x2>(math::AngleRadian(rotation));
+      const bool silhouette = !primary && paint_runtime->secondary_snap->tip_silhouette;
+      if (silhouette) {
+        const auto turn = [&](const float angle) {
+          return math::from_rotation<float2x2>(math::AngleRadian(angle));
+        };
+        surface_transform = surface_transform * turn(mtex->rot) *
+                            math::from_scale<float2x2>(
+                                float2(1.0f, paint_silhouette_aspect(*paint_runtime, *brush))) *
+                            turn(-mtex->rot);
+      }
+      if ((primary || silhouette) && paint_runtime->stroke_active &&
+          BKE_brush_use_size_pressure(brush))
+      {
+        surface_transform *= paint_runtime->size_pressure_value;
+      }
+    }
+    else if (mtex->brush_map_mode == MTEX_MAP_MODE_VIEW) {
       GPU_matrix_push();
 
       float center[2] = {
@@ -512,13 +591,8 @@ static bool paint_draw_tex_overlay(Paint *paint,
       if (silhouette) {
         /* Apply compression in the tip's local frame. Static rotation is baked into the
          * overlay, while rake and tablet rotation are dynamic. */
-        const auto &settings = brush->texture_paint_settings;
-        const float aspect = paint_runtime->stroke_active ?
-                                 paint_runtime->texture_tip_aspect :
-                                 std::max(0.05f, 1.0f - settings.tip_flattening *
-                                                          (settings.use_tip_pressure ? 0 : 1));
         GPU_matrix_rotate_2d(RAD2DEGF(mtex->rot));
-        GPU_matrix_scale_2f(1, aspect);
+        GPU_matrix_scale_2f(1, paint_silhouette_aspect(*paint_runtime, *brush));
         GPU_matrix_rotate_2d(-RAD2DEGF(mtex->rot));
       }
       GPU_matrix_translate_2f(-center[0], -center[1]);
@@ -604,22 +678,32 @@ static bool paint_draw_tex_overlay(Paint *paint,
         "image", texture, {GPU_SAMPLER_FILTERING_LINEAR, extend_mode, extend_mode});
 
     /* Draw textured quad. */
-    immBegin(GPU_PRIM_TRI_FAN, 4);
-    immAttr2f(texCoord, 0.0f, 0.0f);
-    immVertex2f(pos, quad.xmin, quad.ymin);
-    immAttr2f(texCoord, 1.0f, 0.0f);
-    immVertex2f(pos, quad.xmax, quad.ymin);
-    immAttr2f(texCoord, 1.0f, 1.0f);
-    immVertex2f(pos, quad.xmax, quad.ymax);
-    immAttr2f(texCoord, 0.0f, 1.0f);
-    immVertex2f(pos, quad.xmin, quad.ymax);
-    immEnd();
+    if (on_surface) {
+      paint_draw_surface_image(pos,
+                               texCoord,
+                               vc->region,
+                               *dab,
+                               paint_overlay_radius(*paint, *brush, zoom),
+                               surface_transform);
+    }
+    else {
+      immBegin(GPU_PRIM_TRI_FAN, 4);
+      immAttr2f(texCoord, 0.0f, 0.0f);
+      immVertex2f(pos, quad.xmin, quad.ymin);
+      immAttr2f(texCoord, 1.0f, 0.0f);
+      immVertex2f(pos, quad.xmax, quad.ymin);
+      immAttr2f(texCoord, 1.0f, 1.0f);
+      immVertex2f(pos, quad.xmax, quad.ymax);
+      immAttr2f(texCoord, 0.0f, 1.0f);
+      immVertex2f(pos, quad.xmin, quad.ymax);
+      immEnd();
+    }
 
     immUnbindProgram();
 
     GPU_texture_unbind(texture);
 
-    if (ELEM(mtex->brush_map_mode, MTEX_MAP_MODE_STENCIL, MTEX_MAP_MODE_VIEW)) {
+    if (!on_surface && ELEM(mtex->brush_map_mode, MTEX_MAP_MODE_STENCIL, MTEX_MAP_MODE_VIEW)) {
       GPU_matrix_pop();
     }
   }
@@ -628,7 +712,8 @@ static bool paint_draw_tex_overlay(Paint *paint,
 
 /* Draw an overlay that shows what effect the brush's texture will
  * have on brush strength. */
-static bool paint_draw_cursor_overlay(Paint *paint, Brush *brush, int x, int y, float zoom)
+static bool paint_draw_cursor_overlay(
+    Paint *paint, Brush *brush, ViewContext *vc, const SurfaceDab *dab, int x, int y, float zoom)
 {
   rctf quad;
   /* Check for overlay mode. */
@@ -666,6 +751,8 @@ static bool paint_draw_cursor_overlay(Paint *paint, Brush *brush, int x, int y, 
     /* Scale based on tablet pressure. */
     if (paint_runtime->stroke_active && BKE_brush_use_size_pressure(brush)) {
       do_pop = true;
+    }
+    if (do_pop && !dab) {
       GPU_matrix_push();
       GPU_matrix_translate_2fv(center);
       GPU_matrix_scale_1f(paint_runtime->size_pressure_value);
@@ -691,30 +778,47 @@ static bool paint_draw_cursor_overlay(Paint *paint, Brush *brush, int x, int y, 
                            GPU_SAMPLER_EXTEND_MODE_CLAMP_TO_BORDER,
                            GPU_SAMPLER_EXTEND_MODE_CLAMP_TO_BORDER});
 
-    immBegin(GPU_PRIM_TRI_FAN, 4);
-    immAttr2f(texCoord, 0.0f, 0.0f);
-    immVertex2f(pos, quad.xmin, quad.ymin);
-    immAttr2f(texCoord, 1.0f, 0.0f);
-    immVertex2f(pos, quad.xmax, quad.ymin);
-    immAttr2f(texCoord, 1.0f, 1.0f);
-    immVertex2f(pos, quad.xmax, quad.ymax);
-    immAttr2f(texCoord, 0.0f, 1.0f);
-    immVertex2f(pos, quad.xmin, quad.ymax);
-    immEnd();
+    if (dab) {
+      const float scale = do_pop ? paint_runtime->size_pressure_value : 1.0f;
+      paint_draw_surface_image(pos,
+                               texCoord,
+                               vc->region,
+                               *dab,
+                               paint_overlay_radius(*paint, *brush, zoom) * scale,
+                               float2x2::identity());
+    }
+    else {
+      immBegin(GPU_PRIM_TRI_FAN, 4);
+      immAttr2f(texCoord, 0.0f, 0.0f);
+      immVertex2f(pos, quad.xmin, quad.ymin);
+      immAttr2f(texCoord, 1.0f, 0.0f);
+      immVertex2f(pos, quad.xmax, quad.ymin);
+      immAttr2f(texCoord, 1.0f, 1.0f);
+      immVertex2f(pos, quad.xmax, quad.ymax);
+      immAttr2f(texCoord, 0.0f, 1.0f);
+      immVertex2f(pos, quad.xmin, quad.ymax);
+      immEnd();
+    }
 
     GPU_texture_unbind(paint->runtime->cursor_snap->overlay_texture);
 
     immUnbindProgram();
 
-    if (do_pop) {
+    if (do_pop && !dab) {
       GPU_matrix_pop();
     }
   }
   return true;
 }
 
-static bool paint_draw_alpha_overlay(
-    Paint *paint, Brush *brush, ViewContext *vc, int x, int y, float zoom, PaintMode mode)
+static bool paint_draw_alpha_overlay(Paint *paint,
+                                     Brush *brush,
+                                     ViewContext *vc,
+                                     const std::optional<PaintSurface> &surface,
+                                     int x,
+                                     int y,
+                                     float zoom,
+                                     PaintMode mode)
 {
   /* Color means that primary brush texture is colored and
    * secondary is used for alpha/mask control. */
@@ -732,18 +836,29 @@ static bool paint_draw_alpha_overlay(
   x -= vc->region->winrct.xmin;
   y -= vc->region->winrct.ymin;
 
+  std::optional<SurfaceDab> surface_dab;
+  if (surface && brush->overlay_flags &
+                     (BRUSH_OVERLAY_PRIMARY | BRUSH_OVERLAY_SECONDARY | BRUSH_OVERLAY_CURSOR))
+  {
+    const float2 center = paint->runtime->draw_anchored ?
+                              float2(paint->runtime->anchored_initial_mouse) :
+                              float2(x, y);
+    surface_dab = surface->sample(center, paint_overlay_radius(*paint, *brush, zoom));
+  }
+  const SurfaceDab *dab = surface_dab ? &*surface_dab : nullptr;
+
   /* Colored overlay should be drawn separately. */
   if (col) {
     if (!flag_is_set(flags, bke::paint::eOverlayControlFlags::OverridePrimary)) {
       alpha_overlay_active = paint_draw_tex_overlay(
-          paint, brush, vc, x, y, zoom, mode, true, true);
+          paint, brush, vc, dab, x, y, zoom, mode, true, true);
     }
     if (!flag_is_set(flags, bke::paint::eOverlayControlFlags::OverrideSecondary)) {
       alpha_overlay_active = paint_draw_tex_overlay(
-          paint, brush, vc, x, y, zoom, mode, false, false);
+          paint, brush, vc, dab, x, y, zoom, mode, false, false);
     }
     if (!flag_is_set(flags, bke::paint::eOverlayControlFlags::OverrideCursor)) {
-      alpha_overlay_active = paint_draw_cursor_overlay(paint, brush, x, y, zoom);
+      alpha_overlay_active = paint_draw_cursor_overlay(paint, brush, vc, dab, x, y, zoom);
     }
   }
   else {
@@ -751,10 +866,10 @@ static bool paint_draw_alpha_overlay(
         (mode != PaintMode::Weight))
     {
       alpha_overlay_active = paint_draw_tex_overlay(
-          paint, brush, vc, x, y, zoom, mode, false, true);
+          paint, brush, vc, dab, x, y, zoom, mode, false, true);
     }
     if (!flag_is_set(flags, bke::paint::eOverlayControlFlags::OverrideCursor)) {
-      alpha_overlay_active = paint_draw_cursor_overlay(paint, brush, x, y, zoom);
+      alpha_overlay_active = paint_draw_cursor_overlay(paint, brush, vc, dab, x, y, zoom);
     }
   }
 
@@ -1253,6 +1368,7 @@ static void paint_cursor_check_and_draw_alpha_overlays(PaintCursorContext &pcont
                                  paint_draw_alpha_overlay(pcontext.paint,
                                                           pcontext.brush,
                                                           &pcontext.vc,
+                                                          pcontext.surface,
                                                           pcontext.mval.x,
                                                           pcontext.mval.y,
                                                           pcontext.zoomx,

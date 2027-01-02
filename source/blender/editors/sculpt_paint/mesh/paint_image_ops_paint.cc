@@ -524,6 +524,28 @@ void TexturePaintStroke::update_step(wmOperator *op, const StrokeStep &stroke_st
   }
 
   const std::optional<SurfaceDab> dab = this->surface_dab(mouse, size);
+  const float rotation = paint_runtime->brush_rotation;
+  const float mask_rotation = paint_runtime->brush_rotation_sec;
+  if (dab) {
+    /* Images that follow the stroke or the pen do so on the surface. */
+    const bool anchored = brush->stroke_method == BRUSH_STROKE_ANCHORED;
+    const float turn = dab->turn_rake(stroke_step.rake);
+    if (anchored || brush->mtex.brush_angle_mode & MTEX_ANGLE_RAKE) {
+      paint_runtime->brush_rotation += turn;
+    }
+    float mask_turn = anchored || brush->mask_mtex.brush_angle_mode & MTEX_ANGLE_RAKE ? turn :
+                                                                                        0.0f;
+    if (paint_deposition_enabled(*brush) && brush->mask_mtex.tex &&
+        brush->mask_mtex.brush_map_mode == MTEX_MAP_MODE_VIEW)
+    {
+      const float tilt = std::min(1.0f, math::length(stroke_step.tilt)) *
+                         brush->texture_paint_settings.tilt_influence;
+      if (tilt > 0.0f) {
+        mask_turn += (dab->turn(stroke_step.tilt) - mask_turn) * tilt;
+      }
+    }
+    paint_runtime->brush_rotation_sec += mask_turn;
+  }
   for (void *stroke : strokes_) {
     paint_proj_stroke(evil_C,
                       stroke,
@@ -537,6 +559,8 @@ void TexturePaintStroke::update_step(wmOperator *op, const StrokeStep &stroke_st
   }
 
   copy_v2_v2(this->gradient_data.prev_mouse, mouse);
+  paint_runtime->brush_rotation = rotation;
+  paint_runtime->brush_rotation_sec = mask_rotation;
 
   /* restore brush values */
   BKE_brush_alpha_set(paint, brush, startalpha);

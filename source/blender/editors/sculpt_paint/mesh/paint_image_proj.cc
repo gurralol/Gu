@@ -291,6 +291,15 @@ struct LoopSeamData {
 
 struct VertSeam;
 
+using ed::sculpt_paint::PaintSurface;
+using ed::sculpt_paint::SurfaceDab;
+
+/** The clone brush copies between two places on the surface. */
+struct CloneFrames {
+  SurfaceDab target;
+  SurfaceDab source;
+};
+
 /* Main projection painting struct passed to all projection painting functions */
 struct ProjPaintState {
   View3D *v3d;
@@ -329,6 +338,8 @@ struct ProjPaintState {
   float3 dab_offset;
   /** #SurfaceDab::from_screen of the dab before this one. */
   std::optional<float2x2> dab_previous;
+  /** Change on the screen for a small step on the surface. Identity without a dab. */
+  float2x2 dab_to_screen = float2x2::identity();
   Object *ob;
   /* for symmetry, we need to store modified object matrix */
   float obmat[4][4];
@@ -426,6 +437,8 @@ struct ProjPaintState {
 #endif
   /* clone vars */
   float cloneOffset[2];
+  /** Copy from one place on the surface to another instead of across the screen. */
+  std::optional<CloneFrames> clone_frames;
 
   /** Projection matrix, use for getting screen coords. */
   float projectMat[4][4];
@@ -782,6 +795,7 @@ static void project_dab_set(ProjPaintState *ps, const ed::sculpt_paint::SurfaceD
 {
   ps->dab_previous = ps->dab ? std::optional(ps->dab->from_screen) : std::nullopt;
   ps->dab.reset();
+  ps->dab_to_screen = float2x2::identity();
   if (!ps->use_surface || !dab) {
     return;
   }
@@ -791,6 +805,7 @@ static void project_dab_set(ProjPaintState *ps, const ed::sculpt_paint::SurfaceD
   ps->dab = *dab;
   ps->dab_matrix = to_dab * float3x3(to_world);
   ps->dab_offset = to_dab * (to_world.location() - dab->center);
+  ps->dab_to_screen = math::invert(dab->from_screen);
 }
 
 /** Distance from the last dab, along the surface when the brush lies on it. */
@@ -824,6 +839,25 @@ static float2 project_dab_image_offset(const float3 &local)
   const float2 flat = local.xy();
   const float length = math::length(flat);
   return length > 1e-4f ? flat * (math::length(local) / length) : flat;
+}
+
+/** Where the clone brush reads the color of a pixel, on the screen. */
+static float2 project_clone_source(const ProjPaintState *ps,
+                                   const float3 &object_co,
+                                   const float2 &screen_co)
+{
+  if (ps->clone_frames) {
+    const auto &[target, source] = *ps->clone_frames;
+    const float3 local = target.local(math::transform_point(float4x4(ps->obmat), object_co));
+    /* Keep the size in the scene, also when the source is nearer or further away. */
+    const float3 world = source.world(project_dab_image_offset(local) *
+                                      (source.scale / target.scale));
+    const float4 clip = float4x4(ps->rv3d->persmat) * float4(world, 1.0f);
+    if (ps->is_ortho || clip.w > ps->clip_start) {
+      return (clip.xy() / clip.w + 1.0f) * 0.5f * float2(ps->winx, ps->winy);
+    }
+  }
+  return screen_co - float2(ps->cloneOffset);
 }
 
 /* Return the top-most face index that the screen space coord 'pt' touches (or -1) */
@@ -2309,8 +2343,8 @@ static ProjPixel *project_paint_uvpixel_init(const ProjPaintState *ps,
       }
     }
     else {
-      float co[2];
-      sub_v2_v2v2(co, projPixel->projCoSS, ps->cloneOffset);
+      const float2 co = project_clone_source(
+          ps, float3(world_spaceCo), float2(projPixel->projCoSS));
 
       /* no need to initialize the bucket, we're only checking buckets faces and for this
        * the faces are already initialized in project_paint_delayed_face_init(...) */
@@ -5141,6 +5175,33 @@ static void paint_proj_begin_clone(ProjPaintState *ps, const float mouse[2])
   }
 }
 
+/** The places on the surface that the clone brush copies from and to. */
+static std::optional<CloneFrames> project_clone_frames(bContext *C,
+                                                       const ProjPaintState *ps,
+                                                       const float2 &mouse)
+{
+  if (ps->brush_type != IMAGE_PAINT_BRUSH_TYPE_CLONE || !ps->use_surface) {
+    return std::nullopt;
+  }
+  const auto surface = PaintSurface::create(
+      ED_view3d_viewcontext_init(C, CTX_data_ensure_evaluated_depsgraph(C)), ps->do_backfacecull);
+  float2 cursor;
+  if (!surface || ED_view3d_project_float_global(ps->region,
+                                                 ps->scene->cursor.location,
+                                                 cursor,
+                                                 V3D_PROJ_TEST_CLIP_NEAR) != V3D_PROJ_RET_OK)
+  {
+    return std::nullopt;
+  }
+  const float radius = BKE_brush_radius_get(ps->paint, ps->brush);
+  const std::optional<SurfaceDab> target = surface->sample(mouse, radius);
+  const std::optional<SurfaceDab> source = surface->sample(cursor, radius);
+  if (!target || !source) {
+    return std::nullopt;
+  }
+  return CloneFrames{*target, *source};
+}
+
 static void project_paint_end(ProjPaintState *ps)
 {
   int a;
@@ -5522,9 +5583,8 @@ static void do_projectpaint_soften_f(ProjPaintState *ps,
   for (yk = 0; yk < kernel->side; yk++) {
     for (xk = 0; xk < kernel->side; xk++) {
       float rgba_tmp[4];
-      float co_ofs[2] = {2.0f * xk - 1.0f, 2.0f * yk - 1.0f};
-
-      add_v2_v2(co_ofs, projPixel->projCoSS);
+      const float2 co_ofs = float2(projPixel->projCoSS) +
+                            ps->dab_to_screen * float2(2.0f * xk - 1.0f, 2.0f * yk - 1.0f);
 
       if (project_paint_PickColor(ps, co_ofs, rgba_tmp, nullptr, true)) {
         float weight = kernel->wdata[xk + yk * kernel->side];
@@ -5584,9 +5644,8 @@ static void do_projectpaint_soften(ProjPaintState *ps,
   for (yk = 0; yk < kernel->side; yk++) {
     for (xk = 0; xk < kernel->side; xk++) {
       float rgba_tmp[4];
-      float co_ofs[2] = {2.0f * xk - 1.0f, 2.0f * yk - 1.0f};
-
-      add_v2_v2(co_ofs, projPixel->projCoSS);
+      const float2 co_ofs = float2(projPixel->projCoSS) +
+                            ps->dab_to_screen * float2(2.0f * xk - 1.0f, 2.0f * yk - 1.0f);
 
       if (project_paint_PickColor(ps, co_ofs, rgba_tmp, nullptr, true)) {
         float weight = kernel->wdata[xk + yk * kernel->side];
@@ -6328,7 +6387,7 @@ static bool project_paint_op(void *state, const float lastpos[2], const float po
   if (smear) {
     ps->pickup.update(*ps->brush, ps->brush_size, BKE_brush_color_get(ps->paint, ps->brush), [&](const float2 offset) {
       float4 sample(0);
-      project_paint_PickColor(ps, float2(lastpos) + offset, nullptr, nullptr, true, &sample);
+      project_paint_PickColor(ps, float2(lastpos) + ps->dab_to_screen * offset, nullptr, nullptr, true, &sample);
       return sample;
     });
   }
@@ -6810,6 +6869,8 @@ void *paint_proj_new_stroke(bContext *C,
     BLI_assert(ps->image_tot == ps_handle->ps_views[0]->image_tot);
 
     paint_proj_begin_clone(ps, mouse);
+    ps->clone_frames = i == 0 ? project_clone_frames(C, ps, float2(mouse)) :
+                                ps_handle->ps_views[0]->clone_frames;
   }
 
   paint_brush_init_tex(ps_handle->brush);
@@ -6938,8 +6999,16 @@ const char *paint_proj_record(bContext *C,
   Map<Texel, RecordedInk> result;
   Map<Texel, RecordedInk> stamp;
   const char *error = nullptr;
+  std::optional<PaintSurface> surface;
+  if (handle->ps_views[0]->use_surface) {
+    surface = PaintSurface::create(
+        ED_view3d_viewcontext_init(C, CTX_data_ensure_evaluated_depsgraph(C)),
+        handle->ps_views[0]->do_backfacecull);
+  }
   for (const float4 &dab : dabs) {
     stamp.clear();
+    const std::optional<SurfaceDab> on_surface = surface ? surface->sample(dab.xy(), dab.z) :
+                                                           std::nullopt;
     for (int view = 0; view < handle->ps_views_tot; view++) {
       ProjPaintState *ps = handle->ps_views[view];
       ps->record_clone = clone_buffer;
@@ -6950,6 +7019,7 @@ const char *paint_proj_record(bContext *C,
       ps->record_only = true;
       ps->brush_size = dab.z;
       const float2 point(dab.x, dab.y);
+      project_dab_set(ps, on_surface ? &*on_surface : nullptr);
       if (!project_bucket_iter_init(ps, point)) {
         continue;
       }
@@ -6967,7 +7037,8 @@ const char *paint_proj_record(bContext *C,
         for (LinkNode *node = ps->bucketRect[index]; node; node = node->next) {
           const auto &pixel = *static_cast<const ProjPixel *>(node->link);
           const ProjPaintImage &target = ps->projImages[pixel.image_index];
-          const float d = math::distance(point, float2(pixel.projCoSS)) / dab.z;
+          float3 local;
+          const float d = std::sqrt(project_dab_distance_sq(ps, pixel, point, local)) / dab.z;
           if (d >= 1 || !pixel.mask) {
             continue;
           }
@@ -6980,7 +7051,7 @@ const char *paint_proj_record(bContext *C,
           const float falloff = std::clamp((1 - d) * std::clamp(dab.z, 1.0f, 12.0f), 0.0f, 1.0f);
           float weight = falloff * dab.w * (float(pixel.mask) / 65535.0f);
           if (tip.valid()) {
-            const float intensity = tip.sample((float2(pixel.projCoSS) - point) / dab.z);
+            const float intensity = tip.sample(project_dab_image_offset(local) / dab.z);
             if (!std::isfinite(intensity)) {
               error = "Invalid brush mask intensity";
               break;
@@ -6994,7 +7065,7 @@ const char *paint_proj_record(bContext *C,
           if (pigment.valid() || clone) {
             if (!target.ibuf->byte_buffer.colorspace || target.ibuf->float_data() ||
                 !IMB_colormanagement_space_is_srgb(target.ibuf->byte_buffer.colorspace) ||
-                (!clone && !pigment.color((float2(pixel.projCoSS) - point) / dab.z, rgba)))
+                (!clone && !pigment.color(project_dab_image_offset(local) / dab.z, rgba)))
             {
               error = "Use an sRGB byte canvas and a valid color texture";
               break;
@@ -7006,7 +7077,8 @@ const char *paint_proj_record(bContext *C,
             else if (clone) {
               /* Sample before staging any destination. Even a self-overlapping
                * stroke reads the same original for every dab and symmetry view. */
-              const float2 source = float2(pixel.projCoSS) - float2(ps->cloneOffset);
+              const float2 source = project_clone_source(
+                  ps, float3(pixel.worldCoSS), float2(pixel.projCoSS));
               uchar sampled[4];
               if (!project_paint_PickColor(ps, source, nullptr, sampled, true)) {
                 continue;

@@ -127,6 +127,8 @@ struct PaintStroke : NonCopyable, NonMovable {
     float2 mouse_event = float2(0.0f);
     float pressure = 0.0f;
     float2 tilt = float2(0.0f);
+    /** Rotation of the brush images on the screen, before any random rotation. */
+    float rake = 0.0f;
   };
   /* TODO: Temporary, used to assist removing usage of bContext in PaintStroke callbacks.
    * See #149378 */
@@ -203,6 +205,8 @@ struct PaintStroke : NonCopyable, NonMovable {
   bool stroke_started_ = false;
   /* Set when enough motion was found for rake rotation */
   bool rake_started_ = false;
+  /** See #StrokeStep::rake. */
+  float rake_rotation_ = 0.0f;
   /* event that started stroke, for modal() return */
   int event_type_ = 0;
   /* check if stroke variables have been initialized */

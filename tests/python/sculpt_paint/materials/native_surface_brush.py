@@ -209,8 +209,132 @@ def check_stroke():
             assert flat.sum() > 500 and difference < .06, (name, axis, difference)
 
 
+def write(image, data):
+    image.pixels.foreach_set(data.astype(np.float32).ravel())
+    image.update()
+
+
+def equip_tip(ctx, kind='mask', angle=0, rake=False):
+    """Give the brush a square tip with one corner missing, so a wrong turn or a stretch shows."""
+    data = np.ones((64, 64, 4))
+    data[..., :3] = 0
+    data[12:52, 12:52, :3] = 1
+    data[36:52, 36:52, :3] = 0
+    image = bpy.data.images.new("Tip", 64, 64)
+    write(image, data)
+    texture = bpy.data.textures.new("Tip", 'IMAGE')
+    texture.image = image
+    texture.extension = 'CLIP'
+    # The essentials brushes cannot hold a local texture.
+    settings = bpy.context.tool_settings.image_paint
+    tool = settings.brush.copy()
+    tool.name = "Tip"
+    tool.asset_mark()
+    with bpy.context.temp_override(**ctx):
+        assert bpy.ops.brush.asset_activate(
+            asset_library_type='LOCAL', relative_asset_identifier="Brush/Tip") == {'FINISHED'}
+    tool = settings.brush
+    assert tool.name == "Tip"
+    if kind == 'color':
+        tool.texture = texture
+        slot = tool.texture_slot
+        slot.map_mode = 'VIEW_PLANE'
+    else:
+        tool.mask_texture = texture
+        slot = tool.mask_texture_slot
+        slot.mask_map_mode = 'VIEW_PLANE'
+    slot.angle = angle
+    slot.use_rake = rake
+    return tool
+
+
+def checker():
+    y, x = np.mgrid[:SIZE, :SIZE]
+    data = np.ones((SIZE, SIZE, 4))
+    data[..., :3] = ((x//16 + y//24) % 2)[..., None]
+    return data
+
+
+def tool_on(matrix, name, persp=False):
+    """Use one kind of brush on a wall, however the wall is turned. Returns the change."""
+    ctx, image = scene([(matrix, (0, 0), 1)], persp=persp)
+    path, radius = [matrix @ Vector((x, 0, .6*x)) for x in np.linspace(-.5, .5, 12)], 30
+    if name in {'stamp', 'rake', 'color', 'anchored'}:
+        tool = equip_tip(ctx, 'color' if name == 'color' else 'mask', .3, name in {'rake', 'color'})
+        if name == 'stamp':
+            path = path[5:6]
+        elif name == 'anchored':
+            tool.stroke_method = 'ANCHORED'
+            path = [matrix @ Vector(p) for p in ((0, 0, 0), (.15, 0, .1), (.3, 0, .2))]
+    else:
+        write(image, checker())
+        with bpy.context.temp_override(**ctx):
+            tool = brush(ctx, dict(smear="Smear", blur="Blur", clone="Clone")[name])
+        if name == 'clone':
+            bpy.context.scene.cursor.location = matrix @ Vector((-.5, 0, -.3))
+            path = [matrix @ Vector((x, 0, .2)) for x in np.linspace(.13, .5, 10)]
+    before = red(image)
+    dab(ctx, radius=radius, path=path)
+    after = red(image)
+    assert np.abs(after - before).sum() > 100, name
+    return before, after
+
+
+def check_tools():
+    """Tips, stamps, smear, blur and clone do on a tilted wall what they do on one that faces the view."""
+    for name in ('stamp', 'rake', 'color', 'anchored', 'smear', 'blur', 'clone'):
+        before, flat = tool_on(tilted(0), name)
+        for axis in 'ZX':
+            _, turned = tool_on(tilted(60, axis), name)
+            difference = np.abs(flat - turned).sum()/np.abs(flat - before).sum()
+            print("tool", name, axis, round(float(difference), 4), flush=True)
+            assert difference < .02, (name, axis, difference)
+
+
+def check_record():
+    """A recorded stroke lands like a painted one."""
+    from bpy_extras.view3d_utils import location_3d_to_region_2d
+    results = []
+    for matrix in (tilted(0), tilted(60), tilted(60, 'X')):
+        for tipped in (False, True):
+            ctx, _ = scene([(matrix, (0, 0), 1)])
+            bpy.ops.paint.texture_paint_toggle()
+            bpy.context.object.data.materials.clear()
+            bpy.context.object.data.materials.append(bpy.data.materials.new("Recorded"))
+            bpy.context.object.active_material.node_tree.nodes.clear()
+            assert bpy.ops.paint.native_layer(action='START', resolution=SIZE) == {'FINISHED'}
+            if bpy.context.mode != 'PAINT_TEXTURE':
+                bpy.ops.paint.texture_paint_toggle()
+            stack = bpy.context.object.active_material.native_paint
+            stack.select(stack.active_uid)
+            ctx = view()
+            with bpy.context.temp_override(**ctx):
+                brush(ctx)
+                if tipped:
+                    equip_tip(ctx)
+                xy = tuple(location_3d_to_region_2d(
+                    ctx['region'], ctx['area'].spaces.active.region_3d, matrix @ Vector((.2, 0, .1))))
+                assert bpy.ops.paint.native_record(
+                    'EXEC_DEFAULT', stroke=[dict(
+                        name="", mouse=xy, mouse_event=xy, is_start=True, location=(0, 0, 0), size=40, pressure=1,
+                        x_tilt=0, y_tilt=0, time=0)], project=True,
+                    color=(1, 1, 1)) == {'FINISHED'}
+            stack = bpy.context.object.active_material.native_paint
+            image = stack.entries.get(stack.active_uid).image
+            data = np.empty(len(image.pixels), dtype=np.float32)
+            image.pixels.foreach_get(data)
+            results.append(data.reshape(SIZE, SIZE, 4)[..., 3])
+            if not tipped:
+                _, long, short = shape(results[-1])
+                assert long/short < 1.04, long/short
+    for i in range(2, 6):
+        difference = np.abs(results[i] - results[i % 2]).sum()/results[i % 2].sum()
+        print("record", i, round(float(difference), 4), flush=True)
+        assert difference < .05, (i, difference)
+
+
 CHECKS = dict(round=check_round, scaled=check_scaled_object, mirror=check_mirror, edge=check_edge,
-              stroke=check_stroke)
+              stroke=check_stroke, tools=check_tools, record=check_record)
 
 if __name__ == "__main__":
     chosen = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else CHECKS

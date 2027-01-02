@@ -396,7 +396,9 @@ bool PaintStroke::update(bContext *C,
     const float dx = mouse[0] - initial_mouse_[0];
     const float dy = mouse[1] - initial_mouse_[1];
 
-    paint_runtime.anchored_size = paint_runtime.pixel_radius = sqrtf(dx * dx + dy * dy);
+    /* The edge of the brush stays below the mouse. */
+    paint_runtime.anchored_size = paint_runtime.pixel_radius =
+        sqrtf(dx * dx + dy * dy) * this->surface_stretch(initial_mouse_, float2(dx, dy));
 
     paint_runtime.brush_rotation = paint_runtime.brush_rotation_sec = atan2f(dy, dx) +
                                                                       float(0.5f * M_PI);
@@ -476,6 +478,8 @@ bool PaintStroke::update(bContext *C,
       }
     }
   }
+
+  rake_rotation_ = paint_runtime.brush_rotation;
 
   if (texture_seed_ >= 0) {
     paint_runtime.texture_tip_aspect = 1.0f;
@@ -916,6 +920,7 @@ void PaintStroke::add_step(bContext *C, wmOperator *op, const float2 mval, float
     step.mouse_event = mval;
     step.pressure = pressure;
     step.tilt = tilt_;
+    step.rake = rake_rotation_;
     last_dab_tilt_ = tilt_;
 
     this->emit_step(op, step, (texture_seed_ >= 0 || paint_mode == PaintMode::Sculpt) ? BLI_time_now_seconds() : 0.0);
@@ -2141,6 +2146,7 @@ wmOperatorStatus PaintStroke::exec(bContext *C, wmOperator *op)
     bool dummy_is_set;
     this->update(
         C, *this->brush, mode, mval, step.mouse, step.pressure, dummy_location, &dummy_is_set);
+    step.rake = rake_rotation_;
     if (texture_seed_ >= 0 && this->paint->runtime->texture_size_factor != 1.0f)
     {
       step.size = std::max(0.5f, step.size * this->paint->runtime->texture_size_factor);

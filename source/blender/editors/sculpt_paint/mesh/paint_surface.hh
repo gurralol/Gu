@@ -49,6 +49,8 @@ struct SurfaceDab {
   float stretch(const float2 &screen_direction) const;
   /** How far a direction on the screen turns when it is laid on the surface. */
   float turn(const float2 &screen_direction) const;
+  /** #turn for a brush image that is rotated to follow the stroke, see #MTEX_ANGLE_RAKE. */
+  float turn_rake(float rotation) const;
 };
 
 /** Finds the surface below the brush without needing sculpt data. */
