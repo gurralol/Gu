@@ -6,17 +6,18 @@
  * \ingroup animrig
  */
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
 #include <fmt/format.h>
 
 #include "ANIM_action.hh"
-#include "ANIM_layer.hh"
 #include "ANIM_action_iterators.hh"
 #include "ANIM_animdata.hh"
 #include "ANIM_fcurve.hh"
 #include "ANIM_keyframing.hh"
+#include "ANIM_layer.hh"
 #include "ANIM_rna.hh"
 #include "ANIM_visualkey.hh"
 
@@ -31,7 +32,10 @@
 
 #include "DNA_scene_types.h"
 
+#include "BLI_listbase.hh"
 #include "BLI_math_base_c.hh"
+#include "BLI_math_rotation_c.hh"
+#include "BLI_math_vector_c.hh"
 #include "BLI_task.hh"
 #include "BLI_utildefines.hh"
 #include "BLT_translation.hh"
@@ -79,7 +83,10 @@ void generate_single_keying_result_report(const SingleKeyingResult result, Repor
           reports, RPT_ERROR, "Inserting key has been skipped because the ID cannot be keyed.");
       break;
     case SingleKeyingResult::NO_VALID_LAYER:
-      BKE_reportf(reports, RPT_ERROR, "Layer is locked, masked, at zero influence or blocked by another layer");
+      BKE_reportf(reports,
+                  RPT_ERROR,
+                  "Layer is locked, masked, at zero or too low influence, at its reference frame "
+                  "or blocked by another layer");
       break;
     case SingleKeyingResult::NO_VALID_STRIP:
       BKE_reportf(reports, RPT_ERROR, "No valid strip. Cannot insert key.");
@@ -203,8 +210,10 @@ void CombinedKeyingResult::generate_reports(ReportList *reports, const eReportTy
   if (this->get_count(SingleKeyingResult::NO_VALID_LAYER) > 0) {
     const int error_count = this->get_count(SingleKeyingResult::NO_VALID_LAYER);
     errors.append(fmt::format(
-        fmt::runtime(RPT_("Inserting keys on {:d} data-block(s) has been skipped because "
-                          "the target layer is locked, masked, at zero influence or blocked by another layer.")),
+        fmt::runtime(RPT_(
+            "Inserting keys on {:d} data-block(s) has been skipped because "
+            "the target layer is locked, masked, at zero or too low influence, at its reference "
+            "frame or blocked by another layer.")),
         error_count));
   }
 
@@ -695,6 +704,437 @@ static std::pair<Layer *, Slot *> prep_action_layer_for_keying(Action &action, I
   return std::make_pair(layer, slot);
 }
 
+/* Keys on an Add layer also store its reference value, see #ensure_reference_key. That needs a
+ * curve whose value at the reference frame is the value of the key placed there. */
+static bool reference_is_keyable(const FCurve *curve, const float ref_time)
+{
+  if (!curve || BKE_fcurve_is_empty(curve)) {
+    return true;
+  }
+  if (!curve->bezt) {
+    return false;
+  }
+  return BLI_listbase_is_empty(&curve->modifiers) ||
+         (curve->bezt[0].vec[1][0] <= ref_time &&
+          curve->bezt[curve->totvert - 1].vec[1][0] >= ref_time);
+}
+
+/* One layer's share in a rotation property. */
+struct RotationLayer {
+  Layer::MixMode mode;
+  float weight;
+  bool present[4] = {};
+  float sample[4] = {};
+  float reference[4] = {};
+
+  bool is_complete(const int count) const
+  {
+    return std::all_of(present, present + count, [](const bool value) { return value; });
+  }
+};
+
+struct RotationStack {
+  Vector<RotationLayer> layers;
+  int count = 0;
+  /* Zero for quaternions. */
+  int euler_order = 0;
+  float neutral[4] = {};
+  /* Shown on components that no layer animates. */
+  float pose[4] = {};
+};
+
+/* Difference between two rotation components. Angles take the shortest way, like playback. */
+static float component_delta(const RotationStack &stack, const float from, const float to)
+{
+  return stack.euler_order ? std::remainder(to - from, 2.0f * float(M_PI)) : to - from;
+}
+
+/* Play back the layers in `range`, mirroring `blend_layer_results()`. */
+static void rotation_forward(const RotationStack &stack,
+                             const IndexRange range,
+                             float values[4],
+                             bool present[4])
+{
+  for (const RotationLayer &layer : stack.layers.as_span().slice(range)) {
+    float lower[4];
+    bool has_lower = false;
+    for (int i = 0; i < stack.count; i++) {
+      lower[i] = present[i] ? values[i] : stack.neutral[i];
+      has_lower |= present[i];
+    }
+    if (layer.is_complete(stack.count)) {
+      if (stack.euler_order && !has_lower && layer.weight == 1 &&
+          layer.mode == Layer::MixMode::Replace)
+      {
+        std::copy_n(layer.sample, stack.count, lower);
+      }
+      else {
+        layers::mix_rotation(
+            layer.mode, lower, layer.sample, layer.reference, stack.euler_order, layer.weight);
+      }
+    }
+    else {
+      for (int i = 0; i < stack.count; i++) {
+        if (!layer.present[i]) {
+          continue;
+        }
+        if (layer.mode == Layer::MixMode::Replace && !present[i]) {
+          lower[i] = std::lerp(lower[i], layer.sample[i], layer.weight);
+          continue;
+        }
+        lower[i] += layer.weight *
+                    (layer.mode == Layer::MixMode::Add ?
+                         component_delta(stack, layer.reference[i], layer.sample[i]) :
+                         component_delta(stack, lower[i], layer.sample[i]));
+      }
+    }
+    for (int i = 0; i < stack.count; i++) {
+      if (layer.present[i]) {
+        values[i] = lower[i];
+        present[i] = true;
+      }
+    }
+  }
+}
+
+/* The rotation that the stack shows, including components that are not animated. */
+static void rotation_shown(const RotationStack &stack, float r_values[4])
+{
+  bool present[4] = {};
+  rotation_forward(stack, stack.layers.index_range(), r_values, present);
+  for (int i = 0; i < stack.count; i++) {
+    if (!present[i]) {
+      r_values[i] = stack.pose[i];
+    }
+  }
+}
+
+static bool rotations_match(const RotationStack &stack, const float a[4], const float b[4])
+{
+  float a_qt[4], b_qt[4], inverse[4], delta[4];
+  layers::rotation_to_quat(a_qt, a, stack.euler_order);
+  layers::rotation_to_quat(b_qt, b, stack.euler_order);
+  invert_qt_qt_normalized(inverse, a_qt);
+  mul_qt_qtqt(delta, inverse, b_qt);
+  /* Half the sine of the angle between them, accurate for small angles. */
+  return len_v3(delta + 1) < 1e-3f;
+}
+
+/* Find the rotation that, when only applied for `weight`, gives `delta`. Playback takes the
+ * shortest way, so at low weights there are rotations that the layer cannot reach. */
+static bool unweight_rotation(float delta[4], const float weight)
+{
+  if (delta[0] < 0) {
+    negate_v4(delta);
+  }
+  if (weight == 1) {
+    return true;
+  }
+  /* Not `pow_qt_fl_normalized()`, its arc cosine is too coarse for small rotations. */
+  const float length = len_v3(delta + 1);
+  const float half_angle = std::atan2(length, delta[0]);
+  if (half_angle > weight * float(M_PI_2)) {
+    return false;
+  }
+  if (length > 0) {
+    mul_v3_fl(delta + 1, std::sin(half_angle / weight) / length);
+    delta[0] = std::cos(half_angle / weight);
+  }
+  return true;
+}
+
+static void rotation_from_quat(const RotationStack &stack,
+                               const float quat[4],
+                               const float previous[4],
+                               float r_values[4])
+{
+  if (stack.euler_order) {
+    quat_to_compatible_eulO(r_values, previous, stack.euler_order, quat);
+    return;
+  }
+  /* Keep interpolating the short way from the value that was there. */
+  copy_qt_qt(r_values, quat);
+  if (dot_qtqt(r_values, previous) < 0) {
+    negate_v4(r_values);
+  }
+}
+
+/* Remove the effect of an upper layer from `values`. `under` is what currently comes out of the
+ * layers below it. */
+static bool rotation_remove_upper(const RotationStack &stack,
+                                  const RotationLayer &layer,
+                                  const float under[4],
+                                  const bool keyed[4],
+                                  float values[4])
+{
+  const bool replace = layer.mode == Layer::MixMode::Replace;
+  if (!layer.is_complete(stack.count)) {
+    for (int i = 0; i < stack.count; i++) {
+      if (!layer.present[i]) {
+        continue;
+      }
+      if (!replace) {
+        values[i] -= layer.weight * component_delta(stack, layer.reference[i], layer.sample[i]);
+      }
+      else if (layer.weight < 1) {
+        values[i] = layer.sample[i] -
+                    component_delta(stack, values[i], layer.sample[i]) / (1 - layer.weight);
+      }
+      else if (keyed[i]) {
+        return false;
+      }
+      else {
+        values[i] = under[i];
+      }
+    }
+    return true;
+  }
+  if (replace && layer.weight >= 1) {
+    return false;
+  }
+  float value_qt[4], sample_qt[4], inverse[4], lower[4];
+  layers::rotation_to_quat(value_qt, values, stack.euler_order);
+  layers::rotation_to_quat(sample_qt, layer.sample, stack.euler_order);
+  if (replace) {
+    float delta[4];
+    invert_qt_qt_normalized(inverse, sample_qt);
+    mul_qt_qtqt(delta, inverse, value_qt);
+    if (!unweight_rotation(delta, 1 - layer.weight)) {
+      return false;
+    }
+    mul_qt_qtqt(lower, sample_qt, delta);
+  }
+  else {
+    float added[4] = {1, 0, 0, 0};
+    float reference_qt[4];
+    layers::rotation_to_quat(reference_qt, layer.reference, stack.euler_order);
+    layers::mix_rotation(layer.mode, added, sample_qt, reference_qt, 0, layer.weight);
+    invert_qt_qt_normalized(inverse, added);
+    mul_qt_qtqt(lower, value_qt, inverse);
+  }
+  rotation_from_quat(stack, lower, under, values);
+  return true;
+}
+
+/* Find the samples for the `target` layer that make the stack show `wanted`. */
+static bool rotation_solve(const RotationStack &stack,
+                           const int target,
+                           const float wanted[4],
+                           const bool keyed[4],
+                           float r_sample[4])
+{
+  RotationStack solved = stack;
+  RotationLayer &layer = solved.layers[target];
+  const bool was_present[4] = {
+      layer.present[0], layer.present[1], layer.present[2], layer.present[3]};
+  for (int i = 0; i < stack.count; i++) {
+    layer.present[i] |= keyed[i];
+  }
+
+  float values[4];
+  std::copy_n(wanted, 4, values);
+  for (int i = stack.layers.size() - 1; i > target; i--) {
+    float under[4] = {};
+    bool present[4] = {};
+    rotation_forward(stack, IndexRange(i), under, present);
+    for (int axis = 0; axis < stack.count; axis++) {
+      under[axis] = present[axis] ? under[axis] : stack.neutral[axis];
+    }
+    if (!rotation_remove_upper(stack, stack.layers[i], under, keyed, values)) {
+      return false;
+    }
+  }
+
+  float lower[4] = {};
+  bool has_lower[4] = {};
+  rotation_forward(stack, IndexRange(target), lower, has_lower);
+  for (int i = 0; i < stack.count; i++) {
+    lower[i] = has_lower[i] ? lower[i] : stack.neutral[i];
+  }
+
+  const bool add = layer.mode == Layer::MixMode::Add;
+  if (!add && layer.weight == 1) {
+    for (int i = 0; i < stack.count; i++) {
+      if (layer.present[i]) {
+        layer.sample[i] = values[i];
+      }
+    }
+  }
+  else if (layer.is_complete(stack.count)) {
+    float lower_qt[4], value_qt[4], inverse[4], delta[4], base[4], sample[4], previous[4];
+    layers::rotation_to_quat(lower_qt, lower, stack.euler_order);
+    layers::rotation_to_quat(value_qt, values, stack.euler_order);
+    invert_qt_qt_normalized(inverse, lower_qt);
+    mul_qt_qtqt(delta, inverse, value_qt);
+    if (!unweight_rotation(delta, layer.weight)) {
+      return false;
+    }
+    if (add) {
+      layers::rotation_to_quat(base, layer.reference, stack.euler_order);
+    }
+    else {
+      copy_qt_qt(base, lower_qt);
+    }
+    mul_qt_qtqt(sample, base, delta);
+    for (int i = 0; i < stack.count; i++) {
+      previous[i] = was_present[i] ? layer.sample[i] : (add ? layer.reference[i] : values[i]);
+    }
+    rotation_from_quat(stack, sample, previous, layer.sample);
+  }
+  else {
+    for (int i = 0; i < stack.count; i++) {
+      if (keyed[i]) {
+        layer.sample[i] = (add ? layer.reference[i] : lower[i]) +
+                          component_delta(stack, lower[i], values[i]) / layer.weight;
+      }
+    }
+  }
+
+  /* Axes influence each other, so never trust a solution that playback would not show. */
+  float shown[4] = {};
+  rotation_shown(solved, shown);
+  if (!rotations_match(stack, shown, wanted)) {
+    return false;
+  }
+  std::copy_n(layer.sample, 4, r_sample);
+  return true;
+}
+
+/**
+ * Turn the visible rotation into values for the active layer. The axes of a rotation depend on
+ * each other, so this can add axes to `keying_mask` that were not asked for.
+ */
+static bool solve_layer_rotation(Action &action,
+                                 Layer &active,
+                                 const Slot &slot,
+                                 PointerRNA ptr,
+                                 PropertyRNA *prop,
+                                 const std::string &path,
+                                 const float time,
+                                 const eInsertKeyFlags insert_key_flags,
+                                 MutableSpan<float> values,
+                                 BitVector<> &keying_mask)
+{
+  RotationStack stack;
+  stack.count = values.size();
+  const bool is_euler = RNA_property_subtype(prop) == PROP_EULER;
+  stack.euler_order = is_euler ? layers::euler_order(ptr) : 0;
+  for (const int i : values.index_range()) {
+    stack.neutral[i] = layers::neutral({ptr, prop, i}, i);
+    stack.pose[i] = values[i];
+  }
+
+  int target = -1;
+  bool at_reference = false;
+  bool can_key[4] = {};
+  const bool soloing = layers::has_solo(action);
+  for (Layer *layer : action.layers()) {
+    const bool is_target = layer == &active;
+    const auto *meta = layers::metadata(action, *layer);
+    RotationLayer share{layer->mix_mode(),
+                        layers::weight(meta, *layer, time) * layers::mask(meta, ptr, prop)};
+    /* Rotations cannot be multiplied, such a layer leaves them alone. */
+    if (!layers::audible(*layer, soloing) || share.weight <= 0 ||
+        share.mode == Layer::MixMode::Multiply)
+    {
+      if (is_target) {
+        return false;
+      }
+      continue;
+    }
+    const float local = layers::local_time(meta, time);
+    const float ref_time = layers::number(meta, "reference", 0);
+    const bool add = share.mode == Layer::MixMode::Add;
+    auto *bag = layers::bag_for_slot(*layer, action, slot.handle);
+    for (const int i : values.index_range()) {
+      const FCurve *curve = bag ? bag->fcurve_find({path, i}) : nullptr;
+      share.reference[i] = !is_euler && i == 0 ? 1.0f : 0.0f;
+      if (is_target) {
+        can_key[i] = curve || key_insertion_may_create_fcurve(insert_key_flags);
+        if (keying_mask[i] && ((curve && (curve->flag & (FCURVE_MUTED | FCURVE_PROTECTED))) ||
+                               (add && !reference_is_keyable(curve, ref_time))))
+        {
+          return false;
+        }
+      }
+      if (!curve || (curve->flag & FCURVE_MUTED) || BKE_fcurve_is_empty(curve)) {
+        continue;
+      }
+      share.present[i] = true;
+      share.sample[i] = evaluate_fcurve(curve, local);
+      if (add) {
+        share.reference[i] = evaluate_fcurve(curve, ref_time);
+      }
+    }
+    if (is_target) {
+      target = stack.layers.size();
+      at_reference = add && local == ref_time;
+    }
+    else if (!share.present[0] && !share.present[1] && !share.present[2] && !share.present[3]) {
+      continue;
+    }
+    stack.layers.append(share);
+  }
+  if (target == -1) {
+    return false;
+  }
+
+  const RotationLayer &layer = stack.layers[target];
+  if (target == stack.layers.size() - 1 && layer.mode == Layer::MixMode::Replace &&
+      layer.weight == 1)
+  {
+    /* What you see is what the layer stores. */
+    return true;
+  }
+
+  float shown[4] = {}, wanted[4] = {}, sample[4] = {};
+  bool keyed[4] = {};
+  bool any_keyed = false;
+  rotation_shown(stack, shown);
+  for (const int i : values.index_range()) {
+    keyed[i] = keying_mask[i] && can_key[i];
+    any_keyed |= keyed[i];
+    wanted[i] = keyed[i] ? values[i] : shown[i];
+  }
+  if (!any_keyed) {
+    /* Let key insertion report this. */
+    return true;
+  }
+  if (at_reference) {
+    /* By definition nothing is added here, so only an unchanged pose can be keyed. */
+    if (!rotations_match(stack, shown, wanted)) {
+      return false;
+    }
+    std::copy_n(layer.reference, values.size(), values.begin());
+    return true;
+  }
+  if (!rotation_solve(stack, target, wanted, keyed, sample)) {
+    for (const int i : values.index_range()) {
+      if (!can_key[i]) {
+        return false;
+      }
+      keyed[i] = true;
+    }
+    if (!rotation_solve(stack, target, wanted, keyed, sample)) {
+      return false;
+    }
+  }
+  for (const int i : values.index_range()) {
+    values[i] = sample[i];
+    /* A layer that already animates this axis can need a new value there as well. */
+    if (layer.present[i] && std::abs(sample[i] - layer.sample[i]) > 1e-5f) {
+      if (!keyed[i] && !can_key[i]) {
+        return false;
+      }
+      keyed[i] = true;
+    }
+    if (keyed[i]) {
+      keying_mask[i].set();
+    }
+  }
+  return true;
+}
+
 /* After NLA inversion, propagate the active value as an affine unknown. Lower
  * layers establish the intercept, upper ones attenuate its remaining influence. */
 static bool solve_layer_value(Action &action,
@@ -707,16 +1147,17 @@ static bool solve_layer_value(Action &action,
                               const float time,
                               float &value)
 {
-  if (action.layers().size() == 1 && !layers::metadata(action, active) &&
-      active.influence == 1 && !(active.layer_flags & layers::mute)) {
+  if (action.layers().size() == 1 && !layers::metadata(action, active) && active.influence == 1 &&
+      !(active.layer_flags & layers::mute))
+  {
     return true;
   }
   const bool soloing = layers::has_solo(action);
   const bool scale = ELEM(StringRef(RNA_property_identifier(prop)), "scale", "delta_scale");
-  const bool rotation = ELEM(RNA_property_subtype(prop), PROP_EULER, PROP_QUATERNION);
   float slope = 0;
   float bias = layers::neutral({ptr, prop, index}, index);
-  bool solved = false;
+  /* Set when keying the reference frame of an Add layer, where by definition nothing is added. */
+  std::optional<float> reference_value;
   for (Layer *layer : action.layers()) {
     const bool target = layer == &active;
     if (!layers::audible(*layer, soloing)) {
@@ -730,13 +1171,11 @@ static bool solve_layer_value(Action &action,
       return false;
     }
     if (weight <= 0 ||
-        (!target && (!curve || (curve->flag & FCURVE_MUTED) || BKE_fcurve_is_empty(curve)))) {
+        (!target && (!curve || (curve->flag & FCURVE_MUTED) || BKE_fcurve_is_empty(curve))))
+    {
       continue;
     }
     const bool replace = layer->mix_mode() == Layer::MixMode::Replace;
-    if (rotation && ((target && (weight != 1 || !replace)) || solved)) {
-      return false;
-    }
     const float local = layers::local_time(meta, time);
     const float sample = target ? 0 : evaluate_fcurve(curve, local);
     if (RNA_property_type(prop) != PROP_FLOAT) {
@@ -752,13 +1191,15 @@ static bool solve_layer_value(Action &action,
     }
     else if (layer->mix_mode() == Layer::MixMode::Add) {
       const float ref_time = layers::number(meta, "reference", 0);
-      if (target && (local == ref_time ||
-                     (curve && (!curve->bezt || !curve->totvert ||
-                                curve->bezt[0].vec[1][0] > ref_time ||
-                                curve->bezt[curve->totvert - 1].vec[1][0] < ref_time)))) {
+      if (target && !reference_is_keyable(curve, ref_time)) {
         return false;
       }
-      const float ref = curve ? evaluate_fcurve(curve, ref_time) : (scale ? 1.0f : 0.0f);
+      const float ref = curve && !BKE_fcurve_is_empty(curve) ? evaluate_fcurve(curve, ref_time) :
+                                                               (scale ? 1.0f : 0.0f);
+      if (target && local == ref_time) {
+        reference_value = ref;
+        continue;
+      }
       if (scale && std::abs(ref) > 1e-8f) {
         const float factor = std::lerp(1.0f, sample / ref, weight);
         slope = target ? bias * weight / ref : slope * factor;
@@ -774,13 +1215,65 @@ static bool solve_layer_value(Action &action,
       slope = target ? bias * weight : slope * factor;
       bias *= factor;
     }
-    solved |= target;
+  }
+  if (reference_value) {
+    if (std::abs(value - bias) > 1e-5f * std::max(1.0f, std::abs(value))) {
+      return false;
+    }
+    value = *reference_value;
+    return true;
   }
   if (std::abs(slope) < 1e-7f) {
     return false;
   }
   value = (value - bias) / slope;
   return std::isfinite(value);
+}
+
+/* An Add layer shows the difference with its reference frame. Keep a key there, as otherwise a new
+ * key elsewhere would change the reference and with that the whole layer. */
+static void ensure_reference_key(Main *bmain,
+                                 Action &action,
+                                 Layer &layer,
+                                 const Slot &slot,
+                                 const std::string &rna_path,
+                                 PropertyRNA *prop,
+                                 const int array_index,
+                                 const std::optional<StringRefNull> channel_group,
+                                 const KeyframeSettings &key_settings,
+                                 const eInsertKeyFlags insert_key_flags)
+{
+  const float ref_time = layers::number(layers::metadata(action, layer), "reference", 0);
+  auto *bag = layers::bag_for_slot(layer, action, slot.handle);
+  const FCurve *curve = bag ? bag->fcurve_find({rna_path, array_index}) : nullptr;
+  float value;
+  if (curve && !BKE_fcurve_is_empty(curve)) {
+    if (!curve->bezt || !BLI_listbase_is_empty(&curve->modifiers) ||
+        fcurve_frame_has_keyframe(curve, ref_time))
+    {
+      return;
+    }
+    value = evaluate_fcurve(curve, ref_time);
+  }
+  else {
+    if (!curve && !key_insertion_may_create_fcurve(insert_key_flags)) {
+      return;
+    }
+    const bool is_one = ELEM(StringRef(RNA_property_identifier(prop)), "scale", "delta_scale") ||
+                        (RNA_property_subtype(prop) == PROP_QUATERNION && array_index == 0);
+    value = is_one ? 1.0f : 0.0f;
+  }
+  insert_key_layer(bmain,
+                   action,
+                   layer,
+                   slot,
+                   rna_path,
+                   prop,
+                   channel_group,
+                   {{ref_time, value}, array_index},
+                   key_settings,
+                   insert_key_flags & ~(INSERTKEY_NEEDED | INSERTKEY_REPLACE |
+                                        INSERTKEY_AVAILABLE | INSERTKEY_CYCLE_AWARE));
 }
 
 static CombinedKeyingResult insert_key_layered_action(
@@ -807,17 +1300,17 @@ static CombinedKeyingResult insert_key_layered_action(
       property_array_index++;
       continue;
     }
-    if (layer.mix_mode() == Layer::MixMode::Add &&
-        !(insert_key_flags & (INSERTKEY_REPLACE | INSERTKEY_AVAILABLE)))
-    {
-      auto *bag = layers::bag_for_slot(layer, action, slot.handle);
-      if (!bag || !bag->fcurve_find({rna_path, property_array_index})) {
-        const float ref = layers::number(layers::metadata(action, layer), "reference", 0);
-        const bool scale = ELEM(StringRef(RNA_property_identifier(prop)), "scale", "delta_scale");
-        const KeyInsertData anchor = {{ref, scale ? 1.0f : 0.0f}, property_array_index};
-        insert_key_layer(bmain, action, layer, slot, rna_path, prop, channel_group, anchor,
-                         key_settings, insert_key_flags);
-      }
+    if (layer.mix_mode() == Layer::MixMode::Add) {
+      ensure_reference_key(bmain,
+                           action,
+                           layer,
+                           slot,
+                           rna_path,
+                           prop,
+                           property_array_index,
+                           channel_group,
+                           key_settings,
+                           insert_key_flags);
     }
     const KeyInsertData key_data = {{frame, value}, property_array_index};
     const SingleKeyingResult result = insert_key_layer(bmain,
@@ -870,7 +1363,8 @@ CombinedKeyingResult insert_keyframes(Main *bmain,
 
   if (const bAction *action = adt->action) {
     if (action->layer_active_index >= 0 && action->layer_active_index < action->layer_array_num &&
-        (action->layer_array[action->layer_active_index]->layer_flags & layers::lock)) {
+        (action->layer_array[action->layer_active_index]->layer_flags & layers::lock))
+    {
       combined_result.add(SingleKeyingResult::NO_VALID_LAYER, rna_paths.size());
       return combined_result;
     }
@@ -940,11 +1434,36 @@ CombinedKeyingResult insert_keyframes(Main *bmain,
     }
 
     bool invertible = true;
-    for (const int i : rna_values.index_range()) {
-      if (rna_values_mask[i] && !solve_layer_value(action, *layer, *slot, ptr, prop,
-                                                   *rna_path_id_to_prop, i, nla_frame, rna_values[i])) {
-        invertible = false;
-        break;
+    const PropertySubType subtype = RNA_property_subtype(prop);
+    if ((subtype == PROP_EULER && rna_values.size() == 3) ||
+        (subtype == PROP_QUATERNION && rna_values.size() == 4))
+    {
+      invertible = solve_layer_rotation(action,
+                                        *layer,
+                                        *slot,
+                                        ptr,
+                                        prop,
+                                        *rna_path_id_to_prop,
+                                        nla_frame,
+                                        insert_key_flags,
+                                        rna_values,
+                                        rna_values_mask);
+    }
+    else {
+      for (const int i : rna_values.index_range()) {
+        if (rna_values_mask[i] && !solve_layer_value(action,
+                                                     *layer,
+                                                     *slot,
+                                                     ptr,
+                                                     prop,
+                                                     *rna_path_id_to_prop,
+                                                     i,
+                                                     nla_frame,
+                                                     rna_values[i]))
+        {
+          invertible = false;
+          break;
+        }
       }
     }
     if (!invertible) {

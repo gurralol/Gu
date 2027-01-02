@@ -391,6 +391,206 @@ class LayerTest(unittest.TestCase):
         self.assertEqual(len(self.base.strips[0].channelbags[0].fcurves[1].keyframe_points), 2)
 
 
+    def rotation_rig(self, mode):
+        bpy.ops.object.armature_add()
+        rig = bpy.context.object
+        bone = rig.pose.bones[0]
+        bone.rotation_mode = mode
+        path = {'QUATERNION': "rotation_quaternion"}.get(mode, "rotation_euler")
+        return rig, bone, path
+
+    def pose_and_key(self, bone, path, frame, rotation, **kwargs):
+        """Pose like a user, key, and check that playback shows the same pose."""
+        from mathutils import Euler
+        bpy.context.scene.frame_set(frame)
+        euler = Euler(rotation, 'XYZ' if bone.rotation_mode == 'QUATERNION' else bone.rotation_mode)
+        setattr(bone, path, euler.to_quaternion() if bone.rotation_mode == 'QUATERNION' else euler)
+        self.assertTrue(bone.keyframe_insert(path, **kwargs))
+        bpy.context.scene.frame_set(frame + 1)
+        bpy.context.scene.frame_set(frame)
+        self.assertRotation(bone, path, euler.to_quaternion())
+
+    def assertRotation(self, bone, path, expected):
+        shown = getattr(bone, path)
+        if bone.rotation_mode != 'QUATERNION':
+            shown = shown.to_quaternion()
+        self.assertLess(shown.rotation_difference(expected).angle, 2e-3)
+
+    def test_key_rotation(self):
+        for mode in ('QUATERNION', 'XYZ', 'ZYX'):
+            for mix in ('ADD', 'REPLACE'):
+                for weight in (1, .6):
+                    with self.subTest(mode=mode, mix=mix, weight=weight):
+                        bpy.ops.wm.read_factory_settings(use_empty=True)
+                        rig, bone, path = self.rotation_rig(mode)
+                        for frame, pose in ((1, (.4, .1, -.3)), (21, (-.5, .3, .6))):
+                            self.pose_and_key(bone, path, frame, pose)
+                        bpy.context.scene.frame_set(11)
+                        between = getattr(bone, path).copy()
+                        action = rig.animation_data.action
+                        bpy.ops.anim.layer_edit(operation='ADD')
+                        base, upper = action.layers
+                        upper.mix_mode, upper.influence = mix, weight
+                        self.pose_and_key(bone, path, 11, (.5, -.3, .4))
+                        self.pose_and_key(bone, path, 16, (.1, .5, -.2))
+                        self.pose_and_key(bone, path, 11, (.45, -.2, .5))
+                        # The first layer is not touched and can still be keyed below the other.
+                        upper.mute = True
+                        bpy.context.scene.frame_set(11)
+                        self.assertRotation(
+                            bone, path, between if mode == 'QUATERNION' else between.to_quaternion())
+                        upper.mute = False
+                        action.layers.active_index = 0
+                        bpy.context.scene.frame_set(11)
+                        if mix == 'REPLACE' and weight == 1:
+                            self.assertFalse(bone.keyframe_insert(path))
+                        else:
+                            self.pose_and_key(bone, path, 11, (.3, -.1, .4))
+
+    def test_key_rotation_fades_in(self):
+        """A new layer adds nothing at its reference frame and grows from there."""
+        for mode in ('QUATERNION', 'XYZ'):
+            with self.subTest(mode=mode):
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                rig, bone, path = self.rotation_rig(mode)
+                self.pose_and_key(bone, path, 1, (0, 0, 0))
+                bpy.ops.anim.layer_edit(operation='ADD')
+                upper = rig.animation_data.action.layers[1]
+                upper.mix_mode = 'ADD'
+                self.pose_and_key(bone, path, 10, (1, 0, 0))
+                angles = []
+                for frame in (0, 3, 5, 7, 10):
+                    bpy.context.scene.frame_set(frame)
+                    shown = getattr(bone, path)
+                    angles.append((shown if mode == 'QUATERNION' else shown.to_quaternion()).angle)
+                self.assertAlmostEqual(angles[0], 0, places=5)
+                self.assertEqual(angles, sorted(angles))
+                self.assertLess(angles[2], .8)
+
+    def test_key_reference_frame(self):
+        rig, bone, path = self.rotation_rig('XYZ')
+        self.pose_and_key(bone, path, 1, (.2, 0, 0))
+        bpy.ops.anim.layer_edit(operation='ADD')
+        action = rig.animation_data.action
+        upper = action.layers[1]
+        upper.mix_mode = 'ADD'
+        bpy.context.scene.frame_set(0)
+        self.assertTrue(bone.keyframe_insert(path))
+        bone.rotation_euler.x = 1
+        self.assertFalse(bone.keyframe_insert(path))
+        # Without a key on the reference frame, existing keys keep meaning the same.
+        bag = upper.strips[0].channelbags[0]
+        for i, curve in enumerate(bag.fcurves):
+            curve.keyframe_points.clear()
+            for frame, value in ((5, .1), (15, .3)):
+                curve.keyframe_points.insert(frame, value).interpolation = 'LINEAR'
+        bpy.context.scene.frame_set(15)
+        before = bone.rotation_euler.to_quaternion()
+        self.pose_and_key(bone, path, 3, (.5, .2, 0))
+        bpy.context.scene.frame_set(15)
+        self.assertRotation(bone, path, before)
+
+    def test_key_single_axis(self):
+        rig, bone, path = self.rotation_rig('XYZ')
+        self.pose_and_key(bone, path, 1, (.2, .5, -.4))
+        bpy.ops.anim.layer_edit(operation='ADD')
+        upper = rig.animation_data.action.layers[1]
+        upper.mix_mode = 'ADD'
+        self.pose_and_key(bone, path, 10, (.6, .5, -.4), index=0)
+        bag = upper.strips[0].channelbags[0]
+        self.assertEqual([curve.array_index for curve in bag.fcurves], [0])
+        # Once all axes are animated they depend on each other, so the others follow.
+        self.pose_and_key(bone, path, 10, (.6, .7, -.1))
+        self.pose_and_key(bone, path, 15, (.6, .7, .3))
+        bpy.context.scene.frame_set(15)
+        self.pose_and_key(bone, path, 15, (.6, .7, .8), index=2)
+
+    def test_key_between_layers(self):
+        for mode in ('QUATERNION', 'XYZ'):
+            with self.subTest(mode=mode):
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                rig, bone, path = self.rotation_rig(mode)
+                self.pose_and_key(bone, path, 1, (.2, .5, -.4))
+                layers = rig.animation_data.action.layers
+                for mix, weight, pose in (('ADD', .7, (.4, .3, -.1)), ('REPLACE', .4, (.3, .2, 0)),
+                                          ('ADD', 1, (.5, .1, .2))):
+                    bpy.ops.anim.layer_edit(operation='ADD')
+                    layers[-1].mix_mode, layers[-1].influence = mix, weight
+                    self.pose_and_key(bone, path, 10, pose)
+                for i in range(4):
+                    layers.active_index = i
+                    self.pose_and_key(bone, path, 10, (.45 + i * .02, .12, .15))
+
+    def test_walk_breathing_wave(self):
+        """Author the three layers by posing only, with the whole pose keyed as with I."""
+        for mode in ('QUATERNION', 'XYZ'):
+            with self.subTest(mode=mode):
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                bpy.ops.object.armature_add(enter_editmode=True)
+                rig = bpy.context.object
+                edit = rig.data.edit_bones
+                edit[0].name = "Hips"
+                for name, parent in (("Chest", "Hips"), ("Arm", "Chest"), ("Leg", "Hips")):
+                    bone = edit.new(name)
+                    bone.parent = edit[parent]
+                    bone.head, bone.tail = (len(edit), 0, 1), (len(edit), 0, 2)
+                bpy.ops.object.mode_set(mode='POSE')
+                bones = rig.pose.bones
+                path = "rotation_quaternion" if mode == 'QUATERNION' else "rotation_euler"
+                for bone in bones:
+                    bone.rotation_mode = mode
+
+                def pose(frame, **angles):
+                    from mathutils import Euler
+                    bpy.context.scene.frame_set(frame)
+                    for name, rotation in angles.items():
+                        euler = Euler(rotation)
+                        setattr(bones[name], path, euler.to_quaternion() if mode == 'QUATERNION' else euler)
+                    for name in angles:
+                        for channel in ("location", path, "scale"):
+                            self.assertTrue(bones[name].keyframe_insert(channel))
+                    shown = {b.name: b.matrix_basis.copy() for b in bones}
+                    bpy.context.scene.frame_set(frame + 1)
+                    bpy.context.scene.frame_set(frame)
+                    for b in bones:
+                        for a, c in zip(shown[b.name], b.matrix_basis):
+                            self.assertLess((a - c).length, 3e-3)
+
+                for frame, swing in ((1, .5), (13, -.5), (25, .5)):
+                    pose(frame, Hips=(0, 0, swing * .2), Chest=(.1, 0, -swing * .2),
+                         Arm=(-swing, 0, .2), Leg=(swing, 0, 0))
+
+                def sample(names):
+                    result = []
+                    for tick in range(4, 101):
+                        bpy.context.scene.frame_set(tick // 4, subframe=tick % 4 / 4)
+                        result += [v for n in names for row in bones[n].matrix_basis for v in row]
+                    return result
+                walk = sample(("Hips", "Chest", "Arm", "Leg"))
+                legs = sample(("Hips", "Leg"))
+
+                layers = rig.animation_data.action.layers
+                bpy.ops.anim.layer_edit(operation='ADD')
+                layers[1].name, layers[1].mix_mode = "Breathing", 'ADD'
+                for frame, lift in ((7, .2), (13, .1), (19, .25)):
+                    pose(frame, Chest=(lift, .02, 0))
+                bpy.ops.anim.layer_edit(operation='ADD')
+                layers[2].name = "Wave"
+                for frame, angle in ((1, 2), (9, 2.4), (17, 1.8), (25, 2.3)):
+                    pose(frame, Arm=(0, .3, angle))
+                self.assertLess(max(abs(a - b) for a, b in zip(sample(("Hips", "Leg")), legs)), 1e-6)
+
+                layers[1].mute = layers[2].mute = True
+                self.assertLess(max(abs(a - b) for a, b in zip(sample(("Hips", "Chest", "Arm", "Leg")), walk)), 1e-6)
+                layers[1].mute = layers[2].mute = False
+
+                # Adjust the walk with both layers playing on top of it.
+                layers.active_index = 0
+                pose(13, Chest=(.3, .1, .1), Leg=(-.7, 0, 0))
+                layers.active_index = 1
+                pose(13, Chest=(.15, 0, .1))
+
+
     def test_editors(self):
         bpy.context.view_layer.objects.active = self.obj
         edit = bpy.ops.anim.layer_edit

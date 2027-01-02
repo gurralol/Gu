@@ -131,6 +131,27 @@ inline float neutral(PathResolvedRNA path, int index)
   }
 }
 
+/**
+ * Mix complete rotations as local transforms. Shared by playback and key insertion, so that a key
+ * is solved for exactly what playback shows.
+ *
+ * \param lower: receives the result. Euler output stays compatible with its incoming value.
+ * \param rest: the layer's reference rotation, only used when adding.
+ * \param euler_order: rotation order of Euler values, zero for quaternions.
+ */
+void mix_rotation(Layer::MixMode mode,
+                  float lower[4],
+                  const float upper[4],
+                  const float rest[4],
+                  int euler_order,
+                  float weight);
+
+/** Euler order (1-6) of the struct owning a rotation property. */
+int euler_order(PointerRNA &ptr);
+
+/** Convert Euler angles (non-zero order) or a quaternion to a normalized quaternion. */
+void rotation_to_quat(float r_quat[4], const float values[4], int euler_order);
+
 inline Channelbag *bag_for_slot(Layer &layer, Action &action, slot_handle_t slot)
 {
   if (layer.strips().is_empty()) {

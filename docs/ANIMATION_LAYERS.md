@@ -21,6 +21,12 @@
    **Key Weight** records a linearly interpolated influence in Action time.
    **Ghost Lower Pose** snapshots the lower stack in the viewport. Toggle
    it off and on to refresh after a change.
+   Posing and keying work on every layer, rotations included, and the pose
+   you see stays where you put it. An **Add** layer adds nothing at its
+   reference frame (0 unless set) and grows from there. A key is refused
+   when another **Override** layer at full weight hides the one you are
+   keying, at the reference frame of an Add layer, or when the layer's
+   weight is too low to reach the pose.
 5. For export, unmute Breathing and choose **Layer Tools → Bake New Action**.
    Use frames 1–25 and four samples per frame. Assign the new Action on a
    copy of the rig. The original stack remains editable. Mute NLA tracks and

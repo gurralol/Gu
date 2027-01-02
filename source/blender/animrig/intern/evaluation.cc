@@ -31,6 +31,58 @@ namespace animrig {
 
 using namespace internal;
 
+int layers::euler_order(PointerRNA &ptr)
+{
+  PropertyRNA *mode = RNA_struct_find_property(&ptr, "rotation_mode");
+  return mode ? std::clamp(RNA_property_enum_get(&ptr, mode), 1, 6) : 1;
+}
+
+void layers::rotation_to_quat(float r_quat[4], const float values[4], const int euler_order)
+{
+  if (euler_order) {
+    const float angles[3] = {values[0], values[1], values[2]};
+    eulO_to_quat(r_quat, angles, euler_order);
+  }
+  else {
+    copy_qt_qt(r_quat, values);
+  }
+  if (normalize_qt(r_quat) == 0) {
+    unit_qt(r_quat);
+  }
+}
+
+void layers::mix_rotation(const Layer::MixMode mode,
+                          float lower[4],
+                          const float upper[4],
+                          const float rest[4],
+                          const int euler_order,
+                          const float weight)
+{
+  float lower_qt[4], upper_qt[4], mixed[4];
+  rotation_to_quat(lower_qt, lower, euler_order);
+  rotation_to_quat(upper_qt, upper, euler_order);
+  if (mode == Layer::MixMode::Add) {
+    float rest_qt[4], inverse[4], delta[4], weighted[4];
+    const float identity[4] = {1, 0, 0, 0};
+    rotation_to_quat(rest_qt, rest, euler_order);
+    invert_qt_qt_normalized(inverse, rest_qt);
+    mul_qt_qtqt(delta, inverse, upper_qt);
+    interp_qt_qtqt(weighted, identity, delta, weight);
+    mul_qt_qtqt(mixed, lower_qt, weighted);
+  }
+  else {
+    interp_qt_qtqt(mixed, lower_qt, upper_qt, weight);
+  }
+  normalize_qt(mixed);
+  if (euler_order) {
+    const float original[3] = {lower[0], lower[1], lower[2]};
+    quat_to_compatible_eulO(lower, original, euler_order, mixed);
+  }
+  else {
+    copy_qt_qt(lower, mixed);
+  }
+}
+
 /* Complete rotation channels form one local transform. Sparse Euler animation
  * stays component-wise so absent axes keep their underlying values. */
 static bool blend_rotation(EvaluationResult &result,
@@ -72,42 +124,11 @@ static bool blend_rotation(EvaluationResult &result,
     }
     return true;
   }
-  float original[3] = {lower[0], lower[1], lower[2]};
-  int order = 1;
-  if (euler) {
-    if (auto *mode = RNA_struct_find_property(&path.ptr, "rotation_mode")) {
-      order = std::clamp(RNA_property_enum_get(&path.ptr, mode), 1, 6);
-    }
-    for (float *values : {lower, upper, rest}) {
-      float angles[3] = {values[0], values[1], values[2]};
-      eulO_to_quat(values, angles, order);
-    }
-  }
-  for (float *values : {lower, upper, rest}) {
-    if (normalize_qt(values) == 0) {
-      unit_qt(values);
-    }
-  }
-  float mixed[4];
-  if (layer.mix_mode() == Layer::MixMode::Add) {
-    float inverse[4], delta[4], weighted[4];
-    const float identity[4] = {1, 0, 0, 0};
-    invert_qt_qt_normalized(inverse, rest);
-    mul_qt_qtqt(delta, inverse, upper);
-    interp_qt_qtqt(weighted, identity, delta, weight);
-    mul_qt_qtqt(mixed, lower, weighted);
-  }
-  else {
-    interp_qt_qtqt(mixed, lower, upper, weight);
-  }
-  normalize_qt(mixed);
-  float angles[3];
-  if (euler) {
-    quat_to_compatible_eulO(angles, original, order, mixed);
-  }
+  layers::mix_rotation(
+      layer.mix_mode(), lower, upper, rest, euler ? layers::euler_order(path.ptr) : 0, weight);
   for (int i = 0; i < count; i++) {
     const auto *channel = sample.lookup_ptr({key.rna_path, i});
-    result.store(key.rna_path, i, euler ? angles[i] : mixed[i], channel->prop_rna);
+    result.store(key.rna_path, i, lower[i], channel->prop_rna);
   }
   return true;
 }
