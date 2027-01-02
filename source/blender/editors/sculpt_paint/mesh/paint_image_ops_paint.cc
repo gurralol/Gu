@@ -479,6 +479,10 @@ struct TexturePaintStroke final : public PaintStroke {
   void redraw(bool final) override;
   bool test_cancel() override;
   void done(bool is_cancel, bool stroke_started) override;
+  std::optional<SurfaceDab> surface_dab(const float2 &mouse, float radius) const override
+  {
+    return surface_ ? surface_->sample(mouse, radius) : std::nullopt;
+  }
 };
 
 void TexturePaintStroke::update_step(wmOperator *op, const StrokeStep &stroke_step)
@@ -519,10 +523,7 @@ void TexturePaintStroke::update_step(wmOperator *op, const StrokeStep &stroke_st
     ED_image_undo_restore(ustack->step_init);
   }
 
-  std::optional<SurfaceDab> dab;
-  if (surface_) {
-    dab = surface_->sample(mouse, size);
-  }
+  const std::optional<SurfaceDab> dab = this->surface_dab(mouse, size);
   for (void *stroke : strokes_) {
     paint_proj_stroke(evil_C,
                       stroke,
@@ -667,6 +668,7 @@ bool TexturePaintStroke::test_start(wmOperator *op, const float2 mouse)
   {
     surface_ = PaintSurface::create(this->vc,
                                     !(settings->imapaint.flag & IMAGEPAINT_PROJECT_BACKFACE));
+    follow_surface_ = surface_.has_value();
   }
 
   if ((brush->image_brush_type == IMAGE_PAINT_BRUSH_TYPE_FILL) &&

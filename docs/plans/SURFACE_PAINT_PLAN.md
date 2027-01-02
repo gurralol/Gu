@@ -11,7 +11,7 @@ Gustav approved this plan on 2027-01-02.
       Done when a dab on a wall tilted 70° is as round as one painted straight on.
 - [x] 2. **Lay the circle on the surface**, also during a stroke. Done when the edge of the paint matches
       the circle on flat, tilted and curved surfaces, and it stays smooth on a dense mesh.
-- [ ] 3. **Space the dabs along the surface**, with flow, scatter and tapered ends. Done when a stroke
+- [x] 3. **Space the dabs along the surface**, with flow, scatter and tapered ends. Done when a stroke
       running away from the camera has even dabs from start to end.
 - [ ] 4. **Bring the other brushes along:** brush tips, stamps, decals, smear, blur, clone and recorded
       strokes. Done when a square stamp stays square on a tilted wall, and a recorded stroke matches

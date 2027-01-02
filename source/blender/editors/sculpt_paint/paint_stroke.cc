@@ -52,6 +52,7 @@
 #include "IMB_imbuf_types.hh"
 
 #include "mesh/paint_deposition.hh"
+#include "mesh/paint_surface.hh"
 #include "paint_intern.hh"
 
 #include "mesh/sculpt_cloth.hh"
@@ -598,6 +599,47 @@ float2 paint_stroke_jitter_pos(Paint *paint,
   return mval;
 }
 
+std::optional<SurfaceDab> PaintStroke::surface_dab(const float2 & /*mouse*/,
+                                                   const float /*radius*/) const
+{
+  return std::nullopt;
+}
+
+float PaintStroke::surface_stretch(const float2 &mouse, const float2 &direction) const
+{
+  if (!follow_surface_) {
+    return 1.0f;
+  }
+  const std::optional<SurfaceDab> dab = this->surface_dab(mouse,
+                                                          BKE_brush_radius_get(paint, brush));
+  return dab ? dab->stretch(direction) : 1.0f;
+}
+
+float PaintStroke::surface_stretch_between(const float2 &from, const float2 &to) const
+{
+  if (!follow_surface_ || from == to) {
+    return 1.0f;
+  }
+  return 0.5f * (this->surface_stretch(from, to - from) + this->surface_stretch(to, to - from));
+}
+
+float2 PaintStroke::surface_offset(const float2 &mouse,
+                                   const float2 &offset,
+                                   const float radius) const
+{
+  if (follow_surface_ && !math::is_zero(offset)) {
+    if (const std::optional<SurfaceDab> dab = this->surface_dab(mouse, radius)) {
+      float2 moved;
+      if (ED_view3d_project_float_global(
+              vc.region, dab->world(offset), moved, V3D_PROJ_TEST_CLIP_NEAR) == V3D_PROJ_RET_OK)
+      {
+        return moved;
+      }
+    }
+  }
+  return mouse + offset;
+}
+
 void PaintStroke::flush_tail(const bool final)
 {
   StrokeDynamics &stroke = *dynamics_;
@@ -700,7 +742,7 @@ void PaintStroke::emit_step(wmOperator *op, const StrokeStep &step, const double
   if (stroke.started) {
     const float travel = math::length(step.mouse_event - stroke.previous) / zoom_2d_;
     const double dt = time - stroke.time;
-    stroke.distance += travel;
+    stroke.distance += travel * this->surface_stretch_between(stroke.previous, step.mouse_event);
     if (dt > 0.0) {
       const float speed = std::min(1.0f, float(travel / (dt * 1600.0)));
       const float weight = -std::expm1(-float(dt) * 24.0f);
@@ -745,7 +787,15 @@ void PaintStroke::scatter_step(wmOperator *op, const StrokeStep &step, const int
     }
   }
   scatter_previous_ = step.mouse_event;
-  const float2 normal(-scatter_tangent_.y, scatter_tangent_.x);
+  float2 tangent = scatter_tangent_;
+  std::optional<SurfaceDab> surface;
+  if (follow_surface_) {
+    surface = this->surface_dab(step.mouse, step.size);
+    if (surface) {
+      tangent = math::normalize(surface->from_screen * tangent);
+    }
+  }
+  const float2 normal(-tangent.y, tangent.x);
   const float diameter = 2.0f * step.size * zoom_2d_;
   const float2 mask_center = paint->runtime->mask_tex_mouse;
   for (int i = 0; i <= settings.extra_stamps; i++) {
@@ -754,8 +804,17 @@ void PaintStroke::scatter_step(wmOperator *op, const StrokeStep &step, const int
              1.0f;
     };
     StrokeStep dab = step;
-    const float2 offset = diameter * (scatter_tangent_ * (random(0) * settings.scatter_along) +
-                                      normal * (random(1) * settings.scatter_across));
+    float2 offset = diameter * (tangent * (random(0) * settings.scatter_along) +
+                                normal * (random(1) * settings.scatter_across));
+    if (surface) {
+      float2 moved;
+      if (ED_view3d_project_float_global(
+              vc.region, surface->world(offset), moved, V3D_PROJ_TEST_CLIP_NEAR) ==
+          V3D_PROJ_RET_OK)
+      {
+        offset = moved - step.mouse;
+      }
+    }
     dab.mouse += offset;
     if (brush->mask_mtex.brush_map_mode == MTEX_MAP_MODE_VIEW) {
       paint->runtime->mask_tex_mouse = mask_center + offset;
@@ -820,6 +879,10 @@ void PaintStroke::add_step(bContext *C, wmOperator *op, const float2 mval, float
   /* Get jitter position (same as mval if no jitter is used). */
   float2 mouse_out = paint_stroke_jitter_pos(
       this->paint, mode, brush, pressure, stroke_mode_, zoom_2d_, mval, texture_seed_, tot_samples_);
+  if (follow_surface_) {
+    mouse_out = this->surface_offset(
+        mval, mouse_out - mval, BKE_brush_radius_get(this->paint, &brush));
+  }
 
   float3 location;
   bool is_location_is_set;
@@ -1065,6 +1128,16 @@ static float paint_space_stroke_spacing_variable(ViewContext &vc,
       vc, paint, paint_mode, brush, last_world_space_position, zoom_2d, 1.0f, pressure);
 }
 
+float PaintStroke::surface_step(const float2 &direction,
+                                const float2 &mouse,
+                                const float length,
+                                const float stretch) const
+{
+  /* Look at the surface where the step would end, in case it bends on the way. */
+  const float end = this->surface_stretch(mouse + direction * (length / stretch), direction);
+  return std::max(length * 2.0f / (stretch + end), 0.25f * zoom_2d_);
+}
+
 /* For brushes with stroke spacing enabled, moves mouse in steps
  * towards the final mouse location. */
 int PaintStroke::space_stroke(bContext *C,
@@ -1130,17 +1203,25 @@ int PaintStroke::space_stroke(bContext *C,
       this->vc, &paint, this->paint_mode, &brush, last_world_space_position_, zoom_2d_);
   int count = 0;
   while (length > 0.0f) {
-    const float spacing = paint_space_stroke_spacing_variable(this->vc,
-                                                              &paint,
-                                                              this->paint_mode,
-                                                              &brush,
-                                                              last_world_space_position_,
-                                                              zoom_2d_,
-                                                              last_pressure_,
-                                                              pressure,
-                                                              pressure_delta,
-                                                              length);
-    BLI_assert(spacing >= 0.0f);
+    const float stretch = follow_surface_ ?
+                              this->surface_stretch(this->last_mouse_position, mouse_delta) :
+                              1.0f;
+    const float surface_spacing = paint_space_stroke_spacing_variable(this->vc,
+                                                                      &paint,
+                                                                      this->paint_mode,
+                                                                      &brush,
+                                                                      last_world_space_position_,
+                                                                      zoom_2d_,
+                                                                      last_pressure_,
+                                                                      pressure,
+                                                                      pressure_delta,
+                                                                      length * stretch);
+    BLI_assert(surface_spacing >= 0.0f);
+    float spacing = surface_spacing;
+    if (follow_surface_) {
+      /* Shorter steps on the screen where the surface tilts away. */
+      spacing = this->surface_step(mouse_delta, this->last_mouse_position, spacing, stretch);
+    }
 
     if (length >= spacing) {
       float2 mouse;
@@ -1159,9 +1240,9 @@ int PaintStroke::space_stroke(bContext *C,
       pressure = last_pressure_ + (spacing / length) * pressure_delta;
 
       paint_runtime->overlap_factor = paint_stroke_integrate_overlap(
-          brush, spacing / no_pressure_spacing);
+          brush, surface_spacing / no_pressure_spacing);
 
-      stroke_distance_ += spacing / zoom_2d_;
+      stroke_distance_ += surface_spacing / zoom_2d_;
       const float2 final_tilt = tilt_;
       if (paint_mode == PaintMode::Sculpt && length > 0) {
         tilt_ = math::interpolate(last_dab_tilt_, final_tilt, std::min(spacing / length, 1.0f));
@@ -1571,6 +1652,26 @@ void PaintStroke::lines_spacing(bContext *C,
   }
 
   float2 mouse;
+  if (follow_surface_) {
+    /* The residue is a length on the surface. */
+    while (length > 0.0f) {
+      const float stretch = this->surface_stretch(this->last_mouse_position, mouse_delta);
+      const float step = this->surface_step(
+          mouse_delta, this->last_mouse_position, spacing - *length_residue, stretch);
+      if (length < step) {
+        *length_residue += length * (spacing - *length_residue) / step;
+        return;
+      }
+      mouse = this->last_mouse_position + mouse_delta * step;
+      paint_runtime->overlap_factor = paint_stroke_integrate_overlap(brush, 1.0);
+      stroke_distance_ += spacing / zoom_2d_;
+      this->add_step(C, op, mouse, 1.0);
+      length -= step;
+      *length_residue = 0.0f;
+    }
+    return;
+  }
+
   while (length > 0.0f) {
     float spacing_final = spacing - *length_residue;
     length += *length_residue;
@@ -1946,7 +2047,8 @@ wmOperatorStatus PaintStroke::modal(bContext *C, wmOperator *op, const wmEvent *
         }
         else {
           const float2 mouse_delta = mouse - this->last_mouse_position;
-          stroke_distance_ += math::length(mouse_delta);
+          stroke_distance_ += math::length(mouse_delta) *
+                              this->surface_stretch_between(this->last_mouse_position, mouse);
           this->add_step(C, op, mouse, pressure);
           needs_redraw = true;
         }
@@ -2022,6 +2124,10 @@ wmOperatorStatus PaintStroke::exec(bContext *C, wmOperator *op)
         mval,
         texture_seed_,
         tot_samples_);
+    if (follow_surface_) {
+      step.mouse = this->surface_offset(
+          mval, step.mouse - mval, BKE_brush_radius_get(this->paint, this->brush));
+    }
     step.size = RNA_float_get(&itemptr, "size");
     step.tilt = {RNA_float_get(&itemptr, "x_tilt"), RNA_float_get(&itemptr, "y_tilt")};
     /* TODO: Note, this misses both `time` and `is_start`, but neither of those systems

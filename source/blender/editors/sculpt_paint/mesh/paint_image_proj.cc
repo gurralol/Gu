@@ -327,6 +327,8 @@ struct ProjPaintState {
   /** From object space to the offset from the dab center, see #SurfaceDab::local. */
   float3x3 dab_matrix;
   float3 dab_offset;
+  /** #SurfaceDab::from_screen of the dab before this one. */
+  std::optional<float2x2> dab_previous;
   Object *ob;
   /* for symmetry, we need to store modified object matrix */
   float obmat[4][4];
@@ -778,6 +780,7 @@ static bool project_use_object_position(const ProjPaintState *ps)
 
 static void project_dab_set(ProjPaintState *ps, const ed::sculpt_paint::SurfaceDab *dab)
 {
+  ps->dab_previous = ps->dab ? std::optional(ps->dab->from_screen) : std::nullopt;
   ps->dab.reset();
   if (!ps->use_surface || !dab) {
     return;
@@ -788,6 +791,15 @@ static void project_dab_set(ProjPaintState *ps, const ed::sculpt_paint::SurfaceD
   ps->dab = *dab;
   ps->dab_matrix = to_dab * float3x3(to_world);
   ps->dab_offset = to_dab * (to_world.location() - dab->center);
+}
+
+/** Distance from the last dab, along the surface when the brush lies on it. */
+static float project_dab_step(const ProjPaintState *ps, const float2 &delta)
+{
+  const float length = math::length(delta);
+  const float end = ps->dab ? math::length(ps->dab->from_screen * delta) : length;
+  const float start = ps->dab_previous ? math::length(*ps->dab_previous * delta) : length;
+  return 0.5f * (start + end);
 }
 
 /** Squared distance from the center of the brush, in pixels. */
@@ -6433,7 +6445,7 @@ static void paint_proj_stroke_ps(const bContext * /*C*/,
 
   ps->brush_size = size;
   ps->deposition = paint_deposition_get(
-      *brush, pressure, len_v2v2(pos, prev_pos), size, paint->runtime->texture_flow_factor);
+      *brush, pressure, project_dab_step(ps, float2(pos) - float2(prev_pos)), size, paint->runtime->texture_flow_factor);
   ps->deposition.enabled &= ps->brush_type == IMAGE_PAINT_BRUSH_TYPE_DRAW;
   ps->blend = brush->blend;
   if (eraser ||

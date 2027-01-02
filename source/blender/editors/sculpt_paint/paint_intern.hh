@@ -149,6 +149,8 @@ struct PaintStroke : NonCopyable, NonMovable {
 
  protected:
   std::unique_ptr<PaintModeData> mode_data_ = nullptr;
+  /** Spacing, tapers, jitter and scatter are measured along the surface, see #surface_dab. */
+  bool follow_surface_ = false;
 
  private:
   void *stroke_cursor_ = nullptr;
@@ -284,6 +286,12 @@ struct PaintStroke : NonCopyable, NonMovable {
   virtual std::optional<float3> get_location(float2 mouse, bool force_original) = 0;
 
   /**
+   * The brush as it lies on the surface below the mouse, when #follow_surface_ is set. Empty off
+   * the surface.
+   */
+  virtual std::optional<SurfaceDab> surface_dab(const float2 &mouse, float radius) const;
+
+  /**
    * Callback function to determine whether a stroke has started, and performing initialization.
    *
    * In many cases, this is a check to whether the stroke is over the active mesh.
@@ -325,6 +333,17 @@ struct PaintStroke : NonCopyable, NonMovable {
               float pressure,
               float r_location[3],
               bool *r_location_is_set);
+  /** Distance covered on the surface for each pixel moved on the screen in this direction. */
+  float surface_stretch(const float2 &mouse, const float2 &direction) const;
+  /** Average of #surface_stretch on the way between two points. */
+  float surface_stretch_between(const float2 &from, const float2 &to) const;
+  /** Length on the screen of a step with the given length on the surface. */
+  float surface_step(const float2 &direction,
+                     const float2 &mouse,
+                     float length,
+                     float stretch) const;
+  /** Move along the surface instead of across the screen. */
+  float2 surface_offset(const float2 &mouse, const float2 &offset, float radius) const;
   void emit_step(wmOperator *op, const StrokeStep &step, double time);
   void scatter_step(wmOperator *op, const StrokeStep &step, int sample);
   void flush_tail(bool final);

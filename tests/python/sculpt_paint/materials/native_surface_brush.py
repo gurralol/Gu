@@ -67,7 +67,7 @@ def brush(ctx, name="Paint Hard", size=60):
     return paint.brush
 
 
-def dab(ctx, at=(0, 0, 0), radius=30, path=None):
+def dab(ctx, at=(0, 0, 0), radius=30, path=None, seed=0):
     """Paint at points in the world."""
     from bpy_extras.view3d_utils import location_3d_to_region_2d
     region = ctx['region']
@@ -77,7 +77,7 @@ def dab(ctx, at=(0, 0, 0), radius=30, path=None):
         events.append(dict(name="", mouse=xy, mouse_event=xy, is_start=i == 0, location=(0, 0, 0), pressure=1,
                            size=radius, time=i, x_tilt=0, y_tilt=0))
     with bpy.context.temp_override(**ctx):
-        assert bpy.ops.paint.image_paint(stroke=events) == {'FINISHED'}
+        assert bpy.ops.paint.image_paint(stroke=events, stroke_seed=seed) == {'FINISHED'}
 
 
 def red(image):
@@ -180,7 +180,37 @@ def check_edge():
     assert off_mesh > 30, off_mesh
 
 
-CHECKS = dict(round=check_round, scaled=check_scaled_object, mirror=check_mirror, edge=check_edge)
+def stroke_on(matrix, settings, jitter):
+    """Paint the same path across a wall, however the wall is turned."""
+    ctx, image = scene([(matrix, (0, 0), 1)])
+    tool = bpy.context.tool_settings.image_paint.brush
+    tool.stroke_method = 'SPACE'
+    tool.jitter = jitter
+    tool.texture_paint_settings.use_deposition = True
+    for name, value in settings.items():
+        setattr(tool.texture_paint_settings, name, value)
+    dab(ctx, radius=15, path=[matrix @ Vector((x, 0, .4*x)) for x in np.linspace(-.7, .7, 30)], seed=7)
+    return red(image)
+
+
+def check_stroke():
+    """A stroke on a tilted wall matches the same stroke on a wall that faces the view."""
+    cases = dict(
+        flow=(dict(flow=.1, use_build_up=True, use_spacing_compensation=True), 0),
+        taper=(dict(start_taper=.5, end_taper=.5), 0),
+        scatter=(dict(scatter_along=.6, scatter_across=1.2, extra_stamps=2), 0),
+        jitter=({}, .6))
+    for name, (settings, jitter) in cases.items():
+        flat = stroke_on(tilted(0), settings, jitter)
+        for axis in 'ZX':
+            turned = stroke_on(tilted(65, axis), settings, jitter)
+            difference = np.abs(flat - turned).sum()/flat.sum()
+            print("stroke", name, axis, round(float(difference), 4), flush=True)
+            assert flat.sum() > 500 and difference < .06, (name, axis, difference)
+
+
+CHECKS = dict(round=check_round, scaled=check_scaled_object, mirror=check_mirror, edge=check_edge,
+              stroke=check_stroke)
 
 if __name__ == "__main__":
     chosen = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else CHECKS
