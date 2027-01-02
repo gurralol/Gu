@@ -972,6 +972,13 @@ class VIEW3D_PT_tools_brush_shape(Panel, View3DPaintPanel, ShapePanel):
         mode = cls.get_brush_mode(context)
         return supports_shape_panel(mode)
 
+    def draw(self, context):
+        if context.image_paint_object:
+            ipaint = context.tool_settings.image_paint
+            if not show_experimental_texture_paint(ipaint.brush) and ipaint.brush.image_brush_type != 'FILL':
+                self.layout.prop(ipaint, "use_follow_surface")
+        super().draw(context)
+
 
 class VIEW3D_PT_tools_brush_falloff(Panel, View3DPaintPanel, FalloffPanel):
     bl_context = ".paint_common"  # dot on purpose (access from topbar)

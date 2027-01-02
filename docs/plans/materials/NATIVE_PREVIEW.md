@@ -41,6 +41,11 @@ project converter.
    can aim it again. Undo works for all of it. Strokes painted without recording
    cannot be changed this way, and brushing by hand on a canvas with recorded
    strokes stops further edits to them.
+   The brush lies on the surface, like the sculpt brushes. The circle tilts with
+   the mesh, and strokes, tips and stamps keep their shape where the surface turns
+   away from you. Off the mesh the circle is flat. To paint straight from the view
+   instead, switch off **Follow Surface** under **Shape** in the header. Stencils,
+   Tiled textures and the **Projection** tool are always aimed from the view.
    **Limit Brush To**, below the channels, keeps the brush on one part of the
    shape: edges, crevices, open or sheltered areas, surfaces that face up or
    down, the upper part, or wherever an image is bright. Stripes show what the

@@ -51,6 +51,13 @@ std::optional<PaintSurface> PaintSurface::create(const ViewContext &vc, const bo
   if (!vc.obact || vc.obact->type != OB_MESH || !vc.rv3d || !vc.region || !vc.v3d) {
     return std::nullopt;
   }
+  /* A script can change the view and paint before it is drawn. Its matrices are then still those of
+   * the other kind of view, so the surface cannot be found reliably. */
+  if ((vc.rv3d->persp == RV3D_ORTHO && vc.rv3d->is_persp) ||
+      (vc.rv3d->persp == RV3D_PERSP && !vc.rv3d->is_persp))
+  {
+    return std::nullopt;
+  }
   const Object *ob_eval = DEG_get_evaluated(vc.depsgraph, vc.obact);
   const Mesh *mesh = ob_eval ? BKE_object_get_evaluated_mesh(ob_eval) : nullptr;
   if (!mesh || mesh->faces_num == 0) {

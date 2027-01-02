@@ -16,7 +16,7 @@ Gustav approved this plan on 2027-01-02.
 - [x] 4. **Bring the other brushes along:** brush tips, stamps, decals, smear, blur, clone and recorded
       strokes. Done when a square stamp stays square on a tilted wall, and a recorded stroke matches
       the same stroke painted live.
-- [ ] 5. **Add the Follow Surface switch and try it for real.** Update the artist guide and test in a real
+- [x] 5. **Add the Follow Surface switch and try it for real.** Update the artist guide and test in a real
       window. Done when the switch off gives exactly the old result, and painting feels as fast as before.
 
 ## Decisions
