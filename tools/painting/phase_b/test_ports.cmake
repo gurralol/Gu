@@ -147,11 +147,6 @@
   )
 
   add_blender_test(
-    bl_material_paint_native_style
-    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/native_style.py
-  )
-
-  add_blender_test(
     bl_material_paint_native_designer
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/native_designer.py
   )

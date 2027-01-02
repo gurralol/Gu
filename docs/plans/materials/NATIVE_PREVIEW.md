@@ -193,6 +193,11 @@ project converter.
     those changes and keeps the painting. To move My Library to another computer,
     open **Packs**, press the export button beside it, and add the ZIP file there
     with **Add Materials**.
+13. For a painted look, press **+** beside the layers and open **Painting
+    Style**: Gouache, Bristle Oil, Cel Shading, Pastel, Blue Ink or Parchment.
+    It is a layer that changes how everything below looks. Your paint stays as
+    it is. Pick another style at the top of its settings, or use Opacity or a
+    mask to limit it. **Convert to Paint** makes it a normal layer to paint on.
 
 ## Beta limits and recovery
 

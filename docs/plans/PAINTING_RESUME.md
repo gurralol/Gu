@@ -1,6 +1,6 @@
 # Native painting — finish the artist workflow first
 
-**Phase A, the B1 check, B2, B3.1, B4.1, B5.1, B5.2, B3.2 to B3.5 are complete. Next: B4.6, painting styles. Saving brushes moved to the brush library plan. B4.2 is optional, and Designer (B4.3 and B4.4) is a later project.**
+**Phase A, the B1 check, B2, B3.1, B4.1, B5.1, B5.2, B3.2 to B3.5 and B4.6 are complete. Next: B5.3, export templates and batch export. Saving brushes moved to the brush library plan. B4.2 is optional, and Designer (B4.3 and B4.4) is a later project.**
 See the [feature check](PAINTING_AUDIT.md) for what works and what is missing.
 See the [artist guide](materials/NATIVE_PREVIEW.md) and [implementation checks](NATIVE_LAYER_BACKENDS_PLAN.md).
 Use the numbered steps and commit rules in Part I. Keep Phase A usable through
@@ -134,7 +134,7 @@ aside. It is on the local branch `wip/painting-b3.5-save-brush` and was never op
 **B4 — Procedural authoring**
 
 - [x] B4.1 Mesh map baking panel with high-poly sources, cages, tiles, progress and stale map warnings.
-- [ ] B4.6 Six style presets and Convert to Paint. Restore the style pixel checks.
+- [x] B4.6 Six style presets and Convert to Paint. Restore the style pixel checks.
 
 **B5 — Integration and delivery**
 

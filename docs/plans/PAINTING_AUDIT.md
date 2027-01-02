@@ -7,10 +7,10 @@ tree (480a65ac58f). Plan checkmarks were not accepted as evidence.
 
 | Status | First check | Corrected | Now | Meaning |
 | --- | --- | --- | --- | --- |
-| Works | 21 | 20 | 46 | Reachable in the interface, with a check |
+| Works | 21 | 20 | 47 | Reachable in the interface, with a check |
 | Engine only | 10 | 10 | 0 | The native engine has it, but no panel, menu or tool does |
 | Partly works | 7 | 9 | 0 | Usable with important pieces missing |
-| Removed | 20 | 20 | 12 | Worked in the old backend, has no native replacement |
+| Removed | 20 | 20 | 11 | Worked in the old backend, has no native replacement |
 | Never done | 3 | 3 | 3 | Reviews and hardware checks that were never run |
 | **Total** | **61** | **61** | **61** | Related plan steps are grouped into one feature |
 
@@ -86,7 +86,7 @@ day. "Ran" means a one-off check for this audit.
 | Eight procedural masks | 18.3d | `native_reach` |
 | Follow another layer (anchors), breakup | M3.2, M5.5 | `native_ui`: adds and draws them. Pixel results are only covered by switched-off tests |
 | Pattern layers and channel patterns, UV, object and triplanar | P12.1, P12.4–12.6, 18.3h–o | `native_reach` |
-| Stylization layer with manual controls | P9.1–9.10 | `native_ui`, one evaluation run. Detailed comparison tests are switched off |
+| Stylization layer with manual controls | P9.1–9.10 | `native_ui` and the pixel comparison in `native_style` |
 | Weathered Painted Steel with its own maps | M3.3 | `native_finish` |
 | Live preview, snapshot and disconnect; Cycles and EEVEE | 18.1 | `native_publish`, `native_live`, `native_independent` |
 | Merge visible and flatten to a new material | P7.9, M5.8 | `native_flatten` |
@@ -133,7 +133,7 @@ absent from the installed build. All were removed in 5e55fee3af3 or 5a4ca1641ff.
 | --- | --- | --- | --- |
 | Multi-channel strokes with one brush | P6.3 | Done in 3D and 2D, with erase, fill, undo and recording off. `native_channels` and a window check | B2.2 |
 | Six material brush presets | P6.8 | Done: Material Presets in the panel and palette. `native_channels` | B2.2 |
-| Six style presets and Convert to Paint | P9.11, P9.12 | `paint_style_preset`, `paint_style_convert` | B4.6 |
+| Six style presets and Convert to Paint | P9.11, P9.12 | Done. Add Layer > Painting Style has the six looks, which stay adjustable. Convert to Paint makes a normal layer. `native_styles`, the restored pixel checks in `native_style` and a window check | B4.6 |
 | Limit brushes by mesh map | P8.6 | Done: Limit Brush To, per material and UV tile, in 3D and 2D, with stripes in the view. `native_limit` and a window check | B2.10 |
 | Flow, scale and density brushes on paint patterns. They remain in Sculpt Mode | S4.2, S4.3 | `paint.pattern_control` refuses outside Sculpt Mode (`surface_patterns.py:386`) | B4.5 |
 | Pattern baking and pattern thumbnails for layers | P12.2, P12.3, S5.2 | `pattern_bake`, `channel_pattern_bake` | B4.5 |

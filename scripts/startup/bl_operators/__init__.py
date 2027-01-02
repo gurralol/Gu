@@ -47,6 +47,7 @@ _modules = [
     "paint_packs",
     "paint_shelf",
     "paint_own",
+    "paint_styles",
     "paint_view",
     "presets",
     "references",

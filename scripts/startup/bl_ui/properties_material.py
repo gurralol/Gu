@@ -851,36 +851,50 @@ def draw_native_effect_list(col, stack, layer):
 
 
 def draw_native_style(layout, layer, controls):
-    box = layout.box()
-    box.enabled = not layer.locked
+    from bl_operators.paint_styles import draw_choice
+    col = layout.column()
+    col.enabled = not layer.locked
+    draw_choice(col, layer.id_data.native_paint, controls)
     main = controls['STYLE']
-    for index, name in enumerate(("Contrast", "Simplify", "Tone Bands (2–64)", "Protect Detail")):
-        box.prop(main, 'value', index=index, text=name)
     brush = controls.get('STYLE_BRUSH')
+    palette = controls.get('STYLE_PALETTE')
     if brush:
-        box.prop(brush, 'opacity', text="Brushwork", slider=True)
-        for index, name in enumerate(("Stroke Width (2–96)", "Seed", "Flat Area Direction", "Surface Grain")):
-            box.prop(brush, 'value', index=index, text=name)
+        col.prop(brush, 'opacity', text="Brushwork", slider=True)
+        col.prop(brush, 'value', index=0, text="Stroke Width (2–96)")
+    col.prop(main, 'value', index=0, text="Contrast")
+    col.prop(main, 'value', index=1, text="Simplify")
+    if palette:
+        col.prop(palette, 'opacity', text="Palette Influence", slider=True)
+        if palette.opacity:
+            row = col.row(align=True)
+            for role in ('SHADOW', 'MIDDLE', 'LIGHT'):
+                entry = controls.get('STYLE_' + role)
+                if entry:
+                    row.prop(entry, 'color', text="")
+    col.operator('material.paint_style_convert', icon='BRUSH_DATA')
+    head, body = native_section(layout, "gu_native_style")
+    head.label(text="More Style Settings")
+    if not body:
+        return
+    body.enabled = not layer.locked
+    body.prop(main, 'value', index=2, text="Tone Bands (2–64)")
+    body.prop(main, 'value', index=3, text="Protect Detail")
+    if brush:
+        for index, name in ((3, "Surface Grain"), (2, "Flat Area Direction"), (1, "Seed")):
+            body.prop(brush, 'value', index=index, text=name)
+    if palette:
+        body.prop(palette, 'value', index=0, text="Canvas Weave")
     maps = {e.role for e in layer.id_data.native_paint.entries if e.kind == 'TARGET' and not e.hidden}
     relief = controls.get('STYLE_RELIEF')
     if relief and 'CURVATURE' in maps:
-        box.prop(relief, 'opacity', text="Edge Light", slider=True)
-        box.prop(relief, 'value', index=0, text="Cavity")
+        body.prop(relief, 'opacity', text="Edge Light", slider=True)
+        body.prop(relief, 'value', index=0, text="Cavity")
     shade = controls.get('STYLE_SHADE')
     if shade and 'LIGHT' in maps:
-        box.prop(shade, 'opacity', text="Baked Light", slider=True)
+        body.prop(shade, 'opacity', text="Baked Light", slider=True)
         if shade.opacity:
-            box.prop(shade, 'color', text="Shadow Tint")
-    palette = controls.get('STYLE_PALETTE')
-    if palette:
-        box.prop(palette, 'value', index=0, text="Canvas Weave")
-        box.prop(palette, 'opacity', text="Palette Influence", slider=True)
-        if palette.opacity:
-            for role, name in (('SHADOW', "Shadows"), ('MIDDLE', "Midtones"), ('LIGHT', "Highlights")):
-                entry = controls.get('STYLE_' + role)
-                if entry:
-                    box.prop(entry, 'color', text=name)
-    row = layout.row()
+            body.prop(shade, 'color', text="Shadow Tint")
+    row = body.row()
     row.operator_context = 'INVOKE_DEFAULT'
     op = row.operator('paint.native_evaluate', text="Quarter Size Preview", icon='IMAGE_DATA')
     op.quarter = True
@@ -967,7 +981,7 @@ class MATERIAL_MT_native_add(Menu):
             row.context_pointer_set("native_image_group", selected)
         row.menu("MATERIAL_MT_native_image", text="Image", icon='IMAGE_DATA')
         layout.menu("MATERIAL_MT_native_pattern_layer", text="Pattern", icon='TEXTURE')
-        native_command(layout, 'STYLE', "Stylization", icon='SHADERFX', name=native_name(stack, "Stylization"))
+        layout.menu("MATERIAL_MT_paint_style", text="Painting Style", icon='SHADERFX')
         layout.menu("MATERIAL_MT_smart_material", text="Smart Material", icon='MATERIAL')
         from bl_operators import paint_packs, paint_shelf
         if paint_packs.libraries(context):

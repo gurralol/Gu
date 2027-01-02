@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import bpy
 import numpy as np
-from bl_operators import paint_style
 
 sys.path.insert(0, str(Path(__file__).parent))
+import style_reference as paint_style
 from native_eval import evaluate
 
 
@@ -245,7 +245,9 @@ def migration():
     print("PASS preserved V1 pigment, independent coverage, reversible recalculation and reload")
 
 
-migration()
+# Needs the old layer system, which only old builds have.
+if hasattr(bpy.types.Material, 'paint_stack'):
+    migration()
 
 
 def shading():
