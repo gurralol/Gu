@@ -7,7 +7,9 @@ For moving the physics world's settings (substeps, cache, frame range, colliders
 For the DLSS denoiser backport and Cycles DLSS viewport playblasts, follow `docs/plans/DLSS_PLAN.md` the same way.
 For native stylized texture painting, follow `docs/plans/PAINTING_PLAN.md` the same way. Start in `source/blender/editors/sculpt_paint/` and `tests/python/sculpt_paint/`.
 For the texture paint brush library, follow `docs/plans/BRUSHES_PLAN.md` the same way.
-For native sculpting follow `docs/plans/SCULPTING_PLAN.md` on `gu`. Build and test in `~/Projects/build_gu`.
+For native sculpting follow `docs/plans/SCULPTING_PLAN.md` on `gu`. Build and test in `~/Projects/build_gu_work`.
+
+Build only with `build_files/gu/build.sh`, and run tests and other build commands through `build_files/gu/box.sh`. Never run `ninja` directly in `build_gu_work` or `build_gu`. Both folders are configured with the path of `build_gu`, the artist's copy, so a direct build mixes old generated files of one with the other: it compiles, then crashes or loses saved data. The install step runs `check_build.py`; never copy a build that fails it to the artist's copy. Update that copy only with `build_files/gu/release.sh`.
 
 | Feature | Implementation | Tests or related code |
 | --- | --- | --- |

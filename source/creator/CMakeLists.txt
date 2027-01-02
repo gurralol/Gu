@@ -2356,3 +2356,20 @@ endif()
 if(POSTINSTALL_SCRIPT)
   install(SCRIPT ${POSTINSTALL_SCRIPT})
 endif()
+
+# -----------------------------------------------------------------------------
+# Gu: refuse a build that mixes generated files of two build folders
+
+if(UNIX AND NOT APPLE AND CMAKE_GENERATOR MATCHES "Ninja")
+  install(CODE "
+    execute_process(
+      COMMAND \"${PYTHON_EXECUTABLE}\" -I
+        \"${CMAKE_SOURCE_DIR}/build_files/gu/check_build.py\"
+        \"${CMAKE_SOURCE_DIR}\" \"${CMAKE_BINARY_DIR}\"
+      RESULT_VARIABLE gu_check
+    )
+    if(NOT gu_check EQUAL 0)
+      message(FATAL_ERROR \"The build does not match the source\")
+    endif()
+  ")
+endif()
