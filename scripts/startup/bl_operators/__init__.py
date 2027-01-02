@@ -45,6 +45,7 @@ _modules = [
     "paint_surface",
     "paint_export",
     "paint_packs",
+    "paint_shelf",
     "paint_view",
     "presets",
     "references",
@@ -88,6 +89,7 @@ def register():
         paint_transfer,
         paint_export,
         paint_packs,
+        paint_shelf,
         paint_view,
         paint_bake,
         paint_surface,
@@ -108,6 +110,7 @@ def register():
     paint_limit.register()
     paint_transfer.register()
     paint_export.register()
+    paint_shelf.register()
     paint_view.register()
     paint_bake.register()
     material_workspace.listen(True)
@@ -126,6 +129,7 @@ def unregister():
         paint_transfer,
         paint_export,
         paint_packs,
+        paint_shelf,
         paint_view,
         paint_bake,
         paint_surface,
@@ -140,6 +144,7 @@ def unregister():
     paint_limit.unregister()
     paint_transfer.unregister()
     paint_export.unregister()
+    paint_shelf.unregister()
     paint_view.unregister()
     paint_bake.unregister()
     paint_surface.unregister()

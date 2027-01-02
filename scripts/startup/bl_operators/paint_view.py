@@ -46,6 +46,47 @@ def apply(shading, values):
             pass
 
 
+def library_light(space):
+    """Name of the library light that is on, without the prefix and file ending."""
+    shading = space.shading
+    name = shading.studio_light
+    if shading.type == 'MATERIAL' and not shading.use_scene_world and name.startswith("gu_"):
+        return name[3:].rpartition('.')[0]
+    return ""
+
+
+def use_light(space, name):
+    """Light the viewport with a studio light, and remember what it replaces."""
+    shading = space.shading
+    if not neutral(space) and not library_light(space):
+        _before[space.as_pointer()] = store(shading)
+    shading.type = 'MATERIAL'
+    apply(shading, dict(use_scene_lights=False, use_scene_world=False, studio_light=name,
+                        studiolight_rotate_z=0., studiolight_intensity=1., studiolight_background_alpha=0.))
+
+
+def restore(space):
+    shading = space.shading
+    kind, values = _before.pop(space.as_pointer(), ('MATERIAL', {'use_scene_lights': True, 'use_scene_world': True}))
+    apply(shading, values)
+    shading.type = kind
+
+
+class MATERIAL_OT_paint_library_light_off(Operator):
+    """Return to the light from before"""
+    bl_idname = "material.paint_library_light_off"
+    bl_label = "Turn Off Library Light"
+
+    def execute(self, context):
+        space = viewport(context)
+        if not space or not library_light(space):
+            return {'CANCELLED'}
+        restore(space)
+        for area in context.screen.areas:
+            area.tag_redraw()
+        return {'FINISHED'}
+
+
 class MATERIAL_OT_paint_neutral_light(Operator):
     bl_idname = "material.paint_neutral_light"
     bl_label = "Neutral Light"
@@ -59,14 +100,12 @@ class MATERIAL_OT_paint_neutral_light(Operator):
     def execute(self, context):
         space = viewport(context)
         shading = space.shading
-        key = space.as_pointer()
         if neutral(space):
-            kind, values = _before.pop(key, ('MATERIAL', {'use_scene_lights': True, 'use_scene_world': True}))
-            apply(shading, values)
-            shading.type = kind
+            restore(space)
             self.report({'INFO'}, rpt_("Previous light restored"))
         else:
-            _before[key] = store(shading)
+            if not library_light(space):
+                _before[space.as_pointer()] = store(shading)
             shading.type = 'MATERIAL'
             apply(shading, {name: value for name, value in NEUTRAL.items() if name != 'type'})
         for area in context.screen.areas:
@@ -89,4 +128,4 @@ def unregister():
         bpy.app.handlers.load_pre.remove(forget)
 
 
-classes = (MATERIAL_OT_paint_neutral_light,)
+classes = (MATERIAL_OT_paint_neutral_light, MATERIAL_OT_paint_library_light_off)

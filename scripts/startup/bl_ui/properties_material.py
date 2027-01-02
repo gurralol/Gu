@@ -969,6 +969,10 @@ class MATERIAL_MT_native_add(Menu):
         layout.menu("MATERIAL_MT_native_pattern_layer", text="Pattern", icon='TEXTURE')
         native_command(layout, 'STYLE', "Stylization", icon='SHADERFX', name=native_name(stack, "Stylization"))
         layout.menu("MATERIAL_MT_smart_material", text="Smart Material", icon='MATERIAL')
+        from bl_operators import paint_packs, paint_shelf
+        if paint_packs.libraries(context):
+            layout.operator("wm.call_asset_shelf_popover", text="From Library...",
+                            icon='ASSET_MANAGER').name = paint_shelf.SHELF
 
 
 class MATERIAL_MT_native_layer(Menu):
@@ -1276,7 +1280,7 @@ class MATERIAL_MT_native_view(Menu):
 
 def draw_native_view(layout, context, stack):
     """What the viewport shows while painting, and a way back to the material."""
-    from bl_operators.paint_view import neutral, viewport
+    from bl_operators.paint_view import library_light, neutral, viewport
     paint = context.tool_settings.image_paint
     space = viewport(context)
     row = layout.row(align=True)
@@ -1289,6 +1293,10 @@ def draw_native_view(layout, context, stack):
     row = row.row(align=True)
     row.alert = False
     row.operator("material.paint_neutral_light", text="", icon='LIGHT_SUN', depress=bool(space and neutral(space)))
+    if space and library_light(space):
+        row = layout.row(align=True)
+        row.label(text=space.shading.studio_light[3:].rpartition('.')[0], icon='WORLD', translate=False)
+        row.operator("material.paint_library_light_off", text="", icon='X')
     if not shown:
         return
     if space and not space.overlay.show_overlays:
@@ -1408,8 +1416,8 @@ def draw_native_paint(layout, context, material, *, compact=False):
     head, body = native_section(layout, "gu_native_library")
     head.label(text="Material Library")
     if body:
-        from bl_operators.paint_packs import draw_packs
-        draw_packs(body, context)
+        from bl_operators.paint_shelf import draw_library
+        draw_library(body, context)
     head, body = native_section(layout, "gu_native_export")
     head.label(text="Export Textures")
     if body:
@@ -1460,6 +1468,8 @@ def draw_native_layer(layout, context, stack, layer, compact):
                 native_command(layout, 'SELECT', "Paint Pigment", target.uid, 'BRUSH_DATA')
         if layer.fill:
             draw_native_fill(layout, stack, layer)
+            from bl_operators.paint_shelf import draw_placement
+            draw_placement(layout, context.object.active_material)
     mask = native_mask(stack, layer)
     if layer.fill:
         row = layout.row()

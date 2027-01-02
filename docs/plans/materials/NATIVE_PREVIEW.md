@@ -174,6 +174,13 @@ project converter.
    are copied into Gu, so the originals can move. **Check Files** finds missing
    or changed files, and **Repair** copies a damaged pack again. Removing a pack
    keeps its files on disk for older projects.
+10. Press **Browse Materials**, or **+** and **From Library** beside the layers.
+    Search, or choose a category on the left. Click a picture to use it. Clicking
+    another material swaps the one you just tried, and dragging it onto the model
+    always adds a new layer. **Repeat** and **Box** under the layer change the
+    size and placement of all its images. Stamps and decals go on the current
+    brush: click and drag on the model to place one. Lights only change the
+    viewport. The star keeps an item under **Favorites**.
 
 ## Beta limits and recovery
 
