@@ -8,6 +8,8 @@ stay exactly as keyed. In the air the pose is kept, but gravity and the timing d
   menus, and in the Active Keyframe panel of the Graph Editor.
 - The rig needs feet on inverse kinematics whose controls are not below the hips. Without them
   only smooth moves on the ground are calculated.
+- Elastic, Bounce, Constant and other interpolation on the hips has no effect after a Physics key,
+  the way to the next key is always smooth. With a strength of zero it plays as animated.
 - A foot is on the ground between two of its keys with the same location.
 - The result is one offset per frame, stored in `FCurve::physics_offsets` next to the keys and
   added in `evaluate_fcurve_ex`. Files without Physics keys have none and play as before.

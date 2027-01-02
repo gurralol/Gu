@@ -91,6 +91,55 @@ class PhysicsKeysTest(unittest.TestCase):
         # Longer in the air means higher.
         self.assertGreater(motion.center[:, 2].max(), before.center[:, 2].max() + 0.1)
 
+    def test_interpolation_does_not_matter(self):
+        """Elastic and the like on a Physics key once threw the body around."""
+        for move in ("Hop", "Step"):
+            rig = self.rigs[move + " with physics"]
+            before = Motion(rig)
+            bag = rig.animation_data.action.layers[0].strips[0].channelbags[0]
+            path = rig.pose.bones["hips"].path_from_id() + "."
+            hips = [fc for fc in bag.fcurves if fc.data_path.startswith(path)]
+            for interpolation in (
+                    'ELASTIC', 'BOUNCE', 'BACK', 'EXPO', 'SINE', 'LINEAR', 'CONSTANT'):
+                for fc in hips:
+                    for key in fc.keyframe_points[:-1]:
+                        key.interpolation = interpolation
+                bpy.context.view_layer.update()
+                after = Motion(rig)
+                # The smooth path in between is sampled once per frame.
+                self.assert_near(before.matrices, after.matrices, 0.01, (move, interpolation))
+        # No strength keeps the animated curve, also this one.
+        scenes.make_physics(rig, 0.0)
+        self.assertGreater(np.abs(before.head["hips"] - Motion(rig).head["hips"]).max(), 0.05)
+
+    def test_no_sudden_jumps(self):
+        """Other timings move the body smoothly, without a frame that sticks out."""
+        rig = self.rigs["Hop with physics"]
+        bag = rig.animation_data.action.layers[0].strips[0].channelbags[0]
+        keyed = {fc: [tuple(key.co) for key in fc.keyframe_points] for fc in bag.fcurves}
+        frames = (1, 11, 16, 21, 26, 31, 43)
+        for timing in (
+                (1, 11, 16, 26, 36, 41, 43), (1, 11, 16, 26, 36, 41, 53), (1, 6, 9, 13, 17, 20, 26),
+                (1, 21, 28, 33, 38, 47, 70), (1, 11, 16, 19, 30, 35, 47), (1, 11, 16, 27, 30, 35, 47),
+                (1, 11, 16.4, 21.3, 26.6, 31.5, 43.2)):
+            new = dict(zip(frames, timing))
+            for fc in bag.fcurves:
+                for key, (frame, _value) in zip(fc.keyframe_points, keyed[fc]):
+                    key.co_ui.x = new[round(frame)]
+                fc.update()
+            bpy.context.view_layer.update()
+            motion = Motion(rig, 1, 80)
+            self.assert_falls(motion, round(timing[2]), round(timing[4]))
+            for name in ("hips", "foot.L", "foot.R"):
+                path = motion.head[name]
+                # How far each frame is from the middle of the frames around it.
+                off = np.linalg.norm(path[1:-1] - (path[2:] + path[:-2]) / 2, axis=1)
+                keys = [round(t) - 2 for t in timing]
+                calm = np.ones(len(off), bool)
+                for key in keys:
+                    calm[max(key - 1, 0):key + 2] = False
+                self.assertLess(off[calm].max(), 0.06, (timing, name, int(off.argmax()) + 2))
+
     def test_strength(self):
         rig, plain = self.rigs["Hop with physics"], Motion(self.rigs["Hop keys only"])
         full = Motion(rig)
@@ -152,6 +201,8 @@ class PhysicsKeysTest(unittest.TestCase):
         before = Motion(rig)
         rig.animation_data.action = rig.animation_data.action.copy()
         self.assert_near(before.matrices, Motion(rig).matrices, 1e-6)
+        # A result from another version is calculated again when opening the file.
+        self.curves(rig)[0].physics_offsets_set(1, [1.0] * 40, update_pose=False)
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "keys.blend")
             bpy.ops.wm.save_as_mainfile(filepath=path)

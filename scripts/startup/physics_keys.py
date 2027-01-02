@@ -296,6 +296,43 @@ def _runs(curves):
     return [run for run in runs if len(run) > 1]
 
 
+def _smooth_offsets(bag, hips, runs, start, count):
+    """Turn Elastic, Constant and the like into smooth curves between the Physics keys.
+
+    A Physics key decides how the hips get to the next key, so other ways to get there would only
+    throw the body around. Returns what to add to each curve of the hips.
+    """
+    import numpy as np
+    prefix = hips.path_from_id() + "."
+    frames = np.arange(start, start + count)
+    result = {}
+    for fc in bag.fcurves:
+        if not fc.data_path.startswith(prefix) or fc.mute:
+            continue
+        offsets = np.zeros(count)
+        for a, b in zip(fc.keyframe_points, fc.keyframe_points[1:]):
+            if a.interpolation == 'BEZIER' or not any(
+                    run[0][0] <= round(a.co.x) < run[-1][0] for run in runs):
+                continue
+            points = np.array([a.co, a.handle_right, b.handle_left, b.co], float)
+            width = points[3, 0] - points[0, 0]
+            if width < 1e-3:
+                continue
+            right, left = points[1] - points[0], points[3] - points[2]
+            # Like the curves do, so that time never runs backwards.
+            scale = min(1, width / max(abs(right[0]) + abs(left[0]), 1e-6))
+            points[1], points[2] = points[0] + right * scale, points[3] - left * scale
+            t = np.linspace(0, 1, 256)[:, None]
+            curve = ((1 - t)**3 * points[0] + 3 * (1 - t)**2 * t * points[1] +
+                     3 * (1 - t) * t**2 * points[2] + t**3 * points[3])
+            inside = (frames > a.co.x) & (frames < b.co.x)
+            offsets[inside] = np.interp(frames[inside], curve[:, 0], curve[:, 1]) - [
+                fc.evaluate(frame) for frame in frames[inside]]
+        if offsets.any():
+            result[fc] = offsets
+    return result
+
+
 def _calculate(obj, scene, view_layer, bag, store):
     """Call store(curve, start, offsets) for every curve that changes."""
     import numpy as np
@@ -317,8 +354,11 @@ def _calculate(obj, scene, view_layer, bag, store):
                  for key in fc.keyframe_points]
     start = min([runs[0][0][0], *foot_keys]) - 1
     end = max([runs[-1][-1][0], *foot_keys]) + 1
-    base = _Samples(obj, scene, view_layer, start, end)
     frames_num = end - start + 1
+    smooth = _smooth_offsets(bag, hips, runs, start, frames_num)
+    for fc, offsets in smooth.items():
+        store(fc, start, offsets)
+    base = _Samples(obj, scene, view_layer, start, end)
 
     swings = [_swings(curves, base.head(control.name), start, 0.002 * leg_length)
               for curves, (_joint, control, _length) in zip(leg_curves, legs)]
@@ -377,8 +417,11 @@ def _calculate(obj, scene, view_layer, bag, store):
 
     def apply(factor):
         channels = base.to_channels(obj, hips, hip_offset * factor[:, None])
+        offsets = {fc: values * factor for fc, values in smooth.items()}
         for axis, fc in hip_curves.items():
-            store(fc, start, channels[:, axis])
+            offsets[fc] = offsets.get(fc, 0) + channels[:, axis]
+        for fc, values in offsets.items():
+            store(fc, start, values)
         foot = foot_offset * factor[:, None]
         if flights:
             for (_joint, control, _length), curves in zip(legs, leg_curves):
@@ -490,11 +533,9 @@ def _on_undo(scene, _depsgraph=None):
 
 @persistent
 def _on_load(_path):
-    # The result is saved in the file.
+    # The result is saved in the file, but another version may have calculated it.
     _solved.clear()
-    for action in bpy.data.actions:
-        if keys := action.physics_keys_hash():
-            _solved[action.session_uid] = keys
+    _refresh(bpy.data.actions, bpy.context.scene, bpy.context.view_layer, force=True)
 
 
 # ------------------------------------------------------------------------------------------------
