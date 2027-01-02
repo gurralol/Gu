@@ -1405,6 +1405,11 @@ def draw_native_paint(layout, context, material, *, compact=False):
         if body:
             draw_bake(body, context, material)
             draw_native_maps(body.column(align=True), stack)
+    head, body = native_section(layout, "gu_native_library")
+    head.label(text="Material Library")
+    if body:
+        from bl_operators.paint_packs import draw_packs
+        draw_packs(body, context)
     head, body = native_section(layout, "gu_native_export")
     head.label(text="Export Textures")
     if body:

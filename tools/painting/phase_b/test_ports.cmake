@@ -42,21 +42,6 @@
   )
 
   add_blender_test(
-    bl_material_library_pack_export
-    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/pack_export.py
-  )
-
-  add_blender_test(
-    bl_material_library_pack_dependencies
-    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/pack_dependencies.py
-  )
-
-  add_blender_test(
-    bl_material_library_pack_install
-    --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/pack_install.py
-  )
-
-  add_blender_test(
     bl_material_library_shelf
     --python ${CMAKE_CURRENT_LIST_DIR}/sculpt_paint/materials/shelf.py
   )

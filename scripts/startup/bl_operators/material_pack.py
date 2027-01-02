@@ -310,18 +310,14 @@ def _portable_path(path):
 
 
 def _paint_images(stack):
-    for layer in stack.layers:
-        for role in ('mask', 'coverage', 'pigment', 'preview', 'baked_mask'):
-            yield getattr(layer, role), role
-        for item in layer.canvases:
-            yield item.image, "channel_" + item.name
-        yield layer.pattern.image, 'pattern'
-        for channel in ('color', 'roughness', 'metallic', 'height'):
-            settings = getattr(layer, channel + '_settings')
-            yield settings.image, channel + '_source'
-            yield settings.baked, channel + '_bake'
-    for entry in list(stack.maps) + list(stack.sculpt_maps):
-        yield entry.image, 'mesh:' + entry.name
+    """Images of the paint layers, with the channel or mesh map they belong to."""
+    entries = {entry.uid: entry for entry in stack.entries}
+    for entry in stack.entries:
+        if not entry.image:
+            continue
+        parent = entries.get(entry.parent_uid)
+        role = 'mask' if entry.kind == 'MASK' else (entry.role or (parent.role if parent else '') or 'paint').lower()
+        yield entry.image, ('mesh:' if parent and parent.role == 'GRAPH_MAPS' else '') + role
 
 
 def dependencies(datablock):
@@ -348,7 +344,7 @@ def dependencies(datablock):
         _check(not animation or not animation.drivers, f"Remove drivers from {block.name}")
         _portable_path(getattr(block, 'filepath', ''))
         if isinstance(block, bpy.types.Material):
-            for image, role in _paint_images(block.paint_stack):
+            for image, role in _paint_images(block.native_paint):
                 if image:
                     roles[image].add(role)
                     todo.append(image)
@@ -670,7 +666,7 @@ def _activate(source, parent, repair):
             if repair:
                 _check(old and digest == old['sha256'], "Repair requires the exact installed pack")
             elif old:
-                _check(version > old['version'], "Install a newer revision or use Repair")
+                _check(version > old['version'], "A newer version of this pack is already installed")
             entry = dict(folder='rev-' + uuid.uuid4().hex, version=version, sha256=digest)
             revision = folder / entry['folder']
             stage.rename(revision)
@@ -691,6 +687,30 @@ def install(source, parent):
 def repair(source, parent):
     """Restore a broken installation from the same content without replacing user edits."""
     return _activate(source, parent, True)
+
+
+def ensure(source, parent):
+    """Install, upgrade, bring back or repair a pack, whichever it needs. Return the active revision."""
+    report = validate_pack(source)
+    uid, digest = report['id'], file_digest(Path(source) / 'pack.json')
+    try:
+        folder = _container(uid, parent)
+    except ValueError:
+        return install(source, parent)
+    state = _state(folder, uid)
+    for entry in (state['active'], None if state['active'] else state['previous']):
+        if not entry or entry['sha256'] != digest:
+            continue
+        root = folder / entry['folder']
+        try:
+            validate_pack(root)
+        except (ValueError, OSError):
+            return (repair if state['active'] else install)(source, parent)
+        if not state['active']:
+            with _transaction(folder) as temp:
+                _publish(folder, temp, uid, entry, entry)
+        return root
+    return install(source, parent)
 
 
 def current(uid, parent):

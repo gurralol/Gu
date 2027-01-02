@@ -7,10 +7,10 @@ tree (480a65ac58f). Plan checkmarks were not accepted as evidence.
 
 | Status | First check | Corrected | Now | Meaning |
 | --- | --- | --- | --- | --- |
-| Works | 21 | 20 | 42 | Reachable in the interface, with a check |
+| Works | 21 | 20 | 43 | Reachable in the interface, with a check |
 | Engine only | 10 | 10 | 0 | The native engine has it, but no panel, menu or tool does |
 | Partly works | 7 | 9 | 0 | Usable with important pieces missing |
-| Removed | 20 | 20 | 16 | Worked in the old backend, has no native replacement |
+| Removed | 20 | 20 | 15 | Worked in the old backend, has no native replacement |
 | Never done | 3 | 3 | 3 | Reviews and hardware checks that were never run |
 | **Total** | **61** | **61** | **61** | Related plan steps are grouped into one feature |
 
@@ -139,7 +139,7 @@ absent from the installed build. All were removed in 5e55fee3af3 or 5a4ca1641ff.
 | Pattern baking and pattern thumbnails for layers | P12.2, P12.3, S5.2 | `pattern_bake`, `channel_pattern_bake` | B4.5 |
 | Change resolution, UV transfer and reprojection | M11.7–11.9 | Done: Change Resolution and Transfer Paint, always on a copy. `native_transfer` and a window check | B2.11 |
 | Material shelf, search, favorites, drag and drop | L2–L4, M5.1 | `VIEW3D_AST_material_paint`, `browser_*` | B3.3 |
-| Material packs: validate, install, repair | L1, L5.4, L5.5 | `material_pack`. See the ledger result below | B3.2 |
+| Material packs: validate, install, repair | L1, L5.4, L5.5 | Done: Material Library section with Add Materials, Check Files, Repair and remove. `native_packs`, three `bl_material_pack` cases and a window check | B3.2 |
 | Create smart materials and masks; instances, replace, update | M3.1, M7.6, M7.7 | `paint_create_smart`, `paint_instance` | B3.4 |
 | Publish graphs, brushes and materials to a library | L5.1–5.3, M8.10 | `publish_asset`, `designer_publish_set` | B3.5 |
 | Online libraries | L6 | `hosted_library`, `browser_enqueue` | B3.6 |
@@ -165,17 +165,10 @@ workspace that was dropped in 18.3p4. Performance work stays in phase C.
 
 ## Material library ledger test
 
-`bl_material_library_ledger` fails because 5a4ca1641ff moved `material_pack.py`
-to `tools/painting/phase_b`. `launch_report.py` and `test_pack.py` still look in
-`scripts/startup/bl_operators`.
-
-- The failure itself is a stale path. With the new folder on the Python path,
-  all 30 tests pass. Without it, 21 tests run with two import errors.
-- It also marks a real loss. Gu no longer contains the pack code, so it cannot
-  validate, install or repair a pack. Other scripts in `tools/painting/library`
-  import the same missing module.
-
-The test stays red until B3.2, because a path fix alone would hide that.
+Fixed in B3.2. `bl_material_library_ledger` failed because 5a4ca1641ff moved
+`material_pack.py` out of Gu, so packs could not be validated, installed or
+repaired. The module is back in `scripts/startup/bl_operators` and reads native
+paint. All five existing packs (970 items) pass its full inspection.
 
 ## The 92 switched-off tests
 

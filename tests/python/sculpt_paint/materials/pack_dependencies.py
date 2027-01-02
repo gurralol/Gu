@@ -27,20 +27,22 @@ def image(name):
 
 
 def test_references():
-    mat = bpy.context.object.active_material
-    mat.paint_stack.resolution = 64
-    assert bpy.ops.material.paint_stack_setup() == {'FINISHED'}
-    assert bpy.ops.material.paint_layer_mask() == {'FINISHED'}
-    layer = mat.paint_stack.active
-    layer.color_settings.image = image("Grain")
-    layer.color_settings.baked = image("Height")
+    obj = bpy.context.object
+    mat = bpy.data.materials.new("Painted")
+    obj.data.materials.clear()
+    obj.data.materials.append(mat)
+    assert bpy.ops.material.native_start(resolution=64) == {'FINISHED'}
+    layer = next(entry.uid for entry in mat.native_paint.entries if entry.kind == 'LAYER')
+    assert bpy.ops.material.native_target(uid=layer, channel='mask') == {'FINISHED'}
+    for entry in mat.native_paint.entries:
+        if entry.image:
+            entry.image.pack()
     tree = bpy.data.node_groups.new("Surface", 'ShaderNodeTree')
     node = tree.nodes.new("ShaderNodeTexImage")
     node.image = image("Nested")
     mat.node_tree.nodes.new("ShaderNodeGroup").node_tree = tree
-    assert bpy.ops.material.paint_stack_pack() == {'FINISHED'}
     entries = pack.dependencies(mat)['images']
-    assert {'coverage', 'mask', 'color_source', 'color_bake', 'image'} <= {entry['role'] for entry in entries}
+    assert {'color', 'mask', 'image'} <= {entry['role'] for entry in entries}, entries
     assert "Nested" in {entry['name'] for entry in entries}
     node.image = bpy.data.images.new("Not packed", 4, 4)
     reject(mat, "Pack image")

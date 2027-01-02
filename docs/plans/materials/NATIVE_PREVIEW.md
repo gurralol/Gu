@@ -169,6 +169,11 @@ project converter.
    ready. Materials with textures or nodes below the paint need
    **Fill Unpainted Areas** turned off. **Export Raw Channels** in the **More**
    menu writes every channel as EXR to a new folder.
+9. Open **Material Library** and press **Add Materials** to add packs of
+   ready-made materials. Choose a folder that contains packs, or ZIP files. They
+   are copied into Gu, so the originals can move. **Check Files** finds missing
+   or changed files, and **Repair** copies a damaged pack again. Removing a pack
+   keeps its files on disk for older projects.
 
 ## Beta limits and recovery
 
