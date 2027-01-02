@@ -735,7 +735,14 @@ Panel *panel_begin(
   }
 
   if (newpanel) {
-    panel->sortorder = (panel_last) ? panel_last->sortorder + 1 : 0;
+    const Panel *panel_before = panel_last;
+    if (!panel_before) {
+      /* Stay below panels that come first but are hidden now, like those for selected keys. */
+      for (PanelType *pt_prev = pt->prev; pt_prev && !panel_before; pt_prev = pt_prev->prev) {
+        panel_before = panel_find_by_type(lb, pt_prev);
+      }
+    }
+    panel->sortorder = (panel_before) ? panel_before->sortorder + 1 : 0;
 
     for (Panel &panel_next : *lb) {
       if (&panel_next != panel && panel_next.sortorder >= panel->sortorder) {

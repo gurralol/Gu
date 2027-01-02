@@ -340,6 +340,26 @@ void do_versions_after_linking_503(FileData * /*fd*/, Main *bmain)
     }
   }
 
+  if (!MAIN_VERSION_FILE_ATLEAST(bmain, 503, 37)) {
+    /* The timeline had no sidebar, keep it closed until it is opened. */
+    for (bScreen &screen : bmain->screens) {
+      for (ScrArea &area : screen.areabase) {
+        for (SpaceLink &space : area.spacedata) {
+          if (space.spacetype != SPACE_ACTION ||
+              reinterpret_cast<SpaceAction &>(space).mode != SACTCONT_TIMELINE)
+          {
+            continue;
+          }
+          ListBaseT<ARegion> *regions = (&space == area.spacedata.first_) ? &area.regionbase :
+                                                                            &space.regionbase;
+          if (ARegion *sidebar = BKE_region_find_in_listbase_by_type(regions, RGN_TYPE_UI)) {
+            sidebar->flag |= RGN_FLAG_HIDDEN;
+          }
+        }
+      }
+    }
+  }
+
   /**
    * Always bump subversion in BKE_blender_version.h when adding versioning
    * code here, and wrap it inside a MAIN_VERSION_FILE_ATLEAST check.

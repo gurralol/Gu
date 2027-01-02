@@ -414,7 +414,7 @@ static void graph_panel_key_properties(const bContext *C, Panel *panel)
 
     if (BEZKEYTYPE(bezt) == BEZT_KEYTYPE_PHYSICS) {
       layout.column(false).prop(
-          &bezt_ptr, "physics_strength", ui::ITEM_R_SLIDER, std::nullopt, ICON_NONE);
+          &bezt_ptr, "physics_strength", ui::ITEM_R_SLIDER, IFACE_("Strength"), ICON_NONE);
     }
 
     /* easing extra */

@@ -123,6 +123,10 @@ static SpaceLink *action_create(const ScrArea *area, const Scene *scene)
   BLI_addtail(&saction->regionbase, region);
   region->regiontype = RGN_TYPE_UI;
   region->alignment = RGN_ALIGN_RIGHT;
+  /* The timeline is usually small. */
+  if (is_timeline) {
+    region->flag |= RGN_FLAG_HIDDEN;
+  }
 
   /* main region */
   region = BKE_area_region_new();
@@ -1045,7 +1049,6 @@ void ED_spacetype_action()
   art->listener = action_region_listener;
   art->init = action_buttons_area_init;
   art->draw = action_buttons_area_draw;
-  art->poll = action_region_poll_hide_in_timeline;
 
   BLI_addhead(&st->regiontypes, art);
 

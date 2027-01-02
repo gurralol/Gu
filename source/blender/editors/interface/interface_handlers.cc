@@ -60,6 +60,7 @@
 
 #include "IMB_colormanagement.hh"
 
+#include "ED_key_settings.hh"
 #include "ED_numinput.hh"
 #include "ED_screen.hh"
 #include "ED_undo.hh"
@@ -1990,6 +1991,29 @@ static bool reference_adjustments_begin(bContext *C,
   return !store.elems.is_empty();
 }
 
+/** The strength of a Physics key is always edited on all selected Physics keys. */
+static bool is_physics_strength(const Button &but)
+{
+  return but.rnaprop && but.rnapoin.type == RNA_Keyframe &&
+         STREQ(RNA_property_identifier(but.rnaprop), "physics_strength");
+}
+
+static bool physics_strength_begin(bContext *C, Button *but, uiSelectContextStore &store)
+{
+  for (const PointerRNA &key : ANIM_physics_keys_edited_together(C, but->rnapoin)) {
+    if (key.data == but->rnapoin.data) {
+      continue;
+    }
+    uiSelectContextElem other{};
+    other.ptr = key;
+    other.val_f = RNA_property_float_get(&other.ptr, but->rnaprop);
+    store.elems.append(other);
+  }
+  store.do_free = true;
+  store.is_copy = true;
+  return !store.elems.is_empty();
+}
+
 static bool selectcontext_begin(bContext *C, Button *but, uiSelectContextStore *selctx_data)
 {
   PointerRNA lptr;
@@ -2004,6 +2028,9 @@ static bool selectcontext_begin(bContext *C, Button *but, uiSelectContextStore *
 
   if (ptr.type == RNA_ReferenceAdjustments && prop) {
     return reference_adjustments_begin(C, but, *selctx_data);
+  }
+  if (is_physics_strength(*but)) {
+    return physics_strength_begin(C, but, *selctx_data);
   }
 
   /* for now don't support whole colors */
@@ -2447,7 +2474,7 @@ static void apply_but(
       const wmEvent *event = win->runtime->eventstate;
       /* May have been enabled before activating, don't do for array pasting. */
       if (data->select_others.is_enabled || IS_ALLSELECT_EVENT(event) ||
-          but->rnapoin.type == RNA_ReferenceAdjustments)
+          but->rnapoin.type == RNA_ReferenceAdjustments || is_physics_strength(*but))
       {
         /* See comment for #IS_ALLSELECT_EVENT why this needs to be filtered here. */
         const bool is_array_paste = (event->val == KM_PRESS) &&
@@ -2604,7 +2631,9 @@ static void apply_but(
 #endif
 
 #ifdef USE_ALLSELECT
-  if (data->cancel && but->rnapoin.type == RNA_ReferenceAdjustments) {
+  if (data->cancel &&
+      (but->rnapoin.type == RNA_ReferenceAdjustments || is_physics_strength(*but)))
+  {
     data->select_others.is_copy = false;
   }
   selectcontext_apply(C, but, &data->select_others, data->value, data->origvalue);
