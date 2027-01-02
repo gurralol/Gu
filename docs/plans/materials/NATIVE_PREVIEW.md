@@ -190,7 +190,9 @@ project converter.
 12. A group that came from the library stays fully editable. Save it again with
     **Replace** to make a new version. Other models then show **Update from
     Library**, which keeps the changes you made there. **Reset to Library** drops
-    those changes and keeps the painting.
+    those changes and keeps the painting. To move My Library to another computer,
+    open **Packs**, press the export button beside it, and add the ZIP file there
+    with **Add Materials**.
 
 ## Beta limits and recovery
 

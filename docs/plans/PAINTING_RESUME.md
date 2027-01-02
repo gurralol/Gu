@@ -1,6 +1,6 @@
 # Native painting — finish the artist workflow first
 
-**Phase A, the B1 check, B2, B3.1, B4.1, B5.1, B5.2, B3.2, B3.3 and B3.4 are complete. Next: B3.5, brushes in the personal library. B4.2 is optional, and Designer (B4.3 and B4.4) is a later project.**
+**Phase A, the B1 check, B2, B3.1, B4.1, B5.1, B5.2, B3.2 to B3.5 are complete. Next: B4.6, painting styles. Saving brushes moved to the brush library plan. B4.2 is optional, and Designer (B4.3 and B4.4) is a later project.**
 See the [feature check](PAINTING_AUDIT.md) for what works and what is missing.
 See the [artist guide](materials/NATIVE_PREVIEW.md) and [implementation checks](NATIVE_LAYER_BACKENDS_PLAN.md).
 Use the numbered steps and commit rules in Part I. Keep Phase A usable through
@@ -113,8 +113,23 @@ control an artist can reach and a passing check.
 - [x] B3.2 Restore pack validation, install and repair. This also fixes `bl_material_library_ledger` and the library tools.
 - [x] B3.3 Material shelf with search, favorites, preview and drag and drop.
 - [x] B3.4 Create smart materials and masks from layers, with independent instances, replace, update and reset.
-- [ ] B3.5 Publish materials, masks and brushes to a local library. Keep an item type free for Designer graphs.
+- [x] B3.5 Publish materials and masks to a local library, and share it as one file. The item types for Designer
+      graphs stay free. Saving brushes is part of the brush library plan, see below.
 - [ ] B3.6 Optional online libraries.
+
+Notes for the brush library plan. Saving the current brush was finished with a passing background test, then set
+aside. It is on the local branch `wip/painting-b3.5-save-brush` and was never opened in a window. It adds
+`material.library_save_brush` and `brush_picture` to `paint_own.py`, a button to `paint_shelf.py` and the test
+`brushes` to `native_own.py`. All of these are in `scripts/startup/bl_operators/` and
+`tests/python/sculpt_paint/materials/`. Brush work can reuse:
+
+- `paint_shelf.py`: the asset shelf popover, categories, search, favorites, recent items, click and drag, and
+  `equip`, which puts a stamp, decal or surface texture on a copy of the current brush.
+- `paint_packs.py` and `material_pack.py`: adding, checking and repairing packs. The installed packs contain
+  100 brushes, which work in the shelf.
+- `paint_own.py`: the personal library. `store` saves a data-block with versions, `put_away` keeps replaced items,
+  `encode` and `set_preview` store pictures, `photograph` takes a picture of the model, and
+  `material.library_share` writes the whole library to a ZIP file.
 
 **B4 — Procedural authoring**
 

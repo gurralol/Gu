@@ -7,10 +7,10 @@ tree (480a65ac58f). Plan checkmarks were not accepted as evidence.
 
 | Status | First check | Corrected | Now | Meaning |
 | --- | --- | --- | --- | --- |
-| Works | 21 | 20 | 45 | Reachable in the interface, with a check |
+| Works | 21 | 20 | 46 | Reachable in the interface, with a check |
 | Engine only | 10 | 10 | 0 | The native engine has it, but no panel, menu or tool does |
 | Partly works | 7 | 9 | 0 | Usable with important pieces missing |
-| Removed | 20 | 20 | 13 | Worked in the old backend, has no native replacement |
+| Removed | 20 | 20 | 12 | Worked in the old backend, has no native replacement |
 | Never done | 3 | 3 | 3 | Reviews and hardware checks that were never run |
 | **Total** | **61** | **61** | **61** | Related plan steps are grouped into one feature |
 
@@ -141,7 +141,7 @@ absent from the installed build. All were removed in 5e55fee3af3 or 5a4ca1641ff.
 | Material shelf, search, favorites, drag and drop | L2–L4, M5.1 | Done for 714 of the 970 items: materials, smart materials, stamps, decals, surface textures, brushes and lights. `native_library` and a window check. Another 216 items are Designer graphs (B4.3), and 40 are old versions of masks, filters and patterns that Gu has built in | B3.3 |
 | Material packs: validate, install, repair | L1, L5.4, L5.5 | Done: Material Library section with Add Materials, Check Files, Repair and remove. `native_packs`, three `bl_material_pack` cases and a window check | B3.2 |
 | Create smart materials and masks; instances, replace, update | M3.1, M7.6, M7.7 | Done. Layers, groups and masks are saved to My Library and used on any model, with swap, update and reset. The 44 ready-made recipes work too. `native_own` and a window check | B3.4 |
-| Publish graphs, brushes and materials to a library | L5.1–5.3, M8.10 | `publish_asset`, `designer_publish_set` | B3.5 |
+| Publish graphs, brushes and materials to a library | L5.1–5.3, M8.10 | Done for materials and masks, with sharing as one file. `native_own`. Brushes moved to the brush library plan, and graphs belong to Designer (B4.3) | B3.5 |
 | Online libraries | L6 | `hosted_library`, `browser_enqueue` | B3.6 |
 | Material Designer editor, previews and parameters | M8 | `designer_new`, `SCENE_PT_designer`. C++ kernels remain | B4.3 |
 | Designer node library | M9 | `material_nodes`, `material_graph` | B4.3 |

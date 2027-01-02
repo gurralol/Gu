@@ -98,8 +98,7 @@ def store(context, block, kind, title, *, uid="", detail=None, **settings):
         while not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,95}', uid) or (root / 'assets' / uid).exists():
             uid, number = f"{stem}-{number}", number+1
     # The asset is found by its name, which another data-block of this project may have.
-    collection = getattr(bpy.data, {'MATERIAL': 'materials', 'BRUSH': 'brushes'}[block.id_type])
-    other = collection.get(title)
+    other = bpy.data.materials.get(title)
     original = block.name
     if other and other != block:
         other.name = "Gu " + uuid.uuid4().hex
@@ -236,6 +235,18 @@ def source_item(context, mat, uid):
     return "", None
 
 
+def draw_name(layout, operator):
+    """The name can be typed right away, which needs a row without the automatic split."""
+    row = layout.split(factor=.4)
+    label = row.row()
+    label.alignment = 'RIGHT'
+    label.label(text="Name")
+    field = row.row()
+    field.use_property_split = False
+    field.activate_init = True
+    field.prop(operator, "title", text="")
+
+
 class MATERIAL_OT_library_save(bpy.types.Operator):
     """Save this for reuse on other models. It appears in My Library under Browse Materials"""
     bl_idname = "material.library_save"
@@ -279,15 +290,7 @@ class MATERIAL_OT_library_save(bpy.types.Operator):
         layout = self.layout
         layout.use_property_split = True
         layout.use_property_decorate = False
-        # The name can be typed right away, which needs a row without the automatic split.
-        row = layout.split(factor=.4)
-        label = row.row()
-        label.alignment = 'RIGHT'
-        label.label(text="Name")
-        field = row.row()
-        field.use_property_split = False
-        field.activate_init = True
-        field.prop(self, "title", text="")
+        draw_name(layout, self)
         if self.replaces:
             layout.row().prop(self, "mode", expand=True)
         if self.by_hand:
@@ -357,6 +360,51 @@ class MATERIAL_OT_library_save(bpy.types.Operator):
         names = {row['uid']: known.get(row['uid']) or uuid.uuid4().hex for row in rows}
         return [dict(row, uid=names[row['uid']], parent=names.get(row['parent'], ""),
                      source=names.get(row['source'], "")) for row in rows]
+
+
+class MATERIAL_OT_library_share(bpy.types.Operator):
+    """Save My Library as one ZIP file. Use Add Materials on another computer to get everything in it"""
+    bl_idname = "material.library_share"
+    bl_label = "Share My Library"
+
+    filepath: StringProperty(subtype='FILE_PATH', options={'SKIP_SAVE'})
+    filter_glob: StringProperty(default="*.zip", options={'HIDDEN'})
+    check_existing: BoolProperty(default=True, options={'HIDDEN'})
+
+    @classmethod
+    def poll(cls, context):
+        found = own(context)
+        return bool(found and paint_packs.status(found[1])[0])
+
+    def invoke(self, context, _event):
+        self.filepath = str(Path.home() / "My Gu Library.zip")
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def check(self, _context):
+        path = bpy.path.ensure_ext(self.filepath, ".zip")
+        changed, self.filepath = path != self.filepath, path
+        return changed
+
+    def execute(self, context):
+        import zipfile
+        root = own(context)[1]
+        path = Path(bpy.path.ensure_ext(bpy.path.abspath(self.filepath), ".zip"))
+        part = path.with_name(path.name + '.part')
+        try:
+            packs.validate_pack(root)
+            # The files are compressed already.
+            with zipfile.ZipFile(part, 'w', zipfile.ZIP_STORED) as archive:
+                for file in sorted(root.rglob('*')):
+                    if file.is_file():
+                        archive.write(file, file.relative_to(root).as_posix())
+            part.replace(path)
+        except (ValueError, OSError) as error:
+            part.unlink(missing_ok=True)
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        self.report({'INFO'}, rpt_("Saved {:s}").format(str(path)))
+        return {'FINISHED'}
 
 
 class MATERIAL_OT_library_discard(bpy.types.Operator):
@@ -443,4 +491,5 @@ def draw_used(layout, context):
     row.operator("material.library_renew", text="Reset to Library", icon='LOOP_BACK').reset = True
 
 
-classes = (MATERIAL_OT_library_save, MATERIAL_OT_library_discard, MATERIAL_OT_library_renew)
+classes = (MATERIAL_OT_library_save, MATERIAL_OT_library_share, MATERIAL_OT_library_discard,
+           MATERIAL_OT_library_renew)

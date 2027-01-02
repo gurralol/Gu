@@ -266,6 +266,36 @@ def choose():
         assert cancelled(bpy.ops.material.library_use, key=key('rust'))
 
 
+def share():
+    """The library becomes one file that another computer can add, also after it changed."""
+    with Own() as own:
+        rust()
+        assert save("Rust") == {'FINISHED'}
+        path = own.root / 'Shared.zip'
+        assert bpy.ops.material.library_share(filepath=str(path)) == {'FINISHED'}
+        home = paint_packs.location
+        folder = paint_own.own(bpy.context)[1].parent.parent
+        assert cancelled(bpy.ops.material.pack_add, directory=str(own.root), files=[dict(name=path.name)])
+        assert save("Second") == {'FINISHED'}
+        assert bpy.ops.material.library_share(filepath=str(own.root / 'Newer')) == {'FINISHED'}
+        # A computer without this library.
+        libraries = bpy.context.preferences.filepaths.asset_libraries
+        libraries.remove(paint_own.own(bpy.context)[0])
+        folder.rename(folder.with_name('away'))
+        try:
+            for name, count in (('Shared.zip', 1), ('Newer.zip', 2)):
+                assert bpy.ops.material.pack_add(directory=str(own.root), files=[dict(name=name)]) == {'FINISHED'}
+                (_, root, uid), = paint_packs.libraries(bpy.context)
+                assert not paint_own.is_own(root) and len(packs.validate_pack(root)['items']) == count
+            assert paint_packs.title(uid) == "Shared Library" and home() == folder
+            own.model("Other")
+            assert bpy.ops.material.library_use(key=uid + '/second') == {'FINISHED'}
+            # It can not be overwritten, so saving makes a personal copy.
+            assert save("Mine") == {'FINISHED'} and set(own.check_files()) == {'mine'}
+        finally:
+            (folder.with_name('away')).rename(own.root / 'away')
+
+
 def recipe():
     """Ready-made recipes from before native painting become normal layers."""
     with Own() as own:
@@ -290,7 +320,8 @@ def recipe():
 
 
 if __name__ == '__main__':
-    tests = dict(roundtrip=roundtrip, painting=painting, masks=masks, update=update, choose=choose, recipe=recipe)
+    tests = dict(roundtrip=roundtrip, painting=painting, masks=masks, update=update, choose=choose, recipe=recipe,
+                 share=share)
     for name in sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else tests:
         tests[name]()
         print("PASS", name)

@@ -33,7 +33,7 @@ def location():
 
 def title(uid):
     if uid.startswith('my-library-'):
-        return "My Library"
+        return "Shared Library"
     return uid.removeprefix('paint-').replace('-', ' ').replace('_', ' ').title()
 
 
@@ -52,7 +52,7 @@ def libraries(context):
 def inspect(root, *, full=False):
     """Number of items and an error. The quick check only looks for the list and the folders."""
     try:
-        if full:
+        if full and (root.name != 'own' or any((root / 'assets').iterdir())):
             return len(packs.validate_pack(root)['items']), ""
         ids = [item['id'] for item in packs._load(root / 'pack.json')['items']]
         found = {path.name for path in (root / 'assets').iterdir()}
@@ -381,14 +381,17 @@ def draw_packs(layout, context):
     for library, root, uid in found:
         count, error = status(root)
         row = layout.row(align=True)
-        row.label(text=rpt_("{:s} is damaged").format(title(uid)) if error else
-                  rpt_("{:s}, {:d} items").format(title(uid), count),
+        name = "My Library" if root.name == 'own' else title(uid)
+        row.label(text=rpt_("{:s} is damaged").format(name) if error else
+                  rpt_("{:s}, {:d} items").format(name, count),
                   icon='ERROR' if error else 'ASSET_MANAGER', translate=False)
         if error and root.name != 'own':
             row.operator("material.pack_add", text="Repair", icon='FILE_REFRESH').repair = uid
         elif not library.enabled:
             row.prop(library, "enabled", text="Turned Off", toggle=True)
-        if root.name != 'own':
+        if root.name == 'own':
+            row.operator("material.library_share", text="", icon='EXPORT')
+        else:
             row.operator("material.pack_remove", text="", icon='X').uid = uid
     if _adding:
         layout.progress(text=_adding[0], factor=_adding[1], translate=False)
