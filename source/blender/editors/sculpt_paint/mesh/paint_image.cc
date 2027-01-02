@@ -185,12 +185,16 @@ BlurKernel *paint_new_blur_kernel(Brush *br, bool proj)
   eBlurKernelType type = static_cast<eBlurKernelType>(br->blur_mode);
 
   if (proj) {
-    radius = 0.5f;
+    /* A small reach takes four samples around the pixel. A wider one spreads a fixed number of
+     * samples over the whole reach, so that the cost does not grow with it. */
+    const bool wide = br->blur_kernel_radius > 2;
+    radius = wide ? 3.0f : 0.5f;
 
-    side = kernel->side = 2;
+    side = kernel->side = wide ? 7 : 2;
     kernel->side_squared = kernel->side * kernel->side;
     kernel->wdata = MEM_new_array_uninitialized<float>(kernel->side_squared, "blur kernel data");
-    kernel->pixel_len = radius;
+    /* Distance from the pixel to the outermost samples. */
+    kernel->pixel_len = wide ? br->blur_kernel_radius : 1;
   }
   else {
     if (br->blur_kernel_radius <= 0) {

@@ -18,8 +18,10 @@ CATALOGS = {
     "Line": "5b77541b-0ddd-5bcb-b492-8556a7fa1556",
     "Texture": "5c8552c8-b41b-5de1-bdbd-5018ec5d19ea",
     "Blend": "ac7182e0-150f-5a46-88e3-39d2828aeb09",
-    # The erasers share the group of the stock erasers.
-    "Erase": "63415de5-6391-412a-8cc5-419a11180480",
+    "Erase": "0b6a5d1e-7c44-4e0b-9d52-3f1f6a0c8e21",
+    "Basic": "5d2f8c70-1b9a-4f63-8a37-c4e9d0b7125f",
+    "Tools": "c81e47b3-60d5-4a2c-b7f8-92a3de5f1064",
+    "Pixel Art": "e3940a6c-2f7d-4b58-95c1-08d6b47fa93e",
     "Earlier Versions": "9ba61e36-1945-4bd4-91d7-b4a50ee9c6a0",
 }
 
@@ -51,12 +53,48 @@ LIBRARY = {
         'Soft Blender': "Soften the border between colors",
         'Bristle Blender': "Drag colors into each other in streaks",
         'Wet Paint': "Add color that mixes with the paint below",
+        'Smear': "Push colors smoothly along the stroke",
+        'Blur': "Soften what is already painted",
     },
     "Erase": {
         'Soft Eraser': "Fade paint out softly",
         'Dry Eraser': "Scratch paint away in streaks",
+        'Erase Hard': "Erase cleanly with an even stroke",
+        'Erase Hard Pressure': "Erase cleanly, wider with more pressure",
+    },
+    "Basic": {
+        'Paint Soft': "Paint with a soft edge, stronger with more pressure",
+        'Paint Soft Pressure': "Paint with a soft edge, stronger and wider with more pressure",
+        'Paint Hard': "Paint solid, even strokes",
+        'Paint Hard Pressure': "Paint solid strokes, wider with more pressure",
+        'Airbrush': "Spray soft color that builds up while you hold still",
+    },
+    "Tools": {
+        'Fill': "Fill the surface with the current color",
+        'Clone': "Copy paint from the place of the 3D cursor",
+        'Mask': "Protect parts of the surface from other brushes",
+    },
+    "Pixel Art": {
+        'Paint Pixel Art': "Paint exact pixels in the Image Editor",
+        'Erase Pixel Art': "Erase exact pixels in the Image Editor",
     },
 }
+
+# Brushes of Blender that keep their name and purpose. The originals stay in a file of their own.
+STOCK = Path(__file__).resolve().parents[2] / 'assets/brushes/essentials_brushes-mesh_texture.blend'
+STANDARD = {
+    'Paint Soft': dict(spacing=3, flow=.5, use_opacity_pressure=True, use_build_up=True),
+    'Paint Soft Pressure': dict(spacing=3, flow=.5, use_opacity_pressure=True, use_build_up=True),
+    'Paint Hard': dict(spacing=4),
+    'Paint Hard Pressure': dict(spacing=3),
+    'Airbrush': dict(spacing=4, flow=.12, use_flow_pressure=True, use_build_up=True),
+    'Erase Hard': dict(spacing=4),
+    'Erase Hard Pressure': dict(spacing=3),
+    # These have no flow, and pixels need their exact edge.
+    'Smear': None, 'Blur': None, 'Fill': None, 'Clone': None, 'Mask': None,
+    'Paint Pixel Art': None, 'Erase Pixel Art': None,
+}
+BLUR = 12
 GROUP = {name: group for group, brushes in LIBRARY.items() for name in brushes}
 
 
@@ -220,7 +258,7 @@ def publish(brush, group, description):
     brush.asset_data.description = description
     brush.asset_data.catalog_id = CATALOGS[group]
     slot = brush.mask_texture_slot
-    rotation = "Rake" if slot.use_rake else "Random" if slot.use_random else "Fixed"
+    rotation = "Round" if brush.name in STANDARD else "Rake" if slot.use_rake else "Random" if slot.use_random else "Fixed"
     for tag in ("Stylized Painting", group, rotation):
         brush.asset_data.tags.new(tag)
     picture = THUMBNAILS / (brush.name + ".png")
@@ -303,8 +341,30 @@ def make_first(name, tip):
     return brush
 
 
+def make_standard():
+    with bpy.data.libraries.load(str(STOCK)) as (_, target):
+        target.brushes = list(STANDARD)
+    for name, brush in zip(STANDARD, target.brushes):
+        assert brush.name == name, brush.name
+        brush.asset_clear()
+        if name == 'Blur':
+            brush.blur_kernel_radius = BLUR
+        if options := STANDARD[name]:
+            options = dict(flow=1, opacity=1, use_flow_pressure=False, use_opacity_pressure=False,
+                           use_build_up=False) | options
+            brush.spacing = options.pop('spacing')
+            settings = brush.texture_paint_settings
+            settings.use_deposition = True
+            settings.use_spacing_compensation = options['use_build_up']
+            for key, value in options.items():
+                setattr(settings, key, value)
+        publish(brush, GROUP[name], LIBRARY[GROUP[name]][name])
+    return set(target.brushes)
+
+
 def write(path):
-    brushes = {make_first(name, tip) for name, tip in masks()}
+    brushes = make_standard()
+    brushes |= {make_first(name, tip) for name, tip in masks()}
     brushes |= {make_brush(name, tip) for name, tip in masks(newer)}
     groups = {brush.name: next(key for key, uid in CATALOGS.items() if uid == brush.asset_data.catalog_id)
               for brush in brushes}
@@ -330,6 +390,10 @@ def write(path):
             assert brush.preview.image_size[:] == (256, 256)
         else:
             print("No thumbnail:", brush.name)
+        if brush.name in STANDARD:
+            assert brush.texture_paint_settings.use_deposition == bool(STANDARD[brush.name])
+            assert not brush.mask_texture and brush.texture_paint_settings.grain_strength == 0, brush.name
+            continue
         if brush.mask_texture_slot.use_rake:
             assert np.isclose(brush.mask_texture_slot.angle, 1.5 * np.pi)
         image = brush.mask_texture.image

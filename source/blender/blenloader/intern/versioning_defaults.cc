@@ -527,13 +527,10 @@ static void blo_update_defaults_scene(Main *bmain, Scene *scene)
                        CurveMapSlopeType::Positive);
   }
 
-  if (ts->sculpt) {
-    ts->sculpt->flags = Sculpt().flags;
-    /* The bundled startup file has its own saved Draw binding. Only update
-     * factory defaults here, preserving brushes stored in users' projects. */
-    Paint &paint = ts->sculpt->paint;
-    const auto brush = BKE_paint_brush_type_default_reference(
-        bke::paint::AssetCategory::MeshSculpt, std::nullopt);
+  /* The bundled startup file has its own saved brush bindings. Only update
+   * factory defaults here, preserving brushes stored in users' projects. */
+  const auto use_default_brush = [](Paint &paint, const bke::paint::AssetCategory category) {
+    const auto brush = BKE_paint_brush_type_default_reference(category, std::nullopt);
     if (brush) {
       MEM_delete(paint.brush_asset_reference);
       MEM_delete(paint.tool_brush_bindings.main_brush_asset_reference);
@@ -541,7 +538,12 @@ static void blo_update_defaults_scene(Main *bmain, Scene *scene)
       paint.tool_brush_bindings.main_brush_asset_reference = MEM_new<AssetWeakReference>(
           __func__, *brush);
     }
+  };
+  if (ts->sculpt) {
+    ts->sculpt->flags = Sculpt().flags;
+    use_default_brush(ts->sculpt->paint, bke::paint::AssetCategory::MeshSculpt);
   }
+  use_default_brush(ts->imapaint.paint, bke::paint::AssetCategory::MeshTexture);
 
   /* Correct default startup UVs. */
   Mesh *mesh = static_cast<Mesh *>(BLI_findstring(&bmain->meshes, "Cube", offsetof(ID, name) + 2));

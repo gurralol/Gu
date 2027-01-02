@@ -10,6 +10,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 from strokes import setup, paint, pixels, samples
 
 LIBRARY = 'brushes/blendphys_stylized.blend'
+# The brushes of Blender have no tip of their own.
+STANDARD = {'Paint Soft', 'Paint Soft Pressure', 'Paint Hard', 'Paint Hard Pressure', 'Airbrush', 'Smear', 'Blur',
+            'Erase Hard', 'Erase Hard Pressure', 'Fill', 'Clone', 'Mask', 'Paint Pixel Art', 'Erase Pixel Art'}
 
 
 def activate(ctx, name):
@@ -18,7 +21,11 @@ def activate(ctx, name):
                                               relative_asset_identifier=LIBRARY + '/Brush/' + name)
         assert result == {'FINISHED'}
         brush = bpy.context.tool_settings.image_paint.brush
-        assert brush.name == name and brush.mask_texture.image.packed_file, name
+        assert brush.name == name, name
+        if name in STANDARD:
+            assert not brush.mask_texture and not brush.texture, name
+        else:
+            assert brush.mask_texture.image.packed_file, name
         return brush
 
 
@@ -66,13 +73,19 @@ def main():
         'Paint': {'Gouache', 'Oil Paint', 'Filbert', 'Palette Knife', 'Dry Brush', 'Watercolor', 'Soft Glaze'},
         'Line': {'Ink', 'Chisel', 'Pencil', 'Edge Highlight'},
         'Texture': {'Chalk', 'Spatter', 'Hatching', 'Sponge'},
-        'Blend': {'Soft Blender', 'Bristle Blender', 'Wet Paint'},
-        'Erase': {'Soft Eraser', 'Dry Eraser'},
+        'Blend': {'Soft Blender', 'Bristle Blender', 'Wet Paint', 'Smear', 'Blur'},
+        'Erase': {'Soft Eraser', 'Dry Eraser', 'Erase Hard', 'Erase Hard Pressure'},
+        'Basic': {'Paint Soft', 'Paint Soft Pressure', 'Paint Hard', 'Paint Hard Pressure', 'Airbrush'},
+        'Tools': {'Fill', 'Clone', 'Mask'},
+        'Pixel Art': {'Paint Pixel Art', 'Erase Pixel Art'},
     }
     for name in names:
+        if name in {'Clone', 'Mask'} or 'Pixel Art' in name:
+            # Covered by standard_test.py.
+            continue
         ctx, image, transform = setup(512, False, True, 128)
         if name in {'Textured Smudge', 'Wet Filbert', 'Loaded Bristle', 'Soft Blender', 'Dry Scumble',
-                    'Bristle Blender', 'Wet Paint'}:
+                    'Bristle Blender', 'Wet Paint', 'Smear', 'Blur'}:
             paint(ctx, samples(transform, 'line', 96))
         brush = activate(ctx, name)
         assert brush.preview.image_size[:] == (256, 256)

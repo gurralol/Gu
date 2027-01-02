@@ -1757,8 +1757,7 @@ def draw_paint_behavior(container, context, brush, mode, settings, *, grouped=Fa
     if brush.image_brush_type == 'SOFTEN':
         container.row().prop(brush, "direction", expand=True)
         container.prop(brush, "sharp_threshold")
-        if mode == 'PAINT_2D':
-            container.prop(brush, "blur_kernel_radius")
+        container.prop(brush, "blur_kernel_radius")
         container.prop(brush, "blur_mode")
 
     elif brush.image_brush_type == 'SMEAR':

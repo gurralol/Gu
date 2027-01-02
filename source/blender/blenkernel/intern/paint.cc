@@ -764,7 +764,8 @@ static const char *paint_brush_essentials_asset_file_name_from_asset_category(
     case bke::paint::AssetCategory::MeshWeight:
       return "essentials_brushes-mesh_weight.blend";
     case bke::paint::AssetCategory::MeshTexture:
-      return "essentials_brushes-mesh_texture.blend";
+      /* The brushes of Blender in this file use the painting system of Gu. */
+      return "blendphys_stylized.blend";
     case bke::paint::AssetCategory::GPencilDraw:
       return "essentials_brushes-gp_draw.blend";
     case bke::paint::AssetCategory::GPencilSculpt:

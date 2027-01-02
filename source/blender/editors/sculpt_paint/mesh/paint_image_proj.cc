@@ -5575,6 +5575,7 @@ static void do_projectpaint_soften_f(ProjPaintState *ps,
   float accum_tot = 0.0f;
   int xk, yk;
   BlurKernel *kernel = ps->blurkernel;
+  const float step = 2.0f * kernel->pixel_len / (kernel->side - 1);
   float *rgba = projPixel->newColor.f;
 
   /* rather than painting, accumulate surrounding colors */
@@ -5584,7 +5585,7 @@ static void do_projectpaint_soften_f(ProjPaintState *ps,
     for (xk = 0; xk < kernel->side; xk++) {
       float rgba_tmp[4];
       const float2 co_ofs = float2(projPixel->projCoSS) +
-                            ps->dab_to_screen * float2(2.0f * xk - 1.0f, 2.0f * yk - 1.0f);
+                            ps->dab_to_screen * (float2(xk, yk) * step - kernel->pixel_len);
 
       if (project_paint_PickColor(ps, co_ofs, rgba_tmp, nullptr, true)) {
         float weight = kernel->wdata[xk + yk * kernel->side];
@@ -5635,6 +5636,7 @@ static void do_projectpaint_soften(ProjPaintState *ps,
   float accum_tot = 0;
   int xk, yk;
   BlurKernel *kernel = ps->blurkernel;
+  const float step = 2.0f * kernel->pixel_len / (kernel->side - 1);
   /* convert to byte after */
   float rgba[4];
 
@@ -5645,7 +5647,7 @@ static void do_projectpaint_soften(ProjPaintState *ps,
     for (xk = 0; xk < kernel->side; xk++) {
       float rgba_tmp[4];
       const float2 co_ofs = float2(projPixel->projCoSS) +
-                            ps->dab_to_screen * float2(2.0f * xk - 1.0f, 2.0f * yk - 1.0f);
+                            ps->dab_to_screen * (float2(xk, yk) * step - kernel->pixel_len);
 
       if (project_paint_PickColor(ps, co_ofs, rgba_tmp, nullptr, true)) {
         float weight = kernel->wdata[xk + yk * kernel->side];

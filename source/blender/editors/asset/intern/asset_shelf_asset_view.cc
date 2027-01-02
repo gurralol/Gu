@@ -101,6 +101,25 @@ AssetView::AssetView(const AssetLibraryReference &library_ref, const AssetShelf 
   }
 }
 
+/** Brushes that are only kept for older files. Show them in their own catalog, not in "All". */
+static bool is_kept_for_older_files(const asset_system::AssetLibrary &library,
+                                    const AssetMetaData &asset_data)
+{
+  const asset_system::AssetCatalog *catalog = library.catalog_service().find_catalog(
+      asset_data.catalog_id);
+  if (!catalog) {
+    return false;
+  }
+  for (const char *path : {"Brushes/Mesh Texture Paint/Blender Originals",
+                           "Brushes/Mesh Texture Paint/Stylized Painting/Earlier Versions"})
+  {
+    if (catalog->path.is_contained_in(asset_system::AssetCatalogPath(path))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void AssetView::build_items()
 {
   const asset_system::AssetLibrary *library = list::library_get_once_available(library_ref_);
@@ -117,6 +136,9 @@ void AssetView::build_items()
     const AssetMetaData &asset_data = asset.get_metadata();
     if (catalog_filter_ && !catalog_filter_->contains(asset_data.catalog_id)) {
       /* Skip this asset. */
+      return true;
+    }
+    if (!catalog_filter_ && is_kept_for_older_files(*library, asset_data)) {
       return true;
     }
 

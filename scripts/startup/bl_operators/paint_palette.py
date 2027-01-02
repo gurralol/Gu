@@ -9,11 +9,10 @@ from bpy.props import EnumProperty, FloatProperty
 
 MAX_BRUSHES = 12
 _STYLIZED = "brushes/blendphys_stylized.blend/Brush/"
-_TEXTURE = "brushes/essentials_brushes-mesh_texture.blend/Brush/"
 DEFAULTS = tuple(('ESSENTIALS', "", path) for path in (
     _STYLIZED + "Gouache", _STYLIZED + "Oil Paint", _STYLIZED + "Filbert", _STYLIZED + "Dry Brush",
     _STYLIZED + "Soft Glaze", _STYLIZED + "Ink", _STYLIZED + "Edge Highlight", _STYLIZED + "Chalk",
-    _STYLIZED + "Soft Blender", _STYLIZED + "Bristle Blender", _STYLIZED + "Soft Eraser", _TEXTURE + "Fill",
+    _STYLIZED + "Soft Blender", _STYLIZED + "Bristle Blender", _STYLIZED + "Soft Eraser", _STYLIZED + "Fill",
 ))
 
 _favorites = None

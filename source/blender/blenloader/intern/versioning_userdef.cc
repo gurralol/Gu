@@ -1883,6 +1883,30 @@ void blo_do_versions_userdef(UserDef *userdef)
     }
   }
 
+  if (!USER_VERSION_ATLEAST(503, 36)) {
+    /* The brushes of Blender moved into the groups of Gu, where Tools replaces Utilities. */
+    for (const char *shelf : {"VIEW3D_AST_brush_texture_paint", "IMAGE_AST_brush_paint"}) {
+      const char *old_path = "Brushes/Mesh Texture Paint/Utilities";
+      if (!BKE_preferences_asset_shelf_settings_is_catalog_path_enabled(userdef, shelf, old_path)) {
+        continue;
+      }
+      BKE_preferences_asset_shelf_settings_disable_catalog_path(userdef, shelf, old_path);
+      /* Pixel Art stays behind the tabs that are used more. */
+      const char *pixel_path = "Brushes/Mesh Texture Paint/Pixel Art";
+      const bool has_pixel = BKE_preferences_asset_shelf_settings_is_catalog_path_enabled(
+          userdef, shelf, pixel_path);
+      if (has_pixel) {
+        BKE_preferences_asset_shelf_settings_disable_catalog_path(userdef, shelf, pixel_path);
+      }
+      BKE_preferences_asset_shelf_settings_ensure_catalog_path_enabled(
+          userdef, shelf, "Brushes/Mesh Texture Paint/Tools");
+      if (has_pixel) {
+        BKE_preferences_asset_shelf_settings_ensure_catalog_path_enabled(
+            userdef, shelf, pixel_path);
+      }
+    }
+  }
+
   /**
    * Always bump subversion in BKE_blender_version.h when adding versioning
    * code here, and wrap it inside a USER_VERSION_ATLEAST check.

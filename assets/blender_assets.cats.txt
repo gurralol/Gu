@@ -31,16 +31,21 @@ eb98fe9e-0baa-417f-8ff1-d56dd79d2ce2:Brushes/Mesh Sculpt/General/Utilities:Brush
 722259b1-4abf-4d15-8b17-7875c8efb248:Brushes/Mesh Sculpt/Paint:Brushes-Mesh Sculpt-Paint
 abea2557-f13e-4e21-b4d8-11a1fffd7d57:Brushes/Mesh Sculpt/Simulation:Brushes-Mesh Sculpt-Simulation
 a82f0b44-1d89-4ca7-ae21-86296257be99:Brushes/Mesh Texture Paint:Brushes-Mesh Texture Paint
-d3581edf-cc21-4fb6-85e1-7c682a584517:Brushes/Mesh Texture Paint/Basic:Brushes-Mesh Texture Paint-Basic
-63415de5-6391-412a-8cc5-419a11180480:Brushes/Mesh Texture Paint/Erase:Brushes-Mesh Texture Paint-Erase
-5e82266d-6884-4d6c-b463-b3385ecb0244:Brushes/Mesh Texture Paint/Pixel Art:Brushes-Mesh Texture Paint-Pixel Art
+d3581edf-cc21-4fb6-85e1-7c682a584517:Brushes/Mesh Texture Paint/Blender Originals/Basic:Brushes-Mesh Texture Paint-Blender Originals-Basic
+63415de5-6391-412a-8cc5-419a11180480:Brushes/Mesh Texture Paint/Blender Originals/Erase:Brushes-Mesh Texture Paint-Blender Originals-Erase
+5e82266d-6884-4d6c-b463-b3385ecb0244:Brushes/Mesh Texture Paint/Blender Originals/Pixel Art:Brushes-Mesh Texture Paint-Blender Originals-Pixel Art
+0b6a5d1e-7c44-4e0b-9d52-3f1f6a0c8e21:Brushes/Mesh Texture Paint/Erase:Brushes-Mesh Texture Paint-Erase
+5d2f8c70-1b9a-4f63-8a37-c4e9d0b7125f:Brushes/Mesh Texture Paint/Basic:Brushes-Mesh Texture Paint-Basic
+c81e47b3-60d5-4a2c-b7f8-92a3de5f1064:Brushes/Mesh Texture Paint/Tools:Brushes-Mesh Texture Paint-Tools
+e3940a6c-2f7d-4b58-95c1-08d6b47fa93e:Brushes/Mesh Texture Paint/Pixel Art:Brushes-Mesh Texture Paint-Pixel Art
+7f05c2d9-83be-4d16-a4f0-5be2c917d638:Brushes/Mesh Texture Paint/Blender Originals:Brushes-Mesh Texture Paint-Blender Originals
 3f9f09da-ae00-4886-97ca-b3c4b26ca929:Brushes/Mesh Texture Paint/Stylized Painting:Brushes-Mesh Texture Paint-Stylized Painting
 c3607201-bd4e-5c05-94d5-7e79e00da504:Brushes/Mesh Texture Paint/Stylized Painting/Paint:Brushes-Mesh Texture Paint-Stylized Painting-Paint
 5c8552c8-b41b-5de1-bdbd-5018ec5d19ea:Brushes/Mesh Texture Paint/Stylized Painting/Texture:Brushes-Mesh Texture Paint-Stylized Painting-Texture
 5b77541b-0ddd-5bcb-b492-8556a7fa1556:Brushes/Mesh Texture Paint/Stylized Painting/Line:Brushes-Mesh Texture Paint-Stylized Painting-Line
 ac7182e0-150f-5a46-88e3-39d2828aeb09:Brushes/Mesh Texture Paint/Stylized Painting/Blend:Brushes-Mesh Texture Paint-Stylized Painting-Blend
 9ba61e36-1945-4bd4-91d7-b4a50ee9c6a0:Brushes/Mesh Texture Paint/Stylized Painting/Earlier Versions:Brushes-Mesh Texture Paint-Stylized Painting-Earlier Versions
-f57862b2-0845-4ce7-a860-ce343dee67b9:Brushes/Mesh Texture Paint/Utilities:Brushes-Mesh Texture Paint-Utilities
+f57862b2-0845-4ce7-a860-ce343dee67b9:Brushes/Mesh Texture Paint/Blender Originals/Utilities:Brushes-Mesh Texture Paint-Blender Originals-Utilities
 27cbc8dc-80c8-45d5-863c-7ecc48bccf20:Brushes/Mesh Vertex Paint:Brushes-Mesh Vertex Paint
 77635e98-1a5a-482e-9cb1-ba9ec4bc5b74:Brushes/Mesh Weight Paint:Brushes-Mesh Weight Paint
 a9683cf8-6e3d-4d54-9621-689ef9ecc214:Compositing:Compositing

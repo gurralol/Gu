@@ -71,6 +71,15 @@ STROKES = {
     'Dry Eraser': (.25, [(SWEEP, soft)]),
     'Watercolor': (.23, [(SWEEP, even)]),
     'Soft Glaze': (.26, [(SWEEP, even)]*2),
+    'Paint Soft': (.27, [(SWEEP, soft)]),
+    'Paint Soft Pressure': (.34, [(SCRIPT, swell)]),
+    'Airbrush': (.34, [(SWEEP, lambda _t: .8)]*2),
+    'Paint Hard': (.22, [(SWEEP, even)]),
+    'Paint Hard Pressure': (.20, [(SCRIPT, swell)]),
+    'Smear': (.20, [(ACROSS, even)]),
+    'Blur': (.30, [([(.06, .10), (.05, .5), (.07, .95)], even)]*12),
+    'Erase Hard': (.20, [(SWEEP, even)]),
+    'Erase Hard Pressure': (.22, [(WAVE, swell)]),
 }
 
 
@@ -181,8 +190,44 @@ def tone(color):
     return np.clip(color*(1+.10*color)/(1+.32*color)*1.06, 0, 1)**(1/2.2)
 
 
+def symbol(name):
+    """What a tool does, for those that one stroke can not show."""
+    base = SHEET*((1.06-.05*(X+Y))*(.975+.05*noise(X*34, Y*34, 91)))[..., None]
+    flat = np.zeros_like(X)
+    if name == 'Fill':
+        pool = np.hypot((X-.02)/.86, (Y-.58)/.30) + .10*(noise(X*3, Y*3, 92)-.5)
+        return light(mix(base, TEAL, step(1, .985, pool)), .03*step(1, .9, pool), .8*step(1, .985, pool))
+    if name == 'Clone':
+        def leaf(x, y):
+            x, y = (X-x)/.30, (Y-y)/.30
+            u, v = x*math.cos(.6)+y*math.sin(.6), abs(y*math.cos(.6)-x*math.sin(.6))
+            width = .46*(1-np.clip(abs(u), 0, 1)**2)
+            return step(.03, -.03, v-width)*step(.02, .06, v)*step(.02, .05, abs(np.mod(u*3.2-v*1.6, 1)-.5))
+        copies = leaf(-.48, .56) + leaf(.42, .56)
+        ring = step(.018, .006, abs(np.hypot(X+.48, Y-.56)-.36))*(np.sin(np.arctan2(Y-.56, X+.48)*14) > 0)
+        return light(mix(mix(base, TEAL, copies), DARK, ring*.8), .006*copies, flat)
+    if name == 'Mask':
+        # The tape kept a strip clean.
+        strip = abs((Y-.46)*math.cos(.47)+(X+.78)*math.sin(.47))
+        paint = step(.12, .16, Y+.03*np.sin(X*6)+.04*(noise(X*6, 0*X, 85)-.5)-.04)
+        cover = paint*step(.105, .112, strip)
+        return light(mix(base, TEAL*(.9+.25*noise(X*2.5, Y*12, 87))[..., None], cover), .012*cover, .1*paint)
+    size = 32
+    cells = np.zeros((size, size))
+    erase = name == 'Erase Pixel Art'
+    if erase:
+        cells[19:] = cells[18, 3:14] = cells[18, 20:27] = 1
+    for x, y in curve(SWEEP):
+        row, column = min(size-1, int((y+1+.16*erase)/2*size)), int((x+1)/2*size)
+        cells[row-erase, column] = cells[row-erase+1 if row-erase+1 < size else row, column] = not erase
+    cells = cells.repeat(SIZE//size, 0).repeat(SIZE//size, 1)
+    return light(mix(base, DENIM if erase else TEAL, cells), flat, flat)
+
+
 def sheet(library, name, tool):
     """The gray sheet with the strokes of the brush in the colors of its group."""
+    if GROUP[tool] in {'Tools', 'Pixel Art'}:
+        return symbol(name)
     base = SHEET*((1.06-.05*(X+Y))*(.975+.05*noise(X*34, Y*34, 91)))[..., None]
     white = np.ones((SIZE, SIZE, 4))
     wet = height = np.zeros_like(X)
@@ -221,8 +266,11 @@ def sheet(library, name, tool):
         color = HEATHER_LIGHT if tool == 'Chalk' else HEATHER
         color = mix(HEATHER[None, None], color, step(.35, .65, grain))
         return light(mix(base, color, cover), .008*cover, wet)
+    if tool in {'Paint Soft', 'Paint Soft Pressure', 'Airbrush'}:
+        # These are smooth, so no lighter patches and no relief.
+        return light(mix(base, TEAL, cover), height, wet)
     streaks = blur(cover, 2)
-    color = mix(TEAL[None, None], TEAL_LIGHT, .30*step(.45, .75, grain)*(tool != 'Gouache'))
+    color = mix(TEAL[None, None], TEAL_LIGHT, .30*step(.45, .75, grain)*(tool not in {'Gouache', 'Paint Hard', 'Paint Hard Pressure'}))
     gloss = {'Gouache': .1, 'Dry Brush': .1, 'Filbert': .3}.get(tool, .8)
     return light(mix(base, color, cover), .030*streaks, gloss*cover)
 
