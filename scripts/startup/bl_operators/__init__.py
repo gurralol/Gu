@@ -49,6 +49,7 @@ _modules = [
     "paint_own",
     "paint_styles",
     "paint_view",
+    "portable_copy",
     "presets",
     "references",
     "render",

@@ -203,6 +203,9 @@ project converter.
     **For: Custom** lets you choose the files and what goes in red, green, blue
     and alpha. The button beside it saves the settings for other projects, and
     **New Folder Each Time** keeps earlier exports in v001, v002 and so on.
+15. **File > Save Copy for Another Computer** saves a copy with its images,
+    fonts, sounds and linked files inside. Your project stays as it is. Movies
+    and simulation caches cannot go inside; they are listed after saving.
 
 ## Beta limits and recovery
 

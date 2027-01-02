@@ -207,6 +207,7 @@ class TOPBAR_MT_file(Menu):
 
         layout.separator()
 
+        layout.operator("wm.save_portable_copy", text="Save Copy for Another Computer...", icon='PACKAGE')
         layout.menu("TOPBAR_MT_file_external_data")
         layout.menu("TOPBAR_MT_file_cleanup")
 
